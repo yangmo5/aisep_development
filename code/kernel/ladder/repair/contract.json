@@ -1,0 +1,114 @@
+{
+  "version": "rdl-k/1",
+  "roles": ["employee","repairer"],
+  "sources": [{"id":"privacy","text":"报修工单：已结单仅报修人和实际结单人可见。"}],
+  "entities": [{"id":"ticket","fields":[{"id":"title","type":"text","required":true},{"id":"closedBy","type":"actor"}]}],
+  "commands": [
+    {
+      "id": "report",
+      "sources": ["privacy"],
+      "roles": ["employee"],
+      "input": [{"id":"title","type":"text","required":true}],
+      "guard": ["gt",["len",["input","title"]],0],
+      "effects": [{"op":"insert","entity":"ticket","set":{"title":["input","title"]}}],
+      "modifies": ["ticket.title","ticket.closedBy"],
+      "ensures": []
+    },
+    {
+      "id": "close",
+      "sources": ["privacy"],
+      "roles": ["repairer"],
+      "input": [{"id":"id","type":"integer","required":true}],
+      "target": {"entity":"ticket","by":"id"},
+      "guard": ["eq",["row","closedBy"],null],
+      "effects": [{"op":"update","entity":"ticket","set":{"closedBy":["actor.id"]}}],
+      "modifies": ["ticket.closedBy"],
+      "ensures": [["eq",["row","closedBy"],["actor.id"]]]
+    }
+  ],
+  "queries": [
+    {
+      "id": "tickets",
+      "sources": ["privacy"],
+      "roles": ["employee","repairer"],
+      "entity": "ticket",
+      "fields": ["_id","title","closedBy"],
+      "order": [{"field":"_id","direction":"asc"}],
+      "where": [
+        "or",
+        ["eq",["row","_createdBy"],["actor.id"]],
+        ["eq",["row","closedBy"],["actor.id"]],
+        ["and",["actor.hasRole","repairer"],["eq",["row","closedBy"],null]]
+      ]
+    }
+  ],
+  "invariants": [],
+  "gaps": [],
+  "scenarios": [
+    {
+      "id": "actualCloser",
+      "sources": ["privacy"],
+      "steps": [
+        {"actor":{"id":"a","roles":["employee"]},"command":"report","input":{"title":"漏水"},"expect":{"status":"ok","id":1}},
+        {"actor":{"id":"b","roles":["employee"]},"command":"report","input":{"title":"灯坏了"},"expect":{"status":"ok","id":2}},
+        {
+          "actor": {"id":"p","roles":["repairer"]},
+          "query": "tickets",
+          "expect": {"status":"ok","rows":[{"_id":1,"title":"漏水","closedBy":null},{"_id":2,"title":"灯坏了","closedBy":null}]}
+        },
+        {
+          "actor": {"id":"q","roles":["repairer"]},
+          "query": "tickets",
+          "expect": {"status":"ok","rows":[{"_id":1,"title":"漏水","closedBy":null},{"_id":2,"title":"灯坏了","closedBy":null}]}
+        },
+        {
+          "actor": {"id":"a","roles":["employee"]},
+          "query": "tickets",
+          "expect": {"status":"ok","rows":[{"_id":1,"title":"漏水","closedBy":null}]}
+        },
+        {"actor":{"id":"p","roles":["repairer"]},"command":"close","input":{"id":1},"expect":{"status":"ok","id":1}},
+        {
+          "actor": {"id":"q","roles":["repairer"]},
+          "query": "tickets",
+          "expect": {"status":"ok","rows":[{"_id":2,"title":"灯坏了","closedBy":null}]}
+        },
+        {"actor":{"id":"q","roles":["repairer"]},"query":"tickets","id":1,"expect":{"status":"ok","rows":[]}},
+        {"actor":{"id":"b","roles":["employee"]},"query":"tickets","id":1,"expect":{"status":"ok","rows":[]}},
+        {
+          "actor": {"id":"a","roles":["employee"]},
+          "query": "tickets",
+          "id": 1,
+          "expect": {"status":"ok","rows":[{"_id":1,"title":"漏水","closedBy":"p"}]}
+        },
+        {
+          "actor": {"id":"p","roles":["repairer"]},
+          "query": "tickets",
+          "id": 1,
+          "expect": {"status":"ok","rows":[{"_id":1,"title":"漏水","closedBy":"p"}]}
+        },
+        {
+          "actor": {"id":"p","roles":["repairer"]},
+          "query": "tickets",
+          "expect": {"status":"ok","rows":[{"_id":1,"title":"漏水","closedBy":"p"},{"_id":2,"title":"灯坏了","closedBy":null}]}
+        },
+        {
+          "actor": {"id":"q","roles":["repairer"]},
+          "command": "close",
+          "input": {"id":1},
+          "expect": {"status":"denied","code":"TARGET","ruleId":"close"}
+        },
+        {
+          "actor": {"id":"p","roles":["repairer"]},
+          "command": "close",
+          "input": {"id":1},
+          "expect": {"status":"denied","code":"GUARD","ruleId":"close"}
+        },
+        {
+          "actor": {"id":"q","roles":["repairer"]},
+          "query": "tickets",
+          "expect": {"status":"ok","rows":[{"_id":2,"title":"灯坏了","closedBy":null}]}
+        }
+      ]
+    }
+  ]
+}

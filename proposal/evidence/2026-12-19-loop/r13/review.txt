@@ -1,0 +1,351 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第十三轮 T10。此前已有任务定义、已批准快照、检查器、签发、发布复核。新加单执行者，以实例化输入接管真实独立检查套件、证书与发布。检查器整批运行一次，通过固定的 candidateEvidence 得套件和证书摘要。原主流程的已批准输入核对、实际字节快照复验、验收、发布后应用认证均保留，外部路径不重复执行。请针对代码审查错误复用、重复派发、迟到、重启、预算等真实反例；区分内部程序调用与用户行为。优先最多三个会让用户看到错结果的问题。
+
+--- code\agent-v1\server\engine2\development-task-runner.mjs
++++ code\agent-v1\server\engine2\development-task-runner.mjs
+@@ -0,0 +1,147 @@
++// Run only the nodes owned by this caller. The approved graph is read-only.
++// Other producers supply materialized evidence through basis.read. A planned
++// path or a node labelled completed is never evidence of bytes on disk.
++import {canonicalHash} from '../requirements/identity-core.mjs';
++import {validateDevelopmentTaskPlan,developmentTaskImpact} from './development-task-plan.mjs';
++
++const active=new Set(),occupied=new Set();
++const digest=s=>typeof s==='string'&&/^[a-f\d]{64}$/u.test(s);
++const normalize=s=>s.replaceAll('\\','/').normalize('NFC').toLowerCase();
++const now=()=>new Date().toISOString();
++const fault=code=>Object.assign(Error(code),{code});
++function outputs(task,list){
++  if(!Array.isArray(list)||list.length!==task.outputs.length)return null;
++  const result=[];
++  for(const declared of task.outputs){
++    const item=list.find(o=>o?.artifactId===declared.id);
++    if(!digest(item?.sha256))return null;
++    result.push({artifactId:declared.id,sha256:item.sha256});
++  }
++  return result;
++}
++function resolveInputs(task,read,done){
++  const pins=[];
++  for(const input of task.inputs){
++    const source=done.get(input.sourceNodeId);
++    const sha256=source?source.outputs.find(o=>o.artifactId===input.artifactId)?.sha256:read(input);
++    if(!digest(sha256))return null;
++    pins.push({sourceNodeId:input.sourceNodeId,artifactId:input.artifactId,contractHash:input.contractHash,sha256});
++  }
++  return pins;
++}
++// A definition change is only the start of invalidation. In particular a
++// checker change can invalidate a later service even if the result is true.
++export function affectedTasks(previousPlan,plan,seeds=[]){
++  const impacted=new Set([...seeds,...(previousPlan?developmentTaskImpact({previousPlan,nextPlan:plan}).invalidatedTaskIds:[])]);
++  for(const id of impacted)for(const edge of plan.edges)if(edge.source===id&&edge.propagatesChange)impacted.add(edge.target);
++  return impacted;
++}
++
++// Adapters own actual execution and evidence, including restoring a known
++// result after interruption. save must commit synchronously before we invoke
++// an adapter. It receives independent snapshots, never the approved plan.
++export async function runReadyTasks({plan,runId,basis,adapters={},load,save,signal,budget={}}){
++  const check=validateDevelopmentTaskPlan(plan);
++  if(!check.valid)throw fault('TASK_PLAN_INVALID');
++  if(!basis?.projectId||!runId||!Number.isSafeInteger(basis.attempt)||basis.attempt<1||
++    !digest(basis.environmentHash)||!digest(basis.developmentInputSha256)||typeof basis.read!=='function'||
++    typeof save!=='function'||typeof load!=='function')throw fault('TASK_BASIS_INVALID');
++  const targets=new Set(basis.targets??Object.keys(adapters)),nodes=new Map(plan.nodes.map(n=>[n.id,n]));
++  if(!targets.size||[...targets].some(id=>!nodes.has(id)))throw fault('TASK_TARGET_INVALID');
++  const invalid=affectedTasks(basis.previousPlan,plan,basis.invalidate),done=new Map(),blocked=new Set();
++  const started=Date.now(),limit=budget.maxDispatches??targets.size,spent=budget.spent??0;
++  if(![limit,spent,budget.maxRetries??0].every(n=>Number.isSafeInteger(n)&&n>=0))throw fault('TASK_BUDGET_INVALID');
++  const binding={schema:'aisep-task-execution/1',projectId:basis.projectId,runId,planHash:plan.planHash,attempt:basis.attempt,
++    inputHash:plan.source.inputHash,developmentInputSha256:basis.developmentInputSha256,environmentHash:basis.environmentHash};
++  const busy=new Set((basis.busyPaths??[]).map(normalize));
++  let dispatched=0;
++  function state(){
++    if(signal?.aborted)return 'CANCELLED';
++    if(!plan.current||basis.inputHash!==binding.inputHash||basis.planHash!==binding.planHash||basis.current?.()!==true)return 'STALE';
++    if(basis.authorized?.()!==true)return 'UNAUTHORIZED';
++    if(basis.available?.()===false)return 'UNAVAILABLE';
++  }
++  const exhausted=()=>spent+dispatched>=limit||Date.now()-started>=(budget.maxMs??Infinity);
++  async function visit(task){
++    const id=task.id,executor=adapters[id];
++    const key=JSON.stringify([binding.projectId,runId,plan.planHash,basis.attempt,id]);
++    const paths=[...task.outputs.map(o=>o.path).filter(Boolean),...(executor?.writes??[])].map(normalize);
++    const locks=paths.map(p=>JSON.stringify([binding.projectId,p]));
++    const base={...binding,taskId:id,definitionHash:task.definitionHash,executor:executor?.id??null,executorHash:executor?.hash??null};
++    const record=(status,extra={})=>{
++      const row={...base,status,...extra};
++      const result=save(structuredClone(row));
++      if(result?.then)throw fault('TASK_RECEIPT_NOT_COMMITTED');
++      return row;
++    };
++    const reject=reason=>record(reason==='CANCELLED'?'cancelled':reason==='STALE'?'stale':'blocked',{reason,finishedAt:now()});
++    if(active.has(key))return {...base,status:'blocked',reason:'IN_PROGRESS'};
++    if(locks.some(k=>occupied.has(k))||paths.some(p=>busy.has(p)))return reject('PATH_BUSY');
++    active.add(key);for(const k of locks)occupied.add(k);
++    try{
++      const denied=state();if(denied)return reject(denied);
++      if(task.predecessorIds.some(id=>blocked.has(id)))return reject('PREDECESSOR_BLOCKED');
++      if(task.unresolved?.length)return reject('UNRESOLVED');
++      if(!executor?.id||!digest(executor.hash)||executor.executionKind!==task.executionKind||typeof executor.run!=='function')return reject('CAPABILITY_MISSING');
++      const inputs=resolveInputs(task,basis.read,done);if(!inputs)return reject('MISSING_INPUT');
++      base.inputsHash=canonicalHash(inputs);
++      const context=canonicalHash([base.projectId,base.inputHash,base.developmentInputSha256,base.environmentHash,base.definitionHash,base.executorHash,base.executor,base.inputsHash]);
++      base.contextHash=context;
++      const prior=load(id);
++      const same=prior?.contextHash===context&&prior.projectId===base.projectId&&prior.taskId===id&&prior.definitionHash===task.definitionHash;
++      const sameAttempt=prior?.runId===runId&&prior?.planHash===plan.planHash&&prior.attempt===binding.attempt;
++      const changed=()=>state()??(executor.hash!==base.executorHash||canonicalHash(resolveInputs(task,basis.read,done))!==base.inputsHash?'STALE':null);
++      const args={task:structuredClone(task),inputs:structuredClone(inputs),binding:{...binding},signal};
++      const commit=(value,flags={})=>{
++        const invalidated=changed();if(invalidated)return reject(invalidated);
++        const accepted=outputs(task,value?.outputs);if(!accepted)throw fault('OUTPUT_MISSING');
++        return record('passed',{...flags,outputs:accepted,outputsHash:canonicalHash(accepted),usage:value.usage??null,finishedAt:now()});
++      };
++      if(prior?.status==='running'){
++        if(!same||!executor.recover)return reject('OUTCOME_UNKNOWN');
++        const recovered=await executor.recover({...args,prior});
++        if(!recovered||executor.validate?.(recovered)!==true)return reject('OUTCOME_UNKNOWN');
++        base.startedAt=prior.startedAt;return commit(recovered,{recovered:true});
++      }
++      if(prior?.reason==='OUTCOME_UNKNOWN')return reject('OUTCOME_UNKNOWN');
++      if(same&&prior.status==='passed'&&!invalid.has(id)&&outputs(task,prior.outputs)&&
++        canonicalHash(prior.outputs)===prior.outputsHash&&executor.validate?.(prior)===true){
++        base.startedAt=prior.startedAt;
++        return commit(prior,{reused:true,source:{runId:prior.runId,attempt:prior.attempt,planHash:prior.planHash}});
++      }
++      if(prior?.status==='passed'){
++        if(sameAttempt)return reject('STALE');
++        for(const hit of affectedTasks(null,plan,[id]))invalid.add(hit);
++      }
++      if(sameAttempt&&['failed','stale','cancelled'].includes(prior.status))return reject('ATTEMPT_CONSUMED');
++      if(exhausted())return reject('BUDGET_EXHAUSTED');
++      record('pending',{queuedAt:now()});
++      for(let retry=0;;retry++){
++        const issue=changed();if(issue)return reject(issue);
++        if(exhausted())return reject('BUDGET_EXHAUSTED');
++        base.startedAt=now();base.retry=retry;
++        record('running');dispatched++;
++        let value;
++        try{value=await executor.run({...args,retry});if(!outputs(task,value?.outputs))throw fault('OUTPUT_MISSING');}
++        catch(error){
++          const issue=state();if(issue)return reject(issue);
++          const failed=record('failed',{reason:error.code??'EXECUTOR_FAILED',finishedAt:now(),usage:error.usage??null});
++          if(!executor.retryable||!error.transient||retry>=(budget.maxRetries??0)||exhausted())return failed;
++          continue;
++        }
++        return commit(value);
++      }
++    }finally{active.delete(key);for(const k of locks)occupied.delete(k);}
++  }
++  for(const id of check.topologicalTaskIds){
++    const task=nodes.get(id);
++    if(!targets.has(id)){
++      if(task.predecessorIds.some(k=>blocked.has(k)))blocked.add(id);
++      continue;
++    }
++    const result=await visit(task);done.set(id,result);
++    if(result.status!=='passed')blocked.add(id);
++  }
++  const tasks=[...done.values()];
++  return {ok:tasks.every(row=>row.status==='passed'),tasks,executionScheduled:dispatched>0,dispatched};
++}
+
+--- code\agent-v1\server\core\task-execution.mjs
++++ code\agent-v1\server\core\task-execution.mjs
+@@ -0,0 +1,120 @@
++// The run owns these receipts. A frozen engineering plan and the approved
++// input retain their original bytes. Only the controller owns issuance IDs.
++import fs from 'node:fs';
++import path from 'node:path';
++import {writeJsonAtomic} from '../store.mjs';
++import {canonicalHash as hash} from '../requirements/identity-core.mjs';
++import {fileHash} from './publication-record.mjs';
++import {runReadyTasks} from '../engine2/development-task-runner.mjs';
++const failure=code=>Object.assign(Error(code),{code});
++const scope=({projectId,runId,planHash,attempt,inputHash,developmentInputSha256})=>({projectId,runId,planHash,attempt,inputHash,developmentInputSha256});
++const key=({attempt,stage})=>`${attempt}-${stage}`;
++function location(store,binding,stage){
++  if(!Number.isSafeInteger(binding.attempt)||binding.attempt<1||!['checks','publication'].includes(stage))throw failure('TASK_SCOPE_INVALID');
++  return path.join(store.runDir(binding.projectId,binding.runId),'task-execution',key({...binding,stage}));
++}
++function read(store,binding,pin){
++  const file=path.join(location(store,binding,pin.stage),'events.json');
++  if(!pin.sha256||fileHash(file)!==pin.sha256)throw failure('TASK_RECEIPT_CHANGED');
++  const data=JSON.parse(fs.readFileSync(file,'utf8'));
++  if(hash(scope(data))!==hash(scope(binding))||data.stage!==pin.stage||!Array.isArray(data.events))throw failure('TASK_RECEIPT_CHANGED');
++  return data;
++}
++function journal(store,binding,stage){
++  const {projectId,runId}=binding,dir=location(store,binding,stage),file=path.join(dir,'events.json');
++  const pins=()=>store.readRun(projectId,runId)?.taskReceipts??[];
++  const stamp={attempt:binding.attempt,stage};
++  const previous=pins().find(p=>key(p)===key(stamp));
++  const archive=previous?read(store,binding,previous):{...scope(binding),stage,events:[]};
++  if(!previous){
++    fs.mkdirSync(path.dirname(dir),{recursive:true});
++    try{fs.mkdirSync(dir);}catch(e){if(e.code==='EEXIST')throw failure('TASK_OUTCOME_UNKNOWN');throw e;}
++  }else if(!archive.complete)throw failure('TASK_OUTCOME_UNKNOWN');
++  function flush(){
++    writeJsonAtomic(file,archive);
++    const pin={...stamp,sha256:fileHash(file)};
++    store.updateRun(projectId,runId,{taskReceipts:[pin,...pins().filter(p=>key(p)!==key(pin))]});
++  }
++  return {archive,load:id=>archive.events.findLast(x=>x.taskId===id),save:row=>{
++    if(previous&&row.status==='running')throw failure('TASK_ATTEMPT_CONSUMED');
++    archive.events.push(row);flush();
++  },complete(){archive.complete=true;flush();}};
++}
++export function readTaskExecutions({store,projectId,runs,plan,inputSha256}){
++  const run=runs.find(r=>r.rdl?.developmentInputHash===inputSha256);
++  if(!plan?.current||!run?.taskReceipts?.length)return [];
++  return [...run.taskReceipts].sort((a,b)=>b.attempt-a.attempt||a.stage.localeCompare(b.stage)).flatMap(pin=>{
++    try{
++      const binding={projectId,runId:run.id,attempt:pin.attempt,inputHash:plan.source.inputHash,planHash:plan.planHash,developmentInputSha256:inputSha256};
++      const {events}=read(store,binding,pin);
++      const latest=new Map(events.map(event=>[event.taskId,event]));
++      return [...latest.values()].map(({taskId,status,reason,reused,recovered,inputsHash,outputsHash,startedAt,finishedAt,executor,usage})=>
++        ({taskId,status,reason,reused,recovered,inputsHash,outputsHash,startedAt,finishedAt,executor,usage,attempt:pin.attempt,runId:run.id}));
++    }catch{return [{runId:run.id,attempt:pin.attempt,unverified:true}];}
++  });
++}
++function taskFailure(result){
++  const failed=result.tasks.find(t=>t.status!=='passed');
++  return failure('TASK_'+(failed?.reason??'EXECUTION_FAILED'));
++}
++const environment=extra=>hash([process.platform,process.arch,process.version,extra]);
++// The registered checker service issues one immutable certificate for the
++// whole suite set. Its per-suite results are real controller digests. Never
++// invoke it separately for each node or reissue it in the publication phase.
++export async function runApplicationTasks({store,plan,binding,files,workspaceDir,signal,current,authorized,execute,inspect,context=[]}){
++  const {runId,projectId,profileHash}=binding;
++  const archive=journal(store,binding,'checks'),records=archive.archive;
++  const byId=new Map(files.map(f=>[f.artifactId,f]));
++  function readInput({artifactId}){
++    if(artifactId==='artifact.application-profile')return profileHash;
++    const file=byId.get(artifactId);if(!file)return null;
++    const actual=fileHash(path.join(workspaceDir,file.path));return file.sha256===actual?actual:null;
++  }
++  let checked,cause,attempted=false;
++  const candidate=()=>records.issuanceId?{issuanceId:records.issuanceId}:null;
++  const inspectOnce=()=>checked??=inspect(candidate());
++  async function observe(){
++    if(!candidate()){
++      if(attempted)throw cause??failure('TASK_CHECK_INCOMPLETE');
++      attempted=true;
++      try{
++        const issued=await execute();
++        if(!issued?.issuanceId)throw failure('TASK_CHECK_INCOMPLETE');
++        records.issuanceId=issued.issuanceId;
++      }catch(error){cause=error;throw error;}
++    }
++    return inspectOnce();
++  }
++  const adapters={};
++  for(const task of plan.nodes.filter(n=>['application-check','application-certificate'].includes(n.kind))){
++    const pin=task.sourcePins.find(p=>p.kind==='registered-independent-suite');
++    const proof=receipt=>pin?receipt.suites.find(s=>s.id===pin.id&&s.sha256===pin.contentHash)?.resultHash:receipt.sha256;
++    adapters[task.id]={id:pin?.id??'application.certificate',executionKind:'checker',hash:pin?.contentHash??task.definitionHash,
++      run:async()=>({outputs:[{artifactId:task.outputs[0].id,sha256:proof(await observe())}],usage:{calls:0}}),
++      validate:row=>Boolean(candidate()&&row.outputs[0].sha256===proof(inspectOnce()))};
++  }
++  const result=await runReadyTasks({plan,runId,adapters,signal,load:archive.load,save:archive.save,
++    basis:{...binding,authorized,current,environmentHash:environment([profileHash,context]),read:readInput}});
++  if(!result.ok)throw cause??taskFailure(result);
++  archive.complete();return candidate();
++}
++// Publication already has a single-use attempt directory. The service is the
++// only writer, and consumes the same hashes approved by decidePublication.
++export async function runPublicationTask({store,plan,binding,accepted,currentHash,authorized,current,publish}){
++  const archive=journal(store,binding,'publication');
++  const task=plan.nodes.find(n=>n.id==='development.publication');
++  const read=({artifactId})=>{
++    const pin=accepted.find(a=>a.artifactId===artifactId);return pin&&currentHash(pin)===pin.sha256?pin.sha256:null;
++  };
++  let value,cause;
++  const service={id:'studio.publication',executionKind:'service',hash:task.definitionHash,writes:['published-revision'],
++    async run(){
++      try{value=await publish();if(!value?.ok||!value.revision||!value.buildHash)throw failure('PUBLICATION_FAILED');}
++      catch(error){cause=error;throw error;}
++      return {outputs:[{artifactId:task.outputs[0].id,sha256:hash([value.revision,value.buildHash])}],usage:{calls:0}};
++    }};
++  const result=await runReadyTasks({plan,runId:binding.runId,basis:{...binding,read,authorized,current,environmentHash:environment('publication')},
++    adapters:{[task.id]:service},load:archive.load,save:archive.save});
++  if(!result.ok){if(value?.ok===false)return value;throw cause??taskFailure(result);}
++  archive.complete();return value;
++}
+
+code/agent-v1/server/harness/deepseek-executor.mjs
+355:             const checkInputs=harnessCheckInputs(task,changes);
+356:             applicationCandidate = await dispatchApplicationChecks({
+357:               ...checkInputs,
+358:               schedule:batch=>runApplicationTasks({...batch,store:this.store,workspaceDir:task.workspaceDir,signal:this.controller.signal,
+359:                 current:()=>this.store.readProject(projectId)?.rdlMode?.developmentInputHash===task.sourcePins.developmentInputSha256,
+360:                 authorized:()=>this.store.readProject(projectId)?.activeRunId===runId&&this.store.readRun(projectId,runId)?.status==='running',
+361:                 inspect:candidate=>this.applicationDelivery.candidateEvidence({projectId,candidate})}),
+362:               binding:{projectId,runId,attempt:number,planHash:task.taskPlanHash,inputHash:task.sourcePins.inputHash,
+363:                 profileHash:applicationProfile.profileHash,developmentInputSha256:task.sourcePins.developmentInputSha256},
+364:               businessChecker:checkInputs.plan.source.businessReadback?this.applicationDelivery.registeredBusinessCheck?.({projectId,packageDirectory}):null,
+365:               registered:this.applicationDelivery.registeredChecks?.() ?? [],
+366:               effectCheckers:checkInputs.plan.nodes.some(node=>node.kind==='presentation-effect-check') ?
+367:                 this.applicationDelivery.registeredEffectChecks?.({projectId,packageDirectory}) ?? [] : [],
+368:               gates:report.ok===true && gateInput?.inputHash===task.sourcePins.inputHash && gateInput.sha256===task.sourcePins.developmentInputSha256,
+369:               policy:!this.controller.signal.aborted && active.status==='running' && active.rdl?.developmentInputHash===task.sourcePins.developmentInputSha256 &&
+370:                 this.store.readProject(projectId).activeRunId===runId,
+371:               resources:fs.statSync(packageDirectory,{throwIfNoEntry:false})?.isDirectory()===true,
+372:               save:row=>{receipt.applicationDispatch=saveApplicationDispatch(this.store,row);},
+373:               verify:typeof this.applicationDelivery.verifyCandidate==='function' ? ()=>this.applicationDelivery.verifyCandidate({projectId,
+374:                 packageDirectory,evidenceDirectory:path.join(task.root,'application-verification')}) : null,
+375:             });
+376:             if (!applicationCandidate || typeof applicationCandidate.issuanceId !== 'string') {
+377:               throw fault('HARNESS_APPLICATION_CERTIFICATE_INVALID', 'Independent application verification returned no trusted issuance identity.');
+378:             }
+code/agent-v1/server/core/publication-runner.mjs
+151:       }
+152:       if (dispatch) {
+153:         requireMatch(dispatch.files.every(file=>file.sha256===pins.get(file.path)),
+154:           'PUBLICATION_DISPATCH_CHANGED','The verified application files differ from the assembly admitted for checking.');
+155:         if (harness) row.applicationDispatch = context.receipt.applicationDispatch;
+156:       }
+157:       const accepted = publicationInputs(plan).filter(item => pins.has(item.path)).map(item => ({...binding,...item,sha256:pins.get(item.path)}));
+158:       const currentHash=item=>fileHash(item.path===RDL_CHECKS_FILE?reportFile:path.join(workspaceDir,item.path));
+159:       Object.assign(row,decidePublication({plan,binding,accepted,verifiedEffectDispatch:dispatch,policy:row.policy,resources:row.resources,gates:row.gates,currentHash}));
+160:       if (!row.allowed) {
+161:         row.reasons.unshift(...checks.filter(item => item.level === 'fail').slice(0,5).map(item => ({code:item.id,message:item.message})),
+162:           ...freshness.reasons.map(({code,message}) => ({code,message})));
+163:         save('blocked');
+164:         return resultFor(row,checks);
+165:       }
+166:       save('admitted');
+167:       const publication=await runPublicationTask({store,plan,accepted,currentHash,authorized,current:adopted,
+168:         binding:{...binding,inputHash:plan.source.inputHash,developmentInputSha256:record.sha256},
+169:         publish:()=>publish({expectedBuildHash:row.expectedBuildHash,
+170:           publicationAttempt:{runId,attempt,planHash:plan.planHash,developmentInputSha256:record.sha256}})});
+171:       Object.assign(row,{revision:publication.revision,buildHash:publication.buildHash});
+172:       requireMatch(publication.buildHash === row.expectedBuildHash,'PUBLICATION_WORKSPACE_CHANGED','The published snapshot differs from the validated candidate.');
+173:       if (!publication.ok) {
+174:         row.reasons = publication.failedChecks.map(item => ({code:item.id,message:item.message}));
+175:         save('failed');
+176:         return publication;
+177:       }
+178:       if (profile) {
+179:         const certificate = await applicationDelivery.acceptPublished({projectId,candidate,revision:row.revision,buildHash:row.buildHash});
+180:         requireMatch(certificate?.required && certificate.ok,'PUBLICATION_CERTIFICATE_INVALID','The exact published application could not be certified.');
+181:         row.applicationCertified = true;
+182:       }
+183:       save('published');
+184:       return {...publication,applicationCertified:row.applicationCertified === true};
+code/agent-v1/server/engine2/application-check-dispatch.mjs
+70:       ...(effectTasks.length?{effectChecks}:{}),
+71:       taskIds:tasks.map(task=>task.id),capable:capable && !reasons.some(r=>['APPLICATION_DISPATCH_EFFECT_CHECK_REQUIRED','APPLICATION_DISPATCH_BUSINESS_REQUIRED'].includes(r.code)),
+72:       policy:policy===true,gates:gates===true,resources:available && !reasons.some(r=>r.code==='APPLICATION_DISPATCH_EFFECT_RESOURCE_BUSY'),
+73:       files:predecessors,...(adapter?{adapter}:{}),allowed:!reasons.length,reasons};
+74:     save(row);
+75:     if (reasons.length) throw Object.assign(new Error(reasons[0].message),{code:reasons[0].code});
+76:     return verify();
+77:   }
+78:   if(!reasons.length&&schedule)return schedule({plan,binding,files:predecessors,execute,
+79:     context:[businessChecker?.sha256??null,...effectCheckers.map(c=>c.sha256??null)]});
+80:   return execute();
+81: }

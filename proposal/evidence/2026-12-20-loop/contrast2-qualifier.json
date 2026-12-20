@@ -1,0 +1,1089 @@
+{
+  "tag": "contrast2-qualifier",
+  "source": "fresh-T",
+  "pid": "p_20261219_3ff008",
+  "archive": "shift1",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "key": "qualifier",
+  "revision": "82852a9fe9ec668c7f21b6bb22b3b2dbb14ee6eb8db552c47f734bb3c34437df",
+  "started": "2026-12-19T21:20:50.549Z",
+  "calls": [
+    {
+      "n": 1,
+      "hash": "4b54ae99fc30ccfab677a04c8d08dd4723ce8ac65281cbc62c335e6e47d9288b",
+      "kind": "Revise an existing composable business rules JSON spec according to the use",
+      "sourceHash": "b6bce5897dc09df65d1beda8c90ed78f486c505f9b204f1ac284db5b146855cd",
+      "content": "{\"rules\":{\"title\":\"夜班对调\",\"summary\":\"管理员按周次和星期录入每晚值班人并可锁定日期；同事或管理员选择两晚对调值班人，系统自动校验每人每周最多两次夜班、锁定日期不能调换。\",\"roles\":[\"管理员\",\"同事\"],\"tables\":[{\"key\":\"shifts\",\"label\":\"夜班\",\"fields\":[{\"key\":\"week\",\"label\":\"周次\",\"type\":\"integer\"},{\"key\":\"weekday\",\"label\":\"星期（1=周一，7=周日）\",\"type\":\"integer\"},{\"key\":\"person\",\"label\":\"值班人\",\"type\":\"text\"},{\"key\":\"locked\",\"label\":\"锁定\",\"type\":\"bool\"}],\"read\":[\"管理员\",\"同事\"]}],\"actions\":[{\"key\":\"createShift\",\"label\":\"录入夜班\",\"roles\":[\"管理员\"],\"inputs\":[{\"key\":\"week\",\"label\":\"周次\",\"type\":\"integer\"},{\"key\":\"weekday\",\"label\":\"星期（1=周一，7=周日）\",\"type\":\"integer\"},{\"key\":\"person\",\"label\":\"值班人\",\"type\":\"text\"}],\"checks\":[],\"effects\":[{\"op\":\"insert\",\"table\":\"shifts\",\"values\":{\"week\":\"week\",\"weekday\":\"weekday\",\"person\":\"person\",\"locked\":false}}]},{\"key\":\"lockShift\",\"label\":\"锁定日期\",\"roles\":[\"管理员\"],\"inputs\":[{\"key\":\"shiftId\",\"label\":\"夜班\",\"type\":\"text\",\"ref\":\"shifts\"}],\"checks\":[],\"effects\":[{\"op\":\"update\",\"table\":\"shifts\",\"where\":\"id == shiftId\",\"set\":{\"locked\":true}}]},{\"key\":\"unlockShift\",\"label\":\"解锁日期\",\"roles\":[\"管理员\"],\"inputs\":[{\"key\":\"shiftId\",\"label\":\"夜班\",\"type\":\"text\",\"ref\":\"shifts\"}],\"checks\":[],\"effects\":[{\"op\":\"update\",\"table\":\"shifts\",\"where\":\"id == shiftId\",\"set\":{\"locked\":false}}]},{\"key\":\"swapShifts\",\"label\":\"对调两晚\",\"roles\":[\"管理员\",\"同事\"],\"inputs\":[{\"key\":\"shiftA\",\"label\":\"第一晚\",\"type\":\"text\",\"ref\":\"shifts\"},{\"key\":\"shiftB\",\"label\":\"第二晚\",\"type\":\"text\",\"ref\":\"shifts\"}],\"checks\":[{\"when\":\"shiftA != shiftB\",\"message\":\"请选择两个不同的夜晚\"},{\"when\":\"!find(shifts, r => r.id == shiftA).locked\",\"message\":\"第一晚已锁定，不能调换\"},{\"when\":\"!find(shifts, r => r.id == shiftB).locked\",\"message\":\"第二晚已锁定，不能调换\"}],\"effects\":[{\"op\":\"update\",\"table\":\"shifts\",\"where\":\"id == shiftA\",\"set\":{\"person\":\"find(shifts, r => r.id == shiftB).person\"}},{\"op\":\"update\",\"table\":\"shifts\",\"where\":\"id == shiftB\",\"set\":{\"person\":\"find(shifts, r => r.id == shiftA).person\"}}]}],\"invariants\":[{\"key\":\"inv_valid\",\"label\":\"夜班信息须合法：周次≥1、星期为1–7、值班人不能为空\",\"when\":\"every(shifts, s => s.week >= 1 && s.weekday >= 1 && s.weekday <= 7 && nonBlank(s.person))\"},{\"key\":\"inv_unique\",\"label\":\"同一晚只能安排一名值班人\",\"when\":\"every(shifts, s => count(shifts, r => r.week == s.week && r.weekday == s.weekday) == 1)\"},{\"key\":\"inv_max2\",\"label\":\"每人每周最多两次夜班\",\"when\":\"every(shifts, s => count(shifts, r => r.person == s.person && r.week == s.week) <= 2)\"}],\"examples\":[{\"name\":\"管理员排班后同事成功对调\",\"steps\":[{\"action\":\"createShift\",\"input\":{\"id\":\"a\",\"week\":1,\"weekday\":1,\"person\":\"小李\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"b\",\"week\":1,\"weekday\":2,\"person\":\"小张\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"c\",\"week\":1,\"weekday\":3,\"person\":\"小王\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"d\",\"week\":1,\"weekday\":4,\"person\":\"小李\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"e\",\"week\":1,\"weekday\":5,\"person\":\"小张\"},\"expect\":\"allowed\"},{\"action\":\"swapShifts\",\"input\":{\"shiftA\":\"b\",\"shiftB\":\"c\"},\"expect\":\"allowed\"}]},{\"name\":\"取消连班限制后连续两晚对调成功\",\"steps\":[{\"action\":\"createShift\",\"input\":{\"id\":\"a\",\"week\":1,\"weekday\":1,\"person\":\"小李\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"b\",\"week\":1,\"weekday\":2,\"person\":\"小张\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"c\",\"week\":1,\"weekday\":3,\"person\":\"小王\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"d\",\"week\":1,\"weekday\":4,\"person\":\"小李\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"e\",\"week\":1,\"weekday\":5,\"person\":\"小张\"},\"expect\":\"allowed\"},{\"action\":\"swapShifts\",\"input\":{\"shiftA\":\"a\",\"shiftB\":\"c\"},\"expect\":\"allowed\"}]},{\"name\":\"锁定日期不能对调\",\"steps\":[{\"action\":\"createShift\",\"input\":{\"id\":\"a\",\"week\":1,\"weekday\":1,\"person\":\"小李\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"b\",\"week\":1,\"weekday\":2,\"person\":\"小张\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"c\",\"week\":1,\"weekday\":3,\"person\":\"小王\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"d\",\"week\":1,\"weekday\":4,\"person\":\"小李\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"e\",\"week\":1,\"weekday\":5,\"person\":\"小张\"},\"expect\":\"allowed\"},{\"action\":\"lockShift\",\"input\":{\"shiftId\":\"b\"},\"expect\":\"allowed\"},{\"action\":\"swapShifts\",\"input\":{\"shiftA\":\"a\",\"shiftB\":\"b\"},\"expect\":\"denied\"}]}]}}",
+      "ms": 0
+    }
+  ],
+  "liveCalls": 0,
+  "unexpected": 0,
+  "approved": false,
+  "steps": [
+    {
+      "op": "before",
+      "side": "main",
+      "world": "432ca1d10ac051a1de59fad4fc19e5c3a8f3552f1326610ad6a615ef50b4b8bb",
+      "revision": 0,
+      "as": "role.r1",
+      "rows": []
+    },
+    {
+      "op": "start",
+      "side": "new",
+      "world": "432ca1d10ac051a1de59fad4fc19e5c3a8f3552f1326610ad6a615ef50b4b8bb",
+      "revision": 1,
+      "as": "role.r1",
+      "rows": []
+    },
+    {
+      "op": "old",
+      "side": "old",
+      "world": "432ca1d10ac051a1de59fad4fc19e5c3a8f3552f1326610ad6a615ef50b4b8bb",
+      "revision": 0,
+      "as": "role.r1",
+      "rows": []
+    },
+    {
+      "op": "restart",
+      "side": "new",
+      "world": "432ca1d10ac051a1de59fad4fc19e5c3a8f3552f1326610ad6a615ef50b4b8bb",
+      "revision": 1,
+      "as": "role.r1",
+      "rows": []
+    },
+    {
+      "op": "return",
+      "side": "main",
+      "world": "432ca1d10ac051a1de59fad4fc19e5c3a8f3552f1326610ad6a615ef50b4b8bb",
+      "revision": 0,
+      "as": "role.r1",
+      "rows": []
+    }
+  ],
+  "text": "取消不能连上两个晚班的限制，改为不能连上三个晚班。",
+  "base": {
+    "working": {
+      "revision": 2,
+      "hash": "64d37f32aa892d73e4f7dc9eb6f7a9ff14a413483b1fc901113424133b596c05",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T20:24:08.272Z"
+    },
+    "world": "432ca1d10ac051a1de59fad4fc19e5c3a8f3552f1326610ad6a615ef50b4b8bb",
+    "business": {
+      "subjectKey": "b5ae43fdf5bc22bbc38bc8f9418c99b82976296b25cbc499de4a42ad3b78620c",
+      "status": "unmeasured",
+      "cases": [
+        "0ac52ce7a9e58b451c83b5f7",
+        "64c9148b362e8f7eb031a40b",
+        "a5c9346e04e3da8add9a7fbb"
+      ],
+      "checks": [
+        {
+          "caseId": "0ac52ce7a9e58b451c83b5f7",
+          "path": "unverifiedClause",
+          "subjectKey": "b5ae43fdf5bc22bbc38bc8f9418c99b82976296b25cbc499de4a42ad3b78620c",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "每人每周最多两次夜班"
+          },
+          "uncertain": true,
+          "status": "unmeasured",
+          "reason": "no-receipt"
+        },
+        {
+          "caseId": "64c9148b362e8f7eb031a40b",
+          "path": "unverifiedClause",
+          "subjectKey": "b5ae43fdf5bc22bbc38bc8f9418c99b82976296b25cbc499de4a42ad3b78620c",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "不能连续两晚"
+          },
+          "uncertain": true,
+          "status": "unmeasured",
+          "reason": "no-receipt"
+        },
+        {
+          "caseId": "a5c9346e04e3da8add9a7fbb",
+          "path": "unverifiedClause",
+          "subjectKey": "b5ae43fdf5bc22bbc38bc8f9418c99b82976296b25cbc499de4a42ad3b78620c",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "锁定的日期不能调换"
+          },
+          "uncertain": true,
+          "status": "unmeasured",
+          "reason": "no-receipt"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "管理员",
+          "text": "录入夜班、锁定日期、解锁日期、对调两晚",
+          "key": "role.r1"
+        },
+        {
+          "label": "同事",
+          "text": "对调两晚",
+          "key": "role.r2"
+        },
+        {
+          "label": "规则",
+          "text": "夜班信息须合法：周次≥1、星期为1–7、值班人不能为空",
+          "key": "invariant.rules.inv_valid"
+        },
+        {
+          "label": "规则",
+          "text": "同一晚只能安排一名值班人",
+          "key": "invariant.rules.inv_unique"
+        },
+        {
+          "label": "规则",
+          "text": "每人每周最多两次夜班",
+          "key": "invariant.rules.inv_max2"
+        },
+        {
+          "label": "规则",
+          "text": "同一人不能连续两晚值班",
+          "key": "invariant.rules.inv_consecutive"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「每人每周最多两次夜班」，另有 2 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "管理员 · 可查看夜班",
+        "录入夜班 · 周次、星期（1=周一，7=周日）、值班人",
+        "对调两晚 · 第一晚、第二晚",
+        "同事 · 可查看夜班",
+        "对调两晚 · 请选择两个不同的夜晚",
+        "对调两晚 · 第一晚已锁定，不能调换",
+        "对调两晚 · 第二晚已锁定，不能调换",
+        "暂未核实：不能连续两晚",
+        "暂未核实：锁定的日期不能调换"
+      ]
+    },
+    "role": "role.r1",
+    "rows": []
+  },
+  "preview": {
+    "receipt": {
+      "candidateId": "linked-display-6f5b66608f445bc7276ac136",
+      "proposalHash": "fbdf6ac7047b8aa1096057930cd96a7e0536eb9bf855a483e98b9de2b5f13b09"
+    },
+    "rule": {
+      "kind": "composable",
+      "nextRules": {
+        "title": "夜班对调",
+        "summary": "管理员按周次和星期录入每晚值班人并可锁定日期；同事或管理员选择两晚对调值班人，系统自动校验每人每周最多两次夜班、锁定日期不能调换。",
+        "roles": [
+          "管理员",
+          "同事"
+        ],
+        "tables": [
+          {
+            "key": "shifts",
+            "label": "夜班",
+            "fields": [
+              {
+                "key": "week",
+                "label": "周次",
+                "type": "integer"
+              },
+              {
+                "key": "weekday",
+                "label": "星期（1=周一，7=周日）",
+                "type": "integer"
+              },
+              {
+                "key": "person",
+                "label": "值班人",
+                "type": "text"
+              },
+              {
+                "key": "locked",
+                "label": "锁定",
+                "type": "bool"
+              }
+            ],
+            "read": [
+              "管理员",
+              "同事"
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "key": "createShift",
+            "label": "录入夜班",
+            "roles": [
+              "管理员"
+            ],
+            "inputs": [
+              {
+                "key": "week",
+                "label": "周次",
+                "type": "integer"
+              },
+              {
+                "key": "weekday",
+                "label": "星期（1=周一，7=周日）",
+                "type": "integer"
+              },
+              {
+                "key": "person",
+                "label": "值班人",
+                "type": "text"
+              }
+            ],
+            "checks": [],
+            "effects": [
+              {
+                "op": "insert",
+                "table": "shifts",
+                "values": {
+                  "week": "week",
+                  "weekday": "weekday",
+                  "person": "person",
+                  "locked": false
+                }
+              }
+            ]
+          },
+          {
+            "key": "lockShift",
+            "label": "锁定日期",
+            "roles": [
+              "管理员"
+            ],
+            "inputs": [
+              {
+                "key": "shiftId",
+                "label": "夜班",
+                "type": "text",
+                "ref": "shifts"
+              }
+            ],
+            "checks": [],
+            "effects": [
+              {
+                "op": "update",
+                "table": "shifts",
+                "where": "id == shiftId",
+                "set": {
+                  "locked": true
+                }
+              }
+            ]
+          },
+          {
+            "key": "unlockShift",
+            "label": "解锁日期",
+            "roles": [
+              "管理员"
+            ],
+            "inputs": [
+              {
+                "key": "shiftId",
+                "label": "夜班",
+                "type": "text",
+                "ref": "shifts"
+              }
+            ],
+            "checks": [],
+            "effects": [
+              {
+                "op": "update",
+                "table": "shifts",
+                "where": "id == shiftId",
+                "set": {
+                  "locked": false
+                }
+              }
+            ]
+          },
+          {
+            "key": "swapShifts",
+            "label": "对调两晚",
+            "roles": [
+              "管理员",
+              "同事"
+            ],
+            "inputs": [
+              {
+                "key": "shiftA",
+                "label": "第一晚",
+                "type": "text",
+                "ref": "shifts"
+              },
+              {
+                "key": "shiftB",
+                "label": "第二晚",
+                "type": "text",
+                "ref": "shifts"
+              }
+            ],
+            "checks": [
+              {
+                "when": "shiftA != shiftB",
+                "message": "请选择两个不同的夜晚"
+              },
+              {
+                "when": "!find(shifts, r => r.id == shiftA).locked",
+                "message": "第一晚已锁定，不能调换"
+              },
+              {
+                "when": "!find(shifts, r => r.id == shiftB).locked",
+                "message": "第二晚已锁定，不能调换"
+              }
+            ],
+            "effects": [
+              {
+                "op": "update",
+                "table": "shifts",
+                "where": "id == shiftA",
+                "set": {
+                  "person": "find(shifts, r => r.id == shiftB).person"
+                }
+              },
+              {
+                "op": "update",
+                "table": "shifts",
+                "where": "id == shiftB",
+                "set": {
+                  "person": "find(shifts, r => r.id == shiftA).person"
+                }
+              }
+            ]
+          }
+        ],
+        "invariants": [
+          {
+            "key": "inv_valid",
+            "label": "夜班信息须合法：周次≥1、星期为1–7、值班人不能为空",
+            "when": "every(shifts, s => s.week >= 1 && s.weekday >= 1 && s.weekday <= 7 && nonBlank(s.person))"
+          },
+          {
+            "key": "inv_unique",
+            "label": "同一晚只能安排一名值班人",
+            "when": "every(shifts, s => count(shifts, r => r.week == s.week && r.weekday == s.weekday) == 1)"
+          },
+          {
+            "key": "inv_max2",
+            "label": "每人每周最多两次夜班",
+            "when": "every(shifts, s => count(shifts, r => r.person == s.person && r.week == s.week) <= 2)"
+          }
+        ],
+        "examples": [
+          {
+            "name": "管理员排班后同事成功对调",
+            "steps": [
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "a",
+                  "week": 1,
+                  "weekday": 1,
+                  "person": "小李"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "b",
+                  "week": 1,
+                  "weekday": 2,
+                  "person": "小张"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "c",
+                  "week": 1,
+                  "weekday": 3,
+                  "person": "小王"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "d",
+                  "week": 1,
+                  "weekday": 4,
+                  "person": "小李"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "e",
+                  "week": 1,
+                  "weekday": 5,
+                  "person": "小张"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "swapShifts",
+                "input": {
+                  "shiftA": "b",
+                  "shiftB": "c"
+                },
+                "expect": "allowed"
+              }
+            ]
+          },
+          {
+            "name": "取消连班限制后连续两晚对调成功",
+            "steps": [
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "a",
+                  "week": 1,
+                  "weekday": 1,
+                  "person": "小李"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "b",
+                  "week": 1,
+                  "weekday": 2,
+                  "person": "小张"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "c",
+                  "week": 1,
+                  "weekday": 3,
+                  "person": "小王"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "d",
+                  "week": 1,
+                  "weekday": 4,
+                  "person": "小李"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "e",
+                  "week": 1,
+                  "weekday": 5,
+                  "person": "小张"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "swapShifts",
+                "input": {
+                  "shiftA": "a",
+                  "shiftB": "c"
+                },
+                "expect": "allowed"
+              }
+            ]
+          },
+          {
+            "name": "锁定日期不能对调",
+            "steps": [
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "a",
+                  "week": 1,
+                  "weekday": 1,
+                  "person": "小李"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "b",
+                  "week": 1,
+                  "weekday": 2,
+                  "person": "小张"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "c",
+                  "week": 1,
+                  "weekday": 3,
+                  "person": "小王"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "d",
+                  "week": 1,
+                  "weekday": 4,
+                  "person": "小李"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "e",
+                  "week": 1,
+                  "weekday": 5,
+                  "person": "小张"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "lockShift",
+                "input": {
+                  "shiftId": "b"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "swapShifts",
+                "input": {
+                  "shiftA": "a",
+                  "shiftB": "b"
+                },
+                "expect": "denied"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "comparison": "preview-882f97f6-98b8-496c-84a9-6cc18c97df07",
+    "basis": {
+      "worldHash": "432ca1d10ac051a1de59fad4fc19e5c3a8f3552f1326610ad6a615ef50b4b8bb",
+      "roleId": "role.r1"
+    },
+    "working": {
+      "revision": 2,
+      "hash": "944677b1809a75db9be5b30b0b508db4d1f2dc7b77882262302775c6f40586ca",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:20:51.094Z"
+    },
+    "checks": {
+      "status": "passed",
+      "count": 3,
+      "businessStatus": "unmeasured"
+    },
+    "impact": {
+      "edits": [
+        {
+          "kind": "condition",
+          "change": "removed",
+          "name": "同一人不能连续两晚值班"
+        }
+      ],
+      "tables": 1,
+      "actions": 4,
+      "invariants": 3
+    },
+    "usage": null
+  },
+  "start": {
+    "working": {
+      "revision": 2,
+      "hash": "944677b1809a75db9be5b30b0b508db4d1f2dc7b77882262302775c6f40586ca",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:20:51.094Z"
+    },
+    "world": "432ca1d10ac051a1de59fad4fc19e5c3a8f3552f1326610ad6a615ef50b4b8bb",
+    "business": {
+      "subjectKey": "8ffa2e9eecc64f95db4436c557a941c7218e36a3f032680e6942f41422575c7f",
+      "status": "unmeasured",
+      "cases": [
+        "0ac52ce7a9e58b451c83b5f7",
+        "64c9148b362e8f7eb031a40b",
+        "a5c9346e04e3da8add9a7fbb",
+        "696f3c3b0e1c294f74e3d8d5",
+        "0457b6f5cc8ac682a0ffb8cd"
+      ],
+      "checks": [
+        {
+          "caseId": "0ac52ce7a9e58b451c83b5f7",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "每人每周最多两次夜班"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "8ffa2e9eecc64f95db4436c557a941c7218e36a3f032680e6942f41422575c7f"
+        },
+        {
+          "caseId": "64c9148b362e8f7eb031a40b",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "不能连续两晚"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "8ffa2e9eecc64f95db4436c557a941c7218e36a3f032680e6942f41422575c7f"
+        },
+        {
+          "caseId": "a5c9346e04e3da8add9a7fbb",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "锁定的日期不能调换"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "8ffa2e9eecc64f95db4436c557a941c7218e36a3f032680e6942f41422575c7f"
+        },
+        {
+          "caseId": "696f3c3b0e1c294f74e3d8d5",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "取消不能连上两个晚班的限制"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "8ffa2e9eecc64f95db4436c557a941c7218e36a3f032680e6942f41422575c7f"
+        },
+        {
+          "caseId": "0457b6f5cc8ac682a0ffb8cd",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "改为不能连上三个晚班"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "8ffa2e9eecc64f95db4436c557a941c7218e36a3f032680e6942f41422575c7f"
+        }
+      ],
+      "elapsedMs": 0,
+      "basis": [
+        {
+          "id": "0ac52ce7a9e58b451c83b5f7",
+          "sourceId": "source.user.1",
+          "start": 38,
+          "end": 48,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "64c9148b362e8f7eb031a40b",
+          "sourceId": "source.user.1",
+          "start": 49,
+          "end": 55,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "a5c9346e04e3da8add9a7fbb",
+          "sourceId": "source.user.1",
+          "start": 56,
+          "end": 65,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "696f3c3b0e1c294f74e3d8d5",
+          "sourceId": "source.evolution.linked-display-6f5b66608f445bc7276ac136",
+          "start": 0,
+          "end": 13,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        },
+        {
+          "id": "0457b6f5cc8ac682a0ffb8cd",
+          "sourceId": "source.evolution.linked-display-6f5b66608f445bc7276ac136",
+          "start": 14,
+          "end": 24,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "管理员",
+          "text": "录入夜班、锁定日期、解锁日期、对调两晚",
+          "key": "role.r1"
+        },
+        {
+          "label": "同事",
+          "text": "对调两晚",
+          "key": "role.r2"
+        },
+        {
+          "label": "规则",
+          "text": "夜班信息须合法：周次≥1、星期为1–7、值班人不能为空",
+          "key": "invariant.rules.inv_valid"
+        },
+        {
+          "label": "规则",
+          "text": "同一晚只能安排一名值班人",
+          "key": "invariant.rules.inv_unique"
+        },
+        {
+          "label": "规则",
+          "text": "每人每周最多两次夜班",
+          "key": "invariant.rules.inv_max2"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「每人每周最多两次夜班」，另有 4 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "管理员 · 可查看夜班",
+        "录入夜班 · 周次、星期（1=周一，7=周日）、值班人",
+        "对调两晚 · 第一晚、第二晚",
+        "同事 · 可查看夜班",
+        "对调两晚 · 请选择两个不同的夜晚",
+        "对调两晚 · 第一晚已锁定，不能调换",
+        "对调两晚 · 第二晚已锁定，不能调换",
+        "暂未核实：不能连续两晚",
+        "暂未核实：锁定的日期不能调换",
+        "暂未核实：取消不能连上两个晚班的限制",
+        "暂未核实：改为不能连上三个晚班"
+      ]
+    },
+    "role": "role.r1",
+    "rows": []
+  },
+  "old": {
+    "working": {
+      "revision": 2,
+      "hash": "64d37f32aa892d73e4f7dc9eb6f7a9ff14a413483b1fc901113424133b596c05",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T20:24:08.272Z"
+    },
+    "world": "432ca1d10ac051a1de59fad4fc19e5c3a8f3552f1326610ad6a615ef50b4b8bb",
+    "business": {
+      "subjectKey": "b5ae43fdf5bc22bbc38bc8f9418c99b82976296b25cbc499de4a42ad3b78620c",
+      "status": "unmeasured",
+      "cases": [
+        "0ac52ce7a9e58b451c83b5f7",
+        "64c9148b362e8f7eb031a40b",
+        "a5c9346e04e3da8add9a7fbb"
+      ],
+      "checks": [
+        {
+          "caseId": "0ac52ce7a9e58b451c83b5f7",
+          "path": "unverifiedClause",
+          "subjectKey": "b5ae43fdf5bc22bbc38bc8f9418c99b82976296b25cbc499de4a42ad3b78620c",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "每人每周最多两次夜班"
+          },
+          "uncertain": true,
+          "status": "unmeasured",
+          "reason": "no-receipt"
+        },
+        {
+          "caseId": "64c9148b362e8f7eb031a40b",
+          "path": "unverifiedClause",
+          "subjectKey": "b5ae43fdf5bc22bbc38bc8f9418c99b82976296b25cbc499de4a42ad3b78620c",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "不能连续两晚"
+          },
+          "uncertain": true,
+          "status": "unmeasured",
+          "reason": "no-receipt"
+        },
+        {
+          "caseId": "a5c9346e04e3da8add9a7fbb",
+          "path": "unverifiedClause",
+          "subjectKey": "b5ae43fdf5bc22bbc38bc8f9418c99b82976296b25cbc499de4a42ad3b78620c",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "锁定的日期不能调换"
+          },
+          "uncertain": true,
+          "status": "unmeasured",
+          "reason": "no-receipt"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "管理员",
+          "text": "录入夜班、锁定日期、解锁日期、对调两晚",
+          "key": "role.r1"
+        },
+        {
+          "label": "同事",
+          "text": "对调两晚",
+          "key": "role.r2"
+        },
+        {
+          "label": "规则",
+          "text": "夜班信息须合法：周次≥1、星期为1–7、值班人不能为空",
+          "key": "invariant.rules.inv_valid"
+        },
+        {
+          "label": "规则",
+          "text": "同一晚只能安排一名值班人",
+          "key": "invariant.rules.inv_unique"
+        },
+        {
+          "label": "规则",
+          "text": "每人每周最多两次夜班",
+          "key": "invariant.rules.inv_max2"
+        },
+        {
+          "label": "规则",
+          "text": "同一人不能连续两晚值班",
+          "key": "invariant.rules.inv_consecutive"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「每人每周最多两次夜班」，另有 2 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "管理员 · 可查看夜班",
+        "录入夜班 · 周次、星期（1=周一，7=周日）、值班人",
+        "对调两晚 · 第一晚、第二晚",
+        "同事 · 可查看夜班",
+        "对调两晚 · 请选择两个不同的夜晚",
+        "对调两晚 · 第一晚已锁定，不能调换",
+        "对调两晚 · 第二晚已锁定，不能调换",
+        "暂未核实：不能连续两晚",
+        "暂未核实：锁定的日期不能调换"
+      ]
+    },
+    "role": "role.r1",
+    "rows": []
+  },
+  "end": {
+    "working": {
+      "revision": 2,
+      "hash": "944677b1809a75db9be5b30b0b508db4d1f2dc7b77882262302775c6f40586ca",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:20:51.094Z"
+    },
+    "world": "432ca1d10ac051a1de59fad4fc19e5c3a8f3552f1326610ad6a615ef50b4b8bb",
+    "business": {
+      "subjectKey": "8ffa2e9eecc64f95db4436c557a941c7218e36a3f032680e6942f41422575c7f",
+      "status": "unmeasured",
+      "cases": [
+        "0ac52ce7a9e58b451c83b5f7",
+        "64c9148b362e8f7eb031a40b",
+        "a5c9346e04e3da8add9a7fbb",
+        "696f3c3b0e1c294f74e3d8d5",
+        "0457b6f5cc8ac682a0ffb8cd"
+      ],
+      "checks": [
+        {
+          "caseId": "0ac52ce7a9e58b451c83b5f7",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "每人每周最多两次夜班"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "8ffa2e9eecc64f95db4436c557a941c7218e36a3f032680e6942f41422575c7f"
+        },
+        {
+          "caseId": "64c9148b362e8f7eb031a40b",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "不能连续两晚"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "8ffa2e9eecc64f95db4436c557a941c7218e36a3f032680e6942f41422575c7f"
+        },
+        {
+          "caseId": "a5c9346e04e3da8add9a7fbb",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "锁定的日期不能调换"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "8ffa2e9eecc64f95db4436c557a941c7218e36a3f032680e6942f41422575c7f"
+        },
+        {
+          "caseId": "696f3c3b0e1c294f74e3d8d5",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "取消不能连上两个晚班的限制"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "8ffa2e9eecc64f95db4436c557a941c7218e36a3f032680e6942f41422575c7f"
+        },
+        {
+          "caseId": "0457b6f5cc8ac682a0ffb8cd",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "改为不能连上三个晚班"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "8ffa2e9eecc64f95db4436c557a941c7218e36a3f032680e6942f41422575c7f"
+        }
+      ],
+      "elapsedMs": 0,
+      "basis": [
+        {
+          "id": "0ac52ce7a9e58b451c83b5f7",
+          "sourceId": "source.user.1",
+          "start": 38,
+          "end": 48,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "64c9148b362e8f7eb031a40b",
+          "sourceId": "source.user.1",
+          "start": 49,
+          "end": 55,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "a5c9346e04e3da8add9a7fbb",
+          "sourceId": "source.user.1",
+          "start": 56,
+          "end": 65,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "696f3c3b0e1c294f74e3d8d5",
+          "sourceId": "source.evolution.linked-display-6f5b66608f445bc7276ac136",
+          "start": 0,
+          "end": 13,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        },
+        {
+          "id": "0457b6f5cc8ac682a0ffb8cd",
+          "sourceId": "source.evolution.linked-display-6f5b66608f445bc7276ac136",
+          "start": 14,
+          "end": 24,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "管理员",
+          "text": "录入夜班、锁定日期、解锁日期、对调两晚",
+          "key": "role.r1"
+        },
+        {
+          "label": "同事",
+          "text": "对调两晚",
+          "key": "role.r2"
+        },
+        {
+          "label": "规则",
+          "text": "夜班信息须合法：周次≥1、星期为1–7、值班人不能为空",
+          "key": "invariant.rules.inv_valid"
+        },
+        {
+          "label": "规则",
+          "text": "同一晚只能安排一名值班人",
+          "key": "invariant.rules.inv_unique"
+        },
+        {
+          "label": "规则",
+          "text": "每人每周最多两次夜班",
+          "key": "invariant.rules.inv_max2"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「每人每周最多两次夜班」，另有 4 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "管理员 · 可查看夜班",
+        "录入夜班 · 周次、星期（1=周一，7=周日）、值班人",
+        "对调两晚 · 第一晚、第二晚",
+        "同事 · 可查看夜班",
+        "对调两晚 · 请选择两个不同的夜晚",
+        "对调两晚 · 第一晚已锁定，不能调换",
+        "对调两晚 · 第二晚已锁定，不能调换",
+        "暂未核实：不能连续两晚",
+        "暂未核实：锁定的日期不能调换",
+        "暂未核实：取消不能连上两个晚班的限制",
+        "暂未核实：改为不能连上三个晚班"
+      ]
+    },
+    "role": "role.r1",
+    "rows": []
+  },
+  "ok": true,
+  "intact": true,
+  "knownTokens": 0,
+  "finished": "2026-12-19T21:20:52.823Z"
+}

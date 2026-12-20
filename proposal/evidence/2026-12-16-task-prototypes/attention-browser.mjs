@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {synthetic,designs,file,launch,save} from './fixtures.mjs';
+const plans=Object.fromEntries(Object.entries(designs).map(([k,v])=>[k,{...v,search:true}]));
+Object.assign(plans.thread,{groups:{label:'讨论组',create:'新建讨论组',post:'发到组内'},pending:['语音']});
+const {seed,app,calls}=await synthetic(plans),browser=await launch(),page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN'});
+const errors=[],checks=[],builds=[];page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.method()==='POST'&&/build|delivery|generate/.test(r.url()))builds.push(r.url())});
+const loc=s=>page.locator(s),idle=()=>loc('.studio-bp[aria-busy=false] .tf-app').waitFor();
+const open=async key=>{const id=await seed(key);await page.goto(app.baseUrl+'/?lang=zh-CN&project='+id);await idle();return id;};
+const draft=loc('.tf-compose textarea'),log=loc('.tf-messages'),select=async n=>{await loc('.studio-bp-host select').selectOption(typeof n==='string'?n:'role.owner'+(n>1?'#'+n:''));await idle();};
+const message=async text=>{await draft.fill(text);await draft.press('Enter');await log.getByText(text,{exact:true}).waitFor();};
+const hit=t=>loc('.tf-contact').filter({hasText:t}),choose=t=>hit(t).click(),match=loc('.tf-search');
+const shot=name=>page.screenshot({path:file('attention-'+name+'.png')});
+const check=async()=>{assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('.tf-app,.tf-contact,.tf-inbox-head')].every(e=>e.scrollWidth<=e.clientWidth+1)));};
+try{
+ const id=await open('thread');const count=calls.length;
+ await choose('许晨');await message('会议几点？');await draft.fill('给许晨的草稿');
+ await choose('陈舟');await message('周末有空吗');await draft.fill('给陈舟的草稿');
+ await select(2);await choose('林夏');await message('下午五点');await message('改到六点');await select(1);
+ assert.equal(await draft.inputValue(),'给陈舟的草稿');assert.equal(await hit('许晨').locator('.tf-new-count').count(),1,'show new messages even if a draft masks the latest text');
+ assert.equal(await hit('许晨').locator('.tf-new-count').innerText(),'2');await shot('draft');await check();await page.reload();await idle();assert.equal(await loc('.tf-new-count').innerText(),'2');
+ await page.goto(app.baseUrl+'/?lang=en&project='+id);await idle();assert.match(await loc('.tf-new-count').getAttribute('aria-label'),/2 new/);await check();
+ await choose('许晨');assert.equal(await draft.inputValue(),'给许晨的草稿');assert.equal(await loc('.tf-new-count').count(),0);await match.fill('五点');assert.equal(await loc('.tf-message:visible').count(),1);
+ await select(2);await message('改到七点');await select(1);assert.equal(await match.inputValue(),'五点');assert.equal(await loc('.tf-new-count').innerText(),'1');await match.fill('');assert.equal(await loc('.tf-new-count').count(),0);assert.equal(await loc('.tf-message:visible').count(),4);
+ await loc('.tf-new-group').click();await loc('.tf-group-form input[name=name]').fill('周末徒步');for(const i of [0,1])await loc('.tf-group-form input[type=checkbox]').nth(i).check();await loc('.tf-group-form button[type=submit]').click();await idle();await message('能提前出发吗？');await choose('陈舟');await select(3);await choose('周末徒步');await message('早一小时吧');await select(4);assert.equal(await loc('.tf-new-count').count(),0);await select(1);assert.equal(await hit('周末徒步').locator('.tf-new-count').innerText(),'1');await choose('周末徒步');assert.equal(await loc('.tf-new-count').count(),0);await check();assert.equal(calls.length,count);
+ checks.push('Draft in each direct chat survives role switch, reload and English. Counts distinguish incoming group posts and direct replies, stay during a filtered view, clear on open, and never appear for an outsider.');
+ await open('reserve');const create=async name=>{await loc('[name=f1]').selectOption({label:name});await loc('[name=f2]').fill('2030-04-15');await loc('[name=f3]').selectOption({label:'上午'});await loc('.tf-create button[type=submit]').click();await idle()};
+ await create('望山');await create('听雨');await select('role.receiver');await loc('.tf-row').filter({hasText:'听雨'}).getByRole('button',{name:'确认'}).click();await idle();await match.fill('听雨');await check();
+ assert.equal(await loc('.tf-row:visible').count(),1);assert.deepEqual(await loc('.tf-column h3').allInnerTexts(),['待确认 · 0','已确认 · 1']);assert.match(await loc('.tf-total').innerText(),/1\s*\/\s*2/);await shot('board');
+ await match.fill('9999');assert.equal(await loc('.tf-row:visible').count(),0);assert.ok(await loc('.tf-no-results').isVisible());await match.fill('');assert.equal(await loc('.tf-row:visible').count(),2);assert.deepEqual(await loc('.tf-column h3').allInnerTexts(),['待确认 · 1','已确认 · 1']);
+ await open('dispatch');for(const name of ['南楼','北楼']){await loc('[name=target]').selectOption({label:'李师傅 · 2'});await loc('[name=f1]').fill(name);await loc('[name=f2]').fill('漏水');await loc('.tf-create button[type=submit]').click();await idle();}await match.fill('北');assert.match(await loc('.tf-total').innerText(),/1\s*\/\s*2/);assert.equal(await loc('.tf-row:visible').count(),1);await match.press('Escape');assert.equal(await loc('.tf-row:visible').count(),2);await check();
+ checks.push('Filtered board, empty results and reset match the number of visible cards, individually and overall. Filtered list clears with Escape.');
+ assert.deepEqual(errors,[]);assert.deepEqual(builds,[]);assert.equal(calls.filter(c=>c.type==='fixture').length,3);assert.equal(calls.filter(c=>c.type==='unexpected').length,0);
+ save('attention-browser',{source:'local synthetic responses, temporary data, 1280x800 Chrome',checks,calls,errors,builds});console.log(checks);
+}catch(e){await shot('debug');throw e}finally{await browser.close();await app.close();}

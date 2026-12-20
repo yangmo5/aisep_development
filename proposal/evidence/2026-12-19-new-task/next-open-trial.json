@@ -1,0 +1,247 @@
+{
+  "schema": "aisep-prototype-trial-session/1",
+  "version": "2adaf35e5de766d1bd24dad3edc7687ec44d7eb33da914e1cd5d889cbf3f9589",
+  "revision": 0,
+  "title": "手工皂晾制与可售标记",
+  "scope": "记录每批皂的制作日期；制作当天算第1天，满28天当天才可标记为可售，未满28天禁止标记。",
+  "presentation": {
+    "id": "aisep.erp.workbench",
+    "version": "2026.11.18.2",
+    "hash": "5db274c1e27890f944ae60a8d05c83259169c7c2742de8e2fe0741d9383e6d43"
+  },
+  "businessDate": "2026-12-19",
+  "working": {
+    "revision": 2,
+    "hash": "4aadbdbbb4c48ddad0a68fa32c4b41be274ffe19164242648cda9cfabdb71735",
+    "spaceId": "space.llm.rules",
+    "updatedAt": "2026-12-19T14:31:34.038Z"
+  },
+  "assignment": {},
+  "candidateId": "cand_2e7a6990c835",
+  "mode": "role",
+  "flowCheck": {
+    "status": "passed",
+    "scenarios": [
+      {
+        "id": "scenario.rules.e1",
+        "name": "第27天拒绝，第28天允许标为可售",
+        "origin": "declared-example",
+        "independent": false,
+        "steps": [
+          {
+            "id": "step.rules.s1_1",
+            "operationId": "action.rules.recordBatch",
+            "roleId": "role.r1",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          },
+          {
+            "id": "step.rules.s1_2",
+            "operationId": "action.rules.markSellable",
+            "roleId": "role.r1",
+            "number": 1,
+            "expected": "denied",
+            "status": "denied",
+            "changed": false
+          },
+          {
+            "id": "step.rules.s1_3",
+            "operationId": "action.rules.markSellable",
+            "roleId": "role.r1",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          }
+        ],
+        "status": "passed",
+        "seeded": false
+      }
+    ]
+  },
+  "businessCheck": null,
+  "roleId": "role.r1",
+  "roles": [
+    {
+      "id": "role.r1",
+      "name": "作坊人员"
+    }
+  ],
+  "commands": [
+    {
+      "id": "action.rules.recordBatch",
+      "name": "登记新批次",
+      "allowedRoles": [
+        "role.r1"
+      ],
+      "inputs": [
+        {
+          "id": "rules.recordBatch.id",
+          "name": "批次编号",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "rules.recordBatch.madeOn",
+          "name": "制作日期",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "display": "date",
+          "optionalDate": false
+        }
+      ]
+    },
+    {
+      "id": "action.rules.markSellable",
+      "name": "标为可售",
+      "allowedRoles": [
+        "role.r1"
+      ],
+      "inputs": [
+        {
+          "id": "rules.markSellable.batchId",
+          "name": "批次编号",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "managed": true
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.rules.batches",
+      "name": "手工皂批次",
+      "allowedRoles": [
+        "role.r1"
+      ],
+      "inputs": [],
+      "columns": [
+        {
+          "id": "id",
+          "name": "编号",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "madeOn",
+          "name": "制作日期",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "status",
+          "name": "状态",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    }
+  ],
+  "composableRules": true,
+  "businessRules": [
+    {
+      "kind": "calendarGate",
+      "id": "action.rules.markSellable.madeOn.day.27",
+      "actionId": "action.rules.markSellable",
+      "label": "标为可售",
+      "queryId": "query.rules.batches",
+      "column": "madeOn",
+      "field": "制作日期",
+      "target": "rules.markSellable.batchId",
+      "offset": 27
+    },
+    {
+      "kind": "invariant",
+      "id": "invariant.rules.validStatus",
+      "label": "批次状态只能是晾制中或可售"
+    },
+    {
+      "kind": "guard",
+      "id": "action.rules.recordBatch.n4",
+      "actionId": "action.rules.recordBatch",
+      "label": "登记新批次",
+      "message": "该批次编号已存在"
+    },
+    {
+      "kind": "guard",
+      "id": "action.rules.markSellable.n2",
+      "actionId": "action.rules.markSellable",
+      "label": "标为可售",
+      "message": "未满28天，不能标为可售"
+    }
+  ],
+  "linkedRecords": {
+    "tables": [
+      {
+        "queryId": "query.rules.batches",
+        "columns": [
+          "id",
+          "madeOn",
+          "status"
+        ],
+        "key": "id",
+        "parent": null,
+        "actorColumn": null,
+        "ordered": false,
+        "autoKey": false,
+        "create": [
+          {
+            "actionId": "action.rules.recordBatch",
+            "inputId": "rules.recordBatch.id",
+            "auto": false
+          }
+        ],
+        "links": [
+          {
+            "actionId": "action.rules.markSellable",
+            "inputId": "rules.markSellable.batchId",
+            "changes": []
+          }
+        ],
+        "rows": [],
+        "owners": {},
+        "related": []
+      }
+    ]
+  },
+  "enums": [],
+  "inputs": {},
+  "history": [],
+  "last": null,
+  "provisional": [],
+  "facts": [],
+  "worldHash": "34fb8635d384e97776dbcaad5e52a16ad623ce9293b0aa80f6f9e78dd1f5956d"
+}

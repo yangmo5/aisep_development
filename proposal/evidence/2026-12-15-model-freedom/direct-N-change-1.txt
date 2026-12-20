@@ -1,0 +1,871 @@
+这是更新后的暗房温度记录本HTML原型，新增了备注列，老记录的备注会自动留空，原有数据和行为保持不变。
+```html
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>暗房温度记录本</title>
+<style>
+  :root{
+    --bg:#0d0808;
+    --panel:#191111;
+    --panel-soft:#150e0e;
+    --line:#33201f;
+    --line-strong:#4d2b28;
+    --accent:#e2543f;
+    --text:#f3e9e5;
+    --muted:#9c8681;
+    --radius:14px;
+  }
+
+  *{ box-sizing:border-box; }
+
+  body{
+    margin:0;
+    min-height:100vh;
+    padding:26px 20px 56px;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    color:var(--text);
+    background:
+      radial-gradient(900px 620px at 50% -12%, rgba(226,84,63,.20), transparent 62%),
+      radial-gradient(760px 520px at 96% 104%, rgba(226,84,63,.09), transparent 60%),
+      var(--bg);
+    background-attachment:fixed;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  .app{ max-width:1060px; margin:0 auto; }
+
+  /* ---------- 顶部 ---------- */
+  .top{
+    display:flex; align-items:center; gap:14px;
+    margin:0 0 22px; padding-left:2px;
+  }
+  .lamp{
+    width:38px; height:38px; flex:0 0 auto; border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #ffb9a5, #e2543f 45%, #7a1d13 100%);
+    box-shadow:0 0 0 6px rgba(226,84,63,.12), 0 0 26px rgba(226,84,63,.55);
+    animation:pulse 3.6s ease-in-out infinite;
+  }
+  @keyframes pulse{
+    0%,100%{ opacity:.92; box-shadow:0 0 0 6px rgba(226,84,63,.12), 0 0 22px rgba(226,84,63,.45); }
+    50%{ opacity:1; box-shadow:0 0 0 8px rgba(226,84,63,.16), 0 0 34px rgba(226,84,63,.7); }
+  }
+  .top-text h1{
+    font-size:22px; margin:0 0 4px; font-weight:700; letter-spacing:.02em;
+  }
+  .sub{ margin:0; font-size:13px; color:var(--muted); }
+
+  /* ---------- 布局 ---------- */
+  .layout{
+    display:grid;
+    grid-template-columns:minmax(0,320px) minmax(0,1fr);
+    gap:16px;
+    align-items:start;
+  }
+  @media (max-width:860px){
+    .layout{ grid-template-columns:minmax(0,1fr); }
+  }
+
+  .panel{
+    background:linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,0) 40%), var(--panel);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    padding:18px;
+    box-shadow:0 20px 44px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.03);
+  }
+
+  h2{
+    font-size:15px; margin:0 0 14px; font-weight:700; letter-spacing:.04em;
+    display:flex; align-items:center; gap:8px;
+  }
+
+  .badge{
+    font-size:11px; font-weight:600; color:var(--muted);
+    background:#120b0b; border:1px solid var(--line);
+    border-radius:999px; padding:2px 8px; letter-spacing:0;
+  }
+
+  /* ---------- 表单 ---------- */
+  .field{ margin-bottom:14px; }
+  label{
+    display:block; font-size:12px; color:var(--muted);
+    margin-bottom:7px; letter-spacing:.05em;
+  }
+
+  input[type="text"],
+  input[type="search"],
+  select{
+    width:100%;
+    padding:11px 12px;
+    font-size:15px;
+    font-family:inherit;
+    color:var(--text);
+    background:#100a0a;
+    border:1px solid var(--line-strong);
+    border-radius:10px;
+    outline:none;
+    transition:border-color .16s ease, box-shadow .16s ease, background .16s ease;
+  }
+  input[type="text"]::placeholder,
+  input[type="search"]::placeholder{ color:#6b5955; }
+  input[type="text"]:focus,
+  input[type="search"]:focus,
+  select:focus{
+    border-color:var(--accent);
+    background:#150d0c;
+    box-shadow:0 0 0 3px rgba(226,84,63,.16);
+  }
+
+  .temp-input{
+    font-size:22px;
+    font-weight:700;
+    font-variant-numeric:tabular-nums;
+    letter-spacing:.02em;
+  }
+
+  .note-input{
+    font-size:13.5px;
+  }
+
+  .hint{
+    font-size:11px; color:#7d6a65; margin-top:7px; line-height:1.5;
+  }
+  .hint code{
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+    background:#1c1212; padding:1px 5px; border-radius:5px; color:#c9b4ae;
+  }
+
+  .chips{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip{
+    font-family:inherit; font-size:11.5px; padding:5px 9px;
+    border-radius:999px; border:1px solid var(--line);
+    background:#170f0f; color:var(--muted); cursor:pointer;
+    transition:all .15s ease;
+  }
+  .chip:hover{ color:var(--text); border-color:var(--accent); background:#221313; }
+
+  .btn{
+    font-family:inherit; font-size:14px; font-weight:600;
+    cursor:pointer; border-radius:10px; padding:12px 16px;
+    transition:all .16s ease;
+  }
+  .btn-primary{
+    width:100%; border:none; color:#fff;
+    background:linear-gradient(180deg,#ef6a50,#cf4029);
+    box-shadow:0 10px 24px rgba(226,84,63,.28);
+  }
+  .btn-primary:hover{ filter:brightness(1.07); }
+  .btn-primary:active{ transform:translateY(1px); }
+
+  .btn-ghost{
+    background:transparent; border:1px solid var(--line-strong);
+    color:var(--muted); font-size:12.5px; padding:8px 12px; font-weight:500;
+  }
+  .btn-ghost:hover{ color:var(--text); border-color:var(--accent); background:#1e1211; }
+  .btn-ghost.wide{ width:100%; margin-top:8px; }
+
+  .form-msg{
+    min-height:20px; font-size:12.5px; margin-top:10px; line-height:1.4;
+    color:#7d6a65;
+  }
+  .form-msg.err{ color:#ff9b88; }
+  .form-msg.ok{ color:#87c98a; }
+
+  /* ---------- 列表工具条 ---------- */
+  .list-head{
+    display:flex; align-items:center; justify-content:space-between;
+    gap:12px; flex-wrap:wrap; margin-bottom:14px;
+  }
+  .list-head h2{ margin:0; }
+  .tools{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .tools input[type="search"]{ width:186px; padding:8px 11px; font-size:13px; }
+  .tools select{ width:auto; padding:8px 10px; font-size:13px; cursor:pointer; }
+
+  /* ---------- 统计 ---------- */
+  .stats{
+    display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+    gap:9px; margin-bottom:14px;
+  }
+  @media (max-width:520px){
+    .stats{ grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
+  .stat{
+    background:var(--panel-soft); border:1px solid var(--line);
+    border-radius:11px; padding:9px 12px;
+  }
+  .stat .k{ font-size:10.5px; color:var(--muted); letter-spacing:.08em; }
+  .stat .v{
+    font-size:18px; font-weight:700; margin-top:3px;
+    font-variant-numeric:tabular-nums;
+  }
+
+  /* ---------- 记录列表 ---------- */
+  .list{
+    list-style:none; margin:0; padding:0 4px 0 0;
+    display:flex; flex-direction:column; gap:8px;
+    max-height:560px; overflow-y:auto;
+  }
+  .list::-webkit-scrollbar{ width:8px; }
+  .list::-webkit-scrollbar-thumb{ background:#3a2323; border-radius:99px; }
+  .list::-webkit-scrollbar-track{ background:transparent; }
+
+  .item{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    row-gap:7px; column-gap:12px;
+    align-items:center;
+    background:var(--panel-soft);
+    border:1px solid var(--line);
+    border-radius:12px;
+    padding:12px 14px;
+    transition:border-color .16s ease, background .16s ease;
+  }
+  .item:hover{ border-color:var(--line-strong); background:#181010; }
+
+  .item .name{
+    font-size:15px; font-weight:600;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .item .temp{
+    font-size:20px; font-weight:700; text-align:right;
+    font-variant-numeric:tabular-nums; letter-spacing:.01em;
+    min-width:86px; white-space:nowrap;
+  }
+  .item .temp .unit{
+    font-size:11.5px; font-weight:600; color:var(--muted); margin-left:3px;
+  }
+  .item .meta{
+    font-size:11.5px; color:#7d6a65; font-variant-numeric:tabular-nums;
+  }
+  .item-actions{ display:flex; gap:6px; justify-content:flex-end; }
+
+  .item .note{
+    grid-column:1 / -1;
+    display:flex; align-items:flex-start; gap:8px;
+    margin-top:2px;
+    padding:6px 10px;
+    background:rgba(255,255,255,.02);
+    border-left:2px solid var(--line-strong);
+    border-radius:0 8px 8px 0;
+    font-size:12.5px; line-height:1.55; color:#b09790;
+    overflow-wrap:anywhere; word-break:break-word;
+  }
+  .item .note .note-tag{
+    flex:0 0 auto;
+    font-size:10.5px; color:#7d6a65; letter-spacing:.08em;
+    padding-top:1px;
+  }
+
+  .t-freeze{ color:#9ad8ff; }
+  .t-cool{ color:#6fb6dd; }
+  .t-ok{ color:#8ecb8f; }
+  .t-warm{ color:#f0a94a; }
+  .t-hot{ color:#f2634f; }
+
+  .icon-btn{
+    font-family:inherit; font-size:11.5px; padding:5px 10px;
+    border-radius:8px; border:1px solid var(--line);
+    background:#1b1212; color:var(--muted); cursor:pointer;
+    transition:all .15s ease;
+  }
+  .icon-btn:hover{ color:var(--text); border-color:var(--line-strong); background:#241717; }
+  .icon-btn.danger:hover{ color:#ffa696; border-color:#7e2d22; background:#2a1412; }
+
+  /* ---------- 空状态 ---------- */
+  .empty{ text-align:center; padding:44px 12px; color:var(--muted); }
+  .empty-lamp{
+    width:30px; height:30px; margin:0 auto 14px; border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #ffb9a5, #e2543f 45%, #7a1d13 100%);
+    box-shadow:0 0 22px rgba(226,84,63,.45);
+    opacity:.5;
+  }
+  .empty p{ margin:0 0 6px; font-size:14px; }
+  .empty .empty-sub{ font-size:12.5px; color:#7d6a65; }
+
+  [hidden]{ display:none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="lamp" aria-hidden="true"></div>
+    <div class="top-text">
+      <h1>暗房温度记录本</h1>
+      <p class="sub">记录药液名称、摄氏温度与备注 · 支持负数与小数 · 数据保存在本机</p>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- 录入面板 -->
+    <section class="panel">
+      <h2 id="formTitle">新增记录</h2>
+      <form id="entryForm" novalidate>
+        <div class="field">
+          <label for="nameInput">药液名称</label>
+          <input id="nameInput" type="text" maxlength="40" placeholder="例如：D-76 显影液" autocomplete="off">
+          <div class="chips" id="chips"></div>
+        </div>
+
+        <div class="field">
+          <label for="tempInput">温度（°C）</label>
+          <input id="tempInput" class="temp-input" type="text" inputmode="decimal" placeholder="例如：20.5 或 -0.5" autocomplete="off">
+          <div class="hint">可输入负数与小数，如 <code>-3.5</code>、<code>20.5</code>、<code>0</code></div>
+        </div>
+
+        <div class="field">
+          <label for="noteInput">备注（可选）</label>
+          <input id="noteInput" class="note-input" type="text" maxlength="120" placeholder="例如：1:1 稀释，显影 7 分钟" autocomplete="off">
+        </div>
+
+        <button class="btn btn-primary" id="submitBtn" type="submit">记录温度</button>
+        <button class="btn btn-ghost wide" id="cancelBtn" type="button" hidden>取消编辑</button>
+        <div class="form-msg" id="formMsg" role="status" aria-live="polite"></div>
+      </form>
+    </section>
+
+    <!-- 记录面板 -->
+    <section class="panel">
+      <div class="list-head">
+        <h2>记录列表 <span class="badge" id="countBadge">0 条</span></h2>
+        <div class="tools">
+          <input id="searchInput" type="search" placeholder="搜索药液 / 备注 / 温度…" autocomplete="off">
+          <select id="sortSelect" aria-label="排序方式">
+            <option value="time-desc">最新在前</option>
+            <option value="time-asc">最早在前</option>
+            <option value="temp-desc">温度高→低</option>
+            <option value="temp-asc">温度低→高</option>
+            <option value="name">按名称排序</option>
+          </select>
+          <button class="btn btn-ghost" id="clearBtn" type="button">清空</button>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="k">记录数</div><div class="v" id="statCount">0</div></div>
+        <div class="stat"><div class="k">平均温度</div><div class="v" id="statAvg">—</div></div>
+        <div class="stat"><div class="k">最低</div><div class="v" id="statMin">—</div></div>
+        <div class="stat"><div class="k">最高</div><div class="v" id="statMax">—</div></div>
+      </div>
+
+      <ul class="list" id="list"></ul>
+
+      <div class="empty" id="emptyState">
+        <div class="empty-lamp" aria-hidden="true"></div>
+        <p id="emptyTitle">还没有温度记录</p>
+        <p class="empty-sub" id="emptySub">在左侧填好药液名称、温度（备注可选），点「记录温度」即可。</p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  var STORAGE_KEY = 'darkroom.temp.log.v1';
+  var MAX_NAME = 40;
+  var MAX_NOTE = 120;
+  var PRESETS = ['D-76 显影液','D-96 显影液','HC-110 显影液','相纸显影液','停显液','定影液','水洗'];
+
+  function $(id){ return document.getElementById(id); }
+
+  var form = $('entryForm'),
+      nameInput = $('nameInput'),
+      tempInput = $('tempInput'),
+      noteInput = $('noteInput'),
+      submitBtn = $('submitBtn'),
+      cancelBtn = $('cancelBtn'),
+      formMsg = $('formMsg'),
+      formTitle = $('formTitle'),
+      listEl = $('list'),
+      emptyState = $('emptyState'),
+      emptyTitle = $('emptyTitle'),
+      emptySub = $('emptySub'),
+      countBadge = $('countBadge'),
+      searchInput = $('searchInput'),
+      sortSelect = $('sortSelect'),
+      clearBtn = $('clearBtn'),
+      chipsEl = $('chips'),
+      statCount = $('statCount'),
+      statAvg = $('statAvg'),
+      statMin = $('statMin'),
+      statMax = $('statMax');
+
+  var records = [];
+  var editingId = null;
+  var query = '';
+  var sortMode = 'time-desc';
+  var storageOK = true;
+
+  /* ================= 工具函数 ================= */
+  function uid(){
+    return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  function pad2(n){ return n < 10 ? '0' + n : String(n); }
+
+  function formatTime(iso){
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) +
+           ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function fmtTemp(v){
+    if (typeof v !== 'number' || !isFinite(v)) return '—';
+    if (Number.isInteger(v)) return String(v);
+    var s = String(v);
+    if (!/e/i.test(s)) return s;
+    return v.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+  }
+
+  function tempClass(v){
+    if (v < 0) return 't-freeze';
+    if (v < 16) return 't-cool';
+    if (v <= 24) return 't-ok';
+    if (v <= 32) return 't-warm';
+    return 't-hot';
+  }
+
+  function cleanNote(s){
+    if (typeof s !== 'string') return '';
+    return s.replace(/\s+/g, ' ').trim().slice(0, MAX_NOTE);
+  }
+
+  /* 解析温度：允许正负号、小数、逗号小数、℃ 等后缀 */
+  function parseTemp(raw){
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s) return { error: '请填写温度数值' };
+
+    s = s.replace(/[\s℃°度]/g, '')
+         .replace(/[，,]/g, '.')
+         .replace(/[cC]$/, '');
+
+    if (!s) return { error: '请填写温度数值' };
+
+    if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(s)) {
+      return { error: '温度需为数字，可含负号与小数，例如 -0.5 或 20.5' };
+    }
+
+    var v = Number(s);
+    if (!isFinite(v)) return { error: '请输入有效的温度数字' };
+    if (v < -100 || v > 300) return { error: '温度超出范围（-100°C ~ 300°C）' };
+    return { value: v };
+  }
+
+  function setMsg(text, kind){
+    formMsg.textContent = text || '';
+    formMsg.className = 'form-msg' + (kind ? ' ' + kind : '');
+  }
+
+  /* ================= 本地存储 ================= */
+  function load(){
+    var raw = null;
+    try {
+      raw = window.localStorage.getItem(STORAGE_KEY);
+    } catch (e) {
+      storageOK = false;
+      return [];
+    }
+    if (!raw) return [];
+
+    var data;
+    try { data = JSON.parse(raw); } catch (e) { return []; }
+    if (!Array.isArray(data)) return [];
+
+    var out = [];
+    data.forEach(function(item){
+      if (!item || typeof item !== 'object') return;
+
+      var name = typeof item.name === 'string' ? item.name.trim() : '';
+      var rawTemp = item.temp;
+      if (!name || rawTemp === null || rawTemp === undefined || rawTemp === '') return;
+
+      var temp = (typeof rawTemp === 'number') ? rawTemp : Number(rawTemp);
+      if (!isFinite(temp)) return;
+
+      var time = (typeof item.time === 'string' && !isNaN(new Date(item.time).getTime()))
+        ? item.time
+        : new Date().toISOString();
+
+      out.push({
+        id: (typeof item.id === 'string' && item.id) ? item.id : uid(),
+        name: name.slice(0, MAX_NAME),
+        temp: temp,
+        note: cleanNote(item.note),
+        time: time
+      });
+    });
+    return out;
+  }
+
+  function save(){
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+    } catch (e) {
+      storageOK = false;
+    }
+  }
+
+  /* ================= 渲染 ================= */
+  function getVisible(){
+    var arr = records.slice();
+    var q = query.toLowerCase();
+
+    if (q) {
+      arr = arr.filter(function(r){
+        return r.name.toLowerCase().indexOf(q) !== -1 ||
+               fmtTemp(r.temp).indexOf(q) !== -1 ||
+               (r.note && r.note.toLowerCase().indexOf(q) !== -1);
+      });
+    }
+
+    var timeOf = function(r){
+      var t = new Date(r.time).getTime();
+      return isNaN(t) ? 0 : t;
+    };
+
+    switch (sortMode) {
+      case 'time-asc':
+        arr.sort(function(a, b){ return timeOf(a) - timeOf(b); });
+        break;
+      case 'temp-desc':
+        arr.sort(function(a, b){ return b.temp - a.temp; });
+        break;
+      case 'temp-asc':
+        arr.sort(function(a, b){ return a.temp - b.temp; });
+        break;
+      case 'name':
+        arr.sort(function(a, b){ return a.name.localeCompare(b.name, 'zh-Hans-CN'); });
+        break;
+      default:
+        arr.sort(function(a, b){ return timeOf(b) - timeOf(a); });
+    }
+    return arr;
+  }
+
+  function itemEl(r){
+    var li = document.createElement('li');
+    li.className = 'item';
+    li.dataset.id = r.id;
+
+    var name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = r.name;
+    name.title = r.name;
+
+    var temp = document.createElement('div');
+    temp.className = 'temp ' + tempClass(r.temp);
+    temp.appendChild(document.createTextNode(fmtTemp(r.temp)));
+    var unit = document.createElement('span');
+    unit.className = 'unit';
+    unit.textContent = '°C';
+    temp.appendChild(unit);
+
+    var meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = formatTime(r.time);
+
+    var actions = document.createElement('div');
+    actions.className = 'item-actions';
+
+    var editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'icon-btn';
+    editBtn.dataset.act = 'edit';
+    editBtn.textContent = '编辑';
+
+    var delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'icon-btn danger';
+    delBtn.dataset.act = 'delete';
+    delBtn.textContent = '删除';
+
+    actions.appendChild(editBtn);
+    actions.appendChild(delBtn);
+
+    li.appendChild(name);
+    li.appendChild(temp);
+    li.appendChild(meta);
+    li.appendChild(actions);
+
+    if (r.note) {
+      var note = document.createElement('div');
+      note.className = 'note';
+      var tag = document.createElement('span');
+      tag.className = 'note-tag';
+      tag.textContent = '备注';
+      var text = document.createElement('span');
+      text.className = 'note-text';
+      text.textContent = r.note;
+      note.appendChild(tag);
+      note.appendChild(text);
+      li.appendChild(note);
+    }
+
+    return li;
+  }
+
+  function updateStats(){
+    var n = records.length;
+    statCount.textContent = String(n);
+
+    if (n === 0) {
+      statAvg.textContent = '—';
+      statMin.textContent = '—';
+      statMax.textContent = '—';
+      return;
+    }
+
+    var sum = 0, min = Infinity, max = -Infinity;
+    records.forEach(function(r){
+      sum += r.temp;
+      if (r.temp < min) min = r.temp;
+      if (r.temp > max) max = r.temp;
+    });
+
+    statAvg.textContent = (sum / n).toFixed(1) + '°C';
+    statMin.textContent = fmtTemp(min) + '°C';
+    statMax.textContent = fmtTemp(max) + '°C';
+  }
+
+  function render(){
+    var visible = getVisible();
+
+    listEl.textContent = '';
+    visible.forEach(function(r){ listEl.appendChild(itemEl(r)); });
+
+    if (records.length === 0) {
+      emptyTitle.textContent = '还没有温度记录';
+      emptySub.textContent = '在左侧填好药液名称、温度（备注可选），点「记录温度」即可。';
+      emptyState.hidden = false;
+      listEl.hidden = true;
+    } else if (visible.length === 0) {
+      emptyTitle.textContent = '没有匹配的记录';
+      emptySub.textContent = '换个关键词试试，或清空搜索框。';
+      emptyState.hidden = false;
+      listEl.hidden = true;
+    } else {
+      emptyState.hidden = true;
+      listEl.hidden = false;
+    }
+
+    countBadge.textContent = query
+      ? visible.length + ' / ' + records.length + ' 条'
+      : records.length + ' 条';
+
+    updateStats();
+  }
+
+  /* ================= 交互 ================= */
+  function resetForm(){
+    form.reset();
+    editingId = null;
+    submitBtn.textContent = '记录温度';
+    cancelBtn.hidden = true;
+    formTitle.textContent = '新增记录';
+  }
+
+  function onSubmit(e){
+    e.preventDefault();
+
+    var name = nameInput.value.replace(/\s+/g, ' ').trim();
+    if (!name) {
+      setMsg('请填写药液名称', 'err');
+      nameInput.focus();
+      return;
+    }
+    if (name.length > MAX_NAME) {
+      setMsg('药液名称最多 ' + MAX_NAME + ' 个字符', 'err');
+      return;
+    }
+
+    var parsed = parseTemp(tempInput.value);
+    if (parsed.error) {
+      setMsg(parsed.error, 'err');
+      tempInput.focus();
+      return;
+    }
+
+    var note = noteInput.value.replace(/\s+/g, ' ').trim();
+    if (note.length > MAX_NOTE) {
+      setMsg('备注最多 ' + MAX_NOTE + ' 个字符', 'err');
+      noteInput.focus();
+      return;
+    }
+
+    var wasEditing = !!editingId;
+    var text;
+
+    if (wasEditing) {
+      var rec = records.find(function(r){ return r.id === editingId; });
+      if (rec) {
+        rec.name = name;
+        rec.temp = parsed.value;
+        rec.note = note;
+      }
+      text = '已更新「' + name + '」为 ' + fmtTemp(parsed.value) + '°C';
+    } else {
+      records.push({
+        id: uid(),
+        name: name,
+        temp: parsed.value,
+        note: note,
+        time: new Date().toISOString()
+      });
+      text = '已记录「' + name + '」' + fmtTemp(parsed.value) + '°C';
+    }
+
+    save();
+    resetForm();
+    setMsg(text, 'ok');
+    render();
+    nameInput.focus();
+  }
+
+  function startEdit(id){
+    var rec = records.find(function(r){ return r.id === id; });
+    if (!rec) return;
+
+    editingId = id;
+    nameInput.value = rec.name;
+    tempInput.value = fmtTemp(rec.temp);
+    noteInput.value = rec.note || '';
+    submitBtn.textContent = '保存修改';
+    cancelBtn.hidden = false;
+    formTitle.textContent = '编辑记录';
+    setMsg('正在编辑，修改后点击「保存修改」。', 'ok');
+
+    if (window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    nameInput.focus();
+    nameInput.select();
+  }
+
+  function cancelEdit(){
+    resetForm();
+    setMsg('已取消编辑', '');
+  }
+
+  function removeRecord(id){
+    var rec = records.find(function(r){ return r.id === id; });
+    if (!rec) return;
+
+    if (!window.confirm('确定删除「' + rec.name + '」' + fmtTemp(rec.temp) + '°C 这条记录吗？')) return;
+
+    records = records.filter(function(r){ return r.id !== id; });
+    if (editingId === id) {
+      resetForm();
+      setMsg('');
+    }
+    save();
+    render();
+  }
+
+  function clearAll(){
+    if (!records.length) {
+      setMsg('当前没有记录可清空', '');
+      return;
+    }
+    if (!window.confirm('确定清空全部 ' + records.length + ' 条记录吗？此操作无法撤销。')) return;
+
+    records = [];
+    if (editingId) resetForm();
+    save();
+    setMsg('已清空全部记录', 'ok');
+    render();
+  }
+
+  function onListClick(e){
+    var btn = e.target.closest ? e.target.closest('button[data-act]') : null;
+    if (!btn) return;
+
+    var li = btn.closest('.item');
+    if (!li) return;
+
+    var id = li.dataset.id;
+    if (btn.dataset.act === 'edit') startEdit(id);
+    else if (btn.dataset.act === 'delete') removeRecord(id);
+  }
+
+  function buildChips(){
+    PRESETS.forEach(function(p){
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = p;
+      b.addEventListener('click', function(){
+        nameInput.value = p;
+        nameInput.focus();
+      });
+      chipsEl.appendChild(b);
+    });
+  }
+
+  /* ================= 初始化 ================= */
+  function init(){
+    try {
+      window.localStorage.setItem('__darkroom_test__', '1');
+      window.localStorage.removeItem('__darkroom_test__');
+    } catch (e) {
+      storageOK = false;
+    }
+
+    records = load();
+    sortSelect.value = sortMode;
+
+    buildChips();
+
+    form.addEventListener('submit', onSubmit);
+    cancelBtn.addEventListener('click', cancelEdit);
+    listEl.addEventListener('click', onListClick);
+    searchInput.addEventListener('input', function(){
+      query = searchInput.value.trim();
+      render();
+    });
+    sortSelect.addEventListener('change', function(){
+      sortMode = sortSelect.value;
+      render();
+    });
+    clearBtn.addEventListener('click', clearAll);
+
+    document.addEventListener('keydown', function(e){
+      if (e.key === 'Escape' && editingId) {
+        e.preventDefault();
+        cancelEdit();
+      }
+    });
+
+    window.addEventListener('storage', function(e){
+      if (e.key === STORAGE_KEY) {
+        records = load();
+        render();
+      }
+    });
+
+    render();
+
+    if (!storageOK) {
+      setMsg('提示：本浏览器禁用了本地存储，刷新后数据可能丢失。', 'err');
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
+```
+### 备注字段的加入与老数据兼容
+
+备注作为可选字段接入原有记录流程，老记录会自动留空。
+
+- **录入与编辑**：左侧表单新增“备注（可选）”输入框，最多120个字符。新增记录时备注可留空；编辑已有记录时，备注框会回填原内容。
+- **列表展示**：有备注的记录会在卡片底部单独显示一行备注内容，没有备注则完全隐藏该行，保持列表紧凑。
+- **数据兼容**：旧版本保存的记录没有备注字段，加载时会统一补为空字符串，刷新后依然保留。搜索框同时匹配药液名称、备注和温度，原有排序逻辑不受影响。
+---
+
+**优化建议：** 备注目前最多120个字符，可在代码开头的`MAX_NOTE`变量中调整上限；如果希望备注支持换行，可以将输入框换成多行文本区域，并把`cleanNote`里的空格合并逻辑改为按行处理。

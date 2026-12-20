@@ -1,0 +1,374 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+请审阅这个原型展示差异（功能正确性，非安全审查），找2个最有价值、可直接复现的产品问题。目的：不是为具体行业定制。电脑浏览器内，原型有授权行集、表单、关联选择器和业务键。钟点和时长不混；时刻允许0点。用户明确周一=1，周日=7才显示周一…周日。未发生的业务结果不应画成00:00，真实0不能删。pendingValues依据一个入口、多次单向阶段转换、每次写入的列取未写0，只在简表推迟展示，不能丢底层值、选择和引用。实际共享预约/夜班互换案例在两尺寸上预览检查通过，冷链0值、环路有自动化测试。请考虑其他数据分布、双选、回退旧版、同人同日等，指出代码级证据和最小建议。只给最重要的2-3点，500字内。
+--- old/ui/studio/record-time.js
++++ new/ui/studio/record-time.js
+@@ -0,0 +1,37 @@
++// Presentation only: a related pair must share a stem, and week numbers need
++// an explicit convention. Never infer a clock from a duration or a field ID.
++import {clockField,clockLabel,clockText} from './prototype-fields.js';
++import {dateBadge} from './linked-surface.js';
++const only=values=>values.length===1?values[0]:null;
++const weekday=/^(?:星期|周几|星期几|weekday)\s*[（(]\s*1\s*=\s*(?:周一|星期一|Mon(?:day)?)\s*[,，、;；]\s*7\s*=\s*(?:周日|周天|星期日|Sun(?:day)?)\s*[）)]$/iu;
++export function weekOptions(field,tr){
++  if(field?.type!=='integer'||!weekday.test(field.name))return null;
++  return tr(['周一','周二','周三','周四','周五','周六','周日'],['Mon','Tue','Wed','Thu','Fri','Sat','Sun'])
++    .map((label,i)=>({label,value:i+1}));
++}
++export function timeLayout(fields,tr){
++  const days=only(fields.filter(f=>weekOptions(f,tr)));
++  const week=only(fields.filter(f=>f.type==='integer'&&/^(?:周次|周数|week(?: number)?)$/iu.test(f.name)));
++  if(week&&days){
++    const options=weekOptions(days,tr);
++    return {kind:'week',used:[week.id,days.id],caption(row){
++      const n=row[week.id],value=options.find(o=>o.value===row[days.id]);
++      return Number.isSafeInteger(n)&&n>0&&value?tr(`第 ${n} 周 · ${value.label}`,`Week ${n} · ${value.label}`):'';
++    }};
++  }
++  const date=only(fields.filter(f=>f.type==='text'&&/(?:日期|\bdate)$/iu.test(f.name)));
++  if(!date)return null;
++  const endpoints=fields.filter(clockField).map(field=>[field,clockLabel(field.name).toLowerCase()]);
++  const pairs=[];
++  for(const [start,name] of endpoints){
++    const m=/^(.*?)(开始|起始|\bstart)(时间|时刻| time)?$/u.exec(name);if(!m)continue;
++    for(const [end,label] of endpoints)if(label===m[1]+(m[2]==='start'?'end':'结束')+(m[3]??''))pairs.push([start,end]);
++  }
++  const pair=only(pairs);if(!pair)return null;
++  const [start,end]=pair;
++  return {kind:'range',used:[date.id,start.id,end.id],caption(row){
++    const day=row[date.id],a=row[start.id],b=row[end.id];
++    if(!/^\d{4}-\d\d-\d\d$/u.test(day)||!dateBadge(day)||!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<0||b<=a||b>1440)return '';
++    return `${day} · ${clockText(a)}–${clockText(b)}`;
++  }};
++}
+--- old/server/requirements/space/hci/pending-values.mjs
++++ new/server/requirements/space/hci/pending-values.mjs
+@@ -0,0 +1,56 @@
++import {appendedRecord,storedColumn} from './relation-bindings.mjs';
++
++// An initial literal 0 is not enough to decide that a displayed result is
++// missing: midnight, a free bill and a measured zero are all valid values.
++// Prove a single, acyclic chain of writes before deferring any fields in a
++// compact list. Skip ambiguous paths. Never alter stored or query values.
++export function pendingValues(candidate,plan,table){
++  if(!table.rows.length||plan.create.length!==1||!plan.links.length)return [];
++  const query=candidate.queryModule.queries.find(q=>q.id===plan.queryId);
++  const source=query.source.id;
++  const writers=candidate.model.actions.filter(a=>a.effects.some(e=>e.fieldId===source));
++  const create=writers.find(a=>a.id===plan.create[0].actionId);
++  const initial=create&&appendedRecord(create,source);if(!initial)return [];
++  const mapping=new Map(Object.keys(initial).map(k=>[k,storedColumn(query,k)]).filter(([,v])=>v&&table.columns.includes(v)));
++  const zeros=[...mapping.keys()].filter(k=>initial[k].op==='literal'&&initial[k].value===0);
++  if(!zeros.length)return [];
++  const updates=[];
++  for(const action of writers){
++    const effects=action.effects.filter(e=>e.fieldId===source);if(effects.length!==1)return [];
++    if(action===create)continue;
++    const link=plan.links.find(l=>l.actionId===action.id&&!l.child&&!l.related);
++    const map=effects[0].value;
++    if(!link||map.op!=='map'||map.value?.then?.op!=='record')return [];
++    const values=map.value.then.fields;
++    const written=zeros.filter(k=>{
++      const e=values[k];return e&&!(e.op==='get'&&e.record.op==='variable'&&e.record.name===map.as&&e.fieldId===k);
++    });
++    updates.push({checks:link.conditions??[],values,written});
++  }
++  // The stage must start as a literal and every writer must have a mandatory
++  // equality on it and set a distinct next literal for the selected key.
++  for(const [key,column] of mapping){
++    const first=initial[key];if(first.op!=='literal'||typeof first.value!=='string')continue;
++    const edges=new Map();
++    for(const op of updates){
++      const prior=op.checks.find(x=>x.column===column&&x.operator==='eq');
++      const after=op.values[key];
++      if(!prior||typeof prior.value!=='string'||after?.op!=='literal'||typeof after.value!=='string')break;
++      edges.set(prior.value,{...op,next:after.value});
++    }
++    if(!edges.size||edges.size!==updates.length)continue;
++    const future=new Set(updates.flatMap(u=>u.written)),stages=new Map();
++    for(let step=first.value;edges.has(step)&&!stages.has(step);){
++      stages.set(step,zeros.filter(k=>future.has(k)).map(k=>mapping.get(k)));
++      const edge=edges.get(step);for(const k of edge.written)future.delete(k);
++      step=edge.next;
++    }
++    if(stages.size!==edges.size||[...edges.values()].every(e=>stages.has(e.next)))continue;
++    return table.rows.flatMap(row=>{
++      const columns=stages.get(row[column])?.filter(id=>row[id]===0);
++      return columns?.length?[{key:row[table.key],columns}]:[];
++    });
++  }
++  return [];
++}
++
+--- old/ui/studio/linked-records.js
++++ new/ui/studio/linked-records.js
+@@ -1 +1,2 @@
++import {timeLayout,weekOptions} from './record-time.js';
+ import {clockText,clockField,clockLabel} from './prototype-fields.js';
+@@ -9,2 +10,3 @@
+ import {relationCaption,relationValue,resultTable} from './relation-presentation.js';
++import {searchText,recordMatch,businessNumberField,captionAllowed} from '../shared/record-search.js';
+ import {matchesRecord} from './record-board.js?v=20261215linked';
+@@ -16,3 +18,5 @@
+ const pageSize=20;
+-const searchColumns=table=>table.columns.filter(c=>c!==table.parent && !(table.autoKey && c===table.key));
++const searchColumns=table=>table.columns.filter(c=>c!==table.parent && c!==table.actorColumn && !(table.autoKey && c===table.key));
++const generatedId=value=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(String(value));
++const searchValue=(table,row,column)=>column===table.key&&table.preserveManualKeys&&generatedId(row[column])?'':display(row[column]);
+ // Locators contain typed business keys and query identities, never row indices.
+@@ -31,3 +35,35 @@
+ const elementId=(kind,id)=>`linked.${kind}.${token(id)}`;
+-const recordName=(table,row,query)=>{
++// Cache by the immutable, authorized projection, not a project or a role.
++const numberIndex=new WeakMap();
++function extraNumber(table,row,query,primary){
++  if(!numberIndex.has(table))numberIndex.set(table,new Map());
++  const index=numberIndex.get(table);
++  if(!index.has(primary.id))index.set(primary.id,secondaryNumbers(table,query,primary));
++  return index.get(primary.id).get(row[table.key]);
++}
++function secondaryNumbers(table,query,primary){
++  const names=new Map(),matches=new Map();
++  const candidates=(query?.columns??[]).filter(f=>table.columns.includes(f.id)&&
++    ![table.key,table.parent,table.actorColumn,primary.id].includes(f.id)&&businessNumberField(f)&&captionAllowed(f)&&!sensitive(f));
++  if(!candidates.length)return matches;
++  for(const item of table.rows){
++    const key=item[primary.id];if(!names.has(key))names.set(key,[]);
++    names.get(key).push(item);
++  }
++  for(const peers of names.values())if(peers.length>1)for(const field of candidates){
++    const counts=new Map(),text=r=>String(r[field.id]??'').trim();
++    for(const r of peers)counts.set(text(r),(counts.get(text(r))??0)+1);
++    for(const r of peers){
++      const key=r[table.key],value=text(r);
++      if(!matches.has(key)&&value&&value.length<=36&&counts.get(value)===1)matches.set(key,{field:field.id,value});
++    }
++  }
++  return matches;
++}
++function temporalLayout(table,query,tr){
++  const fields=(query?.columns??[]).filter(f=>table.columns.includes(f.id)&&
++    ![table.key,table.parent,table.actorColumn].includes(f.id)&&!sensitive(f)&&captionAllowed(f));
++  return timeLayout(fields,tr);
++}
++const recordName=(table,row,query,tr)=>{
+   if(!row)return '';
+@@ -40,2 +76,7 @@
+   if(!table.autoKey&&!/^[a-f0-9]{8}-[a-f0-9-]{27}$/iu.test(key))return key;
++  const slot=tr&&temporalLayout(table,query,tr)?.caption(row);
++  if(slot){
++    const peers=table.rows.filter(r=>temporalLayout(table,query,tr)?.caption(r)===slot);
++    return peers.length===1?slot:`${slot} · #${peers.findIndex(r=>r[table.key]===row[table.key])+1}`;
++  }
+   const ordered=table.ordered?table.rows:[...table.rows].reverse();
+@@ -44,3 +85,3 @@
+   const number=one((query?.columns??[]).filter(c=>table.columns.includes(c.id)&&![table.key,table.parent,table.actorColumn].includes(c.id)&&
+-    c.type==='text'&&!sensitive(c)&&/(?:编号|单号|编码|批号|\b(?:number|code|no\.?))$/iu.test(c.name)&&String(row[c.id]??'').trim()));
++    c.type==='text'&&!sensitive(c)&&captionAllowed(c)&&/(?:编号|单号|编码|批号|\b(?:number|code|no\.?))$/iu.test(c.name)&&String(row[c.id]??'').trim()));
+   const field=number??query?.columns.find(c=>table.columns.includes(c.id)&&c.type==='text'&&!sensitive(c)&&/title|subject|name|标题|名称/iu.test(c.name))??
+@@ -51,2 +92,4 @@
+   if(caption){
++    const secondary=extraNumber(table,row,query,field);
++    if(secondary)return `${caption.slice(0,40)} · ${secondary.value}`;
+     const index=ordered.filter(r=>r[field.id]===row[field.id]).findIndex(r=>r[table.key]===row[table.key]);
+@@ -100,3 +143,3 @@
+   const fields=searchColumns(table);
+-  const matches=row=>matchesRecord(table.review?table.searchValues?.(row)??[row.f1,row.f2,row.group]:fields.map(c=>display(row[c])),search,false,false);
++  const matches=row=>matchesRecord(table.review?table.searchValues?.(row)??[row.f1,row.f2,row.group]:[...fields.map(c=>searchValue(table,row,c)),table.slot?.(row)??''],search,false,false);
+   const tree=table.hierarchy?indexHierarchy(table,roots,children,matches):null;
+@@ -104,3 +147,13 @@
+   const filtered=roots.filter(r=>tree?tree.included.has(r[key]):matches(r) || children.get(r[key])?.some(matches));
+-  if(!table.ordered)filtered.reverse();
++  if(!table.ordered){
++    filtered.reverse();
++    // Relevance must be computed before the page cut. Keep explicit orders,
++    // tree structure and special summary projections intact.
++    const term=searchText(search);
++    if(term&&!tree&&!table.review&&!parent){
++      const meta=fields.map(c=>table.searchFields?.find(f=>f.id===c));
++      const scores=new Map(filtered.map(row=>[row,recordMatch(fields.map(c=>searchValue(table,row,c)),term,meta).rank]));
++      filtered.sort((a,b)=>scores.get(a)-scores.get(b));
++    }
++  }
+   const pages=Math.max(1,Math.ceil(filtered.length/pageSize));
+@@ -205,3 +258,3 @@
+     const op=id=>data.commands.find(o=>o.id===id);
+-    const label=item=>relationCaption(data.composableRules&&item.type==='integer'
++    const label=item=>data.composableRules&&weekOptions(item,tr)?tr('星期','Day'):relationCaption(data.composableRules&&item.type==='integer'
+       ?clockLabel(item.name):item.name,t);
+@@ -212,3 +265,3 @@
+       const location=kind==='shortcut'?page(null):section===table?page(row,task):linkedPage(section);
+-      const suffix=recordName(section,row,query(section.queryId));
++      const suffix=recordName(section,row,query(section.queryId),data.composableRules?tr:null);
+       const quote=[label(query(section.queryId)),suffix,caption].filter(Boolean).join(' · ').slice(0,500);
+@@ -257,3 +310,4 @@
+     };
+-    const text=(field,value)=>field && clockField(field)?clockText(value):typeof value==='boolean'?(value?tr('是','Yes'):tr('否','No')):display(field?relationValue(field,value,t):value);
++    const text=(field,value)=>field && clockField(field)?clockText(value):field&&data.composableRules&&weekOptions(field,tr)?
++      weekOptions(field,tr).find(v=>v.value===value)?.label??String(value):typeof value==='boolean'?(value?tr('是','Yes'):tr('否','No')):display(field?relationValue(field,value,t):value);
+     const moneyUnit=c=>c.unit==='CNY'||c.unit?.startsWith('CNY/')?tr(' 元',' CNY'):'';
+@@ -265,3 +319,7 @@
+     };
+-    const searchable=rows=>summary?{...rows,searchValues:findSummary}:rows;
++    const timing=data.composableRules&&!summary&&!design&&temporalLayout(original,query(table.queryId),tr);
++    const slot=row=>timing?.caption?.(row)||'';
++    const deferred=new Map(original.pendingValues?.map(r=>[r.key,new Set(r.columns)]));
++    const pendingCell=(row,column)=>deferred.get(row[table.key])?.has(column.id);
++    const searchable=rows=>summary?{...rows,searchValues:findSummary}:{...rows,searchFields:query(rows.queryId).columns,...(timing?{slot}:{})};
+     const uuid=/^[a-f0-9]{8}-[a-f0-9-]{27}$/iu;
+@@ -274,6 +332,9 @@
+     const headingFor=row=>{
+-      const name=baseTitle(row);
++      const base=baseTitle(row),when=slot(row);
++      const name=when&&timing.used.includes(primary?.id)?when:when?`${base} · ${when}`:base;
+       if(summary)return `${ordinal(row)} · ${name}`;
+       const key=String(row[table.key]);
+-      return !table.autoKey&&!uuid.test(key)&&key!==name?`${key} · ${name}`:name;
++      if(!table.autoKey&&!uuid.test(key)&&key!==name)return `${key} · ${name}`;
++      const secondary=primary&&extraNumber(original,row,query(table.queryId),primary);
++      return secondary?`${name} · ${secondary.value}`:name;
+     };
+@@ -408,12 +469,14 @@
+         const refTable=pickerQueryId?tables.find(t=>t.queryId===pickerQueryId):null;
++        const weekdays=data.composableRules&&!privateField&&!picker&&!refTable&&weekOptions(field,tr);
++        const refTimes=refTable&&data.composableRules&&temporalLayout(refTable,query(refTable.queryId),tr);
+         const refOptions=refTable?refTable.rows.map(r=>{
+-          const caption=recordName(refTable,r,query(refTable.queryId));
++          const caption=recordName(refTable,r,query(refTable.queryId),refTimes?tr:null);
+           return {value:r[refTable.key],label:[caption,...query(refTable.queryId).columns
+-            .filter(c=>refTable.columns.includes(c.id)&&c.id!==refTable.key&&c.id!==refTable.actorColumn&&!sensitive(c)&&r[c.id]!=null&&r[c.id]!==''&&String(r[c.id])!==caption)
++            .filter(c=>refTable.columns.includes(c.id)&&c.id!==refTable.key&&c.id!==refTable.actorColumn&&!sensitive(c)&&captionAllowed(c)&&!(refTimes?.caption?.(r)&&refTimes.used.includes(c.id))&&r[c.id]!=null&&r[c.id]!==''&&String(r[c.id])!==caption)
+             .slice(0,3).map(c=>`${label(c).replace(/[（(][^）)]*[）)]$/u,'')} ${text(c,r[c.id]).slice(0,32)}`)].join(' · ')};
+         }):null;
+-        const editor=controls.editor({...field,name:label(field),...(clockField(field)?{clock:true}:{}),...(picker?{options:choices}:refOptions?{options:refOptions,reference:true}:{}),
++        const editor=controls.editor({...field,name:label(field),...(clockField(field)?{clock:true}:{}),...(weekdays?{options:weekdays}:picker?{options:choices}:refOptions?{options:refOptions,reference:true}:{}),
+           display:privateField?'secret':multiline(field)?'multiline':field.display},shown[field.id],value=>{
+           if(demo)demo.fields=demo.fields.filter(id=>id!==field.id);
+-          shown[field.id]=values[field.id]=picker?choices.find(option=>String(option.value)===value)?.value:refOptions?refOptions.find(option=>String(option.value)===value)?.value:value;
++          shown[field.id]=values[field.id]=weekdays?(value==null?null:Number(value)):picker?choices.find(option=>String(option.value)===value)?.value:refOptions?refOptions.find(option=>String(option.value)===value)?.value:value;
+           if(!privateField)save(data);
+@@ -498,2 +561,3 @@
+         else if(summary&&c.id==='f2')content.append(field('lr-content',lineText(row[c.id],summary.unit)));
++        else if(pendingCell(row,c))content.append(field('lr-info lr-pending',`${label(c)} · —`));
+         else if(multiline(c))content.append(field('lr-content',text(c,row[c.id])));
+@@ -737,3 +801,3 @@
+       }
+-      const visible=shownTable.rows.filter(r=>!state.search||matchesRecord(searchColumns(table).map(c=>display(r[c])),state.search,false,false));
++      const visible=shownTable.rows.filter(r=>!state.search||matchesRecord(searchColumns(table).map(c=>searchValue(table,r,c)),state.search,false,false));
+       drawSummary(visible);
+@@ -758,3 +822,4 @@
+         else {
+-        const date=calendar(row);
++        const when=slot(row);
++        const date=when?null:calendar(row);
+         const person=author(row);
+@@ -765,9 +830,18 @@
+         if(approval&&typeof row[approval.id]==='boolean')by.append(reviewState(row[approval.id]));
+-        const headline=el('span','lr-headline');headline.append(el('strong','',headingFor(row)));markMatch(headline,row);line.append(headline);
++        const headline=el('span','lr-headline');
++        const heading=headingFor(row),strong=el('strong','',heading);
++        if(when&&heading.includes(when)){
++          line.classList.add('lr-timed');
++          const index=heading.indexOf(when),[day,interval]=when.split(' · ');
++          strong.replaceChildren(heading.slice(0,index),el('span','lr-day',day),' · ',el('span','lr-hour',interval),heading.slice(index+when.length));
++        }
++        headline.append(strong);markMatch(headline,row);line.append(headline);
+         const stateField=columns.find(c=>c.type==='text' && c!==primary && (table.links.some(l=>l.conditions?.some(t=>t.column===c.id))||/status|state|状态/iu.test(c.name)));
+         if(stateField&&row[stateField.id]!=null)headline.append(el('span',table.links.some(l=>l.conditions?.length&&rules.available(l,row)&&!rules.blocker(l,row))?'lr-state actionable':'lr-state',text(stateField,row[stateField.id])));
+-        const desc=columns.find(c=>c!==primary&&c.type==='text'&&row[c.id]);
++        const secondary=primary&&table.autoKey&&extraNumber(original,row,query(table.queryId),primary);
++        const inTitle=c=>c===primary||c.id===secondary?.field||when&&timing.used.includes(c.id);
++        const desc=columns.find(c=>!inTitle(c)&&c!==stateField&&c.type==='text'&&row[c.id]);
+         if(design?.subtitle?.length){for(const id of design.subtitle){const f=columns.find(c=>c.id===id);if(f&&f!==primary&&f!==category)line.append(el('span','lr-excerpt',`${label(f)} · ${text(f,row[id])}`));}}
+         else if(desc&&desc!==category){
+-          const brief=columns.filter(c=>c!==primary&&c!==category&&c!==stateField&&c.type==='text'&&row[c.id]!=null&&(c===desc||(!multiline(desc)&&!multiline(c)&&String(row[c.id]).length<=40))).slice(0,3);
++          const brief=columns.filter(c=>!inTitle(c)&&c!==category&&c!==stateField&&c.type==='text'&&String(row[c.id]??'').trim()&&(c===desc||(!multiline(desc)&&!multiline(c)&&String(row[c.id]).length<=40))).slice(0,3);
+           if(brief.length)line.append(el('span','lr-excerpt',brief.map(c=>c===desc?text(c,row[c.id]):`${label(c)} ${text(c,row[c.id])}`).join('　')));
+@@ -776,4 +850,11 @@
+         showDates(line,row);
+-        const numbers=columns.filter(c=>c!==primary&&c.type==='integer'&&Number.isFinite(row[c.id])&&!design?.subtitle?.includes(c.id));
+-        if(!scoped&&numbers.length)line.append(el('span','lr-numbers',numbers.map(c=>label(c)+' '+text(c,row[c.id])+moneyUnit(c)).join('　')));
++        const numbers=columns.filter(c=>!inTitle(c)&&!pendingCell(row,c)&&c.type==='integer'&&Number.isFinite(row[c.id])&&!design?.subtitle?.includes(c.id));
++        if(!scoped&&numbers.length){
++          const metrics=el('span','lr-numbers');
++          for(const c of numbers){
++            const item=el('span','lr-metric',label(c)+' ');
++            item.append(el('b','',text(c,row[c.id])+moneyUnit(c)));metrics.append(item);
++          }
++          line.append(metrics);
++        }
+         const pending=pendingFor(row);
+@@ -843,3 +924,3 @@
+     const kind=task?'form':'record',id=task?.id??table.queryId;
+-    const label=[relationCaption(query.name,t),recordName(table,row,query),task&&relationCaption(task.name,t)].filter(Boolean).join(' · ').slice(0,500);
++    const label=[relationCaption(query.name,t),recordName(table,row,query,data.composableRules?tr:null),task&&relationCaption(task.name,t)].filter(Boolean).join(' · ').slice(0,500);
+     const pageId=linkedPage(table,row?.[table.key],task?.id,task?state.source:null,task?state.target:null);
+--- old/ui/studio/prototype-fields.js
++++ new/ui/studio/prototype-fields.js
+@@ -9,3 +9,3 @@
+ // named minute endpoints, and keep the original integer wire format.
+-const clockSuffix = /\s*[（(](?:HH:mm[^）)]*|当日分钟数?|minutes since midnight|minute of day)[）)]$/iu;
++const clockSuffix = /\s*[（(](?:HH:mm[^）)]*|(?:当日分钟数?|minutes since midnight|minute of day)(?:\s*[,，;；]\s*(?:如|例如|e\.g\.)?\s*\d{1,4}\s*=\s*\d{1,2}:\d{2})?)[）)]$/iu;
+ export function clockLabel(name) {
+--- old/tests/record-time.test.mjs
++++ new/tests/record-time.test.mjs
+@@ -0,0 +1,60 @@
++import test from 'node:test';import assert from 'node:assert/strict';
++import {clockField,clockLabel,clockText} from '../ui/studio/prototype-fields.js';
++import {timeLayout,weekOptions} from '../ui/studio/record-time.js';
++import {compileComposableRules} from '../server/core/composable-draft.mjs';
++import {compileDraft} from '../server/requirements/space/drafting/draft-compiler.mjs';
++import {createSpaceRecord} from '../server/requirements/space/space-store.mjs';
++import {readPrototypeTrial,updatePrototypeTrial} from '../server/requirements/space/hci/prototype-trials.mjs';
++import {createTempDir,removeTempDir} from './helpers.mjs';
++const integer=(id,name)=>({id,name,type:'integer'});
++const week=integer('w','周次'),day=integer('d','星期（1=周一，7=周日）');
++const start=integer('a','预约开始（当日分钟数，如540=09:00）'),end=integer('b','预约结束（当日分钟数）');
++const date={id:'date',type:'text',name:'日期'};
++const name={id:'person',type:'text',name:'值班人'};
++const cn=(a,b)=>a,en=(a,b)=>b;
++test('explicit civil time annotations are not durations; pair only matching intervals',()=>{
++ assert.ok(clockField(start));assert.equal(clockLabel(start.name),'预约开始');assert.equal(clockText(0),'00:00');
++ for(const label of ['实际用时（分钟）','保留（分钟数，如60=1小时）','开始（当日分钟数，结束只能在当天下午）'])assert.equal(clockField(integer('k',label)),false);
++ const time=timeLayout([date,start,end,integer('c','实际开始（当日分钟数）')],cn);
++ const row={date:'2026-12-19',a:840,b:930,c:0};
++ assert.equal(time.caption(row),'2026-12-19 · 14:00–15:30');assert.equal(time.caption({...row,a:0}),'2026-12-19 · 00:00–15:30');
++ assert.equal(time.caption({...row,b:1460}),'');assert.equal(time.caption({...row,date:'无'}),'');
++ assert.equal(timeLayout([date,start,integer('x','实际结束（当日分钟数）')],cn),null);
++ assert.equal(timeLayout([date,start,end,integer('g','交接开始（当日分钟数）'),integer('h','交接结束（当日分钟数）')],cn),null);
++});
++
++test('week slots require an explicit numbering scheme; align names without guessing locale defaults',()=>{
++ const row={w:1,d:7,person:'林'};const layout=timeLayout([name,week,day],cn);
++ assert.equal(layout.caption(row),'第 1 周 · 周日');assert.equal(layout.caption({...row,d:0}),'');
++ assert.equal(timeLayout([week,day,name],en).caption(row),'Week 1 · Sun');
++ assert.equal(timeLayout([week,integer('d','星期'),name],cn),null);
++ assert.equal(weekOptions(integer('d','星期（1=周日，7=周六）'),cn),null);
++ assert.deepEqual(weekOptions(day,cn)[0],{value:1,label:'周一'});
++ assert.equal(weekOptions({...day,type:'text'},cn),null);
++});
++
++function mount(t,cycle){
++ const ref={key:'target',ref:'jobs',type:'text',label:'任务'};
++ const spec={title:'温度记录',summary:'记录交接结果',tables:[{key:'jobs',label:'任务',fields:[
++  {key:'targetTemp',type:'integer',label:'设温'}, {key:'actual',type:'integer',default:0,label:'实际温度'},
++  {key:'arrival',type:'integer',default:0,label:'到达（当日分钟数）'}, {key:'stage',type:'text',default:'新建',label:'状态'}]}],
++  actions:[{key:'create',label:'新建',inputs:[{key:'targetTemp',type:'integer',label:'设温'}],effects:[{op:'insert',table:'jobs',values:{targetTemp:'targetTemp'}}]},
++   ...[['arrive','接收','新建','到达','arrival'],['check','测量','到达',cycle?'新建':'已测','actual']].map(([key,label,old,next,column])=>({key,label,
++     inputs:[ref,{key:'v',label:'测量值',type:'integer'}],checks:[{when:`find(jobs, j => j.id == target).stage == '${old}'`,message:'阶段不对'}],
++     effects:[{op:'update',table:'jobs',where:'id == target',set:{stage:`'${next}'`,[column]:'v'}}]}))],
++  examples:[{name:'测量',steps:[{action:'create',input:{id:'s1',targetTemp:0},expect:'allowed'},...['arrive','check'].map(action=>({action,input:{target:'s1',v:0},expect:'allowed'}))]}]};
++ const {space,diagnostics}=compileDraft(compileComposableRules('记录交接结果',spec).draft);assert.deepEqual(diagnostics,[]);
++ const dir=createTempDir('zero-test-');t.after(()=>removeTempDir(dir));createSpaceRecord(dir,space);let trial=readPrototypeTrial(dir);
++ return (name,input)=>{
++  trial=updatePrototypeTrial(dir,{}, {version:trial.version,expectedRevision:trial.revision,requestId:'try.'+trial.revision,kind:'command',actionId:'action.rules.'+name,input:Object.fromEntries(Object.entries(input).map(([key,v])=>['rules.'+name+'.'+key,v]))});
++  assert.equal(trial.last.status,'allowed');assert.equal(trial.linkedRecords.tables[0].rows[0].targetTemp,0);return trial.linkedRecords.tables[0].pendingValues??[];
++ };
++}
++test('unwritten zero, entered zero and midnight are distinct on a linear path, never inferred from the value alone',t=>{
++ const act=mount(t,false),input={target:'A',v:0};
++ assert.deepEqual(act('create',{id:'A',targetTemp:0}),[{key:'A',columns:['actual','arrival']}]);
++ assert.deepEqual(act('arrive',input),[{key:'A',columns:['actual']}]);
++ assert.deepEqual(act('check',input),[]);
++ const cycle=mount(t,true);assert.deepEqual(cycle('create',{id:'A',targetTemp:0}),[]);
++ cycle('arrive',input);assert.deepEqual(cycle('check',input),[]);
++});

@@ -1,0 +1,397 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Local Home-Shipping Trial Calculator",
+    "summary": "A local tool accepts carton dimensions, single-item weight, and packed quantity, stores calculated volumetric weight, chargeable weight, consumable cost, and a few trial records, and supports local readback.",
+    "domain": "Shipping calculations",
+    "scope": {
+      "description": "The project is a small local shipping-trial calculator for occasional home online-shop shipments, limited to local calculation and retention of a few trial records on the user's machine."
+    },
+    "entities": [
+      {
+        "id": "entity.trialBook",
+        "name": "Local trial book",
+        "fields": [
+          {
+            "id": "field.trial.records",
+            "name": "Retained trial records",
+            "type": "list",
+            "default": [],
+            "sourceIds": [
+              "source.user.1"
+            ],
+            "element": {
+              "fields": [
+                {
+                  "id": "cartonLength",
+                  "name": "Carton length",
+                  "type": "integer",
+                  "unit": "cm"
+                },
+                {
+                  "id": "cartonWidth",
+                  "name": "Carton width",
+                  "type": "integer",
+                  "unit": "cm"
+                },
+                {
+                  "id": "cartonHeight",
+                  "name": "Carton height",
+                  "type": "integer",
+                  "unit": "cm"
+                },
+                {
+                  "id": "itemWeight",
+                  "name": "Single-item weight",
+                  "type": "integer",
+                  "unit": "g"
+                },
+                {
+                  "id": "packedQuantity",
+                  "name": "Packed quantity",
+                  "type": "integer",
+                  "unit": "item"
+                },
+                {
+                  "id": "volumetricWeight",
+                  "name": "Volumetric weight",
+                  "type": "integer",
+                  "unit": "g"
+                },
+                {
+                  "id": "chargeableWeight",
+                  "name": "Chargeable weight",
+                  "type": "integer",
+                  "unit": "g"
+                },
+                {
+                  "id": "consumableCost",
+                  "name": "Consumable cost",
+                  "type": "integer",
+                  "unit": "currency-unit"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.localUser",
+        "name": "Local tool user"
+      }
+    ],
+    "notes": [
+      "Model proposal: carton dimensions use centimetres and item and output weights use grams in record columns cartonLength, cartonWidth, cartonHeight, itemWeight, volumetricWeight, and chargeableWeight of field.trial.records; packedQuantity is an item count because the source states no units.",
+      "The stored runtime values of field.trial.chargeableRule are \"greaterOfActualAndVolumetric\" and \"volumetricOnly\". This field is internal configuration, not caller input, and no caller aliases are accepted.",
+      "The stored runtime values of field.trial.consumableCostMode are \"enteredPerTrial\" and \"unitRatePerPackedItem\". Under \"enteredPerTrial\", input.trial.consumableCost maps directly with no alias to record column consumableCost of field.trial.records; under the rate option, cost is packed quantity times field.trial.consumableUnitRate.",
+      "field.trial.recordLimit is the maximum number of retained trial records. Appending beyond it discards the oldest retained row, and query.trial.readback returns only the active collection field.trial.records.",
+      "field.trial.volumetricDivisor stores an integer divisor in cm3/kg for deriving record column volumetricWeight of field.trial.records from carton volume, with weights represented in grams; the source provides no formula."
+    ],
+    "holes": [
+      {
+        "id": "hole.trial.volumetricDivisor",
+        "kind": "fragment",
+        "title": "Volumetric-weight divisor",
+        "question": "Which volumetric divisor in cubic centimetres per kilogram should the local trial calculator use?",
+        "options": [
+          {
+            "id": "option.divisor.5000",
+            "label": "Use 5000 cm3/kg",
+            "consequence": "Stored volumetricWeight derives from carton volume using 5000 cm3/kg; choosing 6000 instead would change the displayed volumetric result.",
+            "overlay": {
+              "entities": [
+                {
+                  "id": "entity.trialBook",
+                  "fields": [
+                    {
+                      "id": "field.trial.volumetricDivisor",
+                      "name": "Volumetric divisor",
+                      "type": "integer",
+                      "unit": "cm3/kg",
+                      "default": 5000,
+                      "minimum": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "option.divisor.6000",
+            "label": "Use 6000 cm3/kg",
+            "consequence": "Stored volumetricWeight derives from carton volume using 6000 cm3/kg, producing a different volumetric result from the 5000 option.",
+            "overlay": {
+              "entities": [
+                {
+                  "id": "entity.trialBook",
+                  "fields": [
+                    {
+                      "id": "field.trial.volumetricDivisor",
+                      "name": "Volumetric divisor",
+                      "type": "integer",
+                      "unit": "cm3/kg",
+                      "default": 6000,
+                      "minimum": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "sourceIds": [
+          "source.user.1"
+        ],
+        "targetStage": "behavior",
+        "defaultOptionId": "option.divisor.5000",
+        "defaultOptionBasis": {
+          "kind": "model_assumption",
+          "sourceRefs": [
+            "source.user.1"
+          ],
+          "rationale": "The source specifies volumetric weight but no divisor. Using 5000 cm3/kg provides a concrete common freight-trial value for an executable local calculator pending clarification."
+        }
+      },
+      {
+        "id": "hole.trial.chargeableRule",
+        "kind": "fragment",
+        "title": "Chargeable-weight rule",
+        "question": "How should chargeable weight be selected from actual packed weight and volumetric weight?",
+        "options": [
+          {
+            "id": "option.chargeable.greater",
+            "label": "Greater of actual and volumetric",
+            "consequence": "Stored chargeableWeight uses the greater of single-item weight times packed quantity and volumetricWeight for each saved trial.",
+            "overlay": {
+              "entities": [
+                {
+                  "id": "entity.trialBook",
+                  "fields": [
+                    {
+                      "id": "field.trial.chargeableRule",
+                      "name": "Chargeable weight rule",
+                      "type": "text",
+                      "default": "greaterOfActualAndVolumetric"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "option.chargeable.volumetric",
+            "label": "Volumetric weight only",
+            "consequence": "Stored chargeableWeight uses volumetricWeight regardless of the actual packed weight for each saved trial.",
+            "overlay": {
+              "entities": [
+                {
+                  "id": "entity.trialBook",
+                  "fields": [
+                    {
+                      "id": "field.trial.chargeableRule",
+                      "name": "Chargeable weight rule",
+                      "type": "text",
+                      "default": "volumetricOnly"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "sourceIds": [
+          "source.user.1"
+        ],
+        "targetStage": "behavior",
+        "defaultOptionId": "option.chargeable.greater",
+        "defaultOptionBasis": {
+          "kind": "model_assumption",
+          "sourceRefs": [
+            "source.user.1"
+          ],
+          "rationale": "The source requires chargeable weight but gives no selection rule. Taking the greater of actual and volumetric weight is a conservative executable trial rule pending clarification."
+        }
+      },
+      {
+        "id": "hole.trial.consumableCostBasis",
+        "kind": "fragment",
+        "title": "Consumable-cost basis",
+        "question": "How should consumable cost be obtained for a saved trial calculation?",
+        "options": [
+          {
+            "id": "option.cost.entered",
+            "label": "Enter a trial amount",
+            "consequence": "The saved trial uses a caller-supplied trial consumable amount, so the displayed cost does not require an invented consumables price list.",
+            "overlay": {
+              "entities": [
+                {
+                  "id": "entity.trialBook",
+                  "fields": [
+                    {
+                      "id": "field.trial.consumableCostMode",
+                      "name": "Consumable cost mode",
+                      "type": "text",
+                      "default": "enteredPerTrial"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "option.cost.unitRate",
+            "label": "Use a per-item rate",
+            "consequence": "The saved trial derives consumable cost from packed quantity multiplied by a stored per-item rate supplied as local configuration.",
+            "overlay": {
+              "entities": [
+                {
+                  "id": "entity.trialBook",
+                  "fields": [
+                    {
+                      "id": "field.trial.consumableCostMode",
+                      "name": "Consumable cost mode",
+                      "type": "text",
+                      "default": "unitRatePerPackedItem"
+                    },
+                    {
+                      "id": "field.trial.consumableUnitRate",
+                      "name": "Consumable unit rate",
+                      "type": "integer",
+                      "unit": "currency-unit/item",
+                      "default": 0,
+                      "minimum": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "sourceIds": [
+          "source.user.1"
+        ],
+        "targetStage": "behavior",
+        "defaultOptionId": "option.cost.entered",
+        "defaultOptionBasis": {
+          "kind": "model_assumption",
+          "sourceRefs": [
+            "source.user.1"
+          ],
+          "rationale": "The source names consumable cost but gives no consumables or prices. A trial-level entry makes the result viewable without inventing a price list."
+        }
+      },
+      {
+        "id": "hole.trial.retentionLimit",
+        "kind": "fragment",
+        "title": "Trial-record retention bound",
+        "question": "How many trial-calculation records should the local tool retain before discarding the oldest?",
+        "options": [
+          {
+            "id": "option.retention.5",
+            "label": "Retain 5 trials",
+            "consequence": "The local trial book retains at most five rows; appending a sixth discards the oldest retained trial.",
+            "overlay": {
+              "entities": [
+                {
+                  "id": "entity.trialBook",
+                  "fields": [
+                    {
+                      "id": "field.trial.recordLimit",
+                      "name": "Retained trial limit",
+                      "type": "integer",
+                      "default": 5,
+                      "minimum": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "option.retention.10",
+            "label": "Retain 10 trials",
+            "consequence": "The local trial book retains at most ten rows; appending an eleventh discards the oldest retained trial.",
+            "overlay": {
+              "entities": [
+                {
+                  "id": "entity.trialBook",
+                  "fields": [
+                    {
+                      "id": "field.trial.recordLimit",
+                      "name": "Retained trial limit",
+                      "type": "integer",
+                      "default": 10,
+                      "minimum": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "sourceIds": [
+          "source.user.1"
+        ],
+        "targetStage": "behavior",
+        "defaultOptionId": "option.retention.10",
+        "defaultOptionBasis": {
+          "kind": "model_assumption",
+          "sourceRefs": [
+            "source.user.1"
+          ],
+          "rationale": "The source asks for a few retained records without a count. Ten is a concrete small local bound for an executable default pending clarification."
+        }
+      }
+    ],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The user wants a small local tool, running on the user's own machine, for occasional home online-shop shipping. The tool accepts carton dimensions, the weight of one item, and packed quantity; lets the user see volumetric weight, chargeable weight, and consumable cost for a trial; and retains a few trial-calculation records. The source states no units, weight formulas, consumable-cost basis, or retention count, so those details remain subject to the declared holes and reasoned model proposals.",
+        "objectRefs": [
+          "entity.trialBook",
+          "role.localUser",
+          "action.trial.calculateAndSave",
+          "query.trial.readback",
+          "field.trial.records"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.trial-calculator",
+      "actionIds": [
+        "action.trial.calculateAndSave"
+      ],
+      "queryIds": [
+        "query.trial.readback"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.62"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.trial-calculator",
+      "invariantIds": [
+        "invariant.trial.retentionBound"
+      ],
+      "scenarioIds": [
+        "scenario.trial.defaultAllowedTrajectory"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.62"
+      ]
+    }
+  ]
+}

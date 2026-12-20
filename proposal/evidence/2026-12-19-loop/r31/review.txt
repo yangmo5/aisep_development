@@ -1,0 +1,253 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第三十一轮。复用原生工作版的父子记录，在自然语言明确要求时只删所选的空父项。检查是否误删、误解释、漏条件、旧记录和跨场景问题，特别看同名及作用域。
+
+--- code\agent-v1\server\core\workspace-draft.mjs
++++ code\agent-v1\server\core\workspace-draft.mjs
+@@ -10,6 +10,11 @@
+ const distinct=values=>{check(values.length===new Set(values).size);return values;};
+ const actorExpr=()=>({actorId:true});
++// The user must have stated both the operation and the relationship. Never
++// infer permission to delete a container merely because records are grouped.
++export function emptyRemovalRequest(text){
++  return /(?:非空|还有|仍有|已有|包含|有.+?的|里有|下有|内有|存在).{0,40}(?:不能|不可|不许|不得|不允许|禁止|不让|拦截).{0,7}删|(?:只能|仅能|仅可|只可|只允许).{0,5}删(?:除|掉)?空|(?:必须|需要)为空.{0,6}删|(?:cannot|can't|do not|prevent|block).{0,12}(?:delet|remov).{0,38}(?:non[ -]?empty|with |contain|while |if )|(?:only (?:delete|remove) empty|only when empty)/iu.test(text);
++}
+ export function compileWorkspace(text,plan){
+-  exact(plan,['title','summary','roles','records','layout','count','order','capacity','view','interaction','plot','trackAuthor']);
++  exact(plan,['title','summary','roles','records','layout','count','order','capacity','view','interaction','plot','trackAuthor','removeWhenEmpty']);
+   const zh=/\p{Script=Han}/u.test(text);
+   if(plan.trackAuthor!==undefined)check(typeof plan.trackAuthor==='boolean');
+@@ -23,4 +28,12 @@
+   const roleIds=names=>distinct(list(names,roles.length).map(name=>{const role=roles.find(r=>r.name===name);check(role);return role.id;}));
+   const records=list(plan.records,5),names=distinct(records.map(r=>label(r.name)));
++  const emptyOnly=emptyRemovalRequest(text);
++  if(emptyOnly||plan.removeWhenEmpty!==undefined){
++    check(typeof (plan.removeWhenEmpty??false)==='boolean'&&(plan.removeWhenEmpty??false)===emptyOnly,'Missing or invented empty parent rule');
++    if(emptyOnly){
++      check(records.length>1&&roles.length===1&&text.toLowerCase().includes(names[0].toLowerCase())&&
++        !records.some(r=>r.trackAuthor??plan.trackAuthor)&&!/只能由|仅限|仅由|级联|软删|撤销|回收站|归档后|一并|一起删|迁移|转移|批量|\b(?:cascade|soft delete|only by|move all|undo)\b/iu.test(text),'Unsupported deletion policy');
++    }
++  }
+   if(wantsUniqueNumber(text))check(records.length===1&&!/编辑|修改|\b(?:edit|update)/iu.test(text),'Unresolved business key');
+   const {capacity,corrected}=bindCapacity(text,plan),view=bindView(plan);
+@@ -127,4 +140,21 @@
+     }
+   }
++  if(emptyOnly){
++    const op='remove0',id=input(op,'id'),from={field:root};
++    const test=fieldId=>compare('eq',{get:{record:{var:'entry'},fieldId}},id);
++    const empty=records.slice(1).map((_,index)=>compare('eq',{count:{filter:{from:{field:recordsKey(index+1)},as:'entry',where:test('parentId')}}},int(0)));
++    const guard={and:[{hasKey:{from,key:{id}}},...empty]};
++    const title=zh?'删除'+names[0]:'Delete '+names[0];
++    const related=names.slice(1).join(zh?'、':', ');
++    const remove={id:'action.work.'+op,entityId:entities[0].id,name:title,allowedRoles:roleIds(records[0].add.roles),inputFields:fields(op,[col('id',names[0])]),guard,
++      effects:[{fieldId:root,expr:{filter:{from,as:'entry',where:{not:test('id')}}}}],
++      notices:[{status:'denied',condition:null,message:zh?`未删除。请确认${names[0]}仍存在，且下面没有${related}。`:`Nothing removed. Check that ${names[0]} still exists and has no ${related}.`}]};
++    actions.push(remove);
++    const initial=structuredClone(state);for(let i=1;i<records.length;i++)initial[recordsKey(i)]=initial[recordsKey(i)].slice(0,1);
++    const remaining=structuredClone(initial);remaining[root]=remaining[root].slice(0,1);
++    scenarios.push({id:'scenario.work.empty',name:zh?'保留非空记录，只删除选中的空记录':'Remove only the selected empty entry',initial,steps:[
++      step('occupied',remove,fill(op,{id:'row0'}),missing),step('empty',remove,fill(op,{id:'other0'}),{status:'allowed',state:remaining}),
++      step('gone',remove,fill(op,{id:'other0'}),missing)]});
++  }
+   const emptyInitial=Object.fromEntries(records.map((_,i)=>[recordsKey(i),[]]));
+   for(const k of Object.keys(emptyInitial))if(!Object.hasOwn(guardInitial,k))guardInitial[k]=[];
+
+--- code\agent-v1\server\core\unified-intake.mjs
++++ code\agent-v1\server\core\unified-intake.mjs
+@@ -35,5 +35,5 @@
+ import {compileAllocation} from './allocation-draft.mjs';
+ import {quantityEvidence,matchesInteractionUnit,unrepresentedRepetition} from '../../ui/shared/workspace-rules.js';
+-import {compileWorkspace} from './workspace-draft.mjs';
++import {compileWorkspace,emptyRemovalRequest} from './workspace-draft.mjs';
+ import {requestedEffects} from '../requirements/space/presentation-effects.mjs';
+ 
+@@ -71,5 +71,5 @@
+ 1. A shared workspace with roles, a single-record operation or linked lists. Return {"workspace":{"title":"short title","summary":"main user interaction","roles":["role name"],"trackAuthor":true,"layout":"list","records":[{"name":"singular noun","fields":[{"label":"visible field name","kind":"text","required":true}],"read":["role name"],"add":{"label":"create action","roles":["role name"]},"flags":[{"label":"is completed","set":"mark completed","roles":["role name"]}]}]}}.
+ Use trackAuthor:true whenever user authorship, ownership, self-action limits or per-author uniqueness apply (do NOT add an author field to fields; the engine records the trusted actor automatically). On child records (after the first): optional forbidSelfParent:true blocks acting on a parent created by the same user; optional uniquePerAuthor:true limits each user to one active child row per parent. If a single event spans the whole workspace and the person can act only once across all parents, also use uniqueScope:"workspace". Never apply that to a time window or several events; fields:[] is allowed on author-tracked child records that need no text/number inputs (such as likes/votes/endorsements). On flags: optional ownerOnly:true restricts toggling to the record's author; optional initial:true starts true instead of false; include clear:"reverse action" only for reversible toggles. Keep any read-only guest role in read only, never in add.roles or flags[].roles. For terse shared publishing or collaboration requests, start with the smallest useful shared workspace immediately. Preserve authorship with trackAuthor:true, a single provisional member role and a clear way to create and read an entry. Include related records only where useful. Do not assume public access, accounts, approval or extra roles. Only if major access/scope choices conflict or are genuinely ambiguous, return {"workspaceQuestions":[{"text":"one short question","options":["option A","option B"]}]} (1-3 questions, 2-4 options each in user's language, no visual questions).
+-For repeated events attributed to the active person, prefer the register event log above. The first record is the main list. Add another record with "parent":"exact first record name" per related list. Clicking one main row shows only its children and creates under that one selection. Do not add IDs, relationships, counts or flags as input fields. Each item already has a private identity; names may repeat. Include a user-facing number only if mentioned. All fields are text or required integer. Use the shortest concrete noun for a record name, and preserve requested fields. For a terse request with trackAuthor:false one name field is usually enough. Each flag is initially false unless initial:true; set updates only one selected row. Optional "clear" action label on a flag only for explicit reversal. Use [] for no flags. A flag is not a typed field. Read and write arrays must list actual roles. If none are stated, use a single owner role. No implicit extra roles or rights. One explicit visibility rule is supported for a single publication list: an author submits an entry, a reviewer approves it, and peers can see it only after approval. Use trackAuthor:true, both roles in read, only authors in add.roles, one reviewer-only approval flag. Do not add unrequested related records. Otherwise no access conditions, arbitrary edits, custom deletion, workflows, notifications or external services here. Design the workspace freely for the task. Choose fields, visual emphasis, grouping and metrics together. Optional workspace.view = {"layout":"cards","columns":2,"title":"exact parent field label","subtitle":["other parent field label"],"groupBy":"parent field label","accent":"indigo","density":"regular","metrics":["records"]}. Omit irrelevant keys. Layout list or cards, columns 1-4, accent jade/indigo/blue/amber/rose/slate, density regular/compact. Group only on a meaningful field. For a related count per parent, workspace.count = exact child name, optional order asc or desc. For a scatter or bubble chart set workspace.plot = {"mark":"point","x":"parent integer label","y":"parent integer label","size":"$count","label":"parent text label"}. Always use exact field labels. Omit size for scatter. Numeric axes and size may use a parent integer, $count (requires workspace.count exactly naming the child), $used, $remaining or $limit (requires capacity). No interaction for this plot or for a horizontal bar chart of child counts. For other requests for a distinctive chart, map, or other free-form visualization include workspace.interaction describing the desired custom visualization of the visible parent rows and always set workspace.count to the child name if its count is used. Only use interaction for a custom visual explicitly requested by the user. For plain record layouts use view, never interaction. Native actions own all changes.
++For repeated events attributed to the active person, prefer the register event log above. The first record is the main list. Add another record with "parent":"exact first record name" per related list. Clicking one main row shows only its children and creates under that one selection. Do not add IDs, relationships, counts or flags as input fields. Each item already has a private identity; names may repeat. Include a user-facing number only if mentioned. All fields are text or required integer. Use the shortest concrete noun for a record name, and preserve requested fields. For a terse request with trackAuthor:false one name field is usually enough. Each flag is initially false unless initial:true; set updates only one selected row. Optional "clear" action label on a flag only for explicit reversal. Use [] for no flags. A flag is not a typed field. Read and write arrays must list actual roles. If none are stated, use a single owner role. No implicit extra roles or rights. One explicit visibility rule is supported for a single publication list: an author submits an entry, a reviewer approves it, and peers can see it only after approval. Use trackAuthor:true, both roles in read, only authors in add.roles, one reviewer-only approval flag. Do not add unrequested related records. For a personal parent-child list with an explicit rule that only empty parents can be removed, set workspace.removeWhenEmpty=true, trackAuthor:false and workspace.count to the exact child name. Use the user’s exact noun for the parent and child. Do not use a flag to simulate deletion. For a contact list keep phone numbers as text. This operation is available only for a single owner role. Otherwise no access conditions, arbitrary edits, custom deletion, workflows, notifications or external services here. Design the workspace freely for the task. Choose fields, visual emphasis, grouping and metrics together. Optional workspace.view = {"layout":"cards","columns":2,"title":"exact parent field label","subtitle":["other parent field label"],"groupBy":"parent field label","accent":"indigo","density":"regular","metrics":["records"]}. Omit irrelevant keys. Layout list or cards, columns 1-4, accent jade/indigo/blue/amber/rose/slate, density regular/compact. Group only on a meaningful field. For a related count per parent, workspace.count = exact child name, optional order asc or desc. For a scatter or bubble chart set workspace.plot = {"mark":"point","x":"parent integer label","y":"parent integer label","size":"$count","label":"parent text label"}. Always use exact field labels. Omit size for scatter. Numeric axes and size may use a parent integer, $count (requires workspace.count exactly naming the child), $used, $remaining or $limit (requires capacity). No interaction for this plot or for a horizontal bar chart of child counts. For other requests for a distinctive chart, map, or other free-form visualization include workspace.interaction describing the desired custom visualization of the visible parent rows and always set workspace.count to the child name if its count is used. Only use interaction for a custom visual explicitly requested by the user. For plain record layouts use view, never interaction. Native actions own all changes.
+ For a per-parent limit use workspace (even when excess must be refused). Set workspace.capacity = {"child":"exact child record name","limit":2} using the stated positive integer only. With a different limit for each parent, replace limit with limitField = exact required integer field label on parent. Count child rows by default. To limit cumulative positive quantities instead, include sum = exact required integer quantity field label on child. For release on return/cancel include excludeFlag = exact child flag label and declare that flag with a one-way set action. Capacity metrics can include used, remaining and full. Ability to reject excess is built in, not a reason to return unsupported. Only one capacity rule. Never use a count for a time span or overlapping dates.
+ 
+@@ -327,4 +327,5 @@
+     },
+     compile(text,result,answer){
++      if(emptyRemovalRequest(text)&&!result?.workspace)throw Error('Missing child check');
+       if(requestsRedemption(text)&&result?.tool?.kind!=='handoff')throw Error('Missing redemption action');
+       if(!answer||answer.kind==='summary'){
+
+--- code\agent-v1\server\requirements\space\hci\record-target.mjs
++++ code\agent-v1\server\requirements\space\hci\record-target.mjs
+@@ -98,2 +98,15 @@
+   const column=removedColumn(model);return column?'action.work.set0'+column:null;
+ }
++
++// Both hosts present the exact same single-record deletion. A matching
++// action name alone cannot prove either its target or its empty check.
++export function emptyParentRemoval(action,query,queries){
++  const source=query?.source?.id;
++  if(action?.id!=='action.work.remove0'||source!=='field.work.rows0'||query.businessKey?.columns?.length!==1||query.businessKey.columns[0]!=='id')return false;
++  const input=single(action.inputFields)?.id,write=single(action.effects),filter=write?.value;
++  if(!input||write?.fieldId!==source||filter?.op!=='filter'||!fromField(filter.collection,source)||filter.predicate?.op!=='not'||
++    matchInputs(filter.predicate.arg,filter.as,['id'],action)?.[0]!==input||lookupFor(query,action)?.[0]?.inputId!==input)return false;
++  const children=queries.filter(q=>/^field\.work\.rows[1-9]\d*$/u.test(q.source?.id));
++  return children.length>0&&children.every(q=>required(action.guard).some(t=>equality(t)&&t.right?.op==='literal'&&t.right.value===0&&
++    t.left?.op==='count'&&keyInputs(t.left.collection,q.source.id,['parentId'],action)?.[0]===input));
++}
+
+--- code\agent-v1\server\requirements\space\hci\linked-records.mjs
++++ code\agent-v1\server\requirements\space\hci\linked-records.mjs
+@@ -1,2 +1,3 @@
++import {emptyParentRemoval} from './record-target.mjs';
+ import {checkedWorkspaceView} from '../../../core/workspace-visual.mjs';
+ import {projectedCapacity} from '../../../core/workspace-rules.mjs';
+@@ -78,4 +79,5 @@
+         const link=updateLink(action,source,field,inputId,query);
+         if(link)links.push(link);
++        else if(emptyParentRemoval(action,query,candidate.queryModule.queries))links.push({actionId:action.id,inputId,emptyOnly:true});
+         else if(!action.effects.some(e=>e.fieldId===source)){
+           const written=action.effects.flatMap(e=>Object.entries(appendedRecord(action,e.fieldId)??{})
+
+--- code\agent-v1\server\harness\workspace-application.mjs
++++ code\agent-v1\server\harness\workspace-application.mjs
+@@ -1,5 +1,5 @@
+ import {lineEditorSource} from '../../ui/shared/line-values.js';
+ import {summaryEntry,linkedPresentationSource,firstHeading,linkedIllustration,dateBadge} from '../../ui/studio/linked-surface.js';
+-import {authorUpdate,removedColumn} from '../requirements/space/hci/record-target.mjs';
++import {authorUpdate,removedColumn,emptyParentRemoval} from '../requirements/space/hci/record-target.mjs';
+ // Project a one-level workspace from the adopted specification. The browser
+ // knows routes and field bindings, never the policy evaluator or trial data.
+@@ -30,9 +30,10 @@
+   const deleted=removedColumn(model,queryModule.queries);
+   for(const a of model.actions){
+-    const match=/^action\.work\.(add|set|reset)(\d+)(flag\d+)?$/u.exec(a.id),route=routes.get(a.id);
++    const emptyOnly=emptyParentRemoval(a,queryModule.queries.find(q=>q.id===root.id),queryModule.queries);
++    const match=/^action\.work\.(add|set|reset|remove)(\d+)(flag\d+)?$/u.exec(a.id),route=routes.get(a.id);
+     if(!match||!valid(a)||route?.method!=='POST')return null;
+     const [,op,index,flag]=match,create=op==='add',q=queries.find(r=>r.index===index);
+-    if(!q||a.entityId!==`entity.work.r${index}`||a.effects.length!==1||a.effects[0].fieldId!=='field.work.rows'+index||
+-        !a.allowedRoles.every(role=>root.roles.includes(role)&&q.roles.includes(role))||(!create&&!q.columns.includes(flag)))return null;
++    if((op==='remove')!==emptyOnly||!q||a.entityId!==`entity.work.r${index}`||a.effects.length!==1||a.effects[0].fieldId!=='field.work.rows'+index||
++        !a.allowedRoles.every(role=>root.roles.includes(role)&&q.roles.includes(role))||(!create&&!emptyOnly&&!q.columns.includes(flag)))return null;
+     const authorOnly=!create&&JSON.stringify(a.guard).includes('"op":"actorId"');
+     if(authorOnly&&(!q.columns.includes('author')||!authorUpdate(a,a.effects[0].fieldId)))return null;
+@@ -43,5 +44,5 @@
+         (!create&&fields.length!==1)||fields.some(f=>!['id','parentId',...q.columns].includes(f.column)))return null;
+     commands.push({id:a.id,name:a.name,roles:a.allowedRoles,path:route.path,method:route.method,fields,index,create,
+-      ...(!create?{flag,value:op==='set'}:{}),...(authorOnly?{authorOnly:true}:{}),
++      ...(emptyOnly?{removal:true,emptyOnly:true}:!create?{flag,value:op==='set'}:{}),...(authorOnly?{authorOnly:true}:{}),
+       ...(authorOnly&&q===root&&flag===deleted?{removal:true}:{})});
+   }
+@@ -121,5 +122,6 @@
+     if(row&&!root.review&&duplicates.has(row.id))hint.textContent+=' · '+duplicates.get(row.id);
+     submit.classList.toggle('remove',!!op.removal);
+-    if(op.removal)hint.textContent+=t('。删除后，这条记录和关联内容将一起隐藏。',' · This entry and its related records will be hidden.');
++    if(op.emptyOnly)hint.textContent+=t('。仅在没有关联记录时才能删除。',' · Only empty entries can be deleted.');
++    else if(op.removal)hint.textContent+=t('。删除后，这条记录和关联内容将一起隐藏。',' · This entry and its related records will be hidden.');
+     hint.hidden=!hint.textContent;
+     for(const f of op.fields){
+@@ -213,5 +215,5 @@
+     if(!q.review&&q===root&&duplicates.has(row.id))meta.append(el('small',duplicates.get(row.id)));
+     if(meta.childElementCount)content.prepend(meta);
+-    for(const op of operations(q).filter(op=>!op.create&&canReview(q,row)&&row[op.flag]!==op.value&&(!op.authorOnly||principal?.actorId&&row.author===principal.actorId))){
++    for(const op of operations(q).filter(op=>!op.create&&canReview(q,row)&&(op.emptyOnly||row[op.flag]!==op.value)&&(!op.authorOnly||principal?.actorId&&row.author===principal.actorId))){
+       const action=button(op.name,()=>edit(op,row));action.classList.add(op.removal?'hide-record':'write-record');tools.append(action);
+     }
+
+--- code\agent-v1\ui\studio\trial-guide.js
++++ code\agent-v1\ui\studio\trial-guide.js
+@@ -375,4 +375,8 @@
+   }
+   for(const table of trial.linkedRecords?.tables??[]){
++   if(table.links.some(link=>link.emptyOnly)){
++    const root=queries.find(q=>q.id===table.queryId),children=table.related.map(item=>label(queries.find(q=>q.id===item.queryId)?.name)).filter(Boolean);
++    if(root&&children.length)add(label(root.name),tr(`还有${children.join('、')}时不能删除。`,`Cannot delete while it contains ${children.join(', ')}.`),'empty.'+table.queryId);
++   }
+    const cap=table.capacity;
+    if(!cap)continue;
+
+--- code\agent-v1\ui\studio\linked-records.js
++++ code\agent-v1\ui\studio\linked-records.js
+@@ -347,4 +347,5 @@
+       if(target&&summary&&source===table)form.append(summaryEntry(summaryRow(target),label(summary),t.locale,ordinal(target)));
+       else if(target)form.append(el('p','lr-context',source===table?title(target):source.columns.filter(c=>c!==source.key && c!==source.parent && typeof target[c]==='string').map(c=>target[c]).join(' · ')));
++      if(link?.emptyOnly)form.append(el('p','lr-muted',tr('只有在没有关联记录时才能删除。','Only an empty entry can be deleted.')));
+       if(target&&source===table&&capacity&&table.related.find(c=>c.queryId===capacity.child)?.create.some(c=>c.actionId===task.id))form.append(meter(target));
+       const k=formKey(source,task.id,state.target);
+
+
+
+--- code\agent-v1\tests\empty-parent.test.mjs
++++ code\agent-v1\tests\empty-parent.test.mjs
+@@ -0,0 +1,72 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {randomUUID} from 'node:crypto';
++import {compileWorkspace} from '../server/core/workspace-draft.mjs';
++import {compileDraft} from '../server/requirements/space/drafting/draft-compiler.mjs';
++import {validateDraft} from '../server/requirements/space/drafting/draft-schema.mjs';
++import {createSpaceRecord, readSpaceRecord} from '../server/requirements/space/space-store.mjs';
++import {readPrototypeTrial, updatePrototypeTrial, readPrototypeDetail} from '../server/requirements/space/hci/prototype-trials.mjs';
++import {createTempDir, removeTempDir} from './helpers.mjs';
++
++function runTrial(dir, body, target = {}) {
++  const trial = readPrototypeTrial(dir, target);
++  return updatePrototypeTrial(dir, target, {
++    version: trial.version,
++    expectedRevision: trial.revision,
++    roleId: trial.roleId,
++    ...(trial.participants?.length ? {participant: trial.participant} : {}),
++    requestId: randomUUID(),
++    ...body,
++  });
++}
++
++function switchParticipant(dir, roleId, participant, target = {}) {
++  return runTrial(dir, {kind: 'role', roleId, participant}, target);
++}
++
++function runCommand(dir, op, values, target = {}) {
++  const actionId = op.startsWith('action.') ? op : `action.work.${op}`;
++  const short = actionId.split('.').at(-1);
++  return runTrial(dir, {
++    kind: 'command',
++    actionId,
++    input: Object.fromEntries(Object.entries(values).map(([k, v]) => [k.includes('.') ? k : `${short}.${k}`, v])),
++  }, target);
++}
++
++import {validateCompiledSpace} from '../server/requirements/space/drafting/draft-gate.mjs';
++import {describeWorkspaceApplication} from '../server/harness/workspace-application.mjs';
++import {buildCandidates} from '../server/requirements/space/materialize.mjs';
++const role=['使用者'],field=label=>({label,kind:'text',required:true});
++const record=(name,fields,parent)=>({name,fields,read:role,add:{label:'新建'+name,roles:role},...(parent?{parent}:{})});
++const plan={title:'物品清单',roles:role,summary:'按箱管理物品',records:[record('箱子',[field('箱名')]),record('物品',[field('品名')],'箱子')],removeWhenEmpty:true};
++const text='把物品按箱子归档，箱子里还有物品时不能删除箱子。';
++function setup(t,config=plan){
++ const {draft}=compileWorkspace(text,config),check=validateDraft(draft,{inputText:text});assert.ok(check.valid,JSON.stringify(check.diagnostics?.slice(0,2)));
++ const {space}=compileDraft(draft),gate=validateCompiledSpace(space,{trajectoryId:space.trajectories[0].id});assert.ok(gate.ok,JSON.stringify(gate.diagnostics?.slice(0,2)));
++ const dir=createTempDir('guarded-removal-');t.after(()=>removeTempDir(dir));createSpaceRecord(dir,space);
++ const read=()=>readPrototypeTrial(dir),run=(op,values,status='allowed')=>{const before=read();const result=runCommand(dir,op,values);assert.equal(result.last.status,status);if(status==='denied')assert.equal(result.worldHash,before.worldHash);return result;};
++ const children=id=>{const {revision,version}=read();return readPrototypeDetail(dir,{},{table:'query.work.q0',key:JSON.stringify(id),revision:String(revision),version}).related;};
++ return {read,run,children,space};
++}
++test('delete only the selected empty parent, keep the same-name parent with its child and refuse stale inserts',t=>{
++ const {read,run,children}=setup(t);const table=()=>read().linkedRecords.tables[0];
++ for(const id of ['red','blue'])run('add0',{id,f1:'周转箱'});
++ assert.ok(table().links.some(l=>l.actionId==='action.work.remove0'&&l.emptyOnly));
++ run('add1',{id:'object',f1:'多用表',parentId:'red'});const denied=run('remove0',{id:'red'},'denied');assert.match(denied.last.notices.join(),/物品/);
++ run('remove0',{id:'blue'});assert.deepEqual(table().rows.map(r=>r.id),['red']);assert.equal(children('red')[0].rows[0].f1,'多用表');
++ run('remove0',{id:'blue'},'denied');run('add1',{id:'orphan',f1:'电池',parentId:'blue'},'denied');
++});
++test('the last child table also prevents removal',t=>{
++ const {run}=setup(t,{...plan,records:[...plan.records,record('附件卡',[field('名称')],'箱子')]});run('add0',{id:'a',f1:'箱子'});run('add2',{id:'b',f1:'标牌',parentId:'a'});run('remove0',{id:'a'},'denied');
++});
++test('refuse invented, conflicting, and unrestricted deletion policies',()=>{
++ for(const copy of ['按箱子登记物品。','删除箱子时一起删除所有物品。','只能由保管员删除空箱子。'])assert.throws(()=>compileWorkspace(copy,plan));
++ assert.throws(()=>compileWorkspace(text,{...plan,removeWhenEmpty:false}));
++});
++test('portable workspace can bind a scoped deletion but not a different write',t=>{
++ const {space}=setup(t);const {model,queryModule}=buildCandidates(space).candidates.find(c=>c.valid);
++ const operations=[...model.actions,...queryModule.queries].map(({id})=>({operationId:id,path:'/api/'+id,method:id.startsWith('query')?'GET':'POST'}));
++ const view=()=>describeWorkspaceApplication({model,queryModule,operations,title:'箱子'});assert.ok(view()?.commands.some(c=>c.removal));
++ const op=model.actions.find(a=>a.id==='action.work.remove0');op.effects[0].value.predicate={op:'literal',value:true};assert.equal(view(),null);
++});

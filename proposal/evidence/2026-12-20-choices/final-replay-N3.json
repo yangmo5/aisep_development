@@ -1,0 +1,149 @@
+{
+  "tag": "final-replay-N3",
+  "key": "N3",
+  "dataset": "holdout",
+  "archive": "fresh-N3",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "6b41251e9b266e9e0e666b5e22c663918254f5fa65d028bba7f87ec4fbb7da10",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T04:46:59.226Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "做个课堂小组互评表，建组后各组给别组打1到10整数分算获评总分，禁自评和重复评，同组打出的分不准重样。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/30",
+      "receipt": {
+        "kind": "unified",
+        "draftHash": "fa6bb765bfd838693164a6352fe4c5421d36ee2024a3769774f8b9f96cc7b43b",
+        "sourceHash": "0c607d4e3e2bb0e1daca8b1591fb1299fb20267237d2614c1311de6ec6ebbdee",
+        "calls": 1
+      },
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "2c1cee5039bbeba7e158312921ece435a2022f1f6bf25ae9607fa8db2c847453",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-20T04:47:05.420Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 6544
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "fe439430d4485d7e1b68128a5acc9ba092e2fac611a2323169a39fcfa8f52f8d",
+      "kind": "Act as the person responsible for the business outcome before selecting any implem",
+      "tag": "workflow.v2.1",
+      "sourceHash": "07dd0fad1b2b3995bc62319d975ff666949b04edced3eead3158ab3558fe3ba0",
+      "content": "{\n  \"rules\": {\n    \"title\": \"课堂小组互评表\",\n    \"summary\": \"建组后各小组为其他小组打1到10的整数分：禁止自评、禁止重复评同一小组、同一小组打出的分数不得重样；每个小组的获评总分自动累计为它收到的所有评分之和。\",\n    \"roles\": [\"小组\"],\n    \"tables\": [\n      {\n        \"key\": \"groups\",\n        \"label\": \"小组\",\n        \"fields\": [\n          {\"key\": \"name\", \"label\": \"小组名称\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"totalScore\", \"label\": \"获评总分\", \"type\": \"integer\", \"default\": 0}\n        ],\n        \"read\": [\"小组\"]\n      },\n      {\n        \"key\": \"evaluations\",\n        \"label\": \"评分记录\",\n        \"fields\": [\n          {\"key\": \"fromName\", \"label\": \"打分小组\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"toName\", \"label\": \"被评小组\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"score\", \"label\": \"分数\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"fromGroup\", \"label\": \"打分小组编号\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"toGroup\", \"label\": \"被评小组编号\", \"type\": \"text\", \"default\": \"\"}\n        ],\n        \"read\": [\"小组\"]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createGroup\",\n        \"label\": \"建组\",\n        \"roles\": [\"小组\"],\n        \"inputs\": [\n          {\"key\": \"name\", \"label\": \"小组名称\", \"type\": \"text\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(name)\", \"message\": \"请输入小组名称\"}\n        ],\n        \"effects\": [\n          {\"op\": \"insert\", \"table\": \"groups\", \"values\": {\"name\": \"name\", \"totalScore\": \"0\"}}\n        ]\n      },\n      {\n        \"key\": \"submitScore\",\n        \"label\": \"提交评分\",\n        \"roles\": [\"小组\"],\n        \"inputs\": [\n          {\"key\": \"fromId\", \"label\": \"打分小组\", \"type\": \"text\", \"ref\": \"groups\"},\n          {\"key\": \"toId\", \"label\": \"被评小组\", \"type\": \"text\", \"ref\": \"groups\"},\n          {\"key\": \"score\", \"label\": \"分数（1-10的整数）\", \"type\": \"integer\"}\n        ],\n        \"let\": {},\n        \"checks\": [],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"evaluations\",\n            \"values\": {\n              \"fromGroup\": \"fromId\",\n              \"toGroup\": \"toId\",\n              \"fromName\": \"find(groups, r => r.id == fromId).name\",\n              \"toName\": \"find(groups, r => r.id == toId).name\",\n              \"score\": \"score\"\n            }\n          },\n          {\n            \"op\": \"update\",\n            \"table\": \"groups\",\n            \"where\": \"id == toId\",\n            \"set\": {\"totalScore\": \"find(groups, r => r.id == toId).totalScore + score\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\"key\": \"inv_no_self\", \"label\": \"小组不能给本组打分\", \"when\": \"every(evaluations, r => r.fromGroup != r.toGroup)\"},\n      {\"key\": \"inv_score_range\", \"label\": \"分数必须是1到10的整数\", \"when\": \"every(evaluations, r => r.score >= 1 && r.score <= 10)\"},\n      {\"key\": \"inv_no_dup_pair\", \"label\": \"同一小组不能重复评同一小组\", \"when\": \"every(evaluations, r => count(evaluations, x => x.fromGroup == r.fromGroup && x.toGroup == r.toGroup) == 1)\"},\n      {\"key\": \"inv_no_dup_score\", \"label\": \"同一小组打出的分数不能重样\", \"when\": \"every(evaluations, r => count(evaluations, x => x.fromGroup == r.fromGroup && x.score == r.score) == 1)\"},\n      {\"key\": \"inv_total\", \"label\": \"获评总分必须等于该小组收到的评分之和\", \"when\": \"every(groups, g => g.totalScore == sum(evaluations, r => r.toGroup == g.id, r => r.score))\"}\n    ],\n    \"examples\": [\n      {\n        \"name\": \"三组互评并累计获评总分\",\n        \"steps\": [\n          {\"action\": \"createGroup\", \"actor\": \"第一组\", \"role\": \"小组\", \"input\": {\"id\": \"g1\", \"name\": \"第一组\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createGroup\", \"actor\": \"第二组\", \"role\": \"小组\", \"input\": {\"id\": \"g2\", \"name\": \"第二组\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createGroup\", \"actor\": \"第三组\", \"role\": \"小组\", \"input\": {\"id\": \"g3\", \"name\": \"第三组\"}, \"expect\": \"allowed\"},\n          {\"action\": \"submitScore\", \"actor\": \"第一组\", \"role\": \"小组\", \"input\": {\"id\": \"e1\", \"fromId\": \"g1\", \"toId\": \"g2\", \"score\": 9}, \"expect\": \"allowed\"},\n          {\"action\": \"submitScore\", \"actor\": \"第一组\", \"role\": \"小组\", \"input\": {\"id\": \"e2\", \"fromId\": \"g1\", \"toId\": \"g3\", \"score\": 8}, \"expect\": \"allowed\"},\n          {\"action\": \"submitScore\", \"actor\": \"第二组\", \"role\": \"小组\", \"input\": {\"id\": \"e3\", \"fromId\": \"g2\", \"toId\": \"g1\", \"score\": 7}, \"expect\": \"allowed\"},\n          {\"action\": \"submitScore\", \"actor\": \"第三组\", \"role\": \"小组\", \"input\": {\"id\": \"e4\", \"fromId\": \"g3\", \"toId\": \"g1\", \"score\": 10}, \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"拒绝自评、重复评、分数重样与越界分\",\n        \"steps\": [\n          {\"action\": \"createGroup\", \"actor\": \"第一组\", \"role\": \"小组\", \"input\": {\"id\": \"g1\", \"name\": \"第一组\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createGroup\", \"actor\": \"第二组\", \"role\": \"小组\", \"input\": {\"id\": \"g2\", \"name\": \"第二组\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createGroup\", \"actor\": \"第三组\", \"role\": \"小组\", \"input\": {\"id\": \"g3\", \"name\": \"第三组\"}, \"expect\": \"allowed\"},\n          {\"action\": \"submitScore\", \"actor\": \"第一组\", \"role\": \"小组\", \"input\": {\"id\": \"e1\", \"fromId\": \"g1\", \"toId\": \"g2\", \"score\": 9}, \"expect\": \"allowed\"},\n          {\"action\": \"submitScore\", \"actor\": \"第一组\", \"role\": \"小组\", \"input\": {\"id\": \"e2\", \"fromId\": \"g1\", \"toId\": \"g1\", \"score\": 5}, \"expect\": \"denied\"},\n          {\"action\": \"submitScore\", \"actor\": \"第一组\", \"role\": \"小组\", \"input\": {\"id\": \"e3\", \"fromId\": \"g1\", \"toId\": \"g2\", \"score\": 4}, \"expect\": \"denied\"},\n          {\"action\": \"submitScore\", \"actor\": \"第一组\", \"role\": \"小组\", \"input\": {\"id\": \"e4\", \"fromId\": \"g1\", \"toId\": \"g3\", \"score\": 9}, \"expect\": \"denied\"},\n          {\"action\": \"submitScore\", \"actor\": \"第一组\", \"role\": \"小组\", \"input\": {\"id\": \"e5\", \"fromId\": \"g1\", \"toId\": \"g3\", \"score\": 10}, \"expect\": \"allowed\"},\n          {\"action\": \"createGroup\", \"actor\": \"第四组\", \"role\": \"小组\", \"input\": {\"id\": \"g4\", \"name\": \"第四组\"}, \"expect\": \"allowed\"},\n          {\"action\": \"submitScore\", \"actor\": \"第一组\", \"role\": \"小组\", \"input\": {\"id\": \"e6\", \"fromId\": \"g1\", \"toId\": \"g4\", \"score\": 11}, \"expect\": \"denied\"},\n          {\"action\": \"submitScore\", \"actor\": \"第一组\", \"role\": \"小组\", \"input\": {\"id\": \"e7\", \"fromId\": \"g1\", \"toId\": \"g4\", \"score\": 0}, \"expect\": \"denied\"},\n          {\"action\": \"submitScore\", \"actor\": \"第一组\", \"role\": \"小组\", \"input\": {\"id\": \"e8\", \"fromId\": \"g1\", \"toId\": \"g4\", \"score\": 1}, \"expect\": \"allowed\"}\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 1
+    }
+  ],
+  "approved": false,
+  "liveCalls": 0,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_073f49",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.createGroup",
+      "建组"
+    ],
+    [
+      "action.rules.submitScore",
+      "提交评分"
+    ]
+  ],
+  "roles": [
+    "小组"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "小组",
+        "text": "建组、提交评分",
+        "key": "role.r1"
+      },
+      {
+        "label": "提交评分",
+        "text": "获评总分 = 获评总分 + 分数（1-10的整数）",
+        "key": "action.rules.submitScore.totalScore"
+      },
+      {
+        "label": "规则",
+        "text": "小组不能给本组打分",
+        "key": "invariant.rules.inv_no_self"
+      },
+      {
+        "label": "规则",
+        "text": "分数必须是1到10的整数",
+        "key": "invariant.rules.inv_score_range"
+      },
+      {
+        "label": "规则",
+        "text": "同一小组不能重复评同一小组",
+        "key": "invariant.rules.inv_no_dup_pair"
+      },
+      {
+        "label": "规则",
+        "text": "同一小组打出的分数不能重样",
+        "key": "invariant.rules.inv_no_dup_score"
+      },
+      {
+        "label": "规则",
+        "text": "获评总分必须等于该小组收到的评分之和",
+        "key": "invariant.rules.inv_total"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「同组打出的分不准重样」",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "小组 · 可查看小组、评分记录",
+      "建组 · 小组名称",
+      "提交评分 · 打分小组、被评小组、分数（1-10的整数）",
+      "建组 · 请输入小组名称"
+    ]
+  },
+  "ms": 6838,
+  "knownTokens": 0,
+  "combined": {
+    "ms": 6838,
+    "tokens": 0,
+    "calls": 0
+  }
+}

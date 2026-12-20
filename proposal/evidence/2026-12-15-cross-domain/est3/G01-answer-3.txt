@@ -1,0 +1,149 @@
+{
+  "obligations": [
+    {
+      "id": "obl.calculate-total-soil-for-boxes",
+      "clauseIds": ["clause.source.user.1.0.47"],
+      "kind": "behavior",
+      "actors": ["System"],
+      "summary": "Calculate the total soil requirement for each planting event from the rectangular cuboid planter boxes included.",
+      "constraint": "Treat the included planter boxes as rectangular cuboids and sum their volumes to obtain the total soil requirement for the calculation.",
+      "sourceQuote": "我家阳台有几个长方体种植箱，想用电脑算每次要多少土"
+    },
+    {
+      "id": "obl.calculate-component-amounts",
+      "clauseIds": ["clause.source.user.1.0.47"],
+      "kind": "behavior",
+      "actors": ["System"],
+      "summary": "Calculate the required amount of peat, coconut coir, and perlite for each planting event.",
+      "constraint": "Report a separate required amount for each of the three named components.",
+      "sourceQuote": "泥炭椰糠珍珠岩各多少"
+    },
+    {
+      "id": "obl.apply-volume-part-ratio",
+      "clauseIds": ["clause.source.user.intakeAnswers.0.8"],
+      "kind": "invariant",
+      "actors": ["System"],
+      "summary": "Apply mixture proportions as parts by volume.",
+      "constraint": "When converting the total required volume into component amounts, interpret the mix proportions as volumetric parts rather than by weight or by bag count.",
+      "sourceQuote": "配比按体积份数"
+    },
+    {
+      "id": "obl.ceiling-round-bag-counts",
+      "clauseIds": ["clause.source.user.intakeAnswers.8.20"],
+      "kind": "invariant",
+      "actors": ["System"],
+      "summary": "Round bag counts upward from theoretical usage.",
+      "constraint": "For each derived bag count, use ceiling rounding so that the whole number of bags is sufficient for the theoretical required quantity.",
+      "sourceQuote": "袋数按理论用量向上取整"
+    },
+    {
+      "id": "obl.no-leftover-deduction-first-version",
+      "clauseIds": ["clause.source.user.intakeAnswers.20.36"],
+      "kind": "invariant",
+      "actors": ["System"],
+      "summary": "Do not deduct leftover material from requirements in the first version.",
+      "constraint": "Calculate first-version requirements from theoretical needs only; existing leftover supplies must not reduce the calculated soil or component amounts.",
+      "sourceQuote": "首版先不抵扣余料"
+    },
+    {
+      "id": "obl.record-each-result",
+      "clauseIds": ["clause.source.user.1.0.47"],
+      "kind": "behavior",
+      "actors": ["System"],
+      "summary": "Remember the result of every calculation.",
+      "constraint": "Persist a historical record for each calculation event so that previously calculated results can be retained and viewed later.",
+      "sourceQuote": "顺便记住每次的结果"
+    }
+  ],
+  "gaps": [
+    {
+      "id": "gap.mix-proportion-source",
+      "question": "Will the peat, coconut coir, and perlite proportions be entered fresh for each calculation, selected from saved recipes, or kept as one fixed ratio?",
+      "reason": "The source requires mixture proportions to be expressed in volume parts but does not say whether one ratio is fixed, reusable recipes are retained, or fresh proportions are entered for each calculation; any option can preserve the volumetric-parts rule.",
+      "kind": "design-choice",
+      "required": false,
+      "options": [
+        {
+          "id": "mix.per-calculation",
+          "label": "Enter proportions each time",
+          "text": "Each calculation asks for fresh volumetric proportions and stores them with that result."
+        },
+        {
+          "id": "mix.saved-recipes",
+          "label": "Choose from saved recipes",
+          "text": "The user can save multiple volumetric recipes and select one for each calculation."
+        },
+        {
+          "id": "mix.single-fixed",
+          "label": "Use one fixed ratio",
+          "text": "A single configured volumetric ratio applies to every calculation."
+        }
+      ]
+    },
+    {
+      "id": "gap.bag-capacity-source",
+      "question": "How should the bag capacity used for ceiling rounding be determined for each material?",
+      "reason": "The source requires bag counts to be rounded up from theoretical usage but does not state bag capacities or whether capacities differ by material; the capacity source can be made configurable without changing the rounding rule.",
+      "kind": "design-choice",
+      "required": false,
+      "options": [
+        {
+          "id": "bag.per-material-entry",
+          "label": "Enter capacity per material",
+          "text": "Each calculation accepts a separate bag capacity for each bagged material before computing bag counts."
+        },
+        {
+          "id": "bag.saved-material",
+          "label": "Use saved capacities",
+          "text": "Bag capacities are stored per material and reused, with edits allowed when packaging changes."
+        },
+        {
+          "id": "bag.common",
+          "label": "Use one common capacity",
+          "text": "One common bag capacity is applied to every bagged material in a calculation."
+        }
+      ]
+    }
+  ],
+  "knowledgeQuestions": [],
+  "decisions": [
+    {
+      "text": "Do not hard-code numeric mixture proportions; obtain the volumetric parts from user input or configurable data while preserving volumetric-part interpretation.",
+      "rationale": "The source specifies volume parts but supplies no numeric ratio, so configurable data preserves every stated calculation rule.",
+      "sourceQuote": "配比按体积份数"
+    },
+    {
+      "text": "Do not hard-code bag capacities; obtain the applicable capacity for each bagged material while preserving ceiling rounding from theoretical usage.",
+      "rationale": "The source specifies upward rounding but supplies no package capacities, so configurable capacities preserve the obligation.",
+      "sourceQuote": "袋数按理论用量向上取整"
+    },
+    {
+      "text": "Calculate first-version requirements without deducting leftovers, and defer any leftover-offset rule until after trial use is assessed.",
+      "rationale": "The user explicitly fixes the first-version behavior and leaves the later policy undecided.",
+      "sourceQuote": "首版先不抵扣余料，后面试用再定"
+    },
+    {
+      "text": "Create and persist one calculation record for each calculation event containing the inputs and computed results needed to understand that result later.",
+      "rationale": "Remembering each result requires retaining a result record per calculation event.",
+      "sourceQuote": "顺便记住每次的结果"
+    }
+  ],
+  "clauseStatuses": [
+    {
+      "clauseId": "clause.source.user.1.0.47",
+      "status": "covered"
+    },
+    {
+      "clauseId": "clause.source.user.intakeAnswers.0.8",
+      "status": "covered"
+    },
+    {
+      "clauseId": "clause.source.user.intakeAnswers.8.20",
+      "status": "covered"
+    },
+    {
+      "clauseId": "clause.source.user.intakeAnswers.20.36",
+      "status": "covered"
+    }
+  ]
+}

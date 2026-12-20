@@ -1,0 +1,187 @@
+{
+  "tag": "final-K3",
+  "key": "K3",
+  "dataset": "pair6",
+  "archive": "pu-K3",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "f3eef5045565ba077275bf4b3b3c976699b7ba21be1d4e610ecc93e0c94eb8d6",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T03:19:54.442Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "我玩黑白暗房记胶卷：先录卷号和总张数，再每卷定死一次慢冲或迫冲；未冲不能晒片或封袋。迫冲卷绝不晒片，冲完就能封袋；慢冲卷可挑一到总张数内的张号各晒一次，至少晒过一张才准封袋；封袋后整卷锁死。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/26",
+      "receipt": {
+        "kind": "unified",
+        "draftHash": "9a3745702e8e6e70ca6c1384ee298c3ab5bc3e640590b8723f6b6afc91d314b4",
+        "sourceHash": "bd6098060b28060201da8c9c02e338255f07e0d2b0cc7d3f4b65c108ef0caf13",
+        "calls": 1
+      },
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "84ff4182adfe622e9d52b88d90deba8bb31e1860f1e65813dd32deef6a8dfd77",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-20T03:19:58.335Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 4831
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "9ae3b2cc4a17a4f78062f478fcca7ba78540006d87f2c3dadc6d2467ee5c4096",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "sourceHash": "9ae3b2cc4a17a4f78062f478fcca7ba78540006d87f2c3dadc6d2467ee5c4096",
+      "content": "{\n  \"rules\": {\n    \"title\": \"黑白暗房胶卷记录\",\n    \"summary\": \"登记卷号与总张数，每卷只确定一次慢冲或迫冲；冲洗完成后按冲卷方式晒片或封袋，封袋后整卷锁定。\",\n    \"roles\": [\"暗房操作员\"],\n    \"tables\": [\n      {\n        \"key\": \"rolls\",\n        \"label\": \"胶卷\",\n        \"fields\": [\n          {\"key\": \"rollNo\", \"label\": \"卷号\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"totalFrames\", \"label\": \"总张数\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"process\", \"label\": \"冲卷方式\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"developed\", \"label\": \"已冲洗\", \"type\": \"bool\", \"default\": false},\n          {\"key\": \"bagged\", \"label\": \"已封袋\", \"type\": \"bool\", \"default\": false}\n        ],\n        \"read\": [\"暗房操作员\"]\n      },\n      {\n        \"key\": \"prints\",\n        \"label\": \"晒片记录\",\n        \"fields\": [\n          {\"key\": \"rollId\", \"label\": \"胶卷\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"frameNo\", \"label\": \"张号\", \"type\": \"integer\", \"default\": 0}\n        ],\n        \"read\": [\"暗房操作员\"]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"registerRoll\",\n        \"label\": \"登记胶卷\",\n        \"roles\": [\"暗房操作员\"],\n        \"inputs\": [\n          {\"key\": \"rollNo\", \"label\": \"卷号\", \"type\": \"text\"},\n          {\"key\": \"totalFrames\", \"label\": \"总张数\", \"type\": \"integer\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(rollNo)\", \"message\": \"卷号不能为空。\"},\n          {\"when\": \"totalFrames >= 1\", \"message\": \"总张数必须是正整数。\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"rolls\",\n            \"values\": {\n              \"rollNo\": \"rollNo\",\n              \"totalFrames\": \"totalFrames\",\n              \"process\": \"\",\n              \"developed\": false,\n              \"bagged\": false\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"chooseProcess\",\n        \"label\": \"确定冲卷方式\",\n        \"roles\": [\"暗房操作员\"],\n        \"inputs\": [\n          {\"key\": \"rollId\", \"label\": \"胶卷\", \"type\": \"text\", \"ref\": \"rolls\"},\n          {\"key\": \"method\", \"label\": \"冲卷方式\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"find(rolls, r => r.id == rollId).process == ''\", \"message\": \"每卷只能确定一次冲卷方式。\"},\n          {\"when\": \"!find(rolls, r => r.id == rollId).bagged\", \"message\": \"已封袋的胶卷已锁定。\"},\n          {\"when\": \"method == '慢冲' || method == '迫冲'\", \"message\": \"冲卷方式只能是慢冲或迫冲。\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"rolls\",\n            \"where\": \"id == rollId\",\n            \"set\": {\"process\": \"method\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"developRoll\",\n        \"label\": \"标记冲洗完成\",\n        \"roles\": [\"暗房操作员\"],\n        \"inputs\": [\n          {\"key\": \"rollId\", \"label\": \"胶卷\", \"type\": \"text\", \"ref\": \"rolls\"}\n        ],\n        \"checks\": [\n          {\"when\": \"find(rolls, r => r.id == rollId).process == '慢冲' || find(rolls, r => r.id == rollId).process == '迫冲'\", \"message\": \"必须先确定冲卷方式才能冲洗。\"},\n          {\"when\": \"!find(rolls, r => r.id == rollId).developed\", \"message\": \"该卷已经标记为冲洗完成。\"},\n          {\"when\": \"!find(rolls, r => r.id == rollId).bagged\", \"message\": \"已封袋的胶卷已锁定。\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"rolls\",\n            \"where\": \"id == rollId\",\n            \"set\": {\"developed\": true}\n          }\n        ]\n      },\n      {\n        \"key\": \"printFrame\",\n        \"label\": \"晒片\",\n        \"roles\": [\"暗房操作员\"],\n        \"inputs\": [\n          {\"key\": \"rollId\", \"label\": \"胶卷\", \"type\": \"text\", \"ref\": \"rolls\"},\n          {\"key\": \"frameNo\", \"label\": \"张号\", \"type\": \"integer\"}\n        ],\n        \"checks\": [\n          {\"when\": \"find(rolls, r => r.id == rollId).process == '慢冲'\", \"message\": \"只有慢冲卷可以晒片，迫冲卷绝不晒片。\"},\n          {\"when\": \"find(rolls, r => r.id == rollId).developed\", \"message\": \"未冲洗的胶卷不能晒片。\"},\n          {\"when\": \"!find(rolls, r => r.id == rollId).bagged\", \"message\": \"已封袋的胶卷已锁定，不能再晒片。\"},\n          {\"when\": \"frameNo >= 1 && frameNo <= find(rolls, r => r.id == rollId).totalFrames\", \"message\": \"张号必须在 1 到总张数之间。\"},\n          {\"when\": \"!exists(prints, p => p.rollId == rollId && p.frameNo == frameNo)\", \"message\": \"同一张号只能晒一次。\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"prints\",\n            \"values\": {\"rollId\": \"rollId\", \"frameNo\": \"frameNo\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"sealRoll\",\n        \"label\": \"封袋\",\n        \"roles\": [\"暗房操作员\"],\n        \"inputs\": [\n          {\"key\": \"rollId\", \"label\": \"胶卷\", \"type\": \"text\", \"ref\": \"rolls\"}\n        ],\n        \"checks\": [\n          {\"when\": \"find(rolls, r => r.id == rollId).developed\", \"message\": \"未冲洗的胶卷不能封袋。\"},\n          {\"when\": \"!find(rolls, r => r.id == rollId).bagged\", \"message\": \"该卷已经封袋。\"},\n          {\n            \"when\": \"find(rolls, r => r.id == rollId).process == '迫冲' || (find(rolls, r => r.id == rollId).process == '慢冲' && count(prints, p => p.rollId == rollId) >= 1)\",\n            \"message\": \"迫冲卷冲洗完成后可封袋；慢冲卷至少晒过一张才能封袋。\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"rolls\",\n            \"where\": \"id == rollId\",\n            \"set\": {\"bagged\": true}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"validProcess\",\n        \"label\": \"冲卷方式只能为空、慢冲或迫冲\",\n        \"when\": \"every(rolls, r => r.process == '' || r.process == '慢冲' || r.process == '迫冲')\"\n      },\n      {\n        \"key\": \"developedNeedsProcess\",\n        \"label\": \"已冲洗的胶卷必须已确定冲卷方式\",\n        \"when\": \"every(rolls, r => !r.developed || r.process != '')\"\n      },\n      {\n        \"key\": \"printBelongsToDevelopedSlowRoll\",\n        \"label\": \"晒片只属于已冲洗的慢冲卷且张号在范围内\",\n        \"when\": \"every(prints, p => exists(rolls, r => r.id == p.rollId && r.process == '慢冲' && r.developed && p.frameNo >= 1 && p.frameNo <= r.totalFrames))\"\n      },\n      {\n        \"key\": \"uniqueFramePrint\",\n        \"label\": \"同一胶卷的同一张号只晒一次\",\n        \"when\": \"every(prints, p => count(prints, q => q.rollId == p.rollId && q.frameNo == p.frameNo) == 1)\"\n      },\n      {\n        \"key\": \"baggedRollReady\",\n        \"label\": \"封袋时迫冲卷已冲洗，慢冲卷已冲洗且至少晒过一张\",\n        \"when\": \"every(rolls, r => !r.bagged || (r.developed && (r.process == '迫冲' || (r.process == '慢冲' && count(prints, p => p.rollId == r.id) >= 1))))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"慢冲卷完成冲洗、晒一张并封袋\",\n        \"steps\": [\n          {\"action\": \"registerRoll\", \"input\": {\"id\": \"roll1\", \"rollNo\": \"A-001\", \"totalFrames\": 36}, \"expect\": \"allowed\"},\n          {\"action\": \"chooseProcess\", \"input\": {\"rollId\": \"roll1\", \"method\": \"慢冲\"}, \"expect\": \"allowed\"},\n          {\"action\": \"developRoll\", \"input\": {\"rollId\": \"roll1\"}, \"expect\": \"allowed\"},\n          {\"action\": \"printFrame\", \"input\": {\"rollId\": \"roll1\", \"frameNo\": 12}, \"expect\": \"allowed\"},\n          {\"action\": \"sealRoll\", \"input\": {\"rollId\": \"roll1\"}, \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"迫冲卷冲洗完成后不能晒片\",\n        \"steps\": [\n          {\"action\": \"registerRoll\", \"input\": {\"id\": \"roll2\", \"rollNo\": \"P-007\", \"totalFrames\": 24}, \"expect\": \"allowed\"},\n          {\"action\": \"chooseProcess\", \"input\": {\"rollId\": \"roll2\", \"method\": \"迫冲\"}, \"expect\": \"allowed\"},\n          {\"action\": \"developRoll\", \"input\": {\"rollId\": \"roll2\"}, \"expect\": \"allowed\"},\n          {\"action\": \"printFrame\", \"input\": {\"rollId\": \"roll2\", \"frameNo\": 1}, \"expect\": \"denied\"}\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 1
+    }
+  ],
+  "approved": false,
+  "liveCalls": 0,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_990e6d",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.registerRoll",
+      "登记胶卷"
+    ],
+    [
+      "action.rules.chooseProcess",
+      "确定冲卷方式"
+    ],
+    [
+      "action.rules.developRoll",
+      "标记冲洗完成"
+    ],
+    [
+      "action.rules.printFrame",
+      "晒片"
+    ],
+    [
+      "action.rules.sealRoll",
+      "封袋"
+    ]
+  ],
+  "roles": [
+    "暗房操作员"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "暗房操作员",
+        "text": "登记胶卷、确定冲卷方式、标记冲洗完成等 5 项",
+        "key": "role.r1"
+      },
+      {
+        "label": "晒片",
+        "text": "暗房操作员均须标记冲洗完成",
+        "key": "action.rules.printFrame.requires"
+      },
+      {
+        "label": "封袋",
+        "text": "暗房操作员均须标记冲洗完成",
+        "key": "action.rules.sealRoll.requires"
+      },
+      {
+        "label": "规则",
+        "text": "冲卷方式只能为空、慢冲或迫冲",
+        "key": "invariant.rules.validProcess"
+      },
+      {
+        "label": "规则",
+        "text": "已冲洗的胶卷必须已确定冲卷方式",
+        "key": "invariant.rules.developedNeedsProcess"
+      },
+      {
+        "label": "规则",
+        "text": "晒片只属于已冲洗的慢冲卷且张号在范围内",
+        "key": "invariant.rules.printBelongsToDevelopedSlowRoll"
+      },
+      {
+        "label": "规则",
+        "text": "同一胶卷的同一张号只晒一次",
+        "key": "invariant.rules.uniqueFramePrint"
+      },
+      {
+        "label": "规则",
+        "text": "封袋时迫冲卷已冲洗，慢冲卷已冲洗且至少晒过一张",
+        "key": "invariant.rules.baggedRollReady"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「再每卷定死一次慢冲或迫冲」，另有 2 条",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "暗房操作员 · 登记胶卷、确定冲卷方式、标记冲洗完成、晒片、封袋",
+      "暗房操作员 · 可查看胶卷、晒片记录",
+      "登记胶卷 · 卷号、总张数",
+      "确定冲卷方式 · 冲卷方式",
+      "晒片 · 张号",
+      "晒片 · 已冲洗",
+      "封袋 · 已冲洗",
+      "登记胶卷 · 卷号不能为空。",
+      "登记胶卷 · 总张数必须是正整数。",
+      "确定冲卷方式 · 每卷只能确定一次冲卷方式。",
+      "确定冲卷方式 · 已封袋的胶卷已锁定。",
+      "确定冲卷方式 · 冲卷方式只能是慢冲或迫冲。",
+      "标记冲洗完成 · 必须先确定冲卷方式才能冲洗。",
+      "标记冲洗完成 · 该卷已经标记为冲洗完成。",
+      "标记冲洗完成 · 已封袋的胶卷已锁定。",
+      "晒片 · 只有慢冲卷可以晒片，迫冲卷绝不晒片。",
+      "晒片 · 未冲洗的胶卷不能晒片。",
+      "晒片 · 已封袋的胶卷已锁定，不能再晒片。",
+      "晒片 · 张号必须在 1 到总张数之间。",
+      "晒片 · 同一张号只能晒一次。",
+      "封袋 · 未冲洗的胶卷不能封袋。",
+      "封袋 · 该卷已经封袋。",
+      "封袋 · 迫冲卷冲洗完成后可封袋；慢冲卷至少晒过一张才能封袋。",
+      "暂未核实：未冲不能晒片或封袋",
+      "暂未核实：至少晒过一张才准封袋"
+    ]
+  },
+  "ms": 5481,
+  "knownTokens": 0,
+  "combined": {
+    "ms": 5481,
+    "tokens": 0,
+    "calls": 0
+  }
+}

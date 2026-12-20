@@ -1,0 +1,114 @@
+{
+  "tag": "blind-D3",
+  "key": "D3",
+  "dataset": "blind12",
+  "archive": "live",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "78ce40459c75b4660e470f37eedbc90fccb579bee1a98cfed5f0798c199a74f3",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T21:05:28.516Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "报社副刊记读者来稿，含作者、篇名、截稿时刻和收稿时刻，晚于截稿的拒收。社里特殊规定：截稿及之前一律不准撤稿，只在截稿后的2小时内才允许记撤稿时刻办撤稿，超2小时也不准撤。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/23",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "7ac8a95dfaec8d29333dec239abcd8e85ea7c19cc68f9c002752b9279a34f99d",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T21:06:02.680Z"
+        },
+        "count": 3,
+        "passed": 3
+      },
+      "ms": 34287
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "01bc2267887a7cbb050df3217c602b9d450d1cbae0be84cca98911a64ddf6f1b",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "tokens": 20553,
+      "content": "{\n  \"rules\": {\n    \"title\": \"副刊来稿登记与撤稿\",\n    \"summary\": \"登记读者来稿，收稿时刻晚于截稿时刻的拒收；来稿仅在截稿之后且不超过 2 小时内可记录撤稿时刻并办理撤稿，截稿时刻及之前或超过 2 小时均不准撤稿。\",\n    \"roles\": [\"编辑\"],\n    \"tables\": [\n      {\n        \"key\": \"submissions\",\n        \"label\": \"来稿\",\n        \"read\": [\"编辑\"],\n        \"fields\": [\n          {\"key\": \"author\", \"label\": \"作者\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"title\", \"label\": \"篇名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"deadlineDate\", \"label\": \"截稿日期\", \"type\": \"date\", \"default\": \"\"},\n          {\"key\": \"deadlineTime\", \"label\": \"截稿时刻\", \"type\": \"integer\", \"unit\": \"HH:mm\", \"default\": 0},\n          {\"key\": \"receiptDate\", \"label\": \"收稿日期\", \"type\": \"date\", \"default\": \"\"},\n          {\"key\": \"receiptTime\", \"label\": \"收稿时刻\", \"type\": \"integer\", \"unit\": \"HH:mm\", \"default\": 0},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"已收稿\"},\n          {\"key\": \"withdrawDate\", \"label\": \"撤稿日期\", \"type\": \"date\", \"default\": \"\"},\n          {\"key\": \"withdrawTime\", \"label\": \"撤稿时刻\", \"type\": \"integer\", \"unit\": \"HH:mm\", \"default\": 0}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"create\",\n        \"label\": \"登记来稿\",\n        \"roles\": [\"编辑\"],\n        \"inputs\": [\n          {\"key\": \"author\", \"label\": \"作者\", \"type\": \"text\"},\n          {\"key\": \"title\", \"label\": \"篇名\", \"type\": \"text\"},\n          {\"key\": \"deadlineDate\", \"label\": \"截稿日期\", \"type\": \"date\"},\n          {\"key\": \"deadlineTime\", \"label\": \"截稿时刻\", \"type\": \"integer\", \"unit\": \"HH:mm\"},\n          {\"key\": \"receiptDate\", \"label\": \"收稿日期\", \"type\": \"date\"},\n          {\"key\": \"receiptTime\", \"label\": \"收稿时刻\", \"type\": \"integer\", \"unit\": \"HH:mm\"}\n        ],\n        \"let\": {\n          \"lateMinutes\": \"daysBetween(deadlineDate, receiptDate) * 1440 + receiptTime - deadlineTime\"\n        },\n        \"checks\": [\n          {\n            \"when\": \"deadlineTime >= 0 && deadlineTime < 1440 && receiptTime >= 0 && receiptTime < 1440\",\n            \"message\": \"截稿时刻和收稿时刻须在 00:00 至 23:59 之间\"\n          },\n          {\n            \"when\": \"lateMinutes <= 0\",\n            \"message\": \"收稿时刻晚于截稿时刻，拒收\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"submissions\",\n            \"values\": {\n              \"author\": \"author\",\n              \"title\": \"title\",\n              \"deadlineDate\": \"deadlineDate\",\n              \"deadlineTime\": \"deadlineTime\",\n              \"receiptDate\": \"receiptDate\",\n              \"receiptTime\": \"receiptTime\",\n              \"status\": \"'已收稿'\",\n              \"withdrawDate\": \"''\",\n              \"withdrawTime\": \"0\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"withdraw\",\n        \"label\": \"办理撤稿\",\n        \"roles\": [\"编辑\"],\n        \"inputs\": [\n          {\"key\": \"itemId\", \"label\": \"来稿\", \"type\": \"text\", \"ref\": \"submissions\"},\n          {\"key\": \"withdrawDate\", \"label\": \"撤稿日期\", \"type\": \"date\"},\n          {\"key\": \"withdrawTime\", \"label\": \"撤稿时刻\", \"type\": \"integer\", \"unit\": \"HH:mm\"}\n        ],\n        \"let\": {\n          \"dDate\": \"find(submissions, r => r.id == itemId).deadlineDate\",\n          \"dTime\": \"find(submissions, r => r.id == itemId).deadlineTime\",\n          \"curStatus\": \"find(submissions, r => r.id == itemId).status\",\n          \"deltaMin\": \"daysBetween(dDate, withdrawDate) * 1440 + withdrawTime - dTime\"\n        },\n        \"checks\": [\n          {\n            \"when\": \"curStatus == '已收稿'\",\n            \"message\": \"只有已收稿的来稿可以办理撤稿\"\n          },\n          {\n            \"when\": \"withdrawTime >= 0 && withdrawTime < 1440\",\n            \"message\": \"撤稿时刻须在 00:00 至 23:59 之间\"\n          },\n          {\n            \"when\": \"deltaMin > 0\",\n            \"message\": \"截稿时刻及之前不准撤稿\"\n          },\n          {\n            \"when\": \"deltaMin <= 120\",\n            \"message\": \"超过截稿后 2 小时不准撤稿\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"submissions\",\n            \"where\": \"id == itemId\",\n            \"set\": {\n              \"status\": \"'已撤稿'\",\n              \"withdrawDate\": \"withdrawDate\",\n              \"withdrawTime\": \"withdrawTime\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [],\n    \"examples\": [\n      {\n        \"name\": \"准时来稿并在截稿后两小时内撤稿\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"input\": {\n              \"id\": \"g1\",\n              \"author\": \"林晓\",\n              \"title\": \"老街的早晨\",\n              \"deadlineDate\": \"2024-06-10\",\n              \"deadlineTime\": 1020,\n              \"receiptDate\": \"2024-06-10\",\n              \"receiptTime\": 1000\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"withdraw\",\n            \"input\": {\n              \"itemId\": \"g1\",\n              \"withdrawDate\": \"2024-06-10\",\n              \"withdrawTime\": 1020\n            },\n            \"expect\": \"denied\"\n          },\n          {\n            \"action\": \"withdraw\",\n            \"input\": {\n              \"itemId\": \"g1\",\n              \"withdrawDate\": \"2024-06-10\",\n              \"withdrawTime\": 1140\n            },\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"晚于截稿拒收及超过两小时撤稿被拒\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"input\": {\n              \"id\": \"g2\",\n              \"author\": \"周宁\",\n              \"title\": \"雨后书摊\",\n              \"deadlineDate\": \"2024-06-10\",\n              \"deadlineTime\": 1020,\n              \"receiptDate\": \"2024-06-10\",\n              \"receiptTime\": 1021\n            },\n            \"expect\": \"denied\"\n          },\n          {\n            \"action\": \"create\",\n            \"input\": {\n              \"id\": \"g3\",\n              \"author\": \"周宁\",\n              \"title\": \"雨后书摊\",\n              \"deadlineDate\": \"2024-06-10\",\n              \"deadlineTime\": 1020,\n              \"receiptDate\": \"2024-06-10\",\n              \"receiptTime\": 1000\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"withdraw\",\n            \"input\": {\n              \"itemId\": \"g3\",\n              \"withdrawDate\": \"2024-06-10\",\n              \"withdrawTime\": 1141\n            },\n            \"expect\": \"denied\"\n          },\n          {\n            \"action\": \"withdraw\",\n            \"input\": {\n              \"itemId\": \"g3\",\n              \"withdrawDate\": \"2024-06-10\",\n              \"withdrawTime\": 1021\n            },\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"跨零点撤稿仍在两小时内\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"input\": {\n              \"id\": \"g4\",\n              \"author\": \"陈默\",\n              \"title\": \"夜班公交\",\n              \"deadlineDate\": \"2024-06-10\",\n              \"deadlineTime\": 1410,\n              \"receiptDate\": \"2024-06-10\",\n              \"receiptTime\": 1400\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"withdraw\",\n            \"input\": {\n              \"itemId\": \"g4\",\n              \"withdrawDate\": \"2024-06-11\",\n              \"withdrawTime\": 30\n            },\n            \"expect\": \"allowed\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 33235
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "pid": "p_20261219_e7e963",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.create",
+      "登记来稿"
+    ],
+    [
+      "action.rules.withdraw",
+      "办理撤稿"
+    ]
+  ],
+  "roles": [
+    "编辑"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "编辑",
+        "text": "登记来稿、办理撤稿",
+        "key": "role.r1"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「社里特殊规定：截稿及之前一律不准撤稿」，另有 2 条",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "编辑 · 可查看来稿",
+      "登记来稿 · 作者、篇名、截稿日期、截稿时刻（HH:mm）、收稿日期、收稿时刻（HH:mm）",
+      "办理撤稿 · 撤稿日期、撤稿时刻（HH:mm）",
+      "登记来稿 · 截稿时刻和收稿时刻须在 00:00 至 23:59 之间",
+      "登记来稿 · 收稿时刻晚于截稿时刻，拒收",
+      "办理撤稿 · 只有已收稿的来稿可以办理撤稿",
+      "办理撤稿 · 撤稿时刻须在 00:00 至 23:59 之间",
+      "办理撤稿 · 截稿时刻及之前不准撤稿",
+      "办理撤稿 · 超过截稿后 2 小时不准撤稿",
+      "暂未核实：只在截稿后的2小时内才允许记撤稿时刻办撤稿",
+      "暂未核实：超2小时也不准撤"
+    ]
+  },
+  "ms": 34378,
+  "knownTokens": 20553,
+  "combined": {
+    "ms": 34378,
+    "tokens": 20553,
+    "calls": 1
+  }
+}

@@ -1,0 +1,293 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Local tabletop RPG session scheduling board",
+    "scope": {
+      "description": "Local tabletop RPG session scheduling board for store-manager creation, host confirmation, player registration/cancellation, capacity display, and host/table conflict checks."
+    },
+    "entities": [
+      {
+        "id": "entity.session",
+        "name": "Session schedule",
+        "fields": [
+          {
+            "id": "field.session.rows",
+            "name": "Scheduled sessions",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "sessionName",
+                  "name": "Session name",
+                  "type": "text"
+                },
+                {
+                  "id": "game",
+                  "name": "Game",
+                  "type": "text"
+                },
+                {
+                  "id": "host",
+                  "name": "Host",
+                  "type": "text"
+                },
+                {
+                  "id": "tableNumber",
+                  "name": "Table number",
+                  "type": "text"
+                },
+                {
+                  "id": "sessionDate",
+                  "name": "Session date",
+                  "type": "text"
+                },
+                {
+                  "id": "startMinute",
+                  "name": "Start minute",
+                  "type": "integer",
+                  "unit": "minute"
+                },
+                {
+                  "id": "endMinute",
+                  "name": "End minute",
+                  "type": "integer",
+                  "unit": "minute"
+                },
+                {
+                  "id": "maxPlayers",
+                  "name": "Maximum players",
+                  "type": "integer",
+                  "unit": "player"
+                },
+                {
+                  "id": "hostConfirmed",
+                  "name": "Host confirmed",
+                  "type": "bool"
+                },
+                {
+                  "id": "createdBy",
+                  "name": "Created by actor",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.registration",
+        "name": "Player registrations",
+        "fields": [
+          {
+            "id": "field.registration.rows",
+            "name": "Registration records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "sessionTable",
+                  "name": "Session table number",
+                  "type": "text"
+                },
+                {
+                  "id": "sessionDate",
+                  "name": "Session date",
+                  "type": "text"
+                },
+                {
+                  "id": "sessionStartMinute",
+                  "name": "Session start minute",
+                  "type": "integer",
+                  "unit": "minute"
+                },
+                {
+                  "id": "playerId",
+                  "name": "Player identity",
+                  "type": "text"
+                },
+                {
+                  "id": "active",
+                  "name": "Registration active",
+                  "type": "bool"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.manager",
+        "name": "Store manager"
+      },
+      {
+        "id": "role.host",
+        "name": "Host"
+      },
+      {
+        "id": "role.player",
+        "name": "Player"
+      }
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "notes": [
+      "Lifecycle: `hostConfirmed` (bool) on each `field.session.rows` row is false for pending host confirmation and true after host confirmation; no text status literal is stored. `active` (bool) on `field.registration.rows` is true for an active registration and false after cancellation.",
+      "Encodings: `sessionDate` is text in ISO `YYYY-MM-DD` form; `startMinute` and `endMinute` are integer minutes after midnight (0-1439). The stable selection key for a session is `(tableNumber, sessionDate, startMinute)`; rows are not keyed by session name, and duplicate session names are not globally denied.",
+      "Conflict rule: on the same `sessionDate`, intervals overlap iff `startMinute < other.endMinute` AND `endMinute > other.startMinute`; overlap when `host` is equal OR `tableNumber` is equal must be reported by `query.session.conflictCheck` and blocked by `action.session.create`. Back-to-back (`endMinute == other.startMinute`) is allowed.",
+      "Capacity: `query.session.board` returns each saved session with `registeredCount` = count of active rows in `field.registration.rows` matching the session composite key, and `remainingSlots` = `maxPlayers - registeredCount`; no required sort order. `action.registration.register` is blocked at full capacity; cancellation sets `active=false`. `playerId` stores trusted actor identity and active rows represent distinct players.",
+      "Roles and trust: `action.session.create` is restricted to `role.manager`, `action.session.confirm` to `role.host`, and `action.registration.register`/`cancel` to `role.player`. `createdBy` and `playerId` store trusted `actorId` values, not caller-supplied provenance. Confirmation is denied when the confirming actor is the recorded creator (separation of duty).",
+      "Scope boundary: only session creation, host confirmation, registration and cancellation, board readback and conflict checking are planned; no session edit or delete operation and no mandatory ordering are introduced.",
+      "Record columns: `field.session.rows` stores sessionName, game, host, tableNumber, sessionDate, startMinute, endMinute, maxPlayers, hostConfirmed, createdBy. `field.registration.rows` stores sessionTable, sessionDate, sessionStartMinute, playerId, active; both list fields start empty (`default: []`)."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "goal",
+        "targetStage": "interaction",
+        "interpretation": "The goal is a local session-scheduling collaboration board for weekend tabletop RPG sessions, where the store manager creates sessions, the host confirms them, players register, and host and table-number conflicts are visible.",
+        "objectRefs": [
+          "goal.main",
+          "entity.session",
+          "entity.registration",
+          "role.manager",
+          "role.host",
+          "role.player",
+          "action.session.create",
+          "action.session.confirm",
+          "action.registration.register",
+          "query.session.conflictCheck",
+          "query.session.board"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "A session records its session name, game, host, table number, date, start time, end time, and maximum player count; the maximum player count must be an integer from 2 to 8 inclusive.",
+        "objectRefs": [
+          "entity.session",
+          "field.session.rows",
+          "action.session.create",
+          "invariant.session.maxPlayersRange"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "A session can be saved only when its end time is later than its start time. On the same date, if the same host or the same table number has overlapping time ranges, the board must report a conflict and prohibit saving; back-to-back intervals that meet end-to-start are allowed.",
+        "objectRefs": [
+          "action.session.create",
+          "query.session.conflictCheck",
+          "invariant.session.endAfterStart",
+          "invariant.session.noOverlap",
+          "entity.session"
+        ]
+      },
+      {
+        "kind": "scope",
+        "targetStage": "behavior",
+        "interpretation": "No further editing or deletion requirements were specified; session edit and delete operations are outside the planned scope.",
+        "objectRefs": [
+          "scope",
+          "entity.session",
+          "entity.registration"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "After the store manager creates a session, it is pending host confirmation; after the host confirms it, it becomes confirmed; players may register for a session and cancel a registration.",
+        "objectRefs": [
+          "action.session.create",
+          "action.session.confirm",
+          "action.registration.register",
+          "action.registration.cancel",
+          "role.manager",
+          "role.host",
+          "role.player",
+          "entity.session",
+          "entity.registration",
+          "field.session.rows",
+          "field.registration.rows"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The board must display the registered player count and remaining slots; when a session is full, no additional registration is allowed; cancellation releases a slot.",
+        "objectRefs": [
+          "query.session.board",
+          "action.registration.register",
+          "action.registration.cancel",
+          "invariant.registration.capacity",
+          "entity.registration"
+        ]
+      },
+      {
+        "kind": "observation",
+        "targetStage": "interaction",
+        "interpretation": "No particular ordering is required for the board's displayed sessions or related lists.",
+        "objectRefs": [
+          "query.session.board"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.session.board",
+      "actionIds": [
+        "action.session.create",
+        "action.session.confirm",
+        "action.registration.register",
+        "action.registration.cancel"
+      ],
+      "queryIds": [
+        "query.session.board",
+        "query.session.conflictCheck"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.63",
+        "clause.source.user.intakeAnswers.0.36",
+        "clause.source.user.intakeAnswers.36.76",
+        "clause.source.user.intakeAnswers.76.87",
+        "clause.source.user.intakeAnswers.88.120",
+        "clause.source.user.intakeAnswers.121.150",
+        "clause.source.user.intakeAnswers.150.160"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.session.board",
+      "invariantIds": [
+        "invariant.session.maxPlayersRange",
+        "invariant.session.endAfterStart",
+        "invariant.session.noOverlap",
+        "invariant.registration.capacity",
+        "invariant.registration.distinctActivePlayers"
+      ],
+      "scenarioIds": [
+        "scenario.session.allowedFlow",
+        "scenario.session.conflictAndBackToBack",
+        "scenario.registration.capacityAndCancel",
+        "scenario.session.outOfScopeRoleDenied",
+        "scenario.session.sameActorConfirmDenied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.63",
+        "clause.source.user.intakeAnswers.0.36",
+        "clause.source.user.intakeAnswers.36.76",
+        "clause.source.user.intakeAnswers.88.120",
+        "clause.source.user.intakeAnswers.121.150"
+      ]
+    }
+  ]
+}

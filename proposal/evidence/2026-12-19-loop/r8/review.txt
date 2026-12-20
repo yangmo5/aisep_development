@@ -1,0 +1,355 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第八轮审查。给个人工具增加了第一轮模型的可选布局、长文本和试填示例。RDL 仍是业务规则和保存的唯一来源，示例只在用户主动提交时写入。主要关注真实试用和旧项目恢复、手填数据、选择引用、编辑与清除示例、导出 HTML，是否会中断原有流程、丢失原文或引入非预期行为。两种尺寸已回放金额、积分、藏书、菜谱和看板。请提供最重要可复现的三个反例或潜在问题，标清哪些需要更多证据。
+
+--- code\agent-v1\ui\studio\collection-prototype.js
++++ code\agent-v1\ui\studio\collection-prototype.js
+@@ -116,10 +116,65 @@
+   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+   svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+   const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',icons[id]);svg.append(path);return svg;
+ }
++// These choices only affect the projection. A ledger needs aligned amounts,
++// a reading view needs space for paragraphs, a board needs the full width.
++export function collectionLook(plan){
++  const {appearance={},fields,states,calculation,effects=[]}=plan;
++  const longText=fields.filter(f=>f.kind==='text'&&(
++    appearance.longText?.includes(f.id)||/^(?:步骤|做法|正文|详细描述|使用说明|笔记内容|instructions|method|steps|body|notes)$/iu.test(f.label))).map(f=>f.id);
++  const mode=calculation?'math':plan.layout==='board'?'board':states.length||effects.some(e=>e.kind!=='format.number')?'rows':
++    fields.some(f=>f.kind==='money')?'ledger':appearance.layout??(longText.length?'journal':fields.length>1?'catalog':'rows');
++  const palette={ledger:'#086655',journal:'#9f442c',catalog:'#4253a1',board:'#4b429a',rows:'#2450a4',math:'#136759'};
++  const tint=/^#[a-f\d]{6}$/iu.test(appearance.accent)?appearance.accent:palette[mode];
++  const channels=tint.slice(1).match(/../gu).map(v=>parseInt(v,16));
++  // Keep even a very light chosen accent readable against white.
++  const luminance=()=>channels.reduce((sum,v,i)=>sum+([.2126,.7152,.0722][i])*(v<=10?v/3294.6:((v/255+.055)/1.055)**2.4),0);
++  while(luminance()>.17)for(let i=0;i<3;i++)channels[i]=Math.floor(channels[i]*.94);
++  return {mode,longText,tint,accent:'#'+channels.map(n=>n.toString(16).padStart(2,'0')).join('')};
++}
++function collectionDrawing(mode){
++  const ns='http://www.w3.org/2000/svg';
++  const svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 176 84');svg.setAttribute('aria-hidden','true');svg.classList.add('cp-picture');
++  function add(tag,attrs,parent=svg){
++    const n=document.createElementNS(ns,tag);for(const [key,v] of Object.entries(attrs))n.setAttribute(key,v);parent.append(n);return n;
++  }
++  const accent='var(--cp-accent)',soft='var(--cp-picture-soft)',gold='#efb34e',ink='#1b3242',white='#fffefa';
++  const rect=(x,y,width,height,rx,fill,parent)=>add('rect',{x,y,width,height,rx,fill},parent);
++  const path=(d,stroke,parent,width=2)=>add('path',{d,fill:'none',stroke,'stroke-width':width,'stroke-linecap':'round','stroke-linejoin':'round'},parent);
++  const group=transform=>add('g',{transform});
++  add('ellipse',{cx:92,cy:73,rx:74,ry:5,fill:accent,opacity:.1});
++  if(mode==='ledger'){
++    const receipt=group('rotate(-10 90 44)');
++    rect(46,16,80,55,8,accent,receipt);rect(73,6,44,56,3,white,receipt);
++    for(let i=0;i<3;i++)path(`M80 ${15+6*i}h${i===2?14:26}`,soft,receipt,2.5);
++    rect(43,32,86,40,8,accent,receipt);path('M51 35h68',soft,receipt,1.3);rect(106,43,28,17,5,soft,receipt);rect(111,49,5,5,2.5,accent,receipt);
++    for(let i=0;i<3;i++){rect(24,65-i*5,27,6,3,gold);path(`M27 ${68-i*5}h21`,'#d88b26',svg,1);}
++    add('circle',{cx:135,cy:55,r:15,fill:gold});path('M130 48l5 6 5-6M135 54v8M130 55h10m-10 4h10',ink,svg,1.9);
++  }else if(mode==='catalog'){
++    for(const [x,w,h,c,angle] of [[30,17,53,accent,0],[48,13,44,gold,0],[63,21,61,soft,0],[86,13,55,ink,0],[117,17,51,accent,-20]]){
++      const book=group(`rotate(${angle} ${x+w/2} 71)`);rect(x,71-h,w,h,3,c,book);rect(x+3,77-h,w-6,13,1,white,book);
++      path(`M${x+3} 63h${w-6}m-${w-6} 3h${w-6}`,white,book,1);
++    }
++    rect(18,71,137,3,1.5,ink);
++  }else if(mode==='board'){
++    for(const [x,y,c] of [[24,20,accent],[67,9,gold],[110,21,soft]]){
++      rect(x,y,37,53,6,white);rect(x+4,y+5,29,5,2.5,c);
++      rect(x+4,y+14,29,15,3,c);path(`M${x+9} ${y+20}h16m-16 4h10`,white,svg,1.5);
++      rect(x+4,y+33,20,4,2,soft);
++    }
++    add('path',{d:'M93 46l23 10-10 3-3 10z',fill:ink,stroke:white,'stroke-width':1.8});
++  }else{
++    const book=group('rotate(-8 83 41)');rect(40,13,95,60,6,accent,book);rect(46,8,84,59,4,white,book);
++    for(let i=0;i<5;i++){path(`M62 ${21+i*8}h${i===4?28:52}`,soft,book,2);path(`M41 ${16+i*10}h9`,ink,book,2.5);}
++    const pen=group('rotate(35 123 42)');rect(117,8,12,50,3,gold,pen);rect(117,13,12,4,1,ink,pen);add('path',{d:'M117 58h12l-6 11z',fill:ink},pen);
++  }
++  path('M148 11v11m-5-5.5h10M18 36v6m-3-3h6',gold,svg,2.2);return svg;
++}
+ export function createCollectionView({plan,locale,el,selectable,submit,refresh,redraw,formKey,initial,standalone=false}) {
+   const zh=locale==='zh-CN',tr=(cn,en)=>zh?cn:en;
++  const look=collectionLook(plan);
+   const {fields,states,title,record,calculation,effects=[]}=plan;
+   const findEffect=kind=>effects.find(e=>e.kind===kind);
+   const link=findEffect('navigate.url'),csv=findEffect('download.csv'),card=findEffect('reveal.card');
+   const srt=findEffect('download.srt');
+@@ -267,14 +322,17 @@
+     const mark=(node,id,text,op='list',kind='button')=>{
+       const operation=op==='list'?{...data.queries[0],kind:'query'}:{...data.commands.find(c=>c.id===`action.collection.${op}`),kind:'command'};
+       return selectable(node,`records.query.collection.list.${id}`,text,operation,kind,'records.query.collection.list');
+     };
++    app.dataset.surface=look.mode;app.style.setProperty('--cp-accent',look.accent);app.style.setProperty('--cp-hue',look.tint);
+     const heading=el('header','cp-head');
+     const badge=el('span','cp-mark');badge.append(icon(mode));
+     const headingText=el('div','cp-title');headingText.append(el(standalone?'h1':'h2','',title));
+     const caption=el('p');headingText.append(caption);
+     const stat=el('div','cp-stat');heading.append(badge,headingText,stat);
+-    app.append(heading);
++    const art=collectionDrawing(look.mode);heading.append(art);app.append(heading);
++    const shortcuts=el('div','cp-shortcuts');
++    const exampleFields=new Set();let exampleEvent;
+     const form=el('form','cp-form'+(simple?' is-short':''));form.noValidate=true;
+     form.dataset.mode=formOp;
+     const inputs=new Map();
+     for(const f of fields) {
+@@ -282,9 +340,11 @@
+       const fieldTitle=f.label+(f.kind==='money'&&!/[（(](?:元|CNY|人民币)[）)]$/iu.test(f.label)?tr('（元）',' (amount)'):'');
+       const line=el('span','cp-name',fieldTitle);
+       if(!f.required&&f.kind!=='bool')line.append(el('small','',tr('选填','Optional')));
+       const hint=el('small','cp-limit');line.append(hint);
+-      const input=el(f.kind==='choice'?'select':note?.fieldIds[0]===f.id||srt?.fieldIds[2]===f.id?'textarea':'input','cp-input');input.name=f.id;
++      const multiline=look.longText.includes(f.id)&&!note&&!srt;
++      const input=el(f.kind==='choice'?'select':multiline||note?.fieldIds[0]===f.id||srt?.fieldIds[2]===f.id?'textarea':'input','cp-input');input.name=f.id;
++      if(multiline){label.classList.add('cp-multiline');input.rows=3;}
+       input.setAttribute('aria-label',f.label);input.required=f.required;
+       if(f.kind==='bool'){
+         input.type='checkbox';input.className='cp-check';input.checked=String(ui.draft[f.id])==='true';
+         label.classList.add('cp-flag-field');
+@@ -304,9 +364,11 @@
+       if(f.atMost)hint.textContent='≤ '+fields.find(item=>item.id===f.atMost).label;
+       const problem=el('small','cp-problem');problem.setAttribute('role','alert');
+       problem.id=`cp-error-${crypto.randomUUID()}`;input.setAttribute('aria-describedby',problem.id);
+       const count=()=>{if(f.kind==='text'&&f.max){const n=Array.from(input.value.trim()).length;hint.textContent=`${n} / ${f.max}`;hint.classList.toggle('exceeded',n>f.max);}};
+-      input.addEventListener('input',()=>{ui.draft[f.id]=f.kind==='bool'?String(input.checked):input.value;problem.textContent='';input.removeAttribute('aria-invalid');count();});
++      input.addEventListener('input',event=>{
++        if(event!==exampleEvent){exampleFields.delete(f.id);ui.draft[f.id]=f.kind==='bool'?String(input.checked):input.value;}
++        problem.textContent='';input.removeAttribute('aria-invalid');count();});
+       count();inputs.set(f.id,{input,problem});
+       label.append(line,input,problem);form.append(mark(label,`${formOp}.${f.id}`,f.label,formOp,'field'));
+     }
+     bindPreviews(effects,inputs,tr);
+@@ -350,31 +412,41 @@
+     }else app.append(form);
+     const notice=el('div','cp-notice',error||ui.notice);notice.setAttribute('role',error?'alert':'status');
+     if(ui.paste===null && ui.edit===null){
+       if(!standalone && rows?.length===0 && fields.some(f=>f.kind!=='choice'||!f.required)) {
+-        const empty=({input})=>!input.value && !input.validity.badInput;
++        const empty=({input})=>input.type!=='checkbox'&&!input.value && !input.validity.badInput;
+         const example=control(tr('填入示例','Fill example'),'cp-paste',()=>{
+           const today=new Date();
+           let first;
+           for(const field of fields) {
+             const entry=inputs.get(field.id);
+             if(!empty(entry))continue;
+             first??=entry.input;
+-            entry.input.value=srt?.fieldIds.slice(0,2).includes(field.id)?['00:00:01,000','00:00:03,500'][srt.fieldIds.indexOf(field.id)]:link?.fieldIds[1]===field.id?'https://example.org/':color?.fieldIds[0]===field.id?'#2255CC':plot?.fieldIds.includes(field.id)?['31.23','121.47'][plot.fieldIds.indexOf(field.id)]:collectionExample(field,today);
+-            entry.input.dispatchEvent(new Event('input',{bubbles:true}));
++            entry.input.value=srt?.fieldIds.slice(0,2).includes(field.id)?['00:00:01,000','00:00:03,500'][srt.fieldIds.indexOf(field.id)]:link?.fieldIds[1]===field.id?'https://example.org/':color?.fieldIds[0]===field.id?'#2255CC':plot?.fieldIds.includes(field.id)?['31.23','121.47'][plot.fieldIds.indexOf(field.id)]:plan.appearance?.examples?.[field.id]??collectionExample(field,today);
++            exampleFields.add(field.id);exampleEvent=new Event('input',{bubbles:true});
++            entry.input.dispatchEvent(exampleEvent);exampleEvent=null;
+           }
+           if(!error)notice.textContent=tr(`已填入示例，尚未保存。可修改后点「${saveLabel}」试用。`,
+             `Example filled in, not saved. Edit it or choose “${saveLabel}” to try it.`);
+           first?.focus();
+         });
+         example.dataset.testid='collection-example';
+-        const updateExample=()=>{example.disabled=busy||![...inputs.values()].some(empty);};
++        const clear=control(tr('清除示例','Clear example'),'cp-paste',()=>{
++          for(const id of exampleFields){
++            const {input}=inputs.get(id);input.value=ui.draft[id]??'';
++            exampleEvent=new Event('input',{bubbles:true});input.dispatchEvent(exampleEvent);exampleEvent=null;
++          }
++          exampleFields.clear();updateExample();example.focus();notice.textContent='';
++        });
++        const updateExample=()=>{example.disabled=busy||![...inputs.values()].some(empty);clear.hidden=!exampleFields.size;example.hidden=example.disabled&&!!exampleFields.size;};
+         form.addEventListener('input',()=>{updateExample();if(!error)notice.textContent='';});
+-        updateExample();heading.append(example);
++        updateExample();shortcuts.append(example,clear);
+       }
+       const paste=control(tr('批量添加','Paste rows'),'cp-paste',()=>openPaste(''),'paste');
+-      paste.dataset.testid='collection-paste';heading.append(paste);
++      paste.dataset.testid='collection-paste';shortcuts.append(paste);
++      commands.prepend(shortcuts);
+       form.addEventListener('paste',event=>{
++        if(event.target.closest('.cp-multiline'))return;
+         const text=event.clipboardData?.getData('text/plain');
+         if(!busy && text && (/\t/u.test(text)||/\n/u.test(text.trimEnd()))){event.preventDefault();openPaste(text);}
+       });
+     }
+@@ -451,8 +523,13 @@
+     app.append(list);
+     function results() {
+       const board=states.length>1&&ui.layout==='board';
+       const all=rows??[],filtered=matchingRows();
++      const hasRows=all.length>0;
++      app.classList.toggle('cp-blank',!hasRows);
++      lookup.hidden=!hasRows&&!ui.search;
++      top.hidden=!hasRows&&!board&&!ui.search&&!ui.filter&&!hide&&!csv&&!srt;
++      art.toggleAttribute('hidden',hasRows&&look.mode!=='ledger'&&look.mode!=='catalog'&&look.mode!=='journal');
+       for(const {button,value,all} of choices)button.setAttribute('aria-pressed',String(all?!ui.selected.length:ui.selected.includes(value)));
+       if(chart&&!busy&&rows)void visual.show(chart,filtered);
+       if(map)plotLocations(map,filtered,plot.fieldIds,primary.id,tr,id=>{
+         const item=[...list.querySelectorAll('.cp-row')].find(r=>r.dataset.key===String(id));
+@@ -463,9 +540,9 @@
+         stat.replaceChildren();tabs.replaceChildren();list.replaceChildren();
+         const message=el('p','cp-empty',tr('正在读取记录…','Loading records…'));
+         message.setAttribute('role','status');list.append(message);return;
+       }
+-      caption.textContent=tr(`共 ${all.length} 条记录`,`Records · ${all.length}`);
++      caption.textContent=hasRows?tr(`已记录 ${all.length} 条${noun}`,`${all.length} saved`):tr(`添加第一条${noun}`,`Add your first ${noun}`);
+       if(ui.selected.length||hide&&filtered.length!==all.length)caption.textContent+=tr(` · 符合 ${filtered.length} 条`,` · ${filtered.length} matching`);
+       if(all.length>=256)caption.textContent+=tr(' · 清单已满',' · List full');
+       const quantities=calculation||plan.showTotals===false||gauge?[]:numeric.filter(f=>f!==money&&!filtered.some(row=>row[f.id]===null));
+       if(quantities.length)caption.textContent+=' · '+tr('当前合计 ','Filtered totals ')+quantities.map(f=>
+@@ -511,21 +588,22 @@
+         tab.setAttribute('aria-pressed',String(status===ui.filter));tab.dataset.status=status;
+         tab.append(el('span','',status?all.filter(r=>r.status===status).length:all.length));
+         tabs.append(mark(tab,`filter.${index}`,label));
+       }
+-      if(!board&&!filtered.length) {
++      if(!board&&!filtered.length&&all.length) {
+         const empty=el('div','cp-empty');empty.append(icon(mode));
+-        empty.append(el('strong','',all.length?tr('没有匹配的记录','No matches'):tr(`添加第一条${noun}`,`Add your first ${noun}`)));
+-        if(all.length)empty.append(control(tr('清除筛选','Clear filters'),'cp-neutral',()=>{ui.filter=ui.search=search.value='';ui.selected=[];if(hide)ui.showAll=include.checked=true;results();}));
+-        else if(rows)empty.append(el('span','',tr('在上方填写内容，按回车即可保存。','Fill in the form above and press Enter to save.')));
++        empty.append(el('strong','',tr('没有匹配的记录','No matches')));
++        empty.append(control(tr('清除筛选','Clear filters'),'cp-neutral',()=>{ui.filter=ui.search=search.value='';ui.selected=[];if(hide)ui.showAll=include.checked=true;results();}));
+         list.append(empty);
+       }
+       for(const row of [...filtered].reverse()) {
+         const line=el('div','cp-row');line.dataset.key=row.rowId;line.setAttribute('role','listitem');
+         const name=calculation&&primary.kind!=='text'?`${calculation.label} #${row.rowId}`:
+           display(primary,row[primary.id])||tr('未命名','Untitled');
+         if(board&&!busy&&plan.drag!==false) {
+           line.draggable=true;
++          const grip=el('span','cp-grip');grip.setAttribute('aria-hidden','true');
++          grip.title=tr('按住标题拖动','Drag by the title');line.append(grip);
+           line.addEventListener('dragstart',event=>{
+             if(event.target.closest('select,input,button')){event.preventDefault();return;}
+             dragged=row;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',name);
+             line.classList.add('cp-lifted');
+@@ -543,8 +621,12 @@
+           check.addEventListener('change',()=>commit('stage',{rowId:row.rowId,status:target}));
+           line.append(mark(check,`stage.${row.rowId}`,check.title,'stage','field'));line.classList.toggle('is-done',done);
+         }
+         const info=el('div','cp-info');
++        if(!board&&look.mode==='catalog'){
++          const mark=el('span','cp-monogram',Array.from(String(name).trim())[0]??'');mark.setAttribute('aria-hidden','true');
++          mark.style.setProperty('--cp-variant',String((Number(row.rowId)||0)%4*19)+'deg');line.append(mark);
++        }
+         const url=link&&publicAddress(row[link.fieldIds[1]]);
+         if(card)renderCard(info,row,card,tr);
+         else if(url){const a=el('a','cp-row-title',name);a.href=url;a.target='_blank';a.rel='noopener noreferrer';info.append(a);}
+         else info.append(el('strong','cp-row-title',name));
+@@ -557,11 +639,13 @@
+         if(calculation)sub.append(el('span','cp-row-math',expressionFor(row)));
+         for(const f of fields) {
+           if(f===primary||card?.fieldIds.includes(f.id)||row[f.id]===''||(!calculation&&f===money))continue;
+           const item=el('span',`cp-meta-${f.kind}`);
++          if(look.longText.includes(f.id))item.classList.add('cp-readable');
+           if(board&&f.kind==='date')item.append(icon('calendar'));
+           const detail=f.kind==='bool'?(row[f.id]?tr('是','Yes'):tr('否','No')):row[f.id]===null?tr('待补','Not set'):display(f,row[f.id]);
+-          item.append(document.createTextNode((board&&['date','choice'].includes(f.kind)?'':f.label+' · ')+detail));
++          if(item.classList.contains('cp-readable'))item.append(el('small','',f.label),document.createTextNode(detail));
++          else item.append(document.createTextNode((board&&['date','choice'].includes(f.kind)?'':f.label+' · ')+detail));
+           if(color?.fieldIds[0]===f.id&&validSwatch(row[f.id])){const chip=el('i','cp-dot');chip.style.backgroundColor=row[f.id];item.prepend(chip);}
+           item.title=f.label;sub.append(item);
+         }
+         if(rate){
+
+code/agent-v1/server/core/collection-draft.mjs
+80: }
+81: 
+82: // Presentation hints are advisory and do not enter the compiled RDL.
+83: // Match exact declared labels, and discard any decorative value that cannot
+84: // be displayed as plain text. No model-created action or sample is installed.
+85: export function collectionAppearance(plan,raw){
+86:   if(!raw||typeof raw!=='object'||Array.isArray(raw))return;
+87:   const appearance={},examples={},longText=[];
+88:   if(['catalog','journal','rows'].includes(raw.layout))appearance.layout=raw.layout;
+89:   if(typeof raw.accent==='string'&&/^#[a-f\d]{6}$/iu.test(raw.accent))appearance.accent=raw.accent;
+90:   for(const f of plan.fields){
+91:     if(f.kind!=='text'||plan.effects?.some(e=>e.fieldIds?.includes(f.id)))continue;
+92:     if(Array.isArray(raw.longText)&&raw.longText.includes(f.label))longText.push(f.id);
+93:     const sample=raw.examples?.[f.label];
+94:     if(typeof sample==='string'&&sample.trim()&&Array.from(sample).length<=Math.min(120,f.max??120)&&!/[<>]|https?:\/\//iu.test(sample))examples[f.id]=sample.trim();
+95:   }
+96:   if(longText.length)appearance.longText=longText;
+97:   if(Object.keys(examples).length)appearance.examples=examples;
+98:   if(Object.keys(appearance).length)return appearance;
+99: }
+100: 
+code/agent-v1/server/core/unified-intake.mjs
+364:       if(result.workspace&&Object.keys(result).length===1&&!requestedEffects(text).length){
+365:         if(policy&&policy.type!=='direct')return initialPublication(text,result.workspace,policy);
+366:         if(policy?.type==='direct'&&/审核|审批|免审/u.test(text))throw Error('Unresolved review exception');
+367:         return compileWorkspace(text,requestedInteractions(text,result.workspace));
+368:       }
+369:       if(quantityEvidence(text)&&/(?:每|各|\b(?:each|per|every)\b)/iu.test(text))throw Error('Unbound group limit');
+370:       if(!result.collection||Object.keys(result).some(k=>!['collection','interaction','effects'].includes(k)))throw Error('Unrepresented behavior');
+371:       // An effect may accompany the list, but never choose between two conflicting bindings.
+372:       const {appearance,...collection}=result.collection;
+373:       // A multiline editor changes how text is entered, not its native type.
+374:       const multiline=[];
+375:       if(Array.isArray(collection.fields))collection.fields=collection.fields.map(f=>{
+376:         if(!['longText','textarea','multiline'].includes(f?.kind))return f;
+377:         multiline.push(f.label);return {...f,kind:'text'};
+378:       });
+379:       if(Object.hasOwn(result,'effects')){
+380:         if(Object.hasOwn(collection,'effects')||!Array.isArray(result.effects)||!requestedEffects(text).length)throw Error('Unbound effects');
+381:         collection.effects=result.effects;
+382:       }
+383:       const built=single.compile(text,collection);
+384:       const hints=multiline.length?{...appearance,longText:[...multiline,...(Array.isArray(appearance?.longText)?appearance.longText:[])]}:appearance;
+385:       const look=collectionAppearance(built.meta.collection,hints);
+386:       if(look)built.meta.collection.appearance=look;
+387:       if(result.interaction){
+388:         if(typeof result.interaction!=='string')throw Error('Invalid view');
+389:         if(!filterOnlyView(text,result.interaction,built.meta.collection))built.meta.interaction=result.interaction;
+code/agent-v1/ui/studio/collection-prototype.js
+188:   const mode=calculation?'calc':plan.layout==='board'?'board':money?'wallet':simple?'list':'book';
+189:   const fieldFilter=fields.find(f=>f.id===plan.filterBy);
+190:   const hide=fields.find(f=>f.id===plan.hideWhen);
+191:   const gauge=fields.find(f=>f.atMost&&f.min>=0);
+192:   const ui={showAll:false,paste:null,selected:[],layout:plan.layout??'list',pin:null,draft:{},edit:null,removing:null,search:'',filter:'',notice:'',focus:null,...initial};
+193:   if(formKey)try {
+194:     const saved=JSON.parse(sessionStorage.getItem(formKey));sessionStorage.removeItem(formKey);
+195:     if(saved?.draft && typeof saved.draft==='object')Object.assign(ui,{showAll:!!saved.showAll,paste:saved.paste??null,draft:saved.draft,edit:saved.edit,search:saved.search,filter:saved.filter,selected:Array.isArray(saved.selected)?saved.selected:[],layout:saved.layout??ui.layout,pin:saved.pin??null});
+196:   }catch { /* Storage may be disabled. */ }
+197:   function snapshot(){
+198:     const {draft,edit,search,filter,pin,layout}=ui;
+199:     return {draft:{...draft},edit,search,filter,showAll:ui.showAll,selected:[...ui.selected],pin,layout,paste:ui.paste};
+200:   }
+201:   function preserveForm({keepFilters=true}={}){
+202:     if(!formKey)return;
+203:     const saved=snapshot();
+204:     if(!keepFilters){saved.showAll=false;saved.search=saved.filter='';saved.selected=[];}
+205:     sessionStorage.setItem(formKey,JSON.stringify(saved));
+206:   }
+207:   const control=(text,cls,handler,symbol,onlyIcon=false)=>{
+code/agent-v1/server/core/collection-export.mjs
+20:     // A new copy must never pick up edits saved in another downloaded file.
+21:     bundle.key+=`.copy.${randomUUID()}`;
+22:   }
+23:   const data=JSON.stringify(bundle).replaceAll('<','\\u003c');
+24:   const view=(asset('../shared/collection-batch.js')+'\n'+asset('../shared/calculation.js')+'\n'+asset('../shared/rate-column.js')+'\n'+asset('prototype-effects.js')+'\n'+asset('collection-prototype.js').replace(/^(?:import |export \{).*$/gmu,'')).replace(/^export function /gmu,'function ');
+25:   const html=`<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+26: <title>AISEP</title><style>
+27: body{background:#f5f7fc;color:#17233b;margin:0;padding:clamp(12px,4vw,52px);font:14px/1.5 system-ui,sans-serif}
+28: main,footer{max-width:860px;margin:auto;container:business-prototype / inline-size}footer{text-align:center;color:#576682;margin-top:18px;font-size:13px}
+29: footer select{margin-left:12px;min-height:32px;font:inherit;border:1px solid #d6deec;border-radius:6px;padding:4px 8px;background:white;color:#334769}
+code\agent-v1\ui\studio\collection-prototype.css
+198: .cp-app[data-surface] {--cp-pad:clamp(18px,3.7cqw,30px);--cp-tint:color-mix(in srgb,var(--cp-hue) 8%,white);--cp-picture-soft:color-mix(in srgb,var(--cp-hue) 37%,white);--cp-line:color-mix(in srgb,var(--cp-hue) 12%,#f4f6f8);padding:var(--cp-pad);align-self:stretch;flex:0 0 auto;box-shadow:0 10px 25px -16px #21364533;overflow:clip}
+199: .cp-app[data-surface] [hidden] {display:none!important}
+200: .cp-app .cp-head {position:relative;margin:calc(-1 * var(--cp-pad)) calc(-1 * var(--cp-pad)) 18px;min-height:86px;padding:16px var(--cp-pad);border-bottom:1px solid var(--cp-line);gap:12px;background:linear-gradient(112deg,var(--cp-tint),color-mix(in srgb,var(--cp-hue) 4%,white))}
+201: .cp-app .cp-title {flex:1 1 180px;min-width:0}
+202: .cp-app .cp-head:has(.cp-picture:not([hidden])) .cp-mark {display:none}
+203: .cp-app .cp-head .cp-picture {width:clamp(100px,22cqw,161px);height:auto;align-self:center;stroke:none;fill:none;pointer-events:none;flex:none}
+204: .cp-app .cp-head .cp-picture[hidden] {display:none}
+205: .cp-app .cp-title h2,.cp-app .cp-title h1 {font-size:clamp(20px,3.6cqw,27px);color:var(--cp-accent);letter-spacing:-.025em;font-weight:720}
+206: .cp-app .cp-title p {margin-top:4px;font-size:13px}
+207: .cp-app .cp-form:not(.cp-worksheet-form) {padding:0;gap:12px 15px;background:transparent;border:0}
+208: .cp-app .cp-name {font-weight:570}
+209: .cp-app .cp-field.cp-multiline {grid-column:1/-1}
+210: .cp-app .cp-multiline textarea {resize:vertical;min-height:74px;line-height:1.5;white-space:pre-wrap}
+211: .cp-app .cp-form .cp-commands {grid-column:1/-1;align-self:end;gap:8px;padding:0;margin-top:2px}
+212: .cp-app .cp-shortcuts {display:flex;flex-wrap:wrap;gap:4px;margin-right:auto;align-items:center}
+213: .cp-app .cp-shortcuts .cp-btn {color:var(--cp-accent);background:var(--cp-tint);border:0;min-height:34px;gap:6px;padding:6px 11px}
+214: .cp-app .cp-shortcuts .cp-btn:hover {background:var(--cp-line)}
+215: .cp-app .cp-shortcuts .cp-btn:disabled {opacity:.52;cursor:default}
+216: .cp-app .cp-form.is-short .cp-commands {grid-column:2;display:grid;grid-template-columns:1fr}
+217: .cp-app .cp-form.is-short:has(.cp-shortcuts) {grid-template-columns:minmax(0,1fr)}
+218: .cp-app .cp-form.is-short:has(.cp-shortcuts) .cp-commands {grid-column:1;display:flex}
+219: .cp-app .cp-commands .cp-primary {margin-left:auto;min-width:106px}
+220: .cp-app .cp-rows:empty {display:none}
+221: .cp-app .cp-notice:empty {min-height:0;padding:0;margin-top:10px}
+222: .cp-app.cp-blank .cp-notice:empty {margin-top:0}
+223: .cp-app .cp-tools {padding-top:17px}
+224: .cp-app .cp-tools strong {font-weight:620;color:var(--cp-ink)}
+225: .cp-app .cp-row:not(.cp-lifted) {padding-block:12px}

@@ -1,0 +1,131 @@
+{
+  "tag": "retry-M2",
+  "key": "M2",
+  "dataset": "development",
+  "archive": "continue:scope-M2",
+  "mode": "unified",
+  "from": "scope-M2",
+  "spent": {
+    "ms": 30446,
+    "tokens": 14654,
+    "calls": 1,
+    "firstRevision": "a8d352d11dad0305e57bad18e9d3cf5875cc1af3ce184473dbdfbb5ae727c8bf",
+    "kind": "development-answer-only"
+  },
+  "revision": "12353ed992b6ceecb75034c9be2d798820106a3b7d67c8432d8001aaa8e847d0",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T04:11:08.913Z",
+  "turns": [
+    {
+      "body": {
+        "intent": "confirm-intake",
+        "requestId": "reply.test",
+        "intakeRequestId": "first.test",
+        "intakeHash": "d60bfa45ad70b950fcb97d1fc6ea148a74d718693a5f457646065c27c0671e90",
+        "answers": [
+          {
+            "questionId": "decision-1-def0fa54470b",
+            "text": "两百块封顶只卡按分钟算的那部分基础费，四十块方言补贴不算在封顶里，得单独往上加，所以带方言的一篇最多能拿两百四。"
+          }
+        ]
+      },
+      "status": "prototype",
+      "requestId": "reply.test",
+      "prompt": "unified/decisions-12",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "0d748487d707de2429856e3179821541b1ce15db677cec94ca83d6357cb2c6ea",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-20T04:11:53.844Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 45055
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "265b7fbb672758eebe6b54124c5b6a51ee544a9c1ea1301a9b4d973ebb386a0c",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, ",
+      "tag": "workflow.v2.1",
+      "tokens": 7964,
+      "content": "{\n  \"rules\": {\n    \"title\": \"单篇录音听写费试算与入账\",\n    \"summary\": \"按整分钟试算：基础费每分钟5元、最高200元；带方言另加40元且不占封顶额度。核对后按人记入最终费用，每笔试算只能入账一次。\",\n    \"roles\": [\"计费员\"],\n    \"tables\": [\n      {\n        \"key\": \"estimates\",\n        \"label\": \"听写费试算\",\n        \"read\": [\"计费员\"],\n        \"fields\": [\n          {\"key\": \"person\", \"label\": \"兼职人员\", \"type\": \"text\"},\n          {\"key\": \"recording\", \"label\": \"录音篇目\", \"type\": \"text\"},\n          {\"key\": \"minutes\", \"label\": \"整分钟数\", \"type\": \"integer\"},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\"},\n          {\"key\": \"base\", \"label\": \"基础费\", \"type\": \"integer\"},\n          {\"key\": \"subsidy\", \"label\": \"方言补贴\", \"type\": \"integer\"},\n          {\"key\": \"total\", \"label\": \"合计费用\", \"type\": \"integer\"},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"待核对\"}\n        ]\n      },\n      {\n        \"key\": \"postings\",\n        \"label\": \"听写费入账\",\n        \"read\": [\"计费员\"],\n        \"fields\": [\n          {\"key\": \"estimateId\", \"label\": \"对应试算\", \"type\": \"text\"},\n          {\"key\": \"person\", \"label\": \"兼职人员\", \"type\": \"text\"},\n          {\"key\": \"recording\", \"label\": \"录音篇目\", \"type\": \"text\"},\n          {\"key\": \"base\", \"label\": \"基础费\", \"type\": \"integer\"},\n          {\"key\": \"subsidy\", \"label\": \"方言补贴\", \"type\": \"integer\"},\n          {\"key\": \"total\", \"label\": \"合计费用\", \"type\": \"integer\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"calculate\",\n        \"label\": \"试算并暂存\",\n        \"roles\": [\"计费员\"],\n        \"inputs\": [\n          {\"key\": \"person\", \"label\": \"兼职人员\", \"type\": \"text\"},\n          {\"key\": \"recording\", \"label\": \"录音篇目\", \"type\": \"text\"},\n          {\"key\": \"minutes\", \"label\": \"整分钟数\", \"type\": \"integer\"},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\"}\n        ],\n        \"let\": {\n          \"base\": \"min(minutes * 5, 200)\",\n          \"subsidy\": \"if(dialect, 40, 0)\",\n          \"total\": \"base + subsidy\"\n        },\n        \"checks\": [\n          {\"when\": \"nonBlank(person)\", \"message\": \"请填写兼职人员。\"},\n          {\"when\": \"nonBlank(recording)\", \"message\": \"请填写录音篇目。\"},\n          {\"when\": \"minutes > 0\", \"message\": \"整分钟数必须大于0。\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"estimates\",\n            \"values\": {\n              \"person\": \"person\",\n              \"recording\": \"recording\",\n              \"minutes\": \"minutes\",\n              \"dialect\": \"dialect\",\n              \"base\": \"base\",\n              \"subsidy\": \"subsidy\",\n              \"total\": \"total\",\n              \"status\": \"待核对\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"confirm\",\n        \"label\": \"核对并入账\",\n        \"roles\": [\"计费员\"],\n        \"inputs\": [\n          {\"key\": \"estimateId\", \"label\": \"试算记录\", \"type\": \"text\", \"ref\": \"estimates\"}\n        ],\n        \"checks\": [\n          {\n            \"when\": \"exists(estimates, r => r.id == estimateId) && find(estimates, r => r.id == estimateId).status == '待核对'\",\n            \"message\": \"只能对尚未入账的试算记录确认一次。\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"postings\",\n            \"values\": {\n              \"estimateId\": \"estimateId\",\n              \"person\": \"find(estimates, r => r.id == estimateId).person\",\n              \"recording\": \"find(estimates, r => r.id == estimateId).recording\",\n              \"base\": \"find(estimates, r => r.id == estimateId).base\",\n              \"subsidy\": \"find(estimates, r => r.id == estimateId).subsidy\",\n              \"total\": \"find(estimates, r => r.id == estimateId).total\"\n            }\n          },\n          {\n            \"op\": \"update\",\n            \"table\": \"estimates\",\n            \"where\": \"id == estimateId\",\n            \"set\": {\"status\": \"已入账\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"amounts_valid\",\n        \"label\": \"试算金额符合每分钟5元、基础费封顶200元、方言补贴40元另加\",\n        \"when\": \"every(estimates, e => e.base == min(e.minutes * 5, 200) && e.subsidy == if(e.dialect, 40, 0) && e.total == e.base + e.subsidy)\"\n      },\n      {\n        \"key\": \"post_once\",\n        \"label\": \"每笔试算最多入账一次，且入账对应已核对试算\",\n        \"when\": \"every(postings, p => count(postings, q => q.estimateId == p.estimateId) == 1 && exists(estimates, e => e.id == p.estimateId && e.status == '已入账' && p.total == e.total && p.person == e.person))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"带方言封顶试算并入账\",\n        \"steps\": [\n          {\n            \"action\": \"calculate\",\n            \"input\": {\n              \"id\": \"e1\",\n              \"person\": \"张三\",\n              \"recording\": \"方言访谈\",\n              \"minutes\": 50,\n              \"dialect\": true\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"confirm\",\n            \"input\": {\"estimateId\": \"e1\"},\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"重复确认被拒\",\n        \"steps\": [\n          {\n            \"action\": \"calculate\",\n            \"input\": {\n              \"id\": \"e2\",\n              \"person\": \"李四\",\n              \"recording\": \"日常访谈\",\n              \"minutes\": 30,\n              \"dialect\": false\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"confirm\",\n            \"input\": {\"estimateId\": \"e2\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"confirm\",\n            \"input\": {\"estimateId\": \"e2\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 43955
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_ddc3a0",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.calculate",
+      "试算并暂存"
+    ],
+    [
+      "action.rules.confirm",
+      "核对并入账"
+    ]
+  ],
+  "roles": [
+    "计费员"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "计费员",
+        "text": "试算并暂存、核对并入账",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "试算金额符合每分钟5元、基础费封顶200元、方言补贴40元另加",
+        "key": "invariant.rules.amounts_valid"
+      },
+      {
+        "label": "规则",
+        "text": "每笔试算最多入账一次，且入账对应已核对试算",
+        "key": "invariant.rules.post_once"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「所以带方言的一篇最多能拿两百四」",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "计费员 · 可查看听写费试算、听写费入账",
+      "试算并暂存 · 兼职人员、录音篇目、整分钟数、带方言",
+      "试算并暂存 · 整分钟数必须大于0。",
+      "核对并入账 · 只能对尚未入账的试算记录确认一次。"
+    ]
+  },
+  "ms": 45152,
+  "knownTokens": 7964,
+  "combined": {
+    "ms": 75598,
+    "tokens": 22618,
+    "calls": 2
+  }
+}

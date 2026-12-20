@@ -1,0 +1,299 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第十九轮，用户已从一句意见中明确提出仅作者删除自己的留言，实际查看并采用删除后关联回复不可见的副本。旧版到新版授权人不变，查看范围只缩小，原本升级时要填两遍原因，现在以原文做原因，一个按钮主动授权两条查询，依然核实所有历史依据。未合并生成和部署。请检查哪些确凿业务反例会错合并、原授权被改变、草稿丢失、文案误解、用户仍办不成。注意材料不全推断需注明，不要引入无必要的层次。
+
+--- code\experiments\business-understanding\check-upgrade.mjs
++++ code\experiments\business-understanding\check-upgrade.mjs
+@@ -273,6 +273,12 @@
+  const authorize='纳入原文并授权查看',startBuild='沿用授权并生成应用';
+  let finalAction='确认并生成应用';
+- const replacing=ownerUpgrade&&second;
+- await click('确认验收条件',replacing?'授权查询访问':compact?authorize:'逐项处理','access');
++ const replacing=ownerUpgrade&&second&&(!compact||process.argv.includes('--itemized-change'));
++ await click('确认验收条件',compact?authorize:'逐项处理','access');
++ if(ownerUpgrade&&second){
++   const change=review.getByTestId('access-change');await change.waitFor();
++   assert.match(await change.innerText(),/留言.*回复一起隐藏。查看角色不变/);
++   assert.equal(await review.getByRole('textbox',{name:'本次调整可见范围的原因'}).count(),0);
++   if(replacing)await click('逐项处理','授权查询访问');
++ }
+  if(replacing){
+    const reasons=review.getByRole('textbox',{name:'本次调整可见范围的原因'});assert.equal(await reasons.count(),2);
+@@ -300,4 +306,10 @@
+      assert.equal(app.store.readProject(here).previewRevision,before);
+      await click('纳入原文并继续','采用应用方案');assert.equal(authorizations,1);record.authorizations=authorizations;record.recovered=true;
++   }else if(second&&ownerUpgrade){
++     const confirm=studio.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/releases')&&r.postDataJSON().action==='confirm-query-access');
++     await click(authorize);const choices=(await confirm).postDataJSON().policyDecisions;
++     assert.equal(new Set(choices.map(e=>e.supersedes)).size,2);assert.equal(choices.length,2);
++     assert.ok(choices.every(e=>e.supersedes&&e.reason==='只有作者能删除自己的留言。'&&e.decision==='replace-policy'));
++     record.policies=choices.map(e=>e.operationId);
+    }else await click(authorize);
+  }else{
+
+
+
+--- code\agent-v1\tests\review-scope.test.mjs
++++ code\agent-v1\tests\review-scope.test.mjs
+@@ -39,2 +39,20 @@
+  assert.ok(tryBuild(selected));assert.equal(tryBuild({...selected,sourceHash:'after'}),false);assert.equal(tryBuild({...selected,sourceId:'new'}),false);
+ });
++
++test('the same explicitly adopted narrowing can explain both policies without combining their receipts',()=>{
++ const summary=structuredClone(view),source=summary.sources[0].source='只有作者能删除自己的留言。';
++ const root=summary.access.entries[0];
++ root.status='requires_replacement';root.source=source;root.prior={id:'v2',access:'restricted'};
++ root.removalChange={reason:source,parent:'留言'};
++ const child=structuredClone(root);child.basis.operationId='query.reply';child.prior.id='prior-reply';child.name='回复';summary.access.entries.push(child);
++ const batch=sourceBatch({...args,summary});
++ assert.deepEqual(batch?.policies,[{operationId:'query.board',supersedes:'v2',decision:'replace-policy',reason:source},
++  {operationId:'query.reply',supersedes:'prior-reply',decision:'replace-policy',reason:source}]);
++ const after=structuredClone(summary);
++ for(const entry of after.access.entries){entry.status='confirmed';delete entry.removalChange;entry.prior={id:'new'};}
++ assert.ok(authorizationMatches(summary,after));
++ after.access.entries[1].source='改要求';assert.equal(authorizationMatches(summary,after),false);
++ for(const change of [e=>delete e.removalChange,e=>e.removalChange.reason='另一条',e=>e.prior.access='public',e=>delete e.prior.id,e=>e.basis.access='public',e=>e.projectionChange={added:['手机号']}]){
++  const modified=structuredClone(summary);change(modified.access.entries[1]);assert.equal(sourceBatch({...args,summary:modified}),null,String(change));
++ }
++});
+
+--- code\agent-v1\tests\workspace-ownership.test.mjs
++++ code\agent-v1\tests\workspace-ownership.test.mjs
+@@ -157,2 +157,37 @@
+  assert.deepEqual(proof.requiredCases,['empty','pending',...(order.length>1?['approved','reviewer-post']:[]),'peer-cannot-remove','author-removed','restart']);
+ });
++
++import {readSpaceSnapshot} from '../server/requirements/space/space-store.mjs';
++import {queryAccessReview} from '../server/requirements/space/hci/query-access-review.mjs';
++import {describeRowScope} from '../ui/space/requirements-release.js';
++test('one adopted narrowing explains each old query, but any extra scope, role or field change reopens individual review',async t=>{
++ const f=fixture(t);
++ const confirm=()=>{
++  const {revision,hash}=f.read().working;
++  return actDirectReleaseConfirm(f.dir,{action:'fast-confirm',requestId:'test.owner.'+revision,workingRevision:revision,workingHash:hash,confirmed:true,includeApplicationEnvironment:true,replaceApplicationEnvironment:revision>3});
++ };
++ await f.apply(review);assert.ok((await confirm()).ok);
++ await f.apply(removal);
++ const w=f.read().working;suggestProcessReview(f.dir,{workingRevision:w.revision,workingHash:w.hash}); const {space,candidate,contract}=compileDirectReleaseContract(f.dir),history=readQueryAccessHistory(f.dir,space);
++ const access=queryAccessReview({space,candidate,handoff:contract,history,readPrior:revision=>readSpaceSnapshot(f.dir,revision)});
++ const previous=readSpaceSnapshot(f.dir,history.effective[0].baseWorking.revision);
++ const subset=s=>({model:s.base.model.queries,roles:s.base.model.roles,scope:s.scope,labels:s.presentation?.queryLabels,revision:s.revision});
++
++ assert.ok(access.ok);assert.equal(access.entries.length,2);
++ for(const e of access.entries){assert.equal(e.status,'requires_replacement');assert.deepEqual(e.removalChange,{parent:'留言',reason:removal});}
++ const [parent,child]=access.entries;
++ const state={names:{'query.work.q0':'留言','query.work.q0.flag1':'已通过','query.work.q0.flag2':'已删除','role.r2':'老师'}};
++ assert.match(describeRowScope(child,state,'zh-CN',parent),/只能查看所选留言的回复/);
++ const different=structuredClone(child);different.visibility.args[0]={op:'literal',value:true};
++ assert.doesNotMatch(describeRowScope(different,state,'zh-CN',parent)??'',/只能查看所选留言的回复/);
++ const revise=fn=>{
++   const old=structuredClone(previous);fn(old.space);
++   const changed=queryAccessReview({space,candidate,handoff:contract,history,readPrior:()=>old});
++   assert.ok(changed.ok);assert.ok(!changed.entries.some(e=>e.removalChange));
++ };
++ revise(s=>s.base.model.roles[0].name='全校');
++ revise(s=>s.base.model.queries[1].visibility={op:'literal',value:false});
++ revise(s=>delete s.base.model.queries[0].projection.fields.f1);
++ revise(s=>s.base.model.queries[1].predicate={op:'literal',value:false});
++ revise(s=>s.scope.description='另一个目的');
++});
+
+--- code\agent-v1\ui\space\requirements-release.js
++++ code\agent-v1\ui\space\requirements-release.js
+@@ -7,5 +7,5 @@
+ // Summarize what the actual predicate says. Show the original expression in
+ // details when any term is unfamiliar. A partial paraphrase can broaden access.
+-export function describeRowScope(entry,state,locale='en') {
++export function describeRowScope(entry,state,locale='en',listedParent=null) {
+   const tr=(cn,en)=>locale==='zh-CN'?cn:en;
+   const lookup=id=>state.names?.[id]?trialCaption(state.names[id],{locale}):null;
+@@ -54,4 +54,5 @@
+     if(e.op==='get'&&get(e,variable,e.fieldId))return lookup(`${query}.${e.fieldId}`);
+     if(e.op==='not'){
++      if(e.arg?.op==='get'&&get(e.arg,variable,e.arg.fieldId)&&/^(?:已删除|deleted)$/iu.test(state.names?.[`${query}.${e.arg.fieldId}`]??''))return tr('未删除','Not deleted');
+       const part=render(e.arg,variable,query);return part?tr(`不满足（${part}）`,`Not (${part})`):null;
+     }
+@@ -68,8 +69,29 @@
+         if(!other.length)return tr(`关联的${parentName}存在`,`The related ${parentName} exists`);
+         const terms=group(other,e.as,parent);
++        if(terms===tr('未删除','Not deleted'))return tr(`对应的${parentName}未删除`,`The related ${parentName} has not been deleted`);
+         if(terms)return tr(`关联的${parentName}满足（${terms}）`,`The related ${parentName} meets (${terms})`);
+       }
+     }
+     return null;
++  }
++  // A concise reference is safe only when the parent is displayed in this
++  // review and *all* child tests are the same parent's visibility conditions.
++  if(entry.removalChange&&isLinked&&parentName&&listedParent?.basis?.operationId===parent&&
++      entry.basis.roleIds.every(role=>listedParent.basis.roleIds.includes(role))&&yes(listedParent.predicate)&&
++      eq(entry.predicate,'row','parentId')&&entry.predicate.right?.op==='field'&&entry.predicate.right.id===id+'.parentId'){
++    const joins=entry.visibility?.args??[],parts=[];
++    const valid=joins.length&&entry.visibility.op==='all'&&joins.every(group=>{
++      const e=simplify(group),[link,...tests]=e?.predicate?.args??[];
++      if(e?.op!=='some'||e.as!=='parent'||e.collection?.op!=='field'||e.collection.id!=='field.work.rows0'||
++        e.predicate.op!=='all'||!link||!eq(link,e.as,'id')||!get(link.right,'row','parentId'))return false;
++      parts.push(...tests);return true;
++    });
++    const parentRule=simplify(listedParent.visibility);
++    if(valid&&JSON.stringify(simplify({op:'all',args:parts}))===JSON.stringify(parentRule,(_,node)=>
++        node?.op==='variable'&&node.name==='row'?{...node,name:'parent'}:node)){
++      const name=trialCaption(entry.name,{locale});
++      return tr(`只能查看所选${parentName}的${name}，且须能看到这条${parentName}。`,
++        `Only ${name} for the selected ${parentName}, and only if that ${parentName} is visible to you.`);
++    }
+   }
+   return group([entry.visibility,entry.predicate].filter(Boolean),'row',id);
+@@ -1040,7 +1062,16 @@
+     for(const item of reviewed.sources)list.append(node('li',item.source??item.text));
+     area.append(list,node('h3',tr('谁能看到哪些内容','Who can see what')));
++    const change=reviewed.access.entries[0].removalChange;
++    if(change){
++      const parent=caption(change.parent),children=reviewed.access.entries.filter(e=>e.basis.operationId!=='query.work.q0').map(e=>caption(e.name)).join(tr('、',', '));
++      const message=children?tr(`删除${parent}后，这条${parent}和关联的${children}一起隐藏。查看角色不变。`,
++        `Deleting a ${parent} hides it and its related ${children}. The same roles retain access.`):
++        tr(`删除${parent}后，这条${parent}将隐藏。查看角色不变。`,`Deleted ${parent} entries will be hidden. The same roles retain access.`);
++      const note=node('p',message);note.dataset.testid='access-change';area.append(note);
++    }
+     for(const entry of reviewed.access.entries){
+       const row=node('section'),people=entry.roleNames.map(caption).join(tr('、',', '));
+-      row.append(node('strong',caption(entry.name)),node('span',people),node('p',describeRowScope(entry,state,locale)));
++      const parent=reviewed.access.entries.find(e=>e.basis.operationId==='query.work.q0');
++      row.append(node('strong',caption(entry.name)),node('span',people),node('p',describeRowScope(entry,state,locale,parent)));
+       area.append(row);
+     }
+
+--- code\agent-v1\ui\space\review-scope.js
++++ code\agent-v1\ui\space\review-scope.js
+@@ -1,4 +1,4 @@
+-// The concise review is a view of the existing review records. Replacements,
+-// user edits, partial interpretations and manual approvals stay itemized.
++// The concise review is a view of existing review records. Only a single,
++// server-verified restriction may explain more than one replacement.
+ const sameWorking=(left,right)=>!!left&&left.revision===right?.revision&&left.hash===right.hash;
+ export function sourceBatch({summary,local,working,scope,get}){
+@@ -15,8 +15,16 @@
+     sources.push({obligationId:item.id,disposition:'confirmed'});
+   }
++  const change=access.entries[0].removalChange;
+   for(const entry of access.entries){
+     const {basis,status}=entry;
+     if(!basis?.operationId||basis.access!=='restricted'||!basis.roleIds?.length||entry.roleNames?.length!==basis.roleIds.length||
+-      !scope(entry)||entry.projectionChange||!['confirmed','requires_confirmation'].includes(status))return null;
++      !scope(entry)||entry.projectionChange)return null;
++    if(change){
++      if(status!=='requires_replacement'||!entry.prior?.id||entry.prior.access!=='restricted'||!change.parent||
++          !change.reason?.trim()||change.reason.length>500||entry.source!==change.reason||
++          entry.removalChange?.reason!==change.reason||entry.removalChange.parent!==change.parent||
++          get(JSON.stringify(['access',basis,entry.prior.id]))||!summary.sources.some(s=>(s.source??s.text)===change.reason))return null;
++      policies.push({operationId:basis.operationId,decision:'replace-policy',supersedes:entry.prior.id,reason:change.reason});
++    }else if(entry.removalChange||!['confirmed','requires_confirmation'].includes(status))return null;
+     if(status==='requires_confirmation')policies.push({operationId:basis.operationId,decision:'confirm-source-policy',supersedes:entry.prior?.id??null});
+   }
+@@ -27,5 +35,5 @@
+ function reviewedContent(summary){
+   const {access,basisHash,...rest}=summary;
+-  const rules=access.entries.map(({prior,status,additionalFeedback,...rule})=>rule);
++  const rules=access.entries.map(({prior,status,additionalFeedback,removalChange,...rule})=>rule);
+   return JSON.stringify({rest,rules});
+ }
+
+--- code\agent-v1\server\requirements\space\hci\query-access-review.mjs
++++ code\agent-v1\server\requirements\space\hci\query-access-review.mjs
+@@ -1,3 +1,4 @@
+ import fs from 'node:fs';
++import {removedColumn} from './record-target.mjs';
+ import path from 'node:path';
+ import {randomUUID} from 'node:crypto';
+@@ -50,4 +51,51 @@
+ }
+ 
++// One approved removal can narrow a parent and its dependent queries.
++// Reconstruct each allowed change from the earlier publication. The old
++// policy and every new query must match, not just the visible role labels.
++function adoptedRemoval(space,entries,history,readPrior){
++  if(space.id!=='space.llm.workspace'||!readPrior||!entries.length)return;
++  const model=space.base?.model,root=model?.queries?.find(q=>q.id==='query.work.q0');
++  if(!root||entries.length!==model.queries.length||history.effective.length!==entries.length)return;
++  const field=removedColumn(model);if(!field)return;
++  const prior=history.effective[0];
++  if(!prior?.baseWorking||!history.effective.every(p=>same(p.baseWorking,prior.baseWorking)))return;
++  const before=readPrior(prior.baseWorking.revision)?.space,old=before?.base?.model;
++  if(!old||!same(old.roles,model.roles)||old.queries?.length!==model.queries.length)return;
++  const {sourcePins}=entries[0].basis,reason=entries[0].source;
++  if(sourcePins.length!==1||!reason?.trim()||reason.length>500)return;
++  const {sourceId}=sourcePins[0];
++  if(!space.sources.some(s=>s.id===sourceId&&s.kind==='feedback'&&s.text.trim()===reason.trim())||
++      history.policies.some(p=>p.sourcePins.some(s=>s.sourceId===sourceId)))return;
++  const adoption=space.events.find(e=>e.kind==='space-evolution-adopted'&&e.acceptedBy==='user'&&
++    e.atRevision===prior.baseWorking.revision&&'source.evolution.'+e.candidateId===sourceId);
++  if(!adoption)return;
++  const expectedScope={...before.scope,sourceIds:[...before.scope.sourceIds,sourceId],
++    deliveryCapabilityIds:[...before.scope.deliveryCapabilityIds,'capability.action.work.set0'+field]};
++  if(!same(expectedScope,space.scope))return;
++  const get=(name,fieldId)=>({op:'get',record:{op:'variable',name},fieldId});
++  const live=name=>({op:'not',arg:get(name,field)});
++  for(const {basis,status,source} of entries){
++    const id=basis.operationId,policy=history.effective.find(p=>p.operationId===id),query=old.queries.find(q=>q.id===id);
++    if(!query||status!=='requires_replacement'||policy?.access!=='restricted'||basis.access!=='restricted'||
++      source!==reason||!same(basis.sourcePins,sourcePins)||!same(policy.roleIds,basis.roleIds)||
++      canonicalHash(query)!==policy.queryPolicyHash||!adoption.changes.some(c=>c.kind==='query'&&c.objectId===id&&
++        c.provenance?.origin==='user-stated'&&c.provenance.sourceId===sourceId&&adoption.reviewedChanges.includes(c.id)))return;
++    const next=structuredClone(query),v=query.rowVariable;
++    next.sourceRefs.push(sourceId);
++    if(id===root.id){
++      if(Object.hasOwn(next.projection.fields,field))return;
++      next.projection.fields[field]=get(v,field);
++      const added={id:field,valueType:{kind:'bool'},nullable:false,nonEmpty:false};
++      for(const type of new Set([next.resultType.elementType,next.projection.valueType]))type.fields.push(added);
++    }else if(!/^query\.work\.q[1-9]\d*$/u.test(id)||!same(next.projection.fields.parentId,get(v,'parentId')))return;
++    const linked={op:'some',as:'parent',collection:{op:'field',id:root.source.id},predicate:{op:'all',args:[
++      {op:'compare',operator:'eq',left:get('parent','id'),right:get(v,'parentId')},live('parent')]}};
++    next.visibility={op:'all',args:[query.visibility,id===root.id?live(v):linked]};
++    if(canonicalHash(next)!==basis.queryPolicyHash)return;
++  }
++  return {parent:root.name,reason};
++}
++
+ export function queryAccessReview({space, candidate, handoff, history, readPrior}) {
+   const blockers = [];
+@@ -85,4 +133,6 @@
+   }
+   if (blockers.length) return {ok: false, blockers, entries};
++  const removalChange=adoptedRemoval(space,entries,history,readPrior);
++  if(removalChange)for(const entry of entries)entry.removalChange=removalChange;
+   const basisHash = canonicalHash({revision: space.revision, candidate: candidate.id, history: history.historyHash, entries});
+   return {ok: true, basisHash, historyHash: history.historyHash, entries};
+
+code/agent-v1/server/requirements/space/hci/query-access-review.mjs
+145:   }
+146:   const pending = review.entries.filter(item => item.status !== 'confirmed');
+147:   const decisions = Array.isArray(body.policyDecisions) ? body.policyDecisions : [];
+148:   const byId = new Map(decisions.map(item => [item?.operationId, item]));
+149:   if (!pending.length || decisions.length !== pending.length || byId.size !== decisions.length) {
+150:     throw fail(400, 'RELEASE_QUERY_ACCESS_REVIEW_INVALID', "Explicitly confirm the listed business access policies awaiting review for this iteration.");
+151:   }
+152:   const acceptedAt = nowIso();
+153:   const records = pending.map(({basis, prior, status}) => {
+154:     const selected = byId.get(basis.operationId);
+155:     const replacement = status === 'requires_replacement';
+156:     const decision = replacement ? 'replace-policy' : 'confirm-source-policy';
+157:     const supersedes = prior?.id ?? null;
+158:     if (!selected || selected.decision !== decision || selected.supersedes !== supersedes ||
+159:       (replacement && (typeof selected.reason !== 'string' || !selected.reason.trim() || selected.reason.length > 500))) {
+160:       throw fail(400, 'RELEASE_QUERY_ACCESS_REVIEW_INVALID', "Permission supersession requires the exact previous policy and a reason for the change.");
+161:     }
+162:     const scopeReview=queryScopeReview(space,history.effective.find(p=>p.id===supersedes),basis);
+163:     return {...basis, ...(scopeReview?{scopeReview}:{}), schema: REQUIREMENTS_QUERY_ACCESS_POLICY_SCHEMA, id: `policy.access.${randomUUID()}`,
+164:       decision, supersedes, authority: {source: 'user', role: 'business_owner', scopeId: basis.scope.id},
+165:       receipt: {id: `review.access.${randomUUID()}`, acceptedBy: 'user', acceptedAt}, ...(replacement ? {reason: selected.reason.trim()} : {})};
+166:   });
+167:   const checked = validateRequirementsQueryAccessPolicies({space, policies: [...history.policies, ...records]});
+168:   if (!checked.valid) return {ok: false, blockers: checked.blockers};
+169:   const directory = area(projectDir);
+170:   const temp = path.join(directory, `staged-${randomUUID()}.json`);
+171:   writeJsonAtomic(temp, {previous: history.historyHash, records});
+172:   try {
+173:     // Publish the prepared append by previous history identity. A competing append cannot overwrite it.
+174:     fs.linkSync(temp, path.join(directory, `after-${history.historyHash}.json`));
+175:   } catch (error) {
+176:     if (error.code === 'EEXIST') throw fail(409, 'RELEASE_QUERY_ACCESS_REVIEW_STALE', "The business access policies changed. Review them again.");
+177:     throw error;

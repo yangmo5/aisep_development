@@ -1,0 +1,95 @@
+{
+  "shortcutOnly": true,
+  "clientCap": 3,
+  "revision": "current",
+  "id": "swap",
+  "mode": "natural",
+  "text": "做一个同事互相调夜班的小工具。",
+  "started": "2026-12-19T13:19:08.488Z",
+  "model": "deepseek-flash",
+  "effort": "high",
+  "limits": {
+    "timeoutMs": 210000,
+    "maxCalls": 10,
+    "maxTotalTokens": 320000
+  },
+  "calls": [
+    {
+      "n": 1,
+      "hash": "87662cba30c050d5b1dd01ca5a7ba5591afc56b184c1809273c1022e50b29d3d",
+      "length": 10762,
+      "tag": "workflow.v2.1",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, nev",
+      "tokens": 2970,
+      "content": "{\"decisions\":[{\"text\":\"同事之间换夜班，怎样才算换班生效？\",\"options\":[\"双方都确认后立即互换，不需要主管审批\",\"双方确认后还要主管审批，通过后才互换\",\"只登记已私下商量好的换班结果，不处理确认\"],\"reason\":\"双方确认后立即生效，可省去审批等待，让换班当场落实；若夜间岗位必须由主管把关，则应由主管审批后再互换。\"}]}",
+      "ms": 3904
+    },
+    {
+      "n": 2,
+      "hash": "faa222c5356100cfbb2899677904c44cd4011982220f0186d70d9f8ee0dd8226",
+      "length": 7918,
+      "tag": "workflow.v2.1",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, nev",
+      "tokens": 9790,
+      "content": "{\n  \"rules\": {\n    \"title\": \"夜班对调\",\n    \"summary\": \"管理员按周录入每晚值班人，可将两个未锁定日期的值班人对调；每周每人最多两次夜班，且同一人不能连续两晚值班。\",\n    \"roles\": [\"管理员\"],\n    \"tables\": [\n      {\n        \"key\": \"nights\",\n        \"label\": \"夜班\",\n        \"fields\": [\n          {\"key\": \"week\", \"label\": \"周次（周一至周日为一周）\", \"type\": \"integer\", \"default\": 1},\n          {\"key\": \"weekday\", \"label\": \"星期（1=周一至7=周日）\", \"type\": \"integer\", \"default\": 1},\n          {\"key\": \"person\", \"label\": \"值班人\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"locked\", \"label\": \"已锁定\", \"type\": \"bool\", \"default\": false}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createNight\",\n        \"label\": \"录入夜班\",\n        \"roles\": [\"管理员\"],\n        \"inputs\": [\n          {\"key\": \"id\", \"label\": \"记录编号\", \"type\": \"text\"},\n          {\"key\": \"week\", \"label\": \"周次\", \"type\": \"integer\"},\n          {\"key\": \"weekday\", \"label\": \"星期（1=周一至7=周日）\", \"type\": \"integer\"},\n          {\"key\": \"person\", \"label\": \"值班人\", \"type\": \"text\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"week >= 1\", \"message\": \"周次必须为正整数\"},\n          {\"when\": \"weekday >= 1 && weekday <= 7\", \"message\": \"星期必须在1到7之间\"},\n          {\"when\": \"nonBlank(person)\", \"message\": \"值班人不能为空\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"nights\",\n            \"values\": {\n              \"week\": \"week\",\n              \"weekday\": \"weekday\",\n              \"person\": \"person\",\n              \"locked\": false\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"setLock\",\n        \"label\": \"设置锁定\",\n        \"roles\": [\"管理员\"],\n        \"inputs\": [\n          {\"key\": \"nightId\", \"label\": \"夜班记录\", \"type\": \"text\", \"ref\": \"nights\"},\n          {\"key\": \"locked\", \"label\": \"锁定\", \"type\": \"bool\"}\n        ],\n        \"let\": {},\n        \"checks\": [],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"nights\",\n            \"where\": \"id == nightId\",\n            \"set\": {\"locked\": \"locked\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"swapNights\",\n        \"label\": \"对调两晚值班人\",\n        \"roles\": [\"管理员\"],\n        \"inputs\": [\n          {\"key\": \"nightAId\", \"label\": \"第一晚\", \"type\": \"text\", \"ref\": \"nights\"},\n          {\"key\": \"nightBId\", \"label\": \"第二晚\", \"type\": \"text\", \"ref\": \"nights\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nightAId != nightBId\", \"message\": \"请选择两个不同的夜班日期\"},\n          {\"when\": \"!find(nights, r => r.id == nightAId).locked\", \"message\": \"所选日期已锁定，不能调换\"},\n          {\"when\": \"!find(nights, r => r.id == nightBId).locked\", \"message\": \"所选日期已锁定，不能调换\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"nights\",\n            \"where\": \"id == nightAId\",\n            \"set\": {\"person\": \"find(nights, r => r.id == nightBId).person\"}\n          },\n          {\n            \"op\": \"update\",\n            \"table\": \"nights\",\n            \"where\": \"id == nightBId\",\n            \"set\": {\"person\": \"find(nights, r => r.id == nightAId).person\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"uniqueNight\",\n        \"label\": \"同一周同一天只能有一条夜班记录\",\n        \"when\": \"every(nights, r => count(nights, s => s.week == r.week && s.weekday == r.weekday) == 1)\"\n      },\n      {\n        \"key\": \"maxTwoPerWeek\",\n        \"label\": \"每人每周最多两次夜班\",\n        \"when\": \"every(nights, r => count(nights, s => s.week == r.week && s.person == r.person) <= 2)\"\n      },\n      {\n        \"key\": \"noConsecutiveNights\",\n        \"label\": \"同一人不能连续两晚值班\",\n        \"when\": \"every(nights, r => !exists(nights, s => s.person == r.person && ((s.week == r.week && abs(s.weekday - r.weekday) == 1) || (s.week == r.week + 1 && r.weekday == 7 && s.weekday == 1) || (r.week == s.week + 1 && r.weekday == 1 && s.weekday == 7))))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"对调两晚成功\",\n        \"steps\": [\n          {\"action\": \"createNight\", \"input\": {\"id\": \"n1\", \"week\": 1, \"weekday\": 1, \"person\": \"张三\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createNight\", \"input\": {\"id\": \"n2\", \"week\": 1, \"weekday\": 3, \"person\": \"李四\"}, \"expect\": \"allowed\"},\n          {\"action\": \"swapNights\", \"input\": {\"nightAId\": \"n1\", \"nightBId\": \"n2\"}, \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"锁定日期不能调换\",\n        \"steps\": [\n          {\"action\": \"createNight\", \"input\": {\"id\": \"n1\", \"week\": 1, \"weekday\": 1, \"person\": \"张三\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createNight\", \"input\": {\"id\": \"n2\", \"week\": 1, \"weekday\": 3, \"person\": \"李四\"}, \"expect\": \"allowed\"},\n          {\"action\": \"setLock\", \"input\": {\"nightId\": \"n1\", \"locked\": true}, \"expect\": \"allowed\"},\n          {\"action\": \"swapNights\", \"input\": {\"nightAId\": \"n1\", \"nightBId\": \"n2\"}, \"expect\": \"denied\"}\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 29432
+    }
+  ],
+  "turns": [
+    {
+      "status": "intake-clarification",
+      "questions": [
+        "同事之间换夜班，怎样才算换班生效？"
+      ],
+      "keys": [
+        "message",
+        "intake"
+      ],
+      "ms": 3920
+    },
+    {
+      "status": "prototype",
+      "prompt": "unified/decisions-2",
+      "keys": [
+        "draftHash",
+        "attempts",
+        "meta",
+        "blockers",
+        "validation",
+        "narrativeWarnings",
+        "sourceBundleHash",
+        "sources",
+        "readiness",
+        "title",
+        "summary",
+        "repaired",
+        "sourceBundle",
+        "message"
+      ],
+      "ms": 34049
+    }
+  ],
+  "pid": "p_20261219_a54595",
+  "answer": "管理员录入每晚值班人，可以选两晚把两人对调。每人每周最多两次夜班，不能连续两晚，锁定的日期不能调换。周一到周日算一周。",
+  "actions": [
+    [
+      "action.rules.createNight",
+      "录入夜班"
+    ],
+    [
+      "action.rules.setLock",
+      "设置锁定"
+    ],
+    [
+      "action.rules.swapNights",
+      "对调两晚值班人"
+    ]
+  ],
+  "space": "space.llm.rules",
+  "roles": [
+    "管理员"
+  ],
+  "businessCheck": null,
+  "ms": 34118,
+  "knownTokens": 12760
+}

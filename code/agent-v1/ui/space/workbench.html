@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>AISEP 需求工作台</title>
+<script>
+/* 首屏前应用工作台主题，避免闪烁。 */
+(function () {
+  var light = 'light';
+  try {
+    var saved = localStorage.getItem('aisep.workbench.theme');
+    var dark = saved === 'dark';
+    document.documentElement.dataset.theme = dark ? 'dark' : light;
+    document.documentElement.style.colorScheme = dark ? 'dark' : light;
+  } catch (error) {
+    document.documentElement.dataset.theme = light;
+  }
+})();
+</script>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/ui/shared/design-tokens.css">
+<link rel="stylesheet" href="/ui/shared/components/pilot.css">
+<link rel="stylesheet" href="/ui/workbench.css">
+<link rel="stylesheet" href="/ui/space/orchestration-dialog.css?v=20261209">
+<link rel="stylesheet" href="/ui/space/workbench.css">
+<link rel="stylesheet" href="/ui/space/dependency-panel.css">
+<link rel="stylesheet" href="/ui/space/knowledge-panel.css">
+<link rel="stylesheet" href="/ui/space/dsl-view.css">
+<link rel="stylesheet" href="/ui/space/dsl-review.css">
+</head>
+<body class="hci-body">
+<a class="hci-skip" href="#hci-main">跳到主要内容</a>
+<header class="hci-topbar">
+  <div class="hci-brand">
+    <span class="hci-brand-mark" aria-hidden="true">AI</span>
+    <div class="hci-brand-text">
+      <h1>需求工作台</h1>
+    </div>
+  </div>
+  <div class="hci-topbar-controls">
+    <label class="hci-field">
+      <span>项目</span>
+      <select id="hci-project-select" data-testid="hci-project-select" aria-label="选择项目"></select>
+    </label>
+    <button class="btn small" id="hci-new-project" type="button">新建项目</button>
+    <button class="btn small" id="hci-chat-toggle" type="button" aria-controls="hci-conversation" aria-expanded="true">收起对话</button>
+    <span class="hci-chip" id="hci-working-chip" data-testid="hci-working-chip" title="工作草稿版本">工作草稿 —</span>
+    <span class="hci-chip" id="hci-release-chip" data-testid="hci-release-chip" hidden></span>
+    <span class="hci-chip" id="hci-baseline-chip" data-testid="hci-baseline-chip" title="工程基线" hidden></span>
+    <button class="btn primary small" type="button" id="hci-primary-action" data-testid="hci-primary-action" disabled>下一步</button>
+    <button class="btn ghost small" type="button" id="hci-refresh" data-testid="hci-refresh" title="重新读取工作台视图">刷新</button>
+    <a class="btn ghost small" id="hci-open-engineering" data-testid="hci-open-engineering" href="/ui/space/index.html" target="_blank" rel="noopener" title="打开工程视图（洞、义务、阶段、证据）">工程视图</a>
+  </div>
+</header>
+<nav class="hci-views" aria-label="工作台视图" role="tablist">
+  <button class="hci-view-tab" type="button" role="tab" aria-selected="true" data-view="spec" data-testid="hci-view-spec">业务规格</button>
+  <button class="hci-view-tab" type="button" role="tab" aria-selected="false" data-view="trial" title="试用流程" data-testid="hci-view-trial">原型</button>
+  <button class="hci-view-tab" type="button" role="tab" aria-selected="false" data-view="handoff" title="版本与交接" data-testid="hci-view-handoff">本期规格</button>
+  <button class="hci-view-tab" type="button" role="tab" aria-selected="false" data-view="dsl" title="RDL 语义视图：图谱与源码" data-testid="hci-view-dsl">DSL</button>
+  <button class="hci-view-tab" type="button" role="tab" aria-selected="false" data-view="dependencies" data-testid="hci-view-dependencies">依赖</button>
+  <button class="hci-view-tab" type="button" role="tab" aria-selected="false" data-view="knowledge" data-testid="hci-view-knowledge">知识库</button>
+</nav>
+<div class="hci-status" id="hci-status" data-testid="hci-status-live" role="status" aria-live="polite" aria-atomic="true">正在加载工作台…</div>
+<div class="hci-layout requirements-layout" data-ready="false" data-view="trial">
+  <aside class="hci-capabilities" aria-label="业务能力导航">
+    <div class="hci-panel-head"><h2>业务能力</h2><span class="hci-muted" id="hci-cap-count"></span></div>
+    <div id="hci-capability-list" class="hci-capability-list"></div>
+  </aside>
+  <main class="hci-main" id="hci-main" data-testid="hci-main" role="tabpanel" tabindex="-1">
+    <p class="hci-muted">正在加载…</p>
+  </main>
+  <aside class="hci-side" id="hci-side" aria-label="任务与决策"></aside>
+  <section class="requirement-chat" id="hci-conversation" aria-label="需求对话">
+    <header class="requirement-chat-toolbar">
+      <h2>需求对话</h2>
+      <button type="button" class="btn small" id="hci-quote-selection" disabled>引用选区</button>
+    </header>
+    <div id="hci-conversation-log" class="requirement-chat-log" role="log" aria-live="polite"></div>
+    <form id="hci-conversation-form" class="requirement-chat-form">
+      <div class="requirement-chat-controls">
+        <label>主题 <input name="topic" maxlength="80" value="项目总览" list="hci-topic-options"></label>
+        <datalist id="hci-topic-options"><option>项目总览</option><option>销售</option><option>库存与仓库</option><option>财务应收</option></datalist>
+        <label>用途 <select name="intent"><option value="requirements">需求与修改</option><option value="question">提问</option><option value="note">批注</option></select></label>
+      </div>
+      <div id="hci-conversation-reference" class="requirement-chat-reference"></div>
+      <label class="hci-chat-message-label">业务需求或问题
+        <textarea name="message" rows="4" maxlength="20000" placeholder="描述一条要试用的业务流程，或告诉 AI 哪条规则需要改。"></textarea>
+      </label>
+      <div class="requirement-chat-controls">
+        <label>附加资料 <input type="file" name="materials" accept=".txt,.md,.markdown,.csv,.tsv" multiple></label>
+        <button type="submit" class="btn primary">发送</button>
+      </div>
+      <div id="hci-conversation-status" role="status" aria-live="polite"></div>
+    </form>
+  </section>
+</div>
+<noscript><p class="hci-noscript">此页面需要启用 JavaScript。</p></noscript>
+<script type="module" src="/ui/space/workbench.js"></script>
+</body>
+</html>

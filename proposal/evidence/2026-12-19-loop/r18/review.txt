@@ -1,0 +1,372 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第十八轮 Studio 试用原型。真实浏览器4题两尺寸，用户点选择元素只引用，不应触发动作。已验证活动报名、投票、留言和课程，3身份作者删除，投票受限。审查本轮差异，找高影响可复现问题，特别是不同角色切换、详情回复与草稿、筛选、低密度、快捷按钮变更引用、业务选择是否容易误解。结合原代码区分新问题，给最小修复建议。
+
+--- code\agent-v1\ui\studio\linked-records.js
++++ code\agent-v1\ui\studio\linked-records.js
+@@ -1,2 +1,2 @@
+-import {firstHeading,linkedPresentation,exampleInput,dateBadge,linkedIllustration} from './linked-surface.js';
++import {linkedSymbol,visibleCategories,firstHeading,linkedPresentation,exampleInput,dateBadge,linkedIllustration} from './linked-surface.js';
+ import {prototypeLocatorToken} from './prototype-presentation.js?v=20261217trial';
+@@ -94,5 +94,6 @@
+   function invalidate(){detail=null;}
++  const detailToken=(data,table,key)=>JSON.stringify([data.version,data.revision,who,table.queryId,key]);
+   function inspect(data,table,key){
+     if(!table.related.length || key==null)return;
+-    const token=JSON.stringify([data.version,data.revision,who,table.queryId,key]);
++    const token=detailToken(data,table,key);
+     if(detail?.token===token)return detail;
+@@ -176,4 +177,8 @@
+     const parentForm=state.task && (!state.source || state.source===table.queryId);
+-    if(parentForm || state.detail==null)invalidate();
+-    const detailResult=parentForm?null:inspect(data,table,state.detail);
++    // Keep an already loaded, authorized discussion beside a short reply.
++    // Never start a read behind a focused form, or reuse another person's copy.
++    const retained=parentForm && state.target===state.detail && state.detail!=null &&
++      detail?.token===detailToken(data,table,state.detail)&&!detail.pending&&!detail.error?detail:null;
++    if((parentForm&&!retained)||state.detail==null)invalidate();
++    const detailResult=parentForm?retained:inspect(data,table,state.detail);
+     const query=id=>data.queries.find(q=>q.id===id);
+@@ -277,3 +282,3 @@
+       }
+-    }else{const heading=el('h2','lr-title',label(query(table.queryId)));heading.tabIndex=-1;tools.append(heading);}
++    }else{const heading=el('h2','lr-title',label(query(table.queryId)));heading.tabIndex=-1;heading.prepend(linkedSymbol(surface.kind));tools.append(heading);}
+     const allBound=new Set(tables.flatMap(p=>[...p.links,...p.create,...p.related.flatMap(child=>child.links)].map(a=>a.actionId)));
+@@ -293,3 +298,4 @@
+     const body=el('div','lr-body');panel.append(body);
+-    const task=op(state.task);
++    if(!error&&notice){feedback.classList.add('lr-confirmed');tools.insertBefore(feedback,actions);}
++    const task=op(state.task);let composer=null;
+     if(task && canRun(data,task) && show(task)){
+@@ -298,3 +304,3 @@
+       const add=[...table.create,...table.related.flatMap(q=>q.create)].find(c=>c.actionId===task.id);
+-      body.append(button(tr('← 返回','← Back'),'ghost small',close));
++      const back=button(tr('← 返回','← Back'),'ghost small',close);body.append(back);
+       if(!source && detailResult?.pending){body.append(el('p','lr-muted',tr('读取相关记录…','Loading related records…')));return panel;}
+@@ -362,3 +368,3 @@
+           if(add&&!link){
+-            state.detail=scoped?input[add.inputId]:null;state.page=0;state.search='';
++            state.detail=scoped?input[add.inputId]:null;state.page=0;state.search='';state.listFilter='all';
+             if(hierarchy && active?.hierarchy)Object.assign(state,revealInsertion(table,active,state.collapsed,pageSize));
+@@ -369,3 +375,10 @@
+       });
+-      return panel;
++      const related=link&&table.related.find(c=>c.create.some(a=>a.actionId===task.id));
++      const thread=related&&retained?.tables?.find(r=>r.queryId===related.queryId);
++      if(!thread||thread.unavailable||thread.scoped||!target||target!==current()||table.hierarchy||!add?.auto||
++         expiry||fields.length!==1||fields[0].type!=='text'||sensitive(fields[0])||!multiline(fields[0]))return panel;
++      composer=form;back.remove();form.remove();form.classList.add('lr-composer');
++      form.querySelector('.lr-context')?.remove();
++      form.querySelector('h3').classList.add('lr-composer-label');
++      panel.dataset.screen='compose';actions.remove();
+     }
+@@ -422,3 +435,3 @@
+       }
+-      if(links.childElementCount)content.append(links);
++      if(!composer&&links.childElementCount)content.append(links);
+       return content;
+@@ -445,2 +458,13 @@
+         if(related.scoped){body.append(resultTable({related,query:q,label,el,text,tr}));continue;}
++        const tally=counts&&displayRule.child===related.queryId&&visibleCategories(valueFields,related.rows);
++        if(tally){
++          const chart=el('section','lr-tally');
++          const name=label(valueFields[0]);
++          chart.append(el('h5','',tr(`按${name}统计可见${label(q)}`,`Visible ${label(q)} by ${name}`)));
++          for(const [answer,total] of tally){
++            const entry=el('div','lr-tally-row'),bar=el('progress');bar.max=related.rows.length;bar.value=total;
++            bar.setAttribute('aria-label',answer);entry.append(el('span','',answer),bar,el('b','',String(total)));chart.append(entry);
++          }
++          body.append(bind(chart,'result',related.queryId,name,{row:selected}));
++        }
+         const compactWrap=compactFlag?el('div','lr-actions lr-people'):null;
+@@ -470,3 +494,3 @@
+           for(const link of related.links.filter(l=>rules.available(l,row)))links.append(actionButton(link.actionId,()=>start(link.actionId,row,related)));
+-          if(links.childElementCount)item.append(links);
++          if(!composer&&links.childElementCount)item.append(links);
+           body.append(item);
+@@ -475,2 +499,3 @@
+       }
++      if(composer)body.append(composer);
+       return panel;
+@@ -511,2 +536,39 @@
+     const count=el('span','lr-muted');const bar=el('div','lr-filter');bar.append(search,count);
++    // These tabs only narrow the already visible rows. Do not mix them
++    // with a configured default, a chart, a hierarchy, or server policies.
++    const facets=tables.length===1&&!table.parent&&!table.hierarchy&&!scoped&&!capacity&&!design&&
++      filtered===original&&!displayRule?.plot&&!displayRule?.visualPlan&&surface.kind==='conversation';
++    const choices=[['all',tr('全部','All'),()=>true]];
++    if(facets&&table.actorColumn&&data.roleId)choices.push(['mine',tr('我的','Mine'),row=>{
++      const id=row[table.actorColumn],person=Object.hasOwn(table.owners,id)?table.owners[id]:null;
++      return person?.roleId===data.roleId&&person.number===(data.participant??1);
++    }]);
++    if(facets&&approval)choices.push(['pending',tr('待审核','Pending'),row=>row[approval.id]===false]);
++    const choice=choices.find(([id])=>id===state.listFilter)??choices[0];
++    const shownTable=choice===choices[0]?table:{...table,rows:table.rows.filter(choice[2])};
++    // Leave room for the primary action when the list is small. An active
++    // query always stays visible, including when a later edit leaves zero rows.
++    const sparse=original.rows.length>0&&original.rows.length<=3&&!table.hierarchy&&!table.parent&&tables.length===1;
++    if(sparse){
++      panel.dataset.density='sparse';
++      const toggle=button(tr('搜索','Search'),'ghost small lr-search-toggle',()=>{
++        const opened=search.hidden;
++        if(!opened&&search.value)return search.focus();
++        search.hidden=!opened;toggle.setAttribute('aria-expanded',String(opened));
++        if(opened)search.focus();
++      });
++      toggle.disabled=busy;search.hidden=!state.search;toggle.setAttribute('aria-expanded',String(!search.hidden));
++      search.addEventListener('keydown',event=>{
++        if(event.key==='Escape'&&!search.value){event.preventDefault();search.hidden=true;toggle.setAttribute('aria-expanded','false');toggle.focus();}
++      });
++      bar.append(bind(toggle,'search-toggle',table.queryId,toggle.textContent));
++    }
++    if(choices.length>1){
++      const tabs=el('div','lr-tabs');bar.prepend(tabs);
++      for(const [id,name] of choices){
++        const control=button(name,'ghost small',()=>go({listFilter:id,page:0},`[data-filter="${id}"]`));
++        control.dataset.filter=id;control.disabled=busy;control.setAttribute('aria-pressed',String(id===choice[0]));
++        tabs.append(bind(control,'filter',id,name));
++      }
++    }
+     if(counts&&displayRule.order){
+@@ -567,2 +629,3 @@
+         if(state.search)blank.append(button(tr('清除搜索','Clear search'),'ghost small',()=>go({search:'',page:0},'input')));
++        else if(choice!==choices[0])blank.append(button(tr('显示全部','Show all'),'ghost small',()=>go({listFilter:'all',page:0},'[data-filter=all]')));
+         else if(!groups.unlinked && !actions.childElementCount)blank.append(el('p','lr-muted',tr('切换试用身份，添加第一条记录。','Switch trial users to add a record.')));
+@@ -576,3 +639,3 @@
+       }
+-      const visible=table.rows.filter(r=>!state.search||matchesRecord(searchColumns(table).map(c=>display(r[c])),state.search,false,false));
++      const visible=shownTable.rows.filter(r=>!state.search||matchesRecord(searchColumns(table).map(c=>display(r[c])),state.search,false,false));
+       drawSummary(visible);
+@@ -625,3 +688,20 @@
+         const arrow=el('span','lr-forward');arrow.setAttribute('aria-hidden','true');line.append(arrow);
+-        line.onclick=()=>go({detail:key},'article .lr-title');results.append(line);
++        line.onclick=()=>go({detail:key},'article .lr-title');
++        // The same bound command as in the detail. Open the existing editor
++        // with this exact key, never write from a shortcut or the picker.
++        const eligible=sparse&&!scoped&&!table.hierarchy&&table.links.filter(link=>{
++          const operation=op(link.actionId);
++          if(!operation||!canRun(data,operation)||!show(operation)||!rules.available(link,row)||rules.blocker(link,row))return false;
++          const related=table.related.some(q=>q.create.some(c=>c.actionId===operation.id));
++          const approve=approval&&!row[approval.id]&&link.conditions?.some(c=>c.column===approval.id&&c.operator==='ne'&&c.value===true);
++          return related||approve;
++        });
++        const shortcut=eligible&&one(eligible);
++        if(shortcut){
++          const box=el('div','lr-object');
++          const enter=()=>go({detail:key,task:shortcut.actionId,target:key,source:table.queryId,example:null},
++            'form :is(input,textarea,select,button[type=submit])');
++          const action=actionButton(shortcut.actionId,enter,'ghost small lr-shortcut',row);
++          box.append(line,action);results.append(box);
++        }else results.append(line);
+       }
+@@ -635,4 +715,4 @@
+     }
+-    paint(groups);
+-    search.addEventListener('input',()=>{state.search=search.value;state.page=0;save(data);paint(linkedGroups(table,state.search,0));});
++    paint(shownTable===table?groups:linkedGroups(shownTable,state.search,state.page));
++    search.addEventListener('input',()=>{state.search=search.value;state.page=0;save(data);paint(linkedGroups(shownTable,state.search,0));});
+     return panel;
+
+--- code\agent-v1\ui\studio\linked-records.css
++++ code\agent-v1\ui\studio\linked-records.css
+@@ -244 +244,55 @@
+ }
++
++/* Keep the Studio controls outside. The object header and actions belong to the product. */
++.studio-bp .lr-app .lr-bar{background:linear-gradient(107deg,color-mix(in srgb,var(--lr-tint) 64%,white),var(--se-surface) 86%);gap:12px;padding:18px 24px}
++.studio-bp .lr-app .lr-bar h2.lr-title:before{display:none}
++.lr-symbol{width:36px;height:36px;flex:none;padding:8px;stroke:white;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;fill:none;background:var(--lr-ink);border-radius:11px;box-shadow:0 3px 8px #272a510e}
++.lr-app[data-surface=conversation] .lr-symbol{border-bottom-left-radius:3px}
++.studio-bp .lr-app .lr-bar .lr-confirmed{display:flex;align-items:center;gap:7px;margin:0;padding:0;border:0;background:transparent;color:var(--lr-deep);font-size:13px;box-shadow:none}
++.lr-confirmed:before{content:'';width:9px;height:5px;border:solid currentColor;border-width:0 0 2px 2px;transform:translateY(-2px) rotate(-45deg)}
++.lr-tabs{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
++.studio-bp .lr-app .lr-tabs .btn{background:none;color:var(--se-text-muted);border:0;box-shadow:none;border-radius:8px;padding:8px 13px;font-weight:500;font-size:14px}
++.studio-bp .lr-app .lr-tabs .btn[aria-pressed=true],.studio-bp .lr-app .lr-tabs .btn:hover{color:var(--lr-deep);background:var(--lr-tint);font-weight:600}
++.studio-bp .lr-app .lr-tabs+input.lr-search{max-width:250px;margin-left:auto;background:var(--se-surface-muted);border-color:transparent}
++.studio-bp .lr-app .lr-tabs+input.lr-search:focus{background:var(--se-surface);border-color:var(--lr-ink)}
++.studio-bp .lr-app .lr-body .lr-detail:not(.lr-child){padding:19px 0 12px;gap:12px}
++.studio-bp .lr-app .lr-body .lr-detail:not(.lr-child)>.lr-title{font-size:21px;color:var(--se-text);line-height:1.6;white-space:pre-wrap}
++.studio-bp .lr-app[data-surface=conversation] .lr-detail:not(.lr-child)>.lr-by{order:-1;color:var(--se-text);font-weight:600}
++.studio-bp .lr-app[data-surface=conversation] .lr-detail.lr-child{background:transparent;border-bottom:1px solid var(--lr-rule);margin:0;padding:15px 0;border-radius:0}
++.studio-bp .lr-app[data-surface=conversation] .lr-detail.lr-child .lr-content{font-size:16px;line-height:1.65}
++.lr-app .lr-body>.lr-detail.lr-child:last-child{border-bottom:0}
++.studio-bp .lr-app[data-screen=compose] .lr-bar{min-height:auto;padding:12px 22px}
++.studio-bp .lr-app[data-screen=compose] .lr-body{padding:16px 24px 20px}
++.studio-bp .lr-app[data-screen=compose] .lr-body .lr-detail:not(.lr-child){padding:12px 0 4px;gap:7px}
++.studio-bp .lr-app[data-screen=compose] .lr-body .lr-sub{padding-top:12px;margin-top:10px}
++.studio-bp .lr-app[data-screen=compose] .lr-body .lr-child{padding:10px 0;gap:6px}
++.studio-bp .lr-app .lr-body .lr-form.lr-composer{padding:15px 0 0;gap:8px}
++.studio-bp .lr-app .lr-form.lr-composer textarea{min-height:78px;height:85px}
++.studio-bp .lr-app .lr-form .lr-composer-label{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
++.studio-bp .lr-app .lr-form.lr-composer .lr-actions{justify-content:flex-end;margin-top:0;gap:10px}
++.studio-bp .lr-app .lr-form.lr-composer .lr-actions .primary{order:1;padding:9px 24px}
++.studio-bp .lr-app[data-surface=conversation] .lr-row.lr-marked>.lr-avatar{width:39px;height:39px;align-self:start;margin-top:2px;font-size:15px}
++.studio-bp .lr-app[data-surface=conversation] .lr-row .lr-by{grid-row:1;gap:9px;font-size:14px}
++.studio-bp .lr-app[data-surface=conversation] .lr-row .lr-author{font-weight:600;color:var(--se-text)}
++.studio-bp .lr-app[data-surface=conversation] .lr-row .lr-headline strong{font-size:17px;line-height:1.65;font-weight:500;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
++.studio-bp .lr-app[data-surface=conversation] .lr-row .lr-count{background:none;padding:0;color:var(--lr-ink);font-size:13px;margin-left:auto}
++.studio-bp .lr-app .lr-confirmed:focus{outline:none;color:var(--lr-deep);border-radius:6px;background:var(--lr-tint);padding:4px 9px}
++.studio-bp .lr-app .lr-search-toggle{font-size:14px;box-shadow:none;border:0;background:transparent;color:var(--se-text-muted)}
++.studio-bp .lr-app .lr-search-toggle:before{content:'';display:inline-block;width:12px;height:12px;border:1.6px solid currentColor;border-radius:50%;margin-right:7px;box-shadow:5px 5px 0 -5px currentColor}
++.studio-bp .lr-app .lr-search-toggle:hover{background:var(--lr-tint);color:var(--lr-ink)}
++.lr-app .lr-filter:has(.lr-tabs)>.lr-muted{margin-left:auto}.lr-app .lr-search[hidden]{display:none!important}
++.lr-app .lr-object{display:flex;align-items:center;min-width:0;gap:6px;padding-right:12px;border-block-start:1px solid var(--lr-rule)}
++.studio-bp .lr-app .lr-rows .lr-object .lr-row{flex:1 1 auto;min-width:0;border:0}
++.studio-bp .lr-app .lr-object .lr-shortcut{flex:none;max-width:38%;white-space:normal;overflow-wrap:anywhere;background:var(--lr-tint);color:var(--lr-deep);font-weight:600;border:0;box-shadow:none;padding:9px 17px;font-size:14px;border-radius:9px}
++.studio-bp .lr-app .lr-object .lr-shortcut:hover{color:white;background:var(--lr-ink)}
++.lr-app .lr-cards .lr-object{display:grid;grid-template-rows:1fr auto;gap:5px;padding:0 0 15px;border:1px solid var(--lr-rule);border-radius:13px;background:var(--se-surface)}
++.studio-bp .lr-app .lr-cards .lr-shortcut{justify-self:end;max-width:85%;margin-right:17px}
++.studio-bp .lr-app .lr-cards .lr-object .lr-row{background:transparent}
++.studio-bp .lr-app .lr-cards .lr-object .lr-row:hover{background:color-mix(in srgb,var(--lr-tint) 50%,white)}
++.studio-bp .lr-app[data-surface=schedule] .lr-event-heading{padding:17px;background:var(--lr-tint);border-radius:12px}
++.studio-bp .lr-app[data-surface=schedule] .lr-cards .lr-rows{gap:18px}
++.lr-app .lr-tally{margin:14px 0 20px;padding:16px 20px;background:color-mix(in srgb,var(--lr-tint) 55%,var(--se-surface));border-radius:12px}
++.lr-app .lr-tally h5{color:var(--lr-deep);font-size:14px;margin:0 0 12px;font-weight:600}
++.lr-app .lr-tally-row{display:grid;grid-template-columns:minmax(60px,30%) 1fr minmax(25px,auto);align-items:center;gap:14px;margin-top:9px;overflow-wrap:anywhere;color:var(--se-text)}
++.lr-app .lr-tally-row b{text-align:right;color:var(--lr-deep);font-variant-numeric:tabular-nums}
++.lr-app .lr-tally-row progress{height:11px;background:white}.lr-app .lr-tally-row progress::-webkit-progress-bar{background:white}
+
+--- code\agent-v1\ui\studio\linked-surface.js
++++ code\agent-v1\ui\studio\linked-surface.js
+@@ -9,2 +9,7 @@
+   return {kind,accent:design?.accent??palette[kind],date};
++}
++// Package these exact pure functions with the desktop renderer. Keep the
++// renderer independent of project values so its shipped bytes are identifiable.
++export function linkedPresentationSource(){
++  return `const temporal=${temporal},message=${message},palette=${JSON.stringify(palette)};\n${linkedPresentation}`;
+ }
+@@ -92 +97,32 @@
+ }
++
++// A small visual key for the type of activity. Keep the object name as the
++// accessible heading and use no remote images, fonts, or user-supplied paths.
++export function linkedSymbol(kind){
++  const shapes={
++    conversation:'M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM7 9h10M7 13h6',
++    schedule:'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5',
++    tally:'M3 20h18M6 16v-5m6 5V4m6 12V8',
++    capacity:'M4 20v-8a8 8 0 1 1 16 0v8M8 20v-8a4 4 0 1 1 8 0v8M3 20h18',
++    records:'M12 6Q7 3 3 5v14q4-2 9 1 5-3 9-1V5q-4-2-9 1Zm0 0v14'
++  };
++  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
++  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('class','lr-symbol');
++  path.setAttribute('d',shapes[kind]??shapes.records);svg.append(path);return svg;
++}
++
++// Summarize one explicitly categorical response on this object's visible rows.
++// A free-form message, hidden columns or compound responses are not categories.
++export function visibleCategories(fields,rows){
++  const [field]=fields;
++  if(fields.length!==1||field.type!=='text'||!rows.length||
++    !/^(?:候选.{0,10}|选项|类别|分类|偏好|candidate(?: name)?|choice|option|category|preference)$/iu.test(field.name))return null;
++  const totals=new Map();
++  for(const row of rows){
++    const value=row[field.id];
++    if(typeof value!=='string'||!value.trim()||value.length>48||value.includes('\n'))return null;
++    totals.set(value,(totals.get(value)??0)+1);
++    if(totals.size>8)return null;
++  }
++  return [...totals].sort((a,b)=>b[1]-a[1]);
++}
+
+--- code\experiments\business-understanding\check-surface.mjs
++++ code\experiments\business-understanding\check-surface.mjs
+@@ -62,7 +62,29 @@
+    assert.equal(await rows.first().locator('.lr-forward').isVisible(),true);
+-   const search=surface.locator('input[type=search]');await search.fill('不会命中的搜索');await button('清除搜索').waitFor();assert.equal(await rows.count(),0);
+-   await button('清除搜索').click();await rows.first().press('Enter');await surface.locator('.lr-sub').first().waitFor();await photo('04-detail');
++   const search=surface.locator('input[type=search]');assert.equal(await search.isVisible(),false);
++   await button('搜索').click();assert.equal(await search.evaluate(n=>document.activeElement===n),true);await search.fill('不会命中的搜索');await button('清除搜索').waitFor();assert.equal(await rows.count(),0);
++   await button('清除搜索').click();
++   if(['events','round','board'].includes(key)){
++     const quick=surface.locator('.lr-shortcut').first();await quick.waitFor();
++     await proto.locator('.studio-bp-select-element:visible').click();await quick.click();await remove.waitFor();
++     assert.equal(await form.count(),0);assert.equal(trial.writes,1);await remove.click();
++     await quick.press('Enter');await form.waitFor();assert.equal(trial.writes,1);assert.ok((await form.innerText()).includes(custom));
++     await button('取消').click();await surface.getByRole('button',{name:/返回列表/}).click();
++   }else assert.equal(await surface.locator('.lr-shortcut').count(),0);
++   await rows.first().press('Enter');await surface.locator('.lr-sub').first().waitFor();await photo('04-detail');
+    if(key==='events')assert.equal(await surface.locator('.lr-date').isVisible(),true);
+-   assert.ok((await surface.innerText()).includes(custom));await surface.getByRole('button',{name:/返回列表/}).press('Enter');await rows.first().waitFor();
+-   await page.reload();await rows.first().waitFor();assert.equal(await rows.count(),1);assert.equal(trial.replays,1);assert.equal(trial.writes,1);assert.deepEqual(trial.errors,[]);
++   assert.ok((await surface.innerText()).includes(custom));
++   if(key==='board'){
++     const thread=surface.locator('article.lr-detail').first(),answer='我想读《城南旧事》。';
++     await button('回复').press('Enter');await form.waitFor();await photo('05-respond');
++     assert.equal(await thread.isVisible(),true,'The post should stay in view when writing a reply');
++     assert.ok((await thread.innerText()).includes(custom));assert.equal(await inputs.first().evaluate(n=>document.activeElement===n),true);
++     await inputs.first().fill(answer);await button('取消').click();assert.equal(trial.writes,1);
++     await surface.locator('.lr-sub').first().waitFor();await button('回复').click();assert.equal(await inputs.first().inputValue(),answer);
++     await form.locator('[type=submit]').click();await surface.getByText(answer,{exact:true}).waitFor();
++     assert.equal(trial.writes,2);await photo('06-thread');
++     await button('回复').click();await form.waitFor();assert.equal(await inputs.first().inputValue(),'');
++     assert.equal(await surface.getByText(answer,{exact:true}).isVisible(),true);await photo('07-followup');await button('取消').click();
++   }
++   await surface.getByRole('button',{name:/返回列表/}).press('Enter');await rows.first().waitFor();
++   await page.reload();await rows.first().waitFor();assert.equal(await rows.count(),1);assert.equal(trial.replays,1);assert.equal(trial.writes,key==='board'?2:1);assert.deepEqual(trial.errors,[]);
+   }catch(error){trial.errors.push(error.message.slice(0,340));process.exitCode=1;await page.screenshot({path:path.join(out,`${width}-${key}-failure.png`)});}
+
+--- code\experiments\business-understanding\short-browser.mjs
++++ code\experiments\business-understanding\short-browser.mjs
+@@ -60,5 +60,15 @@
+    await selectActor(candidates[0]);await image('list');await open(0);await act(1);await act('denied',true);await back();
+-   await open(1);await act(1);await back();await selectActor(candidates[1]);await open(0);await act(2);await image('detail');await back();
++   await open(1);await act(1);await back();await selectActor(candidates[1]);await open(0);await act(2,key==='round');
++   if(key==='round'){
++    const totals=proto.locator('.lr-tally-row');assert.equal(await totals.count(),2);
++    for(const value of ['春日','清晨'])assert.equal(await totals.filter({hasText:value}).locator('b').innerText(),'1');
++   }
++   await image('detail');await back();
+    await page.reload();await rows.nth(1).waitFor();row.persisted=[];
+-   for(const n of [0,1]){await open(n);row.persisted.push(await sub.innerText());await back();}
++   for(const n of [0,1]){await open(n);row.persisted.push(await sub.innerText());
++    if(key==='round'){
++     assert.equal(await proto.locator('.lr-tally-row').count(),2-n);
++     assert.equal(await proto.locator('.lr-tally-row').filter({hasText:'清晨'}).count(),Number(!n));
++    }
++    await back();}
+    assert.deepEqual(row.persisted,[child.name+' · 2',child.name+' · 1']);assert.equal(row.attempts,1);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+
+--- code\experiments\business-understanding\check-upgrade.mjs
++++ code\experiments\business-understanding\check-upgrade.mjs
+@@ -64,4 +64,9 @@
+  receipt.ids=await keys(rows);assert.equal(new Set(receipt.ids).size,2);await use('老师');await rows.nth(1).click();await buttons(proto,'审核通过').click();await submit(proto);
+- await use('学生',1);await rows.first().click();await buttons(proto,'回复').first().click();await submit(proto,'我带两本书来。');await proto.getByText('我带两本书来。',{exact:true}).waitFor();
+- await use('学生');await screen('v2');await propose();await screen('copy');await remove(preview);await studio.getByTestId('discard-rule').click();await preview.waitFor({state:'detached'});
++ await use('学生',1);await rows.first().waitFor();assert.deepEqual(await keys(rows),[receipt.ids[1]]);
++ await buttons(proto,'我的').click();assert.equal(await rows.count(),0);await buttons(proto,'显示全部').click();
++ assert.deepEqual(await keys(rows),[receipt.ids[1]]);await rows.first().click();await buttons(proto,'回复').first().click();await submit(proto,'我带两本书来。');await proto.getByText('我带两本书来。',{exact:true}).waitFor();
++ await use('学生');await buttons(proto,'我的').click();assert.deepEqual(await keys(rows),receipt.ids);
++ await buttons(proto,'待审核').click();assert.deepEqual(await keys(rows),[receipt.ids[0]]);await screen('mine-pending');
++ await buttons(proto,'全部').click();assert.deepEqual(await keys(rows),receipt.ids);
++ receipt.checks.push('Mine and pending narrow the current participant’s visible rows by identity and state');await screen('v2');await propose();await screen('copy');await remove(preview);await studio.getByTestId('discard-rule').click();await preview.waitFor({state:'detached'});
+  await rows.nth(1).waitFor();assert.deepEqual(await keys(rows),receipt.ids);assert.match(await panel.innerText(),/V2/);receipt.checks.push('discard restores both records, approval and reply');
+
+code/agent-v1/ui/studio/linked-records.js
+184:     const query=id=>data.queries.find(q=>q.id===id);
+185:     const op=id=>data.commands.find(o=>o.id===id);
+186:     const label=item=>relationCaption(item.name,t);
+187:     const page=(row,action)=>linkedPage(table,row?.[table.key],action,action?state.source:null,action?state.target:null);
+188:     const current=()=>table.rows.find(r=>r[table.key]===state.detail);
+189:     function bind(node,kind,identifier,caption,{row,action,task,section=table}={}){
+190:       const operation=action?{...op(action),kind:'command'}:{...query(section.queryId),kind:'query'};
+191:       const location=section===table?page(row,task):linkedPage(section);
+192:       const suffix=recordName(section,row,query(section.queryId));
+193:       const quote=[label(query(section.queryId)),suffix,caption].filter(Boolean).join(' · ').slice(0,500);
+194:       return selectable(node,elementId(kind,[section.queryId,row?.[section.key],identifier]),quote,operation,kind,location);
+195:     }
+196:     const actionButton=(id,handler,cls='ghost small',row)=>{
+197:       const control=button(label(op(id)),cls,handler);control.disabled=busy;control.dataset.opId=id;
+198:       return bind(control,'action',id,label(op(id)),{action:id,row});
+199:     };
+200:     const children=table.links.filter(link=>link.child);
+201:     const childAction=table.childActions?.length===1?op(table.childActions[0]):children.length===1?op(children[0].actionId):null;
+code/agent-v1/server/requirements/space/hci/linked-records.mjs
+153:   return {queryId,columns,key,parent,actorColumn,ordered,autoKey:plan.create.some(c=>c.auto),...(filter?{filter}:{}),
+154:     ...(parent&&!plan.hierarchy&&!filter&&plan.links.some(l=>l.child)?{childActions:plan.links.filter(l=>l.child).map(l=>l.actionId)}:{}),
+155:     ...(plan.scoped?{scoped:true}:{}),...(plan.hierarchy?{hierarchy:plan.hierarchy}:{}),
+156:     create:plan.create.filter(allowed),links:plan.links.filter(allowed).map(({related,conditions,...link})=>{
+157:       const visible=conditions?.filter(c=>columns.includes(c.column)).map(c=>c.operator==='owner'?
+158:         {column:c.column,operator:'eq',value:previewIdentity(record.roleId,record.participant)}:c);
+159:       return {...link,...(related?{related:true}:{}),...(visible?.length?{conditions:visible}:{})};
+160:     })};

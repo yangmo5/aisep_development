@@ -1,0 +1,64 @@
+import { strict as assert } from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import {startServer} from '../../../code/agent-v1/server/index.mjs';
+import {launch, read, sha, file} from '../2026-12-15-model-freedom/common.mjs';
+const {id}=read('new-R-first.json');
+assert.equal(id,'p_20261215_c70769');
+const original=file(`../../../code/data/studio-freedom-new-R/projects/${id}`);
+const digest=()=>sha(fs.readFileSync(path.join(original,'dsl/requirement-space/space.json')));
+assert.equal(digest(),'097d2b1a92b8cbc6a8be82abe7a3df0c95751df948a15684d5f3b20c902153e6');
+const base=fs.realpathSync(import.meta.dirname);
+const dataRoot=fs.mkdtempSync(path.join(base,'temp-'));
+let app,browser,modelCalls=0;
+const result={id,source:digest(),simulated:true,steps:[],errors:[]};
+try{
+  if(process.argv.includes('--capture'))assert.ok(!fs.existsSync(path.join(base,'browser.json')),'Capture already exists. Run without --capture for a clean replay.');
+  const dest=path.join(dataRoot,'projects',id);
+  fs.mkdirSync(dest,{recursive:true});
+  for(const name of ['project.json','requirements.md','dsl'])fs.cpSync(path.join(original,name),path.join(dest,name),{recursive:true,filter:src=>!fs.lstatSync(src).isSymbolicLink()&&!path.basename(src).startsWith('.env')});
+  app=await startServer({port:0,host:'127.0.0.1',dataRoot,enableTitleGeneration:false,loadEnv:false,env:{},engine:'v2',canonicalNarrative:true,narrativeGate:'advisory',requirementsWorkflow:{mode:'workflow-v3'},harnessConfig:{enabled:false},modelClient:{defaultSelection:{},async chat(){modelCalls++;throw Error('Unexpected model request')}}});
+  browser=await launch();result.browser=browser.version();
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  page.setDefaultTimeout(4500);
+  page.on('pageerror',e=>result.errors.push(e.message.slice(0,200)));
+  const pane=page.locator('.studio-bp');
+  const btn=(name,scope=pane)=>scope.getByRole('button',{name,exact:true});
+  const snap=async step=>{await page.locator('.studio-bp[aria-busy=false]').waitFor();result.steps.push({step,text:await pane.innerText()});};
+  await page.goto(app.baseUrl+'/?lang=zh-CN&project='+id);
+  await pane.locator('.lr-body').waitFor();
+  await snap('empty');
+  for(const name of ['红伞','手套']){
+    await btn('Register lost item').click();
+    const form=pane.locator('form:visible'),fields=form.locator('input:visible,textarea:visible');
+    await fields.nth(0).fill('1');await fields.nth(1).fill(name);
+    await btn('Register lost item',form).click();
+    await form.waitFor({state:'hidden'});
+    if(name==='红伞')await pane.getByText(name,{exact:true}).first().waitFor();
+    else await btn('Mark lost item as claimed').waitFor();
+    await snap('register-'+name);
+  }
+  await page.reload();await pane.getByText('手套',{exact:true}).first().waitFor();await snap('reload');
+  const rows=async()=>pane.locator('tbody tr').evaluateAll(all=>all.map(row=>Array.from(row.querySelectorAll('td')).slice(0,3).map(cell=>cell.innerText.trim())));
+  result.before=await rows();assert.deepEqual(result.before,[['1','红伞','否'],['1','手套','否']]);
+  if(process.argv.includes('--capture'))await pane.screenshot({path:path.join(base,'before.png'),animations:'disabled'});
+  const command='Mark lost item as claimed';await btn(command).click();
+  const action=pane.locator('form:visible');await action.locator('input:visible').fill('1');
+  const posted=page.waitForResponse(r=>r.request().method()==='POST'&&r.request().postData()?.includes('action.lostItem.markClaimed'));
+  await btn(command,action).click();assert.equal((await posted).status(),200);await snap('denied');
+  await page.reload();await pane.getByText('手套',{exact:true}).first().waitFor();
+  await snap('after-mark-1-and-reload');result.after=await rows();
+  assert.deepEqual(result.after.map(row=>row.slice(0,2)),result.before.map(row=>row.slice(0,2)));
+  result.changed=result.after.filter((r,i)=>r[2]!==result.before[i][2]).map(r=>r[1]);
+  result.ambiguousUpdate=result.changed.length>1;assert.deepEqual(result.changed,[]);
+  if(process.argv.includes('--capture'))await pane.screenshot({path:path.join(base,'after.png'),animations:'disabled'});
+  result.modelCalls=modelCalls;result.builds=app.store.listRuns(id).filter(r=>r.scope!=='requirements_candidate_only').length;
+  assert.equal(result.modelCalls,0);assert.equal(result.builds,0);assert.deepEqual(result.errors,[]);assert.equal(digest(),result.source);
+  if(process.argv.includes('--capture'))fs.writeFileSync(path.join(base,'browser.json'),JSON.stringify(result,null,2)+'\n',{flag:'wx'});
+  console.log(JSON.stringify({before:result.before,after:result.after,ambiguousUpdate:result.ambiguousUpdate,modelCalls:result.modelCalls,builds:result.builds}));
+}finally{
+  await browser?.close();await app?.close();
+  const target=fs.realpathSync(dataRoot);
+  assert.equal(path.dirname(target),base);assert.match(path.basename(target),/^temp-[a-zA-Z0-9]{6}$/);
+  fs.rmSync(target,{recursive:true,force:false,maxRetries:3});
+}

@@ -1,0 +1,57 @@
+{
+  "ok": false,
+  "findings": [
+    {
+      "code": "MISSING_CUTTABLE_LAYOUT",
+      "message": "Batch generation only copies the attendee-name list into signs and sets layoutGenerated to true. The signs records contain only attendeeName, with no sheet layout, separation boundaries, printable artifact, or other cuttable-layout output. A boolean status and copied names do not establish the required ability to cut the produced desk signs into separate cards.",
+      "objectIds": [
+        "action.deskSigns.generateBatch",
+        "field.training.deskSigns.signs",
+        "query.deskSigns.readback"
+      ],
+      "obligationId": "obl.cards-must-be-cuttable",
+      "sourceQuote": "能裁开的桌签",
+      "repairScope": "schema"
+    },
+    {
+      "code": "MISSING_BEFORE_CLASS_CONSTRAINT",
+      "message": "The specification stores no training-session start time or equivalent deadline, and generateBatch has no scheduling condition or guard requiring completion before class begins. Generation can therefore be recorded at any time without violating the model.",
+      "objectIds": [
+        "entity.training.deskSigns",
+        "action.deskSigns.generateBatch"
+      ],
+      "obligationId": "obl.prepare-desk-signs-before-class",
+      "sourceQuote": "培训班开课前要把名单做成能裁开的桌签",
+      "repairScope": "schema"
+    },
+    {
+      "code": "UNSOURCED_ROLE_DENIAL",
+      "message": "The model restricts batch generation to layoutService and declares a scenario in which the training organizer is denied. The source prohibits requiring the organizer to typeset entries individually; it does not prohibit the organizer from invoking or causing batch generation. The added denial is an unsourced role restriction and negative behavior.",
+      "objectIds": [
+        "action.deskSigns.generateBatch",
+        "scenario.deskSigns.organizerCannotGenerate"
+      ],
+      "obligationId": "obl.no-individual-manual-typesetting",
+      "sourceQuote": "别让我挨个排版。",
+      "repairScope": "unit"
+    },
+    {
+      "code": "STALE_GENERATED_SIGNS_VISIBLE",
+      "message": "Recording an additional attendee resets layoutGenerated to false but leaves the previously generated signs intact, while the read query has an unconditional visible predicate. The query therefore continues to expose obsolete signs after the roster has changed, rather than only current generated output.",
+      "objectIds": [
+        "action.roster.recordAttendee",
+        "query.deskSigns.readback",
+        "field.training.deskSigns.signs"
+      ],
+      "obligationId": "obl.prepare-desk-signs-before-class",
+      "sourceQuote": "培训班开课前要把名单做成能裁开的桌签",
+      "repairScope": "unit"
+    }
+  ],
+  "suggestions": [
+    "Model a cuttable desk-sign layout or printable artifact, including the sheet-to-card separation needed to produce individual signs, and expose that generated output through readback.",
+    "Add a source-backed training-session timing value and enforce or schedule generation before the class starts.",
+    "Remove the unsourced prohibition against organizer-initiated batch generation, or at minimum do not assert organizer denial as required behavior.",
+    "When the roster changes, either clear prior signs or hide them in readback until batch generation is completed for the updated roster."
+  ]
+}

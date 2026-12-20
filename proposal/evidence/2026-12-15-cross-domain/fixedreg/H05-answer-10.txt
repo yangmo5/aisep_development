@@ -1,0 +1,273 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Household condiment bottle expiry tracker",
+    "summary": "Track opened condiment bottles by expiry date and remaining days, surface soon-to-expire bottles first, validate entry fields, and retain used-up bottles in reviewable history.",
+    "domain": "Household pantry",
+    "scope": {
+      "description": "Condiment Bottle Tracker: a desktop record for a household user to add opened condiment bottles, see expiry and remaining days, and review used-up history."
+    },
+    "entities": [
+      {
+        "id": "entity.bottle-tracker",
+        "name": "Condiment bottle tracker",
+        "fields": [
+          {
+            "id": "field.bottleTracker.activeBottles",
+            "name": "Active bottles",
+            "type": "list",
+            "default": [],
+            "sourceIds": [
+              "source.user.1",
+              "source.user.intakeAnswers"
+            ],
+            "element": {
+              "fields": [
+                {
+                  "id": "bottleId",
+                  "name": "Bottle identifier",
+                  "type": "integer"
+                },
+                {
+                  "id": "name",
+                  "name": "Name",
+                  "type": "text"
+                },
+                {
+                  "id": "openedDate",
+                  "name": "Opened date",
+                  "type": "text"
+                },
+                {
+                  "id": "shelfLifeDays",
+                  "name": "Shelf-life days",
+                  "type": "integer",
+                  "unit": "day"
+                },
+                {
+                  "id": "expiryDate",
+                  "name": "Expiry date",
+                  "type": "text"
+                },
+                {
+                  "id": "quantityHundredths",
+                  "name": "Quantity in hundredths",
+                  "type": "integer",
+                  "unit": "0.01 unit"
+                },
+                {
+                  "id": "unit",
+                  "name": "Unit",
+                  "type": "text"
+                },
+                {
+                  "id": "note",
+                  "name": "Note",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.bottleTracker.historyBottles",
+            "name": "Historical bottles",
+            "type": "list",
+            "default": [],
+            "sourceIds": [
+              "source.user.intakeAnswers"
+            ],
+            "element": {
+              "fields": [
+                {
+                  "id": "bottleId",
+                  "name": "Bottle identifier",
+                  "type": "integer"
+                },
+                {
+                  "id": "name",
+                  "name": "Name",
+                  "type": "text"
+                },
+                {
+                  "id": "openedDate",
+                  "name": "Opened date",
+                  "type": "text"
+                },
+                {
+                  "id": "shelfLifeDays",
+                  "name": "Shelf-life days",
+                  "type": "integer",
+                  "unit": "day"
+                },
+                {
+                  "id": "expiryDate",
+                  "name": "Expiry date",
+                  "type": "text"
+                },
+                {
+                  "id": "quantityHundredths",
+                  "name": "Quantity in hundredths",
+                  "type": "integer",
+                  "unit": "0.01 unit"
+                },
+                {
+                  "id": "unit",
+                  "name": "Unit",
+                  "type": "text"
+                },
+                {
+                  "id": "note",
+                  "name": "Note",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.bottleTracker.nextBottleId",
+            "name": "Next bottle identifier",
+            "type": "integer",
+            "default": 1,
+            "minimum": 1
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.owner",
+        "name": "Household condiment owner"
+      }
+    ],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "holes": [],
+    "notes": [
+      "Dates `openedDate` and `expiryDate` are persisted as ISO `YYYY-MM-DD` text in active and history records. Today's date is read-only runtime state, not an input. Opened date must not be later than today; opened date counts as day 1; expiryDate = openedDate + shelfLifeDays - 1; remainingDays and status are computed at read time.",
+      "Quantity is entered as decimal text with at most two fractional digits and persisted in integer column `quantityHundredths` as hundredths of the record's `unit` (unit \"0.01 unit\"). Aliases \"1\", \"1.0\", and \"1.00\" all map to stored value 100. Creation accepts stored values 1..999900, enforcing >0, <=9999 and at most two decimals. `unit` is required text.",
+      "`name` is required text of 1..20 characters. `shelfLifeDays` is a required integer 1..3650. `note` is optional text with no nonblank rule, so empty is allowed. Same names produce separate records; each add receives a unique integer `bottleId` from `field.bottleTracker.nextBottleId`.",
+      "Active status output uses exactly the source literals \"过期\", \"今日到期\", \"1到7天临期\", and \"其他正常\"; these are computed labels, not persisted status values. Remaining days below 0 is \"过期\", 0 is \"今日到期\", 1 through 7 is \"1到7天临期\", and all other nonnegative values are \"其他正常\".",
+      "Active results sort by `expiryDate` ascending. `query.bottle.active-list` and `query.bottle.search-by-name` read `field.bottleTracker.activeBottles`; `query.bottle.history` reads `field.bottleTracker.historyBottles`. When used up, the same bottle fields move out of active and remain reviewable in history.",
+      "Only add, search and move-to-history operations are required; edit and delete are not planned. History is read-only review. Insertion of same-name bottles is allowed; no duplicate-key rejection applies to names. `bottleId` is the stable selection key but is system-generated, not a required caller-supplied business identifier.",
+      "`role.owner` represents the authenticated household user who may add bottles and move used-up bottles to history; the same owner performs readback queries. Authentication is an application obligation, and authenticated identity is separate from action inputs."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "goal",
+        "targetStage": "behavior",
+        "interpretation": "The user wants a computer record for every opened condiment bottle showing that bottle's expiry date and remaining days, with soon-to-expire bottles shown first.",
+        "objectRefs": [
+          "goal.main",
+          "action.bottle.add",
+          "query.bottle.active-list",
+          "field.bottleTracker.activeBottles"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "On entry, the name must be 1 to 20 characters; the opened date cannot be later than today; shelf-life days must be an integer from 1 to 3650 inclusive; quantity must be positive, no more than 9999, and have at most two decimal places; unit is required; notes are optional.",
+        "objectRefs": [
+          "action.bottle.add",
+          "invariant.bottle.creation-validation",
+          "field.bottleTracker.activeBottles"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Bottles with the same name are kept as separate bottle records; the owner can add entries and search by name; modification and deletion are not required.",
+        "objectRefs": [
+          "action.bottle.add",
+          "query.bottle.search-by-name",
+          "field.bottleTracker.activeBottles",
+          "invariant.bottle.same-name-separate"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The opening day counts as day 1; the expiry date is calculated as the opened date plus the shelf-life days minus 1; bottles are ordered by expiry date in ascending order; remaining days are calculated relative to today.",
+        "objectRefs": [
+          "action.bottle.add",
+          "query.bottle.active-list",
+          "invariant.bottle.expiry-date-rule"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Each bottle is classified as \"过期\", \"今日到期\", \"1到7天临期\", or \"其他正常\" according to its remaining days.",
+        "objectRefs": [
+          "query.bottle.active-list",
+          "invariant.bottle.status-thresholds"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Once a bottle is used up, it moves to history and remains available for review.",
+        "objectRefs": [
+          "action.bottle.move-to-history",
+          "query.bottle.history",
+          "field.bottleTracker.activeBottles",
+          "field.bottleTracker.historyBottles",
+          "invariant.bottle.history-retention"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.bottle-tracker",
+      "actionIds": [
+        "action.bottle.add",
+        "action.bottle.move-to-history"
+      ],
+      "queryIds": [
+        "query.bottle.active-list",
+        "query.bottle.search-by-name",
+        "query.bottle.history"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.44",
+        "clause.source.user.intakeAnswers.0.60",
+        "clause.source.user.intakeAnswers.60.85",
+        "clause.source.user.intakeAnswers.86.123",
+        "clause.source.user.intakeAnswers.123.143",
+        "clause.source.user.intakeAnswers.143.155"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.bottle-rules",
+      "invariantIds": [
+        "invariant.bottle.creation-validation",
+        "invariant.bottle.expiry-date-rule",
+        "invariant.bottle.status-thresholds",
+        "invariant.bottle.same-name-separate",
+        "invariant.bottle.history-retention"
+      ],
+      "scenarioIds": [
+        "scenario.bottle.default-world-success",
+        "scenario.bottle.invalid-entry-rejected",
+        "scenario.bottle.same-name-search-and-optional-note",
+        "scenario.bottle.status-and-sort",
+        "scenario.bottle.unauthorized-role-denied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.44",
+        "clause.source.user.intakeAnswers.0.60",
+        "clause.source.user.intakeAnswers.60.85",
+        "clause.source.user.intakeAnswers.86.123",
+        "clause.source.user.intakeAnswers.123.143",
+        "clause.source.user.intakeAnswers.143.155"
+      ]
+    }
+  ]
+}

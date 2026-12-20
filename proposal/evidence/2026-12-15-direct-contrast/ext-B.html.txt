@@ -1,0 +1,519 @@
+这是一个可直接运行的网址收藏夹HTML文件，您可以在浏览器中打开它，用来添加、搜索和管理常用网址。
+```html
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>网址收藏夹</title>
+<style>
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{height:100%}
+  body{
+    margin:0;
+    min-height:100vh;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    color:#1b1c2a;
+    background:
+      radial-gradient(900px 520px at 8% -12%, #e6e6ff 0%, rgba(230,230,255,0) 60%),
+      radial-gradient(820px 480px at 105% -6%, #dff4ff 0%, rgba(223,244,255,0) 58%),
+      #f5f6fb;
+    background-attachment:fixed;
+    -webkit-font-smoothing:antialiased;
+  }
+  .app{max-width:1080px;margin:0 auto;padding:34px 20px 90px}
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:26px}
+  .brand{display:flex;align-items:center;gap:14px}
+  .logo{
+    width:46px;height:46px;border-radius:14px;flex:0 0 46px;
+    background:linear-gradient(140deg,#6d64f0,#4f46e5);color:#fff;
+    display:flex;align-items:center;justify-content:center;
+    box-shadow:0 12px 24px -10px rgba(79,70,229,.85);
+  }
+  h1{font-size:22px;margin:0 0 3px;letter-spacing:-.01em}
+  .sub{margin:0;font-size:13px;color:#7c8195}
+  .controls{display:flex;align-items:center;gap:10px;flex:1 1 320px;justify-content:flex-end}
+  .search{position:relative;flex:1 1 200px;max-width:340px}
+  .search svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:17px;height:17px;color:#9aa0b5;pointer-events:none}
+  .search input{
+    width:100%;padding:11px 14px 11px 38px;border:1px solid #e3e6f0;border-radius:12px;
+    background:#fff;font-size:14px;font-family:inherit;color:inherit;outline:none;transition:.18s;
+  }
+  .search input::placeholder{color:#a8adbc}
+  .search input:focus{border-color:#c3bffa;box-shadow:0 0 0 4px rgba(79,70,229,.1)}
+
+  .btn{
+    font-family:inherit;font-size:14px;font-weight:600;border-radius:12px;
+    border:1px solid transparent;padding:11px 16px;cursor:pointer;
+    display:inline-flex;align-items:center;gap:7px;transition:.18s;white-space:nowrap;
+  }
+  .btn.primary{background:linear-gradient(140deg,#6d64f0,#4f46e5);color:#fff;box-shadow:0 12px 22px -12px rgba(79,70,229,.95)}
+  .btn.primary:hover{transform:translateY(-1px);box-shadow:0 16px 26px -12px rgba(79,70,229,1)}
+  .btn.primary:active{transform:translateY(0)}
+  .btn.ghost{background:#fff;border-color:#e3e6f0;color:#5b6076}
+  .btn.ghost:hover{background:#f7f7fb}
+
+  /* ---------- 卡片 ---------- */
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:14px}
+  .card{
+    position:relative;background:#fff;border:1px solid #e8eaf3;border-radius:16px;
+    transition:transform .16s, box-shadow .16s, border-color .16s;
+  }
+  .card:hover{transform:translateY(-2px);border-color:#d5d2fb;box-shadow:0 18px 34px -22px rgba(40,40,90,.5)}
+  .card-main{
+    display:flex;align-items:center;gap:13px;padding:15px 16px;
+    text-decoration:none;color:inherit;border-radius:16px;
+  }
+  .fav{
+    width:42px;height:42px;flex:0 0 42px;border-radius:12px;color:#fff;
+    display:flex;align-items:center;justify-content:center;
+    font-weight:700;font-size:17px;letter-spacing:.01em;
+  }
+  .meta{min-width:0;flex:1;padding-right:52px}
+  .title{
+    font-size:15px;font-weight:600;line-height:1.35;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    transition:color .15s;
+  }
+  .card-main:hover .title{color:#4f46e5}
+  .host{font-size:12.5px;color:#8a8fa3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+  .tools{
+    position:absolute;top:10px;right:10px;display:flex;gap:5px;
+    opacity:0;transition:opacity .16s;z-index:2;
+  }
+  .card:hover .tools,.card:focus-within .tools{opacity:1}
+  @media (hover:none){.tools{opacity:1}}
+  .tools button{
+    width:28px;height:28px;border-radius:9px;border:1px solid #e8eaf3;background:#fff;
+    color:#8a8fa3;cursor:pointer;font-size:12px;line-height:1;font-family:inherit;
+    display:flex;align-items:center;justify-content:center;transition:.15s;
+  }
+  .tools button:hover{background:#f4f4ff;color:#4f46e5;border-color:#d5d2fb}
+  .tools button[data-act="del"]:hover{background:#fff1f1;color:#e5484d;border-color:#f8d4d5}
+
+  /* ---------- 空状态 ---------- */
+  .empty{text-align:center;padding:72px 20px;color:#8a8fa3}
+  .empty-icon{font-size:40px;line-height:1;margin-bottom:14px;color:#c3c7d6}
+  .empty p{margin:0 0 6px;font-size:16px;font-weight:600;color:#5b6076}
+  .empty span{font-size:13.5px}
+
+  /* ---------- 弹窗 ---------- */
+  .modal{
+    position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;
+    background:rgba(23,23,48,.38);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);
+    opacity:0;pointer-events:none;transition:opacity .18s;z-index:60;
+  }
+  .modal.open{opacity:1;pointer-events:auto}
+  .sheet{
+    width:100%;max-width:430px;background:#fff;border-radius:20px;padding:24px;
+    box-shadow:0 40px 70px -30px rgba(20,20,60,.55);
+    transform:translateY(10px) scale(.98);transition:transform .18s;
+  }
+  .modal.open .sheet{transform:none}
+  .sheet h2{margin:0 0 18px;font-size:18px}
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:13px;font-weight:600;color:#5b6076;margin-bottom:7px}
+  .field input{
+    width:100%;padding:12px 14px;border:1px solid #e3e6f0;border-radius:12px;
+    font-size:14px;font-family:inherit;color:inherit;outline:none;transition:.18s;background:#fff;
+  }
+  .field input:focus{border-color:#c3bffa;box-shadow:0 0 0 4px rgba(79,70,229,.1)}
+  .err{font-size:13px;color:#e5484d;min-height:18px;margin:-4px 0 6px}
+  .sheet-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
+
+  /* ---------- Toast ---------- */
+  .toast{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);
+    background:#1e2033;color:#fff;padding:12px 16px;border-radius:12px;font-size:14px;
+    display:flex;align-items:center;gap:14px;max-width:calc(100% - 40px);
+    box-shadow:0 20px 40px -16px rgba(0,0,0,.55);
+    opacity:0;pointer-events:none;transition:.2s;z-index:80;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+  .toast button{
+    background:rgba(255,255,255,.14);color:#aba7ff;border:0;font-family:inherit;
+    font-size:13px;font-weight:600;padding:5px 10px;border-radius:8px;cursor:pointer;transition:.15s;
+  }
+  .toast button:hover{background:rgba(255,255,255,.24)}
+
+  @media (max-width:560px){
+    .app{padding:22px 14px 80px}
+    h1{font-size:19px}
+    .controls{flex:1 1 100%}
+    .search{max-width:none}
+    .btn.primary{padding:11px 14px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+        </svg>
+      </div>
+      <div>
+        <h1>网址收藏夹</h1>
+        <p class="sub"><span id="count">0</span> 个收藏 · 点击标题直接打开</p>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>
+        </svg>
+        <input id="search" type="search" placeholder="搜索标题或网址…" autocomplete="off" spellcheck="false">
+      </div>
+      <button class="btn primary" id="addBtn" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        添加网址
+      </button>
+    </div>
+  </header>
+
+  <main class="grid" id="list"></main>
+  <div class="empty" id="empty" hidden></div>
+</div>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <form class="sheet" id="form" novalidate>
+    <h2 id="modalTitle">添加网址</h2>
+    <div class="field">
+      <label for="fTitle">标题</label>
+      <input id="fTitle" type="text" placeholder="例如：GitHub" autocomplete="off" maxlength="80">
+    </div>
+    <div class="field">
+      <label for="fUrl">网址</label>
+      <input id="fUrl" type="text" placeholder="例如：github.com 或 https://github.com" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="err" id="err"></div>
+    <div class="sheet-actions">
+      <button class="btn ghost" type="button" id="cancelBtn">取消</button>
+      <button class="btn primary" type="submit">保存</button>
+    </div>
+  </form>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var KEY = 'bookmarks.v1';
+
+  var listEl = document.getElementById('list');
+  var emptyEl = document.getElementById('empty');
+  var countEl = document.getElementById('count');
+  var searchEl = document.getElementById('search');
+  var addBtn = document.getElementById('addBtn');
+  var modal = document.getElementById('modal');
+  var form = document.getElementById('form');
+  var modalTitle = document.getElementById('modalTitle');
+  var fTitle = document.getElementById('fTitle');
+  var fUrl = document.getElementById('fUrl');
+  var errEl = document.getElementById('err');
+  var cancelBtn = document.getElementById('cancelBtn');
+  var toastEl = document.getElementById('toast');
+
+  var items = [];
+  var editingId = null;
+  var toastTimer = null;
+
+  /* ---------- 工具函数 ---------- */
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function normalizeUrl(input) {
+    var s = String(input || '').trim();
+    if (!s) return '';
+    if (!/^[a-z][a-z0-9+.\-]*:\/\//i.test(s)) {
+      if (/^(mailto|javascript|data|vbscript|file|tel):/i.test(s)) return '';
+      s = 'https://' + s;
+    }
+    var u;
+    try { u = new URL(s); } catch (e) { return ''; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    if (!u.hostname) return '';
+    if (u.hostname !== 'localhost' && u.hostname.indexOf('.') === -1) return '';
+    return u.href;
+  }
+
+  function hostOf(url) {
+    try {
+      return new URL(url).hostname.replace(/^www\./i, '');
+    } catch (e) {
+      return url;
+    }
+  }
+
+  function firstChar(str) {
+    var arr = Array.from(String(str || '').trim());
+    return arr.length ? arr[0].toUpperCase() : '?';
+  }
+
+  function hueOf(str) {
+    var h = 0;
+    for (var i = 0; i < str.length; i++) {
+      h = (h * 31 + str.charCodeAt(i)) % 360;
+    }
+    return h;
+  }
+
+  /* ---------- 存储 ---------- */
+  function seed() {
+    var now = Date.now();
+    return [
+      { id: uid(), title: 'GitHub', url: 'https://github.com/', createdAt: now },
+      { id: uid(), title: 'MDN Web 文档', url: 'https://developer.mozilla.org/zh-CN/', createdAt: now - 1 },
+      { id: uid(), title: '知乎', url: 'https://www.zhihu.com/', createdAt: now - 2 }
+    ];
+  }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) {
+        var arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          return arr.filter(function (b) {
+            return b && typeof b.url === 'string' && b.url;
+          }).map(function (b) {
+            return {
+              id: b.id || uid(),
+              title: b.title || hostOf(b.url),
+              url: b.url,
+              createdAt: b.createdAt || Date.now()
+            };
+          });
+        }
+      }
+    } catch (e) { /* 忽略损坏的数据 */ }
+    return seed();
+  }
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {}
+  }
+
+  /* ---------- 渲染 ---------- */
+  function render() {
+    var q = searchEl.value.trim().toLowerCase();
+    var list = items.filter(function (b) {
+      if (!q) return true;
+      return b.title.toLowerCase().indexOf(q) > -1 ||
+             b.url.toLowerCase().indexOf(q) > -1;
+    });
+
+    countEl.textContent = items.length;
+
+    if (!items.length) {
+      listEl.innerHTML = '';
+      emptyEl.hidden = false;
+      emptyEl.innerHTML =
+        '<div class="empty-icon">☆</div>' +
+        '<p>还没有收藏</p>' +
+        '<span>点击右上角「添加网址」，开始记录你的常用网站</span>';
+      return;
+    }
+
+    if (!list.length) {
+      listEl.innerHTML = '';
+      emptyEl.hidden = false;
+      emptyEl.innerHTML =
+        '<div class="empty-icon">⌕</div>' +
+        '<p>没有找到匹配的收藏</p>' +
+        '<span>试试换个关键词</span>';
+      return;
+    }
+
+    emptyEl.hidden = true;
+    listEl.innerHTML = list.map(function (b) {
+      var host = hostOf(b.url);
+      var letter = firstChar(b.title || host);
+      var h = hueOf(b.title + host);
+      return '<article class="card" data-id="' + esc(b.id) + '">' +
+        '<a class="card-main" href="' + esc(b.url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(b.title) + '">' +
+          '<div class="fav" style="background:hsl(' + h + ' 72% 56%)">' + esc(letter) + '</div>' +
+          '<div class="meta">' +
+            '<div class="title">' + esc(b.title) + '</div>' +
+            '<div class="host">' + esc(host) + '</div>' +
+          '</div>' +
+        '</a>' +
+        '<div class="tools">' +
+          '<button type="button" data-act="edit" title="编辑" aria-label="编辑">✎</button>' +
+          '<button type="button" data-act="del" title="删除" aria-label="删除">✕</button>' +
+        '</div>' +
+      '</article>';
+    }).join('');
+  }
+
+  /* ---------- Toast ---------- */
+  function hideToast() {
+    toastEl.classList.remove('show');
+  }
+
+  function toast(msg, actionLabel, action) {
+    toastEl.innerHTML = '';
+    var span = document.createElement('span');
+    span.textContent = msg;
+    toastEl.appendChild(span);
+
+    if (actionLabel) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = actionLabel;
+      btn.addEventListener('click', function () {
+        if (action) action();
+        hideToast();
+      });
+      toastEl.appendChild(btn);
+    }
+
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, 4000);
+  }
+
+  /* ---------- 增删改 ---------- */
+  function openModal(id) {
+    editingId = id || null;
+    errEl.textContent = '';
+    if (id) {
+      var b = items.filter(function (x) { return x.id === id; })[0];
+      if (!b) return;
+      modalTitle.textContent = '编辑网址';
+      fTitle.value = b.title;
+      fUrl.value = b.url;
+    } else {
+      modalTitle.textContent = '添加网址';
+      fTitle.value = '';
+      fUrl.value = '';
+    }
+    modal.classList.add('open');
+    setTimeout(function () { fTitle.focus(); }, 60);
+  }
+
+  function closeModal() {
+    modal.classList.remove('open');
+    editingId = null;
+    errEl.textContent = '';
+  }
+
+  function removeItem(id) {
+    var idx = -1;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].id === id) { idx = i; break; }
+    }
+    if (idx < 0) return;
+    var removed = items.splice(idx, 1)[0];
+    save();
+    render();
+    toast('已删除「' + removed.title + '」', '撤销', function () {
+      items.splice(Math.min(idx, items.length), 0, removed);
+      save();
+      render();
+    });
+  }
+
+  /* ---------- 事件 ---------- */
+  addBtn.addEventListener('click', function () { openModal(null); });
+
+  cancelBtn.addEventListener('click', closeModal);
+
+  modal.addEventListener('mousedown', function (e) {
+    if (e.target === modal) closeModal();
+  });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var url = normalizeUrl(fUrl.value);
+    if (!url) {
+      errEl.textContent = '请输入有效的网址，例如 example.com';
+      fUrl.focus();
+      return;
+    }
+    var title = fTitle.value.trim();
+    if (!title) title = hostOf(url);
+
+    var wasEdit = !!editingId;
+
+    if (wasEdit) {
+      var b = items.filter(function (x) { return x.id === editingId; })[0];
+      if (b) { b.title = title; b.url = url; }
+    } else {
+      items.unshift({ id: uid(), title: title, url: url, createdAt: Date.now() });
+    }
+
+    save();
+    closeModal();
+    render();
+    toast(wasEdit ? '已更新收藏' : '已添加到收藏');
+  });
+
+  listEl.addEventListener('click', function (e) {
+    var btn = e.target.closest ? e.target.closest('[data-act]') : null;
+    if (!btn) return;
+    var card = btn.closest('.card');
+    if (!card) return;
+    var id = card.getAttribute('data-id');
+    var act = btn.getAttribute('data-act');
+    if (act === 'edit') openModal(id);
+    if (act === 'del') removeItem(id);
+  });
+
+  searchEl.addEventListener('input', render);
+
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    var typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+
+    if (e.key === 'Escape') {
+      if (modal.classList.contains('open')) closeModal();
+      else if (document.activeElement === searchEl) searchEl.blur();
+    }
+
+    if (e.key === '/' && !typing) {
+      e.preventDefault();
+      searchEl.focus();
+    }
+
+    if (e.key === 'n' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      openModal(null);
+    }
+  });
+
+  /* ---------- 启动 ---------- */
+  items = load();
+  save();
+  render();
+})();
+</script>
+</body>
+</html>
+```
+### 收藏夹的核心玩法与操作细节
+
+- **添加收藏**：点击右上角“添加网址”按钮，在弹出的表单中填写标题和网址，网址如果不带协议会自动补全为 https://。
+- **打开网页**：每个收藏卡片的标题本身就是链接，点击标题会在新标签页打开对应网页。
+- **管理与搜索**：鼠标悬停卡片可显示编辑和删除按钮，删除后能通过底部提示条一键撤销；顶部搜索框支持按标题或网址实时筛选。
+- **本地保存**：数据保存在浏览器本地存储中，刷新或关闭浏览器后收藏内容不会丢失。
+---
+
+**优化建议：** 您可以修改脚本开头的 `seed` 函数中三条示例收藏，或直接在页面上删除它们，让收藏夹变为空白后开始使用。

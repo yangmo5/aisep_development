@@ -1,0 +1,135 @@
+{
+  "tag": "dev-K1",
+  "key": "K1",
+  "dataset": "development",
+  "archive": "live",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "dccbc18d97b0b3c1418698105a12cd5a6bd65c1427c00eacf50c9ff2c6cadc9e",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T03:59:04.195Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "我写小说记伏笔：先录伏笔名和卷号，再定死是主线揭秘还是正文留白；定好后有的最多配一篇番外名。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/27",
+      "receipt": {
+        "kind": "unified",
+        "draftHash": "efb74af3a87bedfcba2d64085d4afda303f40148f1ec4754f860fda72ea8a386",
+        "sourceHash": "a9bc41acaa34fb0dad2eb5c5397e18ad6d76bc9c0dc7482e0855352669a9ff34",
+        "calls": 1
+      },
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "ba58ed424193bcc7cd895c72a669ca78ea9102a78d98ace8337e9f1fdd676bf7",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-20T03:59:46.940Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 42797
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "1df1d286e62ddf20fd697404709bfc5e8749df8cec4ef3c832d7cb62aa491cd2",
+      "kind": "First, identify only restrictions raised by the user. Check which cases each restr",
+      "tag": "workflow.v2.1",
+      "tokens": 16951,
+      "content": "{\n  \"rules\": {\n    \"title\": \"伏笔与番外记录\",\n    \"summary\": \"先登记伏笔名和卷号；再一次性定为“主线揭秘”或“正文留白”，定死后不能更改；定好类的伏笔可选配一个番外名，且最多一个。\",\n    \"roles\": [\"作者\"],\n    \"tables\": [\n      {\n        \"key\": \"foreshadowings\",\n        \"label\": \"伏笔\",\n        \"read\": [\"作者\"],\n        \"fields\": [\n          {\"key\": \"name\", \"label\": \"伏笔名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"volume\", \"label\": \"卷号\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"status\", \"label\": \"定类状态\", \"type\": \"text\", \"default\": \"待定\"},\n          {\"key\": \"extraTitle\", \"label\": \"番外名\", \"type\": \"text\", \"default\": \"\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"create\",\n        \"label\": \"登记伏笔\",\n        \"inputs\": [\n          {\"key\": \"name\", \"label\": \"伏笔名\", \"type\": \"text\"},\n          {\"key\": \"volume\", \"label\": \"卷号\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(name)\", \"message\": \"请填写伏笔名\"},\n          {\"when\": \"nonBlank(volume)\", \"message\": \"请填写卷号\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"foreshadowings\",\n            \"values\": {\n              \"name\": \"name\",\n              \"volume\": \"volume\",\n              \"status\": \"待定\",\n              \"extraTitle\": \"\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"finalizeReveal\",\n        \"label\": \"定为主线揭秘\",\n        \"inputs\": [\n          {\"key\": \"foreshadowingId\", \"label\": \"伏笔\", \"type\": \"text\", \"ref\": \"foreshadowings\"}\n        ],\n        \"checks\": [\n          {\n            \"when\": \"find(foreshadowings, r => r.id == foreshadowingId).status == '待定'\",\n            \"message\": \"这条伏笔已经定过类，不能更改\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"foreshadowings\",\n            \"where\": \"id == foreshadowingId\",\n            \"set\": {\"status\": \"主线揭秘\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"finalizeBlank\",\n        \"label\": \"定为正文留白\",\n        \"inputs\": [\n          {\"key\": \"foreshadowingId\", \"label\": \"伏笔\", \"type\": \"text\", \"ref\": \"foreshadowings\"}\n        ],\n        \"checks\": [\n          {\n            \"when\": \"find(foreshadowings, r => r.id == foreshadowingId).status == '待定'\",\n            \"message\": \"这条伏笔已经定过类，不能更改\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"foreshadowings\",\n            \"where\": \"id == foreshadowingId\",\n            \"set\": {\"status\": \"正文留白\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"addExtra\",\n        \"label\": \"配一篇番外名\",\n        \"inputs\": [\n          {\"key\": \"foreshadowingId\", \"label\": \"伏笔\", \"type\": \"text\", \"ref\": \"foreshadowings\"},\n          {\"key\": \"extraName\", \"label\": \"番外名\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\n            \"when\": \"find(foreshadowings, r => r.id == foreshadowingId).status != '待定'\",\n            \"message\": \"请先定为主线揭秘或正文留白，再配番外名\"\n          },\n          {\n            \"when\": \"find(foreshadowings, r => r.id == foreshadowingId).extraTitle == ''\",\n            \"message\": \"这条伏笔已经配过番外名，不能重复配\"\n          },\n          {\"when\": \"nonBlank(extraName)\", \"message\": \"请填写番外名\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"foreshadowings\",\n            \"where\": \"id == foreshadowingId\",\n            \"set\": {\"extraTitle\": \"extraName\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"validStatus\",\n        \"label\": \"定类状态只能是待定、主线揭秘或正文留白\",\n        \"when\": \"every(foreshadowings, r => r.status == '待定' || r.status == '主线揭秘' || r.status == '正文留白')\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"登记伏笔、定为主线揭秘并配一个番外名\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"input\": {\"id\": \"f1\", \"name\": \"断剑上的纹章\", \"volume\": \"第三卷\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"finalizeReveal\",\n            \"input\": {\"foreshadowingId\": \"f1\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"addExtra\",\n            \"input\": {\"foreshadowingId\": \"f1\", \"extraName\": \"铸剑师旧事\"},\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"定死后不能改类\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"input\": {\"id\": \"f1\", \"name\": \"钟楼里的脚步声\", \"volume\": \"第二卷\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"finalizeReveal\",\n            \"input\": {\"foreshadowingId\": \"f1\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"finalizeBlank\",\n            \"input\": {\"foreshadowingId\": \"f1\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 41998
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_ddacd0",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.create",
+      "登记伏笔"
+    ],
+    [
+      "action.rules.finalizeReveal",
+      "定为主线揭秘"
+    ],
+    [
+      "action.rules.finalizeBlank",
+      "定为正文留白"
+    ],
+    [
+      "action.rules.addExtra",
+      "配一篇番外名"
+    ]
+  ],
+  "roles": [
+    "作者"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "作者",
+        "text": "登记伏笔、定为主线揭秘、定为正文留白、配一篇番外名",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "定类状态只能是待定、主线揭秘或正文留白",
+        "key": "invariant.rules.validStatus"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「定好后有的最多配一篇番外名」",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "作者 · 可查看伏笔",
+      "登记伏笔 · 伏笔名、卷号",
+      "配一篇番外名 · 番外名",
+      "定为主线揭秘 · 这条伏笔已经定过类，不能更改",
+      "定为正文留白 · 这条伏笔已经定过类，不能更改",
+      "配一篇番外名 · 请先定为主线揭秘或正文留白，再配番外名",
+      "配一篇番外名 · 这条伏笔已经配过番外名，不能重复配"
+    ]
+  },
+  "ms": 42878,
+  "knownTokens": 16951,
+  "combined": {
+    "ms": 42878,
+    "tokens": 16951,
+    "calls": 1
+  }
+}

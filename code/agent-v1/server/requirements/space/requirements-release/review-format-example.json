@@ -1,0 +1,55 @@
+{
+  "acceptance":[{"id":"acceptance.receivable.readback","text":"财务登记 AR-001 后可读回该单号，仓库不可读。","sourceRefs":["source.specification"],"scenarioIds":[]}],
+  "capabilityIds":["capability.receivable.post","capability.receivable.query"],
+  "capabilityBindings":{"capability.receivable.post":["action.receivable.post"],"capability.receivable.query":["query.receivable.details"]},
+  "permissionAcceptance":[{"operationId":"query.receivable.details","obligationId":"source-obligation.1","acceptanceId":"acceptance.receivable.readback","access":"restricted","allowedRoleIds":["role.accountant"],"deniedActorRoles":[["role.warehouse"]]}],
+  "specification":{
+    "semanticPlans":[
+      {"schema":"aisep-rdl-semantic-plan/1","id":"plan.receivable.1","obligationIds":["source-obligation.1"],"sourceSpans":[{"sourceId":"source.specification","start":0,"end":55,"text":"财务人员登记应收单号 AR-001 后能回看同一单号，只有财务可读，仓库不可读，生产重启后仍须回看同一笔应收。"}],"actorIds":["role.accountant"],"operationId":"action.receivable.post",
+        "slots":{
+          "allows":[],
+          "writes":[{"text":"财务人员登记应收单号 AR-001 后能回看同一单号，只有财务可读，仓库不可读，生产重启后仍须回看同一笔应收。","sourceSpans":[{"sourceId":"source.specification","start":0,"end":55,"text":"财务人员登记应收单号 AR-001 后能回看同一单号，只有财务可读，仓库不可读，生产重启后仍须回看同一笔应收。"}],"interpretationIds":[]}],
+          "preserves":[],
+          "observes":[{"text":"财务人员登记应收单号 AR-001 后能回看同一单号，只有财务可读，仓库不可读，生产重启后仍须回看同一笔应收。","sourceSpans":[{"sourceId":"source.specification","start":0,"end":55,"text":"财务人员登记应收单号 AR-001 后能回看同一单号，只有财务可读，仓库不可读，生产重启后仍须回看同一笔应收。"}],"interpretationIds":[]}],
+          "exceptions":[]
+        },
+        "mappings":[
+          {"slot":"writes","targetKind":"command","objectId":"action.receivable.post","path":"/effects/0","acceptanceIds":["acceptance.receivable.readback"],"observationIds":[]},
+          {"slot":"observes","targetKind":"query","objectId":"query.receivable.details","path":"/projection","acceptanceIds":["acceptance.receivable.readback"],"observationIds":["query.receivable.details"]}
+        ]
+      },
+      {"schema":"aisep-rdl-semantic-plan/1","id":"plan.receivable.2","obligationIds":["source-obligation.2"],"sourceSpans":[{"sourceId":"source.specification","start":56,"end":173,"text":"在固定的 4 核 CPU、8 GiB 内存验证环境中，使用 100000 条应收记录和 20 个并发只读用户，应收明细分页查询每页 50 条的 P95 响应时间不超过 2 秒，在实际系统验证阶段使用固定数据集与负载脚本测量并保存报告。"}],"actorIds":[],"operationId":null,
+        "slots":{
+          "allows":[],
+          "writes":[],
+          "preserves":[],
+          "observes":[{"text":"在固定的 4 核 CPU、8 GiB 内存验证环境中，使用 100000 条应收记录和 20 个并发只读用户，应收明细分页查询每页 50 条的 P95 响应时间不超过 2 秒，在实际系统验证阶段使用固定数据集与负载脚本测量并保存报告。","sourceSpans":[{"sourceId":"source.specification","start":56,"end":173,"text":"在固定的 4 核 CPU、8 GiB 内存验证环境中，使用 100000 条应收记录和 20 个并发只读用户，应收明细分页查询每页 50 条的 P95 响应时间不超过 2 秒，在实际系统验证阶段使用固定数据集与负载脚本测量并保存报告。"}],"interpretationIds":[]}],
+          "exceptions":[]
+        },
+        "mappings":[
+          {"slot":"observes","targetKind":"quality","objectId":"quality.receivable.details-latency","path":"/target/value","acceptanceIds":[],"observationIds":[]}
+        ]
+      }
+    ],
+    "scenarios":[
+      {"schema":"aisep-rdl-scenario/2","id":"scenario.receivable.format","name":"登记单号、财务读回、仓库拒绝","sourceRefs":["source.specification"],"acceptanceIds":["acceptance.receivable.readback"],"initialWorld":{"field.receivable.entries":[]},
+        "steps":[
+          {"id":"scenario-step.receivable.format.post","kind":"command","actionId":"action.receivable.post","actorRoles":["role.accountant"],"input":{"posting.reference":"AR-001"},"expect":{"status":"allowed","state":{"field.receivable.entries":[{"reference":"AR-001"}]}}},
+          {"id":"scenario-step.receivable.format.read","kind":"query","queryId":"query.receivable.details","actorRoles":["role.accountant"],"actorId":null,"input":{"paging.limit":50},"expect":{"status":"allowed","rows":[{"reference":"AR-001"}],"reasonCodes":[],"worldUnchanged":true}},
+          {"id":"scenario-step.receivable.format.deny","kind":"query","queryId":"query.receivable.details","actorRoles":["role.warehouse"],"actorId":null,"input":{"paging.limit":50},"expect":{"status":"denied","rows":null,"reasonCodes":["ROLE_DENIED"],"worldUnchanged":true}}
+        ]
+      }
+    ],
+    "presentationBindings":[
+      {"schema":"aisep-rdl-presentation-binding/1","id":"bind.receivable.post","kind":"command-form","controlId":"control.bind.receivable.post","targetObjectId":"action.receivable.post","actionId":"action.receivable.post","queryId":null,"inputFields":[{"controlId":"control.receivable.reference","inputFieldId":"posting.reference","control":"text"}],"resultFields":[],"columnFieldIds":[],"messageEntries":[]},
+      {"schema":"aisep-rdl-presentation-binding/1","id":"bind.receivable.list","kind":"query-list","controlId":"control.bind.receivable.list","targetObjectId":"query.receivable.details","actionId":null,"queryId":"query.receivable.details","inputFields":[{"controlId":"control.receivable.page-size","inputFieldId":"paging.limit","control":"number"}],"resultFields":[{"controlId":"control.receivable.column","fieldId":"reference","control":"text"}],"columnFieldIds":["reference"],"messageEntries":[]}
+    ],
+    "qualityMeasurements":[
+      {"schema":"aisep-rdl-quality-measurement/1","id":"measure.receivable.details-latency","qualityId":"quality.receivable.details-latency","metric":"p95-response-time","operator":"lte","target":2,"unit":"s","setup":"固定 4 核 CPU、8 GiB 内存验证环境","workload":"100000 条应收记录、20 个并发只读用户、每页 50 条","procedure":"在实际系统验证阶段运行固定数据集与负载脚本，记录端到端响应时间 P95 并保存报告","environmentEvidence":[],"sourceRefs":["source.specification"],"status":"pending_implementation_validation"}
+    ],
+    "provenance":{"schema":"aisep-rdl-provenance/1","obligations":null,"interpretations":[],"sourceRelations":[]}
+  },
+  "futureValidation":[
+    {"id":"validate.receivable.restart","kind":"production-persistence","targetIds":["query.receivable.details"],"sourceIds":["source.specification"],"sourceObligationIds":["source-obligation.1"],"environment":"实际系统验证账套和持久化存储","method":"登记 AR-001，重启服务后以财务角色查询","criterion":"重启后可回看同一单号 AR-001"}
+  ]
+}

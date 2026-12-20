@@ -1,0 +1,201 @@
+{
+  "obligations": [
+    {
+      "id": "obl.local-defect-board",
+      "clauseIds": ["clause.source.user.1.0.48"],
+      "kind": "behavior",
+      "actors": ["Team member"],
+      "summary": "Provide a local defect board for the team's playtest-discovered issues.",
+      "constraint": "The board is local and is the place where playtest issues are tracked instead of remaining buried in chat.",
+      "sourceQuote": "想做个本地缺陷板"
+    },
+    {
+      "id": "obl.register-defect",
+      "clauseIds": ["clause.source.user.1.0.48"],
+      "kind": "behavior",
+      "actors": ["Team member"],
+      "summary": "Allow team members to register playtest-discovered defects on the board.",
+      "constraint": "Registration is part of the defect-board workflow for issues found during playtesting.",
+      "sourceQuote": "来登记、认领、修复和复测"
+    },
+    {
+      "id": "obl.claim-defect",
+      "clauseIds": ["clause.source.user.1.0.48"],
+      "kind": "behavior",
+      "actors": ["Team member"],
+      "summary": "Allow a registered defect to be claimed by a team member.",
+      "constraint": "Claiming is part of the defect-board workflow.",
+      "sourceQuote": "来登记、认领、修复和复测"
+    },
+    {
+      "id": "obl.fix-defect",
+      "clauseIds": ["clause.source.user.1.0.48"],
+      "kind": "behavior",
+      "actors": ["Team member"],
+      "summary": "Support a fixing step for claimed defects.",
+      "constraint": "Fixing is part of the defect-board workflow.",
+      "sourceQuote": "来登记、认领、修复和复测"
+    },
+    {
+      "id": "obl.retest-defect",
+      "clauseIds": ["clause.source.user.1.0.48"],
+      "kind": "behavior",
+      "actors": ["Team member"],
+      "summary": "Support retesting for defects that have entered the verification step.",
+      "constraint": "Retesting is part of the defect-board workflow.",
+      "sourceQuote": "来登记、认领、修复和复测"
+    },
+    {
+      "id": "obl.developer-no-self-close",
+      "clauseIds": ["clause.source.user.intakeAnswers.0.19"],
+      "kind": "permission",
+      "actors": ["Developer"],
+      "summary": "A developer must not close a defect directly.",
+      "constraint": "Developers have no self-close capability; closure must be gated by a tester's passing retest.",
+      "sourceQuote": "开发不能自己关闭"
+    },
+    {
+      "id": "obl.tester-pass-gate",
+      "clauseIds": ["clause.source.user.intakeAnswers.0.19"],
+      "kind": "invariant",
+      "actors": ["Tester"],
+      "summary": "A defect may be closed only after a tester's retest passes.",
+      "constraint": "A passing tester retest is mandatory before closure.",
+      "sourceQuote": "必须测试员复测通过"
+    },
+    {
+      "id": "obl.failed-retest-reopen",
+      "clauseIds": ["clause.source.user.intakeAnswers.19.43"],
+      "kind": "behavior",
+      "actors": ["Tester", "Defect board"],
+      "summary": "When a tester's retest fails, the defect enters Reopened status.",
+      "constraint": "A failed retest changes the defect status to Reopened.",
+      "sourceQuote": "复测不通过进入已重开"
+    },
+    {
+      "id": "obl.failed-retest-retain-owner",
+      "clauseIds": ["clause.source.user.intakeAnswers.19.43"],
+      "kind": "behavior",
+      "actors": ["Defect owner", "Defect board"],
+      "summary": "A failed retest keeps the original owner assigned and responsible for continuing the fix.",
+      "constraint": "The original owner is retained and continues fixing the defect after reopening.",
+      "sourceQuote": "保留原负责人，由他继续修"
+    },
+    {
+      "id": "obl.registration-fields",
+      "clauseIds": ["clause.source.user.intakeAnswers.43.80"],
+      "kind": "behavior",
+      "actors": ["Submitter"],
+      "summary": "Defect registration records summary, version, module, severity, reproduction steps, and submitter.",
+      "constraint": "A defect record contains those six listed registration fields.",
+      "sourceQuote": "登记缺陷简述、版本、模块、严重级别（阻断、严重、一般）、复现步骤、提交人。"
+    },
+    {
+      "id": "obl.severity-levels",
+      "clauseIds": ["clause.source.user.intakeAnswers.43.80"],
+      "kind": "invariant",
+      "actors": ["Submitter", "Defect board"],
+      "summary": "Defect severity must be one of Blocker, Major, or Normal.",
+      "constraint": "Only the three stated severity levels are allowed.",
+      "sourceQuote": "严重级别（阻断、严重、一般）"
+    },
+    {
+      "id": "obl.sequential-defect-id",
+      "clauseIds": ["clause.source.user.intakeAnswers.80.94"],
+      "kind": "behavior",
+      "actors": ["Defect board"],
+      "summary": "Assign sequential defect identifiers beginning with BUG-0001.",
+      "constraint": "Start with BUG-0001 and increment the sequence for each new defect in order.",
+      "sourceQuote": "按BUG-0001依次递增。"
+    }
+  ],
+  "gaps": [
+    {
+      "id": "gap.claim-authority",
+      "question": "How should an unclaimed defect receive an owner?",
+      "reason": "The request requires a claim step and refers to an original owner, but does not specify who may claim or assign defects.",
+      "kind": "design-choice",
+      "required": false,
+      "options": [
+        {
+          "id": "any-team-member-claims",
+          "label": "Self-claim by any member",
+          "text": "Any team member can claim an unclaimed defect and becomes its owner."
+        },
+        {
+          "id": "tester-assigns-owner",
+          "label": "Tester assigns owner",
+          "text": "A tester assigns an owner before the defect enters fixing."
+        }
+      ]
+    },
+    {
+      "id": "gap.closure-trigger",
+      "question": "After a tester records a passing retest, should closure happen automatically or through an explicit close action?",
+      "reason": "The source requires a passing tester retest and forbids developer self-closing, but does not say whether that pass closes the defect immediately or enables a separate closure step.",
+      "kind": "design-choice",
+      "required": false,
+      "options": [
+        {
+          "id": "auto-close-on-pass",
+          "label": "Close automatically on pass",
+          "text": "Recording a passing tester retest immediately changes the defect to Closed."
+        },
+        {
+          "id": "tester-explicit-close",
+          "label": "Tester closes after pass",
+          "text": "A tester records the pass, and a separate tester close action completes closure."
+        }
+      ]
+    },
+    {
+      "id": "gap.self-retest-policy",
+      "question": "May a defect's developer owner also perform the retest that authorizes closure?",
+      "reason": "The source separates the developer closure prohibition from tester retest approval, but does not state whether one person who is both a developer and a tester can pass their own defect.",
+      "kind": "design-choice",
+      "required": false,
+      "options": [
+        {
+          "id": "another-tester",
+          "label": "Different tester required",
+          "text": "The defect owner cannot perform the closure-authorizing retest; another tester must pass it."
+        },
+        {
+          "id": "owner-as-tester",
+          "label": "Owner may act as tester",
+          "text": "If the owner also holds the tester role, they may record the passing retest for their own defect."
+        }
+      ]
+    }
+  ],
+  "knowledgeQuestions": [],
+  "decisions": [
+    {
+      "text": "Developers cannot close defects directly; closure is allowed only after a tester's retest passes.",
+      "rationale": "This preserves the stated separation between developer fixing and tester verification authority.",
+      "sourceQuote": "开发不能自己关闭，必须测试员复测通过"
+    },
+    {
+      "text": "A failed retest reopens the defect and keeps the original owner responsible for the next fix.",
+      "rationale": "This preserves both the reopened state and continuity of ownership after verification fails.",
+      "sourceQuote": "复测不通过进入已重开并保留原负责人，由他继续修"
+    },
+    {
+      "text": "Registration captures summary, version, module, severity, reproduction steps, and submitter, with severity restricted to the three stated levels.",
+      "rationale": "These are the explicit mandatory registration data and severity choices in the source.",
+      "sourceQuote": "登记缺陷简述、版本、模块、严重级别（阻断、严重、一般）、复现步骤、提交人。"
+    },
+    {
+      "text": "New defects receive sequential identifiers beginning at BUG-0001.",
+      "rationale": "This directly implements the stated identifier starting point and increasing sequence.",
+      "sourceQuote": "按BUG-0001依次递增。"
+    }
+  ],
+  "clauseStatuses": [
+    {"clauseId": "clause.source.user.1.0.48", "status": "covered"},
+    {"clauseId": "clause.source.user.intakeAnswers.0.19", "status": "covered"},
+    {"clauseId": "clause.source.user.intakeAnswers.19.43", "status": "covered"},
+    {"clauseId": "clause.source.user.intakeAnswers.43.80", "status": "covered"},
+    {"clauseId": "clause.source.user.intakeAnswers.80.94", "status": "covered"}
+  ]
+}

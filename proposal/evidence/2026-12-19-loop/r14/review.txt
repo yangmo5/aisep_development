@@ -1,0 +1,463 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第十四轮 T9 并行试用。真实隔离浏览器将构建暂停在发布前。V2 审批后生成中，用户可以用原入口在独立副本上预览老师直发，不能在 V2 运行结束前采用。刷新后继续试，试填数据不进入原工作版，发布只用 V2，结束后用户主动采用为 V3。审批、构建和部署必须使用已有核对入口。默认在 run 进行时延后昂贵的 lifecycle 状态读取。Neon 请审查本轮代码，找在普通 Studio 的可达路径下仍会被错标、提前采用、非预期模型调用、丢草稿或卡住的主要风险，给可重现反例。
+
+--- code\agent-v1\server\index.mjs
++++ code\agent-v1\server\index.mjs
+@@ -1073,15 +1073,18 @@
+     if (!project) throw new HttpError(404, "Project not found.", 'not-found');
+     return project;
+   }
+ 
+-  // A confirmed release is immutable. An idle project can still preview and adopt
+-  // changes to its own working space through the existing revision-bound review.
+-  function requireEditablePrototype(pid,code) {
++  // A preview forks trial data and leaves the approved input untouched. Only
++  // the linked-display preview uses this route during an application build.
++  function requireEditablePrototype(pid,code,previewOnly=false) {
+     const project=requireProject(pid);
+     if(isRdlProject(project)&&project.rdlMode.packageIdentity.source!=='confirmed-space-release')
+       throw new HttpError(409,'This imported package has no editable project source.',code);
+-    if(runService.activeFor(pid)||state.verifying.has(pid)||state.deploying.has(pid))
++    const active=runService.activeFor(pid);
++    const canFork=previewOnly&&active&&project.rdlMode?.packageIdentity?.source==='confirmed-space-release'&&
++      project.activeRunId===active.runId&&store.readRun(pid,active.runId)?.rdl?.developmentInputHash===project.rdlMode.developmentInputHash;
++    if((active&&!canFork)||state.verifying.has(pid)||state.deploying.has(pid))
+       throw new HttpError(409,'Wait for the active project operation to finish before editing.',code);
+     return project;
+   }
+ 
+@@ -1472,9 +1475,9 @@
+     }
+     normalizedHarnessImages(images);
+   }
+ 
+-  function startRun(project, { prompt, continuation = null, images = [], inputHash = null }) {
++  function startRun(project, { prompt, continuation = null, images = [], inputHash = null, businessVersion = null }) {
+     let fresh = store.readProject(project.id) || project;
+     let useHarness = usesDeepSeekHarness(fresh);
+     assertHarnessAdmission(fresh, images);
+     const executionImages = useHarness ? normalizedHarnessImages(images)
+@@ -1542,9 +1545,9 @@
+     const scaffoldModelAuthor = Boolean(!compiledOnly && developmentSource?.record?.input?.applicationProfile?.schema === APPLICATION_PROFILE_SCHEMA_V3 && modelClient && modelConfigured);
+     if (compiledOnly || scaffoldModelAuthor) useHarness = true;
+     let run;
+     try {
+-      run = runService.begin(project, { prompt: effectivePrompt, continuation, images, inputHash,
++      run = runService.begin(project, { prompt: effectivePrompt, continuation, images, inputHash, businessVersion,
+         model: compiledOnly ? 'local' : scaffoldModelAuthor ? modelSelection.model : useHarness ? harnessConfig.model : modelSelection.model });
+     } catch (err) {
+       if (err && err.code === 'busy') throw new HttpError(409, 'busy', 'busy');
+       throw err;
+@@ -2142,13 +2145,14 @@
+       } catch (error) {
+         throw knowledgeHttpError(error);
+       }
+     }
+-    let inputHash = null;
++    let inputHash = null, businessVersion = null;
+     if (project.rdlMode?.packageIdentity?.source === 'confirmed-space-release') {
+       try {
+         const {record} = readCurrentDevelopmentInput(projectDir, project, {expectedDevelopmentInputHash: body.expectedDevelopmentInputHash});
+         inputHash = record.input.inputHash;
++        businessVersion = record.input.businessVersion?.id ?? null;
+       } catch (error) {
+         throw new HttpError(error.status ?? 409, error.message, error.code ?? 'DEVELOPMENT_INPUT_INVALID');
+       }
+     } else if (Object.hasOwn(body, 'expectedDevelopmentInputHash')) {
+@@ -2178,9 +2182,9 @@
+         pendingChangeAt: nowIso(),
+         changeState: 'open',
+       }));
+     }
+-    const run = startRun(fresh, { prompt: text, images, inputHash });
++    const run = startRun(fresh, { prompt: text, images, inputHash, businessVersion });
+     sendJson(res, 202, { accepted: true, runId: run.id });
+   }
+ 
+   // The HTTP route registers the same closed action/field contract as the service and
+@@ -4447,13 +4451,13 @@
+ 
+     if (segments.length === 5 && sub === 'requirement-space' && ['collection-view','linked-display','surface-change','collection-rules'].includes(segments[4])) {
+       if(method!=='POST')throw new HttpError(405,'method-not-allowed','method-not-allowed');
+       const body=await readJsonBody(req);
+-      const project=requireEditablePrototype(pid,'VIEW_LOCKED');
+       const changeView=segments[4]==='collection-rules'?(await import('./core/collection-rules.mjs')).changeCollectionRules:
+         segments[4]==='surface-change'?(await import('./core/surface-change.mjs')).changeSurface:
+         segments[4]==='linked-display'?(await import('./core/linked-display-change.mjs')).changeLinkedDisplay:
+         (await import('./core/collection-view-change.mjs')).changeCollectionView;
++      const project=requireEditablePrototype(pid,'VIEW_LOCKED',segments[4]==='linked-display'&&body?.mode==='preview');
+       const controller=new AbortController();
+       res.once('close',()=>{if(!res.writableFinished)controller.abort();});
+       try {
+         const client=body?.mode==='preview'?createRequirementsWorkflow({projectDir:store.projectDir(pid),projectId:pid,
+
+--- code\agent-v1\server\core\run-service.mjs
++++ code\agent-v1\server\core\run-service.mjs
+@@ -63,9 +63,9 @@
+     });
+   }
+ 
+   /** 显式 scope 用于内部任务；其指令不作为 user_message 来源证据。attach 后才算 active。 */
+-  begin(project, { prompt, continuation = null, images = [], model = this.modelName, scope = null, inputHash = null } = {}) {
++  begin(project, { prompt, continuation = null, images = [], model = this.modelName, scope = null, inputHash = null, businessVersion = null } = {}) {
+     if (this.active) throw new RunBusyError();
+     const attachments = images.map(({ dataUrl, ...meta }) => meta);
+     const run = this.store.createRun(project.id, {
+       prompt,
+@@ -103,8 +103,9 @@
+         ...(scope ? { scope } : {}),
+         ...(rdlRun || {}),
+         // Keep the canonical semantic input separate from the exact adopted file digest.
+         ...(rdlRun && inputHash ? {inputHash} : {}),
++        ...(rdlRun && inputHash && /^V[1-9]\d*$/u.test(businessVersion) ? {businessVersion} : {}),
+         ...(continuation ? { continuation } : {}),
+       });
+       started = true;
+       this.events.append(project.id, run.id, scope ? 'internal_message' : 'user_message', {
+
+--- code\agent-v1\ui\shared\project-session.js
++++ code\agent-v1\ui\shared\project-session.js
+@@ -45,9 +45,9 @@
+   let observedRunSeq = 0;
+   let state = empty('');
+   function empty(projectId) {
+     return {projectId, lifecycle: null, events: [], lastSeq: 0, interactionPhase: 'requirements', phaseReady: false,
+-      loading: false, busy: null, error: null, connection: 'idle', observedRun: null,
++      loading: false, busy: null, error: null, connection: 'idle', observedRun: null, previewSource: null,
+       buildInspection: null, buildInspectionLoading: false, buildInspectionError: null,
+       lifecycleStale: true, lifecycleRefreshPending: false};
+   }
+   const context = () => ({projectId: state.projectId, generation});
+@@ -55,9 +55,9 @@
+   const base = identity => '/api/projects/' + encodeURIComponent(identity.projectId);
+   const snapshot = () => clone(state);
+   const emit = () => { if (!destroyed) onState?.(snapshot()); };
+   function updatePhase() {
+-    const source = state.lifecycle;
++    const source = state.previewSource ? {interactionPhase:'development'} : state.lifecycle;
+     const phase = ['requirements', 'development', 'delivered'].includes(source?.interactionPhase)
+       ? source.interactionPhase : source?.development?.current === true
+         ? source.delivery?.confirmed === true ? 'delivered' : 'development' : 'requirements';
+     state.interactionPhase = phaseOverride ?? phase;
+@@ -231,8 +231,9 @@
+     if (value?.schema !== 'aisep-project-lifecycle/1') throw fail('LIFECYCLE_SCHEMA_INVALID', 'The project lifecycle is unavailable.');
+     if (value.projectId !== identity.projectId) throw fail('LIFECYCLE_PROJECT_MISMATCH', 'The lifecycle belongs to another project.');
+     if (ticket === readVersion) {
+       state.lifecycle = value;
++      state.previewSource = null;
+       state.buildInspection = state.buildInspectionError = null;
+       state.buildInspectionLoading = false;
+       observeLifecycleRun(value);
+       state.lifecycleStale = state.lifecycleRefreshPending = deferLifecycle();
+@@ -256,8 +257,21 @@
+     state.events = [...state.events, ...accepted].sort((a, b) => a.seq - b.seq);
+     state.lastSeq = Math.max(state.lastSeq, ...accepted.map(event => event.seq));
+     let refresh = false;
+     for (const event of accepted) refresh = observeRunEvent(event) || refresh;
++    // On reload, the ordinary lifecycle read waits for generation to finish.
++    // Bind a discussion preference to the admitted input without granting
++    // authority to build, approve or deploy from events.
++    if (deferLifecycle() && state.previewSource?.runId !== state.observedRun.id) {
++      const runId=state.observedRun.id;
++      const pin=state.events.findLast(e=>e.runId===runId&&e.type==='run_started')?.payload;
++      state.previewSource=null;
++      if(pin?.packageIdentity?.source==='confirmed-space-release'&&hashPattern.test(pin.inputHash)&&hashPattern.test(pin.developmentInputHash)){
++        state.previewSource={runId,inputHash:pin.inputHash,version:/^V[1-9]\d*$/u.test(pin.businessVersion)?pin.businessVersion:null};
++        restorePhase({development:{inputHash:pin.inputHash}},identity);
++        updatePhase();
++      }
++    }
+     if (refresh || deferLifecycle()) scheduleRefresh(identity);
+     for (const event of accepted) onEvent?.(clone(event));
+     emit();
+   }
+@@ -504,20 +518,21 @@
+   function setInteractionPhase(phase = null) {
+     if (destroyed) return;
+     if (phase !== null && phase !== 'requirements') throw new TypeError('Only an explicit requirements override is supported.');
+     const identity = context();
+-    const key = phaseKey(identity.projectId, state.lifecycle?.development?.inputHash);
++    const inputHash=state.previewSource?.inputHash??state.lifecycle?.development?.inputHash;
++    const key = phaseKey(identity.projectId, inputHash);
+     if (phase === null) {
+       removePhase(phaseOverrideKey || key, identity);
+       phaseOverrideKey = null;
+       restoredPhaseKey = key;
+     } else {
+       phaseOverrideKey = key;
+       restoredPhaseKey = key;
+-      if (key) savePhase(key, state.lifecycle.development.inputHash, identity);
++      if (key) savePhase(key, inputHash, identity);
+     }
+     phaseOverride = phase;
+-    state.phaseReady = Boolean(state.lifecycle);
++    state.phaseReady = Boolean(state.lifecycle||state.previewSource);
+     updatePhase();
+     emit();
+   }
+   function destroy() {
+
+--- code\agent-v1\ui\studio\studio.js
++++ code\agent-v1\ui\studio\studio.js
+@@ -194,10 +194,12 @@
+       const wasDiscussing = canDiscussRequirements();
+       projectFlow = snapshot;
+       if (state.view?.textRangeReview && wasDiscussing !== canDiscussRequirements()) renderUnderstanding();
+       conversation?.setEngineeringEvents(snapshot.events,snapshot.lifecycle?.execution);
+-      refs.iterate.hidden = !snapshot.lifecycle || snapshot.interactionPhase === 'requirements';
+-      refs.iterate.disabled = Boolean(snapshot.loading || snapshot.busy || snapshot.phaseReady === false || snapshot.lifecycle?.execution?.activeRun);
++      refs.iterate.hidden = !(snapshot.lifecycle||snapshot.previewSource) || snapshot.interactionPhase === 'requirements';
++      refs.iterate.disabled = !canIterate(snapshot);
++      canvas?.rulePreview?.syncBuild?.();
++      restoreTrialCopy(canvas);
+       renderWorkspaceTasks();
+       renderApp();
+       refs.chat.dataset.phase = snapshot.interactionPhase;
+       updateComposerHint(snapshot.interactionPhase);
+@@ -603,8 +605,9 @@
+     },
+     previewLimit:(text,onApplied,context,onUnrepresented,explicit=false)=>{
+       if(!canvas||!canDiscussRequirements()||explicit&&state.comparison)return false;
+       const request=displayRequest(text,canvas.trial);
++      if(projectFlow?.previewSource&&!['capacity','design','visual','flow','transaction','repeat','rules','activity'].includes(request))return false;
+       // An incidental record selection must not change how we interpret a
+       // complete, unambiguous project rule. Explicit feedback stays in scope.
+       const transaction=request==='repeat'?canvas.trial.businessRules.find(r=>r.kind==='handoff'):
+         request==='transaction' && canvas.trial.businessRules.find(r=>r.kind==='charge');
+@@ -654,9 +657,10 @@
+     onLocateReference: locateReference,
+     isCurrentReference: currentReference,
+     api: apiJson,
+     getInteractionPhase: () => projectFlow?.interactionPhase || 'unknown',
+-    isInteractionReady: () => Boolean(projectFlow?.lifecycle && projectFlow.phaseReady !== false),
++    isInteractionReady: () => Boolean((projectFlow?.lifecycle || projectFlow?.previewSource) && projectFlow.phaseReady !== false),
++    previewOnly:()=>Boolean(projectFlow?.previewSource),
+     sendEngineering: fields => lifecycle?.sendEngineering(fields),
+     answerEngineering: (id, answer) => lifecycle?.answerQuestion(id, answer),
+   });
+   refs.chat.addEventListener('requirements-candidate', event => {
+@@ -881,10 +885,19 @@
+   if (action) params.set('action', action);
+   return '/ui/space/workbench.html?' + params;
+ }
+ 
++function canIterate(flow){
++  return Boolean(flow&&(flow.lifecycle||flow.previewSource)&&flow.phaseReady!==false&&!flow.loading&&!flow.busy&&
++    (!flow.lifecycle?.execution?.activeRun||flow.previewSource));
++}
++function restoreTrialCopy(identity){
++  if(!identity?.trial||identity.checkedCopy||identity.rulePreview||state.comparison||state.review||!canDiscussRequirements())return;
++  identity.checkedCopy=true;
++  const saved=savedComparison(identity);if(saved)openRuleCopy(identity,saved.text,null,null,saved);
++}
+ function openRuleCopy(identity,text,onApplied,analyze,saved){
+-  void previewWorkspace({identity,text,saved,kind:saved?.data.rule.kind??displayRequest(text,identity.trial),api:apiJson,url:spaceBase(identity.project),el,button,tr,chat:conversation,
++  void previewWorkspace({identity,text,saved,building:()=>projectFlow?.previewSource?projectFlow.previewSource.version||true:null,kind:saved?.data.rule.kind??displayRequest(text,identity.trial),api:apiJson,url:spaceBase(identity.project),el,button,tr,chat:conversation,
+     view:state.view,host:refs.prototype,translation:state.translation,current:()=>canvas===identity&&identity.project===state.projectId,
+     mount:mountBusinessPrototype,refresh:ruleApplied(identity,onApplied),analyze,report:message=>setStatus('error',message),
+     update:(reset=false)=>{syncNavigation();syncProjectSummary();conversation?.syncTrialReference();if(reset)refs.canvasContent.scrollTop=0;}});
+ }
+@@ -932,12 +945,9 @@
+       if (canvas !== identity) return;
+       const first=!identity.trial;
+       if(!first && ['roleId','participant','personaId'].some(key=>identity.trial[key]!==trial[key]))conversation?.changeTrialUser();
+       identity.trial = trial;
+-      if(first&&!state.comparison&&!state.review&&canDiscussRequirements()){
+-        const saved=savedComparison(identity);
+-        if(saved)openRuleCopy(identity,saved.text,null,null,saved);
+-      }
++      if(first)restoreTrialCopy(identity);
+       syncWorkspace();
+       if (state.review) void syncReleaseContext(false);
+       renderStatus();
+       renderUnderstanding();
+@@ -1026,9 +1036,9 @@
+   const url=deployed&&flow.permittedActions?.openSystem&&flow.deployment?.status==='running'?safeProjectSystemUrl(flow.deployment.url,locale,deployed):'';
+   const canDeploy=deployed&&flow.permittedActions?.deploy;
+   const recheck=flow&&state.releases?.versions?.some(v=>v.needsReview)&&!findRelease()&&
+     !flow.execution?.activeRun&&!projectFlow.busy&&projectFlow.phaseReady!==false&&!canDeploy;
+-  const building=!recheck&&flow&&['development','verification'].includes(projectFlow.interactionPhase);
++  const building=Boolean(projectFlow?.previewSource)||!recheck&&flow&&['development','verification'].includes(projectFlow.interactionPhase);
+   const idle=!canvas?.rulePreview&&!state.comparison&&!review&&['prototype','understanding'].includes(active);
+   const previous=previousApplicationUrl(flow,state.projectId);
+   const installed=url||previous;
+   refs.appEntry.hidden=!idle||!installed;
+@@ -1131,9 +1141,9 @@
+ }
+ 
+ function openReview(trigger) {
+   if (canvas?.rulePreview){setTab('prototype');return;}
+-  if (!canDiscussRequirements()) return;
++  if (!canDiscussRequirements()||projectFlow?.previewSource) return;
+   if (!state.review) reviewReturnFocus = trigger || document.activeElement;
+   rememberCanvasScroll();
+   state.review = true;
+   updateUrl();
+@@ -1154,9 +1164,9 @@
+ }
+ 
+ function canDiscussRequirements() {
+   return Boolean(state.projectId && state.view?.workingDraft && !state.loading && projectFlow?.projectId === state.projectId &&
+-    projectFlow.lifecycle && projectFlow.phaseReady !== false && projectFlow.interactionPhase === 'requirements' && !projectFlow.busy);
++    (projectFlow.lifecycle||projectFlow.previewSource) && projectFlow.phaseReady !== false && projectFlow.interactionPhase === 'requirements' && !projectFlow.busy);
+ }
+ 
+ function revealConversation() {
+   if (refs.leftPane?.hidden) refs.toggleChat?.click();
+@@ -2054,9 +2064,9 @@
+     if (refs.projectSelect.value) void selectProject(refs.projectSelect.value);
+     else goLanding();
+   });
+   refs.iterate.addEventListener('click', () => {
+-    if (!projectFlow?.lifecycle || projectFlow.phaseReady === false || projectFlow.loading || projectFlow.busy || projectFlow.lifecycle.execution?.activeRun) return;
++    if (!canIterate(projectFlow)) return;
+     lifecycle?.setInteractionPhase('requirements');
+     setTab('prototype');
+     focusChat();
+   });
+
+--- code\agent-v1\ui\studio\workspace-preview.js
++++ code\agent-v1\ui\studio\workspace-preview.js
+@@ -76,9 +76,9 @@
+   const impact=i.over?tr(`有 ${i.over} 组已超上限，可以查看，不能再加。`,`${i.over} groups are over the limit. You can still read them, but cannot add more. `):'';
+   const tryIt=i.available?tr(`还有 ${i.available} 组有空位，可以在右侧试着填满，再加一次看看。`,`Try filling one of the ${i.available} groups with room, then add one more.`):tr('右侧是副本，可以放心试填。','Try it in the copy on the right.');
+   return {message:lead+count+impact+'\n\n'+tryIt,lines:[tr(`复制了当前可见的 ${i.groups} 组记录。`,`Copied ${i.groups} visible groups.`),tr(`回放了 ${checks.count} 个场景，核对了满额拒绝和不同组互不影响。`,`Replayed ${checks.count} scenarios, including rejection at capacity and independent groups.`),tr('只在采用后更新规则。试填内容不会带回。','Only the rule is applied. Test entries stay in the copy.')]};
+ }
+-export async function previewWorkspace({identity,text,saved,kind,api,url,el,button,tr,chat,view,host,translation,current,mount,refresh,update,report,analyze}){
++export async function previewWorkspace({identity,text,saved,building=()=>null,kind,api,url,el,button,tr,chat,view,host,translation,current,mount,refresh,update,report,analyze}){
+   if(identity.rulePreview)return;
+   const {revision,hash}=identity.working,working={revision,hash},key=storageKey(identity);
+   const requestId=saved?.requestId??'apply.'+crypto.randomUUID();
+   const visual=kind==='visual',controller=new AbortController();
+@@ -105,22 +105,34 @@
+     const design=['design','flow'].includes(data.rule.kind);
+     const note=el('div',{class:'lr-preview-info'},el('strong',{text:data.rule.kind==='activity'?tr('试用副本 · 活动与提醒变更','Preview · Activity & reminder update'):data.rule.kind==='repeat'?tr(`试用副本 · ${data.rule.verb}规则`,'Preview · Retry policy'):data.rule.kind==='transaction'?tr('试用副本 · 结算规则','Preview · Transaction rules'):data.rule.kind==='rules'?tr('试用副本 · 业务规则变更','Preview · Rule change'):visual?tr('试用副本 · 自定义视图','Preview · Custom view'):design?tr('试用副本 · 布局预览','Preview · Layout'):tr(`试用副本 · 每个${data.impact.parent}上限 ${data.rule.limit}`,`Preview · Limit ${data.rule.limit} per ${data.impact.parent}`)}),el('span',{text:tr('尚未采用。原数据保留，试填不带回。','Not applied. Existing records stay. Test entries stay here.')}));
+     const discard=button(tr('放弃','Discard'),()=>{if(!busy)close('discard');},{testId:'discard-rule'});
+     const apply=button(tr('采用变更','Apply change'),async()=>{
+-      if(!valid()||busy||!ready)return;
++      if(!valid()||busy||!ready||building()||!viewReady||stale)return;
+       busy=apply.disabled=discard.disabled=true;
+       try{
+         const result=await send({mode:'adopt',receipt:data.receipt,requestId});
+         if(!valid())return;
+         close('apply');await refresh(result,true);
+       }catch(error){
+         if(!valid())return;
+-        busy=apply.disabled=discard.disabled=false;
+-        const stale=['TRIAL_STALE','EVOLUTION_STALE','EVOLUTION_WORK_STALE'].includes(error.code);
+-        if(stale)apply.disabled=true;
++        busy=discard.disabled=false;
++        stale=['TRIAL_STALE','EVOLUTION_STALE','EVOLUTION_WORK_STALE'].includes(error.code);
++        syncBuild();
+         note.lastChild.textContent=stale?tr('工作版已变化，请放弃后重新预览。','Working data changed. Discard this preview and try again.'):error.message;
+       }
+     },{primary:true,disabled:true,testId:'apply-rule'});
++    let viewReady=!visual,stale=false,lastBuild;
++    const normal=note.lastChild.textContent;
++    function syncBuild(){
++      const active=building();
++      apply.disabled=Boolean(!ready||busy||stale||!viewReady||active);
++      if(active!==lastBuild&&!stale){
++        const version=typeof active==='string'?active:tr('当前版本','the current version');
++        note.lastChild.textContent=active?tr(`正在生成 ${version}。可以先试，生成结束后再采用。`,`Building ${version}. Try changes now and apply once it finishes.`):normal;
++        lastBuild=active;
++      }
++    }
++    identity.rulePreview.syncBuild=syncBuild;syncBuild();
+     const root=el('div',{class:'studio-prototype'});
+     panel=el('section',{class:'lr-preview','data-testid':'rule-preview'},el('header',{class:'lr-preview-head'},note,discard,apply),root);
+     identity.rulePreview.working=data.working;
+     identity.prototypeHost.hidden=true;host.append(panel);update(true);
+@@ -132,17 +144,17 @@
+     };
+     instance=mount({root,project:identity.project,view:{...view,workingDraft:data.working,linkedDisplay:visual?{...view.linkedDisplay,...data.rule,kind:data.rule.child?'count':'layout',plot:null,bars:false,order:null}:design?{...view.linkedDisplay,layout:data.rule.layout,view:data.rule.view}:view.linkedDisplay},translation,previewKey:data.comparison,api:trialApi,
+       onVisualReady:visual?ok=>{
+         if(!valid())return;
+-        apply.disabled=!ok||busy;
++        viewReady=ok;syncBuild();
+         if(!ok)note.lastChild.textContent=tr('视图无法显示，放弃后可以修改原话重试。','This view could not be displayed. Discard to edit your request.');
+       }:null,
+       onLoadError:()=>{if(valid()&&!ready){close('error');report(tr('试用副本无法打开，请重新发送。','Could not open the copy. Send the request again.'));}},
+       onTrialChanged:trial=>{
+         if(!valid())return;
+         identity.rulePreview.trial=trial;update();
+         if(ready)return;
+-        ready=true;apply.disabled=visual;
++        ready=true;syncBuild();
+         const {message,lines}=describe(data,tr,text,saved?identity.trial:trial);
+         const time=reply.finish(message,lines);
+         try{sessionStorage.setItem(key,JSON.stringify({text,data,requestId,time}));sessionStorage.setItem('aisep.elapsed:'+data.receipt.candidateId,JSON.stringify(time));}catch{}
+       }});
+
+--- code\agent-v1\ui\space\conversation.js
++++ code\agent-v1\ui\space\conversation.js
+@@ -45,9 +45,9 @@
+ }
+ 
+ // The conversation stays mounted when the prototype or detail view is rerendered.
+ export function mountRequirementsConversation({root, canvas = null, getProject, getWorkingHash, getWorking, getAppliedFeedback=()=>[], createProject, refreshWorkbench, onSubmissionComplete = null, previewLimit = null, localQuestion = null, currentTrialReference = null, explainSelection = null, getCaseProfileId = null, onLocateReference = null, isCurrentReference = null, getTranslation = createTranslator,
+-  getInteractionPhase = () => 'requirements', isInteractionReady = () => true, sendEngineering = null, answerEngineering = null, api,
++  getInteractionPhase = () => 'requirements', isInteractionReady = () => true, previewOnly = () => false, sendEngineering = null, answerEngineering = null, api,
+   draftStorage = {load:loadConversationDraft,save:saveConversationDraft}, createEngineeringView = options => new ConversationView(options)}) {
+   const log = root.querySelector('#hci-conversation-log');
+   const workflowCandidate = root.querySelector('#studio-conversation-workflow');
+   const workflowHost = workflowCandidate?.dataset.workflowCard === 'true' ? workflowCandidate : null;
+@@ -1303,8 +1303,12 @@
+   async function submit(fields) {
+     if (activeSubmission || pendingQuestionSubmission) return;
+     if(!isInteractionReady()){statusLine(getTranslation().locale==='zh-CN'?'正在读取项目进度，输入已保留。请稍后发送。':'Loading project progress. Your draft is kept. Please send it in a moment.');return false;}
+     const phase=getInteractionPhase();
++    if (previewOnly()&&phase==='requirements'){
++      statusLine(getTranslation().locale==='zh-CN'?'这条修改需要完整分析。输入已保留，当前生成结束后可以再发送。':'This change needs a full review. Your draft is kept. Send it once generation finishes.');
++      return false;
++    }
+     if (phase !== 'requirements' && fields.reference?.presentation) {
+       statusLine('Start a new requirements discussion to change the prototype. Your feedback is kept in the composer.');
+       return false;
+     }
+
+--- code\agent-v1\ui\shared\conversation-content.js
++++ code\agent-v1\ui\shared\conversation-content.js
+@@ -126,12 +126,16 @@
+   return narrative((turn.status === 'blocked' && blocker?.message) || result.message || result.summary || blocker?.message || '');
+ }
+ 
+ export function engineeringMessage(event,locale='en',start,execution) {
++  const source=start?.payload;
++  const version=start?.type==='run_started'&&event.runId&&event.runId===start.runId&&/^V[1-9]\d*$/u.test(source?.businessVersion)&&
++    [source.inputHash,source.developmentInputHash].every(h=>/^[a-f0-9]{64}$/u.test(h))?source.businessVersion:'';
++  const prefix=version?`${version} · `:'';
+   if(isGeneratedRequest(event,start,execution))return {author:'user',text:locale==='zh-CN'?'根据已确认的需求生成应用':'Build the app from the confirmed requirements'};
+   if(['deepseek','local','internal'].includes(event.payload?.executor)){
+     if(event.type==='run_finished'&&event.payload.executor==='local'&&event.payload.status==='completed'){
+-      return {author:'assistant',text:locale==='zh-CN'?'应用已生成，工程检查通过了。可以在右侧部署到这台电脑，登录后再核对实际业务。':'The app passed its engineering checks. Deploy it on this computer, then sign in to check the workflow.'};
++      return {author:'assistant',text:prefix+(locale==='zh-CN'?'应用已生成，工程检查通过了。':'The app was built and passed its engineering checks.')};
+     }
+     // The full executor transcript is rendered in the engineering panel.
+     if(event.type==='assistant_message')return null;
+     if(event.type==='run_finished'){
+@@ -139,9 +143,9 @@
+         completed:['应用生成已完成，等待验收。','Generation completed. Delivery acceptance is pending.'],
+         stopped:['已停止生成。','Generation stopped.'],
+         failed:['生成未完成，可在工程里查看原因。','Generation failed. Open Engineering for details.'],
+       }[event.payload.status];
+-      if(message)return {author:'assistant',text:message[locale==='zh-CN'?0:1]};
++      if(message)return {author:'assistant',text:prefix+message[locale==='zh-CN'?0:1]};
+     }
+   }
+   const author = ({user_message:'user',assistant_message:'assistant'})[event.type];
+   const text = event.payload?.content || event.payload?.text;
+
+--- code\agent-v1\ui\studio\project-summary.js
++++ code\agent-v1\ui\studio\project-summary.js
+@@ -88,9 +88,9 @@
+     else if(prior&&JSON.stringify(prior)!==JSON.stringify(info.rows))baseline=null;
+     if(!preview)prior=info.rows;
+     host.dataset.preview=String(Boolean(preview));host.dataset.version=working.hash;
+     const suffix=versions.length?' '+versions.at(-1).id:'';
+-    title.textContent=preview?tr(`项目理解${suffix} · 试用副本`,`Project understanding${suffix} · Preview`):tr(`项目理解${suffix}`,`Project understanding${suffix}`);
++    title.textContent=preview?tr(`项目理解 · 试用副本${suffix?`（基于${suffix}）`:''}`,`Project understanding · Preview${suffix?` from${suffix}`:''}`):tr(`项目理解${suffix}`,`Project understanding${suffix}`);
+     const row=({label,text,key},changed=false)=>el('div',{class:changed?'summary-change':''},el('dt',{text:label}),el('dd',{text}));
+     const limit=4,changed=r=>baseline&&!baseline.some(old=>old.label===r.label&&old.key===r.key&&old.text===r.text);
+     const extra=el('dl');main.replaceChildren();detail.replaceChildren(extra);
+     info.rows.forEach((r,i)=>{const hot=changed(r);(i<limit||hot||r.key==='publication.result'||r.key.startsWith('rule.')?main:extra).append(row(r,hot));});

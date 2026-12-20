@@ -1,0 +1,139 @@
+{
+  "tag": "fresh-P",
+  "key": "P",
+  "dataset": "change-cases",
+  "archive": "../2026-12-19-orchestrated/rerun-unified-piano",
+  "revision": "78ce40459c75b4660e470f37eedbc90fccb579bee1a98cfed5f0798c199a74f3",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T20:24:04.897Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "我想做个共享琴房的小工具，能约时间，离开时结账。\n按实际使用时长，每半小时 20 元，不足半小时算半小时，给下一个人留 5 分钟打扫，打扫不计费。按实际离场时间释放剩余时段并马上开始清扫。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/23",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "passed",
+        "working": {
+          "revision": 2,
+          "hash": "f34384c1d1922e89f00703d85746f4aea4f6ebef6d064161c72e627e37ee8133",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T20:24:05.786Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 1336
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "2967bee019fd4b011654d021268a792654da94ca8acffef540042fb5147e7ce4",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "sourceHash": "3654dfe8ff05eb9a56461a6d83af6475da9deb2ba56fe78de8c4dfdbd1bf7fa3",
+      "content": "{\n  \"rules\": {\n    \"title\": \"共享琴房\",\n    \"summary\": \"可预约琴房时段；到店记录实际开始，离场时按实际使用分钟数每半小时20元、不足半小时按半小时计费并结账；每次离场后自动留出5分钟清扫且不计费，清扫结束前不可预约；提前离场后，清扫结束起的剩余时段可再次预约。\",\n    \"roles\": [\"使用者\"],\n    \"tables\": [\n      {\n        \"key\": \"bookings\",\n        \"label\": \"预约\",\n        \"read\": [\"使用者\"],\n        \"fields\": [\n          {\"key\": \"date\", \"label\": \"日期\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"startMin\", \"label\": \"预约开始（当日分钟数，如540=09:00）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"endMin\", \"label\": \"预约结束（当日分钟数）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"已预约\"},\n          {\"key\": \"actualStartMin\", \"label\": \"实际开始（当日分钟数）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"actualEndMin\", \"label\": \"实际离场（当日分钟数）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"cleanUntilMin\", \"label\": \"清扫结束（当日分钟数）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"fee\", \"label\": \"费用（元）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"booker\", \"label\": \"预约人\", \"type\": \"text\", \"default\": \"\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"reserve\",\n        \"label\": \"预约时段\",\n        \"roles\": [\"使用者\"],\n        \"inputs\": [\n          {\"key\": \"date\", \"label\": \"日期\", \"type\": \"text\"},\n          {\"key\": \"startMin\", \"label\": \"预约开始（当日分钟数）\", \"type\": \"integer\"},\n          {\"key\": \"endMin\", \"label\": \"预约结束（当日分钟数）\", \"type\": \"integer\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(date)\", \"message\": \"请填写日期。\"},\n          {\"when\": \"startMin >= 0 && startMin < 1440 && endMin > startMin && endMin <= 1440\", \"message\": \"预约时间需在当天内且结束晚于开始。\"},\n          {\n            \"when\": \"every(bookings, b => b.date != date || (if(b.status == '已结账', b.cleanUntilMin, b.endMin + 5) <= startMin || b.startMin >= endMin + 5))\",\n            \"message\": \"该时段与已有预约或清扫时间冲突。\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"bookings\",\n            \"values\": {\n              \"date\": \"date\",\n              \"startMin\": \"startMin\",\n              \"endMin\": \"endMin\",\n              \"status\": \"'已预约'\",\n              \"actualStartMin\": 0,\n              \"actualEndMin\": 0,\n              \"cleanUntilMin\": 0,\n              \"fee\": 0,\n              \"booker\": \"actorId\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"start\",\n        \"label\": \"到店开始\",\n        \"roles\": [\"使用者\"],\n        \"inputs\": [\n          {\"key\": \"bookingId\", \"label\": \"预约记录\", \"type\": \"text\", \"ref\": \"bookings\"},\n          {\"key\": \"actualStartMin\", \"label\": \"实际开始（当日分钟数）\", \"type\": \"integer\"}\n        ],\n        \"let\": {\n          \"curStatus\": \"find(bookings, r => r.id == bookingId).status\",\n          \"curBooker\": \"find(bookings, r => r.id == bookingId).booker\",\n          \"plannedStart\": \"find(bookings, r => r.id == bookingId).startMin\",\n          \"plannedEnd\": \"find(bookings, r => r.id == bookingId).endMin\"\n        },\n        \"checks\": [\n          {\"when\": \"curStatus == '已预约'\", \"message\": \"只有已预约的时段可以开始使用。\"},\n          {\"when\": \"curBooker == actorId\", \"message\": \"只能由预约人本人开始使用。\"},\n          {\"when\": \"actualStartMin >= plannedStart && actualStartMin < plannedEnd\", \"message\": \"实际开始需在预约时段内且早于预约结束。\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"bookings\",\n            \"where\": \"id == bookingId\",\n            \"set\": {\"status\": \"'使用中'\", \"actualStartMin\": \"actualStartMin\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"leave\",\n        \"label\": \"离场结账\",\n        \"roles\": [\"使用者\"],\n        \"inputs\": [\n          {\"key\": \"bookingId\", \"label\": \"预约记录\", \"type\": \"text\", \"ref\": \"bookings\"},\n          {\"key\": \"leaveMin\", \"label\": \"实际离场（当日分钟数）\", \"type\": \"integer\"}\n        ],\n        \"let\": {\n          \"curStatus\": \"find(bookings, r => r.id == bookingId).status\",\n          \"curBooker\": \"find(bookings, r => r.id == bookingId).booker\",\n          \"curDate\": \"find(bookings, r => r.id == bookingId).date\",\n          \"curPlannedStart\": \"find(bookings, r => r.id == bookingId).startMin\",\n          \"fee\": \"divCeil(leaveMin - find(bookings, r => r.id == bookingId).actualStartMin, 30) * 20\",\n          \"cleanUntil\": \"leaveMin + 5\"\n        },\n        \"checks\": [\n          {\"when\": \"curStatus == '使用中'\", \"message\": \"只有使用中的预约可以离场结账。\"},\n          {\"when\": \"curBooker == actorId\", \"message\": \"只能由预约人本人结账。\"},\n          {\"when\": \"leaveMin > find(bookings, r => r.id == bookingId).actualStartMin && leaveMin <= 1440\", \"message\": \"离场时间需晚于实际开始且在当天内。\"},\n          {\n            \"when\": \"every(bookings, b => b.id == bookingId || b.date != curDate || (if(b.status == '已结账', b.cleanUntilMin, b.endMin + 5) <= curPlannedStart || b.startMin >= leaveMin + 5))\",\n            \"message\": \"离场后5分钟清扫会与下一预约冲突，不能超时占用。\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"bookings\",\n            \"where\": \"id == bookingId\",\n            \"set\": {\n              \"status\": \"'已结账'\",\n              \"actualEndMin\": \"leaveMin\",\n              \"cleanUntilMin\": \"cleanUntil\",\n              \"fee\": \"fee\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"feeRule\",\n        \"label\": \"已结账费用按实际使用时长每半小时20元、不足半小时按半小时计\",\n        \"when\": \"every(bookings, b => b.status != '已结账' || b.fee == divCeil(b.actualEndMin - b.actualStartMin, 30) * 20)\"\n      },\n      {\n        \"key\": \"cleaningRule\",\n        \"label\": \"离场后立即清扫5分钟且清扫不计费\",\n        \"when\": \"every(bookings, b => b.status != '已结账' || b.cleanUntilMin == b.actualEndMin + 5)\"\n      },\n      {\n        \"key\": \"noOverlap\",\n        \"label\": \"同一琴房的预约、使用与清扫时段不重叠\",\n        \"when\": \"every(bookings, a => every(bookings, b => a.id == b.id || a.date != b.date || if(a.status == '已结账', a.cleanUntilMin, a.endMin + 5) <= b.startMin || if(b.status == '已结账', b.cleanUntilMin, b.endMin + 5) <= a.startMin))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"使用45分钟按2个半小时计费，提前离场并释放清扫后的剩余时段\",\n        \"steps\": [\n          {\"action\": \"reserve\", \"input\": {\"id\": \"b1\", \"date\": \"2026-05-01\", \"startMin\": 540, \"endMin\": 600}, \"expect\": \"allowed\"},\n          {\"action\": \"start\", \"input\": {\"bookingId\": \"b1\", \"actualStartMin\": 540}, \"expect\": \"allowed\"},\n          {\"action\": \"leave\", \"input\": {\"bookingId\": \"b1\", \"leaveMin\": 585}, \"expect\": \"allowed\"},\n          {\"action\": \"reserve\", \"input\": {\"id\": \"b2\", \"date\": \"2026-05-01\", \"startMin\": 590, \"endMin\": 610}, \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"超时离场会侵占下一预约的5分钟清扫时间，因此拒绝结账\",\n        \"steps\": [\n          {\"action\": \"reserve\", \"input\": {\"id\": \"b1\", \"date\": \"2026-05-01\", \"startMin\": 540, \"endMin\": 600}, \"expect\": \"allowed\"},\n          {\"action\": \"reserve\", \"input\": {\"id\": \"b2\", \"date\": \"2026-05-01\", \"startMin\": 605, \"endMin\": 665}, \"expect\": \"allowed\"},\n          {\"action\": \"start\", \"input\": {\"bookingId\": \"b1\", \"actualStartMin\": 540}, \"expect\": \"allowed\"},\n          {\"action\": \"leave\", \"input\": {\"bookingId\": \"b1\", \"leaveMin\": 620}, \"expect\": \"denied\"}\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 0
+    }
+  ],
+  "approved": false,
+  "liveCalls": 0,
+  "pid": "p_20261219_6593b4",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.reserve",
+      "预约时段"
+    ],
+    [
+      "action.rules.start",
+      "到店开始"
+    ],
+    [
+      "action.rules.leave",
+      "离场结账"
+    ]
+  ],
+  "roles": [
+    "使用者"
+  ],
+  "flow": "passed",
+  "businessCheck": "passed",
+  "guide": {
+    "rows": [
+      {
+        "label": "使用者",
+        "text": "预约时段、到店开始、离场结账",
+        "key": "role.r1"
+      },
+      {
+        "label": "离场结账",
+        "text": "清扫结束 = 实际离场 + 5",
+        "key": "action.rules.leave.cleanUntilMin"
+      },
+      {
+        "label": "离场结账",
+        "text": "费用（元） = 向上取整((实际离场 − 实际开始) ÷ 30) × 20",
+        "key": "action.rules.leave.fee"
+      },
+      {
+        "label": "规则",
+        "text": "已结账费用按实际使用时长每半小时20元、不足半小时按半小时计",
+        "key": "invariant.rules.feeRule"
+      },
+      {
+        "label": "规则",
+        "text": "离场后立即清扫5分钟且清扫不计费",
+        "key": "invariant.rules.cleaningRule"
+      },
+      {
+        "label": "规则",
+        "text": "同一琴房的预约、使用与清扫时段不重叠",
+        "key": "invariant.rules.noOverlap"
+      },
+      {
+        "label": "已核对",
+        "text": "30 分钟收 20 元，31 分钟收 40 元。",
+        "key": "rule.timeCharge",
+        "checkStatus": "passed"
+      },
+      {
+        "label": "已核对",
+        "text": "14:31 离场，14:35 不可约，14:36 可约。",
+        "key": "rule.releaseWindow",
+        "checkStatus": "passed"
+      }
+    ],
+    "more": [
+      "使用者 · 可查看预约",
+      "预约时段 · 日期、预约开始（当日分钟数）、预约结束（当日分钟数）",
+      "到店开始 · 实际开始（当日分钟数）",
+      "离场结账 · 实际离场（当日分钟数）",
+      "预约时段 · 预约时间需在当天内且结束晚于开始。",
+      "预约时段 · 该时段与已有预约或清扫时间冲突。",
+      "到店开始 · 只有已预约的时段可以开始使用。",
+      "到店开始 · 只能由预约人本人开始使用。",
+      "到店开始 · 实际开始需在预约时段内且早于预约结束。",
+      "离场结账 · 只有使用中的预约可以离场结账。",
+      "离场结账 · 只能由预约人本人结账。",
+      "离场结账 · 离场时间需晚于实际开始且在当天内。",
+      "离场结账 · 离场后5分钟清扫会与下一预约冲突，不能超时占用。"
+    ]
+  },
+  "ms": 1445,
+  "knownTokens": 0
+}

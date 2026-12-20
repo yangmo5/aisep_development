@@ -1,0 +1,248 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Local Family Trip Expense Sharing and Reimbursement Ledger",
+    "scope": {
+      "description": "Family Trip Reimbursement Tool is a local-only ledger that records trip companions and expenses, allocates expenses in cents, and computes reimbursements without remote services."
+    },
+    "entities": [
+      {
+        "id": "entity.tripLedger",
+        "name": "Trip reimbursement ledger",
+        "fields": [
+          {
+            "id": "field.trip.companions",
+            "name": "Trip companions in joining order",
+            "type": "list",
+            "default": [],
+            "sourceIds": ["source.user.1"],
+            "element": {
+              "fields": [
+                {
+                  "id": "companionOrder",
+                  "name": "Joining order",
+                  "type": "integer"
+                },
+                {
+                  "id": "name",
+                  "name": "Companion name",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.trip.expenses",
+            "name": "Recorded expenses",
+            "type": "list",
+            "default": [],
+            "sourceIds": ["source.user.1", "source.user.intakeAnswers"],
+            "element": {
+              "fields": [
+                {
+                  "id": "expenseNo",
+                  "name": "Expense number",
+                  "type": "integer"
+                },
+                {
+                  "id": "amountCents",
+                  "name": "Expense amount in cents",
+                  "type": "integer",
+                  "unit": "cent"
+                },
+                {
+                  "id": "payerOrder",
+                  "name": "Payer companion order",
+                  "type": "integer"
+                },
+                {
+                  "id": "isFinalized",
+                  "name": "Participants finalized",
+                  "type": "bool"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.trip.expenseParticipants",
+            "name": "Selected expense participants",
+            "type": "list",
+            "default": [],
+            "sourceIds": ["source.user.intakeAnswers"],
+            "element": {
+              "fields": [
+                {
+                  "id": "expenseNo",
+                  "name": "Expense number",
+                  "type": "integer"
+                },
+                {
+                  "id": "companionOrder",
+                  "name": "Participant companion order",
+                  "type": "integer"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.trip.settlements",
+            "name": "Active reimbursement results",
+            "type": "list",
+            "default": [],
+            "sourceIds": ["source.user.1"],
+            "element": {
+              "fields": [
+                {
+                  "id": "fromCompanionOrder",
+                  "name": "Reimbursing companion order",
+                  "type": "integer"
+                },
+                {
+                  "id": "toCompanionOrder",
+                  "name": "Receiving companion order",
+                  "type": "integer"
+                },
+                {
+                  "id": "amountCents",
+                  "name": "Reimbursement amount in cents",
+                  "type": "integer",
+                  "unit": "cent"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [],
+    "policyFacts": [
+      {
+        "name": "local-only-tool",
+        "value": true,
+        "sourceId": "source.user.1"
+      }
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "notes": [
+      "Store monetary values only as integer cents in `amountCents` with unit \"cent\" because the source specifies \"按分平均分\". One remainder unit is one cent; do not store decimal currency or infer a currency code.",
+      "Companions are stored in joining sequence. `companionOrder` starts at 1 and increases by one, so registration order defines \"成员加入顺序\". Companion names are free text with no uniqueness or nonblank rule.",
+      "Expense completion uses bool `isFinalized`: true means participant selection is complete and the expense is eligible for settlement; false is pending. The payer `payerOrder` must reference a companion but need not appear among the participants.",
+      "For one `expenseNo`, selecting the same `companionOrder` must not create a second participant row, so each selected companion is counted once. Participant rows reference recorded companions and may be added only while the expense is not finalized.",
+      "`settlements` is the active derived result collection. Calculation writes rows from `fromCompanionOrder` to `toCompanionOrder` in cents; any change to companions, expenses or participant rows clears old settlement rows so readback is never stale.",
+      "Default-world success starts from empty collections: register companions, record an unfinalized expense, select at least one participant, finalize, calculate, and read settlements. A 101-cent expense paid by a nonparticipant among two selected participants exercises the one-cent remainder, and `settlements` persists the resulting reimbursement rows.",
+      "The local-only boundary excludes remote services, network synchronization and remote telemetry. This is a deployment and use constraint, not a role restriction, and DSL state alone cannot prove live compliance."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "goal",
+        "targetStage": "interaction",
+        "interpretation": "When the family goes out together, advance payments are always difficult to settle clearly; they want to make a small tool used only on the local machine (\"只在本机用的小工具\"), without relying on a remote service, that records trip companions and every expense and then directly calculates who should reimburse whom (\"谁该补给谁\").",
+        "objectRefs": [
+          "goal.main",
+          "entity.tripLedger",
+          "field.trip.companions",
+          "field.trip.expenses",
+          "field.trip.settlements",
+          "action.companion.register",
+          "action.expense.record",
+          "action.settlement.calculate",
+          "query.trip.companions",
+          "query.trip.expenses",
+          "query.settlement.read"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "For each expense, the user selects its participants, with at least one participant required (\"至少一位\"); the amount is divided evenly by cents (\"按分平均分\"), and any remaining cents are allocated one cent each to the earliest participants according to companion joining order so that those earlier people each bear one additional cent (\"余下的几分按成员加入顺序让前面的人各多摊一分\"); the payer is allowed not to participate (\"付款人可以不参与\").",
+        "objectRefs": [
+          "entity.tripLedger",
+          "field.trip.companions",
+          "field.trip.expenses",
+          "field.trip.expenseParticipants",
+          "field.trip.settlements",
+          "action.expense.record",
+          "action.expense.participant.select",
+          "action.expense.finalize",
+          "action.settlement.calculate",
+          "invariant.finalized.hasParticipant",
+          "invariant.expense.split.centRule"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.trip-companions",
+      "actionIds": [
+        "action.companion.register"
+      ],
+      "queryIds": [
+        "query.trip.companions"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.52"
+      ]
+    },
+    {
+      "id": "unit.trip-expenses",
+      "actionIds": [
+        "action.expense.record",
+        "action.expense.participant.select",
+        "action.expense.finalize"
+      ],
+      "queryIds": [
+        "query.trip.expenses"
+      ],
+      "dependsOn": [
+        "unit.trip-companions"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.52",
+        "clause.source.user.intakeAnswers.0.51"
+      ]
+    },
+    {
+      "id": "unit.trip-settlements",
+      "actionIds": [
+        "action.settlement.calculate"
+      ],
+      "queryIds": [
+        "query.settlement.read"
+      ],
+      "dependsOn": [
+        "unit.trip-expenses"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.52",
+        "clause.source.user.intakeAnswers.0.51"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.trip-reimbursement",
+      "invariantIds": [
+        "invariant.companion.order.distinct",
+        "invariant.participant.distinctPerExpense",
+        "invariant.finalized.hasParticipant",
+        "invariant.expense.split.centRule",
+        "invariant.settlement.validReferences"
+      ],
+      "scenarioIds": [
+        "scenario.trip.defaultSuccess",
+        "scenario.expense.zeroParticipant.denied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.52",
+        "clause.source.user.intakeAnswers.0.51"
+      ]
+    }
+  ]
+}

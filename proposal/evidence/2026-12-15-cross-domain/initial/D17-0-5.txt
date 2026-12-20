@@ -1,0 +1,139 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Warehouse gift box packing by order",
+    "entities": [
+      {
+        "id": "entity.packingOrder",
+        "name": "Gift box packing orders",
+        "fields": [
+          {
+            "id": "field.packingOrder.rows",
+            "name": "Packing order rows",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderRef",
+                  "name": "Order reference",
+                  "type": "text"
+                },
+                {
+                  "id": "properlyPacked",
+                  "name": "Properly packed",
+                  "type": "bool"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.packingMaterial",
+        "name": "Required gift box materials",
+        "fields": [
+          {
+            "id": "field.packingMaterial.rows",
+            "name": "Required material rows",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "materialOrderRef",
+                  "name": "Order reference",
+                  "type": "text"
+                },
+                {
+                  "id": "material",
+                  "name": "Material",
+                  "type": "text"
+                },
+                {
+                  "id": "packed",
+                  "name": "Material packed",
+                  "type": "bool"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.warehouse",
+        "name": "Warehouse"
+      }
+    ],
+    "notes": [
+      "The `properlyPacked` element field in `field.packingOrder.rows` is a requirements-space Boolean: true means the gift box is properly packed for its order; false means pending. It is not an Odoo state. New order rows start with false.",
+      "The caller's order reference and material text are preserved verbatim in the corresponding persisted element fields (`orderRef`/`materialOrderRef` and `material`). Matching uses exact text; no alias, case, or whitespace normalization is defined.",
+      "Proposal: because no external order-material feed is supplied, `action.material.require` lets the authorized warehouse register each required material for an order before packing; this records the operational checklist but does not prove upstream order completeness."
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Warehouse must pack each gift box according to the order; if even one required material is missing, the gift box must not count as properly packed.",
+        "objectRefs": [
+          "role.warehouse",
+          "entity.packingOrder",
+          "entity.packingMaterial",
+          "field.packingOrder.rows",
+          "field.packingMaterial.rows",
+          "action.packingOrder.ensure",
+          "action.material.require",
+          "action.material.markPacked",
+          "action.packingOrder.complete",
+          "query.packingOrder.report",
+          "query.packingMaterial.byOrder",
+          "invariant.packingOrder.allMaterialsPacked"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.giftPacking",
+      "actionIds": [
+        "action.packingOrder.ensure",
+        "action.material.require",
+        "action.material.markPacked",
+        "action.packingOrder.complete"
+      ],
+      "queryIds": [
+        "query.packingOrder.report",
+        "query.packingMaterial.byOrder"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.23"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.giftPacking",
+      "invariantIds": [
+        "invariant.packingOrder.allMaterialsPacked"
+      ],
+      "scenarioIds": [
+        "scenario.packing.successAllMaterials",
+        "scenario.packing.denyMissingMaterial",
+        "scenario.packing.reopenAfterNewMaterial",
+        "scenario.packing.denyNonWarehouseCaller"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.23"
+      ]
+    }
+  ]
+}

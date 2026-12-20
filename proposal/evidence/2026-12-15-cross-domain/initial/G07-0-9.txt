@@ -1,0 +1,218 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Local pottery studio kiln work page",
+    "scope": {
+      "description": "Pottery Studio Kiln Work: a local web page on the studio's shared front-desk computer for assistant piece registration, kiln firing scheduling, and attributed change history."
+    },
+    "entities": [
+      {
+        "id": "entity.greenware",
+        "name": "Greenware piece register",
+        "fields": [
+          {
+            "id": "field.greenware.entries",
+            "name": "Registered greenware pieces",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "pieceKey",
+                  "name": "Piece key",
+                  "type": "text"
+                },
+                {
+                  "id": "pieceName",
+                  "name": "Piece name",
+                  "type": "text"
+                },
+                {
+                  "id": "pieceNote",
+                  "name": "Piece note",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.kilnSchedule",
+        "name": "Kiln firing schedule",
+        "fields": [
+          {
+            "id": "field.kilnSchedule.entries",
+            "name": "Scheduled kiln firings",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "scheduleKey",
+                  "name": "Schedule key",
+                  "type": "text"
+                },
+                {
+                  "id": "scheduledAt",
+                  "name": "Scheduled firing time",
+                  "type": "integer",
+                  "unit": "unix_seconds"
+                },
+                {
+                  "id": "kilnNote",
+                  "name": "Kiln schedule note",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.changeHistory",
+        "name": "Attributed change history",
+        "fields": [
+          {
+            "id": "field.changeHistory.entries",
+            "name": "Recorded changes",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "targetType",
+                  "name": "Target type",
+                  "type": "text"
+                },
+                {
+                  "id": "targetKey",
+                  "name": "Target key",
+                  "type": "text"
+                },
+                {
+                  "id": "operation",
+                  "name": "Operation",
+                  "type": "text"
+                },
+                {
+                  "id": "actorId",
+                  "name": "Responsible person",
+                  "type": "text"
+                },
+                {
+                  "id": "changedAt",
+                  "name": "Change time",
+                  "type": "integer",
+                  "unit": "unix_seconds"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.assistant",
+        "name": "Assistant"
+      },
+      {
+        "id": "role.studioMember",
+        "name": "Studio member"
+      }
+    ],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "holes": [],
+    "notes": [
+      "Local-boundary proposal: run only on the studio's shared front-desk computer. Actions obtain the responsible person from trusted execution identity (`actorId`) and store it in `field.changeHistory.entries.actorId`; the local web runtime supplies the change time as Unix seconds for `field.changeHistory.entries.changedAt`. No remote integration is required by the source.",
+      "History runtime literals: `field.changeHistory.entries.targetType` stores \"piece\" or \"kilnSchedule\"; `field.changeHistory.entries.operation` stores \"registered\", \"updated\", \"scheduled\", or \"rescheduled\". Actions derive these persisted values rather than accepting them as caller inputs.",
+      "Saved records use `pieceKey` in `field.greenware.entries` and `scheduleKey` in `field.kilnSchedule.entries` to select updates. The source specifies no nonblank or duplicate-key rule, so accepted text is preserved without those rejections."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "A three-person pottery studio sharing one front-desk computer wants a local web page that lets assistants register greenware pieces, arrange kiln firing schedules, and lets the studio see who changed a piece or kiln schedule and when.",
+        "objectRefs": [
+          "entity.greenware",
+          "entity.kilnSchedule",
+          "entity.changeHistory",
+          "role.assistant",
+          "role.studioMember",
+          "action.piece.register",
+          "action.piece.update",
+          "action.kiln.schedule",
+          "action.kiln.reschedule",
+          "query.piece.list",
+          "query.kilnSchedule.list",
+          "query.changeHistory.list",
+          "invariant.changeHistory.attributed"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.piece-registration",
+      "actionIds": [
+        "action.piece.register",
+        "action.piece.update"
+      ],
+      "queryIds": [
+        "query.piece.list"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.56"
+      ]
+    },
+    {
+      "id": "unit.kiln-scheduling",
+      "actionIds": [
+        "action.kiln.schedule",
+        "action.kiln.reschedule"
+      ],
+      "queryIds": [
+        "query.kilnSchedule.list"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.56"
+      ]
+    },
+    {
+      "id": "unit.change-readback",
+      "actionIds": [],
+      "queryIds": [
+        "query.changeHistory.list"
+      ],
+      "dependsOn": [
+        "unit.piece-registration",
+        "unit.kiln-scheduling"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.56"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.audit-and-access",
+      "invariantIds": [
+        "invariant.changeHistory.attributed"
+      ],
+      "scenarioIds": [
+        "scenario.assistant.workflow-success",
+        "scenario.studio-member.writes-denied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.56"
+      ]
+    }
+  ]
+}

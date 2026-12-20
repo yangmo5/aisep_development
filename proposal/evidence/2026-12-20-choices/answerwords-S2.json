@@ -1,0 +1,138 @@
+{
+  "tag": "answerwords-S2",
+  "key": "S2",
+  "dataset": "observed",
+  "archive": "continue:words-S2",
+  "mode": "unified",
+  "from": "words-S2",
+  "spent": {
+    "ms": 4223,
+    "tokens": 11739,
+    "calls": 1
+  },
+  "revision": "c8fe3e70c15060358dddd70eff2f3eb8ad4540a45aa2a31778bb1401cc7e55c0",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T04:26:54.645Z",
+  "turns": [
+    {
+      "body": {
+        "intent": "confirm-intake",
+        "requestId": "reply.test",
+        "intakeRequestId": "first.test",
+        "intakeHash": "43e749240f2af788e30c272390264ae847b7b013718a3d6f843e7301f198e53f",
+        "answers": [
+          {
+            "questionId": "decision-1-6ee7f0d736dd",
+            "text": "同一个人对同一件东西最多只给2次核对机会，头一回记岔了允许补试1次，连着2次没核对上这人就不能再试这件了；但换别人来认领这件，或者这个人去认领别的东西都不受影响。"
+          }
+        ]
+      },
+      "status": "prototype",
+      "requestId": "reply.test",
+      "prompt": "unified/decisions-13",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "2e79cd8b2d8062fa9efdaaf34adfe3d24aa758fa5e9ce3bdac77c12a3b72edd6",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-20T04:27:16.467Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 22002
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "1c3d14fe626963b8db6df9ef3726ea2662c9b496a4505f63e892c2b737c3efe7",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, ",
+      "tag": "workflow.v2.1",
+      "tokens": 8589,
+      "content": "{\n  \"rules\": {\n    \"title\": \"失物招领核对与领取规则\",\n    \"summary\": \"捡到失物先登记；同一认领人对同一失物最多记录2次核对，首次未通过可再试1次，两次未通过后不能再试该失物；核对通过后才能办理领走。其他认领人认领该失物或同一认领人认领其他失物不受影响。\",\n    \"roles\": [\"服务台人员\"],\n    \"tables\": [\n      {\n        \"key\": \"items\",\n        \"label\": \"失物\",\n        \"fields\": [\n          {\"key\": \"itemName\", \"label\": \"失物名称\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"在库\"},\n          {\"key\": \"claimedBy\", \"label\": \"领走人\", \"type\": \"text\", \"default\": \"\"}\n        ]\n      },\n      {\n        \"key\": \"attempts\",\n        \"label\": \"核对记录\",\n        \"fields\": [\n          {\"key\": \"itemId\", \"label\": \"失物\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"claimant\", \"label\": \"认领人\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"result\", \"label\": \"核对结果\", \"type\": \"text\", \"default\": \"\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"registerItem\",\n        \"label\": \"登记失物\",\n        \"roles\": [\"服务台人员\"],\n        \"inputs\": [\n          {\"key\": \"itemName\", \"label\": \"失物名称\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(itemName)\", \"message\": \"失物名称不能为空\"}\n        ],\n        \"effects\": [\n          {\"op\": \"insert\", \"table\": \"items\", \"values\": {\"itemName\": \"itemName\", \"status\": \"在库\", \"claimedBy\": \"\"}}\n        ]\n      },\n      {\n        \"key\": \"recordVerification\",\n        \"label\": \"记录核对结果\",\n        \"roles\": [\"服务台人员\"],\n        \"inputs\": [\n          {\"key\": \"itemId\", \"label\": \"失物\", \"type\": \"text\", \"ref\": \"items\"},\n          {\"key\": \"claimant\", \"label\": \"认领人\", \"type\": \"text\"},\n          {\"key\": \"result\", \"label\": \"核对结果\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(claimant)\", \"message\": \"认领人不能为空\"},\n          {\"when\": \"result == '通过' || result == '未通过'\", \"message\": \"核对结果只能为通过或未通过\"},\n          {\"when\": \"find(items, r => r.id == itemId).status == '在库'\", \"message\": \"该失物已领走，不能再核对\"},\n          {\"when\": \"count(attempts, a => a.itemId == itemId && a.claimant == claimant) < 2\", \"message\": \"同一认领人对同一失物最多核对2次，已不能再次核对\"}\n        ],\n        \"effects\": [\n          {\"op\": \"insert\", \"table\": \"attempts\", \"values\": {\"itemId\": \"itemId\", \"claimant\": \"claimant\", \"result\": \"result\"}}\n        ]\n      },\n      {\n        \"key\": \"processPickup\",\n        \"label\": \"办理领走\",\n        \"roles\": [\"服务台人员\"],\n        \"inputs\": [\n          {\"key\": \"itemId\", \"label\": \"失物\", \"type\": \"text\", \"ref\": \"items\"},\n          {\"key\": \"claimant\", \"label\": \"认领人\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(claimant)\", \"message\": \"认领人不能为空\"},\n          {\"when\": \"find(items, r => r.id == itemId).status == '在库'\", \"message\": \"该失物已领走\"},\n          {\"when\": \"count(attempts, a => a.itemId == itemId && a.claimant == claimant && a.result == '通过') > 0\", \"message\": \"该认领人尚未核对通过，不能办理领走\"}\n        ],\n        \"effects\": [\n          {\"op\": \"update\", \"table\": \"items\", \"where\": \"id == itemId\", \"set\": {\"status\": \"已领走\", \"claimedBy\": \"claimant\"}}\n        ]\n      }\n    ],\n    \"invariants\": [],\n    \"examples\": [\n      {\n        \"name\": \"首次未通过后补试一次，通过后领走\",\n        \"steps\": [\n          {\"action\": \"registerItem\", \"actor\": \"店员甲\", \"role\": \"服务台人员\", \"input\": {\"id\": \"I1\", \"itemName\": \"黑色雨伞\"}, \"expect\": \"allowed\"},\n          {\"action\": \"recordVerification\", \"actor\": \"店员甲\", \"role\": \"服务台人员\", \"input\": {\"itemId\": \"I1\", \"claimant\": \"张三\", \"result\": \"未通过\"}, \"expect\": \"allowed\"},\n          {\"action\": \"recordVerification\", \"actor\": \"店员甲\", \"role\": \"服务台人员\", \"input\": {\"itemId\": \"I1\", \"claimant\": \"张三\", \"result\": \"通过\"}, \"expect\": \"allowed\"},\n          {\"action\": \"processPickup\", \"actor\": \"店员甲\", \"role\": \"服务台人员\", \"input\": {\"itemId\": \"I1\", \"claimant\": \"张三\"}, \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"两次未通过后拒绝该认领人，其他认领人可继续核对\",\n        \"steps\": [\n          {\"action\": \"registerItem\", \"actor\": \"店员乙\", \"role\": \"服务台人员\", \"input\": {\"id\": \"I2\", \"itemName\": \"蓝色水杯\"}, \"expect\": \"allowed\"},\n          {\"action\": \"recordVerification\", \"actor\": \"店员乙\", \"role\": \"服务台人员\", \"input\": {\"itemId\": \"I2\", \"claimant\": \"王五\", \"result\": \"未通过\"}, \"expect\": \"allowed\"},\n          {\"action\": \"recordVerification\", \"actor\": \"店员乙\", \"role\": \"服务台人员\", \"input\": {\"itemId\": \"I2\", \"claimant\": \"王五\", \"result\": \"未通过\"}, \"expect\": \"allowed\"},\n          {\"action\": \"recordVerification\", \"actor\": \"店员乙\", \"role\": \"服务台人员\", \"input\": {\"itemId\": \"I2\", \"claimant\": \"王五\", \"result\": \"未通过\"}, \"expect\": \"denied\"},\n          {\"action\": \"recordVerification\", \"actor\": \"店员乙\", \"role\": \"服务台人员\", \"input\": {\"itemId\": \"I2\", \"claimant\": \"赵六\", \"result\": \"未通过\"}, \"expect\": \"allowed\"},\n          {\"action\": \"registerItem\", \"actor\": \"店员乙\", \"role\": \"服务台人员\", \"input\": {\"id\": \"I3\", \"itemName\": \"灰色围巾\"}, \"expect\": \"allowed\"},\n          {\"action\": \"recordVerification\", \"actor\": \"店员乙\", \"role\": \"服务台人员\", \"input\": {\"itemId\": \"I3\", \"claimant\": \"王五\", \"result\": \"未通过\"}, \"expect\": \"allowed\"}\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 20644
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_aa93d1",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.registerItem",
+      "登记失物"
+    ],
+    [
+      "action.rules.recordVerification",
+      "记录核对结果"
+    ],
+    [
+      "action.rules.processPickup",
+      "办理领走"
+    ]
+  ],
+  "roles": [
+    "服务台人员"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "服务台人员",
+        "text": "登记失物、记录核对结果、办理领走",
+        "key": "role.r1"
+      },
+      {
+        "label": "原型提示",
+        "text": "记录核对结果 · 同一认领人对同一失物最多核对2次，已不能再次核对",
+        "key": "action.rules.recordVerification.n8"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「核对通过才能办领走」，另有 3 条",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "服务台人员 · 可查看失物、核对记录",
+      "登记失物 · 失物名称",
+      "记录核对结果 · 认领人、核对结果",
+      "办理领走 · 认领人",
+      "登记失物 · 失物名称不能为空",
+      "记录核对结果 · 认领人不能为空",
+      "记录核对结果 · 核对结果只能为通过或未通过",
+      "记录核对结果 · 该失物已领走，不能再核对",
+      "办理领走 · 认领人不能为空",
+      "办理领走 · 该失物已领走",
+      "办理领走 · 该认领人尚未核对通过，不能办理领走",
+      "暂未核实：同一个人对同一件东西最多只给2次核对机会",
+      "暂未核实：连着2次没核对上这人就不能再试这件了",
+      "暂未核实：但换别人来认领这件，或者这个人去认领别的东西都不受影响"
+    ]
+  },
+  "ms": 22123,
+  "knownTokens": 8589,
+  "combined": {
+    "ms": 26346,
+    "tokens": 20328,
+    "calls": 2
+  }
+}

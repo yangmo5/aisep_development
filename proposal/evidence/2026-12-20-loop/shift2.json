@@ -1,0 +1,2479 @@
+{
+  "tag": "shift2",
+  "source": "restore-T",
+  "pid": "p_20261219_45e805",
+  "archive": "shift1",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "key": "T",
+  "revision": "52b98cf942fe5d314741d02b38463234c681e044bb16fdebf5debd2bf7e3c9c5",
+  "started": "2026-12-19T19:18:57.646Z",
+  "calls": [
+    {
+      "n": 1,
+      "hash": "b6bce5897dc09df65d1beda8c90ed78f486c505f9b204f1ac284db5b146855cd",
+      "kind": "Revise an existing composable business rules JSON spec according to the use",
+      "sourceHash": "b6bce5897dc09df65d1beda8c90ed78f486c505f9b204f1ac284db5b146855cd",
+      "content": "{\"rules\":{\"title\":\"夜班对调\",\"summary\":\"管理员按周次和星期录入每晚值班人并可锁定日期；同事或管理员选择两晚对调值班人，系统自动校验每人每周最多两次夜班、锁定日期不能调换。\",\"roles\":[\"管理员\",\"同事\"],\"tables\":[{\"key\":\"shifts\",\"label\":\"夜班\",\"fields\":[{\"key\":\"week\",\"label\":\"周次\",\"type\":\"integer\"},{\"key\":\"weekday\",\"label\":\"星期（1=周一，7=周日）\",\"type\":\"integer\"},{\"key\":\"person\",\"label\":\"值班人\",\"type\":\"text\"},{\"key\":\"locked\",\"label\":\"锁定\",\"type\":\"bool\"}],\"read\":[\"管理员\",\"同事\"]}],\"actions\":[{\"key\":\"createShift\",\"label\":\"录入夜班\",\"roles\":[\"管理员\"],\"inputs\":[{\"key\":\"week\",\"label\":\"周次\",\"type\":\"integer\"},{\"key\":\"weekday\",\"label\":\"星期（1=周一，7=周日）\",\"type\":\"integer\"},{\"key\":\"person\",\"label\":\"值班人\",\"type\":\"text\"}],\"checks\":[],\"effects\":[{\"op\":\"insert\",\"table\":\"shifts\",\"values\":{\"week\":\"week\",\"weekday\":\"weekday\",\"person\":\"person\",\"locked\":false}}]},{\"key\":\"lockShift\",\"label\":\"锁定日期\",\"roles\":[\"管理员\"],\"inputs\":[{\"key\":\"shiftId\",\"label\":\"夜班\",\"type\":\"text\",\"ref\":\"shifts\"}],\"checks\":[],\"effects\":[{\"op\":\"update\",\"table\":\"shifts\",\"where\":\"id == shiftId\",\"set\":{\"locked\":true}}]},{\"key\":\"unlockShift\",\"label\":\"解锁日期\",\"roles\":[\"管理员\"],\"inputs\":[{\"key\":\"shiftId\",\"label\":\"夜班\",\"type\":\"text\",\"ref\":\"shifts\"}],\"checks\":[],\"effects\":[{\"op\":\"update\",\"table\":\"shifts\",\"where\":\"id == shiftId\",\"set\":{\"locked\":false}}]},{\"key\":\"swapShifts\",\"label\":\"对调两晚\",\"roles\":[\"管理员\",\"同事\"],\"inputs\":[{\"key\":\"shiftA\",\"label\":\"第一晚\",\"type\":\"text\",\"ref\":\"shifts\"},{\"key\":\"shiftB\",\"label\":\"第二晚\",\"type\":\"text\",\"ref\":\"shifts\"}],\"checks\":[{\"when\":\"shiftA != shiftB\",\"message\":\"请选择两个不同的夜晚\"},{\"when\":\"!find(shifts, r => r.id == shiftA).locked\",\"message\":\"第一晚已锁定，不能调换\"},{\"when\":\"!find(shifts, r => r.id == shiftB).locked\",\"message\":\"第二晚已锁定，不能调换\"}],\"effects\":[{\"op\":\"update\",\"table\":\"shifts\",\"where\":\"id == shiftA\",\"set\":{\"person\":\"find(shifts, r => r.id == shiftB).person\"}},{\"op\":\"update\",\"table\":\"shifts\",\"where\":\"id == shiftB\",\"set\":{\"person\":\"find(shifts, r => r.id == shiftA).person\"}}]}],\"invariants\":[{\"key\":\"inv_valid\",\"label\":\"夜班信息须合法：周次≥1、星期为1–7、值班人不能为空\",\"when\":\"every(shifts, s => s.week >= 1 && s.weekday >= 1 && s.weekday <= 7 && nonBlank(s.person))\"},{\"key\":\"inv_unique\",\"label\":\"同一晚只能安排一名值班人\",\"when\":\"every(shifts, s => count(shifts, r => r.week == s.week && r.weekday == s.weekday) == 1)\"},{\"key\":\"inv_max2\",\"label\":\"每人每周最多两次夜班\",\"when\":\"every(shifts, s => count(shifts, r => r.person == s.person && r.week == s.week) <= 2)\"}],\"examples\":[{\"name\":\"管理员排班后同事成功对调\",\"steps\":[{\"action\":\"createShift\",\"input\":{\"id\":\"a\",\"week\":1,\"weekday\":1,\"person\":\"小李\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"b\",\"week\":1,\"weekday\":2,\"person\":\"小张\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"c\",\"week\":1,\"weekday\":3,\"person\":\"小王\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"d\",\"week\":1,\"weekday\":4,\"person\":\"小李\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"e\",\"week\":1,\"weekday\":5,\"person\":\"小张\"},\"expect\":\"allowed\"},{\"action\":\"swapShifts\",\"input\":{\"shiftA\":\"b\",\"shiftB\":\"c\"},\"expect\":\"allowed\"}]},{\"name\":\"取消连班限制后连续两晚对调成功\",\"steps\":[{\"action\":\"createShift\",\"input\":{\"id\":\"a\",\"week\":1,\"weekday\":1,\"person\":\"小李\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"b\",\"week\":1,\"weekday\":2,\"person\":\"小张\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"c\",\"week\":1,\"weekday\":3,\"person\":\"小王\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"d\",\"week\":1,\"weekday\":4,\"person\":\"小李\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"e\",\"week\":1,\"weekday\":5,\"person\":\"小张\"},\"expect\":\"allowed\"},{\"action\":\"swapShifts\",\"input\":{\"shiftA\":\"a\",\"shiftB\":\"c\"},\"expect\":\"allowed\"}]},{\"name\":\"锁定日期不能对调\",\"steps\":[{\"action\":\"createShift\",\"input\":{\"id\":\"a\",\"week\":1,\"weekday\":1,\"person\":\"小李\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"b\",\"week\":1,\"weekday\":2,\"person\":\"小张\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"c\",\"week\":1,\"weekday\":3,\"person\":\"小王\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"d\",\"week\":1,\"weekday\":4,\"person\":\"小李\"},\"expect\":\"allowed\"},{\"action\":\"createShift\",\"input\":{\"id\":\"e\",\"week\":1,\"weekday\":5,\"person\":\"小张\"},\"expect\":\"allowed\"},{\"action\":\"lockShift\",\"input\":{\"shiftId\":\"b\"},\"expect\":\"allowed\"},{\"action\":\"swapShifts\",\"input\":{\"shiftA\":\"a\",\"shiftB\":\"b\"},\"expect\":\"denied\"}]}]}}",
+      "ms": 1
+    }
+  ],
+  "liveCalls": 0,
+  "unexpected": 0,
+  "approved": false,
+  "steps": [
+    {
+      "op": "createShift",
+      "side": "main",
+      "world": "2539c81407526f3ca9acb8d34310e5f7e00d7a191ffed73d0482090436ccd19d",
+      "revision": 1,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        }
+      ],
+      "input": {
+        "id": "m",
+        "week": 1,
+        "weekday": 1,
+        "person": "林"
+      },
+      "result": {
+        "id": "change.1",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:18:58.149Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.createShift",
+        "label": "录入夜班",
+        "status": "allowed",
+        "before": "432ca1d10ac051a1de59fad4fc19e5c3a8f3552f1326610ad6a615ef50b4b8bb",
+        "after": "2539c81407526f3ca9acb8d34310e5f7e00d7a191ffed73d0482090436ccd19d",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "createShift",
+      "side": "main",
+      "world": "f69d58c463250e384b28f264210663c53216144596888457664a007d18fbb128",
+      "revision": 2,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "顾",
+          "locked": false
+        }
+      ],
+      "input": {
+        "id": "t",
+        "week": 1,
+        "weekday": 2,
+        "person": "顾"
+      },
+      "result": {
+        "id": "change.2",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:18:58.294Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.createShift",
+        "label": "录入夜班",
+        "status": "allowed",
+        "before": "2539c81407526f3ca9acb8d34310e5f7e00d7a191ffed73d0482090436ccd19d",
+        "after": "f69d58c463250e384b28f264210663c53216144596888457664a007d18fbb128",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "createShift",
+      "side": "main",
+      "world": "c7919b6178464089ffa8667283c5194187b0a96b005f54a90c075343e3635126",
+      "revision": 3,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "林",
+          "locked": false
+        }
+      ],
+      "input": {
+        "id": "r",
+        "week": 1,
+        "weekday": 4,
+        "person": "林"
+      },
+      "result": {
+        "id": "change.3",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:18:58.439Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.createShift",
+        "label": "录入夜班",
+        "status": "allowed",
+        "before": "f69d58c463250e384b28f264210663c53216144596888457664a007d18fbb128",
+        "after": "c7919b6178464089ffa8667283c5194187b0a96b005f54a90c075343e3635126",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "createShift",
+      "side": "main",
+      "world": "00910f4b2add36b45186202bff1c5dbc7f0dba21c4a4e09f544ca965cea35d7f",
+      "revision": 4,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": false
+        }
+      ],
+      "input": {
+        "id": "s",
+        "week": 1,
+        "weekday": 6,
+        "person": "许"
+      },
+      "result": {
+        "id": "change.4",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:18:58.581Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.createShift",
+        "label": "录入夜班",
+        "status": "allowed",
+        "before": "c7919b6178464089ffa8667283c5194187b0a96b005f54a90c075343e3635126",
+        "after": "00910f4b2add36b45186202bff1c5dbc7f0dba21c4a4e09f544ca965cea35d7f",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "createShift",
+      "side": "main",
+      "world": "405a3401911ef1489c03c08375bbe7b44b87150e67f999d25ca2250271b562f7",
+      "revision": 5,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": false
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        }
+      ],
+      "input": {
+        "id": "w",
+        "week": 2,
+        "weekday": 3,
+        "person": "梁"
+      },
+      "result": {
+        "id": "change.5",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:18:58.720Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.createShift",
+        "label": "录入夜班",
+        "status": "allowed",
+        "before": "00910f4b2add36b45186202bff1c5dbc7f0dba21c4a4e09f544ca965cea35d7f",
+        "after": "405a3401911ef1489c03c08375bbe7b44b87150e67f999d25ca2250271b562f7",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "lockShift",
+      "side": "main",
+      "world": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+      "revision": 6,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        }
+      ],
+      "input": {
+        "shiftId": "s"
+      },
+      "result": {
+        "id": "change.6",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:18:58.858Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.lockShift",
+        "label": "锁定日期",
+        "status": "allowed",
+        "before": "405a3401911ef1489c03c08375bbe7b44b87150e67f999d25ca2250271b562f7",
+        "after": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "swapShifts",
+      "side": "main",
+      "world": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+      "revision": 7,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        }
+      ],
+      "input": {
+        "shiftA": "s",
+        "shiftB": "w"
+      },
+      "result": {
+        "id": "change.7",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:18:58.992Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.swapShifts",
+        "label": "对调两晚",
+        "status": "denied",
+        "before": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+        "after": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+        "notices": [
+          "第一晚已锁定，不能调换"
+        ],
+        "reasonCodes": [
+          "GUARD_DENIED"
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "swapShifts",
+      "side": "main",
+      "world": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+      "revision": 8,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        }
+      ],
+      "input": {
+        "shiftA": "t",
+        "shiftB": "r"
+      },
+      "result": {
+        "id": "change.8",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:18:59.131Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.swapShifts",
+        "label": "对调两晚",
+        "status": "denied",
+        "before": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+        "after": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+        "notices": [
+          "同一人不能连续两晚值班"
+        ],
+        "reasonCodes": [
+          "CONSTRAINT_VIOLATION"
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "before",
+      "side": "main",
+      "world": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+      "revision": 8,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        }
+      ]
+    },
+    {
+      "op": "start",
+      "side": "new",
+      "world": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+      "revision": 9,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        }
+      ]
+    },
+    {
+      "op": "old",
+      "side": "old",
+      "world": "432ca1d10ac051a1de59fad4fc19e5c3a8f3552f1326610ad6a615ef50b4b8bb",
+      "revision": 0,
+      "as": "role.r1",
+      "rows": []
+    },
+    {
+      "op": "role",
+      "side": "new",
+      "world": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+      "revision": 10,
+      "as": "role.r2",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        }
+      ]
+    },
+    {
+      "op": "swapShifts",
+      "side": "new",
+      "world": "79107446f0d1f92a012722c21c0516643d7d5cc6d233a71d2ce5277e98bdea58",
+      "revision": 11,
+      "as": "role.r2",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        }
+      ],
+      "input": {
+        "shiftA": "t",
+        "shiftB": "r"
+      },
+      "result": {
+        "id": "change.10",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:19:00.978Z",
+        "roleId": "role.r2",
+        "operationId": "action.rules.swapShifts",
+        "label": "对调两晚",
+        "status": "allowed",
+        "before": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+        "after": "79107446f0d1f92a012722c21c0516643d7d5cc6d233a71d2ce5277e98bdea58",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "swapShifts",
+      "side": "new",
+      "world": "79107446f0d1f92a012722c21c0516643d7d5cc6d233a71d2ce5277e98bdea58",
+      "revision": 12,
+      "as": "role.r2",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        }
+      ],
+      "input": {
+        "shiftA": "s",
+        "shiftB": "w"
+      },
+      "result": {
+        "id": "change.11",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:19:01.101Z",
+        "roleId": "role.r2",
+        "operationId": "action.rules.swapShifts",
+        "label": "对调两晚",
+        "status": "denied",
+        "before": "79107446f0d1f92a012722c21c0516643d7d5cc6d233a71d2ce5277e98bdea58",
+        "after": "79107446f0d1f92a012722c21c0516643d7d5cc6d233a71d2ce5277e98bdea58",
+        "notices": [
+          "第一晚已锁定，不能调换"
+        ],
+        "reasonCodes": [
+          "GUARD_DENIED"
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "swapShifts",
+      "side": "new",
+      "world": "79107446f0d1f92a012722c21c0516643d7d5cc6d233a71d2ce5277e98bdea58",
+      "revision": 13,
+      "as": "role.r2",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        }
+      ],
+      "input": {
+        "shiftA": "w",
+        "shiftB": "s"
+      },
+      "result": {
+        "id": "change.12",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:19:01.225Z",
+        "roleId": "role.r2",
+        "operationId": "action.rules.swapShifts",
+        "label": "对调两晚",
+        "status": "denied",
+        "before": "79107446f0d1f92a012722c21c0516643d7d5cc6d233a71d2ce5277e98bdea58",
+        "after": "79107446f0d1f92a012722c21c0516643d7d5cc6d233a71d2ce5277e98bdea58",
+        "notices": [
+          "第二晚已锁定，不能调换"
+        ],
+        "reasonCodes": [
+          "GUARD_DENIED"
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "role",
+      "side": "new",
+      "world": "79107446f0d1f92a012722c21c0516643d7d5cc6d233a71d2ce5277e98bdea58",
+      "revision": 14,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        }
+      ]
+    },
+    {
+      "op": "createShift",
+      "side": "new",
+      "world": "79107446f0d1f92a012722c21c0516643d7d5cc6d233a71d2ce5277e98bdea58",
+      "revision": 15,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        }
+      ],
+      "input": {
+        "id": "Sun",
+        "week": 1,
+        "weekday": 7,
+        "person": "林"
+      },
+      "result": {
+        "id": "change.14",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:19:01.484Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.createShift",
+        "label": "录入夜班",
+        "status": "denied",
+        "before": "79107446f0d1f92a012722c21c0516643d7d5cc6d233a71d2ce5277e98bdea58",
+        "after": "79107446f0d1f92a012722c21c0516643d7d5cc6d233a71d2ce5277e98bdea58",
+        "notices": [
+          "每人每周最多两次夜班"
+        ],
+        "reasonCodes": [
+          "CONSTRAINT_VIOLATION"
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "createShift",
+      "side": "new",
+      "world": "ed2aa4aa538b908031d59e94af60e844d4fdc7a8215d5821ab067b9663f5b2de",
+      "revision": 16,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        },
+        {
+          "id": "m2",
+          "week": 2,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        }
+      ],
+      "input": {
+        "id": "m2",
+        "week": 2,
+        "weekday": 1,
+        "person": "林"
+      },
+      "result": {
+        "id": "change.15",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:19:01.608Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.createShift",
+        "label": "录入夜班",
+        "status": "allowed",
+        "before": "79107446f0d1f92a012722c21c0516643d7d5cc6d233a71d2ce5277e98bdea58",
+        "after": "ed2aa4aa538b908031d59e94af60e844d4fdc7a8215d5821ab067b9663f5b2de",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "swapShifts",
+      "side": "new",
+      "world": "ed2aa4aa538b908031d59e94af60e844d4fdc7a8215d5821ab067b9663f5b2de",
+      "revision": 17,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        },
+        {
+          "id": "m2",
+          "week": 2,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        }
+      ],
+      "input": {
+        "shiftA": "m2",
+        "shiftB": "r"
+      },
+      "result": {
+        "id": "change.16",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:19:01.733Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.swapShifts",
+        "label": "对调两晚",
+        "status": "denied",
+        "before": "ed2aa4aa538b908031d59e94af60e844d4fdc7a8215d5821ab067b9663f5b2de",
+        "after": "ed2aa4aa538b908031d59e94af60e844d4fdc7a8215d5821ab067b9663f5b2de",
+        "notices": [
+          "每人每周最多两次夜班"
+        ],
+        "reasonCodes": [
+          "CONSTRAINT_VIOLATION"
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "createShift",
+      "side": "new",
+      "world": "b5bdef693a198f86ecf493bf5b09f21322cc3b596961de62b5c1aa19f4811d60",
+      "revision": 18,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        },
+        {
+          "id": "m2",
+          "week": 2,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t2",
+          "week": 2,
+          "weekday": 2,
+          "person": "林",
+          "locked": false
+        }
+      ],
+      "input": {
+        "id": "t2",
+        "week": 2,
+        "weekday": 2,
+        "person": "林"
+      },
+      "result": {
+        "id": "change.17",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:19:01.856Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.createShift",
+        "label": "录入夜班",
+        "status": "allowed",
+        "before": "ed2aa4aa538b908031d59e94af60e844d4fdc7a8215d5821ab067b9663f5b2de",
+        "after": "b5bdef693a198f86ecf493bf5b09f21322cc3b596961de62b5c1aa19f4811d60",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "createShift",
+      "side": "new",
+      "world": "b5bdef693a198f86ecf493bf5b09f21322cc3b596961de62b5c1aa19f4811d60",
+      "revision": 19,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        },
+        {
+          "id": "m2",
+          "week": 2,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t2",
+          "week": 2,
+          "weekday": 2,
+          "person": "林",
+          "locked": false
+        }
+      ],
+      "input": {
+        "id": "Thu2",
+        "week": 2,
+        "weekday": 4,
+        "person": "林"
+      },
+      "result": {
+        "id": "change.18",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:19:01.977Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.createShift",
+        "label": "录入夜班",
+        "status": "denied",
+        "before": "b5bdef693a198f86ecf493bf5b09f21322cc3b596961de62b5c1aa19f4811d60",
+        "after": "b5bdef693a198f86ecf493bf5b09f21322cc3b596961de62b5c1aa19f4811d60",
+        "notices": [
+          "每人每周最多两次夜班"
+        ],
+        "reasonCodes": [
+          "CONSTRAINT_VIOLATION"
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "restart",
+      "side": "new",
+      "world": "b5bdef693a198f86ecf493bf5b09f21322cc3b596961de62b5c1aa19f4811d60",
+      "revision": 19,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        },
+        {
+          "id": "m2",
+          "week": 2,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t2",
+          "week": 2,
+          "weekday": 2,
+          "person": "林",
+          "locked": false
+        }
+      ]
+    },
+    {
+      "op": "return",
+      "side": "main",
+      "world": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+      "revision": 8,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "m",
+          "week": 1,
+          "weekday": 1,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "t",
+          "week": 1,
+          "weekday": 2,
+          "person": "顾",
+          "locked": false
+        },
+        {
+          "id": "r",
+          "week": 1,
+          "weekday": 4,
+          "person": "林",
+          "locked": false
+        },
+        {
+          "id": "s",
+          "week": 1,
+          "weekday": 6,
+          "person": "许",
+          "locked": true
+        },
+        {
+          "id": "w",
+          "week": 2,
+          "weekday": 3,
+          "person": "梁",
+          "locked": false
+        }
+      ]
+    }
+  ],
+  "text": "取消不能连上两个晚班的限制，每周次数和锁定照旧。",
+  "base": {
+    "working": {
+      "revision": 2,
+      "hash": "64d37f32aa892d73e4f7dc9eb6f7a9ff14a413483b1fc901113424133b596c05",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T19:15:56.505Z"
+    },
+    "world": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+    "business": {
+      "subjectKey": "51538c9b8458cd42aa5dd21b8bc60206e1036a9cc8c761ffdaed8656e9ba1e65",
+      "status": "unmeasured",
+      "cases": [
+        "0ac52ce7a9e58b451c83b5f7",
+        "64c9148b362e8f7eb031a40b",
+        "a5c9346e04e3da8add9a7fbb"
+      ],
+      "checks": [
+        {
+          "caseId": "0ac52ce7a9e58b451c83b5f7",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "每人每周最多两次夜班"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "51538c9b8458cd42aa5dd21b8bc60206e1036a9cc8c761ffdaed8656e9ba1e65"
+        },
+        {
+          "caseId": "64c9148b362e8f7eb031a40b",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "不能连续两晚"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "51538c9b8458cd42aa5dd21b8bc60206e1036a9cc8c761ffdaed8656e9ba1e65"
+        },
+        {
+          "caseId": "a5c9346e04e3da8add9a7fbb",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "锁定的日期不能调换"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "51538c9b8458cd42aa5dd21b8bc60206e1036a9cc8c761ffdaed8656e9ba1e65"
+        }
+      ],
+      "elapsedMs": 0,
+      "basis": [
+        {
+          "id": "0ac52ce7a9e58b451c83b5f7",
+          "sourceId": "source.user.1",
+          "start": 38,
+          "end": 48,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "64c9148b362e8f7eb031a40b",
+          "sourceId": "source.user.1",
+          "start": 49,
+          "end": 55,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "a5c9346e04e3da8add9a7fbb",
+          "sourceId": "source.user.1",
+          "start": 56,
+          "end": 65,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "管理员",
+          "text": "录入夜班、锁定日期、解锁日期、对调两晚",
+          "key": "role.r1"
+        },
+        {
+          "label": "同事",
+          "text": "对调两晚",
+          "key": "role.r2"
+        },
+        {
+          "label": "规则",
+          "text": "夜班信息须合法：周次≥1、星期为1–7、值班人不能为空",
+          "key": "invariant.rules.inv_valid"
+        },
+        {
+          "label": "规则",
+          "text": "同一晚只能安排一名值班人",
+          "key": "invariant.rules.inv_unique"
+        },
+        {
+          "label": "规则",
+          "text": "每人每周最多两次夜班",
+          "key": "invariant.rules.inv_max2"
+        },
+        {
+          "label": "规则",
+          "text": "同一人不能连续两晚值班",
+          "key": "invariant.rules.inv_consecutive"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「每人每周最多两次夜班」，另有 2 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "管理员 · 可查看夜班",
+        "录入夜班 · 周次、星期（1=周一，7=周日）、值班人",
+        "对调两晚 · 第一晚、第二晚",
+        "同事 · 可查看夜班",
+        "对调两晚 · 请选择两个不同的夜晚",
+        "对调两晚 · 第一晚已锁定，不能调换",
+        "对调两晚 · 第二晚已锁定，不能调换",
+        "暂未核实：不能连续两晚",
+        "暂未核实：锁定的日期不能调换"
+      ]
+    },
+    "role": "role.r1",
+    "rows": [
+      {
+        "id": "m",
+        "week": 1,
+        "weekday": 1,
+        "person": "林",
+        "locked": false
+      },
+      {
+        "id": "t",
+        "week": 1,
+        "weekday": 2,
+        "person": "顾",
+        "locked": false
+      },
+      {
+        "id": "r",
+        "week": 1,
+        "weekday": 4,
+        "person": "林",
+        "locked": false
+      },
+      {
+        "id": "s",
+        "week": 1,
+        "weekday": 6,
+        "person": "许",
+        "locked": true
+      },
+      {
+        "id": "w",
+        "week": 2,
+        "weekday": 3,
+        "person": "梁",
+        "locked": false
+      }
+    ]
+  },
+  "preview": {
+    "receipt": {
+      "candidateId": "linked-display-794c72397194490be58bbec7",
+      "proposalHash": "d10c2bf7b2bdfb10e0769c3e88cf21de1c904ed0ae15447bc987ec20f8217490"
+    },
+    "rule": {
+      "kind": "composable",
+      "nextRules": {
+        "title": "夜班对调",
+        "summary": "管理员按周次和星期录入每晚值班人并可锁定日期；同事或管理员选择两晚对调值班人，系统自动校验每人每周最多两次夜班、锁定日期不能调换。",
+        "roles": [
+          "管理员",
+          "同事"
+        ],
+        "tables": [
+          {
+            "key": "shifts",
+            "label": "夜班",
+            "fields": [
+              {
+                "key": "week",
+                "label": "周次",
+                "type": "integer"
+              },
+              {
+                "key": "weekday",
+                "label": "星期（1=周一，7=周日）",
+                "type": "integer"
+              },
+              {
+                "key": "person",
+                "label": "值班人",
+                "type": "text"
+              },
+              {
+                "key": "locked",
+                "label": "锁定",
+                "type": "bool"
+              }
+            ],
+            "read": [
+              "管理员",
+              "同事"
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "key": "createShift",
+            "label": "录入夜班",
+            "roles": [
+              "管理员"
+            ],
+            "inputs": [
+              {
+                "key": "week",
+                "label": "周次",
+                "type": "integer"
+              },
+              {
+                "key": "weekday",
+                "label": "星期（1=周一，7=周日）",
+                "type": "integer"
+              },
+              {
+                "key": "person",
+                "label": "值班人",
+                "type": "text"
+              }
+            ],
+            "checks": [],
+            "effects": [
+              {
+                "op": "insert",
+                "table": "shifts",
+                "values": {
+                  "week": "week",
+                  "weekday": "weekday",
+                  "person": "person",
+                  "locked": false
+                }
+              }
+            ]
+          },
+          {
+            "key": "lockShift",
+            "label": "锁定日期",
+            "roles": [
+              "管理员"
+            ],
+            "inputs": [
+              {
+                "key": "shiftId",
+                "label": "夜班",
+                "type": "text",
+                "ref": "shifts"
+              }
+            ],
+            "checks": [],
+            "effects": [
+              {
+                "op": "update",
+                "table": "shifts",
+                "where": "id == shiftId",
+                "set": {
+                  "locked": true
+                }
+              }
+            ]
+          },
+          {
+            "key": "unlockShift",
+            "label": "解锁日期",
+            "roles": [
+              "管理员"
+            ],
+            "inputs": [
+              {
+                "key": "shiftId",
+                "label": "夜班",
+                "type": "text",
+                "ref": "shifts"
+              }
+            ],
+            "checks": [],
+            "effects": [
+              {
+                "op": "update",
+                "table": "shifts",
+                "where": "id == shiftId",
+                "set": {
+                  "locked": false
+                }
+              }
+            ]
+          },
+          {
+            "key": "swapShifts",
+            "label": "对调两晚",
+            "roles": [
+              "管理员",
+              "同事"
+            ],
+            "inputs": [
+              {
+                "key": "shiftA",
+                "label": "第一晚",
+                "type": "text",
+                "ref": "shifts"
+              },
+              {
+                "key": "shiftB",
+                "label": "第二晚",
+                "type": "text",
+                "ref": "shifts"
+              }
+            ],
+            "checks": [
+              {
+                "when": "shiftA != shiftB",
+                "message": "请选择两个不同的夜晚"
+              },
+              {
+                "when": "!find(shifts, r => r.id == shiftA).locked",
+                "message": "第一晚已锁定，不能调换"
+              },
+              {
+                "when": "!find(shifts, r => r.id == shiftB).locked",
+                "message": "第二晚已锁定，不能调换"
+              }
+            ],
+            "effects": [
+              {
+                "op": "update",
+                "table": "shifts",
+                "where": "id == shiftA",
+                "set": {
+                  "person": "find(shifts, r => r.id == shiftB).person"
+                }
+              },
+              {
+                "op": "update",
+                "table": "shifts",
+                "where": "id == shiftB",
+                "set": {
+                  "person": "find(shifts, r => r.id == shiftA).person"
+                }
+              }
+            ]
+          }
+        ],
+        "invariants": [
+          {
+            "key": "inv_valid",
+            "label": "夜班信息须合法：周次≥1、星期为1–7、值班人不能为空",
+            "when": "every(shifts, s => s.week >= 1 && s.weekday >= 1 && s.weekday <= 7 && nonBlank(s.person))"
+          },
+          {
+            "key": "inv_unique",
+            "label": "同一晚只能安排一名值班人",
+            "when": "every(shifts, s => count(shifts, r => r.week == s.week && r.weekday == s.weekday) == 1)"
+          },
+          {
+            "key": "inv_max2",
+            "label": "每人每周最多两次夜班",
+            "when": "every(shifts, s => count(shifts, r => r.person == s.person && r.week == s.week) <= 2)"
+          }
+        ],
+        "examples": [
+          {
+            "name": "管理员排班后同事成功对调",
+            "steps": [
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "a",
+                  "week": 1,
+                  "weekday": 1,
+                  "person": "小李"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "b",
+                  "week": 1,
+                  "weekday": 2,
+                  "person": "小张"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "c",
+                  "week": 1,
+                  "weekday": 3,
+                  "person": "小王"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "d",
+                  "week": 1,
+                  "weekday": 4,
+                  "person": "小李"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "e",
+                  "week": 1,
+                  "weekday": 5,
+                  "person": "小张"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "swapShifts",
+                "input": {
+                  "shiftA": "b",
+                  "shiftB": "c"
+                },
+                "expect": "allowed"
+              }
+            ]
+          },
+          {
+            "name": "取消连班限制后连续两晚对调成功",
+            "steps": [
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "a",
+                  "week": 1,
+                  "weekday": 1,
+                  "person": "小李"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "b",
+                  "week": 1,
+                  "weekday": 2,
+                  "person": "小张"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "c",
+                  "week": 1,
+                  "weekday": 3,
+                  "person": "小王"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "d",
+                  "week": 1,
+                  "weekday": 4,
+                  "person": "小李"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "e",
+                  "week": 1,
+                  "weekday": 5,
+                  "person": "小张"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "swapShifts",
+                "input": {
+                  "shiftA": "a",
+                  "shiftB": "c"
+                },
+                "expect": "allowed"
+              }
+            ]
+          },
+          {
+            "name": "锁定日期不能对调",
+            "steps": [
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "a",
+                  "week": 1,
+                  "weekday": 1,
+                  "person": "小李"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "b",
+                  "week": 1,
+                  "weekday": 2,
+                  "person": "小张"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "c",
+                  "week": 1,
+                  "weekday": 3,
+                  "person": "小王"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "d",
+                  "week": 1,
+                  "weekday": 4,
+                  "person": "小李"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "createShift",
+                "input": {
+                  "id": "e",
+                  "week": 1,
+                  "weekday": 5,
+                  "person": "小张"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "lockShift",
+                "input": {
+                  "shiftId": "b"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "swapShifts",
+                "input": {
+                  "shiftA": "a",
+                  "shiftB": "b"
+                },
+                "expect": "denied"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "comparison": "preview-79cf925a-ccb1-4860-b787-c6418a39e1e0",
+    "basis": {
+      "worldHash": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+      "roleId": "role.r1"
+    },
+    "working": {
+      "revision": 2,
+      "hash": "c0f468712644cdca4a7b340adfa05bc656ea4b947c6bdffa368d1a86b0f05ca4",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T19:18:59.312Z"
+    },
+    "checks": {
+      "status": "passed",
+      "count": 3,
+      "businessStatus": "unmeasured"
+    },
+    "impact": {
+      "tables": 1,
+      "actions": 4,
+      "invariants": 3
+    },
+    "usage": null
+  },
+  "start": {
+    "working": {
+      "revision": 2,
+      "hash": "c0f468712644cdca4a7b340adfa05bc656ea4b947c6bdffa368d1a86b0f05ca4",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T19:18:59.312Z"
+    },
+    "world": "9decde2955a92c65333c3e385e5f1eddc1f09de4427b70ef57938980d27e0f17",
+    "business": {
+      "subjectKey": "a3def08ba455a7619e20a4441be8678e4a4074e24384efce11c71c7ef05158cd",
+      "status": "unmeasured",
+      "cases": [
+        "0ac52ce7a9e58b451c83b5f7",
+        "64c9148b362e8f7eb031a40b",
+        "a5c9346e04e3da8add9a7fbb",
+        "a215d7e2136d21f9a9840de5"
+      ],
+      "checks": [
+        {
+          "caseId": "0ac52ce7a9e58b451c83b5f7",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "每人每周最多两次夜班"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "a3def08ba455a7619e20a4441be8678e4a4074e24384efce11c71c7ef05158cd"
+        },
+        {
+          "caseId": "64c9148b362e8f7eb031a40b",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "不能连续两晚"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "a3def08ba455a7619e20a4441be8678e4a4074e24384efce11c71c7ef05158cd"
+        },
+        {
+          "caseId": "a5c9346e04e3da8add9a7fbb",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "锁定的日期不能调换"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "a3def08ba455a7619e20a4441be8678e4a4074e24384efce11c71c7ef05158cd"
+        },
+        {
+          "caseId": "a215d7e2136d21f9a9840de5",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "取消不能连上两个晚班的限制"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "a3def08ba455a7619e20a4441be8678e4a4074e24384efce11c71c7ef05158cd"
+        }
+      ],
+      "elapsedMs": 0,
+      "basis": [
+        {
+          "id": "0ac52ce7a9e58b451c83b5f7",
+          "sourceId": "source.user.1",
+          "start": 38,
+          "end": 48,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "64c9148b362e8f7eb031a40b",
+          "sourceId": "source.user.1",
+          "start": 49,
+          "end": 55,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "a5c9346e04e3da8add9a7fbb",
+          "sourceId": "source.user.1",
+          "start": 56,
+          "end": 65,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "a215d7e2136d21f9a9840de5",
+          "sourceId": "source.evolution.linked-display-794c72397194490be58bbec7",
+          "start": 0,
+          "end": 13,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "管理员",
+          "text": "录入夜班、锁定日期、解锁日期、对调两晚",
+          "key": "role.r1"
+        },
+        {
+          "label": "同事",
+          "text": "对调两晚",
+          "key": "role.r2"
+        },
+        {
+          "label": "规则",
+          "text": "夜班信息须合法：周次≥1、星期为1–7、值班人不能为空",
+          "key": "invariant.rules.inv_valid"
+        },
+        {
+          "label": "规则",
+          "text": "同一晚只能安排一名值班人",
+          "key": "invariant.rules.inv_unique"
+        },
+        {
+          "label": "规则",
+          "text": "每人每周最多两次夜班",
+          "key": "invariant.rules.inv_max2"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「每人每周最多两次夜班」，另有 3 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "管理员 · 可查看夜班",
+        "录入夜班 · 周次、星期（1=周一，7=周日）、值班人",
+        "对调两晚 · 第一晚、第二晚",
+        "同事 · 可查看夜班",
+        "对调两晚 · 请选择两个不同的夜晚",
+        "对调两晚 · 第一晚已锁定，不能调换",
+        "对调两晚 · 第二晚已锁定，不能调换",
+        "暂未核实：不能连续两晚",
+        "暂未核实：锁定的日期不能调换",
+        "暂未核实：取消不能连上两个晚班的限制"
+      ]
+    },
+    "role": "role.r1",
+    "rows": [
+      {
+        "id": "m",
+        "week": 1,
+        "weekday": 1,
+        "person": "林",
+        "locked": false
+      },
+      {
+        "id": "t",
+        "week": 1,
+        "weekday": 2,
+        "person": "顾",
+        "locked": false
+      },
+      {
+        "id": "r",
+        "week": 1,
+        "weekday": 4,
+        "person": "林",
+        "locked": false
+      },
+      {
+        "id": "s",
+        "week": 1,
+        "weekday": 6,
+        "person": "许",
+        "locked": true
+      },
+      {
+        "id": "w",
+        "week": 2,
+        "weekday": 3,
+        "person": "梁",
+        "locked": false
+      }
+    ]
+  },
+  "old": {
+    "working": {
+      "revision": 2,
+      "hash": "64d37f32aa892d73e4f7dc9eb6f7a9ff14a413483b1fc901113424133b596c05",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T19:15:56.505Z"
+    },
+    "world": "432ca1d10ac051a1de59fad4fc19e5c3a8f3552f1326610ad6a615ef50b4b8bb",
+    "business": {
+      "subjectKey": "51538c9b8458cd42aa5dd21b8bc60206e1036a9cc8c761ffdaed8656e9ba1e65",
+      "status": "unmeasured",
+      "cases": [
+        "0ac52ce7a9e58b451c83b5f7",
+        "64c9148b362e8f7eb031a40b",
+        "a5c9346e04e3da8add9a7fbb"
+      ],
+      "checks": [
+        {
+          "caseId": "0ac52ce7a9e58b451c83b5f7",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "每人每周最多两次夜班"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "51538c9b8458cd42aa5dd21b8bc60206e1036a9cc8c761ffdaed8656e9ba1e65"
+        },
+        {
+          "caseId": "64c9148b362e8f7eb031a40b",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "不能连续两晚"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "51538c9b8458cd42aa5dd21b8bc60206e1036a9cc8c761ffdaed8656e9ba1e65"
+        },
+        {
+          "caseId": "a5c9346e04e3da8add9a7fbb",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "锁定的日期不能调换"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "51538c9b8458cd42aa5dd21b8bc60206e1036a9cc8c761ffdaed8656e9ba1e65"
+        }
+      ],
+      "elapsedMs": 0,
+      "basis": [
+        {
+          "id": "0ac52ce7a9e58b451c83b5f7",
+          "sourceId": "source.user.1",
+          "start": 38,
+          "end": 48,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "64c9148b362e8f7eb031a40b",
+          "sourceId": "source.user.1",
+          "start": 49,
+          "end": 55,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "a5c9346e04e3da8add9a7fbb",
+          "sourceId": "source.user.1",
+          "start": 56,
+          "end": 65,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "管理员",
+          "text": "录入夜班、锁定日期、解锁日期、对调两晚",
+          "key": "role.r1"
+        },
+        {
+          "label": "同事",
+          "text": "对调两晚",
+          "key": "role.r2"
+        },
+        {
+          "label": "规则",
+          "text": "夜班信息须合法：周次≥1、星期为1–7、值班人不能为空",
+          "key": "invariant.rules.inv_valid"
+        },
+        {
+          "label": "规则",
+          "text": "同一晚只能安排一名值班人",
+          "key": "invariant.rules.inv_unique"
+        },
+        {
+          "label": "规则",
+          "text": "每人每周最多两次夜班",
+          "key": "invariant.rules.inv_max2"
+        },
+        {
+          "label": "规则",
+          "text": "同一人不能连续两晚值班",
+          "key": "invariant.rules.inv_consecutive"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「每人每周最多两次夜班」，另有 2 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "管理员 · 可查看夜班",
+        "录入夜班 · 周次、星期（1=周一，7=周日）、值班人",
+        "对调两晚 · 第一晚、第二晚",
+        "同事 · 可查看夜班",
+        "对调两晚 · 请选择两个不同的夜晚",
+        "对调两晚 · 第一晚已锁定，不能调换",
+        "对调两晚 · 第二晚已锁定，不能调换",
+        "暂未核实：不能连续两晚",
+        "暂未核实：锁定的日期不能调换"
+      ]
+    },
+    "role": "role.r1",
+    "rows": []
+  },
+  "end": {
+    "working": {
+      "revision": 2,
+      "hash": "c0f468712644cdca4a7b340adfa05bc656ea4b947c6bdffa368d1a86b0f05ca4",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T19:18:59.312Z"
+    },
+    "world": "b5bdef693a198f86ecf493bf5b09f21322cc3b596961de62b5c1aa19f4811d60",
+    "business": {
+      "subjectKey": "a3def08ba455a7619e20a4441be8678e4a4074e24384efce11c71c7ef05158cd",
+      "status": "unmeasured",
+      "cases": [
+        "0ac52ce7a9e58b451c83b5f7",
+        "64c9148b362e8f7eb031a40b",
+        "a5c9346e04e3da8add9a7fbb",
+        "a215d7e2136d21f9a9840de5"
+      ],
+      "checks": [
+        {
+          "caseId": "0ac52ce7a9e58b451c83b5f7",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "每人每周最多两次夜班"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "a3def08ba455a7619e20a4441be8678e4a4074e24384efce11c71c7ef05158cd"
+        },
+        {
+          "caseId": "64c9148b362e8f7eb031a40b",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "不能连续两晚"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "a3def08ba455a7619e20a4441be8678e4a4074e24384efce11c71c7ef05158cd"
+        },
+        {
+          "caseId": "a5c9346e04e3da8add9a7fbb",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "锁定的日期不能调换"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "a3def08ba455a7619e20a4441be8678e4a4074e24384efce11c71c7ef05158cd"
+        },
+        {
+          "caseId": "a215d7e2136d21f9a9840de5",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "取消不能连上两个晚班的限制"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "a3def08ba455a7619e20a4441be8678e4a4074e24384efce11c71c7ef05158cd"
+        }
+      ],
+      "elapsedMs": 0,
+      "basis": [
+        {
+          "id": "0ac52ce7a9e58b451c83b5f7",
+          "sourceId": "source.user.1",
+          "start": 38,
+          "end": 48,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "64c9148b362e8f7eb031a40b",
+          "sourceId": "source.user.1",
+          "start": 49,
+          "end": 55,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "a5c9346e04e3da8add9a7fbb",
+          "sourceId": "source.user.1",
+          "start": 56,
+          "end": 65,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "a215d7e2136d21f9a9840de5",
+          "sourceId": "source.evolution.linked-display-794c72397194490be58bbec7",
+          "start": 0,
+          "end": 13,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "管理员",
+          "text": "录入夜班、锁定日期、解锁日期、对调两晚",
+          "key": "role.r1"
+        },
+        {
+          "label": "同事",
+          "text": "对调两晚",
+          "key": "role.r2"
+        },
+        {
+          "label": "规则",
+          "text": "夜班信息须合法：周次≥1、星期为1–7、值班人不能为空",
+          "key": "invariant.rules.inv_valid"
+        },
+        {
+          "label": "规则",
+          "text": "同一晚只能安排一名值班人",
+          "key": "invariant.rules.inv_unique"
+        },
+        {
+          "label": "规则",
+          "text": "每人每周最多两次夜班",
+          "key": "invariant.rules.inv_max2"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「每人每周最多两次夜班」，另有 3 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "管理员 · 可查看夜班",
+        "录入夜班 · 周次、星期（1=周一，7=周日）、值班人",
+        "对调两晚 · 第一晚、第二晚",
+        "同事 · 可查看夜班",
+        "对调两晚 · 请选择两个不同的夜晚",
+        "对调两晚 · 第一晚已锁定，不能调换",
+        "对调两晚 · 第二晚已锁定，不能调换",
+        "暂未核实：不能连续两晚",
+        "暂未核实：锁定的日期不能调换",
+        "暂未核实：取消不能连上两个晚班的限制"
+      ]
+    },
+    "role": "role.r1",
+    "rows": [
+      {
+        "id": "m",
+        "week": 1,
+        "weekday": 1,
+        "person": "林",
+        "locked": false
+      },
+      {
+        "id": "t",
+        "week": 1,
+        "weekday": 2,
+        "person": "林",
+        "locked": false
+      },
+      {
+        "id": "r",
+        "week": 1,
+        "weekday": 4,
+        "person": "顾",
+        "locked": false
+      },
+      {
+        "id": "s",
+        "week": 1,
+        "weekday": 6,
+        "person": "许",
+        "locked": true
+      },
+      {
+        "id": "w",
+        "week": 2,
+        "weekday": 3,
+        "person": "梁",
+        "locked": false
+      },
+      {
+        "id": "m2",
+        "week": 2,
+        "weekday": 1,
+        "person": "林",
+        "locked": false
+      },
+      {
+        "id": "t2",
+        "week": 2,
+        "weekday": 2,
+        "person": "林",
+        "locked": false
+      }
+    ]
+  },
+  "ok": true,
+  "intact": true,
+  "knownTokens": 0,
+  "finished": "2026-12-19T19:19:02.278Z"
+}

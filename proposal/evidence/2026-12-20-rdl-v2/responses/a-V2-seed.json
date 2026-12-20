@@ -1,0 +1,149 @@
+{
+  "rules": {
+    "title": "种子交换站领种登记",
+    "summary": "登记每种种子的名称和初始袋数，初始至少一袋；每次领取必须为正整数且不超过当前剩余袋数，领完后保留记录。",
+    "roles": ["值班员"],
+    "tables": [
+      {
+        "key": "seeds",
+        "label": "种子记录",
+        "read": ["值班员"],
+        "fields": [
+          {"key": "name", "label": "种子名称", "type": "text", "default": ""},
+          {"key": "initialBags", "label": "初始袋数", "type": "integer", "default": 1},
+          {"key": "remainingBags", "label": "剩余袋数", "type": "integer", "default": 1}
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "key": "createSeed",
+        "label": "登记种子",
+        "roles": ["值班员"],
+        "inputs": [
+          {"key": "name", "label": "种子名称", "type": "text"},
+          {"key": "initialBags", "label": "初始袋数", "type": "integer"}
+        ],
+        "checks": [
+          {"when": "nonBlank(name)", "message": "种子名称不能为空"},
+          {"when": "initialBags >= 1", "message": "初始袋数至少为一袋"}
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "table": "seeds",
+            "values": {
+              "name": "name",
+              "initialBags": "initialBags",
+              "remainingBags": "initialBags"
+            }
+          }
+        ]
+      },
+      {
+        "key": "withdraw",
+        "label": "领取种子",
+        "roles": ["值班员"],
+        "inputs": [
+          {"key": "seedId", "label": "种子记录", "type": "text", "ref": "seeds"},
+          {"key": "bags", "label": "领取袋数", "type": "integer"}
+        ],
+        "checks": [
+          {"when": "bags > 0", "message": "领取袋数必须为正整数"},
+          {
+            "when": "bags <= find(seeds, r => r.id == seedId).remainingBags",
+            "message": "领取袋数不能超过剩余袋数"
+          }
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "table": "seeds",
+            "where": "id == seedId",
+            "set": {
+              "remainingBags": "find(seeds, r => r.id == seedId).remainingBags - bags"
+            }
+          }
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "key": "initialAtLeastOne",
+        "label": "每种种子的初始袋数至少为一袋",
+        "when": "every(seeds, r => r.initialBags >= 1)"
+      },
+      {
+        "key": "remainingWithinBounds",
+        "label": "剩余袋数始终处于零到初始袋数之间",
+        "when": "every(seeds, r => r.remainingBags >= 0 && r.remainingBags <= r.initialBags)"
+      }
+    ],
+    "examples": [
+      {
+        "name": "分次领取直至领完，记录保留",
+        "steps": [
+          {
+            "action": "createSeed",
+            "actor": "小林",
+            "role": "值班员",
+            "input": {"id": "seed1", "name": "番茄", "initialBags": 3},
+            "expect": "allowed"
+          },
+          {
+            "action": "withdraw",
+            "actor": "小林",
+            "role": "值班员",
+            "input": {"seedId": "seed1", "bags": 2},
+            "expect": "allowed"
+          },
+          {
+            "action": "withdraw",
+            "actor": "小林",
+            "role": "值班员",
+            "input": {"seedId": "seed1", "bags": 1},
+            "expect": "allowed"
+          },
+          {
+            "action": "withdraw",
+            "actor": "小林",
+            "role": "值班员",
+            "input": {"seedId": "seed1", "bags": 1},
+            "expect": "denied"
+          }
+        ]
+      },
+      {
+        "name": "初始袋数不能为零",
+        "steps": [
+          {
+            "action": "createSeed",
+            "actor": "小林",
+            "role": "值班员",
+            "input": {"id": "seed2", "name": "辣椒", "initialBags": 0},
+            "expect": "denied"
+          }
+        ]
+      },
+      {
+        "name": "不能领取零袋",
+        "steps": [
+          {
+            "action": "createSeed",
+            "actor": "小林",
+            "role": "值班员",
+            "input": {"id": "seed3", "name": "黄瓜", "initialBags": 2},
+            "expect": "allowed"
+          },
+          {
+            "action": "withdraw",
+            "actor": "小林",
+            "role": "值班员",
+            "input": {"seedId": "seed3", "bags": 0},
+            "expect": "denied"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "shortcutOnly": true,
+  "clientCap": 3,
+  "revision": "current",
+  "id": "print",
+  "mode": "unified",
+  "text": "打印店的订单按待印→印好→取走的顺序走，取走时按实际打印页数收钱，每页 2 元。\n店员操作，取走时录入实际打印页数，页数是正整数。",
+  "started": "2026-12-19T13:34:53.149Z",
+  "model": "deepseek-flash",
+  "effort": "high",
+  "limits": {
+    "timeoutMs": 210000,
+    "maxCalls": 10,
+    "maxTotalTokens": 320000
+  },
+  "calls": [
+    {
+      "n": 1,
+      "hash": "95a3d8a9b51f5af23c31bdaa9fca54c5643ba8a976b5a7dce18533e89930f0fd",
+      "length": 44637,
+      "tag": "workflow.v2.1",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The user",
+      "tokens": 13558,
+      "content": "{\"rules\":{\"title\":\"打印店取件单\",\"summary\":\"店员新建订单后，先标记为“印好”，再在取走时录入正整数实际打印页数，系统按每页 2 元自动记下金额；未印好不能取走，零页或负数页数会被拒绝。\",\"roles\":[\"店员\"],\"tables\":[{\"key\":\"orders\",\"label\":\"订单\",\"read\":[\"店员\"],\"fields\":[{\"key\":\"customer\",\"label\":\"客户\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"content\",\"label\":\"打印内容\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"status\",\"label\":\"状态\",\"type\":\"text\",\"default\":\"待印\"},{\"key\":\"pages\",\"label\":\"实际打印页数\",\"type\":\"integer\",\"default\":0},{\"key\":\"amount\",\"label\":\"金额（元）\",\"type\":\"integer\",\"default\":0}]}],\"actions\":[{\"key\":\"create\",\"label\":\"新建订单\",\"roles\":[\"店员\"],\"inputs\":[{\"key\":\"id\",\"label\":\"订单号\",\"type\":\"text\"},{\"key\":\"customer\",\"label\":\"客户\",\"type\":\"text\"},{\"key\":\"content\",\"label\":\"打印内容\",\"type\":\"text\"}],\"let\":{},\"checks\":[{\"when\":\"nonBlank(id)\",\"message\":\"请填写订单号\"},{\"when\":\"nonBlank(customer)\",\"message\":\"请填写客户\"},{\"when\":\"nonBlank(content)\",\"message\":\"请填写打印内容\"}],\"effects\":[{\"op\":\"insert\",\"table\":\"orders\",\"values\":{\"customer\":\"customer\",\"content\":\"content\",\"status\":\"'待印'\",\"pages\":0,\"amount\":0}}]},{\"key\":\"markPrinted\",\"label\":\"标记印好\",\"roles\":[\"店员\"],\"inputs\":[{\"key\":\"orderId\",\"label\":\"订单\",\"type\":\"text\",\"ref\":\"orders\"}],\"let\":{},\"checks\":[{\"when\":\"find(orders, r => r.id == orderId).status == '待印'\",\"message\":\"只有待印订单可以标记为印好\"}],\"effects\":[{\"op\":\"update\",\"table\":\"orders\",\"where\":\"id == orderId\",\"set\":{\"status\":\"'印好'\"}}]},{\"key\":\"pickup\",\"label\":\"取走并结算\",\"roles\":[\"店员\"],\"inputs\":[{\"key\":\"orderId\",\"label\":\"订单\",\"type\":\"text\",\"ref\":\"orders\"},{\"key\":\"pages\",\"label\":\"实际打印页数\",\"type\":\"integer\"}],\"let\":{},\"checks\":[{\"when\":\"find(orders, r => r.id == orderId).status == '印好'\",\"message\":\"只有已印好的订单可以取走\"},{\"when\":\"pages > 0\",\"message\":\"实际打印页数必须是正整数\"}],\"effects\":[{\"op\":\"update\",\"table\":\"orders\",\"where\":\"id == orderId\",\"set\":{\"status\":\"'取走'\",\"pages\":\"pages\",\"amount\":\"pages * 2\"}}]}],\"invariants\":[{\"key\":\"inv1\",\"label\":\"状态只允许待印、印好、取走；取走订单必须记录正整数页数并按每页 2 元结算，未取走订单不产生金额\",\"when\":\"every(orders, r => (r.status == '待印' || r.status == '印好' || r.status == '取走') && (r.status == '取走' ? (r.pages > 0 && r.amount == r.pages * 2) : (r.pages == 0 && r.amount == 0)))\"}],\"examples\":[{\"name\":\"20 页订单取走结算 40 元\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"o1\",\"customer\":\"李女士\",\"content\":\"A4 黑白文件 20 页\"},\"expect\":\"allowed\"},{\"action\":\"markPrinted\",\"input\":{\"orderId\":\"o1\"},\"expect\":\"allowed\"},{\"action\":\"pickup\",\"input\":{\"orderId\":\"o1\",\"pages\":20},\"expect\":\"allowed\"}]},{\"name\":\"未印好即取走、零页数均被拒绝\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"o2\",\"customer\":\"王先生\",\"content\":\"彩色海报 3 页\"},\"expect\":\"allowed\"},{\"action\":\"pickup\",\"input\":{\"orderId\":\"o2\",\"pages\":3},\"expect\":\"denied\"},{\"action\":\"markPrinted\",\"input\":{\"orderId\":\"o2\"},\"expect\":\"allowed\"},{\"action\":\"pickup\",\"input\":{\"orderId\":\"o2\",\"pages\":0},\"expect\":\"denied\"}]}]}}",
+      "ms": 17421
+    }
+  ],
+  "turns": [
+    {
+      "status": "prototype",
+      "prompt": "unified/20",
+      "keys": [
+        "draftHash",
+        "attempts",
+        "meta",
+        "blockers",
+        "validation",
+        "narrativeWarnings",
+        "sourceBundleHash",
+        "sources",
+        "readiness",
+        "title",
+        "summary",
+        "repaired",
+        "sourceBundle",
+        "message"
+      ],
+      "ms": 18012
+    }
+  ],
+  "pid": "p_20261219_f195ea",
+  "actions": [
+    [
+      "action.rules.create",
+      "新建订单"
+    ],
+    [
+      "action.rules.markPrinted",
+      "标记印好"
+    ],
+    [
+      "action.rules.pickup",
+      "取走并结算"
+    ]
+  ],
+  "space": "space.llm.rules",
+  "roles": [
+    "店员"
+  ],
+  "businessCheck": null,
+  "ms": 18070,
+  "knownTokens": 13558
+}

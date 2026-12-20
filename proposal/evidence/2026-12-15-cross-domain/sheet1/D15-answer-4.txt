@@ -1,0 +1,215 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Generate cuttable A4 desk name cards from a training roster",
+    "scope": {
+      "description": "The project batch-generates cuttable A4 desk name cards from an ordered training roster and provides print preview, without single-card manual page layout or printer-device integration."
+    },
+    "notes": [
+      "Paper-size literal: \"A4\" is the exact stored value and default of persisted field `field.cards.paperSize`; no caller input supplies, aliases, or reformats it.",
+      "Layout encoding: `field.cards.cardsPerPage` is an integer with unit \"cards/page\" and default 4; `field.cards.cutGuides` is a Boolean whose true value means cutting guides are present.",
+      "Text encoding: in `field.roster.entries` and `field.cards.cards`, names and organizations are stored exactly as entered. Only the attendee name must be nonblank; empty organization text is permitted. `rosterPosition` and `cardPosition` are append-order integers, not caller-supplied identifiers.",
+      "Print preview is read-only over `field.cards.cards`, `field.cards.paperSize`, `field.cards.cardsPerPage`, and `field.cards.cutGuides`; it neither mutates the roster nor creates another layout."
+    ],
+    "entities": [
+      {
+        "id": "entity.roster",
+        "name": "Training roster",
+        "fields": [
+          {
+            "id": "field.roster.entries",
+            "name": "Roster entries in intake order",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "attendeeName",
+                  "name": "Attendee name",
+                  "type": "text"
+                },
+                {
+                  "id": "organization",
+                  "name": "Organization",
+                  "type": "text"
+                },
+                {
+                  "id": "rosterPosition",
+                  "name": "Roster position",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.cards",
+        "name": "Desk-card print layout",
+        "fields": [
+          {
+            "id": "field.cards.paperSize",
+            "name": "Paper size",
+            "type": "text",
+            "default": "A4"
+          },
+          {
+            "id": "field.cards.cardsPerPage",
+            "name": "Cards per page capacity",
+            "type": "integer",
+            "unit": "cards/page",
+            "default": 4
+          },
+          {
+            "id": "field.cards.cutGuides",
+            "name": "Cutting guides present",
+            "type": "bool",
+            "default": true
+          },
+          {
+            "id": "field.cards.cards",
+            "name": "Generated cards in roster order",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "cardName",
+                  "name": "Card attendee name",
+                  "type": "text"
+                },
+                {
+                  "id": "cardOrganization",
+                  "name": "Card organization",
+                  "type": "text"
+                },
+                {
+                  "id": "cardPosition",
+                  "name": "Card position",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "qualities": [
+      {
+        "id": "quality.a4-four-cards-per-page",
+        "text": "Desk-card output uses A4 paper with four cuttable card slots per page.",
+        "sourceIds": [
+          "source.user.intakeAnswers"
+        ],
+        "target": {
+          "metric": "card slots per A4 page",
+          "operator": "eq",
+          "value": 4,
+          "unit": "slots/page"
+        },
+        "condition": "For every generated or previewed desk-card layout, each page is A4 and provides four cuttable card slots; when the roster count is not a multiple of four, remaining cards occupy the fixed four-slot final-page layout.",
+        "verification": {
+          "method": "inspection",
+          "procedure": "Inspect the generated layout and its print preview, confirm the paper size is A4, count four card slots on a full page, and verify that cutting guides separate adjacent card slots."
+        },
+        "validationStage": "stage.system-validation"
+      }
+    ],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The user states, \"培训班开课前要把名单做成能裁开的桌签，别让我挨个排版。\" Before the training class begins, the system must turn the training roster into desk name cards that can be separated by cutting; one batch generation operation must replace individual card-by-card manual typesetting by the user.",
+        "objectRefs": [
+          "entity.cards",
+          "field.cards.cards",
+          "field.cards.cutGuides",
+          "action.cards.generate"
+        ]
+      },
+      {
+        "kind": "quality",
+        "targetStage": "behavior",
+        "interpretation": "The user specifies, \"A4 每页四张，保留名单顺序，同名不同单位保留，姓名必填。\" Desk-card pages use A4 paper with four card slots per page; generated cards retain the original roster order; attendees with the same name but different organizations remain separate entries and separate cards; and every attendee must have a nonblank name, so an entry without a name is rejected at intake.",
+        "objectRefs": [
+          "quality.a4-four-cards-per-page",
+          "field.cards.paperSize",
+          "field.cards.cardsPerPage",
+          "field.roster.entries",
+          "field.cards.cards",
+          "action.roster.addAttendee",
+          "invariant.cards.roster-fidelity",
+          "invariant.roster.name-nonblank",
+          "scenario.roster.blank-name-denied"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The user states, \"支持打印预览。\" The system must provide a print-preview view of the generated desk-card layout so the ordered A4 card arrangement can be inspected.",
+        "objectRefs": [
+          "query.cards.printPreview",
+          "field.cards.cards",
+          "field.cards.paperSize",
+          "field.cards.cardsPerPage",
+          "field.cards.cutGuides"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.roster",
+      "actionIds": [
+        "action.roster.addAttendee"
+      ],
+      "queryIds": [],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.intakeAnswers.0.29"
+      ]
+    },
+    {
+      "id": "unit.cards",
+      "actionIds": [
+        "action.cards.generate"
+      ],
+      "queryIds": [
+        "query.cards.printPreview"
+      ],
+      "dependsOn": [
+        "unit.roster"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.27",
+        "clause.source.user.intakeAnswers.0.29",
+        "clause.source.user.intakeAnswers.29.36"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.cards",
+      "invariantIds": [
+        "invariant.cards.roster-fidelity",
+        "invariant.roster.name-nonblank"
+      ],
+      "scenarioIds": [
+        "scenario.cards.default-success",
+        "scenario.roster.blank-name-denied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.27",
+        "clause.source.user.intakeAnswers.0.29",
+        "clause.source.user.intakeAnswers.29.36"
+      ]
+    }
+  ]
+}

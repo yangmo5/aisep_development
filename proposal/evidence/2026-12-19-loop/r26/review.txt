@@ -1,0 +1,234 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第二十六轮，长文和目录类工具在有数据后进入阅读页。键盘打开、Escape 保留草稿、改另一条或取消、刷新再续写等已跑浏览器。请审查这个改动是否影响单表工作版使用、键盘焦点、草稿与同名操作。请按影响排序只给最重要的可复现例子。
+
+--- code\agent-v1\ui\studio\collection-prototype.js
++++ code\agent-v1\ui\studio\collection-prototype.js
+@@ -189,12 +189,15 @@
+   const hide=fields.find(f=>f.id===plan.hideWhen);
+   const gauge=fields.find(f=>f.atMost&&f.min>=0);
+-  const ui={showAll:false,paste:null,selected:[],layout:plan.layout??'list',pin:null,draft:{},examples:{},edit:null,removing:null,search:'',filter:'',notice:'',focus:null,...initial};
++  // Multi-field reading tools start with a form, then give the saved work
++  // the page. Keep the new-entry draft separate while editing an older row.
++  const readable=look.mode==='journal'||look.mode==='catalog';
++  const ui={adding:false,parked:null,reading:null,showAll:false,paste:null,selected:[],layout:plan.layout??'list',pin:null,draft:{},examples:{},edit:null,removing:null,search:'',filter:'',notice:'',focus:null,...initial};
+   if(formKey)try {
+     const saved=JSON.parse(sessionStorage.getItem(formKey));sessionStorage.removeItem(formKey);
+-    if(saved?.draft && typeof saved.draft==='object')Object.assign(ui,{showAll:!!saved.showAll,paste:saved.paste??null,draft:saved.draft,examples:saved.examples??{},edit:saved.edit,search:saved.search,filter:saved.filter,selected:Array.isArray(saved.selected)?saved.selected:[],layout:saved.layout??ui.layout,pin:saved.pin??null});
++    if(saved?.draft && typeof saved.draft==='object')Object.assign(ui,{adding:!!saved.adding,reading:saved.reading??null,parked:saved.parked??null,showAll:!!saved.showAll,paste:saved.paste??null,draft:saved.draft,examples:saved.examples??{},edit:saved.edit,search:saved.search,filter:saved.filter,selected:Array.isArray(saved.selected)?saved.selected:[],layout:saved.layout??ui.layout,pin:saved.pin??null});
+   }catch { /* Storage may be disabled. */ }
+   function snapshot(){
+     const {draft,edit,search,filter,pin,layout}=ui;
+-    return {draft:{...draft},examples:{...ui.examples},edit,search,filter,showAll:ui.showAll,selected:[...ui.selected],pin,layout,paste:ui.paste};
++    return {adding:ui.adding,reading:ui.reading,parked:ui.parked,draft:{...draft},examples:{...ui.examples},edit,search,filter,showAll:ui.showAll,selected:[...ui.selected],pin,layout,paste:ui.paste};
+   }
+   function preserveForm({keepFilters=true}={}){
+@@ -215,11 +218,14 @@
+     if(plot?.fieldIds.includes(f.id)&&coordinate(value,plot.fieldIds.indexOf(f.id))===null)throw Error(tr('请检查坐标范围','Check the coordinate range'));
+   }
+-  function cancelEdit() {ui.paste=null;ui.edit=null; ui.draft={};ui.examples={};ui.notice='';}
+-  function reset() {cancelEdit();ui.showAll=false;ui.selected=[];ui.pin=null;ui.removing=null;ui.filter='';ui.search='';}
++  function cancelEdit() {
++    ui.paste=null;ui.edit=null;ui.adding=false;
++    ui.draft=ui.parked?.draft??{};ui.examples=ui.parked?.examples??{};ui.parked=null;ui.notice='';
++  }
++  function reset() {ui.parked=null;ui.reading=null;cancelEdit();ui.showAll=false;ui.selected=[];ui.pin=null;ui.removing=null;ui.filter='';ui.search='';}
+   function focusForm(){ui.focus='form';redraw();}
+   function commit(op,values) {
+     const input=Object.fromEntries(Object.entries(values).map(([key,value])=>[op+'.'+key,value]));
+     submit(op,input,()=>{
+-      if(op==='add'||op==='edit') {cancelEdit();ui.focus='form';if(op==='add'){ui.search=ui.filter='';ui.selected=[];}}
++      if(op==='add'||op==='edit') {ui.reading=ui.edit;cancelEdit();ui.focus='form';if(op==='add'){ui.search=ui.filter='';ui.selected=[];}}
+       if(op==='remove'&&ui.edit===values.rowId)cancelEdit();
+       ui.removing=null;
+@@ -309,5 +315,5 @@
+       const items=update();if(!items.length)return;
+       submit('add',items,()=>{
+-        ui.paste=null;ui.search=ui.filter='';ui.selected=[];ui.focus='form';
++        ui.paste=null;ui.adding=false;ui.reading=null;ui.search=ui.filter='';ui.selected=[];ui.focus='form';
+         ui.notice=tr(`已添加 ${items.length} 条记录`,`Added ${items.length} records`);
+       });
+@@ -317,4 +323,6 @@
+   }
+   function render({data,rows,busy,error,visual}) {
++    const canBrowse=readable&&!!rows?.length;
++    const browsing=canBrowse&&!ui.adding&&ui.edit===null&&ui.paste===null;
+     const formOp=ui.edit===null?'add':'edit';
+     const app=el('section',`cp-app cp-${mode}`);app.dataset.testid='collection';app.setAttribute('aria-label',title);
+@@ -330,4 +338,13 @@
+     const stat=el('div','cp-stat');heading.append(badge,headingText,stat);
+     const art=collectionDrawing(look.mode);heading.append(art);app.append(heading);
++    const dirty=Object.values(ui.draft).some(value=>String(value).trim())||Object.keys(ui.examples).length>0;
++    let addEntry;
++    if(browsing){
++      const title=dirty?tr('继续填写','Resume draft'):tr(`添加${noun}`,`Add ${noun}`);
++      addEntry=control(title,'cp-primary',()=>{ui.adding=true;ui.removing=null;ui.notice='';focusForm();},dirty?'edit':'plus');
++      addEntry.dataset.testid='collection-new';
++      heading.append(mark(addEntry,'add',title,'add'));app.classList.add('cp-reading');
++    }
++    const fold=()=>{ui.adding=false;ui.notice='';focusForm();};
+     const shortcuts=el('div','cp-shortcuts');
+     const exampleFields=new Set(fields.filter(f=>Object.hasOwn(ui.examples,f.id)).map(f=>f.id));let exampleEvent;
+@@ -376,4 +393,8 @@
+     const commands=el('div','cp-commands');
+     if(ui.edit!==null)commands.append(control(tr('取消','Cancel'),'cp-neutral',()=>{cancelEdit();focusForm();}));
++    else if(canBrowse){
++      if(dirty)commands.append(control(tr('放弃草稿','Discard draft'),'cp-neutral',()=>{cancelEdit();focusForm();}));
++      commands.append(control(tr('收起','Close editor'),'cp-neutral',fold));
++    }
+     const saveLabel=ui.edit!==null?tr('保存修改','Save changes'):calculation?tr(`保存${noun}`,'Save result'):tr(`添加${noun}`,`Add ${noun}`);
+     const save=control(saveLabel,'cp-primary',null,ui.edit===null?'plus':'check');save.type='submit';
+@@ -403,5 +424,12 @@
+       commit(formOp,values);
+     });
+-    form.addEventListener('keydown',event=>{if(event.key==='Escape'&&ui.edit!==null){cancelEdit();focusForm();}});
++    form.addEventListener('keydown',event=>{
++      if(event.isComposing||busy)return;
++      if(event.key==='Escape'){
++        if(ui.edit!==null){event.preventDefault();cancelEdit();focusForm();}
++        else if(canBrowse){event.preventDefault();fold();}
++      }
++      if(readable&&event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();form.requestSubmit();}
++    });
+     function openPaste(text) {
+       ui.paste=text;ui.focus='paste';ui.removing=null;ui.notice='';redraw();
+@@ -410,5 +438,5 @@
+     else if(preview){
+       const work=el('div','cp-work');work.append(form,preview.pane);app.append(work);
+-    }else app.append(form);
++    }else if(!browsing)app.append(form);
+     const notice=el('div','cp-notice',error||ui.notice);notice.setAttribute('role',error?'alert':'status');
+     if(ui.paste===null && ui.edit===null){
+@@ -582,5 +610,8 @@
+           });
+         }
+-      } else if(!states.length)tabs.append(el('strong','',tr(`记录 · ${filtered.length}`,`Records · ${filtered.length}`)));
++      } else if(!states.length){
++        if(browsing&&filtered.length===all.length)tabs.append(el('strong','',look.mode==='journal'?tr('最近记录','Recent entries'):tr('全部','All')));
++        else tabs.append(el('strong','',tr(`记录 · ${filtered.length}`,`Records · ${filtered.length}`)));
++      }
+       else for(const [index,status] of ['',...states].entries()) {
+         const label=status||tr('全部','All');
+@@ -596,4 +627,6 @@
+         list.append(empty);
+       }
++      const journal=browsing&&look.mode==='journal';
++      const selected=filtered.some(row=>row.rowId===ui.reading)?ui.reading:filtered.at(-1)?.rowId;
+       for(const row of [...filtered].reverse()) {
+         const line=el('div','cp-row');line.dataset.key=row.rowId;line.setAttribute('role','listitem');
+@@ -653,4 +686,19 @@
+           sub.append(el('strong','cp-derived',rate.label+' · '+(value===null?tr('不足整分，待确定','Fractional cents pending'):'¥'+formatMoney(value))));
+         }
++        if(journal&&sub.childElementCount){
++          const current=row.rowId===selected;
++          const head=info.querySelector('.cp-row-title');
++          const title=control(name,'cp-read',()=>{
++            ui.reading=row.rowId;results();
++            [...list.querySelectorAll('.cp-row')].find(n=>n.dataset.key===String(row.rowId))?.querySelector('.cp-read')?.focus();
++          });
++          title.setAttribute('aria-expanded',String(current));head.replaceWith(title);
++          line.classList.toggle('cp-current',current);
++          if(!current){
++            const first=fields.find(f=>f!==primary&&row[f.id]);
++            if(first)info.append(el('span','cp-teaser',display(first,row[first.id])));
++          }
++          sub.hidden=!current;
++        }
+         if(sub.childElementCount)info.append(sub);line.append(info);
+         if(calculation)line.append(el('strong','cp-amount',amount(row.result)));
+@@ -674,8 +722,9 @@
+             focusForm();
+           }));
+-          if(plan.edit&&ui.paste===null)actions.append(mark(control(tr('编辑','Edit'),'cp-icon',()=>{
++          if(plan.edit&&ui.paste===null&&(!canBrowse||browsing))actions.append(mark(control(tr('编辑','Edit'),'cp-icon',()=>{
++            if(canBrowse)ui.parked={draft:ui.draft,examples:ui.examples};
+             ui.edit=row.rowId;ui.examples={};ui.draft=Object.fromEntries(fields.map(f=>[f.id,display(f,row[f.id])]));ui.removing=null;ui.notice='';focusForm();
+           },'edit',true),`edit.${row.rowId}`,tr('编辑','Edit'),'edit'));
+-          if(plan.remove)actions.append(mark(control(tr('删除','Delete'),'cp-icon',()=>{ui.removing=row.rowId;results();},'remove',true),`remove.${row.rowId}`,tr('删除','Delete'),'remove'));
++          if(plan.remove&&(!canBrowse||browsing))actions.append(mark(control(tr('删除','Delete'),'cp-icon',()=>{ui.removing=row.rowId;results();},'remove',true),`remove.${row.rowId}`,tr('删除','Delete'),'remove'));
+         }
+         if(actions.childElementCount)line.append(actions);
+@@ -686,5 +735,5 @@
+     search.addEventListener('input',()=>{ui.search=search.value;ui.removing=null;results();});results();
+     if(ui.focus&&!busy){
+-      const target=ui.paste!==null?app.querySelector('[name=paste]'):inputs.get(fields[0].id)?.input;
++      const target=addEntry??(ui.paste!==null?app.querySelector('[name=paste]'):inputs.get(fields[0].id)?.input);
+       ui.focus=null;queueMicrotask(()=>{if(app.isConnected)target?.focus();});
+     }
+
+--- code\agent-v1\ui\studio\collection-prototype.css
++++ code\agent-v1\ui\studio\collection-prototype.css
+@@ -259,2 +259,21 @@
+ .cp-app[data-surface=board] .cp-lane.cp-target {border-color:var(--lane);background:color-mix(in srgb,var(--lane) 15%,white)}
+ @container business-prototype (max-width:540px){.cp-app .cp-form.is-short .cp-commands{grid-column:1}.cp-app .cp-head .cp-picture{width:84px}.cp-app .cp-head{gap:6px}.cp-app .cp-head:has(.cp-stat:not(:empty)) .cp-picture{display:none}.cp-app .cp-shortcuts{gap:2px}.cp-app .cp-shortcuts .cp-btn{font-size:12px;padding-inline:7px}.cp-app .cp-title{flex-basis:118px}}
++
++/* Reading mode keeps the latest entry and the search within the first screen. */
++.cp-app.cp-reading .cp-head {margin-bottom:0}
++.cp-app.cp-reading .cp-head .cp-picture {width:clamp(82px,14cqw,125px)}
++.cp-app.cp-reading .cp-head .cp-primary {flex:none;max-width:40%;overflow-wrap:anywhere;white-space:normal}
++.cp-app.cp-reading .cp-stat:empty {display:none}
++.cp-app.cp-reading .cp-head .cp-title {min-width:0;flex:1}
++.cp-app.cp-reading .cp-tools {padding-top:18px}
++.cp-app.cp-reading[data-surface=journal] .cp-rows {border:0}
++.cp-app.cp-reading[data-surface=journal] .cp-row {align-items:flex-start;gap:15px;padding:15px 16px;border:1px solid transparent;border-bottom-color:var(--cp-line)}
++.cp-app.cp-reading[data-surface=journal] .cp-row.cp-current {border-color:var(--cp-picture-soft);background:color-mix(in srgb,var(--cp-tint) 40%,white);border-radius:13px;padding:20px;margin-block:9px;box-shadow:inset 3px 0 var(--cp-accent)}
++.cp-app.cp-reading .cp-btn.cp-read {padding:0 3px;border:0;background:none;box-shadow:none;text-align:start;font-size:17px;color:var(--cp-ink);font-weight:640;line-height:1.5;height:auto;min-height:28px;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;justify-content:flex-start}
++.cp-app.cp-reading .cp-current .cp-btn.cp-read {font-size:21px;color:var(--cp-accent)}
++.cp-app.cp-reading .cp-btn.cp-read:hover {color:var(--cp-accent);text-decoration:underline;text-underline-offset:4px}
++.cp-app.cp-reading .cp-teaser {display:block;max-width:100%;font-size:14px;margin:5px 0 0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--cp-muted)}
++.cp-app.cp-reading .cp-current .cp-meta {gap:14px;margin-left:3px}
++.cp-app.cp-reading .cp-meta[hidden] {display:none}
++.cp-app.cp-reading .cp-current .cp-readable small {color:var(--cp-accent);font-weight:600}
++@container business-prototype (max-width:540px){.cp-app.cp-reading .cp-head .cp-picture {display:none}}
+
+--- code\experiments\business-understanding\check-personal.mjs
++++ code\experiments\business-understanding\check-personal.mjs
+@@ -58,9 +58,32 @@
+    }
+    const titleIndex=answer.fields.findIndex(f=>f.kind==='text');
+-   const fill=async row=>{for(const [i,v] of row.entries())await fields.nth(i).fill(v);};
++   const openNew=surface.getByTestId('collection-new');
++   const fill=async row=>{if(!await form.isVisible())await openNew.click();for(const [i,v] of row.entries())await fields.nth(i).fill(v);};
+    for(const [i,row] of data.entries()){
+      await fill(row);await submit.click();await rows.nth(i).waitFor();
++     if(['journal','catalog'].includes(await surface.getAttribute('data-surface'))){
++       await openNew.waitFor();assert.equal(await form.isVisible(),false,'blank editor hides saved entries');
++       assert.ok(await rows.first().evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight+1),'first entry is below fold');
++     }
+    }
+    await photo('02-records');assert.equal(trial.writes,3);
++   if(await openNew.isVisible()){
++     await openNew.focus();await openNew.press('Enter');await fields.first().waitFor();
++     assert.ok(await fields.first().evaluate(el=>el===document.activeElement));
++     await fields.first().fill('暂未写完');await fields.first().press('Escape');await openNew.waitFor();
++     assert.equal(trial.writes,3);
++     if(answer.edit){
++       await button(rows.last(),'编辑').click();await fields.first().waitFor();assert.notEqual(await fields.first().inputValue(),'暂未写完');
++       await page.reload();await button(form,'取消').click();await openNew.waitFor();
++       assert.equal(trial.writes,3);assert.equal(await openNew.innerText(),'继续填写');
++     }
++     await openNew.click();assert.equal(await fields.first().inputValue(),'暂未写完');
++     await button(form,'放弃草稿').click();await openNew.waitFor();
++     if(key==='recipes'){
++       const earlier=rows.nth(1);await earlier.locator('.cp-read').press('Enter');
++       await earlier.locator('.cp-readable').first().waitFor();assert.match(await earlier.innerText(),/宽面/);
++       assert.equal(await rows.last().locator('.cp-readable').first().isVisible(),false);await photo('02a-reading');
++     }
++   }
+    if(key==='filter'){
+      result.source='simulated';const filters=surface.getByTestId('collection-filter');
+@@ -77,4 +100,7 @@
+      await lane.nth(1).locator('select').selectOption({label:'完成'});await lane.nth(2).locator('.cp-row').waitFor();
+    }else{
++     if(await openNew.isVisible()){
++       await openNew.click();await fields.first().fill('改完回来');await fields.first().press('Escape');await openNew.waitFor();
++     }
+      const query=data[0][titleIndex];await search.fill(query);assert.equal(await rows.count(),2);
+      if(key==='cost'){assert.deepEqual(await rows.locator('.cp-amount').allInnerTexts(),['¥60.00','¥48.20']);assert.doesNotMatch(await surface.innerText(),/合计/);}
+@@ -87,4 +113,7 @@
+    }
+    await page.reload();await rows.nth(2).waitFor();await photo('03-restored');
++   if(await openNew.isVisible()){
++     await openNew.click();assert.equal(await fields.first().inputValue(),'改完回来');await button(form,'放弃草稿').click();
++   }
+    if(key==='boards')assert.equal(await surface.locator('.cp-lane').nth(2).locator('.cp-row').count(),1);
+    else assert.equal(await rows.filter({hasText:'仅改第二条'}).count(),1);

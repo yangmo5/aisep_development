@@ -1,0 +1,103 @@
+{
+  "schema": "aisep-rdl-demo-seed/1",
+  "title": "图书馆演示初始数据",
+  "authority": "synthetic_demo",
+  "notice": "合成演示数据：6 本不同 ID 的书、2 位读者、1 位管理员、空的借阅历史、第 0 天。规格原型与独立业务程序各自从这一份数据开始，互不共享世界状态。",
+  "world": {
+    "library.members": [
+      { "id": "M1", "name": "读者甲" },
+      { "id": "M2", "name": "读者乙" }
+    ],
+    "library.books": [
+      { "id": "B1", "title": "算法入门", "author": "陈立", "availability": "可借" },
+      { "id": "B2", "title": "数据结构", "author": "陈立", "availability": "可借" },
+      { "id": "B3", "title": "操作系统概览", "author": "王敏", "availability": "可借" },
+      { "id": "B4", "title": "计算机网络", "author": "李强", "availability": "可借" },
+      { "id": "B5", "title": "数据库原理", "author": "王敏", "availability": "可借" },
+      { "id": "B6", "title": "软件工程实践", "author": "赵芸", "availability": "可借" }
+    ],
+    "library.records": [],
+    "library.simulatedNowDay": 0,
+    "library.wallClock": "demo-wall-clock-0"
+  },
+  "actors": [
+    {
+      "key": "reader-a",
+      "actorId": "M1",
+      "name": "读者甲",
+      "roles": ["role.reader"],
+      "label": "演示身份：读者甲",
+      "description": "普通读者，可以搜索、借书、归还本人记录。"
+    },
+    {
+      "key": "reader-b",
+      "actorId": "M2",
+      "name": "读者乙",
+      "roles": ["role.reader"],
+      "label": "演示身份：读者乙",
+      "description": "第二位读者，额度与读者甲互相独立。"
+    },
+    {
+      "key": "admin",
+      "actorId": "A1",
+      "name": "管理员",
+      "roles": ["role.admin"],
+      "label": "演示身份：管理员",
+      "description": "可以查看全部借阅记录；不能替读者借还。",
+      "note": "管理员不是借阅人，因此不在 library.members 中。"
+    }
+  ],
+  "defaultActorKey": "reader-a",
+  "recordIdPolicy": {
+    "pattern": "R<totalRecords+1>",
+    "basis": "演示数据合同：借阅记录按创建顺序编号，不同借阅人共用同一个全局序号",
+    "example": "已有 3 条记录后新建的记录 id 为 R4"
+  },
+  "viewContract": {
+    "basis": "演示数据合同：记录实体字段与查询/逾期列名的映射；独立实现必须返回同一字段集合",
+    "loanFields": ["id", "bookId", "bookTitle", "borrowerId", "borrowedAtDay", "returned"],
+    "myLoansColumns": ["id", "bookId", "title", "borrowerId", "borrowedAtDay", "returned"],
+    "allLoansColumns": ["id", "bookId", "title", "borrowerId", "borrowedAtDay", "returned"],
+    "overdueColumns": ["recordId", "elapsedDays", "overdueReminderVisible"],
+    "overdueSemantics": "未归还记录逐条给出提醒标志；已归还记录不返回逾期行"
+  },
+  "search": {
+    "titleKeyword": "算法",
+    "authorKeyword": "陈立",
+    "emptyKeyword": "不存在的书名"
+  },
+  "clock": {
+    "startDay": 0,
+    "noReminderDay": 30,
+    "reminderDay": 31,
+    "note": "逾期只看 library.simulatedNowDay 与记录中的 borrowedAtDay；不读取真实墙钟。"
+  },
+  "composableCases": {
+    "missing-role": {
+      "description": "以空角色集合调用借书，正式规格应当拒绝，世界不变。",
+      "actorKey": "reader-a",
+      "overrideRoles": []
+    },
+    "cross-reader-return": {
+      "description": "读者乙尝试归还读者甲尚未归还的记录，正式规格应当拒绝，世界不变。",
+      "actorKey": "reader-b",
+      "bookId": "B1",
+      "ownerKey": "reader-a"
+    },
+    "day-30": {
+      "description": "读者甲第 0 天借书，模拟当前天设为 30，逾期查询不显示提醒。",
+      "actorKey": "reader-a",
+      "simulatedNowDay": 30
+    },
+    "day-31": {
+      "description": "读者甲第 0 天借书，模拟当前天设为 31，逾期查询显示提醒。",
+      "actorKey": "reader-a",
+      "simulatedNowDay": 31
+    },
+    "returned-not-reminded": {
+      "description": "读者甲第 0 天借书并在第 5 天归还，模拟当前天设为 40，已归还记录既不显示待归还也不显示逾期提醒。",
+      "actorKey": "reader-a",
+      "simulatedNowDay": 40
+    }
+  }
+}

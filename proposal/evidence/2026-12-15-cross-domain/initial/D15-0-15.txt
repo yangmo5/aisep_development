@@ -1,0 +1,182 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Batch-generate cuttable training desk-name cards before class",
+    "scope": {
+      "description": "Training desk-sign preparation batch-converts a training roster into cuttable desk-name cards before class starts; its boundary excludes class scheduling, manual card design and individual typesetting."
+    },
+    "entities": [
+      {
+        "id": "entity.training.deskSigns",
+        "name": "Training desk-sign preparation workspace",
+        "fields": [
+          {
+            "id": "field.training.deskSigns.attendees",
+            "name": "Training roster entries",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "attendeeName",
+                  "name": "Attendee name",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.training.deskSigns.signs",
+            "name": "Generated desk signs",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "attendeeName",
+                  "name": "Desk-sign attendee name",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.training.deskSigns.layoutGenerated",
+            "name": "Desk-sign layout completed",
+            "type": "bool",
+            "default": false
+          },
+          {
+            "id": "field.training.deskSigns.classStarted",
+            "name": "Training class has started",
+            "type": "bool",
+            "default": false
+          },
+          {
+            "id": "field.training.deskSigns.layoutCards",
+            "name": "Cuttable desk-sign layout cards",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "pageNumber",
+                  "name": "Sheet page number",
+                  "type": "integer"
+                },
+                {
+                  "id": "rowIndex",
+                  "name": "Card row index",
+                  "type": "integer"
+                },
+                {
+                  "id": "columnIndex",
+                  "name": "Card column index",
+                  "type": "integer"
+                },
+                {
+                  "id": "pageRowCount",
+                  "name": "Rows on sheet page",
+                  "type": "integer"
+                },
+                {
+                  "id": "pageColumnCount",
+                  "name": "Columns on sheet page",
+                  "type": "integer"
+                },
+                {
+                  "id": "attendeeName",
+                  "name": "Card attendee name",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.trainingOrganizer",
+        "name": "Training organizer"
+      },
+      {
+        "id": "role.layoutService",
+        "name": "Desk-sign layout service"
+      }
+    ],
+    "notes": [
+      "`field.training.deskSigns.layoutGenerated` starts false and is true only after `action.deskSigns.generateBatch` replaces `signs` and `layoutCards` from current `attendees`. `action.roster.recordAttendee` clears `signs` and `layoutCards` and sets it false so stale output is not visible or readable.",
+      "`input.attendeeName` is stored verbatim in the `attendeeName` column of `field.training.deskSigns.attendees`. Batch generation copies each roster row verbatim to one `signs` row and one `layoutCards` row; duplicate names remain distinct rows.",
+      "`field.training.deskSigns.layoutCards` is separate from `signs`; each row is one card in a printable sheet grid. `pageNumber`, `rowIndex`, `columnIndex`, `pageRowCount`, `pageColumnCount`, and `attendeeName` define separable row/column boundaries. Physical sizes, margins, and cut marks stay renderer choices, with no supplied dimension.",
+      "`field.training.deskSigns.classStarted` starts false and means the class has begun. `action.training.markClassStarted` may set it true; `action.deskSigns.generateBatch` must be guarded by `not classStarted`. This models \"培训班开课前\" without inventing a timestamp, calendar input, or time zone.",
+      "`role.trainingOrganizer` may record the roster, mark class start, and invoke batch generation; `role.layoutService` may also generate. Legacy scenario ID `scenario.deskSigns.organizerCannotGenerate` is retained only for compatibility and must not deny batch generation to the organizer.",
+      "`query.deskSigns.readback` reads `field.training.deskSigns.signs` and `query.deskSignLayout.readback` reads `field.training.deskSigns.layoutCards`; current active output is returned only while `layoutGenerated` is true, and cleared output exposes no stale cards.",
+      "`invariant.deskSigns.generatedCountMatchesRoster` covers one-to-one generated output and cleared output when stale; `invariant.deskSigns.cuttableCardGrid` requires unique (`pageNumber`,`rowIndex`,`columnIndex`) positions bounded by `pageRowCount` and `pageColumnCount`, so row/column cuts separate cards."
+    ],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "holes": [],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Before the training class begins, convert the roster into desk-name signs that can be separated by cutting, using batch layout rather than requiring the organizer to typeset each sign individually. Source: \"培训班开课前要把名单做成能裁开的桌签，别让我挨个排版。\"",
+        "objectRefs": [
+          "entity.training.deskSigns",
+          "field.training.deskSigns.attendees",
+          "field.training.deskSigns.signs",
+          "field.training.deskSigns.layoutGenerated",
+          "field.training.deskSigns.classStarted",
+          "field.training.deskSigns.layoutCards",
+          "role.trainingOrganizer",
+          "role.layoutService",
+          "action.roster.recordAttendee",
+          "action.deskSigns.generateBatch",
+          "action.training.markClassStarted",
+          "query.deskSigns.readback",
+          "query.deskSignLayout.readback"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.training.desk-signs",
+      "actionIds": [
+        "action.roster.recordAttendee",
+        "action.deskSigns.generateBatch",
+        "action.training.markClassStarted"
+      ],
+      "queryIds": [
+        "query.deskSigns.readback",
+        "query.deskSignLayout.readback"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.27"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.training.desk-signs",
+      "invariantIds": [
+        "invariant.deskSigns.generatedCountMatchesRoster",
+        "invariant.deskSigns.cuttableCardGrid"
+      ],
+      "scenarioIds": [
+        "scenario.deskSigns.batchGenerated",
+        "scenario.deskSigns.organizerCannotGenerate",
+        "scenario.deskSigns.generateAfterClassDenied",
+        "scenario.deskSigns.rosterChangeClearsStaleOutput"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.27"
+      ]
+    }
+  ]
+}

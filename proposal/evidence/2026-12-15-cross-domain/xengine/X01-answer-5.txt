@@ -1,0 +1,247 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Household medicine expiry and quantity register",
+    "entities": [
+      {
+        "id": "entity.medicine",
+        "name": "Household medicine register",
+        "fields": [
+          {
+            "id": "field.medicine.rows",
+            "name": "Medicine batch records",
+            "type": "list",
+            "default": [],
+            "sourceIds": [
+              "source.user.1",
+              "source.user.intakeAnswers"
+            ],
+            "element": {
+              "fields": [
+                {
+                  "id": "recordId",
+                  "name": "Stable record identifier",
+                  "type": "integer"
+                },
+                {
+                  "id": "medicineName",
+                  "name": "Medicine name",
+                  "type": "text"
+                },
+                {
+                  "id": "specification",
+                  "name": "Specification",
+                  "type": "text"
+                },
+                {
+                  "id": "quantity",
+                  "name": "Current quantity",
+                  "type": "integer"
+                },
+                {
+                  "id": "initialQuantity",
+                  "name": "Original quantity",
+                  "type": "integer"
+                },
+                {
+                  "id": "expiryDate",
+                  "name": "Expiry date",
+                  "type": "text"
+                },
+                {
+                  "id": "storageLocation",
+                  "name": "Storage location",
+                  "type": "text"
+                },
+                {
+                  "id": "note",
+                  "name": "Optional note",
+                  "type": "text"
+                },
+                {
+                  "id": "usedUp",
+                  "name": "Marked used up",
+                  "type": "bool"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.settings",
+        "name": "Display settings",
+        "fields": [
+          {
+            "id": "field.settings.referenceDateOverride",
+            "name": "Reference date override",
+            "type": "text",
+            "default": "",
+            "sourceIds": [
+              "source.user.intakeAnswers"
+            ]
+          }
+        ]
+      }
+    ],
+    "roles": [],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "notes": [
+      "Persisted `field.medicine.rows` stores one row per batch; `recordId` is a system-assigned integer stable key and is not a caller-supplied creation input. The same `medicineName` and `expiryDate` may appear in multiple rows; no uniqueness rule applies.",
+      "`expiryDate` is stored as text in ISO `YYYY-MM-DD` format. `field.settings.referenceDateOverride` is text default `\"\"`; empty means the effective reference date is today's date, and a non-empty value is the user-modified reference date. Changing it must not modify medicine rows.",
+      "`usedUp` is a bool; `true` means marked used up. Marking used up sets `quantity` to integer 0 and retains the row, `initialQuantity`, and all identifying fields. `false` means active.",
+      "Status filter labels for planned `query.medicine.byStatus` are `\"all\"`, `\"used_up\"`, `\"expired\"`, `\"near_expiry\"`, and `\"normal\"`. These are derived labels, not persisted values; no persisted field stores them. `normal` means not used up and neither expired nor 0-30 days near expiry.",
+      "Near-expiry uses inclusive day difference from the effective reference date: 0 through 30 days. Expired means expiry date before the effective reference date. Ascending sort uses `expiryDate`; used-up rows display before other rows, and expired rows are a separate section or list.",
+      "Required creation inputs map to `medicineName`, `specification`, positive integer `quantity` copied to `initialQuantity`, `expiryDate`, and `storageLocation`; `note` is optional text and may be empty."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The user wants to record household standby medicines' expiry dates and quantities on their own computer, see near-expiry items at a glance, and be able to mark used-up items.",
+        "objectRefs": [
+          "entity.medicine",
+          "action.medicine.create",
+          "action.medicine.markUsedUp",
+          "query.medicine.byStatus",
+          "scenario.medicine.defaultCreateAndUseUp"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Medicine records require medicine name, specification, positive-integer quantity, expiry date, and storage location; a note is optional, and multiple batches with the same medicine name and expiry date are permitted.",
+        "objectRefs": [
+          "entity.medicine",
+          "action.medicine.create",
+          "invariant.medicine.requiredFields",
+          "invariant.medicine.activeQuantityPositive",
+          "scenario.medicine.sameNameExpiryAllowed",
+          "scenario.medicine.invalidQuantityRejected"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The reference date defaults to today, can be changed by the user, and changing it must not alter original record values.",
+        "objectRefs": [
+          "entity.settings",
+          "field.settings.referenceDateOverride",
+          "action.settings.setReferenceDate",
+          "entity.medicine",
+          "query.medicine.byStatus"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Records are sorted by expiry date ascending; expired records are displayed separately; a record expiring 0 to 30 days from the reference date, inclusive of both endpoints, is counted as near expiry and included in a statistic; and records can be filtered by status.",
+        "objectRefs": [
+          "query.medicine.expired",
+          "query.medicine.nearExpiry",
+          "query.medicine.byStatus",
+          "invariant.medicine.nearExpiryWindow",
+          "scenario.medicine.nearExpiryBoundaries",
+          "scenario.medicine.expiredSeparateAndFilter"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Marking a record as used up sets its quantity to zero, used-up records have display priority, and the original record is retained.",
+        "objectRefs": [
+          "action.medicine.markUsedUp",
+          "entity.medicine",
+          "invariant.medicine.usedUpQuantityZero",
+          "query.medicine.byStatus",
+          "scenario.medicine.defaultCreateAndUseUp"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.medicine.register",
+      "actionIds": [
+        "action.medicine.create",
+        "action.medicine.markUsedUp"
+      ],
+      "queryIds": [],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.42",
+        "clause.source.user.intakeAnswers.0.42",
+        "clause.source.user.intakeAnswers.94.119"
+      ]
+    },
+    {
+      "id": "unit.medicine.referenceDate",
+      "actionIds": [
+        "action.settings.setReferenceDate"
+      ],
+      "queryIds": [],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.intakeAnswers.43.60"
+      ]
+    },
+    {
+      "id": "unit.medicine.readback",
+      "actionIds": [],
+      "queryIds": [
+        "query.medicine.expired",
+        "query.medicine.nearExpiry",
+        "query.medicine.byStatus"
+      ],
+      "dependsOn": [
+        "unit.medicine.register",
+        "unit.medicine.referenceDate"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.42",
+        "clause.source.user.intakeAnswers.60.94",
+        "clause.source.user.intakeAnswers.94.119"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.medicine.recordIntegrity",
+      "invariantIds": [
+        "invariant.medicine.requiredFields",
+        "invariant.medicine.activeQuantityPositive",
+        "invariant.medicine.usedUpQuantityZero"
+      ],
+      "scenarioIds": [
+        "scenario.medicine.defaultCreateAndUseUp",
+        "scenario.medicine.sameNameExpiryAllowed",
+        "scenario.medicine.invalidQuantityRejected"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.42",
+        "clause.source.user.intakeAnswers.0.42",
+        "clause.source.user.intakeAnswers.94.119"
+      ]
+    },
+    {
+      "id": "property.medicine.statusView",
+      "invariantIds": [
+        "invariant.medicine.nearExpiryWindow"
+      ],
+      "scenarioIds": [
+        "scenario.medicine.nearExpiryBoundaries",
+        "scenario.medicine.expiredSeparateAndFilter"
+      ],
+      "clauseIds": [
+        "clause.source.user.intakeAnswers.43.60",
+        "clause.source.user.intakeAnswers.60.94",
+        "clause.source.user.intakeAnswers.94.119"
+      ]
+    }
+  ]
+}

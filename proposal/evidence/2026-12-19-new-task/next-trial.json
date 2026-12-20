@@ -1,0 +1,249 @@
+{
+  "schema": "aisep-prototype-trial-session/1",
+  "version": "0d211a8d3f70b21e4d07c6b06d524f50aa8d467de60429d373163d516a4eb93c",
+  "revision": 0,
+  "title": "手工皂晾晒到期管理",
+  "scope": "记录每批手工皂的制作日期，制作当天算第1天；晾够28天当天才可标为可售，未满28天禁止上架。",
+  "presentation": {
+    "id": "aisep.erp.workbench",
+    "version": "2026.11.18.2",
+    "hash": "5db274c1e27890f944ae60a8d05c83259169c7c2742de8e2fe0741d9383e6d43"
+  },
+  "businessDate": "2026-12-19",
+  "working": {
+    "revision": 2,
+    "hash": "2cf34914f9efb5bd5c1c98c8bfe191f0336e0dfb4faa84ba5f9099bd1aa891ab",
+    "spaceId": "space.llm.rules",
+    "updatedAt": "2026-12-19T14:31:09.379Z"
+  },
+  "assignment": {},
+  "candidateId": "cand_3cac1a245f07",
+  "mode": "role",
+  "flowCheck": {
+    "status": "passed",
+    "scenarios": [
+      {
+        "id": "scenario.rules.e1",
+        "name": "第27天禁止、第28天允许标为可售",
+        "origin": "declared-example",
+        "independent": false,
+        "steps": [
+          {
+            "id": "step.rules.s1_1",
+            "operationId": "action.rules.createBatch",
+            "roleId": "role.r1",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          },
+          {
+            "id": "step.rules.s1_2",
+            "operationId": "action.rules.markSellable",
+            "roleId": "role.r1",
+            "number": 1,
+            "expected": "denied",
+            "status": "denied",
+            "changed": false
+          },
+          {
+            "id": "step.rules.s1_3",
+            "operationId": "action.rules.markSellable",
+            "roleId": "role.r1",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          }
+        ],
+        "status": "passed",
+        "seeded": false
+      }
+    ]
+  },
+  "businessCheck": null,
+  "roleId": "role.r1",
+  "roles": [
+    {
+      "id": "role.r1",
+      "name": "作坊人员"
+    }
+  ],
+  "commands": [
+    {
+      "id": "action.rules.createBatch",
+      "name": "登记新批次",
+      "allowedRoles": [
+        "role.r1"
+      ],
+      "inputs": [
+        {
+          "id": "rules.createBatch.id",
+          "name": "批次编号",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "rules.createBatch.madeDate",
+          "name": "制作日期",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "display": "date",
+          "optionalDate": false
+        }
+      ]
+    },
+    {
+      "id": "action.rules.markSellable",
+      "name": "标为可售",
+      "allowedRoles": [
+        "role.r1"
+      ],
+      "inputs": [
+        {
+          "id": "rules.markSellable.batchId",
+          "name": "批次",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "managed": true
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.rules.batches",
+      "name": "手工皂批次",
+      "allowedRoles": [
+        "role.r1"
+      ],
+      "inputs": [],
+      "columns": [
+        {
+          "id": "id",
+          "name": "编号",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "madeDate",
+          "name": "制作日期",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "status",
+          "name": "状态",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    }
+  ],
+  "composableRules": true,
+  "businessRules": [
+    {
+      "kind": "calendarGate",
+      "id": "action.rules.markSellable.madeDate.day.27",
+      "actionId": "action.rules.markSellable",
+      "label": "标为可售",
+      "queryId": "query.rules.batches",
+      "column": "madeDate",
+      "field": "制作日期",
+      "target": "rules.markSellable.batchId",
+      "offset": 27
+    },
+    {
+      "kind": "guard",
+      "id": "action.rules.markSellable.n2",
+      "actionId": "action.rules.markSellable",
+      "label": "标为可售",
+      "message": "只有仍在晾晒中的批次可以标为可售"
+    },
+    {
+      "kind": "guard",
+      "id": "action.rules.markSellable.n3",
+      "actionId": "action.rules.markSellable",
+      "label": "标为可售",
+      "message": "尚未晾够28天，不能标为可售"
+    }
+  ],
+  "linkedRecords": {
+    "tables": [
+      {
+        "queryId": "query.rules.batches",
+        "columns": [
+          "id",
+          "madeDate",
+          "status"
+        ],
+        "key": "id",
+        "parent": null,
+        "actorColumn": null,
+        "ordered": false,
+        "autoKey": false,
+        "create": [
+          {
+            "actionId": "action.rules.createBatch",
+            "inputId": "rules.createBatch.id",
+            "auto": false
+          }
+        ],
+        "links": [
+          {
+            "actionId": "action.rules.markSellable",
+            "inputId": "rules.markSellable.batchId",
+            "changes": [],
+            "conditions": [
+              {
+                "column": "status",
+                "operator": "eq",
+                "value": "晾晒中"
+              }
+            ]
+          }
+        ],
+        "rows": [],
+        "owners": {},
+        "related": []
+      }
+    ]
+  },
+  "enums": [],
+  "inputs": {},
+  "history": [],
+  "last": null,
+  "provisional": [],
+  "facts": [],
+  "worldHash": "34fb8635d384e97776dbcaad5e52a16ad623ce9293b0aa80f6f9e78dd1f5956d"
+}

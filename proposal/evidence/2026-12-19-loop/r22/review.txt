@@ -1,0 +1,241 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第二十二轮，已在试用关掉测试 Studio 后独立启动成品，用两写者一审批人验证相同总额仅批准一笔。此次让受限行只显金额与锁，避免内部键和空字段、错误状态；可见明细显示审批动作。请复核本轮 UI 改动与端间体验，给最重要的确定反例，特别是同名同额、角色切换、检索、单独引用及多行文字。后续决定是否扩展金额语义。
+
+--- code\agent-v1\ui\studio\linked-records.css
++++ code\agent-v1\ui\studio\linked-records.css
+@@ -298 +298,15 @@
+ .lr-app .lr-tally-row progress{height:11px;background:white}.lr-app .lr-tally-row progress::-webkit-progress-bar{background:white}
++
++.sr-entry{display:flex;align-items:center;gap:14px;min-width:0;overflow-wrap:anywhere;text-align:left}
++.sr-entry .sr-icon{display:grid;place-items:center;width:40px;height:44px;border-radius:11px;background:var(--lr-tint);color:var(--lr-ink);flex:none}
++.sr-icon svg{width:22px;height:22px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.65;fill:none}
++.sr-entry.sr-limited .sr-icon{background:#eef1f7;color:#59677e}
++.sr-body{flex:1;display:grid;min-width:0;gap:5px}.sr-by{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
++.sr-owner{font-weight:630;font-size:15px;line-height:1.5}.sr-limited .sr-owner{font-size:14px;color:#52617a;font-weight:500}
++.sr-pass,.sr-wait,.sr-ordinal{font-size:12px;padding:2px 7px;border-radius:6px;font-weight:550;line-height:1.6}
++.sr-wait{background:#fff2d9;color:#925318}.sr-pass{background:#def5eb;color:#086249}.sr-ordinal{color:#52617a}
++.sr-detail{font-size:14px;line-height:1.55;color:#465976;white-space:pre-wrap}
++.sr-value{display:grid;gap:2px;max-width:42%;text-align:right}.sr-caption{font-size:12px;color:#52617a}.sr-total{font-size:19px;line-height:1.3;font-weight:640;letter-spacing:-.015em;font-variant-numeric:tabular-nums;color:var(--lr-deep)}
++.studio-bp .lr-app[data-surface=review] .lr-row>.sr-entry{grid-column:1/-1;margin-right:20px}
++.studio-bp .lr-app[data-surface=review] .lr-row .sr-detail{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
++.studio-bp .lr-app[data-surface=review] .lr-form .sr-entry{padding:17px;border:1px solid var(--lr-rule);border-radius:12px}
+
+--- code\agent-v1\ui\studio\linked-records.js
++++ code\agent-v1\ui\studio\linked-records.js
+@@ -1,2 +1,2 @@
+-import {linkedSymbol,visibleCategories,firstHeading,linkedPresentation,exampleInput,dateBadge,linkedIllustration} from './linked-surface.js';
++import {summaryEntry,linkedSymbol,visibleCategories,firstHeading,linkedPresentation,exampleInput,dateBadge,linkedIllustration} from './linked-surface.js';
+ import {prototypeLocatorToken} from './prototype-presentation.js?v=20261217trial';
+@@ -223,3 +223,6 @@
+     const moneyUnit=c=>c.unit==='CNY'||c.unit?.startsWith('CNY/')?tr(' 元',' CNY'):'';
+-    const baseTitle=row=>primary?.type==='integer'&&Number.isFinite(row[primary.id])?`${display(row[table.key])} · ${label(primary)} ${text(primary,row[primary.id])}`:primary && row[primary.id]!=null && row[primary.id]!==''?text(primary,row[primary.id]):display(row[table.key]);
++    const summary=table.review&&columns.find(c=>c.id==='f1');
++    const limited=row=>summary&&!row.group;
++    const baseTitle=row=>summary?[row.group,label(summary)+' '+text(summary,row.f1)].filter(Boolean).join(' · '):primary?.type==='integer'&&Number.isFinite(row[primary.id])?`${display(row[table.key])} · ${label(primary)} ${text(primary,row[primary.id])}`:primary && row[primary.id]!=null && row[primary.id]!==''?text(primary,row[primary.id]):display(row[table.key]);
++    const ordinal=row=>duplicateNames.has(baseTitle(row))?title(row).split(' · ').at(-1):'';
+     const groups=linkedGroups(table,state.search,state.page);
+@@ -232,2 +235,6 @@
+       if(!duplicateNames.has(name))return name;
++      if(summary){
++        const matches=original.rows.filter(r=>baseTitle(r)===name);
++        return `${name} · ${matches.findIndex(r=>r[table.key]===row[table.key])+1} / ${matches.length}`;
++      }
+       let short=key;
+@@ -248,3 +255,3 @@
+     bind(panel,'page',table.queryId,'');
+-    const surface=linkedPresentation({columns,capacity,design,counted:!!counts});
++    const surface=linkedPresentation({columns,capacity,design,counted:!!counts,review:!!summary});
+     panel.dataset.surface=surface.kind;panel.dataset.accent=surface.accent;panel.dataset.density=design?.density??'regular';
+@@ -316,3 +323,4 @@
+       bind(form,'form',task.id,label(task),context);
+-      if(target)form.append(el('p','lr-context',source===table?title(target):source.columns.filter(c=>c!==source.key && c!==source.parent && typeof target[c]==='string').map(c=>target[c]).join(' · ')));
++      if(target&&summary&&source===table)form.append(summaryEntry(target,label(summary),t.locale,ordinal(target)));
++      else if(target)form.append(el('p','lr-context',source===table?title(target):source.columns.filter(c=>c!==source.key && c!==source.parent && typeof target[c]==='string').map(c=>target[c]).join(' · ')));
+       if(target&&source===table&&capacity&&table.related.find(c=>c.queryId===capacity.child)?.create.some(c=>c.actionId===task.id))form.append(meter(target));
+@@ -368,2 +376,3 @@
+         submit(task.id,input,next=>{
++          if(summary&&state.shortcut)state.detail=null;
+           delete state.forms[k];state.shortcut=false;state.task=null;state.target=null;state.example=null;
+@@ -387,3 +396,3 @@
+     }
+-    const approval=data.businessCheck?.publication&&one(columns.filter(c=>c.type==='bool'&&c.name==='已通过'));
++    const approval=summary?columns.find(c=>c.id==='flag1'):data.businessCheck?.publication&&one(columns.filter(c=>c.type==='bool'&&c.name==='已通过'));
+     const reviewState=passed=>el('span','lr-review '+(passed?'lr-passed':'lr-pending'),
+@@ -398,2 +407,3 @@
+       }else if(!child || row[primary?.id])content.append(h);
++      if(limited(row))content.append(el('p','lr-muted',tr(`当前身份只能查看${label(summary)}。`,`You can only view the ${label(summary)}.`)));
+       if(capacity&&!child)content.append(meter(row));
+@@ -402,3 +412,3 @@
+       }
+-      for(const c of columns.filter(c=>c!==primary && row[c.id]!=null && row[c.id]!=='')){
++      for(const c of columns.filter(c=>summary?(!limited(row)&&['f2','flag1'].includes(c.id)):c!==primary && row[c.id]!=null && row[c.id]!=='')){
+         const field=(cls,value)=>bind(el('p',cls,value),'column',c.id,label(c),{row});
+@@ -410,3 +420,3 @@
+       const links=el('div','lr-actions');
+-      for(const link of table.links.filter(l=>(!child || !l.child)&&rules.available(l,row))){
++      for(const link of table.links.filter(l=>(!child || !l.child)&&(!summary||!limited(row)&&!row.flag1)&&rules.available(l,row))){
+         const blocked=rules.blocker(link,row);
+@@ -515,3 +525,3 @@
+       const follow=opener&&childLabel?tr(`打开${name}即可${childLabel}`,`Open a record to use “${childLabel}”`):'';
+-      const copy=[subtitle,follow].filter(Boolean).join(tr('。','. '));
++      const copy=[subtitle,summary&&opener?tr(`审批前，其他组只能看${label(summary)}`,`Before approval, other groups see only the ${label(summary)}`):follow].filter(Boolean).join(tr('。','. '));
+       intro.append(el('h3','lr-welcome-title',heading));
+@@ -542,3 +552,3 @@
+     const facets=tables.length===1&&!table.parent&&!table.hierarchy&&!scoped&&!capacity&&!design&&
+-      filtered===original&&!displayRule?.plot&&!displayRule?.visualPlan&&surface.kind==='conversation';
++      filtered===original&&!displayRule?.plot&&!displayRule?.visualPlan&&(surface.kind==='conversation'||summary);
+     const choices=[['all',tr('全部','All'),()=>true]];
+@@ -548,3 +558,4 @@
+     }]);
+-    if(facets&&data.roleId&&approval&&table.rows.every(row=>typeof row[approval.id]==='boolean'))choices.push(['pending',tr('待审核','Pending'),row=>row[approval.id]===false]);
++    if(facets&&summary&&creators.length)choices.push(['group',tr('本组','My group'),row=>row.group===data.roles.find(r=>r.id===data.roleId)?.name]);
++    if(facets&&data.roleId&&approval&&(!summary||table.links.some(l=>l.actionId==='action.work.set0flag1'))&&table.rows.every(row=>typeof row[approval.id]==='boolean'))choices.push(['pending',summary?tr('待审批','Pending'):tr('待审核','Pending'),row=>row[approval.id]===false&&(!summary||!limited(row))]);
+     const choice=choices.find(([id])=>id===state.listFilter)??choices[0];
+@@ -652,2 +663,4 @@
+         bind(line,'record',table.queryId,'',{row});
++        if(summary)line.append(summaryEntry(row,label(summary),t.locale,ordinal(row)));
++        else {
+         const date=calendar(row);
+@@ -690,2 +703,3 @@
+         if(by.childElementCount)line.append(by);
++        }
+         const arrow=el('span','lr-forward');arrow.setAttribute('aria-hidden','true');line.append(arrow);
+@@ -694,3 +708,3 @@
+         // with this exact key, never write from a shortcut or the picker.
+-        const eligible=sparse&&!scoped&&!table.hierarchy&&table.links.filter(link=>{
++        const eligible=(sparse||summary)&&!scoped&&!table.hierarchy&&table.links.filter(link=>{
+           const operation=op(link.actionId);
+@@ -698,3 +712,3 @@
+           const related=table.related.some(q=>q.create.some(c=>c.actionId===operation.id));
+-          const approve=approval&&row[approval.id]===false&&operation.id==='action.work.set0'+approval.id&&link.conditions?.some(c=>c.column===approval.id&&c.operator==='ne'&&c.value===true);
++          const approve=approval&&row[approval.id]===false&&operation.id==='action.work.set0'+approval.id&&(summary?!limited(row):link.conditions?.some(c=>c.column===approval.id&&c.operator==='ne'&&c.value===true));
+           return related||approve;
+
+--- code\agent-v1\ui\studio\linked-surface.js
++++ code\agent-v1\ui\studio\linked-surface.js
+@@ -4,6 +4,6 @@
+ const message=f=>f.type==='text'&&/^(?:留言内容|正文|内容|消息|评论|body|content|message|comment)$/iu.test(f.name);
+-const palette={schedule:'jade',conversation:'indigo',tally:'blue',capacity:'amber',records:'jade'};
+-export function linkedPresentation({columns,capacity,design,counted}){
++const palette={review:'indigo',schedule:'jade',conversation:'indigo',tally:'blue',capacity:'amber',records:'jade'};
++export function linkedPresentation({columns,capacity,design,counted,review}){
+   const date=columns.find(temporal);
+-  const kind=capacity?'capacity':date?'schedule':columns.some(message)?'conversation':counted?'tally':'records';
++  const kind=review?'review':capacity?'capacity':date?'schedule':columns.some(message)?'conversation':counted?'tally':'records';
+   return {kind,accent:design?.accent??palette[kind],date};
+@@ -18,2 +18,3 @@
+   if(!canAdd)return tr(`还没有可查看的${name}`,`No ${name} to show yet`);
++  if(kind==='review')return tr(`提交第一份${name}`,`Submit your first ${name}`);
+   if(kind==='conversation')return tr('开始一段对话','Start a conversation');
+@@ -70,3 +71,11 @@
+   make(image,'ellipse',{cx:108,cy:134,rx:76,ry:7,fill:ink,opacity:0.09});
+-  if(kind==='schedule'){
++  if(kind==='review'){
++    const sheet=turn(-8);box(sheet,50,15,97,111,11,paper,line);
++    box(sheet,67,32,46,6,3,ink);box(sheet,67,47,61,4,2,soft);
++    for(const y of [63,76,89]){box(sheet,67,y,24,4,2,soft);box(sheet,106,y,19,4,2,ink);}
++    path(sheet,'M67 103h58','none',line,1.5);
++    const lock=turn(8);path(lock,'M125 85V72a16 16 0 0 1 32 0v13','none',line,9);
++    path(lock,'M125 85V72a16 16 0 0 1 32 0v13','none',ink,4);
++    box(lock,112,81,58,45,10,gold,line);dot(lock,141,99,5,line);path(lock,'M141 100v10','none',line,5);
++  }else if(kind==='schedule'){
+     const card=turn(-7);box(card,47,36,118,92,12,ink,line);box(card,43,31,117,91,12,paper,line);
+@@ -102,2 +111,3 @@
+   const shapes={
++    review:'M5 3h14v18H5zM9 7h6M9 11h4m-4 4 2 2 5-5',
+     conversation:'M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM7 9h10M7 13h6',
+@@ -128 +138,22 @@
+ }
++
++// Both readers see only the public query. A blank group means only the
++// summary was released, never that the effective status is “pending”.
++export function summaryEntry(row,caption,locale,duplicate=''){
++  const tr=(zh,en)=>locale==='zh-CN'?zh:en;
++  const span=(name,value)=>{const el=document.createElement('span');el.className='sr-'+name;if(value!=null)el.textContent=value;return el;};
++  const root=span('entry'),body=span('body'),by=span('by'),amount=span('value');
++  const restricted=!row.group;
++  root.classList.toggle('sr-limited',restricted);
++  const icon=span('icon');icon.setAttribute('aria-hidden','true');
++  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
++  svg.setAttribute('viewBox','0 0 24 24');
++  path.setAttribute('d',restricted?'M7 10V7a5 5 0 0 1 10 0v3M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM12 14v3':'M5 3h14v18H5zM9 7h6M9 11h6M9 15h3');
++  svg.append(path);icon.append(svg);
++  if(restricted)by.append(span('owner',tr(`仅${caption}可见`,`${caption} only`)));
++  else by.append(span('owner',row.group),span(row.flag1?'pass':'wait',row.flag1?tr('已通过','Approved'):tr('待审批','Pending')));
++  if(duplicate)by.append(span('ordinal',duplicate));
++  body.append(by);if(!restricted)body.append(span('detail',row.f2));
++  amount.append(span('caption',caption),span('total',row.f1));
++  root.append(icon,body,amount);return root;
++}
+
+--- code\agent-v1\server\harness\workspace-application.mjs
++++ code\agent-v1\server\harness\workspace-application.mjs
+@@ -1,2 +1,2 @@
+-import {linkedPresentationSource,firstHeading,linkedIllustration,dateBadge} from '../../ui/studio/linked-surface.js';
++import {summaryEntry,linkedPresentationSource,firstHeading,linkedIllustration,dateBadge} from '../../ui/studio/linked-surface.js';
+ import {authorUpdate,removedColumn} from '../requirements/space/hci/record-target.mjs';
+@@ -19,3 +19,4 @@
+     if(!columns.includes('id')||child!==columns.includes('parentId'))return null;
+-    queries.push({id:q.id,index,name:q.name,roles:q.allowedRoles,path:route.path,columns:columns.filter(c=>!['parentId','id'].includes(c)),
++    const review=q.projection.fields.group?.op==='if'&&['f1','f2','flag1','group'].every(k=>columns.includes(k));
++    queries.push({id:q.id,index,name:q.name,...(review?{review:true}:{}),roles:q.allowedRoles,path:route.path,columns:columns.filter(c=>!['parentId','id'].includes(c)),
+       labels,inputs:q.inputFields.map(f=>({id:f.id,name:f.name,type:'text',min:1}))});
+@@ -48,3 +49,3 @@
+ export function workspaceSource(){
+-  return [workspaceBrowser,linkedPresentationSource(),linkedIllustration,firstHeading,dateBadge,
++  return [workspaceBrowser,linkedPresentationSource(),linkedIllustration,firstHeading,dateBadge,summaryEntry,
+     'workspaceBrowser(view);'].join('\n');
+@@ -63,3 +64,3 @@
+     .map(f=>({id:f.column,type:f.type,name:root.labels[f.column]??f.name}));
+-  const surface=linkedPresentation({columns});
++  const surface=linkedPresentation({columns,review:root.review});
+   document.body.dataset.accent=surface.accent;
+@@ -93,2 +94,3 @@
+     const hint=dlg.querySelector('p');hint.textContent=row?Object.keys(row).filter(k=>/^f\d+$/.test(k)||k==='author').map(k=>value(k,row[k])).join(' · '):'';
++    if(row&&root.review)hint.textContent=[row.group,row.f1,row.f2].join(' · ');
+     if(row&&duplicates.has(row.id))hint.textContent+=' · '+duplicates.get(row.id);
+@@ -144,3 +146,4 @@
+     if(author)meta.append(el('b',author));
+-    for(const k of q.columns){
++    if(q.review)content.append(summaryEntry(row,q.labels.f1,view.zh?'zh-CN':'en',duplicates.get(row.id)));
++    else for(const k of q.columns){
+       if(k==='author'||isHidden(q,k))continue;
+@@ -152,3 +155,3 @@
+     }
+-    if(q===root&&duplicates.has(row.id))meta.append(el('small',duplicates.get(row.id)));
++    if(!q.review&&q===root&&duplicates.has(row.id))meta.append(el('small',duplicates.get(row.id)));
+     if(meta.childElementCount)content.prepend(meta);
+@@ -186,3 +189,4 @@
+     if(mine)tabs.push(['mine',t('我的','Mine'),r=>r.author===principal.actorId]);
+-    if(approval)tabs.push(['pending',t('待审核','Pending'),r=>!r[approval]]);
++    if(root.review&&canAdd)tabs.push(['group',t('本组','My group'),r=>r.group===trRole()]);
++    if(approval&&(!root.review||operations(root).some(op=>op.flag===approval)))tabs.push(['pending',root.review?t('待审批','Pending'):t('待审核','Pending'),r=>!r[approval]&&(!root.review||r.group)]);
+     const filter=()=>{
+@@ -190,3 +194,3 @@
+       search=find.value;const term=search.trim().toLocaleLowerCase();
+-      const matches=rows.filter(row=>show(row)&&(!term||root.columns.some(k=>!isHidden(root,k)&&
++      const matches=rows.filter(row=>show(row)&&(!term||root.columns.some(k=>!isHidden(root,k)&&(!root.review||row.group||k==='f1')&&
+         (typeof row[k]==='boolean'?stateLabel(root,k,row[k]):value(k,row[k])).toLocaleLowerCase().includes(term))));
+@@ -270,2 +274,13 @@
+ export const workspaceStyles=`
++.sr-entry{display:flex;align-items:center;gap:14px;min-width:0;overflow-wrap:anywhere;text-align:left}
++.sr-entry .sr-icon{display:grid;place-items:center;width:40px;height:44px;border-radius:11px;background:var(--lr-tint);color:var(--lr-ink);flex:none}
++.sr-icon svg{width:22px;height:22px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.65;fill:none}
++.sr-entry.sr-limited .sr-icon{background:#eef1f7;color:#59677e}
++.sr-body{flex:1;display:grid;min-width:0;gap:5px}.sr-by{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
++.sr-owner{font-weight:630;font-size:15px;line-height:1.5}.sr-limited .sr-owner{font-size:14px;color:#52617a;font-weight:500}
++.sr-pass,.sr-wait,.sr-ordinal{font-size:12px;padding:2px 7px;border-radius:6px;font-weight:550;line-height:1.6}
++.sr-wait{background:#fff2d9;color:#925318}.sr-pass{background:#def5eb;color:#086249}.sr-ordinal{color:#52617a}
++.sr-detail{font-size:14px;line-height:1.55;color:#465976;white-space:pre-wrap}
++.sr-value{display:grid;gap:2px;max-width:42%;text-align:right}.sr-caption{font-size:12px;color:#52617a}.sr-total{font-size:19px;line-height:1.3;font-weight:640;letter-spacing:-.015em;font-variant-numeric:tabular-nums;color:var(--lr-deep)}
++
+ body{--lr-ink:#086b60;--lr-deep:#134f4f;--lr-tint:#e4f5ef;--se-surface:white;--accent:var(--lr-ink);--accent-strong:var(--lr-deep);--line:#dfe5eb;--muted:#58677b;--ink:#19263c;--paper:#f5f7fa;background:var(--paper);color:var(--ink)}
+
+--- code\agent-v1\server\requirements\space\hci\linked-records.mjs
++++ code\agent-v1\server\requirements\space\hci\linked-records.mjs
+@@ -152,3 +152,4 @@
+   const {key,parent,actorColumn,ordered,queryId,filter}=plan;
+-  return {queryId,columns,key,parent,actorColumn,ordered,autoKey:plan.create.some(c=>c.auto),...(filter?{filter}:{}),
++  const review=declaration.projection?.fields?.group?.op==='if'&&['f1','f2','flag1','group'].every(c=>columns.includes(c));
++  return {queryId,columns,key,parent,actorColumn,ordered,...(review?{review:true}:{}),autoKey:plan.create.some(c=>c.auto),...(filter?{filter}:{}),
+     ...(parent&&!plan.hierarchy&&!filter&&plan.links.some(l=>l.child)?{childActions:plan.links.filter(l=>l.child).map(l=>l.actionId)}:{}),

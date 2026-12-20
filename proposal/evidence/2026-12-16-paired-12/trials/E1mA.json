@@ -1,0 +1,618 @@
+{
+  "schema": "aisep-prototype-trial-session/1",
+  "version": "ec04fca93a0ac160df380e1c6f458dccc63385b4f41d1bef3d1a48d55410a304",
+  "revision": 0,
+  "title": "Community pet clinic vaccination orders and batch dose accounting",
+  "scope": "Community pet-clinic vaccination order and batch-dose accounting, covering nurse registration, confirmation, cancellation, batch stock deduction, and receivable readback.",
+  "presentation": {
+    "id": "aisep.erp.workbench",
+    "version": "2026.11.18.2",
+    "hash": "5db274c1e27890f944ae60a8d05c83259169c7c2742de8e2fe0741d9383e6d43"
+  },
+  "working": {
+    "revision": 2,
+    "hash": "f3515c5a665b78d859c766e65c73590b1d6c15bbc1836a6acfc54b8c9f9e7088",
+    "spaceId": "space.llm.veterinary-vaccination-accounting",
+    "updatedAt": "2026-12-16T12:39:46.130Z"
+  },
+  "assignment": {},
+  "candidateId": "cand_b8eccd73b1fb",
+  "mode": "role",
+  "flowCheck": {
+    "status": "passed",
+    "scenarios": [
+      {
+        "id": "scenario.vaccination.success",
+        "name": "Nurse prices batch, registers order, confirms and charges",
+        "steps": [
+          {
+            "id": "st.success.01.receive",
+            "operationId": "action.batch.receive",
+            "roleId": "role.nurse",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          },
+          {
+            "id": "st.success.02.register",
+            "operationId": "action.order.register",
+            "roleId": "role.nurse",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          },
+          {
+            "id": "st.success.03.confirm",
+            "operationId": "action.order.confirm",
+            "roleId": "role.nurse",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          }
+        ],
+        "status": "passed",
+        "seeded": false
+      },
+      {
+        "id": "scenario.confirm.no-remaining-denied",
+        "name": "Confirm denied when batch has no remaining doses",
+        "steps": [
+          {
+            "id": "st.nostock.01.confirm",
+            "operationId": "action.order.confirm",
+            "roleId": "role.nurse",
+            "number": 1,
+            "expected": "denied",
+            "status": "denied",
+            "changed": false
+          }
+        ],
+        "status": "passed",
+        "seeded": true
+      },
+      {
+        "id": "scenario.cancel.unconfirmed-no-deduction",
+        "name": "Cancelling an unconfirmed order leaves batch stock unchanged",
+        "steps": [
+          {
+            "id": "st.cancel.01.cancel",
+            "operationId": "action.order.cancel",
+            "roleId": "role.nurse",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          }
+        ],
+        "status": "passed",
+        "seeded": true
+      },
+      {
+        "id": "scenario.order.unauthorized-actor-denied",
+        "name": "Order registration denied to actor with no nurse role",
+        "steps": [
+          {
+            "id": "st.unauth.01.register",
+            "operationId": "action.order.register",
+            "roleId": null,
+            "number": 1,
+            "expected": "denied",
+            "status": "denied",
+            "changed": false
+          }
+        ],
+        "status": "passed",
+        "seeded": false
+      }
+    ]
+  },
+  "roleId": "role.nurse",
+  "roles": [
+    {
+      "id": "role.nurse",
+      "name": "Nurse"
+    }
+  ],
+  "commands": [
+    {
+      "id": "action.batch.receive",
+      "name": "Receive vaccine batch",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [
+        {
+          "id": "input.action.batch.receive.batchNo",
+          "name": "Batch number",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "input.action.batch.receive.vaccine",
+          "name": "Vaccine",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "input.action.batch.receive.unitPrice",
+          "name": "Unit price per dose",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "CNY/dose"
+          },
+          "unit": "CNY/dose",
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "input.action.batch.receive.remainingDoses",
+          "name": "Remaining doses",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "dose"
+          },
+          "unit": "dose",
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    },
+    {
+      "id": "action.order.register",
+      "name": "Register vaccination order",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [
+        {
+          "id": "input.action.order.register.orderNo",
+          "name": "Order key",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "input.action.order.register.pet",
+          "name": "Pet",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "input.action.order.register.vaccine",
+          "name": "Vaccine",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "input.action.order.register.batchNo",
+          "name": "Batch number",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "input.action.order.register.vaccinationDate",
+          "name": "Vaccination date",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "input.action.order.register.doseCount",
+          "name": "Dose count",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "dose"
+          },
+          "unit": "dose",
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    },
+    {
+      "id": "action.order.confirm",
+      "name": "Confirm vaccination order",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [
+        {
+          "id": "input.action.order.confirm.orderNo",
+          "name": "Order key",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    },
+    {
+      "id": "action.order.cancel",
+      "name": "Cancel unconfirmed vaccination order",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [
+        {
+          "id": "input.action.order.cancel.orderNo",
+          "name": "Order key",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.batches.read",
+      "name": "Vaccine batch stock and prices",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [],
+      "columns": [
+        {
+          "id": "batchNo",
+          "name": "Batch number",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "vaccine",
+          "name": "Vaccine",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "unitPrice",
+          "name": "Unit price per dose",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "CNY/dose"
+          },
+          "unit": "CNY/dose",
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "remainingDoses",
+          "name": "Remaining doses",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "dose"
+          },
+          "unit": "dose",
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    },
+    {
+      "id": "query.orders.read",
+      "name": "Read vaccination orders",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [],
+      "columns": [
+        {
+          "id": "orderNo",
+          "name": "Order key",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "pet",
+          "name": "Pet",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "vaccine",
+          "name": "Vaccine",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "batchNo",
+          "name": "Batch number",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "vaccinationDate",
+          "name": "Vaccination date",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "doseCount",
+          "name": "Dose count",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "dose"
+          },
+          "unit": "dose",
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "status",
+          "name": "Order status",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    },
+    {
+      "id": "query.receivables.current",
+      "name": "Read confirmed vaccination receivables",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [],
+      "columns": [
+        {
+          "id": "orderNo",
+          "name": "Order key",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "batchNo",
+          "name": "Batch number",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "amount",
+          "name": "Receivable amount",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "CNY"
+          },
+          "unit": "CNY",
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    }
+  ],
+  "linkedRecords": {
+    "tables": [
+      {
+        "queryId": "query.batches.read",
+        "columns": [
+          "batchNo",
+          "vaccine",
+          "unitPrice",
+          "remainingDoses"
+        ],
+        "key": "batchNo",
+        "parent": null,
+        "actorColumn": null,
+        "ordered": true,
+        "create": [
+          {
+            "actionId": "action.batch.receive",
+            "inputId": "input.action.batch.receive.batchNo",
+            "auto": false
+          }
+        ],
+        "links": [],
+        "rows": [],
+        "owners": {},
+        "related": []
+      },
+      {
+        "queryId": "query.orders.read",
+        "columns": [
+          "orderNo",
+          "pet",
+          "vaccine",
+          "batchNo",
+          "vaccinationDate",
+          "doseCount",
+          "status"
+        ],
+        "key": "orderNo",
+        "parent": null,
+        "actorColumn": null,
+        "ordered": false,
+        "create": [
+          {
+            "actionId": "action.order.register",
+            "inputId": "input.action.order.register.orderNo",
+            "auto": false
+          }
+        ],
+        "links": [
+          {
+            "actionId": "action.order.confirm",
+            "inputId": "input.action.order.confirm.orderNo",
+            "changes": []
+          },
+          {
+            "actionId": "action.order.cancel",
+            "inputId": "input.action.order.cancel.orderNo",
+            "changes": []
+          }
+        ],
+        "rows": [],
+        "owners": {},
+        "related": []
+      },
+      {
+        "queryId": "query.receivables.current",
+        "columns": [
+          "orderNo",
+          "batchNo",
+          "amount"
+        ],
+        "key": "orderNo",
+        "parent": null,
+        "actorColumn": null,
+        "ordered": false,
+        "create": [
+          {
+            "actionId": "action.order.confirm",
+            "inputId": "input.action.order.confirm.orderNo",
+            "auto": false
+          }
+        ],
+        "links": [],
+        "rows": [],
+        "owners": {},
+        "related": []
+      }
+    ]
+  },
+  "enums": [],
+  "practices": [
+    {
+      "id": "form-errors",
+      "version": "2.0.0",
+      "hash": "9d5cda1d2ebd5b3773452acf6af865d621df089c6941b177c008d7377800cff2",
+      "origin": "pinned",
+      "title": [
+        "表单纠错与输入保留",
+        "Correct input without losing work"
+      ],
+      "check": [
+        "漏填一个必填项，另一项填零。修正后只保存一次，重开核对两个值及单位。",
+        "Leave one required field empty while keeping another at zero. Correct the error, save once, reopen and verify both values and their units."
+      ],
+      "sources": [
+        {
+          "label": "W3C · WCAG 2.2 SC 3.3.1",
+          "url": "https://www.w3.org/WAI/WCAG22/Understanding/error-identification.html"
+        }
+      ]
+    }
+  ],
+  "inputs": {},
+  "history": [],
+  "last": null,
+  "provisional": [],
+  "facts": [],
+  "worldHash": "430016416725482b7df5f40a32235c23eb3b374b16ee2363e996822bf0d0b758"
+}

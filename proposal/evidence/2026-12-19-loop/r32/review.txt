@@ -1,0 +1,211 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第三十二轮。普通单表有自己的自定义图时也允许先用和保存记录，图表在后台独立生成；选中对比有原生数值表过渡。检查过期结果、重复请求、失败恢复、切项目、条件不正确及影响旧版本的问题。
+
+--- code\agent-v1\server\core\workspace-visual.mjs
++++ code\agent-v1\server\core\workspace-visual.mjs
+@@ -17,5 +17,6 @@
+ export function scheduleWorkspaceView(dir,projectId,turn,modelClient){
+   const {meta,draftHash}=turn.result??{};
+-  if(turn.status!=='prototype'||!meta?.deferredView||!meta.display?.visualPlan)return;
++  const plan=meta?.collection??meta?.display?.visualPlan;
++  if(turn.status!=='prototype'||!meta?.deferredView||!plan)return;
+   const file=pathFor(dir,draftHash);if(active.has(file))return;
+   try{readFileSync(file);return;}catch(error){if(error.code!=='ENOENT')return;}
+@@ -23,12 +24,13 @@
+   active.set(file,start);
+   const store=result=>writeJsonAtomic(file,{...result,elapsedMs:Date.now()-start});
+-  void makeCollectionView({projectId,basis:draftHash,plan:meta.display.visualPlan,request:meta.deferredView,modelClient})
++  void makeCollectionView({projectId,basis:draftHash,plan,request:meta.deferredView,modelClient})
+     .then(store,()=>store({ok:false})).catch(()=>{}).finally(()=>active.delete(file));
+ }
+-export function checkedWorkspaceView(dir,turn){
+- const {meta,draftHash}=turn.result,plan=meta.display.visualPlan;
++export function checkedWorkspaceView(dir,turn,expectedProject){
++ const {meta,draftHash}=turn.result,plan=meta.collection??meta.display?.visualPlan;
+  const view=meta.deferredView?savedWorkspaceView(dir,draftHash):meta.trialView;
+  if(!view?.ok)return view?.pending?view:{ok:false};
+- const {projectId}=view.declaration.scope;
++ const projectId=view.declaration?.scope?.projectId;
++ if(!plan||!projectId||expectedProject&&projectId!==expectedProject||meta.deferredView&&view.request!==meta.deferredView)return {ok:false};
+  const expected=collectionViewContract({projectId,basis:draftHash,plan,request:view.request});
+  return canonicalHash(expected.declaration)===canonicalHash(view.declaration)?view:{ok:false};
+
+--- code\agent-v1\server\core\collection-intake.mjs
++++ code\agent-v1\server\core\collection-intake.mjs
+@@ -72,7 +72,9 @@
+       const plan=meta.collection??meta.display?.visualPlan;
+       if(!projectId||!plan||(!meta.interaction&&!visualRequest(text)))return;
+-      if(deferWorkspaceView&&meta.display?.visualPlan){meta.deferredView=`${text}\nInteraction design: ${meta.interaction}`;return;}
+       const request=plan.compareLimit?`${text}\nThe host handles selection, capacity, search and editing. Only draw the comparison of all returned rows, including a compact legend. Do not repeat native controls.`:
+         meta.interaction?`${text}\nInteraction design: ${meta.interaction}`:text;
++      // The native trial is complete at this point. A second request designs
++      // only the read-only layer and must not hold up entry of the first row.
++      if(deferWorkspaceView){meta.deferredView=request;return;}
+       const view=await makeCollectionView({projectId,basis:draftHash,request,plan,modelClient:workflow.modelClient,signal,assertCurrent});
+       meta.trialView=view;meta.extractionUsage=meta.usage;meta.calls+=view.meta.calls;
+
+--- code\agent-v1\server\core\collection-presentation.mjs
++++ code\agent-v1\server\core\collection-presentation.mjs
+@@ -1,2 +1,3 @@
++import {checkedWorkspaceView} from './workspace-visual.mjs';
+ import {restoreOptionalColumns} from './collection-columns.mjs';
+ import {readEvolutionCandidate} from '../requirements/space/hci/evolution-candidate-store.mjs';
+@@ -45,5 +46,5 @@
+     const last=space.events.findLast(e=>e===install||e.candidateId?.startsWith('collection-view-'));
+     let view=null,basis=install.draftHash;
+-    if(last===install)view=meta.trialView;
++    if(last===install)view=meta.deferredView?checkedWorkspaceView(directory,turn):meta.trialView;
+     else if(last?.candidateId?.startsWith('collection-view-')){
+       const {candidateId,proposalHash,expectedWorking}=last;
+@@ -53,5 +54,6 @@
+       } catch { /* A missing artifact must not block the original form. */ }
+     }
+-    if(view){
++    if(view?.pending)projection.trialView={...view,basis};
++    else if(view?.ok&&view.declaration?.scope){
+       const {projectId}=view.declaration.scope;
+       const {declaration}=collectionViewContract({projectId,basis,request:view.request,plan});
+
+--- code\agent-v1\server\index.mjs
++++ code\agent-v1\server\index.mjs
+@@ -4600,6 +4600,6 @@
+         if(url.searchParams.has('workspaceView')){
+           const basis=url.searchParams.get('workspaceView');
+-          const item=readRequirementsConversation(directory).turns.find(t=>t.status==='prototype'&&t.result?.draftHash===basis&&t.result.meta?.display?.visualPlan);
+-          return sendJson(res,200,item?checkedWorkspaceView(directory,item):{ok:false});
++          const item=readRequirementsConversation(directory).turns.find(t=>t.status==='prototype'&&t.result?.draftHash===basis&&(t.result.meta?.display?.visualPlan||t.result.meta?.collection&&t.result.meta.deferredView));
++          return sendJson(res,200,item?checkedWorkspaceView(directory,item,pid):{ok:false});
+         }
+         const conversation = readRequirementsConversation(directory, {
+
+--- code\agent-v1\ui\studio\collection-visual.js
++++ code\agent-v1\ui\studio\collection-visual.js
+@@ -4,16 +4,50 @@
+ // No write capability is available to generated list views. Each filtered result,
+ // identity change or remount revokes the preceding worker, including pending reads.
+-export function listVisual({project,plan,trialView,isCurrent,tr}) {
+-  let active,resize,sequence=0;
+-  function clear(){++sequence;resize?.disconnect();resize=null;active?.destroy();active=null;}
++// Plain comparison values are useful while a custom chart is being designed.
++// They use exactly the current projection, including the unsaved preview.
++function comparisonValues(container,plan,visible,tr,status){
++  const node=(tag,text)=>{const el=document.createElement(tag);if(text!=null)el.textContent=text;return el;};
++  const note=node('p',status);note.setAttribute('role','status');note.className='cp-chart-status';
++  container.replaceChildren(note);
++  if(!plan.compareLimit||!visible.length)return;
++  const columns=displayColumns(plan),rows=displayRows(columns,visible),name=columns.find(c=>c.kind==='text');
++  const fields=columns.filter(c=>['integer','money','decimal'].includes(c.kind));
++  const wrap=node('div'),table=node('table'),header=table.createTHead().insertRow(),body=table.createTBody();
++  wrap.className='cp-comparison-table';table.setAttribute('aria-label',tr('已选数据对比','Selected values'));
++  header.append(node('th',tr('指标','Measure')));
++  for(const [i,row] of rows.entries())header.append(node('th',name&&row[name.id]||`#${i+1}`));
++  for(const f of fields){
++    const line=body.insertRow(),h=node('th',f.label);h.scope='row';line.append(h);
++    for(const row of rows)line.append(node('td',f.kind==='money'?row[f.id].toFixed(2):row[f.id]));
++  }
++  wrap.append(table);container.append(wrap);
++}
++export function listVisual({project,plan,trialView,isCurrent,tr,readPending}) {
++  let active,resize,poll,sequence=0;
++  function clear(){++sequence;clearTimeout(poll);resize?.disconnect();resize=null;active?.destroy();active=null;}
+   async function show(container,visible){
+     clear();const epoch=sequence;
+     const current=()=>epoch===sequence && isCurrent() && container.isConnected;
+-    const unavailable=()=>tr('自定义视图未能显示。记录仍可使用，可在对话中重提显示要求。','The chart is unavailable. You can still use the records or request the view again in chat.');
+-    container.replaceChildren();
+-    if(!trialView?.ok){container.textContent=unavailable();return false;}
+-    const {declaration,fragment}=trialView;
++    const unavailable=()=>comparisonValues(container,plan,visible,tr,tr('图表暂时无法显示。记录可以继续使用。','Chart unavailable. You can keep using the records.'));
+     await Promise.resolve(); // The native collection attaches synchronously after render.
+     if(!current())return false;
++    if(trialView?.pending&&readPending){
++      const {basis,elapsedMs}=trialView;
++      const seconds=Math.max(0,Math.floor((elapsedMs||0)/1000));
++      const status=tr(`正在绘制图表 · ${seconds} 秒。可以继续录入和修改。`,`Drawing the chart · ${seconds}s. You can continue editing.`);
++      comparisonValues(container,plan,visible,tr,status);
++      poll=setTimeout(async()=>{
++        if(!current())return;
++        try{
++          const next=await readPending(basis);if(!current())return;
++          trialView=next.pending?{...next,basis}:next;
++          void show(container,visible);
++        }catch{if(current())unavailable();}
++      },1500);
++      return false;
++    }
++    if(!trialView?.ok||trialView.declaration?.scope?.projectId!==project){unavailable();return false;}
++    container.replaceChildren();
++    const {declaration,fragment}=trialView;
+     const getContext=()=>current()?{version:declaration.version,projectId:project,actorId:'personal',roleId:plan.roleId??'role.owner'}:null;
+     const handle=mountPrototypeView({container,declaration,fragment,getContext,title:tr('记录视图','Record visualization'),
+@@ -21,5 +55,5 @@
+         if(id!=='rows'||!current())throw Error('Inactive view');
+         return displayRows(displayColumns(plan),visible);
+-      },onFallback(){if(current())container.textContent=unavailable();}});
++      },onFallback(){if(current())unavailable();}});
+     active=handle;
+     const ready=await handle.ready;
+
+--- code\agent-v1\ui\studio\business-prototype.js
++++ code\agent-v1\ui\studio\business-prototype.js
+@@ -166,4 +166,5 @@
+     data.commands.every(cmd=>canRun(data,cmd)) && canRun(data,data.queries[0]) && data.mode!=='persona';
+   const visual=view?.trialView && collection && listVisual({project,plan:collection,trialView:view.trialView,tr,
++    readPending:basis=>api(base.replace(/trials$/,'conversation')+'?workspaceView='+encodeURIComponent(basis)),
+     isCurrent:()=>alive && !state.pendingIdentity && !state.busy && stateMatches(state.data) &&
+       state.data.roleId==='role.owner' && collectionAvailable(state.data)});
+
+
+
+--- code\agent-v1\ui\studio\collection-prototype.css
++++ code\agent-v1\ui\studio\collection-prototype.css
+@@ -294,2 +294,10 @@
+ .cp-app .cp-compare-choice:has(:disabled){opacity:.54;cursor:default}
+ .cp-app .cp-compare-choice:focus-within{outline:2px solid var(--cp-accent);outline-offset:1px}
++
++.cp-visual .cp-chart-status{font-size:13px;padding:9px 12px;line-height:1.5;color:var(--cp-muted,#53627c)}
++.cp-comparison-table{overflow:auto;max-height:340px;margin:0 12px 12px}
++.cp-comparison-table table{width:100%;border-spacing:0;font-size:14px;color:var(--cp-ink);font-variant-numeric:tabular-nums}
++.cp-comparison-table :is(td,th){padding:8px 12px;text-align:right;overflow-wrap:anywhere;min-width:86px;border-bottom:1px solid var(--cp-line)}
++.cp-comparison-table th:first-child{text-align:left}
++.cp-comparison-table tbody th{font-weight:500;color:var(--cp-muted)}
++.cp-comparison-table thead th{background:var(--cp-tint);position:sticky;top:0;color:var(--cp-accent);font-weight:600}
+
+--- code\agent-v1\ui\shared\conversation-content.js
++++ code\agent-v1\ui\shared\conversation-content.js
+@@ -107,4 +107,5 @@
+     if(plan?.compareLimit&&result.meta?.trialView?.ok!==false){
+       const count=plan.compareLimit;
++      if(result.meta.deferredView)return zh?`可以先添加${plan.record}，勾选最多 ${count} 条对比。图表正在绘制，完成后会自动显示。`:`Add entries and compare up to ${count} at a time. The chart will appear when it is ready.`;
+       return zh?`先添加几条${plan.record}，再勾选想比较的记录。一次最多看 ${count} 条。${plan.edit?'试着改一个数，图会跟着变，取消就能回到原来的值。':''}`:`Add a few entries, then select up to ${count} to compare.${plan.edit?' Edit a value to preview the chart. Cancel to restore it.':''}`;
+     }
+
+--- code\agent-v1\tests\collection-comparison.test.mjs
++++ code\agent-v1\tests\collection-comparison.test.mjs
+@@ -24,2 +24,26 @@
+  for(const s of ['最多对比3套方案','最多同时显示3条数据'])assert.equal(normalizeCollection(collection,'雷达图对比，'+s).compareLimit,3);
+ });
++
++test('comparison plot is pending while native record management is already available and is not restarted by a retry or a read',async t=>{
++ const {startServer}=await import('../server/index.mjs'),{httpJson}=await import('./helpers.mjs');
++ const {createTempDir,removeTempDir}=await import('./helpers.mjs');
++ const release=Promise.withResolvers();let calls=0;
++ const dataRoot=createTempDir('workspace-http-');const app=await startServer({port:0,dataRoot,env:{},loadEnv:false,unifiedIntake:true,engine:'v2',canonicalNarrative:true,narrativeGate:'advisory',enableTitleGeneration:false,requirementsWorkflow:{mode:'workflow-v3'},modelClient:{defaultSelection:{},async chat(messages){
++   if(++calls===1)return {content:JSON.stringify({collection,interaction:'按已选择的记录绘制雷达图'})};
++   const {declaration}=JSON.parse(messages.at(-1).content);await Promise.race([release.promise,new Promise(resolve=>setTimeout(resolve,1500))]);
++   return {content:JSON.stringify({version:declaration.version,html:'<p id="info"></p>',css:'',js:'const rows=await view.query("rows", {});ui.text("info",String(rows.length));'}),usage:{total_tokens:1023}};
++ }}});
++ t.after(async()=>{release.resolve();await app.close();removeTempDir(dataRoot);});
++ const request=async(path,body)=>{const res=await httpJson(app.baseUrl,path,body?{method:'POST',body}:{});assert.equal(res.status,200);return res.json;};
++ const project=(await request('/api/projects',{title:'轮换查看'})).project.id,api='/api/projects/'+project+'/requirement-space';
++ const body={requestId:'turn.custom',intent:'requirements',quickPrototype:true,text:chart};
++ const {turn}=await request(api+'/conversation',body);assert.equal(turn.status,'prototype');assert.equal(calls,2);
++ assert.equal(turn.result.meta.calls,1);assert.ok(turn.result.meta.deferredView);
++ const bench=await request(api+'/workbench');assert.equal(bench.trialView?.pending,true);assert.equal(bench.trialView.basis,turn.result.draftHash);
++ const poll=()=>request(api+'/conversation?workspaceView='+turn.result.draftHash);const inFlight=await poll();assert.equal(inFlight.pending,true);assert.ok(Number.isFinite(inFlight.elapsedMs));
++ assert.equal((await request(api+'/trials')).queries[0].id,'query.collection.list');
++ assert.deepEqual((await request(api+'/conversation?progress=turn.custom')),{running:false});
++ release.resolve();let ready;for(let i=0;i<60;i++){ready=await poll();if(!ready.pending)break;await new Promise(r=>setTimeout(r,25));}
++ assert.equal(ready.ok,true);assert.equal(ready.meta.usage.total_tokens,1023);assert.ok(ready.elapsedMs>=inFlight.elapsedMs);assert.equal((await poll()).elapsedMs,ready.elapsedMs);
++ await request(api+'/conversation',body);assert.equal((await request(api+'/workbench')).trialView.ok,true);assert.equal(calls,2);
++});

@@ -1,0 +1,449 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+请按 Neon 代码审查，阅读本次改动片段，最多列 4 个真正影响结果的风险和具体复现，指出优先级与精简修法。只读，不要引用缺乏依据的猜测。不是审查代码风格。不调用工具。背景：Studio 首句+回答，经受限 rules 编译已有 AISEP-RDL，然后 http 真操作，另有生成应用的后端骨架。日期保留 YYYY-MM-DD、天差为日历日，today 是只在执行边界绑定的隐式参数，回放使用事先声明的 step.today。实际新题：两条线路已经能生成原型，有真实 HTTP 首日算1第27日拒绝第28日允许，第21日变更预览只影响待办已实测。想知道尚会在哪里出错，尤其已有场景回归或伪通过。注意下方仅是整份改动摘录，不展开提示词全文。
+
+server\core\composable-draft.mjs
+@@ -4,2 +4,3 @@
+ 
++import {calendarDay,clockInput} from '../requirements/calendar.mjs';
+ import {isDeepStrictEqual as equal} from 'node:util';
+@@ -15,3 +16,3 @@
+ const EXAMPLE_KEYS = ['name', 'steps'];
+-const STEP_KEYS = ['action', 'input', 'role', 'actor', 'expect'];
++const STEP_KEYS = ['action', 'input', 'role', 'actor', 'expect', 'today'];
+ const VISIBILITY_KEYS = ['authorField', 'wholeRoles', 'whenTrue'];
+@@ -19,3 +20,4 @@
+ const KEY_RE = /^[a-z][a-zA-Z0-9_]{0,23}$/;
+-const FIELD_TYPES = ['text', 'integer', 'bool'];
++const FIELD_TYPES = ['text', 'integer', 'bool', 'date'];
++const storageType = type => type === 'date' ? 'text' : type;
+ const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+@@ -37,2 +39,3 @@
+ const literalForType = (type, value, name) => {
++  if (type === 'date') check(value === '' || calendarDay(value) !== null, `Invalid date default for '${name}'`);
+   if (type === 'integer') {
+@@ -250,2 +253,3 @@
+       check(isPlain(st.input), `step.input must be an object in example '${name}'`);
++      if (st.today !== undefined) check(calendarDay(st.today) !== null, `Invalid step.today in '${name}'`);
+       // The declaration describes a business refusal. Runtime 'blocked' never satisfies it.
+@@ -255,2 +259,3 @@
+         action: st.action,
++        ...(st.today !== undefined ? {today: st.today} : {}),
+         input: structuredClone(st.input),
+@@ -281,3 +286,3 @@
+     invariants: p.invariants?.map(i => i.key) ?? [],
+-    examples: p.examples.map(e => e.steps.map(s => [s.action, s.expect, s.role, s.actor])),
++    examples: p.examples.map(e => e.steps.map(s => [s.action, s.expect, s.role, s.actor, s.today])),
+   });
+@@ -345,3 +350,3 @@
+       // Keep internal RDL integer unit as '1' so declarative formulas compose cleanly without unit conflicts.
+-      const spec = col(f.key, displayLabel, f.type);
++      const spec = col(f.key, displayLabel, storageType(f.type));
+       columnsMap.set(f.key, {...f, spec, hasDefault: Object.hasOwn(f, 'default')});
+@@ -419,3 +424,3 @@
+       const spec = {
+-        ...col(inp.key, displayLabel, inp.type),
++        ...col(inp.key, displayLabel, storageType(inp.type)),
+         ...(inp.min !== undefined ? {minimum: inp.min} : {}),
+@@ -429,3 +434,8 @@
+     const nextVar = createVarGenerator(reserved);
+-    const exprCtx = {tables: tableMap, inputs: inputMap, roles: roleMap, lets: letsMap, nextVar};
++    const today = () => {
++      const key = 'system.today';
++      if (!inputDefs.some(f => f.id === key)) inputDefs.push(col(key, zh ? '今天' : 'Today'));
++      return input(op, key);
++    };
++    const exprCtx = {tables: tableMap, inputs: inputMap, roles: roleMap, lets: letsMap, nextVar, today};
+ 
+@@ -448,2 +458,10 @@
+     for (const inp of a.inputs) {
++      if (inp.type === 'date') {
++        const date = input(op, inp.key);
++        const valid = {isDate: date};
++        guardEntries.push({
++          expr: inp.required === false ? {or: [{compare: ['eq', date, strLit('')]}, valid]} : valid,
++          message: zh ? `请填写有效的「${inp.label}」。` : `Enter a valid ${inp.label}.`,
++        });
++      }
+       if (inp.type === 'text' && inp.required !== false) {
+@@ -593,2 +611,14 @@
+ 
++  // A computed write must preserve the same calendar contract as form entry.
++  for (const t of plan.tables) for (const f of t.fields.filter(field => field.type === 'date')) {
++    const value = {get: {record: {var: 'row'}, fieldId: f.key}};
++    const valid = {isDate: value};
++    invariants.push({
++      id: `invariant.date.${t.key}.${f.key}`,
++      text: zh ? `「${f.label}」应为有效日期。` : `${f.label} must be a calendar date.`,
++      condition: {every: {from: {field: tableMap.get(t.key).fieldId}, as: 'row',
++        where: f.default === '' ? {or: [{compare: ['eq', value, strLit('')]}, valid]} : valid}},
++    });
++  }
++
+   // Field references remain valid after every action, including deletions.
+@@ -615,3 +645,9 @@
+       const mappedInput = {};
++      const clock = clockInput(target.action);
++      if (clock) {
++        check(calendarDay(st.today) !== null, `Example '${ex.name}' step ${sIdx + 1} requires step.today (YYYY-MM-DD), outside input`);
++        mappedInput[clock] = st.today;
++      }
+       for (const f of target.action.inputFields) {
++        if (f.id === clock) continue;
+         const shortKey = f.id.slice(target.op.length + 1);
+
+server\core\coverage-audit.mjs
+@@ -4,2 +4,4 @@
+ 
++import {clockInput} from '../requirements/calendar.mjs';
++import {required} from '../requirements/space/hci/record-target.mjs';
+ import {gapMinutes} from './allocation-draft.mjs';
+@@ -209,2 +211,19 @@
+ 
++  // A manually entered sequence or an unrelated date column cannot stand in
++  // for a calendar guard. An explicit choice to enter elapsed days is different.
++  const calendarPolicy = /(?:日期|当天|当日|日历|\bdate\b|\btoday\b)/iu.test(text) &&
++    /(?:未到期|没到期|不到期|满\s*\d+\s*天|第\s*\d+\s*天|\d+\s*days?)/iu.test(text) &&
++    /(?:才[可允能]|不能|不许|不允许|禁止|别让|不得|\bonly after\b|\bnot until\b|\bcannot\b)/iu.test(text) &&
++    !/(?:手动|自己|自行).{0,6}(?:输入|填|录).{0,6}天数|manually enter.{0,8}days/iu.test(text);
++  if (calendarPolicy && space) {
++    checked.push('calendar-gate');
++    const covered = (model.actions ?? []).some(action => {
++      const clock = clockInput(action);
++      return clock && required(action.guard).some(test => test.op==='compare' &&
++        walkAst(test,n=>n.op==='calendarDay' && n.arg?.id===clock) &&
++        walkAst(test,n=>n.op==='calendarDay' && n.arg?.op==='get'));
++    });
++    if (!covered) missing.push({kind:'calendar-gate',detail:'No mandatory calendar check links a stored date to the service date.'});
++  }
++
+   // 1. Computation / rate / rounding / formula
+
+server\core\rule-expression.mjs
+@@ -154,3 +154,3 @@
+       tables, inputs, roles, lets, scope, implicitRow,
+-      nextVar, letStack, letDepth, expansion,
++      nextVar, letStack, letDepth, expansion, today: ctx.today,
+       ...overrides,
+@@ -347,2 +347,10 @@
+ 
++    if (fnName === 'today') {
++      if (args.length || !ctx.today) throw new Error('today() is available only in actions, without arguments');
++      return ctx.today();
++    }
++    if (fnName === 'daysBetween') {
++      if (args.length !== 2) throw new Error('daysBetween(start, end) requires two calendar dates');
++      return {sub: [{calendarDay: args[1]}, {calendarDay: args[0]}]};
++    }
+     if (fnName === 'if') {
+
+server\harness\application-scaffold-seeder.mjs
+@@ -1 +1,2 @@
++import {clockInput,calendarDay,localBusinessDate} from '../requirements/calendar.mjs';
+ import {integerOp} from '../requirements/value-language-v2.mjs';
+@@ -154,3 +155,3 @@
+     allowedRoles: list(action?.allowedRoles).map(role => text(role)).filter(Boolean),
+-    inputIds: list(action?.inputFields).map(field => text(field?.id)).filter(Boolean),
++    inputIds: list(action?.inputFields).filter(f => f.id !== clockInput(action)).map(field => text(field?.id)).filter(Boolean),
+   })).filter(action => action.id);
+@@ -1676,2 +1677,3 @@
+ ${integerOp}
++${calendarDay}
+ 
+@@ -1823,2 +1825,8 @@
+   }
++  if (op === 'isDate' || op === 'calendarDay') {
++    const day = calendarDay(v(node.arg));
++    if (op === 'isDate') return day !== null;
++    if (day === null) throw new EvalError('invalid calendar date');
++    return day;
++  }
+   if (op === 'nonBlank' || op === 'textLength') {
+@@ -2067,3 +2075,3 @@
+   if (op === 'text') return 'text(' + node.parts.map(renderAst).join(', ') + ')';
+-  if (op === 'nonBlank' || op === 'textLength') return op + '(' + renderAst(node.arg) + ')';
++  if (['nonBlank','textLength','calendarDay','isDate'].includes(op)) return op + '(' + renderAst(node.arg) + ')';
+   if (op === 'update') return 'update(' + renderAst(node.record) + ', {' + Object.entries(node.fields ?? {}).map(([key, value]) => key + ':' + renderAst(value)).join(', ') + '})';
+@@ -2326,2 +2334,4 @@
+     ${['reviewForm','transfer'].includes(ctx.model?.presentation?.surface?.kind)?`input = {...input, [actionId.split('.').at(-1)+'.at']:Math.floor(Date.now()/60000)};`:''}
++    ${list(ctx.model?.actions).filter(a => clockInput(a)).map(a =>
++      `if (actionId === ${JSON.stringify(a.id)}) input = {...input, [${JSON.stringify(clockInput(a))}]: (${localBusinessDate})()};`).join('\n    ')}
+     ${deliverySource(ctx.flow)}
+
+server\requirements\calendar.mjs
+@@ -0,0 +1,24 @@
++// Civil dates are facts (YYYY-MM-DD), not instants. These self-contained
++// functions are also embedded verbatim in the generated application runtime.
++export function calendarDay(iso) {
++  if (typeof iso !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(iso) || iso.startsWith('0000')) return null;
++  const ms = Date.parse(iso);
++  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === iso ? ms / 86400000 : null;
++}
++
++export function localBusinessDate(now = new Date()) {
++  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
++}
++
++// This suffix cannot be expressed by a project input key (no dots allowed).
++// Recorded scenarios bind a fixed date; only the live command boundary reads a clock.
++export function clockInput(action) {
++  if (!action?.id?.startsWith('action.rules.')) return null;
++  const key = action.id.slice('action.'.length) + '.system.today';
++  return action.inputFields?.some(f => f.id === key) ? key : null;
++}
++
++export function clientInputs(operation) {
++  const clock = clockInput(operation);
++  return (operation.inputFields ?? []).filter(f => f.id !== clock);
++}
+
+server\requirements\value-language-v2.mjs
+@@ -1 +1,2 @@
++import {calendarDay} from './calendar.mjs';
+ // Finite, pure v2 expressions. These self-contained schemas also work inside the
+@@ -36,3 +37,3 @@
+ expression.oneOf.push(object({op:enumeration('actorId')}));
+-expression.oneOf.push(object({op:enumeration('textLength'),arg:exprRef}));
++expression.oneOf.push(object({op:enumeration('textLength','isDate','calendarDay'),arg:exprRef}));
+ export const valueTypeSchemaV2={...valueType,$defs:definitions};
+@@ -219,4 +220,4 @@
+       const arg=visit(e.arg,`${path}/arg`,scope);if(e.op==='not')requireBoolean(arg,`${path}/arg`);result=type(bool);
+-    }else if(e.op==='nonBlank'||e.op==='textLength'){
+-      requireText(visit(e.arg,`${path}/arg`,scope),`${path}/arg`);result=type(e.op==='textLength'?integer:bool);
++    }else if(['nonBlank','textLength','isDate','calendarDay'].includes(e.op)){
++      requireText(visit(e.arg,`${path}/arg`,scope),`${path}/arg`);result=type(['textLength','calendarDay'].includes(e.op)?integer:bool);
+     }else if(e.op==='all'||e.op==='any'){
+@@ -373,3 +374,3 @@
+     }
+-    if(e.op==='nonBlank'||e.op==='textLength'){
++    if(['nonBlank','textLength','isDate','calendarDay'].includes(e.op)){
+       const arg=evaluate(e.arg,`${path}/arg`,scope);if(isBlocked(arg))return arg;
+@@ -379,2 +380,7 @@
+       if(charge)return blocked([charge]);
++      if(e.op==='isDate')return known(calendarDay(text)!==null);
++      if(e.op==='calendarDay'){
++        const day=calendarDay(text);
++        return day===null?error('TYPE_MISMATCH',path,'Expected a valid YYYY-MM-DD calendar date'):known(day);
++      }
+       // Charge raw UTF-16 units above, but measure trimmed Unicode code points for business rules.
+
+server\requirements\space\materialize.mjs
+@@ -206,3 +206,3 @@
+   nonBlank: ['arg'],
+-  textLength: ['arg'],
++  textLength: ['arg'], isDate: ['arg'], calendarDay: ['arg'],
+   text: ['parts'],
+
+server\requirements\space\drafting\draft-schema.mjs
+@@ -472,3 +472,3 @@
+     }
+-    if (key === 'nonBlank' || key === 'textLength') {
++    if (['nonBlank','textLength','isDate','calendarDay'].includes(key)) {
+       const result = child(operands, 'arg');
+@@ -476,3 +476,3 @@
+       if (result.type.kind !== 'text') return block('DRAFT_TYPE_MISMATCH', `${currentPath}/${key}`, `${key} accepts only text expressions`);
+-      return {ast: {op: key, arg: result.ast}, type: key === 'textLength' ? fieldValueType('integer') : {kind: 'bool'}};
++      return {ast: {op: key, arg: result.ast}, type: ['textLength','calendarDay'].includes(key) ? fieldValueType('integer') : {kind: 'bool'}};
+     }
+
+server\requirements\space\hci\application-contract-compiler.mjs
+@@ -1 +1,2 @@
++import {clientInputs} from '../../calendar.mjs';
+ // Deterministic 0-LLM compiler for the generated Web+SQLite application contract.
+@@ -259,3 +260,3 @@
+         `Adopted command ${entry.id} targets entity ${String(action.entityId)} that the reviewed native model does not declare as a persistable entity.`);
+-      const entity=entityById.get(action.entityId),inputFields=list(action.inputFields);
++      const entity=entityById.get(action.entityId),inputFields=clientInputs(action);
+       inputFields.forEach((field,index)=>assertField(field,model,`Command ${entry.id} input ${index+1}`));
+
+server\requirements\space\hci\application-environment-authoring.mjs
+@@ -1 +1,2 @@
++import {clientInputs} from '../../calendar.mjs';
+ // Model output proposes engineering only. Fixed authority, source closure,
+@@ -107,3 +108,3 @@
+     const native=nativeOperations.find(item=>item.id===operation.operationId);
+-    if(native)operation.requestSchema=fieldsSchema(native.inputFields??[],input.specification.model);
++    if(native)operation.requestSchema=fieldsSchema(clientInputs(native),input.specification.model);
+   }
+
+server\requirements\space\hci\application-environment-contract.mjs
+@@ -1 +1,2 @@
++import {clientInputs} from '../../calendar.mjs';
+ // Engineering contract adoption binds to reviewed native semantics. It does not
+@@ -146,3 +147,3 @@
+     if(!prior)added.push(op.name||op.label||op.id);
+-    else if(local&&!same(prior.requestSchema,fieldsSchema(op.inputFields??[],specification.model)))changed.push(op.name||op.label||op.id);
++    else if(local&&!same(prior.requestSchema,fieldsSchema(clientInputs(op),specification.model)))changed.push(op.name||op.label||op.id);
+   }
+
+server\requirements\space\hci\calendar-gates.mjs
+@@ -0,0 +1,50 @@
++import {clockInput} from '../../calendar.mjs';
++import {required,keyInputs,matchInputs} from './record-target.mjs';
++
++// Read the compiled guard, not the model's prose. Only project an exact
++// lower bound on a date from the same record as the mandatory update.
++export function calendarGates(candidate, queries) {
++  const gates=[];
++  for (const action of candidate.model.actions) {
++    const clock=clockInput(action);
++    if (!clock) continue;
++    for (const test of required(action.guard)) {
++      if (test.op !== 'compare' || !['gte','gt','lte','lt'].includes(test.operator)) continue;
++      const reverse=['lte','lt'].includes(test.operator);
++      const limit=reverse ? test.left : test.right;
++      let age=reverse ? test.right : test.left;
++      if (limit.op !== 'literal' || !Number.isSafeInteger(limit.value)) continue;
++      let offset=limit.value + (['gt','lt'].includes(test.operator) ? 1 : 0);
++      if (age.op==='arithmetic' && age.operator==='add' && age.right.op==='literal' && age.right.value===1) {
++        offset--; age=age.left;
++      }
++      if (offset<0 || offset>365000 || age.op!=='arithmetic' || age.operator!=='subtract' ||
++          age.left.op!=='calendarDay' || age.left.arg.op!=='field' || age.left.arg.id!==clock || age.right.op!=='calendarDay') continue;
++      const cell=age.right.arg;
++      if (cell.op!=='get' || cell.record.op!=='only') continue;
++      const filter=cell.record.collection;
++      const source=filter.collection?.id;
++      const target=keyInputs(filter,source,['id'],action)?.[0];
++      const q=candidate.queryModule.queries.find(q=>q.source?.id===source);
++      const write=action.effects.find(e=>e.fieldId===source)?.value;
++      if (!target || !q || write?.op!=='map' || write.collection?.id!==source || write.value?.op!=='if' ||
++          matchInputs(write.value.condition,write.as,['id'],action)?.[0]!==target) continue;
++      const column=Object.entries(q.projection.fields).find(([,expr])=>expr.op==='get'&&expr.fieldId===cell.fieldId&&expr.record?.name===q.rowVariable)?.[0];
++      const field=queries.find(v=>v.id===q.id)?.columns.find(f=>f.id===column);
++      if (!field) continue;
++      gates.push({kind:'calendarGate',id:`${action.id}.${column}.day.${offset}`,actionId:action.id,label:action.name,
++        queryId:q.id,column,field:field.name,target,offset});
++    }
++  }
++  return gates;
++}
++
++export function dateControl(action,field){
++  for (const expr of required(action.guard)) {
++    const optional=expr.op==='any' && expr.args.length===2 && expr.args[0].op==='compare' && expr.args[0].operator==='eq' &&
++      expr.args[0].left?.id===field.id && expr.args[0].right?.value==='';
++    const check=optional ? expr.args[1] : expr;
++    if (check.op==='isDate' && check.arg.op==='field' && check.arg.id===field.id) return {display:'date',optionalDate:!!optional};
++  }
++  return {};
++}
+
+server\requirements\space\hci\prototype-trials.mjs
+@@ -1 +1,3 @@
++import {clockInput,localBusinessDate,clientInputs} from '../../calendar.mjs';
++import {calendarGates,dateControl} from './calendar-gates.mjs';
+ import {listBusinessVersions} from './business-versions.mjs';
+@@ -506,6 +508,6 @@
+     return {id: action.id, name: action.name, allowedRoles: action.allowedRoles,
+-      inputs: action.inputFields.map(field => {
++      inputs: clientInputs(action).map(field => {
+         const binding = stateBindings.get(field.id);
+         const display=space.id==='space.llm.process'?processDisplay(space.presentation.recordForm,field.id):null;
+-        return {...inputControl(field), ...(managed.has(field.id)?{managed:true}:{}), ...(display?{display}:{}), ...(Object.hasOwn(limits, field.id) ? {textLimits:limits[field.id]} : {}),
++        return {...inputControl(field), ...dateControl(action,field), ...(managed.has(field.id)?{managed:true}:{}), ...(display?{display}:{}), ...(Object.hasOwn(limits, field.id) ? {textLimits:limits[field.id]} : {}),
+           ...(binding ? {binding: {kind: 'state', bindingId: binding.bindingId, source: binding.source}} : {})};
+@@ -534,5 +536,5 @@
+   if(space.id==='space.llm.rules'&&!context&&!space.presentation?.surface&&!space.presentation?.activity){
+-    businessRules.push(...calculationFacts(candidate,queries));
++    businessRules.push(...calculationFacts(candidate,queries), ...calendarGates(candidate,queries));
+     for(const c of candidate.model.constraints??[]){
+-      if(c.text)businessRules.push({kind:'invariant',id:c.id,label:c.text});
++      if(c.text&&!c.id.startsWith('invariant.date.'))businessRules.push({kind:'invariant',id:c.id,label:c.text});
+     }
+@@ -571,2 +573,3 @@
+     presentation: {id: presentation.id, version: presentation.version, hash: presentation.hash},
++    ...(candidate.model.actions.some(clockInput)?{businessDate:localBusinessDate()}:{}),
+     working: workingIdentity(space), assignment: candidate.assignment, candidateId: candidate.id,
+@@ -752,3 +755,3 @@
+     const actor = persona ? {...persona.actor} : null;
+-    const acting={actor,actorRoles,roleId,number:record.participant??1};
++    const acting={actor,actorRoles,roleId,number:record.participant??1,calendar:localBusinessDate()};
+     let input = body.input ?? {};
+
+server\requirements\space\hci\trial-flow.mjs
+@@ -1 +1,2 @@
++import {localBusinessDate,clockInput} from '../../calendar.mjs';
+ import {deriveClaims,interactionTarget} from './business-claims.mjs';
+@@ -71,3 +72,3 @@
+ // HTTP commands and non-persistent checks share date rules, record scope and actor resolution.
+-export function trialOperation(resolved,{query,declaration,state,input,roleId,number=1,actor=null,actorRoles=roleId?[roleId]:[]}){
++export function trialOperation(resolved,{query,declaration,state,input,roleId,number=1,actor=null,calendar,replay=false,actorRoles=roleId?[roleId]:[]}){
+   const {candidate,specification,specIdentity,space}=resolved;
+@@ -79,2 +80,7 @@
+     return executeQueryWithRecordRules({candidate,specification,specIdentity,world:read.state,queryId:declaration.id,input:read.input,...identity},{previewActorId}).result;
++  }
++  const clock=clockInput(declaration);
++  if(clock && !replay){
++    if(Object.hasOwn(input,clock))return {status:'denied',state,reasonCodes:['SERVER_OWNED_DATE'],notices:[]};
++    input={...input,[clock]:calendar??localBusinessDate()};
+   }
+@@ -220,3 +226,3 @@
+     const before=structuredClone(state);
+-    const result=trialOperation(resolved,{query:step.kind==='query',declaration,state,input,roleId,number});
++    const result=trialOperation(resolved,{replay:true,query:step.kind==='query',declaration,state,input,roleId,number});
+     state=result.state??state;
+
+server\requirements\space\incremental-composition\rewrite.mjs
+@@ -5,3 +5,3 @@
+   all: ['args'], any: ['args'], compare: ['left', 'right'], arithmetic: ['left', 'right'], concat: ['left', 'right'],
+-  in: ['arg', 'options'], if: ['condition', 'then', 'else'], required: ['arg'], not: ['arg'], nonBlank: ['arg'], textLength: ['arg'], text: ['parts'],
++  in: ['arg', 'options'], if: ['condition', 'then', 'else'], required: ['arg'], not: ['arg'], nonBlank: ['arg'], textLength: ['arg'], isDate: ['arg'], calendarDay: ['arg'], text: ['parts'],
+   textMatch: ['text', 'pattern'], list: ['items'], get: ['record'], map: ['collection', 'value'],
+
+ui\studio\linked-records.js
+@@ -220,2 +220,19 @@
+     const requirements=data.businessRules?.find(r=>r.kind==='handoff'&&r.queryId===table.queryId);
++    const calendarRules=(data.businessRules??[]).filter(f=>f.kind==='calendarGate' && f.queryId===table.queryId && table.columns.includes(f.column) &&
++      table.links.some(l=>l.actionId===f.actionId && l.inputId===f.target));
++    function showDates(host,row,id){
++      for(const gate of calendarRules){
++        if(id && gate.actionId!==id)continue;
++        const link=table.links.find(l=>l.actionId===gate.actionId);
++        if(!rules.available(link,row))continue;
++        const start=Date.parse(row[gate.column]);
++        if(!Number.isFinite(start))continue;
++        const limit=new Date(start+gate.offset*86400000).toISOString().split('T')[0];
++        if(limit.length!==10)continue;
++        const name=label(op(gate.actionId));
++        const due=data.businessDate>=limit;
++        host.append(el('span','lr-eligibility'+(due?' is-due':''),
++          tr(`最早${name}：${limit}`,`Earliest ${name}: ${limit}`)));
++      }
++    }
+     const checkFields=new Set(requirements?.requirements.map(f=>f.id));
+@@ -317,2 +334,3 @@
+     }else{const heading=el('h2','lr-title',label(query(table.queryId)));heading.tabIndex=-1;heading.prepend(linkedSymbol(surface.kind));tools.append(heading);}
++    if(data.businessDate)tools.append(el('span','lr-business-date',tr('今天 ','Today ')+data.businessDate));
+     const allBound=new Set(tables.flatMap(p=>[...p.links,...p.create,...p.related.flatMap(child=>child.links)].map(a=>a.actionId)));
+@@ -352,2 +370,3 @@
+       else if(target)form.append(el('p','lr-context',source===table?title(target):source.columns.filter(c=>c!==source.key && c!==source.parent && typeof target[c]==='string').map(c=>target[c]).join(' · ')));
++      if(target&&source===table)showDates(form,target,task.id);
+       if(link?.emptyOnly)form.append(el('p','lr-muted',tr('只有在没有关联记录时才能删除。','Only an empty entry can be deleted.')));
+@@ -476,2 +495,3 @@
+       }
++      if(!child)showDates(content,row);
+       const links=el('div','lr-actions');
+@@ -748,2 +768,3 @@
+         else if(scoped && columns.length)line.append(el('span','lr-excerpt',columns.filter(c=>c!==primary).map(c=>label(c)+' · '+text(c,row[c.id])).join('　')));
++        showDates(line,row);
+         const numbers=columns.filter(c=>c!==primary&&c.type==='integer'&&Number.isFinite(row[c.id])&&!design?.subtitle?.includes(c.id));
+@@ -779,3 +800,3 @@
+           const approve=approval&&row[approval.id]===false&&operation.id==='action.work.set0'+approval.id&&(summary?!limited(row):link.conditions?.some(c=>c.column===approval.id&&c.operator==='ne'&&c.value===true));
+-          return related||approve;
++          return related||approve||calendarRules.some(g=>g.actionId===operation.id);
+         });
+
+ui\studio\prototype-fields.js
+@@ -132,3 +132,3 @@
+     }
+-    input.required = !field.nullable && (type.kind !== 'text' || field.nonEmpty === true || field.display === 'date' || field.requiredText === true);
++    input.required = !field.nullable && (type.kind !== 'text' || field.nonEmpty === true || field.display === 'date' && !field.optionalDate || field.requiredText === true);
+     box.append(input);
+
+ui\studio\trial-guide.js
+@@ -428,2 +428,5 @@
+     add(tr(fact.label,'Time limit'),tr(`满 ${amount}失效`,`Expires after ${amount}`),fact.id);
++   }else if(fact.kind==='calendarGate'){
++    const date=label(fact.field),day=fact.offset+1;
++    add(label(fact.label),tr(`${date}算第 1 天，最早第 ${day} 天。`,`Counting ${date} as day 1, no earlier than day ${day}.`),fact.id);
+    }else if(fact.kind==='calculation'){

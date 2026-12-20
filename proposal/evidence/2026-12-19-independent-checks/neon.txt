@@ -1,0 +1,462 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+用户要求独立业务核验放进产品里，首日算1或不计、拒绝无写、手填天数、旧待办重判和旧已办保持，预约14:31提前离开是保留/释放/未定，不能用作者例子代替验收。不增加模型调用，输入为中文，必须在能观察的范围内诚实；已给出规则不能重复问。作为独立代码审查员请看下列代码找真实可复现的误报通过、误判或严重回归。不要全面提架构建议；只列最重要的四处、能重现的小输入、证据和最小修法，中文，限800字。已知限制：只测原生组合规则 space.llm.rules，可绑定单角色直接表与指定结构，未覆盖语言/变量名表达不强行认定成功。所有输入都是用户业务原文，不包含AI问题和未选项。HTTP GET仅读取，出错的声明仍可试用。
+outcome-claims.mjs
+// This module sees only verbatim decisions. It cannot inspect a candidate,
+// a model-written description, guards, example inputs or expected statuses.
+import {canonicalHash} from '../../identity.mjs';
+import {gapMinutes} from '../../../core/allocation-draft.mjs';
+
+const different=values=>new Set(values).size>1;
+const unsupported=/特批|除外|例外|工作日|节假日|视情况|待定|例如|比如|假设|是否|或者|[?？]|\b(?:unless|except|business days|for example)\b/iu;
+const replacement=/(?:改成|改为|改到|调整为|调整到|变为|换成|change(?:d)? to)\s*(?:第|满)?\s*(\d{1,5})\s*天/iu;
+const dayLimit=/(?:第|满)\s*(\d{1,5})\s*天(?:当天|之?后)?\s*(?:就|才|即|方)?(?:可以|允许|可|能)\s*([\p{Script=Han}]{1,15})/gu;
+const quantity=/(?:至少|满|不少于)\s*(\d{1,7})\s*([件份箱张页个瓶包台本套人])\s*(?:才|方)(?:可以|允许|可|能)\s*([\p{Script=Han}]{1,15})/gu;
+const rate=/每\s*([件份箱张页个瓶包台本套])\s*(\d{1,7})\s*元/gu;
+const timeRate=/每\s*(半小时|\d{1,3}\s*分钟)\s*(\d{1,6})\s*元/gu;
+
+// Charging for actual use says nothing about whether the rest of the slot is free.
+export function releasePolicy(text){
+  if(!/约时间|预约|预订|预定|\b(?:reservations?|bookings?)\b/iu.test(text)||
+     !/实际(?:使用|时长|用时|离场)|提前(?:离场|离开|结束)|actual (?:use|duration|departure)/iu.test(text)||
+     !/离场|离开|结账|结算|checkout|check out|departure/iu.test(text))return null;
+  const gap=gapMinutes(text);
+  if(gap===undefined||gap<1||gap>55)return null;
+  const keep=/(?:保留|占用|锁定).{0,10}(?:原(?:定|预约|预订)|预约结束|剩余时段|原时段)|(?:不|不能|不要|不得)(?:提前)?释放|keep (?:the )?(?:original )?(?:slot|booking)/iu.test(text);
+  const release=/(?:提前|实际|清扫|打扫|离场|离开).{0,18}(?<!不|不能|不要|不得)释放|(?:清扫|打扫).{0,8}(?:可再约|可重新预约)|release (?:the )?(?:remaining )?slot/iu.test(text);
+  const policy=keep===release?'unknown':keep?'keep':'release';
+  return {gap,policy,afterEnd:keep&&/(?:预约|原定)(?:时间)?结束[，,]?(?:后|再|才).{0,6}(?:清扫|打扫)/u.test(text)};
+}
+
+function fact(source,kind,condition,uncertain=false){
+  const {text:quote,id:sourceId,kind:origin}=source;
+  return {id:canonicalHash([sourceId,quote,kind,condition]).slice(0,24),kind,sourceId,origin,
+    start:0,end:quote.length,quote,decision:'specified',condition,...(uncertain?{uncertain:true}:{})};
+}
+function days(text){
+  const yes=/(?:当天|当日|首日)\s*(?:算作?|计为?|为|是)?\s*第?\s*(?:1|一)\s*天|(?:当天|当日|首日)(?:计入|算入)/u.test(text);
+  const no=/(?:当天|当日|首日)不(?:计|算)|(?:次日|第二天|隔天)(?:开始|起|计|算|为|是)/u.test(text);
+  return yes===no?null:yes;
+}
+export function outcomeClaims(messages){
+  const sources=messages.filter(s=>['user_stated','user_answer','user_confirmed','feedback'].includes(s?.kind)&&
+    s.confirmed!==false&&s.role!=='assistant'&&typeof s.text==='string'&&s.text.trim());
+  const all=sources.map(s=>s.text).join('\n');
+  const results=[];
+  let period,history,price,volume,charge,convention=null;
+  for(const s of sources){
+    const text=s.text,edit=s.kind==='feedback',newStart=days(text);
+    if(newStart!==null)convention=newStart;
+    const limits=[...text.matchAll(dayLimit)],change=edit&&period&&replacement.exec(text);
+    const ambiguous=unsupported.test(text);
+    if(limits.length||change){
+      const n=Number(change?.[1]??limits.at(-1)[1]);
+      const action=limits.at(-1)?.[2]??period?.condition.action;
+      const pending=/(?:旧|之前|以前|原有|已有|存量).{0,24}(?:未|还没|待办).{0,24}(?:按|也|重|适用)/u.test(text);
+      const retained=/(?:已|办完).{0,14}(?:保持|不变|不动|不回退|保留)/u.test(text);
+      const edited=!!period&&edit;
+      const condition={days:n,includeStart:convention,offset:n-Number(convention),action};
+      const unclear=ambiguous||!n||convention===null||different(limits.map(m=>m[1]+m[2]))||
+        change&&limits.some(m=>Number(m[1])!==n)||(!edit&&period&&period.condition.days!==n)||
+        /(?:手动|自己|自行).{0,6}(?:输入|填|录).{0,6}天数/u.test(all);
+      if(edited){
+        history=(pending||retained)?fact(s,'calendarHistory',{...condition,previous:period.condition},
+          unclear||period.uncertain||!pending||!retained):null;
+      }
+      period=fact(s,'calendarBoundary',condition,unclear);
+    }else if(period&&edit&&/天数|\d+\s*天|首日|次日|取消.{0,6}(?:限制|等待)/u.test(text)){
+      period.uncertain=true;if(history)history.uncertain=true;
+    }
+    const minimum=[...text.matchAll(quantity)];
+    if(minimum.length){const [,n,unit,action]=minimum[0];
+      volume=fact(s,'quantityBoundary',{limit:Number(n),unit,action},ambiguous||minimum.length!==1||!Number(n));}
+    const rates=[...text.matchAll(rate)],timed=[...text.matchAll(timeRate)];
+    if(rates.length){
+      const [,unit,n]=rates[0];
+      const steps=/(?:按|从|^|[，。\s])([\p{Script=Han}]{1,10})\s*→\s*([\p{Script=Han}]{1,10})\s*→\s*([\p{Script=Han}]{1,10}?)(?=的?顺序|[，。\s]|$)/u.exec(all);
+      price=fact(s,'unitRate',{unit,rate:Number(n),positive:/正整数|必须大于\s*0/u.test(all),...(steps?{stages:[steps[1].split('按').at(-1),steps[2],steps[3]]}:{})},
+        ambiguous||rates.length!==1||!Number(n)||!!price&&(!edit||price.condition.unit!==unit)||/折扣|封顶|阶梯|起步|另收|加收|免费|优惠|不足/u.test(all));
+    }else if(price&&edit&&/单价|价格|元|计费|收费/u.test(text))price.uncertain=true;
+    if(timed.length&&/实际(?:使用|用时|时长)/u.test(all)){
+      const [,unit,n]=timed[0],block=unit==='半小时'?30:parseInt(unit,10);
+      charge=fact(s,'timeCharge',{block,rate:Number(n)},ambiguous||timed.length!==1||!Number(n)||!block||block>120||
+        !/(?:不足|不满).{1,10}(?:算|按)|向上取整|进位/u.test(all)||/折扣|封顶|阶梯|起步|加收|优惠/u.test(all));
+    }else if(charge&&edit&&/单价|价格|元|计费|收费/u.test(text))charge.uncertain=true;
+  }
+  if(period&&/(?:日期|当天|当日|次日|首日|到期|第\s*[一1]\s*天)/u.test(all))results.push(period,...(history?[history]:[]));
+  if(volume)results.push(volume);
+  if(price)results.push(price);
+  if(charge&&/预约|预订|约时间/u.test(all))results.push(charge);
+  const booking=releasePolicy(all);
+  if(booking)results.push(fact(sources.at(-1),'releaseWindow',booking,booking.policy==='unknown'||unsupported.test(all)));
+  return results;
+}
+
+// Fix the probes and values before locating any action. A partial result is
+// never valid, including when an old receipt has lost just one observation.
+export function expectedOutcomes(kind,c){
+  switch(kind){
+    case 'calendarBoundary':case 'quantityBoundary':return {early:'denied',due:'allowed',later:'allowed'};
+    case 'calendarHistory':return {early:'denied',pending:'allowed',completed:'retained'};
+    case 'unitRate':return {...(c.stages?{skip:'denied'}:{}),...(c.positive?{zero:'denied'}:{}),first:3*c.rate,second:7*c.rate};
+    case 'timeCharge':return {first:c.rate,second:2*c.rate};
+    case 'releaseWindow':return {before:'denied',after:c.policy==='keep'?'denied':'allowed',
+      ...(c.afterEnd?{beforeEnd:'denied'}:{}),available:'allowed'};
+  }
+}
+outcome-probes.mjs
+// Adapter from source-only probes to the same commands and authorized queries
+// used by Studio. A binding is a way to try something, never its expected answer.
+import {canonicalHash} from '../../identity.mjs';
+import {clockInput,clientInputs} from '../../calendar.mjs';
+import {dateControl} from './calendar-gates.mjs';
+import {planLinkedRecords} from './linked-records.mjs';
+import {required,keyInputs} from './record-target.mjs';
+import {expectedOutcomes,outcomeClaims} from './outcome-claims.mjs';
+
+const day=86400000,anchor=Date.UTC(2032,2,1);
+const date=(offset=0)=>new Date(anchor+offset*day).toISOString().slice(0,10);
+const same=(a,b)=>canonicalHash(a)===canonicalHash(b);
+const stop=(reason,status='unmeasured')=>{throw Object.assign(Error(reason),{reason,status});};
+const check=(ok,reason)=>{if(!ok)stop(reason,'failed');};
+const one=items=>items.length===1?items[0]:stop('binding');
+const clean=s=>s.replace(/^(?:标记为?|标为?|设为|改为|已)/u,'').replace(/[“”「」\s]/gu,'');
+const stage=/^(?:当前)?(?:状态|阶段|进度|status|stage)$/iu;
+const amount=/^(?:应收(?:金额|费用)?|收费金额|总金额|金额|费用|总价|实收(?:金额)?|价款|fee|amount|charge)(?:[（(]元[）)]|元)?$/iu;
+const isDate=name=>/日期|[年月]日$|\bdate\b/iu.test(name);
+const unitName=(name,unit)=>name.includes(unit)&&!/预估|预计|计划|赠品|单价|费用|金额/u.test(name);
+
+function tableFor(r,claim){
+  const {candidate,space}=r,c=claim.condition;
+  const tables=planLinkedRecords(candidate,space).filter(t=>t.key==='id'&&t.create.length);
+  const action=id=>candidate.model.actions.find(a=>a.id===id);
+  const options=tables.map(t=>{
+    const query=candidate.queryModule.queries.find(q=>q.id===t.queryId);
+    const columns=query.resultType.elementType.fields.map(f=>({...f,name:space.presentation.queryLabels?.[query.id]?.[f.id]??f.id}));
+    // Keep a command even when its update is malformed. If the target can
+    // be selected, actually exercise it and catch writes to the wrong row.
+    const updates=candidate.model.actions.flatMap(a=>{
+      const keys=new Set(required(a.guard).filter(n=>n.op==='some')
+        .map(n=>keyInputs(n,t.source,['id'],a)?.[0]).filter(Boolean));
+      const id=keys.size===1?[...keys][0]:null;
+      return id&&a.effects.some(e=>e.fieldId===t.source)?[{id,action:a,fields:clientInputs(a).filter(f=>f.id!==id)}]:[];
+    });
+    const creates=t.create.map(x=>({id:x.inputId,action:action(x.actionId),fields:clientInputs(action(x.actionId)).filter(f=>f.id!==x.inputId)}));
+    return {store:t.source,query,columns,updates,creates};
+  });
+  const table=one(options.filter(t=>c.action?t.updates.some(u=>clean(u.action.name)===clean(c.action)):
+    claim.kind==='unitRate'?[...t.creates,...t.updates].some(u=>u.fields.some(f=>unitName(f.name,c.unit))):
+      t.creates.some(u=>u.fields.some(f=>isDate(f.name)))&&t.updates.some(u=>/离场|离开|结算|结账|check.?out/iu.test(u.action.name))));
+  table.create=one(table.creates);
+  table.column=match=>one(table.columns.filter(f=>match(f.name,f))).id;
+  return table;
+}
+
+function session(r,table,operations,world,row,initial=r.initial){
+  const {query,store}=table;
+  const roles=r.roles.filter(p=>[query,...operations.map(o=>o.action)].every(op=>!op.allowedRoles.length||op.allowedRoles.includes(p.id)));
+  const person={roleId:one(roles).id,number:1};
+  if(!Array.isArray(initial[store])||initial===r.initial&&initial[store].length)stop('initial');
+  const sim=world({...r,initial});
+  const read=()=>sim.read(person,query);
+  const target=(rows,id)=>{
+    const found=rows.filter(x=>x.id===id);check(found.length===1,'readback');return found[0];
+  };
+  function visible(id){return target(read(),id);}
+  function run(op,id,values={},expected='allowed',calendar=date()){
+    const before=structuredClone(sim.state),beforeView=read();
+    const input={[op.id]:id,...values};
+    for(const f of op.fields)if(!Object.hasOwn(input,f.id)){
+      // Never supply a substitute for a system fact or guess a prerequisite.
+      if(op!==table.create||f.valueType.kind!=='text'||isDate(f.name))stop('binding');
+      input[f.id]=/(?:编号|批号|单号|编码|code|number)/iu.test(f.name)?'N-'+id:'同名对照';
+    }
+    const status=sim.command(person,op.action,input,calendar);
+    if(status!==expected){
+      if(expected==='allowed'&&op===table.create&&!row.at)stop('setup');
+      stop(expected==='denied'?'unexpected-permission':'unexpected-denial','failed');
+    }
+    const after=read();
+    if(expected==='denied'){
+      check(same(beforeView,after)&&same(before,sim.state),'unexpected-write');
+      return status;
+    }
+    const others=rows=>rows.filter(x=>x.id!==id);
+    check(same({...before,[store]:others(before[store])},{...sim.state,[store]:others(sim.state[store])})&&
+      same(others(beforeView),others(after)),'wrong-target');
+    const value=target(after,id),stored=target(sim.state[store],id);
+    if(op!==table.create)check(!same(value,target(beforeView,id)),'no-change');
+    // Check the visible, directly projected business fields against storage.
+    for(const [key,expr] of Object.entries(query.projection.fields)){
+      if(expr.op==='get'&&expr.record.name===query.rowVariable)check(value[key]===stored[expr.fieldId],'readback');
+    }
+    return value;
+  }
+  return {run,visible,get state(){return sim.state;}};
+}
+
+function transition(r,claim){
+  const c=claim.condition,t=tableFor(r,claim),calendar=claim.kind!=='quantityBoundary';
+  const op=one(t.updates.filter(u=>clean(u.action.name)===clean(c.action)));
+  const value=clean(c.action);
+  const status=t.column((name,f)=>f.valueType.kind==='bool'?clean(name)===value:stage.test(name));
+  const bool=t.columns.find(f=>f.id===status).valueType.kind==='bool';
+  const done=v=>bool?v[status]===true:typeof v[status]==='string'&&clean(v[status])===value;
+  if(calendar&&!clockInput(op.action))stop('manual-clock','failed');
+  const measure=calendar?isDate:name=>unitName(name,c.unit)||/^(数量|件数|count|quantity)$/iu.test(name);
+  const input=one(t.create.fields.filter(f=>measure(f.name)));
+  if(calendar&&!dateControl(t.create.action,input).display)stop('binding');
+  if(!calendar&&input.valueType.kind!=='integer')stop('binding');
+  if(op.fields.length)stop('binding');
+  const column=t.column(measure);
+  function create(s,id,age){
+    const v=calendar?date(-age):age;
+    const result=s.run(t.create,id,{[input.id]:v},'allowed',calendar?v:date());
+    check(result[column]===v,'wrong-input');check(!done(result),'automatic');
+  }
+  function apply(s,id,expected){
+    const old=s.visible(id);check(!done(old),'automatic');
+    const result=s.run(op,id,{},expected);
+    if(expected==='allowed')check(done(result)&&result[column]===old[column],'wrong-result');
+    return expected;
+  }
+  return {t,op,create,apply,done};
+}
+function boundary(r,claim,world,row){
+  const {t,op,create,apply}=transition(r,claim),{offset,limit}=claim.condition;
+  const n=offset??limit;if(n<1)stop('boundary');
+  const s=session(r,t,[t.create,op],world,row);
+  row.bound=true;row.operationId=op.action.id;
+  // Both records exist at the same instant. A guard using “any mature row”
+  // instead of the selected one must not pass. Do not present a future date.
+  create(s,'B',n);create(s,'A',n-1);create(s,'C',n+1);
+  for(const [at,id,status] of [['early','A','denied'],['due','B','allowed'],['later','C','allowed']]){
+    row.at=at;row.probes[at]=apply(s,id,status);
+  }
+}
+function history(r,claim,world,row){
+  const c=claim.condition,n=c.offset,old=c.previous;
+  if(!n||!old.offset||!r.outcomeBaseline)stop('history');
+  const previous=r.outcomeBaseline.load();
+  const prior=previous&&outcomeClaims(previous.space.sources).find(x=>x.kind==='calendarBoundary');
+  if(!prior||prior.uncertain||!same(prior.condition,old))stop('history');
+  const a=transition(previous,prior),b=transition(r,claim);
+  const before=session(previous,a.t,[a.t.create,a.op],world,row);
+  row.at='old';
+  a.create(before,'old-done',old.offset);a.create(before,'old-a',n-1);a.create(before,'old-b',n);
+  a.apply(before,'old-done','allowed');
+  if(n<old.offset)a.apply(before,'old-b','denied');
+  const done=before.visible('old-done');
+  row.at='carry';
+  let initial;
+  try{initial=r.outcomeBaseline.carry(previous,before.state);}
+  catch(e){if(e.code==='TRIAL_CONTINUATION_INCOMPATIBLE')stop('incompatible','failed');throw e;}
+  const after=session(r,b.t,[b.t.create,b.op],world,row,initial);
+  row.bound=true;row.operationId=b.op.action.id;
+  for(const id of ['old-a','old-b','old-done'])check(same(before.visible(id),after.visible(id)),'history-changed');
+  row.at='early';row.probes.early=b.apply(after,'old-a','denied');
+  row.at='pending';row.probes.pending=b.apply(after,'old-b','allowed');
+  row.at='completed';check(same(after.visible('old-done'),done)&&b.done(done),'history-changed');
+  row.probes.completed='retained';
+}
+
+function unitRate(r,claim,world,row){
+  const c=claim.condition,t=tableFor(r,claim);
+  const billed=one([t.create,...t.updates].filter(o=>o.fields.some(f=>unitName(f.name,c.unit)&&f.valueType.kind==='integer')));
+  const qty=one(billed.fields.filter(f=>unitName(f.name,c.unit)&&f.valueType.kind==='integer'));
+  const money=t.column(name=>amount.test(name)),quantity=t.column(name=>unitName(name,c.unit));
+  const stageColumn=c.stages&&t.column(name=>stage.test(name));
+  const ready=c.stages&&one(t.updates.filter(o=>o.action.name.includes(c.stages[1])));
+  if(c.stages&&(!billed.action.name.includes(c.stages[2])||billed===t.create))stop('binding');
+  const s=session(r,t,[t.create,billed,...(ready?[ready]:[])],world,row);
+  const extra=Object.fromEntries(t.create.fields.filter(f=>f.valueType.kind==='integer'&&/预估|预计|计划/u.test(f.name)).map(f=>[f.id,11]));
+  row.bound=true;row.operationId=billed.action.id;
+  if(billed!==t.create)for(const id of ['A','B']){
+    const record=s.run(t.create,id,extra);if(ready)check(record[stageColumn]===c.stages[0],'wrong-result');
+  }
+  const bill=(id,n,result)=>s.run(billed,id,{...(billed===t.create?extra:{}),[qty.id]:n},result);
+  if(ready){row.at='skip';row.probes.skip=bill('A',3,'denied');}
+  for(const [at,id,n] of [['first','A',3],['second','B',7]]){
+    row.at=at;
+    if(ready)check(s.run(ready,id)[stageColumn]===c.stages[1],'wrong-result');
+    if(id==='A'&&c.positive){row.at='zero';row.probes.zero=bill(id,0,'denied');row.at=at;}
+    const result=bill(id,n,'allowed');
+    if(ready)check(result[stageColumn]===c.stages[2],'wrong-result');
+    check(result[quantity]===n,'wrong-input');row.probes[at]=result[money];
+  }
+}
+
+function reservation(r,claim,world,row){
+  const c=claim.condition,t=tableFor(r,claim),booking=t.create;
+  const leave=one(t.updates.filter(u=>/离场|离开|结算|结账|check.?out/iu.test(u.action.name)));
+  const start=one(booking.fields.filter(f=>/开始|start/iu.test(f.name)));
+  const end=one(booking.fields.filter(f=>/结束|end/iu.test(f.name)));
+  const when=one(booking.fields.filter(f=>isDate(f.name)));
+  const clock=one(leave.fields),duration=/实际使用|时长|实际分钟|duration/iu.test(clock.name);
+  if(!duration&&!/离场|离开|实际结束|departure/iu.test(clock.name))stop('binding');
+  const begin=!duration&&one(t.updates.filter(u=>u.fields.some(f=>/实际开始|actual start/iu.test(f.name))));
+  const actual=begin&&one(begin.fields);
+  if(![start,end,clock,...(actual?[actual]:[])].every(f=>f.valueType.kind==='integer'&&/分钟|min/iu.test(f.name)))stop('binding');
+  const s=session(r,t,[booking,leave,...(begin?[begin]:[])],world,row);
+  row.bound=true;row.operationId=leave.action.id;
+  const from=t.column(name=>name===start.name),until=t.column(name=>name===end.name),on=t.column(isDate);
+  function book(id,day,a,b,expected='allowed'){
+    const result=s.run(booking,id,{[when.id]:day,[start.id]:a,[end.id]:b},expected);
+    if(expected==='allowed')check(result[from]===a&&result[until]===b&&result[on]===day,'wrong-input');
+    return expected;
+  }
+  function finish(id,a,minutes){
+    if(begin)s.run(begin,id,{[actual.id]:a});
+    return s.run(leave,id,{[clock.id]:duration?minutes:a+minutes});
+  }
+  if(claim.kind==='timeCharge'){
+    const money=t.column(name=>amount.test(name));
+    book('A',date(),720,900);book('B',date(1),720,900);
+    for(const [at,id,n] of [['first','A',c.block],['second','B',c.block+1]]){
+      row.at=at;row.probes[at]=finish(id,begin?727:720,n)[money];
+    }
+    return;
+  }
+  // Same reservation, 14:00–15:30, actual departure at 14:31. When the
+  // original slot is kept, do not assume when cleaning starts unless stated.
+  book('A',date(),840,930);book('B',date(1),840,930);finish('A',840,31);
+  const edge=871+c.gap,held=930+c.gap;
+  row.at='before';row.probes.before=book('C',date(),edge-1,edge+30,'denied');
+  row.at='after';row.probes.after=book('C',date(),edge,edge+30,c.policy==='keep'?'denied':'allowed');
+  if(c.afterEnd){row.at='beforeEnd';row.probes.beforeEnd=book('D',date(),held-1,held+30,'denied');}
+  row.at='available';const free=c.policy==='keep'?held:held+60;
+  row.probes.available=book('D',date(),free,free+30);
+}
+
+export function runOutcome(r,claim,world,row){
+  row.condition=claim.condition;
+  if(claim.uncertain)stop('undetermined');
+  row.probes={};
+  switch(claim.kind){
+    case 'calendarBoundary':case 'quantityBoundary':boundary(r,claim,world,row);break;
+    case 'calendarHistory':history(r,claim,world,row);break;
+    case 'unitRate':unitRate(r,claim,world,row);break;
+    case 'releaseWindow':case 'timeCharge':reservation(r,claim,world,row);break;
+    default:stop('binding');
+  }
+  const target=expectedOutcomes(claim.kind,claim.condition);
+  for(const [at,value] of Object.entries(target))if(row.probes[at]!==value){row.at=at;stop('amount','failed');}
+  delete row.at;
+}
+business-checks.mjs
+--- 
++++ 
+@@ -1,2 +1,4 @@
++import {outcomeClaims,expectedOutcomes} from './outcome-claims.mjs';
++import {runOutcome} from './outcome-probes.mjs';
+ import fs from 'node:fs';
+ import {expectedReviewers,summaryAccessClaim} from './summary-access.mjs';
+@@ -40,4 +42,10 @@
+         {other:'denied',self:'allowed',otherRow:'retained',children:need})))return null;
+     }
++    for(const row of expected?.checks??[])if(row.condition){
++      const result=one(receipt.checks.filter(c=>c.caseId===row.caseId));
++      if(!result?.condition||!same(result.condition,row.condition))return null;
++      if(result.status==='passed'&&(!result.bound||!result.operationId||row.uncertain||!result.probes||
++        !same(result.probes,expectedOutcomes(row.path,row.condition))))return null;
++    }
+     if(!Array.isArray(receipt.basis)||!receipt.basis.length)return null;
+     if(!Array.isArray(receipt.cases)||receipt.cases.length!==receipt.checks.length||new Set(receipt.cases).size!==receipt.cases.length)return null;
+@@ -69,12 +77,13 @@
+ function isolated(resolved,execute){
+   let state=structuredClone(resolved.initial);
+-  function perform(person,declaration,input,query,expected='allowed'){
++  function perform(person,declaration,input,query,expected='allowed',calendar){
+     if(!hasPerson(resolved,person))issue('participant');
+     if(!declaration)issue('operation');
+     const before=canonicalHash(state);
+-    const result=execute(resolved,{query,declaration,state,input,...acting(resolved,person)});
++    const result=execute(resolved,{query,declaration,state,input,...(calendar?{calendar}:{}),...acting(resolved,person)});
+     state=result.state??state;
+     if(query||result.status==='denied')verify(canonicalHash(state)===before,'unexpected-write');
+     if(!['allowed','denied'].includes(result.status))issue('execution');
++    if(expected===null)return result.status;
+     verify(result.status===expected,expected==='denied'?'unexpected-permission':'unexpected-denial');
+     if(query&&!Array.isArray(result.rows))issue('read');
+@@ -83,4 +92,5 @@
+   }
+   return {get state(){return state;},read:(p,q,input={})=>perform(p,q,input,true),
++    command:(p,a,input,calendar)=>perform(p,a,input,false,null,calendar),
+     write:(p,a,values,status)=>perform(p,a,fields(a,values),false,status)};
+ }
+@@ -126,4 +136,5 @@
+   }
+   for(const {claim:c,bound} of cases)if(!['hiddenBefore','visibleAfter','direct','reviewedPost','immediate'].includes(c.kind))add(c.id,c.kind,{bound,origin:c.origin,
++    ...(c.condition?{condition:c.condition,...(c.uncertain?{uncertain:true}:{})}:{}),
+     ...(c.kind==='summaryAccess'?{summary:c.summary,detail:c.detail,after:c.after,...(c.reviewScope?{reviewScope:c.reviewScope,lead:c.lead}:{}),...(c.entry?{entry:c.entry}:{})}:{}),
+     ...(c.removal?{removalChildren:(r.candidate.queryModule?.queries??[]).filter(q=>q.source.id!=='field.work.rows0').length}:{})});
+@@ -428,4 +439,8 @@
+     const row={caseId:c.id,path:c.kind,bound,origin:c.origin,...(c.kind==='summaryAccess'?{summary:c.summary,detail:c.detail,after:c.after,...(c.reviewScope?{reviewScope:c.reviewScope,lead:c.lead}:{}),...(c.entry?{entry:c.entry}:{})}:{}),...(c.description?{description:c.description}:{})};
+     try{
++      if(c.condition){
++        runOutcome(r,c,resolved=>isolated(resolved,execute),row);
++        record({...row,status:'passed'});continue;
++      }
+       rehearseGuard(r,c,execute,row);
+       record({...row,status:bound?'passed':'unmeasured',...(!bound?{reason:'binding'}:{})});
+@@ -439,8 +454,10 @@
+ export function checkBusinessRules(r,execute=trialOperation,{directory,save=false,readOnly=false}={}){
+   const claims=deriveClaims({messages:r.space.sources}).filter(c=>!c.removal||r.space.id==='space.llm.workspace');
++  const outcomes=r.space.id==='space.llm.rules'?outcomeClaims(r.space.sources):[];
+   const access=summaryAccessClaim(r.space);if(access)claims.push(access);
++  claims.push(...outcomes);
+   if(!claims.some(c=>c.decision==='specified'))return null;
+   const subjectKey=canonicalHash([claims.some(c=>c.removal)?'business-checks/removal-2':'business-checks/4',r.space.revision,r.record.version,r.specIdentity?.implementationHash??null,
+-    r.candidate.model,r.candidate.queryModule??null,r.participants,r.context?.hash??r.context??null,claims,r.initial]);
++    r.candidate.model,r.candidate.queryModule??null,r.participants,r.context?.hash??r.context??null,claims,r.initial,...(outcomes.length?[r.space.presentation?.queryLabels??null,r.outcomeBaseline?.key??null]:[])]);
+   const local=canonicalHash([directory??null,subjectKey]);
+   const bindings=bindClaims({claims,candidate:r.candidate});
+prototype-trials.mjs
+--- 
++++ 
+@@ -182,4 +182,5 @@
+   const saved = savedTrial(projectDir, space, comparison, side);
+   const current = instantiateTrial(projectDir, space, comparison, side, saved, options);
++  attachOutcomeBaseline(projectDir,current,side==='new'?pair?.old:null);
+   if (side==='new'&&pair?.display) current.comparisonDisplay=pair.display;
+   if (comparison || saved) return current;
+@@ -320,4 +321,24 @@
+ }
+ 
++// Bind a change to its actual predecessor, never to user-entered trial rows.
++// Reading a receipt needs only the frozen predecessor identity, not a replay.
++function attachOutcomeBaseline(dir,next,preview){
++  if(next.space.id!=='space.llm.rules')return;
++  const source=next.space.sources.findLast(s=>s.kind==='feedback');
++  if(!source)return;
++  const event=next.space.events.findLast(e=>e.kind==='space-evolution-adopted'&&source.id==='source.evolution.'+e.candidateId);
++  const old=preview&&!preview.sources.some(s=>s.id===source.id)?preview:null;
++  const key=old?workingIdentity(old):event?.expectedWorking;
++  if(!key)return;
++  next.outcomeBaseline={key,
++    load(){
++      const space=old??readSpaceSnapshot(dir,key.revision)?.space;
++      if(!space||workingIdentity(space).hash!==key.hash)return null;
++      return instantiateTrial(dir,space,null,null,null);
++    },
++    carry(previous,world){return carryTrial({...previous,record:{...previous.record,world}},next).world;}
++  };
++}
++
+ // Comparison sessions get their own native state. Rehearsals and user input
+ // in a preview never become the source of the next working revision.
+@@ -331,4 +352,5 @@
+   if(old.context||next.context||(!flow&&!activity&&!rules&&!transaction&&!expanded&&old.space.id!=='space.llm.workspace'))throw fail(409,'TRIAL_CONTEXT_INVALID','Use the full review for this version.');
+   next.record=carryTrial(old,next);
++  attachOutcomeBaseline(projectDir,next,old.space);
+   const result=checkTrialFlows(next);
+   if(result.status!=='passed')throw fail(422,'TRIAL_CHECK_FAILED','The proposed rule did not pass the trial. Your current records are unchanged.');
+@@ -336,6 +358,7 @@
+   savePrototypeComparison(projectDir,id,old.space,nextSpace,display);
+   writeJsonAtomic(next.file,next.record);
+-  checkBusinessRules(next,trialOperation,{directory:projectDir,save:true});
+-  return {trial:view(next,projectDir),checks:{status:result.status,count:result.scenarios.length}};
++  const business=checkBusinessRules(next,trialOperation,{directory:projectDir,save:true});
++  return {trial:view(next,projectDir),checks:{status:result.status,count:result.scenarios.length,
++    ...(business?{businessStatus:business.status}:{})}};
+ }
+ 

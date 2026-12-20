@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import path from 'node:path';
+import {createTempDir,removeTempDir} from './helpers.mjs';
+import {decisionSchema,saveDecision,readPublication} from '../server/core/publication-record.mjs';
+import * as life from '../server/core/project-lifecycle.mjs';
+const inputHash='a'.repeat(64),buildHash='b'.repeat(64),sha='c'.repeat(64),revision='rev_002';
+const businessReadback={businessVersion:{id:'V2',digest:'e'.repeat(64)},requiredCases:['empty','pending','approved','restart'],oracleHash:'f'.repeat(64)};
+const source={inputHash,baselineId:'base',releaseHash:'r',verifiedPinsHash:'h',specHash:'s',businessReadback};
+const published={schema:decisionSchema,status:'published',allowed:true,runId:'r1',attempt:1,planHash:'p',projectId:'p1',source,revision,buildHash,developmentInputSha256:sha,applicationCertified:true};
+test('serialized business readback belongs to the current publication and still rejects a changed case or version',t=>{
+ const root=createTempDir('publication-readback-');t.after(()=>removeTempDir(root));
+ const run={id:'r1',rdl:{developmentInputHash:sha},status:'completed'};
+ const store={runDir:()=>path.join(root,'r1'),readRun:()=>run,updateRun:(pid,rid,v)=>Object.assign(run,v)};
+ saveDecision(store,published);
+ const load=source=>readPublication({store,project:{id:'p1',publicationAttempt:{runId:run.id},previewRevision:revision,previewBuildHash:buildHash},runs:[run],plan:{current:true,planHash:'p',source},verified:true,inputSha256:sha});
+ assert.deepEqual(load(structuredClone(source)).published,published);
+ assert.deepEqual(load({...source,presentationEffectsHash:undefined}).published,published);
+ assert.equal(load({...source,presentationEffectsHash:null}).published,null);
+ for(const change of [{requiredCases:['empty']},{businessVersion:{id:'V3'}},{oracleHash:'other'}])assert.equal(load({...source,businessReadback:{...businessReadback,...change}}).published,null);
+});
+test('deployment joins the certified publication and verified dispatch with the current deployment identity',()=>{
+ const {businessReadback:required,...scalars}=source;
+ const deployment={source:scalars,projectId:'p1',inputHash,revision,buildHash};
+ const dispatch={projectId:'p1',runId:'r1',attempt:1,planHash:'p',inputHash,developmentInputSha256:sha,allowed:true};
+ const same=(d=deployment,p=published,v=dispatch)=>life.deploymentSourceMatches(structuredClone(source),d,p,v);
+ assert.equal(same(),true);assert.equal(same(deployment,published,null),false);
+ for(const change of [{applicationCertified:false},{revision:'rev_003'},{buildHash:'other'},{projectId:'else'},{source:{...source,businessReadback:null}}])assert.equal(same(deployment,{...published,...change}),false);
+ for(const change of [{attempt:2},{runId:'other'},{inputHash:'other'},{planHash:'other'},{allowed:false}])assert.equal(same(deployment,published,{...dispatch,...change}),false);
+ assert.equal(same({...deployment,source:{...scalars,specHash:'bad'}}),false);
+ assert.equal(life.deploymentSourceMatches(scalars,deployment,null,null),true);
+});

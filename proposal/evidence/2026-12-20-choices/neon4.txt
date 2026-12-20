@@ -1,0 +1,471 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+增量审查，专注这次新增的同表更新+删除组合，原有单条每个选择器恰好一条，权限、原态读取和拒绝不能放松。首试不同实现可通过，第二次实发的歌单模型生成了 prev 链，原平台不支持 update+delete 同表而超时。现在按原态筛掉被删行，再映射剩余行；允许重合仅限该更新不改变被删行任何列（如删除尾项的 no-op），同表 insert 混写仍不支持。下面有实际代码、测试和原始声明。请找严重逻辑偏差或应修问题，指出最小可测反例，区分证据和待核实，简明不超350字。无实证缺陷可以直说，不用凑数。
+  for (const a of plan.actions) {
+    const op = `rules.${a.key}`;
+    const allowedRoles = resolveRoles(a.roles);
+    const firstTableKey = a.effects[0].table;
+    const firstTable = tableMap.get(firstTableKey);
+    check(firstTable, `Unknown effect table '${firstTableKey}' in action '${a.key}'`);
+    for (const e of a.effects) check(tableMap.has(e.table), `Unknown effect table '${e.table}' in action '${a.key}'`);
+
+    const hasInsertWithoutId = a.effects.some(e => e.op === 'insert' && !Object.hasOwn(e.values, 'id'));
+    const declaresIdInput = a.inputs.some(inp => inp.key === 'id');
+    const autoId = hasInsertWithoutId && !declaresIdInput;
+
+    const inputDefs = [];
+    const inputMap = new Map();
+    if (autoId) {
+      const idCol = col('id', zh ? '编号' : 'ID', 'text');
+      inputDefs.push(idCol);
+      inputMap.set('id', {inputId: `${op}.id`, type: 'text', auto: true});
+    }
+    for (const inp of a.inputs) {
+      if (inp.ref) check(tableMap.has(inp.ref), `input '${a.key}.${inp.key}' references unknown table '${inp.ref}'`);
+      const displayLabel = inp.unit && !inp.label.includes(inp.unit) ? `${inp.label}（${inp.unit}）` : inp.label;
+      const spec = {
+        ...col(inp.key, displayLabel, storageType(inp.type)),
+        ...(inp.min !== undefined ? {minimum: inp.min} : {}),
+      };
+      inputDefs.push(spec);
+      inputMap.set(inp.key, {inputId: `${op}.${inp.key}`, type: inp.type, ref: inp.ref, required: inp.required !== false});
+    }
+
+    const letsMap = new Map(Object.entries(a.let ?? {}));
+    const reserved = new Set([...inputMap.keys(), ...letsMap.keys()]);
+    const nextVar = createVarGenerator(reserved);
+    const today = () => {
+      const key = 'system.today';
+      if (!inputDefs.some(f => f.id === key)) inputDefs.push(col(key, zh ? '今天' : 'Today'));
+      return input(op, key);
+    };
+    const exprCtx = {tables: tableMap, inputs: inputMap, roles: roleMap, lets: letsMap, nextVar, today};
+
+    // Guard clauses: {expr, message?}
+    const guardEntries = [];
+    // Primary keys are stable even when the declaration supplies the key.
+    for (const e of a.effects) {
+      if (e.op === 'insert') {
+        const target = tableMap.get(e.table);
+        const explicit = Object.hasOwn(e.values, 'id');
+        const id = explicit ? compileEffectValue(e.values.id, target.columns.get('id'), exprCtx) : input(op, 'id');
+        if (explicit) guardEntries.push({expr: {nonBlank: id}});
+        guardEntries.push({
+          expr: {not: {hasKey: {from: {field: target.fieldId}, key: {id}}}},
+          message: zh ? '编号已存在，未重复写入。' : 'An entry with this ID already exists.',
+        });
+      }
+    }
+    // 2. nonBlank for required text inputs (skip auto-id!)
+    for (const inp of a.inputs) {
+      if (inp.type === 'date') {
+        const date = input(op, inp.key);
+        const valid = {isDate: date};
+        guardEntries.push({
+          expr: inp.required === false ? {or: [{compare: ['eq', date, strLit('')]}, valid]} : valid,
+          message: zh ? `请填写有效的「${inp.label}」。` : `Enter a valid ${inp.label}.`,
+        });
+      }
+      if (inp.type === 'text' && inp.required !== false) {
+        guardEntries.push({
+          expr: {nonBlank: input(op, inp.key)},
+          message: zh ? `请填写「${inp.label}」。` : `Enter ${inp.label}.`,
+        });
+      }
+    }
+    // A mention in a predicate is not evidence that a target exists.
+    for (const inp of a.inputs.filter(i => i.ref)) {
+      check(inp.type === 'text', 'Reference inputs must be text IDs');
+      const refTable = tableMap.get(inp.ref);
+      if (refTable.audience) {
+        check(allowedRoles.every(id => refTable.readRoles.includes(id)), 'A referenced conditional record must be readable by the acting role');
+        const as = nextVar();
+        guardEntries.push({expr: {some: {from: {field: refTable.fieldId}, as, where: {and: [
+          {compare: ['eq', {get: {record: {var: as}, fieldId: 'id'}}, input(op, inp.key)]},
+          roleAudience(refTable.audience, as),
+        ]}}}, message: zh ? '请重新选择可见的记录。' : 'Select a visible record again.'});
+      }
+      guardEntries.push({
+        expr: {hasKey: {from: {field: refTable.fieldId}, key: {id: input(op, inp.key)}}},
+        message: zh ? `找不到对应的「${refTable.label}」。` : `Referenced ${refTable.label} was not found.`,
+      });
+    }
+    for (const c of a.checks) {
+      const expr = compileRuleExpression(c.when, exprCtx);
+      // Strict calendar arithmetic never invents a date. Guard operands of
+      // direct comparisons only, not alternate branches or scoped lambdas.
+      const dateOperands = node => {
+        if (node?.calendarDay) return [node.calendarDay];
+        const parts = node?.add ?? node?.sub;
+        return parts ? parts.flatMap(dateOperands) : [];
+      };
+      for (const value of expr.compare?.slice(1).flatMap(dateOperands) ?? []) {
+        if (value.input === `${op}.system.today`) continue;
+        if (value.input && !a.inputs.some(i=>i.key===value.input.slice(op.length+1) && i.required===false)) continue;
+        if (!value.input && !value.get?.record?.only) continue;
+        guardEntries.push({expr:{isDate:value},message:zh?'请先补齐有效的起算日期。':'Enter a valid start date first.'});
+      }
+      guardEntries.push({expr, ...(c.message ? {message: c.message} : {})});
+    }
+
+    // Group effects targeting the same table into one atomic effect per table.
+    const grouped = new Map();
+    for (const e of a.effects) {
+      if (!grouped.has(e.table)) grouped.set(e.table, []);
+      grouped.get(e.table).push(e);
+    }
+
+    const compiledEffects = [];
+    for (const [tKey, list] of grouped.entries()) {
+      const target = tableMap.get(tKey);
+      // A selector addresses one record. Test the same expression used by the
+      // effect, not an approximate reference derived from the request text.
+      const matched = (as, where, n = 1) => {
+        if (target.audience && n === 1) {
+          check(allowedRoles.every(id => target.readRoles.includes(id)), 'Cannot change a conditional record outside its reader roles');
+          // Check every targeted row before applying any effect, including
+          // selectors expressed without a named reference input.
+          guardEntries.push({expr: {every: {from: {field: target.fieldId}, as,
+            where: {or: [{not: where}, roleAudience(target.audience, as)]}}},
+            message: zh ? '请重新选择可见的记录。' : 'Select a visible record again.'});
+        }
+        guardEntries.push({
+          expr: {compare: ['eq', {count: {filter: {from: {field: target.fieldId}, as, where}}}, intLit(n)]},
+          message: zh ? `请重新选择「${target.label}」，每个目标必须唯一且不能重复。` : `Select distinct, existing ${target.label} records.`,
+        });
+      };
+      const kinds = new Set(list.map(item => item.op));
+      check(kinds.size === 1 || kinds.size === 2 && kinds.has('delete') && kinds.has('update'),
+        `Action '${a.key}' cannot mix ${[...kinds].join(' and ')} on table '${tKey}'`);
+      if (kinds.has('insert')) {
+        check(list.length === 1, `Action '${a.key}' cannot perform multiple inserts on table '${tKey}'`);
+        const eff = list[0];
+        for (const k of Object.keys(eff.values)) {
+          check(target.columns.has(k), `Unknown column '${k}' in insert on table '${tKey}' (action '${a.key}')`);
+        }
+        const recordValues = {};
+        for (const [colKey, colInfo] of target.columns.entries()) {
+          if (Object.hasOwn(eff.values, colKey)) {
+            recordValues[colKey] = compileEffectValue(eff.values[colKey], colInfo, exprCtx);
+          } else if (colKey === 'id' && inputMap.has('id')) {
+            recordValues.id = input(op, 'id');
+          } else if (colInfo.hasDefault) {
+            recordValues[colKey] = literalForType(colInfo.type, colInfo.default, `${tKey}.${colKey}`);
+          } else {
+            throw new Error(`Missing value for column '${colKey}' in insert on table '${tKey}' (action '${a.key}')`);
+          }
+        }
+        if (target.holderField) checkHolder(recordValues[target.holderField]);
+        if (target.authorField) check(recordValues[target.authorField]?.actorId === true,
+          'visibility.authorField must be assigned from actorId when creating a record');
+        compiledEffects.push(insert(target.fieldId, recordValues));
+      } else {
+        // Resolve every selector against the pre-action rows. A deletion
+        // removes one row; the map can only change surviving records.
+        const removals = list.filter(e => e.op === 'delete');
+        check(removals.length <= 1, `Action '${a.key}' cannot perform multiple deletes on table '${tKey}'`);
+        const cases = list.filter(e => e.op === 'update').flatMap(e => e.cases ?? [{when: e.where, set: e.set}]);
+        const uVar = nextVar();
+        const innerScope = new Map([[uVar, {tableKey: tKey}]]);
+        const rowCtx = {...exprCtx, scope: innerScope, implicitRow: {varName: uVar, tableKey: tKey}};
+        const setCtx = {...rowCtx, implicitRow: {...rowCtx.implicitRow, assignment: true}};
+        const source = {field: target.fieldId};
+        const remove = removals.length ? compileRuleExpression(removals[0].where, rowCtx) : null;
+        if (remove) matched(uVar, remove);
+        const remaining = remove ? {filter: {from: source, as: uVar, where: {not: remove}}} : source;
+        const selectors = [];
+        let body = {var: uVar};
+        for (let i = cases.length - 1; i >= 0; i -= 1) {
+          const c = cases[i];
+          const whenAst = compileRuleExpression(c.when, rowCtx);
+          selectors.push(whenAst);
+          matched(uVar, whenAst);
+          const setAst = {};
+          for (const [colKey, valExpr] of Object.entries(c.set)) {
+            check(colKey !== 'id', `Primary key 'id' cannot be modified on table '${tKey}' (action '${a.key}')`);
+            check(target.authorField !== colKey, 'visibility.authorField cannot be changed');
+            const colInfo = target.columns.get(colKey);
+            check(colInfo, `Unknown column '${colKey}' in update on table '${tKey}' (action '${a.key}')`);
+            setAst[colKey] = compileEffectValue(valExpr, colInfo, setCtx);
+            if (target.holderField === colKey) checkHolder(setAst[colKey]);
+          }
+          if (remove) {
+            // Removing the last item can make its successor update a no-op.
+            // Otherwise an update to the removed row would silently be lost.
+            const unchanged = Object.entries(setAst).map(([fieldId, value]) =>
+              ({compare: ['eq', {get: {record: {var: uVar}, fieldId}}, value]}));
+            const same = unchanged.length === 1 ? unchanged[0] : {and: unchanged};
+            guardEntries.push({expr: {every: {from: source, as: uVar,
+              where: {if: [remove, {if: [whenAst, same, boolLit(true)]}, boolLit(true)]}}},
+              message: zh ? '请为修改和删除选择不同的记录。' : 'Select different records to update and delete.'});
+          }
+          body = {if: [whenAst, {update: {record: {var: uVar}, fields: setAst}}, body]};
+        }
+        if (selectors.length > 1) matched(uVar, {or: selectors}, selectors.length);
+        compiledEffects.push({
+          fieldId: target.fieldId,
+          expr: cases.length ? {map: {from: remaining, as: uVar, value: body}} : remaining,
+        });
+      }
+    }
+
+    // Only explicit optional writes relax a date column, never a missing
+    // required input. A blank date is not an epoch day or a calendar value.
+    for (const effect of a.effects) {
+      const writes = effect.op==='insert' ? [effect.values] : effect.op==='update' ? (effect.cases??[effect]).map(c=>c.set) : [];
+      for(const fields of writes) for(const [key, value] of Object.entries(fields)) {
+        if (tableMap.get(effect.table).columns.get(key)?.type!=='date') continue;
+        if (value==='' || value==="''" || a.inputs.some(i=>i.key===value && i.type==='date' && i.required===false)) {
+          optionalDates.add(`${effect.table}.${key}`);
+        }
+      }
+    }
+    const guard = guardEntries.length ? lazyAnd(guardEntries.map(g => g.expr)) : null;
+    const allExprs = guardEntries.map(g => g.expr);
+    const notices = [];
+    const packed=guardEntries.filter(g=>g.message).length>8;
+    for (let i = 0; !packed&&i < guardEntries.length; i += 1) {
+      const msg = guardEntries[i].message;
+      if (!msg) continue;
+      notices.push({
+        status: 'denied',
+        condition: firstFailureCondition(allExprs, i),
+        message: msg,
+      });
+    }
+
+    const actionDef = {
+      id: `action.${op}`,
+      name: a.label,
+      entityId: firstTable.entityId,
+      allowedRoles,
+      inputFields: fields(op, inputDefs),
+      ...(guard ? {guard} : {}),
+      ...(packed?{denialMessages:guardEntries.map(g=>g.message??null)}:notices.length?{notices}:{}),
+      effects: compiledEffects,
+    };
+    actionMap.set(a.key, {action: actionDef, op, autoId, allowedRoles});
+    draftActions.push(actionDef);
+  }
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {compileRuleExpression} from '../server/core/rule-expression.mjs';
+import {compileComposableRules} from '../server/core/composable-draft.mjs';
+import {compileDraft} from '../server/requirements/space/drafting/draft-compiler.mjs';
+import {planTrialPeople} from '../server/requirements/space/hci/trial-flow.mjs';
+
+const table={fieldId:'entries',columns:new Map([['points',{}],['owner',{}]])};
+const ctx={tables:new Map([['entries',table]])};
+test('a filtered sum can project its own row by the short alias without capturing outer bindings',()=>{
+ const expr=value=>`every(entries, e => sum(entries, r => r.owner == e.owner, ${value}) > 0)`;
+ const expected=compileRuleExpression(expr('v => v.points'),ctx);
+ assert.deepEqual(compileRuleExpression(expr('r.points'),ctx),expected);
+ assert.throws(()=>compileRuleExpression(expr('unknown.points'),ctx),/Unknown identifier/);
+ assert.throws(()=>compileRuleExpression(`sum(entries, r => r.points > 0, r.points) + r.points`,ctx),/Unknown identifier/);
+ assert.notDeepEqual(compileRuleExpression(expr('e.points'),ctx),expected);
+ assert.throws(()=>compileRuleExpression(expr('r.points'),{...ctx,inputs:new Map([['r',{inputId:'input.r'}]])}),/ambiguous/i);
+});
+
+test('the declared 16-step example capacity survives drafting, including all denials, with the legacy limit intact',()=>{
+ const steps=Array.from({length:16},(_,i)=>({action:'add',input:{id:'a'+i,points:i},expect:i===0?'denied':'allowed'}));
+ const spec={title:'积分',summary:'记录分数',tables:[{key:'entries',label:'积分',fields:[{key:'points',type:'integer',label:'分数'}]}],
+ actions:[{key:'add',label:'记录',inputs:[{key:'points',type:'integer',label:'分数'}],checks:[{when:'points > 0',message:'请输入正数'}],effects:[{op:'insert',table:'entries',values:{points:'points'}}]}],examples:[{name:'积分',steps}]};
+ const {draft}=compileComposableRules('记录正整数积分',spec);const {space,diagnostics}=compileDraft(draft);assert.deepEqual(diagnostics,[]);
+ assert.equal(space.trajectories[0].steps.length,16);assert.equal(space.trajectories[0].steps[0].expect.status,'denied');
+ assert.ok(compileDraft({...draft,domain:'other'}).diagnostics.some(d=>d.path==='/scenarios/0/steps'));
+ steps.push(steps[0]);assert.throws(()=>compileComposableRules('记录正整数积分',spec),/1-16/);
+});
+
+test('individually owned rows used in aggregate outcomes can be tested by five different people',()=>{
+ const source={op:'field',id:'entries'}, roles=[{id:'r1'},{id:'r2'}];
+ const record={id:'record',allowedRoles:['r1'],effects:[{fieldId:'entries',value:{op:'concat',left:source,right:{op:'list',items:[{op:'record',fields:{by:{op:'actorId'}}}]}}}]};
+ const total={id:'total',allowedRoles:['r2'],effects:[{fieldId:'reports',value:{op:'count',collection:{op:'filter',collection:source}}}]};
+ const count=actions=>planTrialPeople({id:'space.llm.rules',trajectories:[]},{model:{roles,actions}}).participants.map(p=>p.roleId);
+ assert.deepEqual(count([record,total]),['r1','r1','r1','r1','r1','r2']);
+ assert.deepEqual(count([record]),['r1','r1','r2']);
+});
+
+test('the author of an aggregate source can rehearse beyond the example roster, including a stored sum invariant',()=>{
+ const insert={allowedRoles:['a'],effects:[{fieldId:'entries',value:{op:'concat',right:{op:'list',items:[{op:'actorId'}]}}}]};
+ const aggregate={op:'sum',collection:{op:'map',collection:{op:'filter',collection:{op:'field',id:'entries'}}}};
+ const model={roles:[{id:'a'}],actions:[insert],constraints:[{condition:aggregate}]};
+ const participants=()=>planTrialPeople({id:'space.llm.rules',trajectories:[]},{model}).participants;
+ assert.deepEqual(participants().map(p=>p.number),[1,2,3,4,5]);
+ aggregate.collection.collection.collection.id='other';assert.equal(participants().length,2);
+});
+
+import {createSpaceRecord} from '../server/requirements/space/space-store.mjs';
+import {readPrototypeTrial,updatePrototypeTrial} from '../server/requirements/space/hci/prototype-trials.mjs';
+import {createTempDir,removeTempDir} from './helpers.mjs';
+test('retiring a record and updating another one in its table applies to the original rows atomically',t=>{
+ const spec={title:'合并标签',summary:'保留一个标签，合并计数',tables:[{key:'tags',label:'标签',fields:[{key:'visits',label:'使用次数',type:'integer'}]}],
+  actions:[{key:'add',label:'记录',inputs:[{key:'visits',label:'使用次数',type:'integer'}],effects:[{op:'insert',table:'tags',values:{visits:'visits'}}]},
+   {key:'merge',label:'合并',inputs:['keep','drop'].map(key=>({key,label:key,ref:'tags',type:'text'})),effects:[
+    {op:'update',table:'tags',where:'id == keep',set:{visits:'visits + find(tags, r => r.id == drop).visits'}},
+    {op:'delete',table:'tags',where:'id == drop'}]}],
+  invariants:[{key:'limit',label:'不超过10次',when:'every(tags, t => t.visits <= 10)'}],examples:[{name:'记录',steps:[{action:'add',input:{id:'a',visits:3},expect:'allowed'}]}]};
+ const {draft}=compileComposableRules('合并两个标签，使用次数相加。',spec);const {space,diagnostics}=compileDraft(draft);assert.deepEqual(diagnostics,[]);
+ const dir=createTempDir('merge-rows-');t.after(()=>removeTempDir(dir));createSpaceRecord(dir,space);
+ let i=0;const act=(op,values,expect='allowed')=>{const trial=readPrototypeTrial(dir);const out=updatePrototypeTrial(dir,{},{kind:'command',version:trial.version,expectedRevision:trial.revision,requestId:'try.'+(++i),actionId:'action.rules.'+op,input:Object.fromEntries(Object.entries(values).map(([k,v])=>['rules.'+op+'.'+k,v]))});assert.equal(out.last.status,expect);if(expect==='denied')assert.equal(out.worldHash,trial.worldHash);return out};
+ for(const [id,visits] of [['a',6],['b',3],['c',5]])act('add',{id,visits});
+ act('merge',{keep:'a',drop:'c'},'denied');act('merge',{keep:'b',drop:'b'},'denied');act('merge',{keep:'a',drop:'b'});
+ assert.deepEqual(readPrototypeTrial(dir).linkedRecords.tables[0].rows.map(r=>[r.id,r.visits]),[['a',9],['c',5]]);
+ spec.actions[1].effects.push({op:'delete',table:'tags',where:'id == keep'});
+ assert.throws(()=>compileComposableRules('不得删除多条',spec),/multiple deletes/);
+});
+{
+  "rules": {
+    "title": "本场乐队歌单",
+    "summary": "在歌单末尾追加歌曲，记录歌名、主唱和快慢，可删除歌曲，并始终禁止两首慢歌相邻。",
+    "roles": ["乐队成员"],
+    "tables": [
+      {
+        "key": "songs",
+        "label": "歌曲",
+        "fields": [
+          { "key": "songName", "label": "歌名", "type": "text", "default": "" },
+          { "key": "singer", "label": "主唱", "type": "text", "default": "" },
+          { "key": "speed", "label": "快歌或慢歌", "type": "text", "default": "" },
+          { "key": "prev", "label": "上一首", "type": "text", "default": "" }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "key": "append",
+        "label": "往末尾加歌",
+        "roles": ["乐队成员"],
+        "inputs": [
+          { "key": "songName", "label": "歌名", "type": "text" },
+          { "key": "singer", "label": "主唱", "type": "text" },
+          { "key": "speed", "label": "快歌或慢歌", "type": "text" }
+        ],
+        "checks": [
+          { "when": "nonBlank(songName)", "message": "歌名不能为空" },
+          { "when": "nonBlank(singer)", "message": "主唱不能为空" },
+          { "when": "speed == '快歌' || speed == '慢歌'", "message": "快歌或慢歌只能填快歌或慢歌" }
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "table": "songs",
+            "values": {
+              "songName": "songName",
+              "singer": "singer",
+              "speed": "speed",
+              "prev": "if(count(songs) == 0, '', find(songs, r => !exists(songs, s => s.prev == r.id)).id)"
+            }
+          }
+        ]
+      },
+      {
+        "key": "deleteSong",
+        "label": "删歌",
+        "roles": ["乐队成员"],
+        "inputs": [
+          { "key": "songId", "label": "要删的歌曲", "type": "text", "ref": "songs" }
+        ],
+        "checks": [
+          { "when": "exists(songs, r => r.id == songId)", "message": "请选择一首存在的歌曲" }
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "table": "songs",
+            "where": "prev == songId || (id == songId && !exists(songs, s => s.prev == songId))",
+            "set": {
+              "prev": "if(prev == songId, find(songs, r => r.id == songId).prev, prev)"
+            }
+          },
+          {
+            "op": "delete",
+            "table": "songs",
+            "where": "id == songId"
+          }
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "key": "noAdjacentSlow",
+        "label": "不能有两首慢歌相邻",
+        "when": "every(songs, r => !(r.speed == '慢歌' && exists(songs, s => s.id == r.prev && s.speed == '慢歌')))"
+      }
+    ],
+    "examples": [
+      {
+        "name": "完整流程",
+        "steps": [
+          {
+            "action": "append",
+            "actor": "阿青",
+            "role": "乐队成员",
+            "input": { "id": "s1", "songName": "开场", "singer": "阿青", "speed": "快歌" },
+            "expect": "allowed"
+          },
+          {
+            "action": "append",
+            "actor": "小北",
+            "role": "乐队成员",
+            "input": { "id": "s2", "songName": "月光", "singer": "小北", "speed": "慢歌" },
+            "expect": "allowed"
+          },
+          {
+            "action": "append",
+            "actor": "阿青",
+            "role": "乐队成员",
+            "input": { "id": "s3", "songName": "心跳", "singer": "阿青", "speed": "快歌" },
+            "expect": "allowed"
+          },
+          {
+            "action": "deleteSong",
+            "actor": "小北",
+            "role": "乐队成员",
+            "input": { "songId": "s2" },
+            "expect": "allowed"
+          },
+          {
+            "action": "append",
+            "actor": "阿青",
+            "role": "乐队成员",
+            "input": { "id": "s4", "songName": "终场", "singer": "小北", "speed": "慢歌" },
+            "expect": "allowed"
+          }
+        ]
+      },
+      {
+        "name": "删除夹在两首慢歌之间的快歌",
+        "steps": [
+          {
+            "action": "append",
+            "actor": "阿青",
+            "role": "乐队成员",
+            "input": { "id": "s1", "songName": "月光", "singer": "小北", "speed": "慢歌" },
+            "expect": "allowed"
+          },
+          {
+            "action": "append",
+            "actor": "小北",
+            "role": "乐队成员",
+            "input": { "id": "s2", "songName": "心跳", "singer": "阿青", "speed": "快歌" },
+            "expect": "allowed"
+          },
+          {
+            "action": "append",
+            "actor": "阿青",
+            "role": "乐队成员",
+            "input": { "id": "s3", "songName": "晚风", "singer": "小北", "speed": "慢歌" },
+            "expect": "allowed"
+          },
+          {
+            "action": "deleteSong",
+            "actor": "小北",
+            "role": "乐队成员",
+            "input": { "songId": "s2" },
+            "expect": "denied"
+          }
+        ]
+      }
+    ]
+  }
+}

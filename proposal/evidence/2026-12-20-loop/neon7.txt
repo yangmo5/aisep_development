@@ -1,0 +1,374 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+AISEP 功能正确性审阅（不做安全扫描）；调班与入场券两行业改口，旧三条加撤销变四条“暂未核实”不应并列误导。当前实现保留4条来源与待核实，不给独立通过。单约束删除并且重放旧示例两版实际一拒一许且有权读到变化才把两句合并在“旧例对照”，剩下两条仍未核实。只读页面不能重跑，不能以模型的输入或摘要为期望，不给原型额外加模型调用。用户可能改错、系统也可能删错规则。请优先查会使用户误判或改错却显示对的具体反例，避免建议为调班专写正则，并检查另一处改价跨轮修订有没有引入问题。最多三项，500字内。你的上次建议增列检查：实际 recordExtensions 不支持组合规则增列迁移，用户原来有数据时拒绝迁移，暂不降级同列比较。
+// A prior example provides inputs, not an expected result. When exactly one
+// invariant disappears, try those inputs on both runnable versions. This
+// observation must never change a check's status or stand in for user intent.
+import {canonicalHash} from '../../identity.mjs';
+import {clockInput} from '../../calendar.mjs';
+import {stepInput} from '../projectors.mjs';
+import {permitsTrialRole} from './trial-flow.mjs';
+import {sourcePolicy} from './source-conditions.mjs';
+
+const same=(a,b)=>canonicalHash(a)===canonicalHash(b);
+const single=list=>list.length===1?list[0]:undefined;
+const onlySemantics=({sourceRefs,...rest})=>rest;
+const contract=r=>({roles:r.roles,people:r.participants,actions:r.candidate.model.actions.map(onlySemantics),
+  queries:(r.candidate.queryModule?.queries??[]).map(onlySemantics),initial:r.initial});
+function difference(prior,next){
+  if(!prior||prior.context||!same(contract(prior),contract(next)))return;
+  const a=prior.candidate.model.constraints,b=next.candidate.model.constraints;
+  const removed=single(a.filter(c=>!b.some(other=>other.id===c.id)));
+  if(removed&&same(a.filter(c=>c!==removed).map(onlySemantics),b.map(onlySemantics)))return removed;
+}
+
+// Keep the original quotes, including the request, even when shown together.
+// The grouping is for navigation only; it never resolves either requirement.
+function request(r,claims){
+  const last=r.space.sources.findLast(s=>s.kind==='feedback');
+  if(!last||last.confirmed===false||last.role==='assistant')return;
+  const part=single(sourcePolicy(last).parts.filter(p=>/^(?:取消|去掉|撤销|删除|移除|remove |drop )/iu.test(p.text)));
+  if(!part||part.conditional||/除了|例外|仅|除外|不要|不必|还是|或者|改为|换成|但|[?？]/u.test(part.text))return;
+  return single(claims.filter(c=>c.sourceId===last.id&&c.start===part.start&&c.quote===part.text));
+}
+function changedView(r,acting,old,next,execute){
+  for(const q of r.candidate.queryModule?.queries??[]){
+    if(q.inputFields.length||!permitsTrialRole(q,[acting.roleId]))continue;
+    const read=state=>execute(r,{...acting,declaration:q,query:true,state:structuredClone(state),input:{}});
+    const a=read(old),b=read(next);
+    if(a.status==='allowed'&&b.status==='allowed'&&Array.isArray(a.rows)&&Array.isArray(b.rows)&&!same(a.rows,b.rows))return true;
+  }
+  return false;
+}
+function replay(prior,r,removed,execute){
+  let left=48;
+  for(const {steps,trajectory} of prior.plans){
+    let state=structuredClone(prior.initial);
+    for(const {step,declaration,roleId,number,roles} of steps){
+      if(--left<0)return;
+      if(step.kind!=='action'||!declaration||clockInput(declaration)||roles.length!==1||!roleId||number!==1)break;
+      const acting={roleId,number},input=stepInput(step,state);
+      const attempt=(v,op)=>execute(v,{...acting,declaration:op,state:structuredClone(state),input:structuredClone(input)});
+      const a=attempt(prior,declaration),b=attempt(r,r.candidate.model.actions.find(d=>d.id===declaration.id));
+      if(a.status==='denied'&&same(a.violatedConstraintIds??[],[removed.id])&&same(a.state,state)&&
+        b.status==='allowed'&&!same(b.state,state)&&changedView(r,acting,state,b.state,execute)){
+        return {independent:false,before:'denied',after:'allowed',operationId:declaration.id,action:declaration.name,
+          removed:removed.text,roleId,exampleId:trajectory.id,stepId:step.id,inputsHash:canonicalHash([state,input])};
+      }
+      if(!['allowed','denied'].includes(a.status)||a.status!==b.status||!same(a.state,b.state)||
+        a.status==='denied'&&!same(state,a.state))break;
+      state=a.state;
+    }
+  }
+}
+export function exampleChange(r,cases,execute){
+  if(r.context||!r.outcomeBaseline)return;
+  const clauses=cases.map(c=>c.claim).filter(c=>c.kind==='unverifiedClause');
+  const ask=request(r,clauses);
+  if(!ask)return;
+  try{
+    const prior=r.outcomeBaseline.load(),removed=difference(prior,r);
+    if(!removed)return;
+    const old=single(clauses.filter(c=>prior.space.sources.some(s=>s.id===c.sourceId)&&c.quote.length>=4&&removed.text.includes(c.quote)));
+    if(!old)return;
+    const change=replay(prior,r,removed,execute);
+    if(change)return {...change,originalCase:old.id,requestCase:ask.id};
+  }catch{
+    // No comparison when a predecessor is absent or cannot run this example.
+  }
+}
+export function validExampleChange(change,checks){
+  if(!change||change.independent!==false||change.before!=='denied'||change.after!=='allowed'||
+    !['exampleId','stepId','operationId','action','removed','roleId'].every(k=>typeof change[k]==='string'&&change[k].trim())||
+    !/^[a-f0-9]{64}$/u.test(change.inputsHash))return false;
+  const clause=id=>single(checks.filter(x=>x.caseId===id&&x.status==='unmeasured'&&x.path==='unverifiedClause'));
+  const old=clause(change.originalCase),ask=clause(change.requestCase);
+  return !!(old&&ask&&old!==ask&&ask.origin==='feedback'&&old.condition?.quote&&change.removed.includes(old.condition.quote));
+}
+
+server/requirements/space/hci/business-checks.mjs
+--- old/server/requirements/space/hci/business-checks.mjs
++++ new/server/requirements/space/hci/business-checks.mjs
+@@ -1 +1,2 @@
++import {exampleChange,validExampleChange} from './trial-rule-delta.mjs';
+ import {outcomeClaims,expectedOutcomes} from './outcome-claims.mjs';
+@@ -46,2 +47,6 @@
+       if(!result?.condition||!same(result.condition,row.condition))return null;
++      if(result.status==='passed'&&row.path==='sameLabel'){
++        const access=one(receipt.checks.filter(c=>c.caseId===row.condition.access&&c.path==='stageAccess'));
++        if(access?.status!=='passed'||access.matchingLabel!==true||access.operationId!==result.operationId)return null;
++      }
+       if(result.status==='passed'&&(!result.bound||!result.operationId||row.uncertain||!result.probes||
+@@ -49,2 +54,3 @@
+     }
++    if(receipt.exampleChange!==undefined&&!validExampleChange(receipt.exampleChange,receipt.checks))return null;
+     if(!Array.isArray(receipt.basis)||!receipt.basis.length)return null;
+@@ -440,2 +446,11 @@
+     try{
++      if(c.kind==='sameLabel'){
++        // Reuse actual observations, not a second rehearsal or an assumed title.
++        row.condition=c.condition;
++        const access=one(checks.filter(x=>x.caseId===c.condition.access&&x.path==='stageAccess'));
++        if(c.uncertain||access?.status!=='passed')issue('handoff-unchecked');
++        if(!access.matchingLabel)issue('no-label');
++        record({...row,bound:true,operationId:access.operationId,probes:{label:'same',control:'unchanged'},status:'passed'});
++        continue;
++      }
+       if(c.condition){
+@@ -449,3 +464,5 @@
+   const observed=expected.checks.map(row=>one(checks.filter(c=>c.caseId===row.caseId))??{...row,reason:'not-completed'});
+-  return {...expected,status:summarizeChecks(expected.cases,observed,subjectKey),checks:observed};
++  const change=exampleChange(r,cases,execute);
++  return {...expected,status:summarizeChecks(expected.cases,observed,subjectKey),checks:observed,
++    ...(change&&validExampleChange(change,observed)?{exampleChange:change}:{})};
+ }
+
+ui/studio/trial-guide.js
+--- old/ui/studio/trial-guide.js
++++ new/ui/studio/trial-guide.js
+@@ -1 +1,2 @@
++import {businessNumberField,captionAllowed} from '../shared/record-search.js';
+ import {clockLabel} from './prototype-fields.js';
+@@ -255,2 +256,7 @@
+   if(c.calculation)add(c.calculation.label,calculationText(c.calculation.expression,id=>c.fields.find(f=>f.id===id)?.label??id),'result');
++  const numbers=c.fields.filter(f=>businessNumberField(f)&&captionAllowed(f)&&!c.effects?.some(e=>e.kind==='reveal.card'&&e.fieldIds?.includes(f.id)));
++  if(numbers.length&&c.states.length){
++    const keys=join(numbers.map(f=>label(f.label)));
++    add(tr('查找','Find'),tr(`可以搜${keys}。改状态只影响选中的一条。`,`Search by ${keys}. Status changes affect only the selected record.`),'search');
++  }
+   if(c.states.length)add(tr('状态','Status'),tr(`初始为「${c.states[0]}」，可切换至${join(c.states.slice(1))}`,`Starts at ${c.states[0]}. Switch to ${join(c.states.slice(1))}`),'states');
+@@ -516,3 +522,17 @@
+   }
+-  const unchecked=unique(verified.filter(c=>c.path==='unverifiedClause'&&c.condition?.quote).map(c=>c.condition.quote));
++  // Show the user's request alongside what actually changed, never as a
++  // successful independent check. Keep both quotes available in the details.
++  const change=report.exampleChange,grouped=new Set();
++  if(!incomplete&&change?.independent===false&&change.before==='denied'&&change.after==='allowed'){
++    const quote=id=>verified.find(c=>c.caseId===id&&c.path==='unverifiedClause'&&c.status==='unmeasured')?.condition?.quote;
++    const old=quote(change.originalCase),asked=quote(change.requestCase);
++    if(old&&asked&&change.removed?.includes(old)){
++      grouped.add(change.originalCase);grouped.add(change.requestCase);
++      add(tr('旧例对照','Earlier example'),tr(`「${change.action}」原来因「${old}」被拒绝，现在允许。`,
++        `“${change.action}” was refused under “${old}” and is now allowed.`),'rule.exampleChange',null,'unmeasured');
++      more.push(tr(`你的要求：${asked}。仅对照了一组旧示例，尚未独立核实。`,
++        `Your request: ${asked}. Only one prior example was compared. Not independently checked.`));
++    }
++  }
++  const unchecked=unique(verified.filter(c=>!grouped.has(c.caseId)&&c.path==='unverifiedClause'&&c.condition?.quote).map(c=>c.condition.quote));
+   if(unchecked.length){
+@@ -525,2 +545,35 @@
+   for(const c of verified)if(c.condition&&c.path!=='unverifiedClause'){
++    if(c.path==='sameLabel'){
++      if(c.status==='passed')more.push(tr('同名的另一份草稿未改变。','The other draft with the same name was unchanged.'));
++      else if(c.reason==='no-label')add(tr('暂未核实','Unchecked'),tr('同名记录是否互不影响，当前没有可比对的名称。','No name field was available to check matching names.'),'rule.sameLabel',null,'unmeasured');
++      continue;
++    }
++    if(c.path==='stageAccess'){
++      const policy=c.condition, readers=join(policy.readers.map(label)), author=label(policy.author);
++      const reader=policy.readers[c.reader]?label(policy.readers[c.reader]):readers;
++      if(c.status==='passed'){
++        add(tr('实测','Tested'),tr(`草稿仅本人可见。${policy.release}后${readers}都能${policy.handle}，本人能看到结果。`,
++          `Only the author saw the draft. After submission, ${readers} could act and the author saw the result.`),'rule.stageAccess',null,'passed');
++        more.push(tr(`另一位${author}始终只看到自己的记录。`,`Another ${author} saw only their own record.`));
++        if(policy.readers.length>1)more.push(tr('各自在同一份记录的副本上试办，未测试重复办理。','Each person tried a separate copy. Repeat handling was not tested.'));
++      }else if(c.status==='failed'){
++        const mismatch={
++          'missing-permission':tr(`${reader}没有${policy.handle}权限。`,`${reader} could not perform this action.`),
++          'extra-reader':tr('另一个角色也看到了草稿。','An additional role saw the draft.'),
++          'no-change':tr(`执行${c.at==='release'?policy.release:policy.handle}后记录没有变化。`,'The action did not change the record.'),
++          'unexpected-write':tr('操作被拒绝，记录却发生了变化。','A rejected action changed records.'),
++          'unexpected-denial':tr(`执行${c.at==='release'?policy.release:policy.handle}时被拒绝。`,'An expected action was refused.'),
++          'readback':tr('界面读到的内容与保存的不一致。','The result differed from the saved record.'),
++          'draft-read':tr(`${reader}提前看到了草稿。`,`${reader} saw a draft before submission.`),
++          'early-action':tr(`${reader}可以提前${policy.handle}草稿。`,`${reader} could act on an unsubmitted draft.`),
++          'peer-read':tr(`另一位${author}看到的记录不符合要求。`,`Another ${author} saw the wrong records.`),
++          'author-read':tr('本人看到的记录不符合要求。','The author saw the wrong records.'),
++          'release-read':tr(`${policy.release}后${reader}看到的记录不对。`,`${reader} saw the wrong records after submission.`),
++          'owner-result':tr(`本人没有看到${reader}填写的结果。`,`The author did not see the result entered by ${reader}.`),
++          'wrong-target':tr('同时改动了另一份记录。','Another record changed too.'),
++        }[c.reason];
++        add(tr('发现偏差','Mismatch'),mismatch||tr('提交、办理或查看结果时与预期不符。','The handoff or readback did not work as expected.'),'rule.stageAccess',null,'failed');
++      }else add(tr('暂未核实','Unchecked'),tr(`草稿和${policy.release}后的可见范围`,`Who can see drafts and submissions`),'rule.stageAccess',null,'unmeasured');
++      continue;
++    }
+     if(c.reason==='quantity-blocked'&&verified.some(r=>r.path==='quantityRange'&&r.status==='failed')){
+@@ -578,3 +631,3 @@
+   singleCompletion:tr('重复办理','Repeat action'),unitRate:tr('按量收费','Unit price'),
+-  timeCharge:tr('按实际时长计费','Usage charge'),releaseWindow:tr('提前离场后的预约','Early checkout')}[path];
++  timeChargeHistory:tr('旧账和未结单','Existing bills'),timeCharge:tr('按实际时长计费','Usage charge'),releaseWindow:tr('提前离场后的预约','Early checkout')}[path];
+  if(!title||!c)return;
+@@ -602,2 +655,4 @@
+     case 'singleCompletion':return tr(`同一笔不能重复${c.stages[2]}，另一笔可以。`,'A repeat was blocked. A separate entry succeeded.');
++    case 'timeChargeHistory':return tr(`同样用 ${c.block+1} 分钟，已结的仍是 ${row.probes.completed} 元，旧的未结单收 ${row.probes.pending} 元。`,
++      `For ${c.block+1} min, a settled bill stayed at ¥${row.probes.completed}; an earlier open entry cost ¥${row.probes.pending}.`);
+     case 'timeCharge':return tr(`${c.block} 分钟收 ${row.probes.first} 元，${c.block+1} 分钟收 ${row.probes.second} 元。`,`${c.block} min: ¥${row.probes.first}. ${c.block+1} min: ¥${row.probes.second}.`);
+@@ -612,2 +667,6 @@
+  if(reason==='amount'){
++   if(path==='timeChargeHistory'){
++     const n=c.block+Number(at==='pending'),price=(c.pending==='original'?c.previous.rate:c.rate)*(at==='pending'?2:1);
++     return tr(`旧未结单用 ${n} 分钟应收 ${price} 元，实际为 ${row.probes[at]} 元。`,`Open entry, ${n} min: expected ¥${price}, got ¥${row.probes[at]}.`);
++   }
+    const n=path==='unitRate'?c.samples[Number(at==='second')]:c.block+Number(at==='second');
+
+server/requirements/space/hci/outcome-claims.mjs
+--- old/server/requirements/space/hci/outcome-claims.mjs
++++ new/server/requirements/space/hci/outcome-claims.mjs
+@@ -2,3 +2,4 @@
+ // a model-written description, guards, example inputs or expected statuses.
+-import {fact,sourcePolicy,remainingFacts,quantityGate,sameGate} from './source-conditions.mjs';
++import {fact,assertedSources,remainingFacts,quantityGate,sameGate} from './source-conditions.mjs';
++import {stageAccessFacts,expectedStageProbes} from './source-stage-access.mjs';
+ import {quantityFacts} from './quantity-conditions.mjs';
+@@ -10,3 +11,3 @@
+ const replacement=/(?:改成|改为|改到|调整为|调整到|变为|换成|change(?:d)? to)\s*(?:第|满)?\s*(\d{1,5})\s*天/iu;
+-const timeRate=/每\s*(半小时|\d{1,3}\s*分钟)\s*(\d{1,6})\s*元/gu;
++const timeRate=/每\s*(半小时|\d{1,3}\s*分钟)\s*(?:单价|收费)?\s*(?:改收|调整为|改成|改为|收取|收)?\s*(\d{1,6})\s*元/gu;
+ 
+@@ -68,2 +69,23 @@
+   return {pending:!retained||negated?'unknown':original?'original':updated?'updated':'unknown'};
++}
++// An explicitly retained old bill and the price for open work are two
++// independent decisions. Do not infer either from a revised formula alone.
++const oldBill=p=>/(?:已结|结清|已付|还没结|未结|没结|旧[单账]|未付|原价|旧价|新价)/u.test(p.text);
++const restatesRate=p=>/^新(?:单|账单|订单|预约)(?:都|仍|也)?按(?:照)?新(?:价|单价|费率|标准)$/u.test(p.text);
++function rateHistory(prior,current,parts,ratePart){
++  const billing=parts.filter(p=>oldBill(p)&&!restatesRate(p));
++  if(!billing.length||!prior)return;
++  const closed=billing.filter(p=>/(?:已结|(?<![未没])结清|已付)/u.test(p.text));
++  const pending=billing.filter(p=>/(?:还没结|未结|没结|未付)/u.test(p.text));
++  const retained=closed.length===1&&/(?:别动|不变|不动|不改|不调|不重算|保持原样|保留原价)[了的]?[。！!]?$/u.test(closed[0].text)&&
++    !/(?:不要|不能|不许|无需|不再)(?:保持|保留|不)/u.test(closed[0].text);
++  const target=pending[0]?.text??'';
++  const original=/按(?:照)?(?:原|旧)(?:价|单价|费率|标准)|沿用(?:原|旧)/u.test(target);
++  const updated=/按(?:照)?新(?:价|单价|费率|标准)|适用新/u.test(target);
++  const explicit=pending.length===1&&original!==updated&&!/别|不|禁止|不能|无需|不要|(?:除|另)外/u.test(target)&&
++    !billing.some(p=>p!==pending[0]&&p!==closed[0]&&p!==ratePart);
++  const choice=explicit?(original?'original':'updated'):'unknown';
++  const condition={...current.condition,previous:prior.condition,pending:choice};
++  return fact(billing[0],'timeChargeHistory',condition,!retained||!explicit||prior.uncertain||current.uncertain||
++    prior.condition.block!==current.condition.block||billing.some(p=>p.conditional||p.grouped),[ratePart,...billing]);
+ }
+@@ -106,7 +128,6 @@
+ export function outcomeClaims(messages,existing=[]){
+-  const sources=messages.filter(s=>['user_stated','user_answer','user_confirmed','feedback'].includes(s?.kind)&&
+-    s.confirmed!==false&&s.role!=='assistant'&&typeof s.text==='string'&&s.text.trim()).map(sourcePolicy);
++  const sources=assertedSources(messages);
+   const asserted=sources.filter(s=>s.parts.length),all=asserted.map(s=>s.text).join('\n');
+   const parts=asserted.flatMap(s=>s.parts),results=calendarClaims(asserted);
+-  let volume,charge;
++  let volume,charge,history,rateEdit;
+   for(const {source,text,parts:clauses} of asserted){
+@@ -127,2 +148,3 @@
+     const timed=matches(timeRate);
++    const prior=charge;
+     if(timed.length&&/实际(?:使用|用时|时长)/u.test(all)){
+@@ -130,8 +152,19 @@
+       charge=fact(p,'timeCharge',{block,rate:Number(n),...recordedTimes(all)},ambiguous||p.conditional||p.grouped||timed.length!==1||!Number(n)||!block||block>120||
+-        !/(?:不足|不满).{1,10}(?:算|按)|向上取整|进位/u.test(all)||/折扣|封顶|阶梯|起步|加收|优惠/u.test(all));
+-    }else if(charge&&edit&&/单价|价格|元|计费|收费/u.test(text))charge.uncertain=true;
++        !/(?:不足|不满).{1,10}(?:算|按)|向上取整|进位/u.test(all)||/折扣|封顶|阶梯|起步|加收|优惠/u.test(all)||
++        /(?:不再|不能|不要|没有|不应|取消|禁止|不按|不收)/u.test(p.text)||!edit&&prior&&prior.condition.rate!==Number(n));
++      rateEdit=edit&&prior?{prior,part:p,parts:[...clauses]}:null;
++      history=null;
++    }else if(charge&&(edit||source.kind==='user_answer')){
++      // A clarification can settle just one side of the old/open choice.
++      // Keep the verbatim spans for this rate only. A different price or
++      // competing answer is not evidence for either choice.
++      if(rateEdit)rateEdit.parts.push(...clauses);
++      const price=clauses.filter(p=>/单价|价格|元|计费|收费|费率|新价|原价|旧价/u.test(p.text));
++      if(price.some(p=>!rateEdit||!restatesRate(p)&&(!oldBill(p)||/元|单价改|费率改|新(?:单|账单|订单|预约)/u.test(p.text))))charge.uncertain=true;
++    }
++    if(rateEdit)history=rateHistory(rateEdit.prior,charge,rateEdit.parts,rateEdit.part);
+   }
+   if(volume)results.push(volume);
+-  results.push(...quantityFacts(parts));
+-  if(charge&&/预约|预订|约时间/u.test(all))results.push(charge);
++  results.push(...quantityFacts(parts),...stageAccessFacts(sources));
++  if(charge&&/预约|预订|约时间/u.test(all))results.push(charge,...(history?[history]:[]));
+   const booking=bookingFacts(asserted);
+@@ -155,2 +188,4 @@
+   switch(kind){
++    case 'stageAccess':return expectedStageProbes(c);
++    case 'sameLabel':return {control:'unchanged',label:'same'};
+     case 'calendarBoundary':return {early:'denied',due:'allowed',later:'allowed',tomorrow:'allowed'};
+@@ -164,2 +199,6 @@
+     case 'timeCharge':return {first:c.rate,second:2*c.rate};
++    case 'timeChargeHistory':{
++      const rate=c.pending==='original'?c.previous.rate:c.rate;
++      return {completed:2*c.previous.rate,pending:2*rate,waiting:rate};
++    }
+     case 'releaseWindow':return {before:'denied',after:c.policy==='keep'?'denied':'allowed',
+
+测试:
+
+test('an answer about old bills is independent of the latest rate, including a follow-up answer', async()=>{
+  const {outcomeClaims}=await import('../server/requirements/space/hci/outcome-claims.mjs');
+  const read=(...changes)=>outcomeClaims([{kind:'user_stated',id:'initial',text:practiceRoomText},...changes.map((text,i)=>({kind:'feedback',id:'edit'+i,text}))]);
+  for(const [expected,...edits] of [
+    ['original','每半小时改收15元，已结别动，未结清按原价。'],
+    ['original','每半小时改收15元，已结别动，还没结按原价，新单按新价。'],
+    ['original','每半小时改收15元','已结别动，未结按原价。'],
+    ['updated','每半小时改收15元，已结不重算。','未结清的按新价。'],
+    ['updated','每半小时改收15元','之前未结的按新价。','已付的保持原样。']]){
+    const claims=read(...edits),current=claims.find(x=>x.kind==='timeCharge'),previous=claims.find(x=>x.kind==='timeChargeHistory');
+    assert.ok(current&&!current.uncertain&&current.condition.rate===15,edits.join('/'));
+    assert.ok(previous&&!previous.uncertain,edits.join('/'));
+    assert.equal(previous.condition.previous.rate,20);assert.equal(previous.condition.pending,expected);
+    assert.ok(previous.spans.some(s=>s.sourceId==='edit0'));
+    assert.ok(previous.spans.some(s=>s.sourceId==='edit'+(edits.length-1)));
+  }
+  for(const edits of [['每半小时改收15元，已结别动，未结清按原价，新单也按原价。'],
+    ['每半小时改收15元，已结别动，还没结按原价。','但未付的也可以按新价。'],
+    ['每半小时改收15元，已结别动。','未结清也不要按旧价。'],
+    ['每半小时改收15元，已结别动，未结清按原价。','每半小时改收30元。']]){
+    assert.equal(read(...edits).some(c=>c.kind==='timeChargeHistory'&&!c.uncertain),false,edits.join('/'));
+  }
+});
+
+// A request and a measured edit are two facts. Replaying a prior input can
+// demonstrate a difference; it cannot certify the user's whole statement.
+async function removalPreview(t, initial, text, change, modify=()=>{}) {
+  const {dir,read}=mountRulesTrial(t,text,initial);
+  recordInstalledTurn(dir,'trial-removal',initial);
+  const rules=structuredClone(initial);rules.invariants.pop();modify(rules);
+  const {working:{hash,revision},worldHash}=read();
+  const modelClient={chat:async()=>({content:JSON.stringify({rules})})};
+  const preview=await changeLinkedDisplay(dir,{mode:'preview',working:{hash,revision},text:change},{projectId:'p',modelClient});
+  const see=()=>readPrototypeTrial(dir,{comparison:preview.comparison,side:'new'});
+  const result=see();assert.deepEqual(see().businessCheck,result.businessCheck);
+  assert.equal(read().worldHash,worldHash);assert.equal(result.worldHash,worldHash);
+  return result;
+}
+function adjacentShifts(){
+  const before=makeShiftRules();
+  const steps=before.examples[0].steps;
+  steps.splice(1,0,{action:'addShift',input:{id:'s3',staff:'乙',week:1,day:2,isNight:true,locked:false},expect:'allowed'});
+  steps[2].input.isNight=true;steps[3].expect='denied';
+  return before;
+}
+test('a single removed invariant is observed against real predecessor inputs, never promoted to independent coverage',async t=>{
+  const text='做值班表。每人每周最多两次夜班，不得连续两晚，锁定的日期不能调换。';
+  const trial=await removalPreview(t,adjacentShifts(),text,'取消不能连上两个晚班的限制，每周次数和锁定照旧。',rules=>{rules.examples[0].steps.at(-1).expect='allowed'});
+  const report=trial.businessCheck,contrast=report.exampleChange;
+  assert.equal(report.status,'unmeasured');assert.ok(report.checks.every(c=>c.status==='unmeasured'));
+  assert.ok(contrast);assert.equal(contrast.independent,false);assert.equal(contrast.before,'denied');assert.equal(contrast.after,'allowed');
+  assert.equal(contrast.operationId,'action.rules.swap');assert.equal(contrast.removed,'不得连续两晚夜班');
+  const view=locale=>projectUnderstanding(trial,trial.working,{locale});
+  const lines=view('zh-CN');assert.match(lines.rows.find(r=>r.key==='rule.exampleChange').text,/互换班次.*原来.*拒绝.*现在.*允许/);
+  assert.match(lines.rows.find(r=>r.key==='rule.unverifiedClause').text,/另有 1 条/);
+  assert.match(lines.more.join(' '),/取消不能连上两个晚班/);assert.match(lines.more.join(' '),/锁定的日期不能调换/);
+  assert.match(view('en').rows.find(r=>r.key==='rule.exampleChange').text,/refused.*allowed/);
+});
+const passRules=()=>({title:'入场券登记',summary:'登记入场人数',tables:[{key:'parties',label:'登记',fields:[{key:'size',label:'人数',type:'integer'}]}],
+ actions:[{key:'admit',label:'登记人数',inputs:[{key:'num',label:'人数',type:'integer'}],effects:[{op:'insert',table:'parties',values:{size:'num'}}]}],
+ invariants:[{key:'cap',label:'一次不能超过五人',when:'every(parties, t => t.size <= 5)'}],examples:[{name:'登记两组',steps:[
+   {action:'admit',input:{id:'first',num:3},expect:'allowed'},{action:'admit',input:{id:'second',num:6},expect:'denied'}]}]});
+test('a non-roster example uses the previous inputs, not a revised answer or a changed effect',async t=>{
+  const old='团体入场券每次登记一组。一次不能超过五人。',edit='取消一次不能超过五人的限制。';
+  const trial=await removalPreview(t,passRules(),old,edit,r=>r.examples[0].steps.pop());
+  assert.equal(trial.businessCheck.exampleChange?.operationId,'action.rules.admit');
+  const other=await removalPreview(t,passRules(),old,edit,r=>{r.examples[0].steps.pop();r.actions[0].effects[0].values.size='num + 1'});
+  assert.equal(other.businessCheck.exampleChange,undefined);
+  const missing=passRules();missing.examples[0].steps.pop();
+  const unchanged=await removalPreview(t,missing,old,edit,r=>r.examples[0].steps.push({action:'admit',input:{id:'next',num:7},expect:'allowed'}));
+  assert.equal(unchanged.businessCheck.exampleChange,undefined);
+});

@@ -1,0 +1,391 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第十轮。实测报价器 8 元×2×90% 应收最低30，模型却在给了 min=0 后把 price<0 当成合法断言且重复给出 4 条同类错误。新版本在生成工作版前收敛无效重复条件、要求至少一例可重算、引入独立测试与模型示例。共用实时计算、手工保存与网页编辑器，改为可选择有严格边界的滑动输入、明确主要输出、上下限与精度解释。审查本轮代码中可能遗漏的业务、维护和性能问题，给出最实质的三个可验证反例。不要重复推论不相关模块。
+
+--- code\agent-v1\server\core\worksheet-execution.mjs
++++ code\agent-v1\server\core\worksheet-execution.mjs
+@@ -0,0 +1,76 @@
++import {inputUnits,sheetValues} from '../requirements/space/worksheet.mjs';
++import {requireShape} from './process-kit.mjs';
++
++// Preserve the comparison direction when a literal is on the left. Only
++// single-variable comparisons with a representable input value qualify.
++function boundary(condition){
++ const trimmed=condition.trim();
++ const match=/^([A-Za-z][A-Za-z0-9_]*)\s*([<>]=?)\s*(-?\d+(?:\.\d+)?)$/u.exec(trimmed);
++ const reversed=/^(-?\d+(?:\.\d+)?)\s*([<>]=?)\s*([A-Za-z][A-Za-z0-9_]*)$/u.exec(trimmed);
++ if(!match&&!reversed)return null;
++ const [,key,op,value]=match??[null,reversed[3],({'<':'>','>':'<','<=':'>=','>=':'<='})[reversed[2]],reversed[1]];
++ return inputUnits(value)===null?null:{key,op,value};
++}
++// checks are assertions. Some model answers instead repeat the exact rejection
++// side of a field bound. Keep the bound and record the conflict. No other
++// comparison (especially a relation between two quantities) is changed.
++function duplicatesRejection(plan,condition){
++ const b=boundary(condition);if(!b||b.op.length!==1)return false;
++ const field=plan.inputs.find(f=>f.key===b.key),bound=field?.[b.op==='<'?'min':'max'];
++ return bound!==undefined&&inputUnits(b.value)===inputUnits(bound);
++}
++export function boundedInputs(plan){
++ const inputs=plan.inputs.map(f=>({...f}));
++ for(const check of plan.checks){
++   const b=boundary(check.condition);if(!b||b.op.length!==2)continue;
++   const field=inputs.find(f=>f.key===b.key);if(!field)continue;
++   const side=b.op==='>='?'min':'max';
++   if(field[side]===undefined)field[side]=Number(b.value);
++ }
++ return inputs;
++}
++function numeric(value){
++ const text=String(value);requireShape(typeof value==='string'||typeof value==='number');
++ requireShape(/^-?\d+(?:\.\d+)?$/u.test(text));return text.includes('.')?text.replace(/0+$/u,'').replace(/\.$/u,''):text;
++}
++function verifyExample(plan,example,sample){
++ const {inputs,outputs}=example;
++ requireShape(inputs&&outputs&&Object.keys(inputs).length===plan.inputs.length&&Object.keys(outputs).length>0);
++ const row={...sample,...Object.fromEntries(plan.inputs.map(f=>[f.key,inputUnits(inputs[f.key])]))};
++ const {text}=sheetValues(plan,row);
++ for(const [key,value] of Object.entries(outputs))requireShape(Object.hasOwn(text,key)&&numeric(text[key])===numeric(value),'Calculation disagrees with example');
++ return row;
++}
++function* candidates(plan){
++ const n=plan.inputs.length;
++ yield (f,i)=>f.initial??1;
++ for(const scale of [2,10,100])yield (f,i)=>scale*(n-i);
++ for(const scale of [1,2,10])yield (f,i)=>scale*(i+1);
++ yield f=>f.max??100;
++ yield f=>f.min??0;
++ yield f=>(Number(f.min??0)+Number(f.max??100))/2;
++ // Values mentioned in the conditions help reach narrow non-default ranges.
++ const values=new Set(plan.checks.flatMap(c=>c.condition.match(/-?\d+(?:\.\d+)?/gu)??[]));
++ for(const term of [...values].slice(0,16))for(const delta of [0,1,-1])yield ()=>Number(term)+delta;
++}
++export function checkCalculation(plan,sample,examples=[]){
++ const normalized=[];requireShape(Array.isArray(examples)&&examples.length<=8);
++ plan.checks=plan.checks.filter(({condition})=>{
++   if(!duplicatesRejection(plan,condition))return true;
++   normalized.push({condition,reason:'duplicate-field-rejection'});return false;
++ });
++ const rows=examples.map(e=>verifyExample(plan,e,sample));
++ if(rows.length)Object.assign(sample,rows[0]);
++ else{
++   let found=false;
++   for(const pick of candidates(plan)){
++     for(const [i,f] of plan.inputs.entries()){
++       const x=pick(f,i),value=Math.max(f.min??-Infinity,Math.min(f.max??Infinity,f.whole?Math.round(x):x));
++       sample[f.key]=inputUnits(value);
++     }
++     try{sheetValues(plan,sample);found=true;break;}catch{ /* try another input */ }
++   }
++   requireShape(found,'No executable calculation example');
++ }
++ return {verified:true,normalized,examples:rows.length};
++}
+
+--- code\agent-v1\server\requirements\space\worksheet.mjs
++++ code\agent-v1\server\requirements\space\worksheet.mjs
+@@ -38,12 +38,23 @@
+       if(t==='round'&&tokens[i]===','){
+         i++;requireValid(/^[0-6]$/.test(tokens[i]));const factor=ratio(10n**BigInt(tokens[i++]));
+         left=ctx=>div(round(mul(a(ctx),factor)),factor);
+       }else if(Object.hasOwn(unary,t))left=ctx=>unary[t](a(ctx));
+-      else{requireValid(tokens[i++]===',');const b=expression();left=ctx=>binary[t](a(ctx),b(ctx));}
++      else{
++        requireValid(tokens[i++]===',');const b=expression();left=ctx=>binary[t](a(ctx),b(ctx));
++        // Attach an explanation only to a top-level cap or floor against a
++        // constant. A later operation deliberately drops this information.
++        if((a.literal===undefined)!==(b.literal===undefined)){
++          const [fixed,variable]=a.literal===undefined?[b,a]:[a,b];
++          left.limit=ctx=>{
++            const d=diff(variable(ctx),fixed(ctx)).n;
++            if(t==='max'?d<0n:d>0n)return {type:t==='max'?'min':'max',value:fixed.literal};
++          };
++        }
++      }
+       requireValid(tokens[i++]===')');
+     }else if(keys.has(t))left=ctx=>ctx.get(t);
+-    else{const val=decimal(t);left=()=>val;}
++    else{const val=decimal(t);left=()=>val;left.literal=t;}
+     for(;;){
+       const op=tokens[i],next=['+','-'].includes(op)?1:['*','/'].includes(op)?2:0;if(next<=level)break;
+       i++;const a=left,b=expression(next);left=ctx=>binary[op](a(ctx),b(ctx));
+     }
+@@ -67,9 +78,9 @@
+   const [{index}]=hits;
+   return formula.slice(0,index)+now+formula.slice(index+was.length);
+ }
+ function compile(plan){
+-  requireValid(closed(plan,['kind','inputs','outputs','checks','roundUp','sum','deduct','compare','scale','notes','journal','increment','band','copy','sort','clipboard','rateSchedule'])&&plan.kind==='worksheet');
++  requireValid(closed(plan,['kind','inputs','outputs','checks','roundUp','sum','deduct','compare','scale','notes','journal','increment','band','copy','sort','clipboard','rateSchedule','display'])&&plan.kind==='worksheet');
+   const {inputs,outputs,checks=[],roundUp,sum:aggregate,deduct}=plan;
+   requireValid(Array.isArray(inputs)&&inputs.length&&inputs.length<=14&&Array.isArray(outputs)&&outputs.length&&outputs.length<=24&&Array.isArray(checks)&&checks.length<=16);
+   const keys=new Set(['id','name','switched','credit','created','constructor','prototype','toString','valueOf']);
+   for(const [i,f] of [...inputs,...outputs].entries()){
+@@ -89,8 +100,15 @@
+   }
+   const vars=inputKeys(plan),assertions=checks.map(f=>{requireValid(closed(f,['message','condition'])&&label(f.message));return {...f,run:parse(f.condition,vars,true)};});
+   const derived=outputs.map(f=>{const run=parse(f.formula,vars);vars.add(f.key);return {...f,run};});
+   const result=k=>outputs.some(f=>f.key===k);
++  if(plan.display!==undefined){
++    const d=plan.display;
++    requireValid(closed(d,['primary','sliders','accent'])&&(d.primary===undefined||result(d.primary))&&
++      (d.accent===undefined||typeof d.accent==='string'&&/^#[a-f\d]{6}$/iu.test(d.accent))&&
++      (d.sliders===undefined||Array.isArray(d.sliders)&&d.sliders.length<=inputs.length&&
++        d.sliders.every(k=>inputs.some(f=>f.key===k&&Number(f.min)<Number(f.max)))));
++  }
+   if(plan.copy!==undefined)requireValid(plan.copy===true&&!plan.deduct&&!plan.increment);
+   if(plan.clipboard!==undefined)requireValid(plan.clipboard===true);
+   if(plan.sort!==undefined)requireValid(closed(plan.sort,['value','order'])&&result(plan.sort.value)&&['desc','asc'].includes(plan.sort.order));
+   if(plan.band!==undefined){
+@@ -132,9 +150,9 @@
+   return {derived,assertions,editions};
+ }
+ export function validateSheet(plan){try{compile(plan);return true;}catch{return false;}}
+ export function sheetValues(plan,row,built=compile(plan)){
+-  const ctx=new Map(),text={};
++  const ctx=new Map(),text={},limits=[],precision={};
+   for(const f of plan.inputs){const v=row[f.key];
+     requireValid(Number.isSafeInteger(v)&&(!f.whole||v%1000===0)&&v/1000>=(f.min??-Infinity)&&v/1000<=(f.max??Infinity),f.label);
+     ctx.set(f.key,ratio(BigInt(v),1000n));}
+   for(const f of built.assertions)requireValid(f.run(ctx),f.message);
+@@ -145,10 +163,18 @@
+     const version=row.rateEdition??built.editions.length;
+     requireValid(Number.isSafeInteger(version)&&version>=0&&version<=built.editions.length&&Number.isInteger(row.day));
+     for(const entry of built.editions.slice(0,version))if(row.day>=entry.day)derived=entry.derived;
+   }
+-  for(const f of derived){const value=f.run(ctx);ctx.set(f.key,value);text[f.key]=renderNumber(value,f.digits);}
+-  return {ctx,text};
++  for(const [index,f] of derived.entries()){
++    const value=f.run(ctx),limit=f.run.limit?.(ctx);
++    if(value.n*10n**BigInt(f.digits)%value.d!==0n&&derived.slice(index+1).some(next=>
++       next.formula.match(/[A-Za-z][A-Za-z0-9_]*/gu)?.includes(f.key))){
++      precision[f.key]=value.n*1000000000n%value.d===0n?renderNumber(value,9).replace(/0+$/u,''):null;
++    }
++    if(limit)limits.push({key:f.key,...limit});
++    ctx.set(f.key,value);text[f.key]=renderNumber(value,f.digits);
++  }
++  return {ctx,text,limits,precision};
+ }
+ // Recompute in input units from the original saved values. Never derive the
+ // scaled quantities from a rounded display value or a previous slider move.
+ export function scaleInputs(plan,row,raw){
+@@ -204,9 +230,11 @@
+       plan.deduct.forEach((d,i)=>{const raw=row[plan.inputs[i].key];requireValid(Number.isSafeInteger(raw)&&raw>=0);remaining[d.value]=ratio(BigInt(raw),1000n);});continue;
+     }
+     const events=byParent.get(row.id)??[];
+     const combined=events.length?combinedInputs(plan,row,events):row;
+-    const {ctx,text}=sheetValues(plan,combined,built),entry={row,text};
++    const {ctx,text,limits,precision:original}=sheetValues(plan,combined,built),entry={row,text};
++    if(Object.keys(original).length)entry.precision=original;
++    if(limits.length)entry.limits=limits;
+     if(plan.sort)entry.sortValue=ctx.get(plan.sort.value);
+     if(plan.journal){entry.combined=combined;entry.events=events;}
+     if(plan.band){
+       const b=plan.band,val=ctx.get(b.value);
+
+--- code\agent-v1\ui\studio\worksheet-view.js
++++ code\agent-v1\ui\studio\worksheet-view.js
+@@ -20,10 +20,15 @@
+   function keep(patch){Object.assign(fields,patch);try{sessionStorage.setItem(storageKey,JSON.stringify(fields));}catch{}}
+   function reset(){fields={};keep({});notice=invalid='';}
+   const dayText=n=>new Date(n*86400000).toISOString().slice(0,10);
+   const today=()=>dayText(Math.floor((Date.now()-new Date().getTimezoneOffset()*60000)/86400000));
+-  function render({surface:{plan,rows,additions=[]},last},busy,issue){
++  function render({title:appTitle,surface:{plan,rows,additions=[]},last},busy,issue){
+     const root=tag(el('section','ws-root'),'view');root.inert=busy;
++    const plain=!plan.journal&&!plan.compare&&!plan.sum&&!plan.deduct&&!plan.scale&&!plan.increment;
++    const featured=plan.display?.primary??plan.outputs.at(-1).key;
++    root.dataset.mode=plain?'calculator':'worksheet';
++    root.style.setProperty('--ws-accent',plan.display?.accent??'#196858');
++    const editors=new Map();
+     const {entries,count,total,remaining}=worksheet(plan,rows,additions),byKey=key=>plan.outputs.find(f=>f.key===key);
+     const current=entries.find(e=>e.row.id===fields.editing)?.row;
+     const extending=plan.increment&&entries.find(e=>e.row.id===fields.extending);
+     const date=raw=>{
+@@ -52,28 +57,33 @@
+       invalid=notice='';return submit({actionId:'action.interaction.'+op,input:Object.fromEntries(Object.entries(row).map(([k,v])=>[op+'.'+k,v]))},()=>{done?.();notice=message;});
+     }
+     function control(key,label,initial='',type='numeric',spec){
+       const node=el('label','ws-field',label),field=el('input','ws-input');field.name=key;field.autocomplete='off';field.value=fields[key]??initial;
++      editors.set(key,field);
++      if(spec){
++        field.placeholder=spec.min!==undefined&&spec.max!==undefined?`${spec.min} – ${spec.max}`:spec.min!==undefined?`≥ ${spec.min}`:spec.max!==undefined?`≤ ${spec.max}`:tr('请输入','Enter value');
++      }
+       if(type==='date')field.type='date';
+       if(key==='name'||extending&&key===plan.inputs[0].key)nameInput=field;
+       field.inputMode=type==='numeric'?'decimal':'text';let slider;
+       field.oninput=()=>{keep({[key]:field.value});if(slider&&field.value)slider.value=field.value;invalid=notice='';update();};node.append(field);
+-      if(plan.compare&&spec&&spec.min!==undefined&&spec.max!==undefined&&Number(spec.max)>Number(spec.min)){
+-        slider=tag(el('input','ws-slider'),'slider-'+key);slider.type='range';slider.min=spec.min;slider.max=spec.max;slider.step=spec.whole?'1':'0.001';
++      if((plan.compare||plan.display?.sliders?.includes(key))&&spec&&spec.min!==undefined&&spec.max!==undefined&&Number(spec.max)>Number(spec.min)){
++        slider=tag(el('input','ws-slider'),'slider-'+key);slider.type='range';slider.min=spec.whole?Math.ceil(spec.min):spec.min;slider.max=spec.whole?Math.floor(spec.max):spec.max;slider.step=spec.whole?'1':'0.001';
+         slider.value=field.value||spec.min;slider.setAttribute('aria-label',label+' · '+tr('调节','adjust'));
+         slider.oninput=()=>{field.value=slider.value;field.oninput();};node.append(slider);
+       }
+       return node;
+     }
+     const preview=group('preview'),status=el('div','ws-message');status.setAttribute('role','status');
++    const problem=(field,text)=>{editors.get(field.key)?.setAttribute('aria-invalid','true');throw Error(text);};
+     const data=()=>{
+       const values={};for(const f of plan.inputs){const val=inputUnits(extending?(fields[f.key]||0):fields[f.key]??f.initial);
+-        if(val===null&&f.whole)throw Error(tr(`请填写「${f.label}」，需要整数。`,`Enter a whole number for ${f.label}.`));
+-        if(val===null)throw Error(tr(`请检查「${f.label}」，最多三位小数。`,`Check ${f.label}. Use up to three decimal places.`));
+-        if(f.whole&&val%1000!==0)throw Error(tr(`${f.label} 需要整数。`,`${f.label} must be a whole number.`));
+-        if(extending&&val<0)throw Error(tr(`${f.label} 不能为负数。`,`${f.label} cannot be negative.`));
+-        if(!extending&&f.min!==undefined&&val/1000<f.min)throw Error(tr(`${f.label} 不能小于 ${f.min}。`,`${f.label} must be at least ${f.min}.`));
+-        if(f.max!==undefined&&val/1000>f.max)throw Error(tr(`${f.label} 不能大于 ${f.max}。`,`${f.label} must be at most ${f.max}.`));
++        if(val===null&&f.whole)problem(f,tr(`请填写「${f.label}」，需要整数。`,`Enter a whole number for ${f.label}.`));
++        if(val===null)problem(f,tr(`请检查「${f.label}」，最多三位小数。`,`Check ${f.label}. Use up to three decimal places.`));
++        if(f.whole&&val%1000!==0)problem(f,tr(`${f.label} 需要整数。`,`${f.label} must be a whole number.`));
++        if(extending&&val<0)problem(f,tr(`${f.label} 不能为负数。`,`${f.label} cannot be negative.`));
++        if(!extending&&f.min!==undefined&&val/1000<f.min)problem(f,tr(`${f.label} 不能小于 ${f.min}。`,`${f.label} must be at least ${f.min}.`));
++        if(f.max!==undefined&&val/1000>f.max)problem(f,tr(`${f.label} 不能大于 ${f.max}。`,`${f.label} must be at most ${f.max}.`));
+         values[f.key]=val;
+       }
+       for(const [i] of (plan.notes??[]).entries())values['memo'+i]=fields['memo'+i]?.trim()??'';
+       if(plan.journal)values.day=date(fields.day??today());
+@@ -90,9 +100,20 @@
+       if(plan.rateSchedule)values.append(tag(el('span','ws-rate',rateLine(entry.row)),index+'-rate'));
+       function record(k,name,value,unit){
+         const figure=group('amount',tag(el('strong','',value),index+'-'+k));if(unit)figure.append(el('span','',unit));
+         if(/^(cm²|cm2|平方厘米|mm²|mm2|平方毫米)$/.test(unit))figure.append(el('span','ws-meta',`≈ ${(Number(value)/(/^(cm|平方厘)/.test(unit)?10000:1e6)).toFixed(2)} m²`));
+-        values.append(group('result',el('span','ws-label',name),figure));
++        const result=group('result',el('span','ws-label',name),figure);
++        if(k===featured)result.classList.add('ws-featured');
++        if(entry.precision&&Object.hasOwn(entry.precision,k)){
++          const source=entry.precision[k];
++          result.append(el('span','ws-limit',source?tr(`按 ${source} 继续计算`,`Uses ${source} in the next step`):tr('后续按未舍入值计算','Full precision used below')));
++        }
++        const limit=entry.limits?.find(item=>item.key===k);
++        if(limit){
++          const at=[limit.value,unit].filter(Boolean).join(' ');
++          result.append(el('span','ws-limit',limit.type==='min'?tr(`按下限 ${at} 计算`,`Minimum of ${at} applied`):tr(`按上限 ${at} 计算`,`Capped at ${at}`)));
++        }
++        values.append(result);
+       }
+       for(const f of plan.outputs)record(f.key,f.label,formatted(f,entry.text[f.key]),f.unit);
+       if(entry.band)record('band',tr('范围判断','Range'),entry.band,'');
+       if(entry.suggested)record('suggested',tr('建议购买','Suggested purchase'),entry.suggested,byKey(plan.roundUp.value).unit);
+@@ -109,16 +130,18 @@
+       return worksheet(plan,current?rows.map(r=>r.id===current.id?row:r):[...rows,row],additions).entries.find(e=>e.row.id===row.id);
+     };
+     const explain=e=>e.message==='ZERO_DIVISOR'?tr('除数不能为 0。','Cannot divide by zero.'):e.message;
+     function update(){
+-      preview.replaceChildren();
++      preview.replaceChildren();preview.dataset.state='pending';
++      for(const field of editors.values())field.removeAttribute('aria-invalid');
+       if(!extending&&!current&&plan.inputs.some(f=>f.initial===undefined&&!String(fields[f.key]??'').trim())){
+         const missing=plan.inputs.filter(f=>f.initial===undefined&&!String(fields[f.key]??'').trim()).map(f=>f.label).join(tr('、',', '));
+         preview.append(el('span','ws-muted',tr(`填写${missing}后可预览结果。`,`Enter ${missing} to preview the result.`)));
+-      }else try{const entry=compute(data());preview.append(breakdown(entry,'live'));}
+-      catch(e){preview.append(el('span','ws-muted',explain(e)));}
++      }else try{const entry=compute(data());preview.dataset.state='ready';preview.append(breakdown(entry,'live'));}
++      catch(e){preview.dataset.state='invalid';preview.append(el('span','ws-muted',explain(e)));}
++      preview.setAttribute('role','status');
+       const error=invalid||issue||(last?.status==='denied'&&last.notices?.[0]);
+-      status.classList.toggle('bad',!!error);status.dataset.testid=error?'ws-error':'ws-status';status.textContent=error||notice||'';
++      status.classList.toggle('bad',!!error);status.dataset.testid=error?'ws-error':'ws-status';status.textContent=error&&preview.textContent===error?'':error||notice||'';
+     }
+     if(plan.journal?.total){
+       const target=byKey(plan.journal.total);
+       const heading=tr(`共 ${count} 笔 · ${target.label}合计`,`${count} entries · Total ${target.label}`);
+@@ -138,9 +161,11 @@
+         return write('credit',values,()=>keep(Object.fromEntries(plan.deduct.map((_,i)=>['balance'+(i+1),'0']))),tr('盘点已保存，确认新方案时扣减。','Balances saved. Confirm a new plan to consume stock.'));
+       }));stock.append(balances,controls);root.append(stock);
+     }
+     const form=group('form');
+-    if(!extending)form.append(control('name',plan.journal?tr(plan.journal.item+'名称',plan.journal.item+' name'):tr('方案名称','Plan name'),'', 'text'));
++    const name=extending?null:control('name',plan.journal?tr(plan.journal.item+'名称',plan.journal.item+' name'):tr('方案名称','Plan name'),'', 'text');
++    if(name&&!plain)form.append(name);
++    if(plain)nameInput.placeholder=tr('选填，方便稍后查找','Optional name');
+     if(plan.journal)form.append(control('day',labelFor(current),today(),'date'));
+     if(plan.band){const b=plan.band;info.append(el('p','',`${byKey(b.value).label} · ${b.labels[1]} ${b.min}–${b.max} ${byKey(b.value).unit??''} `+tr('（含两端，按未舍入值判断）','(inclusive, before rounding)')));}
+ 
+     for(const f of plan.inputs)form.append(control(f.key,(extending?'+ ':'')+title(f),extending?'0':f.initial,'numeric',f));
+@@ -152,9 +177,17 @@
+       if(extending)return write('increment',proposed,clear,tr('已追加，结果已按合计量重算。','Added and recalculated.'));
+       return write(current?'edit':'run',proposed,()=>{if(plan.journal)return clear();keep({editing:null,name:'',...(plan.compare?{selected:[...selected,proposed.id].filter((v,i,a)=>a.indexOf(v)===i).slice(0,plan.compare)}:{})});},tr('已保存。','Saved.'));
+     },true);
+     const cancel=act('cancel',current||extending?tr('取消修改','Cancel edit'):tr('清空输入','Clear inputs'),()=>{clear();invalid=notice='';redraw();});
++    if(plain){
++      const heading=group('title',el('span','ws-eyebrow',current?tr('修改方案','Edit estimate'):tr('实时试算','Live calculation')),el('h2','',appTitle||tr('试算','Estimate')));
++      const line=group('top',heading,info);
++      const actions=group('actions',name,save,cancel,status);
++      const card=group('calculator',line,form,preview,actions);
++      card.setAttribute('aria-label',appTitle||tr('试算','Estimate'));root.append(card);
++    }else{
+     root.append(group('top',el('h2','',extending?`${plan.increment} · ${extending.row.name}`:plan.journal?(current?(plan.increment?tr('修改首笔','Edit first entry'):tr('修改记录','Edit entry')):tr('新建','New ')+plan.journal.item):current?tr('修改方案','Edit plan'):tr('新建试算','New estimate')),info),form,preview,group('actions',save,cancel,status));
++    }
+     if(plan.clipboard){
+       const report=tag(el('div','ws-message'),'copy-status');report.setAttribute('role','status');
+       const copy=act('clipboard',tr('复制当前参数','Copy parameters'),async()=>{
+         let values;try{values=data();compute(values);}catch(e){return showError(explain(e));}
+
+code/agent-v1/server/core/worksheet-draft.mjs
+1: import {interaction,at,flag,pathOf,between} from './interaction-kit.mjs';
+2: import {requireShape,compare,col,read,when,update,input,int,str,insert} from './process-kit.mjs';
+3: import {checkCalculation,boundedInputs} from './worksheet-execution.mjs';
+4: import {inputUnits,validateSheet} from '../requirements/space/worksheet.mjs';
+5: 
+6: // Store only user inputs in thousandths. Calculations are a pure projection
+7: // of the authorized rows, including any inventory counts in recorded order.
+8: export function worksheetDraft(text,{title,examples,display,...design}){
+9:   const plan={...design,checks:design.checks??[],outputs:design.outputs?.map(f=>({digits:2,...f}))};
+10:   if(Array.isArray(plan.ask)&&!plan.ask.length)delete plan.ask;
+11:   requireShape(validateSheet(plan));
+12:   const sample={id:'first',name:'A',...(plan.journal?{day:20200}:{}),...Object.fromEntries((plan.notes??[]).map((_,i)=>['memo'+i,'']))};
+13:   const calculationCheck=checkCalculation(plan,sample,examples);
+14:   plan.inputs=boundedInputs(plan);
+15:   if(display){
+16:     const look={};
+17:     if(plan.outputs.some(f=>f.key===display.primary))look.primary=display.primary;
+18:     if(typeof display.accent==='string'&&/^#[a-f\d]{6}$/iu.test(display.accent))look.accent=display.accent;
+19:     const sliders=plan.inputs.filter(f=>Number(f.min)<Number(f.max)&&Array.isArray(display.sliders)&&display.sliders.includes(f.key));
+20:     if(sliders.length)look.sliders=sliders.map(f=>f.key);
+21:     if(Object.keys(look).length)plan.display=look;
+22:   }
+23:   // Canonical RDL documents store decimal literals as text, never floats.
+24:   plan.inputs=plan.inputs.map(f=>Object.fromEntries(Object.entries(f).map(([k,v])=>[k,typeof v==='number'&&!Number.isInteger(v)?String(v):v])));
+25:   if(plan.band)plan.band={...plan.band,min:String(plan.band.min),max:String(plan.band.max)};
+26:   const zh=/\p{Script=Han}/u.test(text),names=plan.outputs.map(f=>f.label).join(zh?'、':', ');
+27:   const {tr,id,list,command,test,finish,add}=interaction(text,{title,...plan},zh?`输入参数后试算${names}，确认后保存原值和方案。`:`Estimate ${names}. Save the original values with each confirmed plan.`);
+28:   const num=(id,label)=>col(id,label,'integer'),columns=plan.inputs.map(f=>num(f.key,f.label)),name=col('name',tr('方案名称','Plan name'));
+29:   const notes=(plan.notes??[]).map((label,i)=>col('memo'+i,label));
+30:   const dates=plan.journal?[num('day',plan.journal.date)]:[];
+31:   const edition=plan.rateSchedule?.length,versions=edition?[num('rateEdition',tr('计价版本','Rate edition'))]:[];
+32:   list('rows',plan.journal?.item??tr('方案','Estimates'),[name,...dates,...columns,...notes,col('switched',tr('切换','Switched'),'bool'),col('credit',tr('盘点','Stock count'),'bool'),...versions]);
+33:   if(plan.journal)list('additions',tr('追加明细','Additions'),[col('parent',tr('归属编号','Parent ID')),...dates,...columns]);
+34:   function bounds(op){
+35:     const terms=plan.journal?[between(input(op,'day'),-719162,2932896)]:[];
+36:     for(const f of plan.inputs)for(const [key,cond] of [['min','gte'],['max','lte']])if(f[key]!==undefined)terms.push(compare(cond,input(op,f.key),int(inputUnits(f[key]))));
+37:     const parts=[];while(terms.length)parts.push({and:terms.splice(0,12)});return parts;
+38:   }
+39:   const defaults={switched:flag(false),credit:flag(false),...(edition?{rateEdition:int(edition)}:{})};
+40:   add('run',tr('保存试算','Save estimate'),'rows',{defaults,checks:bounds('run'),optional:notes.map(f=>f.id)});
+41:   const target=op=>at('rows',input(op,'id')),ref=target('edit');
+42:   const mutable=r=>when({hasKey:r},{not:read(r,'credit')});
+43:   command('edit',tr('修改方案','Edit estimate'),[id,name,...dates,...columns,...notes],[mutable(ref),{nonBlank:input('edit','name')},...bounds('edit')],
+44:     [update(ref,Object.fromEntries([name,...dates,...columns,...notes].map(f=>[f.id,input('edit',f.id)])))]);
+45:   test('run',sample,s=>s.rows.push({...sample,switched:false,credit:false,...(edition?{rateEdition:edition}:{})}));test('run',sample);
+46:   const revision={...sample,name:'B'};
+code/agent-v1/ui/studio/trial-guide.js
+8: export function worksheetFormula(plan,expr,tr){
+9:  const labels=new Map([...plan.inputs,...plan.outputs].map(f=>[f.key,f.label]));
+10:  const names=new Map([['ceil',tr('向上取整','ceil')],['floor',tr('向下取整','floor')],['round',tr('四舍五入','round')],['max',tr('取较大值','max')],['min',tr('取较小值','min')],['abs',tr('绝对值','abs')]]);
+11:  const render=part=>part.trim().replace(/[A-Za-z][A-Za-z0-9_]*|[*/]/g,(key,i,source)=>key==='*'?' × ':key==='/'?' ÷ ':
+12:   /^\s*\(/.test(source.slice(i+key.length))?names.get(key)??key:labels.get(key)??key).replace(/\s+/gu,' ');
+13:  const simple=expr.trim().match(/^(round|max|min)\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*\)$/u);
+14:  if(simple){
+15:    const [,kind,a,b]=simple;
+16:    if(kind==='round'&&/^[1-6]$/u.test(b))return render(a)+tr(`，四舍五入到 ${b} 位小数`,`, rounded to ${b} decimal ${b==='1'?'place':'places'}`);
+17:    const number=x=>/^\d+(?:\.\d+)?$/u.test(x);
+18:    if(kind!=='round'&&number(a)!==number(b)){
+19:      const [value,limit]=number(a)?[b,a]:[a,b];
+20:      return render(value)+(kind==='max'?tr(`，最低 ${limit}`,`, minimum ${limit}`):tr(`，最高 ${limit}`,`, maximum ${limit}`));
+21:    }
+22:  }
+23:  return render(expr);
+24: }
+25: export function worksheetRates(plan,tr){
+26:  const fields=[...plan.inputs,...plan.outputs];
+27:  return (plan.rateSchedule??[]).map(rate=>{
+28:   const f=fields.find(f=>f.key===rate.factor),output=plan.outputs.find(f=>f.key===rate.output);

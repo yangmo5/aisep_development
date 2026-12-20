@@ -1,0 +1,91 @@
+{
+  "shortcutOnly": true,
+  "clientCap": 3,
+  "revision": "current",
+  "id": "piano",
+  "mode": "natural",
+  "text": "我想做个共享琴房的小工具，能约时间，离开时结账。",
+  "started": "2026-12-19T13:18:25.001Z",
+  "model": "deepseek-flash",
+  "effort": "high",
+  "limits": {
+    "timeoutMs": 210000,
+    "maxCalls": 10,
+    "maxTotalTokens": 320000
+  },
+  "calls": [
+    {
+      "n": 1,
+      "hash": "8abd2ab7588635650aef489f5b99175c99399f5a0c1db567d372db2855f41db4",
+      "length": 10771,
+      "tag": "workflow.v2.1",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, nev",
+      "tokens": 3087,
+      "content": "{\"decisions\":[{\"text\":\"离开结账时，费用按什么计算？\",\"options\":[\"按实际使用时长计费：原价40元/小时，预约2小时但只用90分钟→实付60元\",\"按预约时段固定收费：原价80元（2小时），用90分钟也→实付80元\"],\"reason\":\"按实际使用时长计费能避免早走仍付全价、也让超时自然多付，更贴合按次共享琴房的公平使用；但这需要在离开时记录实际起止分钟并做时长换算。\"}]}",
+      "ms": 4133
+    },
+    {
+      "n": 2,
+      "hash": "de36a65f2a69dc8aea8bf7acc97713b9f1790b58136d964d59963e2a3aea79c1",
+      "length": 7934,
+      "tag": "workflow.v2.1",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, nev",
+      "tokens": 11885,
+      "content": "{\n  \"rules\": {\n    \"title\": \"共享琴房预约与离场结账\",\n    \"summary\": \"预约琴房时段；离场时按实际使用时长计费，每半小时20元，不足半小时按半小时计；离场后释放未用时段，并立即保留5分钟打扫时间。\",\n    \"roles\": [\"使用者\"],\n    \"tables\": [\n      {\n        \"key\": \"bookings\",\n        \"label\": \"琴房预约\",\n        \"fields\": [\n          { \"key\": \"date\", \"label\": \"预约日期\", \"type\": \"text\", \"default\": \"\" },\n          { \"key\": \"start\", \"label\": \"开始时间（HH:mm，分钟数）\", \"type\": \"integer\", \"default\": 0 },\n          { \"key\": \"end\", \"label\": \"结束时间（HH:mm，分钟数）\", \"type\": \"integer\", \"default\": 0 },\n          { \"key\": \"actualEnd\", \"label\": \"实际离场时间（HH:mm，分钟数）\", \"type\": \"integer\", \"default\": 0 },\n          { \"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"已预订\" },\n          { \"key\": \"fee\", \"label\": \"费用（元）\", \"type\": \"integer\", \"default\": 0 },\n          { \"key\": \"cleaningUntil\", \"label\": \"打扫结束时间（HH:mm，分钟数）\", \"type\": \"integer\", \"default\": 0 }\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createBooking\",\n        \"label\": \"预约琴房\",\n        \"inputs\": [\n          { \"key\": \"id\", \"label\": \"预约编号\", \"type\": \"text\" },\n          { \"key\": \"date\", \"label\": \"预约日期\", \"type\": \"text\" },\n          { \"key\": \"start\", \"label\": \"开始时间（HH:mm，分钟数）\", \"type\": \"integer\" },\n          { \"key\": \"end\", \"label\": \"结束时间（HH:mm，分钟数）\", \"type\": \"integer\" }\n        ],\n        \"let\": {},\n        \"checks\": [\n          { \"when\": \"nonBlank(date)\", \"message\": \"请选择预约日期\" },\n          { \"when\": \"start >= 0 && end <= 1440 && start < end\", \"message\": \"预约时间需在00:00至24:00之间，且结束晚于开始\" }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"bookings\",\n            \"values\": {\n              \"date\": \"date\",\n              \"start\": \"start\",\n              \"end\": \"end\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"checkout\",\n        \"label\": \"离场结账\",\n        \"inputs\": [\n          { \"key\": \"bookingId\", \"label\": \"预约\", \"type\": \"text\", \"ref\": \"bookings\" },\n          { \"key\": \"actualEnd\", \"label\": \"实际离场时间（HH:mm，分钟数）\", \"type\": \"integer\" }\n        ],\n        \"let\": {\n          \"fee\": \"divCeil(actualEnd - find(bookings, r => r.id == bookingId).start, 30) * 20\"\n        },\n        \"checks\": [\n          {\n            \"when\": \"find(bookings, r => r.id == bookingId).status == '已预订'\",\n            \"message\": \"该预约已结账或不可结账\"\n          },\n          {\n            \"when\": \"actualEnd > find(bookings, r => r.id == bookingId).start && actualEnd <= 1440\",\n            \"message\": \"离场时间必须晚于开始时间，且不晚于24:00\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"bookings\",\n            \"where\": \"id == bookingId\",\n            \"set\": {\n              \"actualEnd\": \"actualEnd\",\n              \"end\": \"actualEnd\",\n              \"status\": \"已结束\",\n              \"fee\": \"fee\",\n              \"cleaningUntil\": \"actualEnd + 5\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"cleaningGap\",\n        \"label\": \"同一琴房任意两段预约之间至少间隔5分钟打扫时间；已结束预约按实际离场时间释放后续时段\",\n        \"when\": \"every(bookings, a => every(bookings, b => b.id == a.id || b.date != a.date || (if(a.status == '已结束', a.cleaningUntil, a.end + 5) <= b.start) || (if(b.status == '已结束', b.cleaningUntil, b.end + 5) <= a.start)))\"\n      },\n      {\n        \"key\": \"billingAndCleaning\",\n        \"label\": \"已结束预约按实际使用时长计费，每半小时20元，不足半小时按半小时计，并立即预留5分钟打扫时间\",\n        \"when\": \"every(bookings, b => b.status != '已结束' || (b.actualEnd > b.start && b.cleaningUntil == b.actualEnd + 5 && b.fee == divCeil(b.actualEnd - b.start, 30) * 20))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"提前离场按实际时长结账并释放后续时段\",\n        \"steps\": [\n          {\n            \"action\": \"createBooking\",\n            \"input\": { \"id\": \"b1\", \"date\": \"2026-05-01\", \"start\": 600, \"end\": 660 },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"checkout\",\n            \"input\": { \"bookingId\": \"b1\", \"actualEnd\": 620 },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createBooking\",\n            \"input\": { \"id\": \"b2\", \"date\": \"2026-05-01\", \"start\": 625, \"end\": 700 },\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"下一段预约未留足5分钟打扫时间\",\n        \"steps\": [\n          {\n            \"action\": \"createBooking\",\n            \"input\": { \"id\": \"b1\", \"date\": \"2026-05-01\", \"start\": 600, \"end\": 660 },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createBooking\",\n            \"input\": { \"id\": \"b2\", \"date\": \"2026-05-01\", \"start\": 663, \"end\": 720 },\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 38558
+    }
+  ],
+  "turns": [
+    {
+      "status": "intake-clarification",
+      "questions": [
+        "离开结账时，费用按什么计算？"
+      ],
+      "keys": [
+        "message",
+        "intake"
+      ],
+      "ms": 4159
+    },
+    {
+      "status": "prototype",
+      "prompt": "unified/decisions-2",
+      "keys": [
+        "draftHash",
+        "attempts",
+        "meta",
+        "blockers",
+        "validation",
+        "narrativeWarnings",
+        "sourceBundleHash",
+        "sources",
+        "readiness",
+        "title",
+        "summary",
+        "repaired",
+        "sourceBundle",
+        "message"
+      ],
+      "ms": 43318
+    }
+  ],
+  "pid": "p_20261219_7a2b9b",
+  "answer": "按实际使用时长，每半小时 20 元，不足半小时算半小时，给下一个人留 5 分钟打扫，打扫不计费。按实际离场时间释放剩余时段并马上开始清扫。",
+  "actions": [
+    [
+      "action.rules.createBooking",
+      "预约琴房"
+    ],
+    [
+      "action.rules.checkout",
+      "离场结账"
+    ]
+  ],
+  "space": "space.llm.rules",
+  "roles": [
+    "使用者"
+  ],
+  "businessCheck": null,
+  "ms": 43376,
+  "knownTokens": 14972
+}

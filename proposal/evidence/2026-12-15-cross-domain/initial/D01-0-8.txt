@@ -1,0 +1,213 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "property.seatHold.reservation",
+  "declarationsHash": "cb3402544beaed619bb1857760ea56c42a335276f70e79bf8a872d21477db956",
+  "nodes": [
+    {
+      "id": "n0",
+      "op": "field",
+      "fieldId": "field.seatHolds"
+    },
+    {
+      "id": "n1",
+      "op": "var",
+      "name": "row"
+    },
+    {
+      "id": "n2",
+      "op": "get",
+      "record": "n1",
+      "fieldId": "seatPosition"
+    },
+    {
+      "id": "n3",
+      "op": "nonBlank",
+      "arg": "n2"
+    },
+    {
+      "id": "n4",
+      "op": "every",
+      "from": "n0",
+      "as": "row",
+      "where": "n3"
+    },
+    {
+      "id": "n5",
+      "op": "get",
+      "record": "n1",
+      "fieldId": "guestName"
+    },
+    {
+      "id": "n6",
+      "op": "nonBlank",
+      "arg": "n5"
+    },
+    {
+      "id": "n7",
+      "op": "every",
+      "from": "n0",
+      "as": "row",
+      "where": "n6"
+    },
+    {
+      "id": "n8",
+      "op": "var",
+      "name": "other"
+    },
+    {
+      "id": "n9",
+      "op": "get",
+      "record": "n8",
+      "fieldId": "seatPosition"
+    },
+    {
+      "id": "n10",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n2",
+      "right": "n9"
+    },
+    {
+      "id": "n11",
+      "op": "filter",
+      "from": "n0",
+      "as": "other",
+      "where": "n10"
+    },
+    {
+      "id": "n12",
+      "op": "count",
+      "from": "n11"
+    },
+    {
+      "id": "n13",
+      "op": "literal",
+      "type": "integer",
+      "value": 1
+    },
+    {
+      "id": "n14",
+      "op": "compare",
+      "operator": "lte",
+      "left": "n12",
+      "right": "n13"
+    },
+    {
+      "id": "n15",
+      "op": "every",
+      "from": "n0",
+      "as": "row",
+      "where": "n14"
+    },
+    {
+      "id": "n16",
+      "op": "and",
+      "args": [
+        "n4",
+        "n7",
+        "n15"
+      ]
+    }
+  ],
+  "actions": [],
+  "queries": [],
+  "scenarios": [
+    {
+      "id": "scenario.seatHold.mapHoldSuccess",
+      "name": "Place a seat hold from the seat map",
+      "steps": [
+        {
+          "id": "step.seatHold.mapHoldSuccess.place",
+          "actionId": "action.seatHold.placeOnMap",
+          "input": {
+            "input.action.seatHold.placeOnMap.seatPosition": "A-12",
+            "input.action.seatHold.placeOnMap.guestName": "Guest Lin"
+          },
+          "label": "Staff hold seat A-12 for Guest Lin",
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "seatHolds": [
+                {
+                  "seatPosition": "A-12",
+                  "guestName": "Guest Lin"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.seatHold.sameSeatDenied",
+      "name": "Reject a duplicate seat hold",
+      "steps": [
+        {
+          "id": "step.seatHold.sameSeatDenied.first",
+          "actionId": "action.seatHold.placeOnMap",
+          "input": {
+            "input.action.seatHold.placeOnMap.seatPosition": "A-12",
+            "input.action.seatHold.placeOnMap.guestName": "Guest Lin"
+          },
+          "label": "Staff first hold seat A-12 for Guest Lin",
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "seatHolds": [
+                {
+                  "seatPosition": "A-12",
+                  "guestName": "Guest Lin"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "step.seatHold.sameSeatDenied.second",
+          "actionId": "action.seatHold.placeOnMap",
+          "input": {
+            "input.action.seatHold.placeOnMap.seatPosition": "A-12",
+            "input.action.seatHold.placeOnMap.guestName": "Guest Chen"
+          },
+          "label": "Staff attempt to hold occupied seat A-12 for another guest",
+          "expect": {
+            "status": "denied",
+            "worldUnchanged": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.seatHold.unauthorizedDenied",
+      "name": "Reject a caller without theatre staff role",
+      "steps": [
+        {
+          "id": "step.seatHold.unauthorizedDenied.place",
+          "actionId": "action.seatHold.placeOnMap",
+          "input": {
+            "input.action.seatHold.placeOnMap.seatPosition": "B-07",
+            "input.action.seatHold.placeOnMap.guestName": "Guest Wu"
+          },
+          "label": "Caller with no declared roles attempts to place a hold",
+          "actorRoles": [],
+          "expect": {
+            "status": "denied",
+            "worldUnchanged": true
+          }
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "invariant.seatHold.reservedForGuest",
+      "condition": "n16",
+      "text": "Each recorded seat-map position belongs to exactly one named guest; duplicate seat holds and blank seat positions or guest names are rejected.",
+      "kind": "business-policy",
+      "violationPolicy": "reject",
+      "sourceIds": [
+        "source.user.1"
+      ]
+    }
+  ]
+}

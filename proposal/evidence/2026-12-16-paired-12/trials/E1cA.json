@@ -1,0 +1,867 @@
+{
+  "schema": "aisep-prototype-trial-session/1",
+  "version": "ec04fca93a0ac160df380e1c6f458dccc63385b4f41d1bef3d1a48d55410a304",
+  "revision": 10,
+  "title": "Community pet clinic vaccination orders and batch dose accounting",
+  "scope": "Community pet-clinic vaccination order and batch-dose accounting, covering nurse registration, confirmation, cancellation, batch stock deduction, and receivable readback.",
+  "presentation": {
+    "id": "aisep.erp.workbench",
+    "version": "2026.11.18.2",
+    "hash": "5db274c1e27890f944ae60a8d05c83259169c7c2742de8e2fe0741d9383e6d43"
+  },
+  "working": {
+    "revision": 2,
+    "hash": "f3515c5a665b78d859c766e65c73590b1d6c15bbc1836a6acfc54b8c9f9e7088",
+    "spaceId": "space.llm.veterinary-vaccination-accounting",
+    "updatedAt": "2026-12-16T12:39:46.130Z"
+  },
+  "assignment": {},
+  "candidateId": "cand_b8eccd73b1fb",
+  "mode": "role",
+  "flowCheck": {
+    "status": "passed",
+    "scenarios": [
+      {
+        "id": "scenario.vaccination.success",
+        "name": "Nurse prices batch, registers order, confirms and charges",
+        "steps": [
+          {
+            "id": "st.success.01.receive",
+            "operationId": "action.batch.receive",
+            "roleId": "role.nurse",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          },
+          {
+            "id": "st.success.02.register",
+            "operationId": "action.order.register",
+            "roleId": "role.nurse",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          },
+          {
+            "id": "st.success.03.confirm",
+            "operationId": "action.order.confirm",
+            "roleId": "role.nurse",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          }
+        ],
+        "status": "passed",
+        "seeded": false
+      },
+      {
+        "id": "scenario.confirm.no-remaining-denied",
+        "name": "Confirm denied when batch has no remaining doses",
+        "steps": [
+          {
+            "id": "st.nostock.01.confirm",
+            "operationId": "action.order.confirm",
+            "roleId": "role.nurse",
+            "number": 1,
+            "expected": "denied",
+            "status": "denied",
+            "changed": false
+          }
+        ],
+        "status": "passed",
+        "seeded": true
+      },
+      {
+        "id": "scenario.cancel.unconfirmed-no-deduction",
+        "name": "Cancelling an unconfirmed order leaves batch stock unchanged",
+        "steps": [
+          {
+            "id": "st.cancel.01.cancel",
+            "operationId": "action.order.cancel",
+            "roleId": "role.nurse",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          }
+        ],
+        "status": "passed",
+        "seeded": true
+      },
+      {
+        "id": "scenario.order.unauthorized-actor-denied",
+        "name": "Order registration denied to actor with no nurse role",
+        "steps": [
+          {
+            "id": "st.unauth.01.register",
+            "operationId": "action.order.register",
+            "roleId": null,
+            "number": 1,
+            "expected": "denied",
+            "status": "denied",
+            "changed": false
+          }
+        ],
+        "status": "passed",
+        "seeded": false
+      }
+    ]
+  },
+  "roleId": "role.nurse",
+  "roles": [
+    {
+      "id": "role.nurse",
+      "name": "Nurse"
+    }
+  ],
+  "commands": [
+    {
+      "id": "action.batch.receive",
+      "name": "Receive vaccine batch",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [
+        {
+          "id": "input.action.batch.receive.batchNo",
+          "name": "Batch number",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "input.action.batch.receive.vaccine",
+          "name": "Vaccine",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "input.action.batch.receive.unitPrice",
+          "name": "Unit price per dose",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "CNY/dose"
+          },
+          "unit": "CNY/dose",
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "input.action.batch.receive.remainingDoses",
+          "name": "Remaining doses",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "dose"
+          },
+          "unit": "dose",
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    },
+    {
+      "id": "action.order.register",
+      "name": "Register vaccination order",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [
+        {
+          "id": "input.action.order.register.orderNo",
+          "name": "Order key",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "input.action.order.register.pet",
+          "name": "Pet",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "input.action.order.register.vaccine",
+          "name": "Vaccine",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "input.action.order.register.batchNo",
+          "name": "Batch number",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "input.action.order.register.vaccinationDate",
+          "name": "Vaccination date",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "input.action.order.register.doseCount",
+          "name": "Dose count",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "dose"
+          },
+          "unit": "dose",
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    },
+    {
+      "id": "action.order.confirm",
+      "name": "Confirm vaccination order",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [
+        {
+          "id": "input.action.order.confirm.orderNo",
+          "name": "Order key",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    },
+    {
+      "id": "action.order.cancel",
+      "name": "Cancel unconfirmed vaccination order",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [
+        {
+          "id": "input.action.order.cancel.orderNo",
+          "name": "Order key",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.batches.read",
+      "name": "Vaccine batch stock and prices",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [],
+      "columns": [
+        {
+          "id": "batchNo",
+          "name": "Batch number",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "vaccine",
+          "name": "Vaccine",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "unitPrice",
+          "name": "Unit price per dose",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "CNY/dose"
+          },
+          "unit": "CNY/dose",
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "remainingDoses",
+          "name": "Remaining doses",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "dose"
+          },
+          "unit": "dose",
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    },
+    {
+      "id": "query.orders.read",
+      "name": "Read vaccination orders",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [],
+      "columns": [
+        {
+          "id": "orderNo",
+          "name": "Order key",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "pet",
+          "name": "Pet",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "vaccine",
+          "name": "Vaccine",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "batchNo",
+          "name": "Batch number",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "vaccinationDate",
+          "name": "Vaccination date",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "doseCount",
+          "name": "Dose count",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "dose"
+          },
+          "unit": "dose",
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "status",
+          "name": "Order status",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    },
+    {
+      "id": "query.receivables.current",
+      "name": "Read confirmed vaccination receivables",
+      "allowedRoles": [
+        "role.nurse"
+      ],
+      "inputs": [],
+      "columns": [
+        {
+          "id": "orderNo",
+          "name": "Order key",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "batchNo",
+          "name": "Batch number",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "amount",
+          "name": "Receivable amount",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "CNY"
+          },
+          "unit": "CNY",
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    }
+  ],
+  "linkedRecords": {
+    "tables": [
+      {
+        "queryId": "query.batches.read",
+        "columns": [
+          "batchNo",
+          "vaccine",
+          "unitPrice",
+          "remainingDoses"
+        ],
+        "key": "batchNo",
+        "parent": null,
+        "actorColumn": null,
+        "ordered": true,
+        "create": [
+          {
+            "actionId": "action.batch.receive",
+            "inputId": "input.action.batch.receive.batchNo",
+            "auto": false
+          }
+        ],
+        "links": [],
+        "rows": [
+          {
+            "batchNo": "XA61",
+            "vaccine": "猫三联疫苗",
+            "unitPrice": 60,
+            "remainingDoses": 7
+          },
+          {
+            "batchNo": "XB51",
+            "vaccine": "猫三联疫苗",
+            "unitPrice": 50,
+            "remainingDoses": 0
+          }
+        ],
+        "owners": {},
+        "related": []
+      },
+      {
+        "queryId": "query.orders.read",
+        "columns": [
+          "orderNo",
+          "pet",
+          "vaccine",
+          "batchNo",
+          "vaccinationDate",
+          "doseCount",
+          "status"
+        ],
+        "key": "orderNo",
+        "parent": null,
+        "actorColumn": null,
+        "ordered": false,
+        "create": [
+          {
+            "actionId": "action.order.register",
+            "inputId": "input.action.order.register.orderNo",
+            "auto": false
+          }
+        ],
+        "links": [
+          {
+            "actionId": "action.order.confirm",
+            "inputId": "input.action.order.confirm.orderNo",
+            "changes": []
+          },
+          {
+            "actionId": "action.order.cancel",
+            "inputId": "input.action.order.cancel.orderNo",
+            "changes": []
+          }
+        ],
+        "rows": [
+          {
+            "orderNo": "X0",
+            "pet": "豆丁",
+            "vaccine": "猫三联疫苗",
+            "batchNo": "XA61",
+            "vaccinationDate": "2026-12-16",
+            "doseCount": 1,
+            "status": "已确认"
+          },
+          {
+            "orderNo": "X1",
+            "pet": "花点",
+            "vaccine": "猫三联疫苗",
+            "batchNo": "XB51",
+            "vaccinationDate": "2026-12-16",
+            "doseCount": 1,
+            "status": "已确认"
+          },
+          {
+            "orderNo": "X2",
+            "pet": "小黑",
+            "vaccine": "猫三联疫苗",
+            "batchNo": "XB51",
+            "vaccinationDate": "2026-12-16",
+            "doseCount": 1,
+            "status": "未确认"
+          },
+          {
+            "orderNo": "X3",
+            "pet": "布丁",
+            "vaccine": "猫三联疫苗",
+            "batchNo": "XA61",
+            "vaccinationDate": "2026-12-16",
+            "doseCount": 1,
+            "status": "取消"
+          }
+        ],
+        "owners": {},
+        "related": []
+      },
+      {
+        "queryId": "query.receivables.current",
+        "columns": [
+          "orderNo",
+          "batchNo",
+          "amount"
+        ],
+        "key": "orderNo",
+        "parent": null,
+        "actorColumn": null,
+        "ordered": false,
+        "create": [
+          {
+            "actionId": "action.order.confirm",
+            "inputId": "input.action.order.confirm.orderNo",
+            "auto": false
+          }
+        ],
+        "links": [],
+        "rows": [
+          {
+            "orderNo": "X0",
+            "batchNo": "XA61",
+            "amount": 80
+          },
+          {
+            "orderNo": "X1",
+            "batchNo": "XB51",
+            "amount": 70
+          }
+        ],
+        "owners": {},
+        "related": []
+      }
+    ]
+  },
+  "enums": [],
+  "practices": [
+    {
+      "id": "form-errors",
+      "version": "2.0.0",
+      "hash": "9d5cda1d2ebd5b3773452acf6af865d621df089c6941b177c008d7377800cff2",
+      "origin": "pinned",
+      "title": [
+        "表单纠错与输入保留",
+        "Correct input without losing work"
+      ],
+      "check": [
+        "漏填一个必填项，另一项填零。修正后只保存一次，重开核对两个值及单位。",
+        "Leave one required field empty while keeping another at zero. Correct the error, save once, reopen and verify both values and their units."
+      ],
+      "sources": [
+        {
+          "label": "W3C · WCAG 2.2 SC 3.3.1",
+          "url": "https://www.w3.org/WAI/WCAG22/Understanding/error-identification.html"
+        }
+      ]
+    }
+  ],
+  "inputs": {
+    "action.batch.receive": {
+      "input.action.batch.receive.batchNo": "XB51",
+      "input.action.batch.receive.vaccine": "猫三联疫苗",
+      "input.action.batch.receive.unitPrice": 50,
+      "input.action.batch.receive.remainingDoses": 1
+    },
+    "action.order.register": {
+      "input.action.order.register.orderNo": "X3",
+      "input.action.order.register.pet": "布丁",
+      "input.action.order.register.vaccine": "猫三联疫苗",
+      "input.action.order.register.batchNo": "XA61",
+      "input.action.order.register.vaccinationDate": "2026-12-16",
+      "input.action.order.register.doseCount": 1
+    },
+    "action.order.confirm": {
+      "input.action.order.confirm.orderNo": "X2"
+    },
+    "action.order.cancel": {
+      "input.action.order.cancel.orderNo": "X3"
+    }
+  },
+  "history": [
+    {
+      "id": "ffe0f082-bea9-458d-a3f3-066fd6140e7d",
+      "kind": "command",
+      "workingRevision": 2,
+      "at": "2026-12-16T12:41:39.491Z",
+      "roleId": "role.nurse",
+      "operationId": "action.batch.receive",
+      "label": "Receive vaccine batch",
+      "status": "allowed",
+      "before": "430016416725482b7df5f40a32235c23eb3b374b16ee2363e996822bf0d0b758",
+      "after": "5e545e3136fcf94f83f647a90d1f70d813e0297997344e1411b171fa900d4e76",
+      "notices": [],
+      "reasonCodes": [],
+      "diagnostics": []
+    },
+    {
+      "id": "b7c31bf9-6041-42dc-9b5a-dfcff2daef86",
+      "kind": "command",
+      "workingRevision": 2,
+      "at": "2026-12-16T12:41:40.508Z",
+      "roleId": "role.nurse",
+      "operationId": "action.order.register",
+      "label": "Register vaccination order",
+      "status": "allowed",
+      "before": "5e545e3136fcf94f83f647a90d1f70d813e0297997344e1411b171fa900d4e76",
+      "after": "505b48bf381367c16ed8a1396d2646cdc552eed1b77e6d19555ccf612df5590f",
+      "notices": [],
+      "reasonCodes": [],
+      "diagnostics": []
+    },
+    {
+      "id": "dab0756e-737e-462c-a428-14d64adf34a5",
+      "kind": "command",
+      "workingRevision": 2,
+      "at": "2026-12-16T12:41:40.688Z",
+      "roleId": "role.nurse",
+      "operationId": "action.order.confirm",
+      "label": "Confirm vaccination order",
+      "status": "allowed",
+      "before": "505b48bf381367c16ed8a1396d2646cdc552eed1b77e6d19555ccf612df5590f",
+      "after": "7a067dd24c5fc3c425220bb5a2c2764006681676d76ed4a23c157cfa79b7e36b",
+      "notices": [],
+      "reasonCodes": [],
+      "diagnostics": []
+    },
+    {
+      "id": "faa6478c-b5a2-4aab-88fc-28535cc0c1b7",
+      "kind": "command",
+      "workingRevision": 2,
+      "at": "2026-12-16T12:41:44.450Z",
+      "roleId": "role.nurse",
+      "operationId": "action.batch.receive",
+      "label": "Receive vaccine batch",
+      "status": "allowed",
+      "before": "7a067dd24c5fc3c425220bb5a2c2764006681676d76ed4a23c157cfa79b7e36b",
+      "after": "adf676035267f806071f444f1bf679a226c11b644484bbb2b6e216731e79209c",
+      "notices": [],
+      "reasonCodes": [],
+      "diagnostics": []
+    },
+    {
+      "id": "b927ef29-5b46-44cc-ad7b-56621440a5c4",
+      "kind": "command",
+      "workingRevision": 2,
+      "at": "2026-12-16T12:41:44.624Z",
+      "roleId": "role.nurse",
+      "operationId": "action.order.register",
+      "label": "Register vaccination order",
+      "status": "allowed",
+      "before": "adf676035267f806071f444f1bf679a226c11b644484bbb2b6e216731e79209c",
+      "after": "d67f491c58bef3fd143baeccbb9b504ce12e5042fbdfaf13cea60bbaaed6d1d8",
+      "notices": [],
+      "reasonCodes": [],
+      "diagnostics": []
+    },
+    {
+      "id": "0e62a00d-3db7-40a7-a2bb-823e5e254ff6",
+      "kind": "command",
+      "workingRevision": 2,
+      "at": "2026-12-16T12:41:44.806Z",
+      "roleId": "role.nurse",
+      "operationId": "action.order.confirm",
+      "label": "Confirm vaccination order",
+      "status": "allowed",
+      "before": "d67f491c58bef3fd143baeccbb9b504ce12e5042fbdfaf13cea60bbaaed6d1d8",
+      "after": "49e5aa02d4dae44086d17f8d5ac4c0ec76039a3a78511d93e4e269900b05c134",
+      "notices": [],
+      "reasonCodes": [],
+      "diagnostics": []
+    },
+    {
+      "id": "6b87df83-ad5a-451f-b19f-478a197bdfa2",
+      "kind": "command",
+      "workingRevision": 2,
+      "at": "2026-12-16T12:41:48.289Z",
+      "roleId": "role.nurse",
+      "operationId": "action.order.register",
+      "label": "Register vaccination order",
+      "status": "allowed",
+      "before": "49e5aa02d4dae44086d17f8d5ac4c0ec76039a3a78511d93e4e269900b05c134",
+      "after": "d1e1f5e9074d6496e25792ba123d11d38cd0dd2f4ddb15655f18812f4cfea5a2",
+      "notices": [],
+      "reasonCodes": [],
+      "diagnostics": []
+    },
+    {
+      "id": "dcac4835-fd99-4f12-890f-a89231ab27b5",
+      "kind": "command",
+      "workingRevision": 2,
+      "at": "2026-12-16T12:41:48.474Z",
+      "roleId": "role.nurse",
+      "operationId": "action.order.confirm",
+      "label": "Confirm vaccination order",
+      "status": "denied",
+      "before": "d1e1f5e9074d6496e25792ba123d11d38cd0dd2f4ddb15655f18812f4cfea5a2",
+      "after": "d1e1f5e9074d6496e25792ba123d11d38cd0dd2f4ddb15655f18812f4cfea5a2",
+      "notices": [],
+      "reasonCodes": [
+        "GUARD_DENIED"
+      ],
+      "diagnostics": []
+    },
+    {
+      "id": "efdd0f52-695d-403d-b8f5-ed11b3590b37",
+      "kind": "command",
+      "workingRevision": 2,
+      "at": "2026-12-16T12:41:50.286Z",
+      "roleId": "role.nurse",
+      "operationId": "action.order.register",
+      "label": "Register vaccination order",
+      "status": "allowed",
+      "before": "d1e1f5e9074d6496e25792ba123d11d38cd0dd2f4ddb15655f18812f4cfea5a2",
+      "after": "6c2d50a1b73f977da3285a76e259bac52651eebbf40eeb748083a8ebfddb672c",
+      "notices": [],
+      "reasonCodes": [],
+      "diagnostics": []
+    },
+    {
+      "id": "c1b83b5f-326b-4003-86ac-c221899e40a5",
+      "kind": "command",
+      "workingRevision": 2,
+      "at": "2026-12-16T12:41:50.464Z",
+      "roleId": "role.nurse",
+      "operationId": "action.order.cancel",
+      "label": "Cancel unconfirmed vaccination order",
+      "status": "allowed",
+      "before": "6c2d50a1b73f977da3285a76e259bac52651eebbf40eeb748083a8ebfddb672c",
+      "after": "1cfa4cd0e8f5698322bb308f8ea3ef10c81569ed12cd755d09b18b09b834eb5c",
+      "notices": [],
+      "reasonCodes": [],
+      "diagnostics": []
+    }
+  ],
+  "last": {
+    "id": "c1b83b5f-326b-4003-86ac-c221899e40a5",
+    "kind": "command",
+    "workingRevision": 2,
+    "at": "2026-12-16T12:41:50.464Z",
+    "roleId": "role.nurse",
+    "operationId": "action.order.cancel",
+    "label": "Cancel unconfirmed vaccination order",
+    "status": "allowed",
+    "before": "6c2d50a1b73f977da3285a76e259bac52651eebbf40eeb748083a8ebfddb672c",
+    "after": "1cfa4cd0e8f5698322bb308f8ea3ef10c81569ed12cd755d09b18b09b834eb5c",
+    "notices": [],
+    "reasonCodes": [],
+    "diagnostics": []
+  },
+  "provisional": [],
+  "facts": [],
+  "worldHash": "1cfa4cd0e8f5698322bb308f8ea3ef10c81569ed12cd755d09b18b09b834eb5c"
+}

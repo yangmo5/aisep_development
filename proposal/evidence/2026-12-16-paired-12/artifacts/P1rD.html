@@ -1,0 +1,1974 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小织坊 · 组织图校核台</title>
+<style>
+  :root{
+    --bg:#f1ece1;
+    --bg-2:#e8e0d1;
+    --card:#fffdf8;
+    --card-2:#f8f3e9;
+    --ink:#20302e;
+    --ink-soft:#55635f;
+    --muted:#8b897b;
+    --line:#ddd4c4;
+    --line-strong:#cbbfa9;
+    --teal:#275752;
+    --teal-dark:#1b413d;
+    --teal-soft:#e2eeea;
+    --terracotta:#c5533d;
+    --terracotta-soft:#f7e5df;
+    --amber:#c9851c;
+    --amber-soft:#fbf0d8;
+    --green:#2f7a57;
+    --green-soft:#e3f1e9;
+    --red:#b83a2c;
+    --red-soft:#f9e3df;
+    --shadow:0 10px 30px rgba(54,43,29,.07), 0 2px 6px rgba(54,43,29,.04);
+    --radius:16px;
+    --cell:22px;
+    --sans:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+    --serif:ui-serif,Georgia,"Songti SC","STSong","SimSun",serif;
+    --mono:"Cascadia Mono","SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;
+    min-height:100vh;
+    color:var(--ink);
+    background-color:var(--bg);
+    background-image:
+      radial-gradient(circle at 8% -8%, rgba(197,83,61,.10), transparent 34%),
+      radial-gradient(circle at 96% 4%, rgba(39,87,82,.09), transparent 32%),
+      linear-gradient(90deg, rgba(39,87,82,.032) 1px, transparent 1px),
+      linear-gradient(0deg, rgba(197,83,61,.022) 1px, transparent 1px);
+    background-size:auto, auto, 28px 28px, 28px 28px;
+    font-family:var(--sans);
+    -webkit-font-smoothing:antialiased;
+  }
+  button,input,select,textarea{font:inherit;}
+  button{color:inherit;}
+
+  .topbar{
+    max-width:1480px;
+    margin:0 auto;
+    padding:22px 24px 10px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:18px;
+    flex-wrap:wrap;
+  }
+  .brand{display:flex;align-items:center;gap:13px;min-width:0;}
+  .brand-mark{
+    width:46px;height:46px;flex:none;border-radius:13px;
+    background:var(--card);
+    border:1px solid var(--line);
+    box-shadow:0 5px 16px rgba(54,43,29,.08);
+    display:grid;place-items:center;
+  }
+  .brand-mark svg{display:block;}
+  .brand h1{
+    margin:0;
+    font-family:var(--serif);
+    font-size:22px;
+    line-height:1.2;
+    letter-spacing:.02em;
+    font-weight:700;
+  }
+  .brand p{margin:4px 0 0;font-size:12.5px;color:var(--ink-soft);}
+
+  .profile-panel{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;}
+  .save-indicator{
+    display:inline-flex;align-items:center;gap:6px;
+    padding:5px 10px;border-radius:999px;
+    border:1px solid var(--line);
+    background:rgba(255,253,248,.72);
+    color:var(--ink-soft);
+    font-size:11.5px;white-space:nowrap;
+  }
+  .save-indicator .dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(47,122,87,.13);flex:none;}
+  .save-indicator.error{color:var(--red);border-color:#e6bdb5;background:#fff8f6;}
+  .save-indicator.error .dot{background:var(--red);box-shadow:0 0 0 3px rgba(184,58,44,.12);}
+  .profile-controls{
+    display:flex;align-items:center;gap:6px;
+    padding:6px 8px;
+    border:1px solid var(--line);
+    border-radius:14px;
+    background:var(--card);
+    box-shadow:0 2px 8px rgba(54,43,29,.04);
+  }
+  .profile-label{font-size:11px;color:var(--muted);margin-left:3px;white-space:nowrap;}
+  .profile-controls select{
+    appearance:none;-webkit-appearance:none;
+    border:1px solid var(--line-strong);
+    background:var(--card-2);
+    color:var(--ink);
+    border-radius:9px;
+    padding:6px 26px 6px 9px;
+    font-size:12px;font-weight:600;
+    cursor:pointer;
+    outline:none;
+    background-image:linear-gradient(45deg,transparent 50%,var(--ink-soft) 50%),linear-gradient(135deg,var(--ink-soft) 50%,transparent 50%);
+    background-position:calc(100% - 13px) 50%,calc(100% - 9px) 50%;
+    background-size:4px 4px,4px 4px;
+    background-repeat:no-repeat;
+    max-width:160px;
+  }
+  .profile-controls select:focus-visible{border-color:var(--teal);box-shadow:0 0 0 3px rgba(39,87,82,.12);}
+
+  .btn{
+    border:1px solid var(--line-strong);
+    background:var(--card);
+    color:var(--ink);
+    border-radius:10px;
+    padding:8px 12px;
+    font-size:12.5px;font-weight:600;
+    line-height:1.2;
+    cursor:pointer;
+    transition:background .15s,border-color .15s,color .15s,box-shadow .15s,transform .08s;
+    white-space:nowrap;
+  }
+  .btn:hover{background:#f8f2e7;border-color:#b9ab93;}
+  .btn:active{transform:translateY(1px);}
+  .btn:focus-visible{outline:3px solid rgba(39,87,82,.24);outline-offset:1px;}
+  .btn:disabled{opacity:.42;cursor:not-allowed;transform:none;}
+  .btn.primary{background:var(--teal);border-color:var(--teal);color:#fffdf8;}
+  .btn.primary:hover{background:var(--teal-dark);border-color:var(--teal-dark);}
+  .btn.primary-soft{background:var(--teal-soft);border-color:#c6dcd5;color:var(--teal-dark);}
+  .btn.primary-soft:hover{background:#d5e8e2;border-color:#afcfc5;}
+  .btn.ghost{background:transparent;border-color:transparent;color:var(--ink-soft);}
+  .btn.ghost:hover{background:#f0eadd;border-color:transparent;}
+  .btn.ghost-danger{background:transparent;border-color:transparent;color:var(--terracotta);}
+  .btn.ghost-danger:hover{background:var(--terracotta-soft);border-color:transparent;}
+  .btn.danger{background:var(--red);border-color:var(--red);color:#fff;}
+  .btn.danger:hover{background:#982e23;border-color:#982e23;}
+  .btn.small{padding:6px 9px;font-size:11.5px;border-radius:8px;}
+
+  .layout{
+    max-width:1480px;
+    margin:0 auto;
+    padding:12px 24px 30px;
+    display:grid;
+    grid-template-columns:350px minmax(0,1fr);
+    gap:20px;
+    align-items:start;
+  }
+  .sidebar{display:flex;flex-direction:column;gap:16px;min-width:0;}
+  .main-col{display:flex;flex-direction:column;gap:16px;min-width:0;}
+
+  .card{
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    box-shadow:var(--shadow);
+    padding:18px;
+    min-width:0;
+  }
+  .card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:14px;}
+  .eyebrow{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:3px;}
+  .card h2{font-family:var(--serif);font-size:17px;line-height:1.25;margin:0;font-weight:700;}
+  .link-btn{border:0;background:transparent;color:var(--teal);font-size:11.5px;font-weight:600;cursor:pointer;padding:3px 0;text-decoration:underline;text-underline-offset:3px;}
+  .link-btn:hover{color:var(--teal-dark);}
+
+  textarea#matrixInput{
+    width:100%;
+    min-height:218px;
+    resize:vertical;
+    border:1px solid var(--line-strong);
+    border-radius:12px;
+    background:#fbf8f1;
+    color:#1e2d2b;
+    padding:12px 13px;
+    font-family:var(--mono);
+    font-size:13px;
+    line-height:1.7;
+    letter-spacing:.035em;
+    tab-size:2;
+    outline:none;
+    transition:border-color .15s,box-shadow .15s,background .15s;
+  }
+  textarea#matrixInput::placeholder{color:#aaa18f;letter-spacing:0;}
+  textarea#matrixInput:focus{
+    border-color:var(--teal);
+    background:#fffdf8;
+    box-shadow:0 0 0 3px rgba(39,87,82,.12);
+  }
+  .help-box{
+    margin-top:10px;
+    padding:10px 12px;
+    border:1px dashed var(--line-strong);
+    border-radius:10px;
+    background:var(--card-2);
+    color:var(--ink-soft);
+    font-size:11.5px;
+    line-height:1.75;
+  }
+  .help-box[hidden]{display:none;}
+  .help-box code{
+    font-family:var(--mono);
+    font-size:11px;
+    background:#fffdf8;
+    border:1px solid var(--line);
+    border-radius:4px;
+    padding:1px 4px;
+    color:var(--ink);
+  }
+  .btn-row{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap;}
+  .parse-status{
+    display:flex;align-items:flex-start;gap:7px;
+    margin-top:10px;
+    min-height:18px;
+    color:var(--ink-soft);
+    font-size:11.5px;
+    line-height:1.55;
+  }
+  .parse-status .status-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none;margin-top:4px;}
+  .parse-status.ok{color:#2d684d;}
+  .parse-status.ok .status-dot{background:var(--green);}
+  .parse-status.error{color:var(--red);}
+  .parse-status.error .status-dot{background:var(--red);}
+  .parse-status.warn{color:#8d5e0e;}
+  .parse-status.warn .status-dot{background:var(--amber);}
+
+  /* ---- 交互与结果区域 ---- */
+  .save-indicator.saving{color:#8d5e0e;border-color:#ead4a9;background:#fffaf0;}
+  .save-indicator.saving .dot{background:var(--amber);box-shadow:0 0 0 3px rgba(201,133,28,.13);}
+  .profile-controls{flex-wrap:wrap;}
+  .profile-controls .btn.small{padding:5px 7px;font-size:11px;}
+  .profile-controls select{min-width:96px;}
+
+  .help-box strong{color:var(--ink);font-weight:700;}
+  .help-box .line{display:block;}
+  .help-box .line + .line{margin-top:3px;}
+
+  .settings-label{display:block;font-size:12px;font-weight:700;color:var(--ink);margin-bottom:7px;}
+  .field-row{display:flex;align-items:center;gap:8px;}
+  .field-row input[type="number"]{
+    width:92px;
+    border:1px solid var(--line-strong);
+    border-radius:9px;
+    background:#fbf8f1;
+    color:var(--ink);
+    padding:8px 10px;
+    font-family:var(--mono);
+    font-size:13px;
+    font-weight:600;
+    outline:none;
+  }
+  .field-row input[type="number"]:focus{border-color:var(--teal);box-shadow:0 0 0 3px rgba(39,87,82,.12);background:#fffdf8;}
+  .field-row .unit{font-size:12px;color:var(--ink-soft);}
+  .field-hint{margin:8px 0 0;font-size:11.5px;line-height:1.65;color:var(--muted);}
+  .field-hint.compact{margin-top:0;}
+
+  .record-count{
+    flex:none;font-size:11px;font-weight:700;color:var(--teal-dark);
+    background:var(--teal-soft);border:1px solid #c6dcd5;border-radius:999px;padding:3px 8px;
+    white-space:nowrap;
+  }
+  .record-list{display:flex;flex-direction:column;gap:7px;margin-top:10px;max-height:300px;overflow:auto;padding-right:2px;}
+  .record-item{
+    width:100%;text-align:left;border:1px solid var(--line);background:var(--card-2);
+    border-radius:10px;padding:9px 10px;cursor:pointer;
+    display:flex;flex-direction:column;gap:4px;
+    transition:border-color .15s,background .15s,box-shadow .15s;
+  }
+  .record-item:hover{border-color:#b9c7bf;background:#fbf8f0;}
+  .record-item.active{border-color:#9dc1b7;background:var(--teal-soft);box-shadow:inset 3px 0 0 var(--teal);}
+  .record-item:focus-visible{outline:3px solid rgba(39,87,82,.24);outline-offset:1px;}
+  .record-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;}
+  .record-name{font-size:12.5px;font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .record-status{font-size:10px;font-weight:700;border-radius:999px;padding:2px 6px;white-space:nowrap;flex:none;}
+  .record-status.idle{color:var(--muted);background:#ede7da;}
+  .record-status.pass{color:#256044;background:var(--green-soft);}
+  .record-status.warn{color:#84580d;background:var(--amber-soft);}
+  .record-status.error{color:#9a3024;background:var(--red-soft);}
+  .record-meta{font-size:10.5px;color:var(--muted);line-height:1.4;}
+
+  .status-pill{
+    flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:4px 9px;
+    border:1px solid var(--line);background:var(--card-2);color:var(--ink-soft);white-space:nowrap;
+  }
+  .status-pill.pass{color:#256044;border-color:#c4dfd0;background:var(--green-soft);}
+  .status-pill.warn{color:#84580d;border-color:#ead4a9;background:var(--amber-soft);}
+  .status-pill.error{color:#9a3024;border-color:#e6bdb5;background:var(--red-soft);}
+
+  .result-banner{
+    display:flex;align-items:flex-start;gap:12px;
+    padding:13px 14px;border:1px solid var(--line);border-radius:12px;
+    background:var(--card-2);margin-bottom:14px;
+  }
+  .result-banner.empty{color:var(--ink-soft);}
+  .result-banner.pass{background:var(--green-soft);border-color:#c4dfd0;color:#245a40;}
+  .result-banner.warn{background:var(--amber-soft);border-color:#ead4a9;color:#7b510b;}
+  .result-banner.error{background:var(--red-soft);border-color:#e6bdb5;color:#922d22;}
+  .banner-icon{
+    width:28px;height:28px;border-radius:50%;flex:none;
+    display:grid;place-items:center;font-weight:800;font-size:15px;
+    background:rgba(255,255,255,.72);border:1px solid rgba(32,48,46,.10);
+  }
+  .result-banner strong{display:block;font-size:13.5px;line-height:1.35;margin-top:1px;}
+  .result-banner p{margin:4px 0 0;font-size:12px;line-height:1.6;opacity:.9;}
+
+  .stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;}
+  .stat-card{
+    border:1px solid var(--line);border-radius:12px;background:var(--card-2);
+    padding:11px 12px;min-width:0;
+    display:flex;flex-direction:column;gap:3px;
+  }
+  .stat-card.warn{border-color:#ead4a9;background:#fffaf0;}
+  .stat-label{font-size:10.5px;font-weight:700;color:var(--muted);letter-spacing:.02em;}
+  .stat-value{font-family:var(--serif);font-size:21px;line-height:1.15;color:var(--ink);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .stat-card.warn .stat-value{color:#8d5e0e;}
+  .stat-meta{font-size:10.5px;color:var(--muted);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+  .preview-head{align-items:center;flex-wrap:wrap;}
+  .legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:var(--ink-soft);font-size:11.5px;}
+  .legend-item{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;}
+  .swatch{width:14px;height:14px;border-radius:4px;display:inline-block;border:1px solid rgba(32,48,46,.14);}
+  .swatch.warp{background:linear-gradient(90deg,#234f4a 0,#2d635d 45%,#234f4a 100%);}
+  .swatch.weft{background:linear-gradient(0deg,#e5dac5 0,#f7f0e2 45%,#e5dac5 100%);}
+
+  .grid-wrap{
+    border:1px solid var(--line);border-radius:12px;background:#fbf8f1;
+    padding:12px;overflow:auto;max-height:560px;min-height:150px;
+    position:relative;
+  }
+  .grid-wrap::-webkit-scrollbar{height:9px;width:9px;}
+  .grid-wrap::-webkit-scrollbar-thumb{background:#cfc4b0;border-radius:9px;}
+  .grid-wrap::-webkit-scrollbar-track{background:transparent;}
+  .weave-grid{display:grid;gap:2px;width:max-content;margin:0 auto;}
+  .axis-label{
+    width:34px;height:var(--cell);display:grid;place-items:center;
+    font-family:var(--mono);font-size:10px;color:var(--muted);user-select:none;
+    background:#fbf8f1;
+  }
+  .axis-label.axis-col{font-weight:700;color:var(--ink-soft);position:sticky;top:0;z-index:1;}
+  .axis-label.axis-row{font-weight:700;color:var(--ink-soft);position:sticky;left:0;z-index:2;}
+  .axis-corner{width:34px;height:var(--cell);position:sticky;left:0;top:0;z-index:3;background:#fbf8f1;}
+  .weave-cell{
+    width:var(--cell);height:var(--cell);border-radius:3px;cursor:pointer;
+    transition:outline-color .1s,filter .1s;outline:0 solid transparent;
+  }
+  .weave-cell.warp{background:linear-gradient(90deg,#234f4a 0,#2d635d 45%,#234f4a 100%);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);}
+  .weave-cell.weft{background:linear-gradient(0deg,#e5dac5 0,#f7f0e2 45%,#e5dac5 100%);box-shadow:inset 0 0 0 1px rgba(160,145,118,.26);}
+  .weave-cell:hover{outline:2px solid var(--terracotta);outline-offset:1px;filter:brightness(1.06);z-index:4;}
+  .cell-status{margin-top:10px;min-height:18px;font-size:11.5px;line-height:1.55;color:var(--muted);}
+
+  .empty-state{
+    min-height:170px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:5px;text-align:center;color:var(--muted);padding:20px;
+  }
+  .empty-state strong{font-size:13px;color:var(--ink-soft);}
+  .empty-state span{font-size:11.5px;line-height:1.6;}
+  .empty-state .empty-icon{font-size:25px;line-height:1;opacity:.65;margin-bottom:2px;}
+  .empty-state.error-state strong{color:var(--red);}
+  .empty-mini{
+    padding:16px;border:1px dashed var(--line-strong);border-radius:10px;
+    background:var(--card-2);color:var(--muted);font-size:12px;line-height:1.65;text-align:center;
+  }
+
+  .check-list{display:flex;flex-direction:column;gap:8px;}
+  .check-item{
+    display:flex;align-items:flex-start;gap:10px;padding:10px 12px;
+    border:1px solid var(--line);border-radius:10px;background:var(--card-2);
+  }
+  .check-item.pass{border-color:#cfe0d6;background:#f4faf6;}
+  .check-item.warn{border-color:#ead4a9;background:#fffaf0;}
+  .check-item.error{border-color:#e6bdb5;background:#fff8f6;}
+  .check-item.info{border-color:#cfdcd8;background:#f4f9f7;}
+  .check-badge{
+    width:22px;height:22px;border-radius:50%;flex:none;
+    display:grid;place-items:center;font-size:12px;font-weight:800;line-height:1;
+    background:#e9e1d2;color:var(--ink-soft);
+  }
+  .check-item.pass .check-badge{background:var(--green);color:#fff;}
+  .check-item.warn .check-badge{background:var(--amber);color:#fff;}
+  .check-item.error .check-badge{background:var(--red);color:#fff;}
+  .check-item.info .check-badge{background:var(--teal);color:#fff;}
+  .check-body{min-width:0;flex:1;}
+  .check-title{font-size:12.5px;font-weight:700;color:var(--ink);line-height:1.4;}
+  .check-detail{margin-top:3px;font-size:11.5px;line-height:1.65;color:var(--ink-soft);}
+  .issue-list{margin:6px 0 0;padding-left:18px;color:var(--ink-soft);font-size:11.5px;line-height:1.65;}
+  .issue-list li + li{margin-top:2px;}
+
+  .card.pulse{animation:cardPulse .55s ease-out;}
+  @keyframes cardPulse{
+    0%{box-shadow:0 0 0 0 rgba(39,87,82,.30),var(--shadow);}
+    100%{box-shadow:0 0 0 10px rgba(39,87,82,0),var(--shadow);}
+  }
+
+  /* ---- 方案命名 / 删除对话框 ---- */
+  .profile-dialog{
+    border:1px solid var(--line);border-radius:16px;padding:0;
+    width:min(420px,calc(100vw - 32px));
+    background:var(--card);color:var(--ink);
+    box-shadow:0 24px 60px rgba(32,48,46,.25);
+  }
+  .profile-dialog::backdrop{background:rgba(32,48,46,.34);backdrop-filter:blur(2px);}
+  .dialog-form{padding:20px;}
+  .dialog-form h3{margin:0;font-family:var(--serif);font-size:18px;line-height:1.3;}
+  .dialog-message{margin:8px 0 0;font-size:12.5px;line-height:1.65;color:var(--ink-soft);}
+  .dialog-message[hidden],.dialog-field[hidden]{display:none;}
+  .dialog-field{display:block;margin-top:14px;}
+  .dialog-field span{display:block;font-size:11.5px;font-weight:700;color:var(--ink-soft);margin-bottom:6px;}
+  .dialog-field input{
+    width:100%;border:1px solid var(--line-strong);border-radius:10px;
+    background:#fbf8f1;color:var(--ink);padding:10px 11px;font-size:13px;outline:none;
+  }
+  .dialog-field input:focus{border-color:var(--teal);box-shadow:0 0 0 3px rgba(39,87,82,.12);background:#fffdf8;}
+  .dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;}
+
+  @media (max-width:1040px){
+    .layout{grid-template-columns:1fr;}
+    .sidebar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;}
+    .sidebar > .card:first-child{grid-column:1 / -1;}
+    .stat-grid{grid-template-columns:repeat(4,minmax(0,1fr));}
+  }
+  @media (max-width:720px){
+    .topbar{padding:16px 14px 8px;gap:12px;}
+    .layout{padding:10px 14px 24px;gap:14px;}
+    .sidebar{display:flex;}
+    .profile-panel{justify-content:flex-start;width:100%;}
+    .profile-controls{width:100%;}
+    .profile-controls select{flex:1;max-width:none;}
+    .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+    .card{padding:15px;}
+    .brand h1{font-size:19px;}
+  }
+  @media (prefers-reduced-motion:reduce){
+    html{scroll-behavior:auto;}
+    *{transition:none!important;animation:none!important;}
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+        <rect x="2" y="2" width="22" height="22" rx="4" stroke="#275752" stroke-width="1.7"/>
+        <path d="M8 3v20M13 3v20M18 3v20M3 8h20M3 13h20M3 18h20" stroke="#cbbfa9" stroke-width="1.1"/>
+        <rect x="8" y="3" width="5" height="5" fill="#275752"/>
+        <rect x="13" y="8" width="5" height="5" fill="#275752"/>
+        <rect x="18" y="13" width="5" height="5" fill="#275752"/>
+        <rect x="3" y="18" width="5" height="5" fill="#c5533d"/>
+      </svg>
+    </div>
+    <div>
+      <h1>小织坊 · 组织图校核台</h1>
+      <p>组织矩阵录入、经纬交织校核与本地方案保存</p>
+    </div>
+  </div>
+
+  <div class="profile-panel">
+    <div class="save-indicator" id="saveIndicator" role="status" aria-live="polite">
+      <span class="dot"></span><span id="saveText">已保存到本机</span>
+    </div>
+    <div class="profile-controls">
+      <span class="profile-label">方案</span>
+      <select id="profileSelect" aria-label="选择方案"></select>
+      <button type="button" class="btn small" id="newProfileBtn" title="新建一个空白方案">＋ 新建</button>
+      <button type="button" class="btn small" id="renameProfileBtn" title="重命名当前方案">重命名</button>
+      <button type="button" class="btn small ghost-danger" id="deleteProfileBtn" title="删除当前方案">删除</button>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <section class="card" aria-labelledby="inputTitle">
+      <div class="card-heading">
+        <div>
+          <span class="eyebrow">Matrix Input</span>
+          <h2 id="inputTitle">组织图录入</h2>
+        </div>
+        <button type="button" class="link-btn" id="exampleBtn" title="点击循环切换示例矩阵">填入示例</button>
+      </div>
+
+      <textarea id="matrixInput" spellcheck="false" autocomplete="off" autocapitalize="off"
+        placeholder="示例：&#10;1 1 0 0&#10;0 1 1 0&#10;0 0 1 1&#10;1 0 0 1"
+        aria-label="组织图矩阵输入"></textarea>
+
+      <div class="help-box" id="helpBox">
+        <span class="line"><strong>录入格式</strong>：每行代表一纬（向下为第 1、2…纬），每列代表一经（向右为第 1、2…经）。</span>
+        <span class="line">支持 <code>1</code>/<code>0</code>、<code>X</code>/<code>.</code>、<code>■</code>/<code>□</code> 或 <code>经</code>/<code>纬</code>，空格可省略，也可用逗号分隔。</span>
+        <span class="line"><code>1</code> / <code>X</code> / <code>经</code> = 经组织点（经纱浮于纬纱上方）；<code>0</code> / <code>.</code> / <code>纬</code> = 纬组织点。</span>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="checkBtn">解析并校核</button>
+        <button type="button" class="btn primary-soft" id="saveBtn">保存方案</button>
+        <button type="button" class="btn ghost-danger" id="clearBtn">清空</button>
+      </div>
+
+      <div class="parse-status" id="parseStatus">
+        <span class="status-dot"></span>
+        <span id="parseStatusText">等待输入组织图矩阵。</span>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="settingsTitle">
+      <div class="card-heading">
+        <div>
+          <span class="eyebrow">Check Rules</span>
+          <h2 id="settingsTitle">校核设置</h2>
+        </div>
+      </div>
+      <label class="settings-label" for="maxFloatInput">最大允许浮长</label>
+      <div class="field-row">
+        <input id="maxFloatInput" type="number" min="0" max="99" step="1" value="4" inputmode="numeric">
+        <span class="unit">个组织点</span>
+      </div>
+      <p class="field-hint">浮长按组织循环边界连续计算；超过上限时给出提醒，设为 0 可关闭浮长检查。</p>
+    </section>
+
+    <section class="card" aria-labelledby="recordsTitle">
+      <div class="card-heading">
+        <div>
+          <span class="eyebrow">Local Records</span>
+          <h2 id="recordsTitle">方案记录</h2>
+        </div>
+        <span class="record-count" id="recordCount">1 个</span>
+      </div>
+      <p class="field-hint compact">所有方案自动保存在当前浏览器本地，刷新页面后会自动恢复。</p>
+      <div class="record-list" id="profileList"></div>
+    </section>
+  </aside>
+
+  <main class="main-col">
+    <section class="card" id="summaryCard" aria-labelledby="summaryTitle">
+      <div class="card-heading">
+        <div>
+          <span class="eyebrow">Verification</span>
+          <h2 id="summaryTitle">校核结果</h2>
+        </div>
+        <span class="status-pill idle" id="summaryPill">待录入</span>
+      </div>
+      <div class="result-banner empty" id="resultBanner">
+        <div class="banner-icon">i</div>
+        <div><strong>等待录入组织图</strong><p>在左侧输入经纬矩阵，系统会自动解析并显示校核结果。</p></div>
+      </div>
+      <div class="stat-grid" id="statGrid"></div>
+    </section>
+
+    <section class="card" aria-labelledby="previewTitle">
+      <div class="card-heading preview-head">
+        <div>
+          <span class="eyebrow">Weave Preview</span>
+          <h2 id="previewTitle">组织图预览</h2>
+        </div>
+        <div class="legend" aria-label="图例">
+          <span class="legend-item"><span class="swatch warp"></span>经组织点</span>
+          <span class="legend-item"><span class="swatch weft"></span>纬组织点</span>
+        </div>
+      </div>
+      <div class="grid-wrap" id="gridWrap"></div>
+      <div class="cell-status" id="cellStatus">录入矩阵后在此预览；点击格子可切换经/纬组织点。</div>
+    </section>
+
+    <section class="card" aria-labelledby="checksTitle">
+      <div class="card-heading">
+        <div>
+          <span class="eyebrow">Check Details</span>
+          <h2 id="checksTitle">校核明细</h2>
+        </div>
+      </div>
+      <div class="check-list" id="checkList"></div>
+    </section>
+  </main>
+</div>
+
+<dialog class="profile-dialog" id="profileDialog" aria-labelledby="dialogTitle">
+  <form class="dialog-form" id="dialogForm">
+    <h3 id="dialogTitle">方案</h3>
+    <p class="dialog-message" id="dialogMessage"></p>
+    <label class="dialog-field" id="dialogField">
+      <span>方案名称</span>
+      <input id="dialogInput" type="text" maxlength="40" autocomplete="off" placeholder="输入方案名称">
+    </label>
+    <div class="dialog-actions">
+      <button type="button" class="btn" id="dialogCancel">取消</button>
+      <button type="submit" class="btn primary" id="dialogConfirm">确定</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(function(){
+  'use strict';
+
+  const STORAGE_KEY = 'xiaozhifang.weave-check.v1';
+  const LEGACY_KEYS = [
+    'xiaozhifang-weave-check',
+    'weaveCheckState',
+    'weave-check-state',
+    'weaveDraftChecker',
+    'weave-check-data',
+    'weaveChecker',
+    'weaveMatrixChecker'
+  ];
+  const MAX_DIM = 120;
+  const DEFAULT_MAX_FLOAT = 4;
+  const SEPARATOR_RE = /[\s,，;；|、\t]+/;
+  const WARP_TOKENS = new Set([
+    '1','x','*','#','+','■','●','经','经浮','经组织点','浮','上','true','yes','y','warp','黑','黑格'
+  ]);
+  const WEFT_TOKENS = new Set([
+    '0','.','-','_','□','○','·','o','纬','纬浮','纬组织点','沉','下','false','no','n','weft','白','白格'
+  ]);
+  const EXAMPLES = [
+    { name:'2/2 斜纹', matrix:'1 1 0 0\n0 1 1 0\n0 0 1 1\n1 0 0 1' },
+    { name:'平纹', matrix:'1 0\n0 1' },
+    { name:'2/1 斜纹', matrix:'1 1 0\n0 1 1\n1 0 1' },
+    { name:'五枚缎纹', matrix:'1 0 0 0 0\n0 0 1 0 0\n0 0 0 0 1\n0 1 0 0 0\n0 0 0 1 0' }
+  ];
+
+  const $ = function(sel){ return document.querySelector(sel); };
+  const els = {
+    matrixInput: $('#matrixInput'),
+    exampleBtn: $('#exampleBtn'),
+    helpBox: $('#helpBox'),
+    checkBtn: $('#checkBtn'),
+    saveBtn: $('#saveBtn'),
+    clearBtn: $('#clearBtn'),
+    parseStatus: $('#parseStatus'),
+    parseStatusText: $('#parseStatusText'),
+    maxFloatInput: $('#maxFloatInput'),
+    profileSelect: $('#profileSelect'),
+    newProfileBtn: $('#newProfileBtn'),
+    renameProfileBtn: $('#renameProfileBtn'),
+    deleteProfileBtn: $('#deleteProfileBtn'),
+    profileList: $('#profileList'),
+    recordCount: $('#recordCount'),
+    saveIndicator: $('#saveIndicator'),
+    saveText: $('#saveText'),
+    summaryCard: $('#summaryCard'),
+    summaryPill: $('#summaryPill'),
+    resultBanner: $('#resultBanner'),
+    statGrid: $('#statGrid'),
+    gridWrap: $('#gridWrap'),
+    cellStatus: $('#cellStatus'),
+    checkList: $('#checkList'),
+    profileDialog: $('#profileDialog'),
+    dialogForm: $('#dialogForm'),
+    dialogTitle: $('#dialogTitle'),
+    dialogMessage: $('#dialogMessage'),
+    dialogField: $('#dialogField'),
+    dialogInput: $('#dialogInput'),
+    dialogCancel: $('#dialogCancel'),
+    dialogConfirm: $('#dialogConfirm')
+  };
+
+  let state = null;
+  let activeId = null;
+  let parsedCache = null;
+  let analysisCache = null;
+  let checkTimer = null;
+  let saveTimer = null;
+  let exampleIndex = 0;
+  let dialogAction = null;
+
+  init();
+
+  function init(){
+    bindEvents();
+    const loaded = loadPersistedState();
+    state = loaded || defaultState();
+    activeId = state.activeId;
+    const active = getActiveProfile();
+    els.matrixInput.value = active ? (active.matrix || '') : '';
+    els.maxFloatInput.value = String(active ? normalizeMaxFloat(active.maxFloat) : DEFAULT_MAX_FLOAT);
+    renderProfileSelect();
+    renderProfileList();
+    runCheck();
+    if (loaded) {
+      setSaveIndicator('saved', '已保存到本机');
+    } else {
+      persistNow(false);
+    }
+  }
+
+  function bindEvents(){
+    els.matrixInput.addEventListener('input', function(){
+      setSaveIndicator('saving', '正在保存…');
+      clearTimeout(checkTimer);
+      checkTimer = setTimeout(function(){
+        runCheck();
+        schedulePersist();
+      }, 160);
+    });
+
+    els.matrixInput.addEventListener('keydown', function(e){
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        els.checkBtn.click();
+      }
+    });
+
+    els.maxFloatInput.addEventListener('input', function(){
+      clearTimeout(checkTimer);
+      checkTimer = setTimeout(function(){
+        runCheck();
+        schedulePersist();
+      }, 160);
+    });
+
+    els.maxFloatInput.addEventListener('change', function(){
+      const normalized = normalizeMaxFloat(els.maxFloatInput.value);
+      els.maxFloatInput.value = String(normalized);
+      runCheck();
+      schedulePersist();
+    });
+
+    els.checkBtn.addEventListener('click', function(){
+      clearTimeout(checkTimer);
+      checkTimer = null;
+      runCheck();
+      persistNow(true);
+      renderProfileList();
+      els.summaryCard.classList.remove('pulse');
+      void els.summaryCard.offsetWidth;
+      els.summaryCard.classList.add('pulse');
+    });
+
+    els.saveBtn.addEventListener('click', function(){
+      clearTimeout(saveTimer);
+      saveTimer = null;
+      clearTimeout(checkTimer);
+      checkTimer = null;
+      runCheck();
+      if (persistNow(true)) renderProfileList();
+    });
+
+    els.clearBtn.addEventListener('click', function(){
+      clearTimeout(checkTimer);
+      checkTimer = null;
+      els.matrixInput.value = '';
+      runCheck();
+      persistNow(false);
+      renderProfileList();
+      els.matrixInput.focus();
+    });
+
+    els.exampleBtn.addEventListener('click', function(){
+      const ex = EXAMPLES[exampleIndex % EXAMPLES.length];
+      exampleIndex = (exampleIndex + 1) % EXAMPLES.length;
+      clearTimeout(checkTimer);
+      checkTimer = null;
+      els.matrixInput.value = ex.matrix;
+      runCheck();
+      persistNow(true);
+      renderProfileList();
+      els.exampleBtn.title = '当前填入：' + ex.name + '；再次点击切换下一个示例';
+    });
+
+    els.profileSelect.addEventListener('change', function(){
+      switchProfile(els.profileSelect.value);
+    });
+
+    els.newProfileBtn.addEventListener('click', beginNewProfile);
+    els.renameProfileBtn.addEventListener('click', beginRenameProfile);
+    els.deleteProfileBtn.addEventListener('click', beginDeleteProfile);
+
+    els.profileList.addEventListener('click', function(e){
+      const item = e.target.closest('.record-item');
+      if (item && item.dataset.id) switchProfile(item.dataset.id);
+    });
+
+    els.gridWrap.addEventListener('click', function(e){
+      const cell = e.target.closest('.weave-cell');
+      if (!cell || !parsedCache || parsedCache.status !== 'ok') return;
+      const r = Number(cell.dataset.r);
+      const c = Number(cell.dataset.c);
+      if (!Number.isInteger(r) || !Number.isInteger(c)) return;
+      const m = parsedCache.matrix.map(function(row){ return row.slice(); });
+      if (!m[r] || typeof m[r][c] === 'undefined') return;
+      m[r][c] = m[r][c] ? 0 : 1;
+      els.matrixInput.value = serializeMatrix(m);
+      clearTimeout(checkTimer);
+      checkTimer = null;
+      runCheck();
+      persistNow(true);
+      renderProfileList();
+      const nextCell = els.gridWrap.querySelector('.weave-cell[data-r="' + r + '"][data-c="' + c + '"]');
+      if (nextCell) updateCellStatus(r, c);
+    });
+
+    els.gridWrap.addEventListener('mouseover', function(e){
+      const cell = e.target.closest('.weave-cell');
+      if (!cell) return;
+      updateCellStatus(Number(cell.dataset.r), Number(cell.dataset.c));
+    });
+
+    els.gridWrap.addEventListener('mouseleave', function(){
+      setDefaultCellStatus();
+    });
+
+    els.dialogForm.addEventListener('submit', function(e){
+      e.preventDefault();
+      const hasInput = !els.dialogField.hidden;
+      let value = '';
+      if (hasInput) {
+        value = els.dialogInput.value.trim();
+        if (!value) {
+          els.dialogInput.focus();
+          return;
+        }
+      }
+      const action = dialogAction;
+      dialogAction = null;
+      if (els.profileDialog.open) els.profileDialog.close();
+      if (action) action(value);
+    });
+
+    els.dialogCancel.addEventListener('click', function(){
+      dialogAction = null;
+      if (els.profileDialog.open) els.profileDialog.close();
+    });
+
+    els.profileDialog.addEventListener('close', function(){
+      dialogAction = null;
+    });
+
+    els.profileDialog.addEventListener('click', function(e){
+      if (e.target === els.profileDialog) {
+        dialogAction = null;
+        if (els.profileDialog.open) els.profileDialog.close();
+      }
+    });
+
+    window.addEventListener('beforeunload', flushPendingSave);
+    window.addEventListener('pagehide', flushPendingSave);
+    document.addEventListener('visibilitychange', function(){
+      if (document.visibilityState === 'hidden') flushPendingSave();
+    });
+  }
+
+  /* ---------- 数据模型与本地存储 ---------- */
+
+  function newId(){
+    return 'p-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function normalizeMaxFloat(value){
+    let n = Number(value);
+    if (!Number.isFinite(n) || n < 0) n = 0;
+    return Math.min(99, Math.floor(n));
+  }
+
+  function defaultState(){
+    const now = Date.now();
+    const p = {
+      id: newId(),
+      name: '方案 1',
+      matrix: EXAMPLES[0].matrix,
+      maxFloat: DEFAULT_MAX_FLOAT,
+      createdAt: now,
+      updatedAt: now
+    };
+    return { version: 1, activeId: p.id, profiles: [p] };
+  }
+
+  function getActiveProfile(){
+    if (!state || !Array.isArray(state.profiles) || !state.profiles.length) return null;
+    return state.profiles.find(function(p){ return p.id === activeId; }) || state.profiles[0];
+  }
+
+  function syncActiveFromDom(){
+    const active = getActiveProfile();
+    if (!active) return null;
+    active.matrix = els.matrixInput.value;
+    active.maxFloat = normalizeMaxFloat(els.maxFloatInput.value);
+    active.updatedAt = Date.now();
+    state.activeId = activeId;
+    return active;
+  }
+
+  function safeGet(key){
+    try { return window.localStorage.getItem(key); } catch (err) { return null; }
+  }
+
+  function safeSet(key, value){
+    try { window.localStorage.setItem(key, value); return true; } catch (err) { return false; }
+  }
+
+  function safeParse(text){
+    try { return JSON.parse(text); } catch (err) { return null; }
+  }
+
+  function firstDefined(){
+    for (let i = 0; i < arguments.length; i++) {
+      if (arguments[i] !== undefined && arguments[i] !== null) return arguments[i];
+    }
+    return undefined;
+  }
+
+  function cellToText(cell){
+    if (cell === true) return '1';
+    if (cell === false) return '0';
+    if (cell === null || cell === undefined) return '';
+    return String(cell);
+  }
+
+  function matrixToText(value){
+    if (Array.isArray(value)) {
+      if (!value.length) return '';
+      if (!value.some(function(v){ return Array.isArray(v); })) {
+        return value.map(cellToText).join(' ');
+      }
+      return value.map(function(row){
+        return Array.isArray(row) ? row.map(cellToText).join(' ') : cellToText(row);
+      }).join('\n');
+    }
+    if (typeof value === 'string') return value;
+    if (value && typeof value === 'object') {
+      const keys = ['matrix', 'grid', 'pattern', 'rows', 'data'];
+      for (let i = 0; i < keys.length; i++) {
+        if (value[keys[i]] !== undefined) return matrixToText(value[keys[i]]);
+      }
+    }
+    return '';
+  }
+
+  function parseTime(value, fallback){
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string') {
+      const t = Date.parse(value);
+      if (!Number.isNaN(t)) return t;
+    }
+    return fallback;
+  }
+
+  function normalizeProfile(raw){
+    if (!raw) return null;
+    if (Array.isArray(raw)) {
+      const now = Date.now();
+      return {
+        id: newId(), name: '导入方案', matrix: matrixToText(raw),
+        maxFloat: DEFAULT_MAX_FLOAT, createdAt: now, updatedAt: now
+      };
+    }
+    if (typeof raw !== 'object') return null;
+    const rawMatrix = firstDefined(
+      raw.matrix, raw.weaveMatrix, raw.input, raw.text, raw.pattern,
+      raw.content, raw.diagram, raw.grid, raw.cells, raw.data, raw.value
+    );
+    if (rawMatrix === undefined) return null;
+    const now = Date.now();
+    const updatedAt = parseTime(firstDefined(raw.updatedAt, raw.updated, raw.savedAt, raw.timestamp, raw.time), now);
+    const createdAt = parseTime(firstDefined(raw.createdAt, raw.created), updatedAt);
+    let name = String(firstDefined(raw.name, raw.title, raw.label, raw.profileName, raw.schemeName, '未命名方案')).trim();
+    if (!name) name = '未命名方案';
+    name = name.slice(0, 40);
+    return {
+      id: String(firstDefined(raw.id, raw.key, newId())),
+      name: name,
+      matrix: matrixToText(rawMatrix),
+      maxFloat: normalizeMaxFloat(firstDefined(raw.maxFloat, raw.floatLimit, raw.maxFloatLimit, DEFAULT_MAX_FLOAT)),
+      createdAt: createdAt,
+      updatedAt: updatedAt
+    };
+  }
+
+  function profileArrayFrom(value){
+    if (Array.isArray(value)) return value;
+    if (value && typeof value === 'object') return Object.keys(value).map(function(k){ return value[k]; });
+    return [];
+  }
+
+  function extractProfiles(obj){
+    if (Array.isArray(obj)) {
+      return obj.map(normalizeProfile).filter(Boolean);
+    }
+    if (!obj || typeof obj !== 'object') return [];
+
+    const listKeys = ['profiles', 'records', 'drafts', 'schemes', 'items', 'saved', 'list'];
+    for (let i = 0; i < listKeys.length; i++) {
+      const candidate = obj[listKeys[i]];
+      if (candidate !== undefined) {
+        const arr = profileArrayFrom(candidate);
+        const profiles = arr.map(normalizeProfile).filter(Boolean);
+        if (profiles.length) return profiles;
+      }
+    }
+
+    const single = normalizeProfile(obj);
+    if (single && (obj.matrix !== undefined || obj.weaveMatrix !== undefined || obj.input !== undefined ||
+        obj.text !== undefined || obj.pattern !== undefined || obj.grid !== undefined || obj.cells !== undefined)) {
+      return [single];
+    }
+
+    const nestedKeys = ['current', 'active', 'currentProfile', 'draft'];
+    for (let i = 0; i < nestedKeys.length; i++) {
+      const candidate = obj[nestedKeys[i]];
+      if (candidate && typeof candidate === 'object') {
+        const p = normalizeProfile(candidate);
+        if (p) return [p];
+      }
+    }
+    return [];
+  }
+
+  function buildState(obj){
+    if (!obj) return null;
+    if (typeof obj === 'string') {
+      return looksLikeMatrixText(obj) ? stateFromSingleMatrix(obj, '导入方案') : null;
+    }
+    const profiles = extractProfiles(obj);
+    if (!profiles.length) return null;
+    const seen = new Set();
+    profiles.forEach(function(p){
+      if (!p.id || seen.has(p.id)) p.id = newId();
+      seen.add(p.id);
+    });
+    let aid = '';
+    if (typeof obj === 'object' && !Array.isArray(obj)) {
+      aid = firstDefined(obj.activeId, obj.currentId, obj.selectedId, '');
+      if (typeof obj.active === 'string') aid = obj.active;
+    }
+    if (typeof aid !== 'string' || !profiles.some(function(p){ return p.id === aid; })) {
+      aid = profiles[0].id;
+    }
+    return { version: 1, activeId: aid, profiles: profiles };
+  }
+
+  function stateFromSingleMatrix(matrix, name){
+    const now = Date.now();
+    const p = {
+      id: newId(),
+      name: String(name || '导入方案').slice(0, 40),
+      matrix: String(matrix || ''),
+      maxFloat: DEFAULT_MAX_FLOAT,
+      createdAt: now,
+      updatedAt: now
+    };
+    return { version: 1, activeId: p.id, profiles: [p] };
+  }
+
+  function looksLikeMatrixText(text){
+    if (typeof text !== 'string') return false;
+    const s = text.trim();
+    if (!s || s.length > 50000) return false;
+    const allowed = /^[01Xx\.\-_#\+■□●○·\s,，;；|、经纬浮沉上下黑白]*$/;
+    return allowed.test(s) && /[01Xx■●#\+经]/.test(s);
+  }
+
+  function loadPersistedState(){
+    const canonicalRaw = safeGet(STORAGE_KEY);
+    if (canonicalRaw) {
+      const parsed = safeParse(canonicalRaw);
+      const st = buildState(parsed);
+      if (st) return st;
+      safeSet(STORAGE_KEY + '.corrupt.' + Date.now(), canonicalRaw);
+    }
+
+    for (let i = 0; i < LEGACY_KEYS.length; i++) {
+      const key = LEGACY_KEYS[i];
+      if (key === STORAGE_KEY) continue;
+      const raw = safeGet(key);
+      if (!raw) continue;
+      const parsed = safeParse(raw);
+      if (parsed) {
+        const st = buildState(parsed);
+        if (st) return st;
+      } else if (/weav|matrix|pattern|organ|组织|draft/i.test(key) && looksLikeMatrixText(raw)) {
+        return stateFromSingleMatrix(raw, key);
+      }
+    }
+
+    let keys = [];
+    try {
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const key = window.localStorage.key(i);
+        if (key) keys.push(key);
+      }
+    } catch (err) {}
+
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      if (key === STORAGE_KEY || key.indexOf(STORAGE_KEY + '.corrupt.') === 0) continue;
+      const raw = safeGet(key);
+      if (!raw || raw.length > 200000) continue;
+      const parsed = safeParse(raw);
+      if (parsed) {
+        const profiles = extractProfiles(parsed);
+        if (profiles.length) {
+          const hint = (key + ' ' + (parsed && typeof parsed === 'object' ? Object.keys(parsed).join(' ') : '')).toLowerCase();
+          if (/weav|matrix|pattern|draft|profile|record|scheme|组织|方案/.test(hint) ||
+              (parsed && typeof parsed === 'object' && (parsed.profiles || parsed.records))) {
+            const st = buildState(parsed);
+            if (st) return st;
+          }
+        }
+      } else if (/weav|matrix|pattern|organ|组织/i.test(key) && looksLikeMatrixText(raw)) {
+        return stateFromSingleMatrix(raw, key);
+      }
+    }
+    return null;
+  }
+
+  function persistNow(showTime){
+    if (!state) return false;
+    syncActiveFromDom();
+    state.activeId = activeId;
+    const payload = {
+      version: 1,
+      activeId: activeId,
+      profiles: state.profiles,
+      savedAt: Date.now()
+    };
+    const ok = safeSet(STORAGE_KEY, JSON.stringify(payload));
+    if (ok) {
+      setSaveIndicator('saved', showTime ? ('已保存 · ' + clockText(true)) : '已保存到本机');
+    } else {
+      setSaveIndicator('error', '保存失败，请检查浏览器存储');
+    }
+    return ok;
+  }
+
+  function schedulePersist(){
+    syncActiveFromDom();
+    setSaveIndicator('saving', '正在保存…');
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function(){
+      saveTimer = null;
+      if (persistNow(false)) renderProfileList();
+    }, 450);
+  }
+
+  function flushPendingSave(){
+    if (!state) return;
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    try {
+      syncActiveFromDom();
+      persistNow(false);
+    } catch (err) {}
+  }
+
+  function setSaveIndicator(mode, text){
+    let cls = 'save-indicator';
+    if (mode === 'saving') cls += ' saving';
+    else if (mode === 'error') cls += ' error';
+    els.saveIndicator.className = cls;
+    els.saveText.textContent = text;
+  }
+
+  /* ---------- 解析与校核 ---------- */
+
+  function parseCellToken(token){
+    let t = String(token).trim();
+    if (!t) return null;
+    try { t = t.normalize('NFKC'); } catch (err) {}
+    t = t.toLowerCase();
+    if (WARP_TOKENS.has(t)) return 1;
+    if (WEFT_TOKENS.has(t)) return 0;
+    return null;
+  }
+
+  function splitLineTokens(text){
+    let s = text.trim();
+    if ((s.charAt(0) === '[' && s.charAt(s.length - 1) === ']') ||
+        (s.charAt(0) === '(' && s.charAt(s.length - 1) === ')')) {
+      s = s.slice(1, -1).trim();
+    }
+    s = s.replace(/[,，;；、]\s*$/, '').trim();
+    if (!s) return [];
+    let tokens = s.split(SEPARATOR_RE).filter(Boolean);
+    if (tokens.length === 1) {
+      const compact = tokens[0];
+      if (parseCellToken(compact) === null) {
+        const chars = Array.from(compact);
+        if (chars.length > 1 && chars.every(function(ch){ return parseCellToken(ch) !== null; })) {
+          tokens = chars;
+        }
+      }
+    }
+    return tokens;
+  }
+
+  function jsonToLines(obj){
+    if (!obj) return null;
+    let arr = null;
+    if (Array.isArray(obj)) {
+      arr = obj;
+    } else if (typeof obj === 'object') {
+      const keys = ['matrix', 'grid', 'pattern', 'rows', 'data'];
+      for (let i = 0; i < keys.length; i++) {
+        if (Array.isArray(obj[keys[i]])) { arr = obj[keys[i]]; break; }
+      }
+    }
+    if (!arr || !arr.length) return null;
+    if (!arr.some(function(v){ return Array.isArray(v); })) {
+      return [arr.map(cellToText).join(' ')];
+    }
+    return arr.map(function(row){
+      return Array.isArray(row) ? row.map(cellToText).join(' ') : cellToText(row);
+    });
+  }
+
+  function capErrors(errors){
+    if (errors.length <= 12) return errors;
+    return errors.slice(0, 12).concat([{ message: '另有 ' + (errors.length - 12) + ' 处格式错误未列出。' }]);
+  }
+
+  function parseMatrix(raw){
+    const source = String(raw === null || raw === undefined ? '' : raw).replace(/\r\n?/g, '\n');
+    if (!source.trim()) {
+      return { status: 'empty', matrix: null, rows: 0, cols: 0, errors: [], warnings: [] };
+    }
+
+    const warnings = [];
+    let lines = null;
+    const allTrimmed = source.trim();
+    if ((allTrimmed.charAt(0) === '[' && allTrimmed.charAt(allTrimmed.length - 1) === ']') ||
+        (allTrimmed.charAt(0) === '{' && allTrimmed.charAt(allTrimmed.length - 1) === '}')) {
+      const parsedJson = safeParse(allTrimmed);
+      const jsonLines = jsonToLines(parsedJson);
+      if (jsonLines) lines = jsonLines;
+    }
+    if (!lines) lines = source.split('\n');
+
+    let first = 0;
+    while (first < lines.length && String(lines[first]).trim() === '') first++;
+    let last = lines.length - 1;
+    while (last >= 0 && String(lines[last]).trim() === '') last--;
+    if (first > last) {
+      return { status: 'empty', matrix: null, rows: 0, cols: 0, errors: [], warnings: [] };
+    }
+
+    const blankLines = [];
+    const entries = [];
+    for (let i = first; i <= last; i++) {
+      const text = String(lines[i]).trim();
+      if (!text) blankLines.push(i + 1);
+      else entries.push({ lineNo: i + 1, text: text });
+    }
+    if (blankLines.length) {
+      warnings.push({ message: '已忽略空行：第 ' + formatNumberList(blankLines) + ' 行。' });
+    }
+
+    const errors = [];
+    const bitRows = [];
+    let invalidCount = 0;
+
+    entries.forEach(function(entry){
+      const tokens = splitLineTokens(entry.text);
+      if (!tokens.length) {
+        invalidCount++;
+        errors.push({ row: entry.lineNo, message: '第 ' + entry.lineNo + ' 行没有可识别的组织点。' });
+        return;
+      }
+      const bits = [];
+      tokens.forEach(function(token, idx){
+        const bit = parseCellToken(token);
+        if (bit === null) {
+          invalidCount++;
+          if (errors.length < 16) {
+            const shown = String(token).length > 12 ? String(token).slice(0, 12) + '…' : String(token);
+            errors.push({
+              row: entry.lineNo,
+              col: idx + 1,
+              message: '第 ' + entry.lineNo + ' 行第 ' + (idx + 1) + ' 列「' + shown + '」无法识别。'
+            });
+          }
+        } else {
+          bits.push(bit);
+        }
+      });
+      bitRows.push({ lineNo: entry.lineNo, bits: bits });
+    });
+
+    if (!bitRows.length) {
+      return {
+        status: 'error', matrix: null, rows: 0, cols: 0,
+        errors: capErrors(errors.length ? errors : [{ message: '没有可解析的组织点。' }]),
+        warnings: warnings
+      };
+    }
+
+    if (invalidCount === 0) {
+      const expected = bitRows[0].bits.length;
+      for (let i = 1; i < bitRows.length; i++) {
+        if (bitRows[i].bits.length !== expected) {
+          errors.push({
+            row: bitRows[i].lineNo,
+            message: '第 ' + bitRows[i].lineNo + ' 行有 ' + bitRows[i].bits.length +
+              ' 列，与第 ' + bitRows[0].lineNo + ' 行的 ' + expected + ' 列不一致。'
+          });
+        }
+      }
+    }
+
+    if (bitRows.length > MAX_DIM) {
+      errors.push({ message: '纬纱行数 ' + bitRows.length + ' 超过上限 ' + MAX_DIM + '。' });
+    }
+    const firstLen = bitRows[0].bits.length;
+    if (firstLen > MAX_DIM) {
+      errors.push({ message: '经纱列数 ' + firstLen + ' 超过上限 ' + MAX_DIM + '。' });
+    }
+
+    if (errors.length) {
+      return { status: 'error', matrix: null, rows: 0, cols: 0, errors: capErrors(errors), warnings: warnings };
+    }
+
+    const matrix = bitRows.map(function(r){ return r.bits; });
+    if (!matrix[0].length) {
+      return {
+        status: 'error', matrix: null, rows: 0, cols: 0,
+        errors: [{ message: '矩阵中没有可用的组织点。' }], warnings: warnings
+      };
+    }
+    return {
+      status: 'ok',
+      matrix: matrix,
+      rows: matrix.length,
+      cols: matrix[0].length,
+      errors: [],
+      warnings: warnings
+    };
+  }
+
+  function maxCircularRun(values, target){
+    const n = values.length;
+    if (!n) return 0;
+    let allTarget = true;
+    for (let i = 0; i < n; i++) {
+      if (values[i] !== target) { allTarget = false; break; }
+    }
+    if (allTarget) return n;
+    let best = 0;
+    let cur = 0;
+    for (let i = 0; i < n * 2; i++) {
+      if (values[i % n] === target) {
+        cur++;
+        if (cur > best) best = cur;
+      } else {
+        cur = 0;
+      }
+    }
+    return Math.min(best, n);
+  }
+
+  function findRowPeriod(matrix){
+    const n = matrix.length;
+    for (let p = 1; p <= n; p++) {
+      if (n % p !== 0) continue;
+      let ok = true;
+      for (let r = 0; r < n && ok; r++) {
+        const a = matrix[r];
+        const b = matrix[r % p];
+        for (let c = 0; c < a.length; c++) {
+          if (a[c] !== b[c]) { ok = false; break; }
+        }
+      }
+      if (ok) return p;
+    }
+    return n;
+  }
+
+  function findColPeriod(matrix){
+    const rows = matrix.length;
+    const cols = matrix[0].length;
+    for (let p = 1; p <= cols; p++) {
+      if (cols % p !== 0) continue;
+      let ok = true;
+      for (let c = 0; c < cols && ok; c++) {
+        for (let r = 0; r < rows; r++) {
+          if (matrix[r][c] !== matrix[r][c % p]) { ok = false; break; }
+        }
+      }
+      if (ok) return p;
+    }
+    return cols;
+  }
+
+  function analyzeMatrix(matrix, limit){
+    const rows = matrix.length;
+    const cols = matrix[0].length;
+    const total = rows * cols;
+    let ones = 0;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) if (matrix[r][c]) ones++;
+    }
+    const zeros = total - ones;
+
+    const badWarps = [];
+    const badWefts = [];
+    for (let c = 0; c < cols; c++) {
+      let colOnes = 0;
+      for (let r = 0; r < rows; r++) colOnes += matrix[r][c];
+      if (colOnes === 0) badWarps.push({ index: c, all: 0 });
+      else if (colOnes === rows) badWarps.push({ index: c, all: 1 });
+    }
+    for (let r = 0; r < rows; r++) {
+      let rowOnes = 0;
+      for (let c = 0; c < cols; c++) rowOnes += matrix[r][c];
+      if (rowOnes === 0) badWefts.push({ index: r, all: 0 });
+      else if (rowOnes === cols) badWefts.push({ index: r, all: 1 });
+    }
+
+    let maxWarpFloat = 0;
+    let maxWeftFloat = 0;
+    for (let c = 0; c < cols; c++) {
+      const col = [];
+      for (let r = 0; r < rows; r++) col.push(matrix[r][c]);
+      maxWarpFloat = Math.max(maxWarpFloat, maxCircularRun(col, 1));
+    }
+    for (let r = 0; r < rows; r++) {
+      maxWeftFloat = Math.max(maxWeftFloat, maxCircularRun(matrix[r], 0));
+    }
+
+    const rowPeriod = findRowPeriod(matrix);
+    const colPeriod = findColPeriod(matrix);
+
+    let warpTransitions = 0;
+    let weftTransitions = 0;
+    for (let c = 0; c < cols; c++) {
+      for (let r = 0; r < rows; r++) {
+        if (matrix[r][c] !== matrix[(r + 1) % rows][c]) warpTransitions++;
+      }
+    }
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (matrix[r][c] !== matrix[r][(c + 1) % cols]) weftTransitions++;
+      }
+    }
+
+    const inlineErrors = [];
+    const interlaceItems = [];
+    badWarps.slice(0, 6).forEach(function(w){
+      interlaceItems.push('第 ' + (w.index + 1) + ' 根经纱' + (w.all === 1 ? '全程经浮，缺少纬组织点' : '全程纬浮，缺少经组织点'));
+    });
+    if (badWarps.length > 6) interlaceItems.push('另有 ' + (badWarps.length - 6) + ' 根经纱存在同类交织问题');
+    badWefts.slice(0, 6).forEach(function(w){
+      interlaceItems.push('第 ' + (w.index + 1) + ' 根纬纱' + (w.all === 1 ? '全程位于经纱下方，缺少纬组织点' : '全程浮于经纱上方，缺少经组织点'));
+    });
+    if (badWefts.length > 6) interlaceItems.push('另有 ' + (badWefts.length - 6) + ' 根纬纱存在同类交织问题');
+
+    const floatExceeded = limit > 0 && (maxWarpFloat > limit || maxWeftFloat > limit);
+    const interlaceBad = badWarps.length > 0 || badWefts.length > 0;
+
+    const checks = [];
+    if (interlaceBad) {
+      const detail = '每根经纱和纬纱都应同时包含经组织点与纬组织点。' +
+        (badWarps.length ? ' 经纱异常 ' + badWarps.length + ' 根；' : '') +
+        (badWefts.length ? ' 纬纱异常 ' + badWefts.length + ' 根。' : '');
+      checks.push({ type: 'error', title: '经纬交织完整性', detail: detail, items: interlaceItems });
+    } else {
+      checks.push({ type: 'pass', title: '经纬交织完整性', detail: '每根经纱和纬纱均同时包含经组织点与纬组织点。' });
+    }
+
+    let floatDetail = '最大经浮长 ' + maxWarpFloat + '，最大纬浮长 ' + maxWeftFloat + '。';
+    if (limit > 0) {
+      floatDetail += floatExceeded
+        ? ' 已超过设定上限 ' + limit + '，请结合实际织造工艺确认是否允许长浮线。'
+        : ' 均在设定上限 ' + limit + ' 以内。';
+    } else {
+      floatDetail += ' 当前未设置浮长上限。';
+    }
+    checks.push({
+      type: floatExceeded ? 'warn' : 'pass',
+      title: '浮长检查',
+      detail: floatDetail
+    });
+
+    if (rowPeriod < rows || colPeriod < cols) {
+      checks.push({
+        type: 'info',
+        title: '组织循环',
+        detail: '检测到更小的基础循环：' + colPeriod + ' 经 × ' + rowPeriod + ' 纬；当前输入包含 ' +
+          (cols / colPeriod) + ' × ' + (rows / rowPeriod) + ' 个基础循环。'
+      });
+    } else {
+      checks.push({
+        type: 'pass',
+        title: '组织循环',
+        detail: '基础循环为 ' + colPeriod + ' 经 × ' + rowPeriod + ' 纬。'
+      });
+    }
+
+    checks.push({
+      type: 'info',
+      title: '交织变化统计',
+      detail: '按循环边界统计，经向相邻变化 ' + warpTransitions + ' 次，纬向相邻变化 ' + weftTransitions + ' 次。'
+    });
+
+    let status = 'pass';
+    if (interlaceBad) status = 'error';
+    else if (floatExceeded) status = 'warn';
+
+    return {
+      rows: rows,
+      cols: cols,
+      total: total,
+      ones: ones,
+      zeros: zeros,
+      badWarps: badWarps,
+      badWefts: badWefts,
+      issueCount: badWarps.length + badWefts.length,
+      maxWarpFloat: maxWarpFloat,
+      maxWeftFloat: maxWeftFloat,
+      rowPeriod: rowPeriod,
+      colPeriod: colPeriod,
+      warpTransitions: warpTransitions,
+      weftTransitions: weftTransitions,
+      limit: limit,
+      floatExceeded: floatExceeded,
+      status: status,
+      checks: checks
+    };
+  }
+
+  /* ---------- 渲染 ---------- */
+
+  function runCheck(){
+    parsedCache = parseMatrix(els.matrixInput.value);
+    analysisCache = parsedCache.status === 'ok'
+      ? analyzeMatrix(parsedCache.matrix, normalizeMaxFloat(els.maxFloatInput.value))
+      : null;
+    renderParseStatus(parsedCache, analysisCache);
+    renderSummary(parsedCache, analysisCache);
+    renderGrid(parsedCache);
+    renderChecks(parsedCache, analysisCache);
+    syncActiveFromDom();
+    return { parsed: parsedCache, analysis: analysisCache };
+  }
+
+  function renderParseStatus(parsed, analysis){
+    let cls = 'parse-status';
+    let text = '';
+    if (parsed.status === 'empty') {
+      text = '等待输入组织图矩阵。';
+    } else if (parsed.status === 'error') {
+      cls += ' error';
+      text = '解析失败：' + (parsed.errors[0] ? parsed.errors[0].message : '矩阵格式有误。');
+    } else if (analysis.status === 'error') {
+      cls += ' error';
+      text = '已解析 ' + parsed.rows + ' 纬 × ' + parsed.cols + ' 经；发现 ' + analysis.issueCount + ' 根纱线交织异常。';
+    } else if (analysis.status === 'warn') {
+      cls += ' warn';
+      text = '已解析 ' + parsed.rows + ' 纬 × ' + parsed.cols + ' 经；有 1 项浮长提醒。';
+    } else {
+      cls += ' ok';
+      text = '已解析 ' + parsed.rows + ' 纬 × ' + parsed.cols + ' 经；校核通过。';
+    }
+    els.parseStatus.className = cls;
+    els.parseStatusText.textContent = text;
+  }
+
+  function formatPercent(part, total){
+    if (!total) return '0';
+    const value = Math.round((part / total) * 1000) / 10;
+    return String(value);
+  }
+
+  function statCard(label, value, meta, tone){
+    return '<div class="stat-card' + (tone ? ' ' + tone : '') + '">' +
+      '<span class="stat-label">' + esc(label) + '</span>' +
+      '<strong class="stat-value">' + esc(value) + '</strong>' +
+      '<span class="stat-meta">' + esc(meta) + '</span>' +
+      '</div>';
+  }
+
+  function emptyStatCards(){
+    return [
+      statCard('经纱数', '—', '每列一经'),
+      statCard('纬纱数', '—', '每行一纬'),
+      statCard('组织循环', '—', '经 × 纬'),
+      statCard('经组织点', '—', '占比 —'),
+      statCard('纬组织点', '—', '占比 —'),
+      statCard('最大经浮长', '—', '连续经组织点'),
+      statCard('最大纬浮长', '—', '连续纬组织点'),
+      statCard('交织变化', '—', '经向 / 纬向')
+    ].join('');
+  }
+
+  function renderSummary(parsed, analysis){
+    if (parsed.status === 'empty') {
+      els.summaryPill.className = 'status-pill idle';
+      els.summaryPill.textContent = '待录入';
+      els.resultBanner.className = 'result-banner empty';
+      els.resultBanner.innerHTML = '<div class="banner-icon">i</div><div><strong>等待录入组织图</strong><p>在左侧输入经纬矩阵，或点击「填入示例」，系统会自动解析并校核。</p></div>';
+      els.statGrid.innerHTML = emptyStatCards();
+      return;
+    }
+
+    if (parsed.status === 'error') {
+      els.summaryPill.className = 'status-pill error';
+      els.summaryPill.textContent = '格式有误';
+      els.resultBanner.className = 'result-banner error';
+      const first = parsed.errors[0] ? parsed.errors[0].message : '请输入有效的矩阵。';
+      els.resultBanner.innerHTML = '<div class="banner-icon">×</div><div><strong>格式解析失败</strong><p>' + esc(first) + '</p></div>';
+      els.statGrid.innerHTML = emptyStatCards();
+      return;
+    }
+
+    const a = analysis;
+    const limitText = a.limit > 0 ? String(a.limit) : '未限制';
+    const total = a.total;
+    const pctOnes = formatPercent(a.ones, total);
+    const pctZeros = formatPercent(a.zeros, total);
+
+    if (a.status === 'pass') {
+      els.summaryPill.className = 'status-pill pass';
+      els.summaryPill.textContent = '通过';
+      els.resultBanner.className = 'result-banner pass';
+      els.resultBanner.innerHTML = '<div class="banner-icon">✓</div><div><strong>校核通过</strong><p>组织图尺寸一致，每根经纬纱均参与交织，浮长未超过设定上限。</p></div>';
+    } else if (a.status === 'warn') {
+      els.summaryPill.className = 'status-pill warn';
+      els.summaryPill.textContent = '有提醒';
+      els.resultBanner.className = 'result-banner warn';
+      els.resultBanner.innerHTML = '<div class="banner-icon">!</div><div><strong>校核完成，有 1 项提醒</strong><p>存在超过设定上限的浮长，请结合实际工艺确认。</p></div>';
+    } else {
+      els.summaryPill.className = 'status-pill error';
+      els.summaryPill.textContent = '未通过';
+      els.resultBanner.className = 'result-banner error';
+      els.resultBanner.innerHTML = '<div class="banner-icon">×</div><div><strong>校核未通过</strong><p>发现 ' + a.issueCount + ' 根纱线没有形成有效交织，请根据下方明细修正。</p></div>';
+    }
+
+    els.statGrid.innerHTML = [
+      statCard('经纱数', String(a.cols), '列（每列一经）'),
+      statCard('纬纱数', String(a.rows), '行（每行一纬）'),
+      statCard('组织循环', a.colPeriod + ' × ' + a.rowPeriod, '经 × 纬'),
+      statCard('经组织点', String(a.ones), '占比 ' + pctOnes + '%'),
+      statCard('纬组织点', String(a.zeros), '占比 ' + pctZeros + '%'),
+      statCard('最大经浮长', String(a.maxWarpFloat), '上限 ' + limitText, a.limit > 0 && a.maxWarpFloat > a.limit ? 'warn' : ''),
+      statCard('最大纬浮长', String(a.maxWeftFloat), '上限 ' + limitText, a.limit > 0 && a.maxWeftFloat > a.limit ? 'warn' : ''),
+      statCard('交织变化', String(a.warpTransitions + a.weftTransitions), '经向 ' + a.warpTransitions + ' / 纬向 ' + a.weftTransitions)
+    ].join('');
+  }
+
+  function renderGrid(parsed){
+    if (parsed.status === 'empty') {
+      els.gridWrap.innerHTML = '<div class="empty-state"><div class="empty-icon">▦</div><strong>尚未录入组织图</strong><span>在上方输入矩阵后，这里会显示经纬组织图预览。</span></div>';
+      setCellStatus('录入矩阵后在此预览；点击格子可切换经/纬组织点。');
+      return;
+    }
+    if (parsed.status === 'error') {
+      els.gridWrap.innerHTML = '<div class="empty-state error-state"><div class="empty-icon">!</div><strong>暂无法生成预览</strong><span>请先修正左侧提示的格式问题。</span></div>';
+      setCellStatus('格式修正后将自动显示组织图预览。');
+      return;
+    }
+
+    const matrix = parsed.matrix;
+    const rows = parsed.rows;
+    const cols = parsed.cols;
+    const prevTop = els.gridWrap.scrollTop;
+    const prevLeft = els.gridWrap.scrollLeft;
+    const parts = [];
+    parts.push('<div class="weave-grid" style="grid-template-columns:34px repeat(' + cols + ',var(--cell));" role="grid" aria-label="组织图预览，' + rows + '纬' + cols + '经">');
+    parts.push('<div class="axis-corner"></div>');
+    for (let c = 0; c < cols; c++) {
+      parts.push('<div class="axis-label axis-col" aria-hidden="true">' + (c + 1) + '</div>');
+    }
+    for (let r = 0; r < rows; r++) {
+      parts.push('<div class="axis-label axis-row" aria-hidden="true">' + (r + 1) + '</div>');
+      for (let c = 0; c < cols; c++) {
+        const v = matrix[r][c];
+        const label = '第 ' + (r + 1) + ' 纬 · 第 ' + (c + 1) + ' 经 · ' + (v ? '经组织点' : '纬组织点');
+        parts.push('<div class="weave-cell ' + (v ? 'warp' : 'weft') + '" data-r="' + r + '" data-c="' + c + '" title="' + label + ' · 点击切换" role="gridcell"></div>');
+      }
+    }
+    parts.push('</div>');
+    els.gridWrap.innerHTML = parts.join('');
+    els.gridWrap.scrollTop = prevTop;
+    els.gridWrap.scrollLeft = prevLeft;
+    setDefaultCellStatus();
+  }
+
+  function setDefaultCellStatus(){
+    if (parsedCache && parsedCache.status === 'ok') {
+      els.cellStatus.textContent = '点击任意格子可切换经/纬组织点，修改会自动保存。';
+    } else if (parsedCache && parsedCache.status === 'error') {
+      els.cellStatus.textContent = '格式修正后将自动显示组织图预览。';
+    } else {
+      els.cellStatus.textContent = '录入矩阵后在此预览；点击格子可切换经/纬组织点。';
+    }
+  }
+
+  function updateCellStatus(r, c){
+    if (!parsedCache || parsedCache.status !== 'ok' || !parsedCache.matrix[r]) return;
+    const v = parsedCache.matrix[r][c];
+    els.cellStatus.textContent = '第 ' + (r + 1) + ' 纬 · 第 ' + (c + 1) + ' 经：' +
+      (v ? '经组织点（经纱浮于纬纱上方）' : '纬组织点（纬纱浮于经纱上方）') + ' · 点击切换';
+  }
+
+  function checkItemHtml(item){
+    const icons = { pass: '✓', warn: '!', error: '×', info: 'i' };
+    const type = icons[item.type] ? item.type : 'info';
+    const details = item.detail ? '<div class="check-detail">' + esc(item.detail) + '</div>' : '';
+    let issueHtml = '';
+    if (Array.isArray(item.items) && item.items.length) {
+      const shown = item.items.slice(0, 12).map(function(line){ return '<li>' + esc(line) + '</li>'; });
+      if (item.items.length > 12) shown.push('<li>另有 ' + (item.items.length - 12) + ' 项未列出。</li>');
+      issueHtml = '<ul class="issue-list">' + shown.join('') + '</ul>';
+    }
+    return '<div class="check-item ' + type + '">' +
+      '<span class="check-badge" aria-hidden="true">' + icons[type] + '</span>' +
+      '<div class="check-body"><div class="check-title">' + esc(item.title) + '</div>' +
+      details + issueHtml + '</div></div>';
+  }
+
+  function renderChecks(parsed, analysis){
+    if (parsed.status === 'empty') {
+      els.checkList.innerHTML = '<div class="empty-mini">录入并解析后，这里会列出格式、经纬交织完整性、浮长与组织循环的校核结果。</div>';
+      return;
+    }
+    if (parsed.status === 'error') {
+      const items = parsed.errors.map(function(e){ return e.message; });
+      els.checkList.innerHTML = checkItemHtml({
+        type: 'error',
+        title: '矩阵格式解析',
+        detail: '无法生成组织矩阵，请根据以下提示修正输入：',
+        items: items
+      });
+      return;
+    }
+
+    const checks = [];
+    checks.push({
+      type: 'pass',
+      title: '格式与尺寸',
+      detail: '已解析 ' + parsed.rows + ' 纬 × ' + parsed.cols + ' 经，共 ' +
+        (parsed.rows * parsed.cols) + ' 个组织点；字符合法且各行长度一致。',
+      items: parsed.warnings.map(function(w){ return w.message; })
+    });
+    analysis.checks.forEach(function(c){ checks.push(c); });
+    els.checkList.innerHTML = checks.map(checkItemHtml).join('');
+  }
+
+  /* ---------- 方案与记录 ---------- */
+
+  function renderProfileSelect(){
+    els.profileSelect.innerHTML = state.profiles.map(function(p){
+      return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>';
+    }).join('');
+    if (!state.profiles.some(function(p){ return p.id === activeId; })) {
+      activeId = state.profiles[0] ? state.profiles[0].id : '';
+    }
+    els.profileSelect.value = activeId;
+    els.deleteProfileBtn.disabled = state.profiles.length <= 1;
+  }
+
+  function summarizeProfile(profile){
+    const parsed = parseMatrix(profile.matrix || '');
+    if (parsed.status === 'empty') return { label: '待录入', tone: 'idle', meta: '空矩阵' };
+    if (parsed.status === 'error') return { label: '格式有误', tone: 'error', meta: '无法解析' };
+    const a = analyzeMatrix(parsed.matrix, normalizeMaxFloat(profile.maxFloat));
+    const meta = parsed.rows + ' 纬 × ' + parsed.cols + ' 经';
+    if (a.status === 'error') return { label: '交织有误', tone: 'error', meta: meta };
+    if (a.status === 'warn') return { label: '有提醒', tone: 'warn', meta: meta };
+    return { label: '通过', tone: 'pass', meta: meta };
+  }
+
+  function renderProfileList(){
+    const sorted = state.profiles.slice().sort(function(a, b){
+      return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+    });
+    els.recordCount.textContent = state.profiles.length + ' 个';
+    els.profileList.innerHTML = sorted.map(function(p){
+      const info = summarizeProfile(p);
+      const active = p.id === activeId;
+      return '<button type="button" class="record-item' + (active ? ' active' : '') + '" data-id="' + esc(p.id) +
+        '" aria-current="' + (active ? 'true' : 'false') + '">' +
+        '<span class="record-top"><span class="record-name">' + esc(p.name) + '</span>' +
+        '<span class="record-status ' + info.tone + '">' + esc(info.label) + '</span></span>' +
+        '<span class="record-meta">' + esc(info.meta) + ' · ' + esc(formatTime(p.updatedAt)) + '</span>' +
+        '</button>';
+    }).join('');
+  }
+
+  function switchProfile(id){
+    if (!id || id === activeId) return;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    clearTimeout(checkTimer);
+    checkTimer = null;
+    persistNow(false);
+    const target = state.profiles.find(function(p){ return p.id === id; });
+    if (!target) {
+      renderProfileSelect();
+      return;
+    }
+    activeId = id;
+    state.activeId = id;
+    els.matrixInput.value = target.matrix || '';
+    els.maxFloatInput.value = String(normalizeMaxFloat(target.maxFloat));
+    renderProfileSelect();
+    renderProfileList();
+    runCheck();
+    persistNow(false);
+  }
+
+  function nextProfileName(){
+    const names = new Set(state.profiles.map(function(p){ return p.name; }));
+    let i = state.profiles.length + 1;
+    let name = '方案 ' + i;
+    while (names.has(name)) { i++; name = '方案 ' + i; }
+    return name;
+  }
+
+  function beginNewProfile(){
+    const active = getActiveProfile();
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (active) persistNow(false);
+    const defaultName = nextProfileName();
+    openDialog({
+      title: '新建方案',
+      message: '新方案将创建一个空白的组织图；创建后可直接录入。',
+      value: defaultName,
+      confirmText: '创建',
+      onConfirm: function(value){
+        const now = Date.now();
+        const p = {
+          id: newId(),
+          name: value || defaultName,
+          matrix: '',
+          maxFloat: normalizeMaxFloat(els.maxFloatInput.value),
+          createdAt: now,
+          updatedAt: now
+        };
+        state.profiles.push(p);
+        activeId = p.id;
+        state.activeId = activeId;
+        els.matrixInput.value = '';
+        els.maxFloatInput.value = String(p.maxFloat);
+        renderProfileSelect();
+        renderProfileList();
+        runCheck();
+        persistNow(true);
+        els.matrixInput.focus();
+      }
+    });
+  }
+
+  function beginRenameProfile(){
+    const active = getActiveProfile();
+    if (!active) return;
+    openDialog({
+      title: '重命名方案',
+      message: '',
+      value: active.name,
+      confirmText: '保存',
+      onConfirm: function(value){
+        if (!value) return;
+        active.name = value.slice(0, 40);
+        active.updatedAt = Date.now();
+        renderProfileSelect();
+        renderProfileList();
+        persistNow(true);
+      }
+    });
+  }
+
+  function beginDeleteProfile(){
+    if (state.profiles.length <= 1) return;
+    const active = getActiveProfile();
+    if (!active) return;
+    openDialog({
+      title: '删除方案',
+      message: '确定删除方案「' + active.name + '」吗？该方案中的组织图也会一并删除，且无法恢复。',
+      confirmText: '删除',
+      danger: true,
+      onConfirm: function(){
+        const idx = state.profiles.findIndex(function(p){ return p.id === activeId; });
+        if (idx < 0) return;
+        state.profiles.splice(idx, 1);
+        const next = state.profiles[Math.min(idx, state.profiles.length - 1)] || state.profiles[0];
+        activeId = next.id;
+        state.activeId = activeId;
+        els.matrixInput.value = next.matrix || '';
+        els.maxFloatInput.value = String(normalizeMaxFloat(next.maxFloat));
+        renderProfileSelect();
+        renderProfileList();
+        runCheck();
+        persistNow(true);
+      }
+    });
+  }
+
+  function openDialog(options){
+    if (!els.profileDialog || typeof els.profileDialog.showModal !== 'function') {
+      if (Object.prototype.hasOwnProperty.call(options, 'value')) {
+        const v = window.prompt(options.title, options.value);
+        if (v !== null) {
+          const trimmed = v.trim();
+          if (trimmed) options.onConfirm(trimmed);
+        }
+      } else if (window.confirm(options.message || options.title)) {
+        options.onConfirm('');
+      }
+      return;
+    }
+
+    dialogAction = options.onConfirm || null;
+    els.dialogTitle.textContent = options.title || '';
+    els.dialogMessage.textContent = options.message || '';
+    els.dialogMessage.hidden = !options.message;
+    const hasInput = Object.prototype.hasOwnProperty.call(options, 'value');
+    els.dialogField.hidden = !hasInput;
+    if (hasInput) els.dialogInput.value = options.value || '';
+    els.dialogConfirm.textContent = options.confirmText || '确定';
+    els.dialogConfirm.className = 'btn ' + (options.danger ? 'danger' : 'primary');
+    els.profileDialog.showModal();
+    if (hasInput) {
+      setTimeout(function(){
+        els.dialogInput.focus();
+        els.dialogInput.select();
+      }, 0);
+    } else {
+      els.dialogConfirm.focus();
+    }
+  }
+
+  /* ---------- 工具函数 ---------- */
+
+  function serializeMatrix(matrix){
+    return matrix.map(function(row){ return row.join(' '); }).join('\n');
+  }
+
+  function esc(value){
+    return String(value === null || value === undefined ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatNumberList(values){
+    const unique = [];
+    values.forEach(function(v){ if (unique.indexOf(v) < 0) unique.push(v); });
+    unique.sort(function(a, b){ return a - b; });
+    if (unique.length <= 6) return unique.join('、');
+    return unique.slice(0, 6).join('、') + ' 等 ' + unique.length + ' 行';
+  }
+
+  function clockText(includeSeconds){
+    const d = new Date();
+    const pad = function(n){ return String(n).padStart(2, '0'); };
+    const base = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    return includeSeconds ? base + ':' + pad(d.getSeconds()) : base;
+  }
+
+  function formatTime(timestamp){
+    const d = new Date(Number(timestamp) || Date.now());
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = function(n){ return String(n).padStart(2, '0'); };
+    const time = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    const now = new Date();
+    if (d.toDateString() === now.toDateString()) return '今天 ' + time;
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + time;
+  }
+})();
+</script>
+</body>
+</html>

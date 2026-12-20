@@ -1,0 +1,131 @@
+{
+  "tag": "blind-S3",
+  "key": "S3",
+  "dataset": "blind12",
+  "archive": "live",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "78ce40459c75b4660e470f37eedbc90fccb579bee1a98cfed5f0798c199a74f3",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T21:06:03.866Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "我管单位月刊收稿，规矩跟常规反着来：新收的稿子不能直接校对，必须先定进具体某期占住版面，占上版后才能办校对，校对通过算定稿；每期最多占2篇，校对没过的仍占着当期名额，作者改完可重复校对。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/23",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "4f54eab4d0557ff27918b3736622a741f22c54310e0abe9766221f7d26345707",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T21:06:22.985Z"
+        },
+        "count": 3,
+        "passed": 3
+      },
+      "ms": 19215
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "398360aa545a4eb77d7a1ab65dae459534bb913e0c8edb966f05e6b208626a81",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "tokens": 14756,
+      "content": "{\"rules\":{\"title\":\"月刊稿件占版与校对\",\"summary\":\"收稿后先登记稿件；为稿件指定期号占版，每期最多占两篇；未占版不能校对，校对未通过仍占该期名额并可重复校对，通过即定稿。\",\"roles\":[\"收稿编辑\"],\"tables\":[{\"key\":\"manuscripts\",\"label\":\"稿件\",\"fields\":[{\"key\":\"title\",\"label\":\"稿件标题\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"issue\",\"label\":\"所占期号\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"status\",\"label\":\"状态\",\"type\":\"text\",\"default\":\"新收\"}]}],\"actions\":[{\"key\":\"create\",\"label\":\"登记新稿\",\"inputs\":[{\"key\":\"title\",\"label\":\"稿件标题\",\"type\":\"text\"}],\"let\":{},\"checks\":[{\"when\":\"nonBlank(title)\",\"message\":\"请填写稿件标题\"}],\"effects\":[{\"op\":\"insert\",\"table\":\"manuscripts\",\"values\":{\"title\":\"title\",\"issue\":\"\",\"status\":\"新收\"}}]},{\"key\":\"assignIssue\",\"label\":\"定入某期占版\",\"inputs\":[{\"key\":\"manuscriptId\",\"label\":\"稿件\",\"type\":\"text\",\"ref\":\"manuscripts\"},{\"key\":\"issueName\",\"label\":\"期号\",\"type\":\"text\"}],\"let\":{},\"checks\":[{\"when\":\"nonBlank(issueName)\",\"message\":\"请填写具体期号\"},{\"when\":\"find(manuscripts, r => r.id == manuscriptId).status == '新收'\",\"message\":\"只有新收且尚未占版的稿件可以定入某期\"},{\"when\":\"count(manuscripts, r => r.issue == issueName) < 2\",\"message\":\"该期已占满两篇，不能再定入稿件\"}],\"effects\":[{\"op\":\"update\",\"table\":\"manuscripts\",\"where\":\"id == manuscriptId\",\"set\":{\"issue\":\"issueName\",\"status\":\"待校对\"}}]},{\"key\":\"proofPass\",\"label\":\"校对通过并定稿\",\"inputs\":[{\"key\":\"manuscriptId\",\"label\":\"稿件\",\"type\":\"text\",\"ref\":\"manuscripts\"}],\"let\":{},\"checks\":[{\"when\":\"find(manuscripts, r => r.id == manuscriptId).status == '待校对' || find(manuscripts, r => r.id == manuscriptId).status == '校对未通过'\",\"message\":\"稿件必须先占版且尚未定稿，才能记录校对通过\"}],\"effects\":[{\"op\":\"update\",\"table\":\"manuscripts\",\"where\":\"id == manuscriptId\",\"set\":{\"status\":\"定稿\"}}]},{\"key\":\"proofFail\",\"label\":\"记录校对未通过\",\"inputs\":[{\"key\":\"manuscriptId\",\"label\":\"稿件\",\"type\":\"text\",\"ref\":\"manuscripts\"}],\"let\":{},\"checks\":[{\"when\":\"find(manuscripts, r => r.id == manuscriptId).status == '待校对' || find(manuscripts, r => r.id == manuscriptId).status == '校对未通过'\",\"message\":\"稿件必须先占版且尚未定稿，才能记录校对结果\"}],\"effects\":[{\"op\":\"update\",\"table\":\"manuscripts\",\"where\":\"id == manuscriptId\",\"set\":{\"status\":\"校对未通过\"}}]}],\"invariants\":[{\"key\":\"issueCapacity\",\"label\":\"每期最多占两篇，含校对未通过和已定稿稿件\",\"when\":\"every(manuscripts, m => m.issue == '' || count(manuscripts, r => r.issue == m.issue) <= 2)\"},{\"key\":\"stageNeedsIssue\",\"label\":\"新收稿件尚未占版，进入校对或定稿阶段的稿件必须已占版\",\"when\":\"every(manuscripts, m => (m.status == '新收' && m.issue == '') || (m.status != '新收' && m.issue != ''))\"}],\"examples\":[{\"name\":\"占版后校对通过并定稿\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"m1\",\"title\":\"城市夜班公交观察\"},\"expect\":\"allowed\"},{\"action\":\"assignIssue\",\"input\":{\"manuscriptId\":\"m1\",\"issueName\":\"2025年第3期\"},\"expect\":\"allowed\"},{\"action\":\"proofPass\",\"input\":{\"manuscriptId\":\"m1\"},\"expect\":\"allowed\"}]},{\"name\":\"未占版不能直接校对\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"m1\",\"title\":\"社区食堂改造记\"},\"expect\":\"allowed\"},{\"action\":\"proofPass\",\"input\":{\"manuscriptId\":\"m1\"},\"expect\":\"denied\"}]},{\"name\":\"校对未通过仍占当期名额\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"m1\",\"title\":\"旧城排水口调查\"},\"expect\":\"allowed\"},{\"action\":\"create\",\"input\":{\"id\":\"m2\",\"title\":\"青年读书会侧记\"},\"expect\":\"allowed\"},{\"action\":\"create\",\"input\":{\"id\":\"m3\",\"title\":\"秋季运动会剪影\"},\"expect\":\"allowed\"},{\"action\":\"assignIssue\",\"input\":{\"manuscriptId\":\"m1\",\"issueName\":\"2025年第4期\"},\"expect\":\"allowed\"},{\"action\":\"proofFail\",\"input\":{\"manuscriptId\":\"m1\"},\"expect\":\"allowed\"},{\"action\":\"assignIssue\",\"input\":{\"manuscriptId\":\"m2\",\"issueName\":\"2025年第4期\"},\"expect\":\"allowed\"},{\"action\":\"assignIssue\",\"input\":{\"manuscriptId\":\"m3\",\"issueName\":\"2025年第4期\"},\"expect\":\"denied\"}]}]}}",
+      "ms": 18238
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "pid": "p_20261219_8b90ca",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.create",
+      "登记新稿"
+    ],
+    [
+      "action.rules.assignIssue",
+      "定入某期占版"
+    ],
+    [
+      "action.rules.proofPass",
+      "校对通过并定稿"
+    ],
+    [
+      "action.rules.proofFail",
+      "记录校对未通过"
+    ]
+  ],
+  "roles": [
+    "收稿编辑"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "收稿编辑",
+        "text": "登记新稿、定入某期占版、校对通过并定稿、记录校对未通过",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "每期最多占两篇，含校对未通过和已定稿稿件",
+        "key": "invariant.rules.issueCapacity"
+      },
+      {
+        "label": "规则",
+        "text": "新收稿件尚未占版，进入校对或定稿阶段的稿件必须已占版",
+        "key": "invariant.rules.stageNeedsIssue"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「规矩跟常规反着来：新收的稿子不能直接校对」，另有 3 条",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "收稿编辑 · 可查看稿件",
+      "登记新稿 · 稿件标题",
+      "定入某期占版 · 期号",
+      "定入某期占版 · 只有新收且尚未占版的稿件可以定入某期",
+      "定入某期占版 · 该期已占满两篇，不能再定入稿件",
+      "校对通过并定稿 · 稿件必须先占版且尚未定稿，才能记录校对通过",
+      "记录校对未通过 · 稿件必须先占版且尚未定稿，才能记录校对结果",
+      "暂未核实：必须先定进具体某期占住版面",
+      "暂未核实：占上版后才能办校对",
+      "暂未核实：每期最多占2篇"
+    ]
+  },
+  "ms": 19289,
+  "knownTokens": 14756,
+  "combined": {
+    "ms": 19289,
+    "tokens": 14756,
+    "calls": 1
+  }
+}

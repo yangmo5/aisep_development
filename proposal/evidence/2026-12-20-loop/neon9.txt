@@ -1,0 +1,330 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+请审查刚修的功能正确性，不做安全审查。关注从Studio试用过渡到正式应用的“关联数据”单键适配器，不是其它模板。已发现试用会代填内部UUID、服务端提供今天的日期，但是工程端浏览器却让用户填今天，请求被服务端拒绝。实测手工皂单表需填批次编号和制作日期，后续可售只传选中键，服务端给today。现在临时路由和组件网络桩的Chrome试测通过，未启动正式生成。请指出可复现反例与最小修复，分清已有问题、修改引入的问题。限定高影响三个，500字以内。
+
+server/harness/linked-application.mjs
+import {clientInputs} from '../requirements/calendar.mjs';
+import {dateControl} from '../requirements/space/hci/calendar-gates.mjs';
+// A projection of a complete, adopted single-key record model. Only the
+// generated service can evaluate commands or mutate the business database.
+import {planLinkedRecords,linkedConditions} from '../requirements/space/hci/linked-records.mjs';
+import {lookupFor} from '../requirements/space/hci/record-board.mjs';
+import {nativeRuleLabels} from '../requirements/space/hci/native-rule-labels.mjs';
+import {directTextLimits} from '../requirements/text-limits.mjs';
+import {trialCaption} from '../../ui/studio/trial-caption.js';
+
+const scalar=field=>['text','integer','bool'].includes(field.valueType?.kind);
+// Collapse only checks whose writer and required value are derived from a
+// single, same-row operation. Other fields keep their original sequence.
+export function handoffColumns(queryId,columns,facts,label){
+  for(const fact of facts){
+    if(fact.kind!=='handoff'||fact.queryId!==queryId)continue;
+    const fields=fact.requirements.filter(f=>f.role);
+    if(fields.length<3||new Set(fields.map(f=>f.role)).size<2)continue;
+    const first=columns.indexOf(fields[0].id);
+    if(first<0||!fields.every((f,i)=>columns[first+i]===f.id))continue;
+    const entries=fields.map(f=>({id:f.id,role:label(f.role)}));
+    if(entries.every(f=>f.role)&&new Set(entries.map(f=>f.role)).size===new Set(fields.map(f=>f.role)).size)return entries;
+  }
+  return null;
+}
+export function describeLinkedApplication({model,queryModule,operations,title,effects=[]}){
+  if(!model?.actions?.length||!model.roles?.length||effects.length||model.presentation?.surface||
+    model.presentation?.recordForm||!queryModule?.queries?.length)return null;
+  const ids=new Set(model.roles.map(r=>r.id));
+  const routes=new Map(operations.map(op=>[op.operationId,op]));
+  const all=[...model.actions,...queryModule.queries];
+  if(all.length!==operations.length||!all.every(op=>routes.get(op.id)?.path && op.allowedRoles?.length &&
+    op.allowedRoles.every(id=>ids.has(id)) && op.inputFields?.every(scalar)))return null;
+  if(queryModule.queries.some(q=>q.inputFields.length||q.businessKey?.columns?.length!==1||q.projection?.op!=='record'||
+    !q.resultType?.elementType?.fields?.every(scalar)||routes.get(q.id).method!=='GET'))return null;
+  const candidate={model,queryModule};
+  const plans=planLinkedRecords(candidate,{});
+  if(plans.length!==queryModule.queries.length||plans.some(p=>p.parent||p.actorColumn||p.related?.length||p.links.some(l=>l.child)))return null;
+  const zh=/\p{Script=Han}/u.test([model.sources?.[0]?.text,title,...model.actions.map(a=>a.name)].join(''));
+  const label=value=>trialCaption(value,{locale:zh?'zh-CN':'en'});
+  const rules=nativeRuleLabels(candidate,zh);
+  const queries=queryModule.queries.map(q=>{
+    const columns=q.resultType.elementType.fields,labels=model.presentation?.queryLabels?.[q.id]??{};
+    return {id:q.id,name:label(q.name),roles:q.allowedRoles,path:routes.get(q.id).path,columns:columns.map(f=>f.id),
+      keys:q.businessKey.columns,labels:Object.fromEntries(columns.map(f=>[f.id,label(labels[f.id]||f.name||f.id)])),
+      units:Object.fromEntries(columns.filter(f=>f.valueType.unit).map(f=>[f.id,f.valueType.unit]))};
+  });
+  const facts=linkedConditions(candidate,queryModule.queries.map(q=>({id:q.id,
+    columns:q.resultType.elementType.fields.map(f=>({id:f.id,name:f.name||f.id,type:f.valueType.kind}))})));
+  for(const q of queries){
+    const checks=handoffColumns(q.id,q.columns,facts,label);
+    if(checks&&!checks.some(f=>q.keys.includes(f.id)))q.confirmations=checks;
+  }
+  const commands=[];
+  for(const action of model.actions){
+    const route=routes.get(action.id),limits=directTextLimits(action);
+    const targets=plans.flatMap(p=>p.links.filter(l=>l.actionId===action.id).map(link=>({p,link})));
+    const creates=plans.filter(p=>p.create.some(c=>c.actionId===action.id));
+    if(!['POST','PUT','PATCH','DELETE'].includes(route.method)||targets.length>1||(!targets.length&&!creates.length))return null;
+    const {p,link}=targets[0]??{};
+    if(p&&!action.allowedRoles.every(role=>queries.find(q=>q.id===p.queryId).roles.includes(role)))return null;
+    const createKey=creates.length===1&&creates[0].create.find(c=>c.actionId===action.id&&c.auto);
+    const fields=clientInputs(action).map(f=>{
+      const column=f.id.split('.').at(-1),bound=link?.inputId===f.id?p.key:null;
+      const refs=bound?[]:queryModule.queries.filter(q=>lookupFor(q,action)?.some(ref=>ref.inputId===f.id));
+      const time=f.valueType.kind==='integer'&&['Start','End'].some(s=>f.id===`input.${action.id}.window${s}`);
+      const calendar=dateControl(action,f);
+      return {id:f.id,name:label(f.name||column),column,type:f.valueType.kind,...limits[f.id],
+        ...(calendar.display?calendar:{}),...(createKey?.inputId===f.id&&!bound&&!refs.length?{auto:true}:{}),
+        ...(f.valueType.unit?{unit:f.valueType.unit}:{}),...(time?{display:'datetime-local'}:{}),
+        ...(bound?{bound}:{}),...(refs.length===1?{reference:refs[0].id}:{})};
+    });
+    if(p&&!fields.some(f=>f.bound))return null;
+    commands.push({id:action.id,name:label(action.name),roles:action.allowedRoles,method:route.method,path:route.path,
+      fields,rules:rules.get(action.id)??[],...(p?{target:p.queryId,conditions:link.conditions??[]}:{creates:creates[0].queryId})});
+  }
+  // Keep an identifier visible if it is entered by hand, serves as a
+  // reference elsewhere, or is the sole column that identifies the record.
+  for(const q of queries){
+    const writers=commands.filter(c=>c.creates===q.id);
+    if(writers.length&&writers.every(c=>c.fields.some(f=>f.auto))&&q.columns.length>1&&
+      !commands.some(c=>c.fields.some(f=>f.reference===q.id)))q.autoKey=true;
+  }
+  return {linked:true,zh,title,heading:label(title),roles:model.roles.map(r=>({id:r.id,name:label(r.name)})),queries,commands,
+    form:{queryId:queries[0].id,money:[],dates:[]}};
+}
+
+server/harness/linked-browser.mjs
+// Emitted verbatim. All business rows are fetched from the independent application.
+export function handoffStatus(checks,row){
+  if(!checks?.length||checks.some(c=>typeof row[c.id]!=='boolean'))return null;
+  const roles=new Set(checks.map(c=>c.role));
+  const waiting=[...new Set(checks.filter(c=>!row[c.id]).map(c=>c.role))];
+  return {count:roles.size,done:roles.size-waiting.length,waiting};
+}
+export function linkedBrowser(view){
+  const $=id=>document.getElementById(id), t=(zh,en)=>view.zh?zh:en;
+  const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;};
+  function button(text,fn,cls){const b=el('button',text,cls);b.type='button';b.onclick=fn;return b;}
+  const dlg=$('action'),feedback=$('notice'),desk=$('desk');
+  const {queries,commands}=view,unit=name=>({CNY:t('元','CNY'),'CNY/dose':t('元/剂','CNY/dose'),dose:t('剂','doses')})[name]||name;
+  const caption=(label,u)=>u&&u!=='1'?label+' ('+unit(u)+')':label;
+  const value=x=>typeof x==='boolean'?(x?t('是','Yes'):t('否','No')):String(x??'—');
+  const allowed=op=>op.roles.some(id=>principal?.roles.includes(id));
+  const unavailable=t('暂时无法读取记录，请刷新后重试。','Could not read the records. Refresh and try again.');
+  const uncertain=t('暂时没有收到结果。请先刷新核对记录，再决定是否重试。','No response. Refresh and check the records before retrying.');
+  let principal, revision=0, selected, records=new Map(), pending=false;
+  const searches=new Map();
+  // A new form can supply technical IDs without invalidating legacy numbers.
+  const hideKey=q=>q.autoKey&&!(records.get(q.id)??[]).some(row=>
+    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(row[q.keys[0]]));
+  function notify(message='',bad=false){feedback.textContent=message;feedback.hidden=!message;feedback.classList.toggle('error',bad);}
+  function unmet(op,row){
+    const q=queries.find(q=>q.id===op.target);
+    return (op.conditions||[]).flatMap(({column,operator,value:v})=>{
+      const x=row[column];if(x==null)return [];
+      if(({eq:x===v,ne:x!==v,lt:x<v,lte:x<=v,gt:x>v,gte:x>=v})[operator])return [];
+      return [q.labels[column]+' '+({eq:'=',ne:'≠',lt:'<',lte:'≤',gt:'>',gte:'≥'})[operator]+' '+value(v)];
+    });
+  }
+  function dialog(op,row){
+    const form=el('form'),details=el('div',null,'details'),controls=new Map(),body=dlg.querySelector('div');
+    dlg.querySelector('h2').textContent=op.name;
+    const q=queries.find(q=>q.id===op.target),key=q?.keys[0];
+    const hint=dlg.querySelector('p');hint.hidden=!q||hideKey(q);hint.textContent=q&&!hint.hidden?q.labels[key]+'  ·  '+value(row[key]):'';
+    if(q)for(const id of q.columns.filter(k=>k!==key)){
+      const item=el('div');item.append(el('span',q.labels[id]),el('b',value(row[id])));details.append(item);
+    }
+    const rules=el('div',null,'rules');
+    for(const line of op.rules)rules.append(el('div',line));
+    const missing=unmet(op,row);
+    if(missing.length)rules.append(el('div',t('仍需满足 ','Still required ')+missing.join(t('、',', ')),'attention'));
+    const inputs=el('div',null,'inputs');
+    for(const f of op.fields){
+      if(f.bound||f.auto)continue;
+      const label=el('label',caption(f.name,f.display?null:f.unit)),choices=f.type==='bool';
+      const field=el(choices?'select':'input');field.name=f.id;field.required=!f.optionalDate&&(f.min!==0||f.type!=='text');
+      if(choices){field.append(new Option(t('请选择','Choose'),'','',true),new Option(value(true),'true'),new Option(value(false),'false'));}
+      else if(f.display==='date')field.type='date';
+      else if(f.display){field.type=f.display;field.step='60';}
+      else if(f.type==='integer'){field.type='number';field.step='1';}
+      if(f.reference&&records.has(f.reference)){
+        const source=queries.find(q=>q.id===f.reference),list=el('datalist');list.id='related-'+controls.size;
+        for(const r of records.get(source.id)){
+          const item=el('option');item.value=r[source.keys[0]];item.label=source.columns.filter(k=>!source.keys.includes(k)).map(k=>value(r[k])).join(' · ');list.append(item);
+        }
+        field.setAttribute('list',list.id);label.append(list);
+      }
+      label.append(field);controls.set(f.id,field);inputs.append(label);
+    }
+    const buttons=el('div',null,'buttons'),submit=el('button',op.name),error=el('div',null,'attention');
+    error.setAttribute('role','alert');error.hidden=true;
+    const cancel=button(t('返回','Back'),()=>dlg.close(),'secondary');buttons.append(cancel,submit);
+    if(details.childElementCount)form.append(details);
+    if(inputs.childElementCount)form.append(inputs);
+    if(rules.childElementCount)form.append(rules);
+    form.append(error,buttons);body.replaceChildren(form);
+    const fail=msg=>{error.textContent=msg;error.hidden=false;};
+    form.onsubmit=async e=>{
+      e.preventDefault();if(pending)return;
+      const payload=Object.create(null);
+      for(const f of op.fields){
+        if(f.bound){payload[f.id]=row[f.bound];continue;}
+        if(f.auto){payload[f.id]=crypto.randomUUID();continue;}
+        const field=controls.get(f.id),v=field.value.trim();
+        if((field.required&&!v)||v.length<(f.min??0)||Array.from(v).length>(f.max??Infinity)){field.focus();return fail(t('请检查输入内容 · ','Check the input · ')+f.name);}
+        const n=f.display==='datetime-local'?Date.parse(v+':00Z')/60000:Number(v);
+        if(f.type==='integer'&&(!Number.isSafeInteger(n)||f.display&&new Date(n*60000).toISOString().slice(0,16)!==v))return fail(t('请检查数值或时间 · ','Check number or time · ')+f.name);
+        payload[f.id]=f.type==='integer'?n:f.type==='bool'?v==='true':v;
+      }
+      pending=submit.disabled=cancel.disabled=true;error.hidden=true;
+      try{
+        const result=await request(op.path,{method:op.method,body:payload});
+        if(!result.ok){
+          if(result.status===401)return fail(t('登录已过期，请重新登录。','Your session has expired. Please sign in again.'));
+          if(result.status===403)return fail(t('该账号没有此操作权限。','This account cannot perform this action.'));
+          if(result.status>=500)return fail(uncertain);
+          return fail(t('未保存。','Not saved. ')+(missing.length?t('请先完成上面列出的条件。','Meet the conditions listed above first.'):
+            q?t('请核对当前记录和操作条件，或返回刷新。','Check the current record and requirements, or go back and refresh.'):t('请核对编号是否重复、关联记录与各项输入。','Check for a duplicate identifier, missing reference or invalid input.')));
+        }
+        dlg.close();selected=op.target||op.creates;searches.delete(selected);
+        const done=op.name+t('成功',' saved');notify(done);
+        try{await refresh();}catch{notify(done+t('。请刷新查看最新数据。','. Refresh to see the new records.'),true);}
+      }catch{fail(uncertain);}finally{pending=submit.disabled=cancel.disabled=false;}
+    };
+    dlg.showModal();(controls.values().next().value||cancel).focus();
+  }
+  dlg.oncancel=e=>{if(pending)e.preventDefault();};
+  dlg.onclose=()=>dlg.querySelector('div').replaceChildren();
+  function draw(){
+    const tabs=el('nav'),create=el('div',null,'create');
+    const visible=queries.filter(q=>records.has(q.id));
+    const q=visible.find(q=>q.id===selected)||visible[0];selected=q?.id;
+    for(const item of visible){
+      const b=button(item.name,()=>{selected=item.id;draw();tabs.parentElement?.focus();});
+      b.setAttribute('aria-pressed',String(item===q));b.append(el('span',records.get(item.id).length));tabs.append(b);
+    }
+    for(const op of commands.filter(c=>!c.target&&allowed(c)))create.append(button(op.name,()=>dialog(op)));
+    $('forms').replaceChildren(tabs,create);
+    if(!q){$('lists').replaceChildren(el('p',t('当前账号没有可见的记录列表。','No lists are available for this account.')));return;}
+    const panel=el('section',null,'panel records'),head=el('div',null,'filters'),find=el('input'),total=el('output');
+    find.type='search';find.value=searches.get(q.id)||'';find.placeholder=t('在当前列表搜索','Search this list');find.setAttribute('aria-label',find.placeholder);
+    head.append(el('h2',q.name),total,find);
+    const grid=el('div',null,'grid'),table=el('table'),tr=table.createTHead().insertRow(),rows=table.createTBody();
+    const ops=commands.filter(c=>c.target===q.id&&allowed(c));
+    const checks=q.confirmations,group=checks?.[0].id;
+    const hiddenKey=hideKey(q);
+    const visibleColumns=q.columns.filter(k=>(!hiddenKey||!q.keys.includes(k))&&(!checks||k===group||!checks.some(c=>c.id===k)));
+    for(const k of visibleColumns){
+      const th=el('th',k===group?t('确认进度','Confirmations'):caption(q.labels[k],q.units[k]));
+      th.scope='col';th.dataset.column=k===group?'confirmations':k;tr.append(th);
+    }
+    function confirmations(cell,row){
+      const state=handoffStatus(checks,row),details=el('details',null,'handoff');
+      const summary=el('summary');
+      if(!state)summary.textContent=t('查看逐项状态','Check individual items');
+      else {
+        const ratio=state.done+'/'+state.count;
+        const waiting=state.waiting.length>0;
+        summary.append(el('b',ratio,waiting?'incomplete':'complete'),el('span',waiting?
+          t('待','Awaiting ')+state.waiting.join(t('、',', ')):t('各方已确认','All confirmed')));
+      }
+      details.append(summary);
+      for(const check of checks){
+        const item=el('div');item.append(el('span',q.labels[check.id]),el('strong',value(row[check.id])));details.append(item);
+      }
+      cell.append(details);
+    }
+    if(ops.length)tr.append(el('th',t('操作','Actions'),'actions'));
+    const empty=el('p',null,'empty');
+    function filter(){
+      const term=find.value.trim().toLocaleLowerCase();searches.set(q.id,find.value);rows.replaceChildren();
+      const matches=records.get(q.id).filter(r=>q.columns.some(k=>(!hiddenKey||!q.keys.includes(k))&&value(r[k]).toLocaleLowerCase().includes(term)));
+      total.textContent=matches.length+t(' 条记录',' records');
+      for(const row of matches){
+        const tr=rows.insertRow();
+        for(const k of visibleColumns){
+          const cell=tr.insertCell(),v=row[k];
+          cell.dataset.column=k===group?'confirmations':k;
+          if(k===group){confirmations(cell,row);continue;}
+          if(typeof v==='boolean')cell.append(el('span',value(v),v?'yes':'no'));
+          else cell.textContent=value(v);
+          if(q.keys.includes(k))cell.className='key';
+        }
+        if(ops.length){const cell=tr.insertCell();cell.className='actions';
+          for(const op of ops){const b=button(op.name,()=>dialog(op,row),'secondary');b.dataset.command=op.id;
+            const why=unmet(op,row);if(why.length){b.title=why.join(' · ');b.classList.add('waiting');}cell.append(b);}
+        }
+      }
+      empty.hidden=matches.length>0;empty.textContent=term?t('没有匹配记录，试试其他关键词。','No matches. Try a different keyword.'):
+        t('暂时没有记录','No records yet')+(create.childElementCount?t('，可从右上方开始录入。','. Use the actions above to get started.'):t('，其他成员提交后可刷新查看。','. Refresh after a team member submits one.'));
+    }
+    find.oninput=filter;filter();grid.append(table,empty);panel.append(head,grid);$('lists').replaceChildren(panel);
+server/requirements/space/hci/record-key.mjs
+// A form default, not a schema edit. Preserve the original commands, including
+// every non-blank and uniqueness guard. Never deduplicate business columns.
+const refers = (node,id) => Boolean(node && typeof node === 'object' &&
+  (node.op === 'field' && node.id === id || Object.values(node).some(value=>refers(value,id))));
+const keyRequest = /号|编码|代码|序列|标识|主键|条码|条形码|车牌|凭证|识别码|流水|\b(?:ids?|numbers?|codes?|keys?|identifiers?|serials?|ref(?:erence)?s?|sku|plates?|barcodes?)\b|\bno\.(?=\s*\w)/iu;
+const generic = /(?:^|[^a-z])(?:id|identifier)$|编号$/iu;
+const normalized = text => text.normalize('NFKC').trim().toLowerCase();
+
+export function incidentalRecordKey({model, action, key, input, added, constraints}) {
+  if (key !== 'id' || !/^rules\.[a-zA-Z0-9_]+\.id$/u.test(input.id) || !generic.test(input.name) ||
+      input.valueType.kind !== 'text' || action.effects.length !== 1 || !added ||
+      added.id?.op !== 'field' || added.id.id !== input.id) return false;
+  if (Object.entries(added).some(([column,node])=>column !== key && refers(node,input.id))) return false;
+  if (!constraints.length || !constraints.every(term=>term.op === 'nonBlank' && term.arg?.op === 'field' && term.arg.id === input.id)) return false;
+  const facts = (model.sources??[]).filter(s=>s.role!=='assistant' && s.confirmed!==false &&
+    ['user_stated','user_answer','user_confirmed','feedback','imported'].includes(s.kind)).map(s=>s.text);
+  const source=normalized(facts.join('\n'));
+  if (!source) return false;
+  // Account only for literal labels of inputs stored on this same row. A
+  // second unaccounted number remains manual, even when the request is terse.
+  const labels = action.inputFields.filter(f=>f.id!==input.id && f.name?.length>=2 && keyRequest.test(f.name) &&
+    Object.values(added).some(node=>node.op==='field' && node.id===f.id)).map(f=>normalized(f.name));
+  const unmatched = labels.sort((a,b)=>b.length-a.length).reduce((text,label)=>text.replaceAll(label,' '),source);
+  return !keyRequest.test(unmatched);
+}
+
+      query.window?.offsetInputId || query.window?.limitInputId)continue;
+    const source=query.source.id,expr=query.projection.fields[key];
+    if(expr?.op!=='get'||expr.record.op!=='variable'||expr.record.name!==query.rowVariable)continue;
+    const field=expr.fieldId,links=[],create=[],parents=new Set(),actors=new Set();
+    for(const action of candidate.model.actions){
+      const added=appendedRecord(action,source);
+      const insert=added && insertion(source,[field],action);
+      if(added)for(const [id,v] of Object.entries(added))if(v.op==='actorId')actors.add(storedColumn(query,id));
+      if(insert){
+        const unique=required(action.guard).find(n=>n.op==='not' && n.arg?.op==='some' && keyInputs(n.arg,source,[field],action)?.[0]===insert.inputId);
+        const input=action.inputFields.find(f=>f.id===insert.inputId);
+        const constraints=required(action.guard).filter(n=>n!==unique && JSON.stringify(n).includes(JSON.stringify(insert.inputId)));
+        const eligible=Boolean(unique) && input?.valueType.kind==='text' && /(?:^id$|[_\-.]id$|Id$|ID$)/u.test(field);
+        const incidental=eligible && incidentalRecordKey({model:candidate.model,action,key:field,input,added,constraints});
+        create.push({...insert,auto:eligible&&(!constraints.length||incidental),...(incidental?{incidental:true}:{})});
+      }
+      const inputId=lookupFor(query,action)?.[0].inputId;
+      if(!inputId || inputId===insert?.inputId)continue;
+      if(added){
+        const linked=one(Object.entries(added).filter(([,e])=>e.op==='field' && e.id===inputId));
+        const column=linked && storedColumn(query,linked[0]);
+        if(!column || column===key)continue;
+        links.push({actionId:action.id,inputId,child:true});parents.add(column);
+      }else{
+        const link=updateLink(action,source,field,inputId,query);
+        if(link)links.push(link);
+test('linked application fields project the same server clock, record identity and date as the trial',async t=>{
+ const {describeLinkedApplication}=await import('../server/harness/linked-application.mjs');
+ for(const manual of [false,true]){
+  const plan=exhibit();
+  // The compiler supplies its own surrogate when id is omitted. Test a
+  // declared business identifier, not a missing explicit input in the plan.
+  if(manual)plan.actions[0].inputs.unshift({key:'id',type:'text',label:'展品编号'});
+  const {space,read}=mount(t,plan,(manual?'填写展品编号。':'')+request+answer);
+  const {model,queryModule}=buildCandidates(space).candidates.find(c=>c.valid);
+  const operations=[...model.actions.map(a=>({operationId:a.id,method:'POST',path:'/command'})),
+    ...queryModule.queries.map(q=>({operationId:q.id,method:'GET',path:'/records'}))];
+  const view=describeLinkedApplication({model,queryModule,operations,title:'展品管理'});
+  assert.ok(view);const [create,leave]=view.commands;const trial=read();
+  assert.deepEqual(leave.fields.map(f=>f.id),trial.commands[1].inputs.map(f=>f.id));
+  assert.equal(leave.fields[0].bound,'id');assert.equal(create.fields.find(f=>f.column==='arrival').display,'date');
+  assert.equal(!!create.fields.find(f=>f.column==='id').auto,!manual);
+  assert.equal(!!view.queries[0].autoKey,!manual);
+  assert.deepEqual(create.fields.filter(f=>!f.auto).map(f=>f.id),trial.commands[0].inputs.filter(f=>!f.managed).map(f=>f.id));
+ }
+});

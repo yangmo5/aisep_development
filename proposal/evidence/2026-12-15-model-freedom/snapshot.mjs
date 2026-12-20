@@ -1,0 +1,4 @@
+import {file,read,sha} from './common.mjs';import fs from 'node:fs';import path from 'node:path';
+const baseline=read('baseline.json'),files={...baseline.files};
+for(const dir of ['code/agent-v1/server','code/agent-v1/ui'])for(const f of fs.readdirSync(file('../../../'+dir),{recursive:true,withFileTypes:true}))if(f.isFile()&&!f.name.startsWith('.')){const full=path.join(f.parentPath,f.name);files[path.relative(file('../../..'),full).replaceAll('\\','/')]=sha(fs.readFileSync(full));}
+const changed=Object.fromEntries(Object.entries(files).filter(([n,d])=>d!==baseline.files[n]));const out=file('state-'+process.argv[2]+'.json');fs.writeFileSync(out,JSON.stringify({at:new Date().toISOString(),baseline:baseline.baseline,changed},null,2),{flag:'wx'});console.log(process.argv[2],Object.keys(changed).length);

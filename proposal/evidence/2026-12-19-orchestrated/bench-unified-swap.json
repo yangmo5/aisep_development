@@ -1,0 +1,78 @@
+{
+  "shortcutOnly": true,
+  "clientCap": 3,
+  "revision": "current",
+  "id": "swap",
+  "mode": "unified",
+  "text": "做一个同事互相调夜班的小工具。\n管理员录入每晚值班人，可以选两晚把两人对调。每人每周最多两次夜班，不能连续两晚，锁定的日期不能调换。周一到周日算一周。",
+  "started": "2026-12-19T13:18:17.592Z",
+  "model": "deepseek-flash",
+  "effort": "high",
+  "limits": {
+    "timeoutMs": 210000,
+    "maxCalls": 10,
+    "maxTotalTokens": 320000
+  },
+  "calls": [
+    {
+      "n": 1,
+      "hash": "65164540c9af009a0a08ab0eb0715796f09b6afa89332f5910b222ed411319b7",
+      "length": 44321,
+      "tag": "workflow.v2.1",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The user",
+      "tokens": 32166,
+      "content": "{\n  \"rules\": {\n    \"title\": \"夜班对调\",\n    \"summary\": \"管理员按周次和星期录入每晚值班人并可锁定日期；同事或管理员选择两晚对调值班人，系统自动校验每人每周最多两次夜班、同一人不能连续两晚、锁定日期不能调换。\",\n    \"roles\": [\"管理员\", \"同事\"],\n    \"tables\": [\n      {\n        \"key\": \"shifts\",\n        \"label\": \"夜班\",\n        \"fields\": [\n          {\"key\": \"week\", \"label\": \"周次\", \"type\": \"integer\"},\n          {\"key\": \"weekday\", \"label\": \"星期（1=周一，7=周日）\", \"type\": \"integer\"},\n          {\"key\": \"person\", \"label\": \"值班人\", \"type\": \"text\"},\n          {\"key\": \"locked\", \"label\": \"锁定\", \"type\": \"bool\"}\n        ],\n        \"read\": [\"管理员\", \"同事\"]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createShift\",\n        \"label\": \"录入夜班\",\n        \"roles\": [\"管理员\"],\n        \"inputs\": [\n          {\"key\": \"week\", \"label\": \"周次\", \"type\": \"integer\"},\n          {\"key\": \"weekday\", \"label\": \"星期（1=周一，7=周日）\", \"type\": \"integer\"},\n          {\"key\": \"person\", \"label\": \"值班人\", \"type\": \"text\"}\n        ],\n        \"checks\": [],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"shifts\",\n            \"values\": {\n              \"week\": \"week\",\n              \"weekday\": \"weekday\",\n              \"person\": \"person\",\n              \"locked\": false\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"lockShift\",\n        \"label\": \"锁定日期\",\n        \"roles\": [\"管理员\"],\n        \"inputs\": [\n          {\"key\": \"shiftId\", \"label\": \"夜班\", \"type\": \"text\", \"ref\": \"shifts\"}\n        ],\n        \"effects\": [\n          {\"op\": \"update\", \"table\": \"shifts\", \"where\": \"id == shiftId\", \"set\": {\"locked\": true}}\n        ]\n      },\n      {\n        \"key\": \"unlockShift\",\n        \"label\": \"解锁日期\",\n        \"roles\": [\"管理员\"],\n        \"inputs\": [\n          {\"key\": \"shiftId\", \"label\": \"夜班\", \"type\": \"text\", \"ref\": \"shifts\"}\n        ],\n        \"effects\": [\n          {\"op\": \"update\", \"table\": \"shifts\", \"where\": \"id == shiftId\", \"set\": {\"locked\": false}}\n        ]\n      },\n      {\n        \"key\": \"swapShifts\",\n        \"label\": \"对调两晚\",\n        \"roles\": [\"管理员\", \"同事\"],\n        \"inputs\": [\n          {\"key\": \"shiftA\", \"label\": \"第一晚\", \"type\": \"text\", \"ref\": \"shifts\"},\n          {\"key\": \"shiftB\", \"label\": \"第二晚\", \"type\": \"text\", \"ref\": \"shifts\"}\n        ],\n        \"checks\": [\n          {\"when\": \"shiftA != shiftB\", \"message\": \"请选择两个不同的夜晚\"},\n          {\"when\": \"!find(shifts, r => r.id == shiftA).locked\", \"message\": \"第一晚已锁定，不能调换\"},\n          {\"when\": \"!find(shifts, r => r.id == shiftB).locked\", \"message\": \"第二晚已锁定，不能调换\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"shifts\",\n            \"where\": \"id == shiftA\",\n            \"set\": {\"person\": \"find(shifts, r => r.id == shiftB).person\"}\n          },\n          {\n            \"op\": \"update\",\n            \"table\": \"shifts\",\n            \"where\": \"id == shiftB\",\n            \"set\": {\"person\": \"find(shifts, r => r.id == shiftA).person\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"inv_valid\",\n        \"label\": \"夜班信息须合法：周次≥1、星期为1–7、值班人不能为空\",\n        \"when\": \"every(shifts, s => s.week >= 1 && s.weekday >= 1 && s.weekday <= 7 && nonBlank(s.person))\"\n      },\n      {\n        \"key\": \"inv_unique\",\n        \"label\": \"同一晚只能安排一名值班人\",\n        \"when\": \"every(shifts, s => count(shifts, r => r.week == s.week && r.weekday == s.weekday) == 1)\"\n      },\n      {\n        \"key\": \"inv_max2\",\n        \"label\": \"每人每周最多两次夜班\",\n        \"when\": \"every(shifts, s => count(shifts, r => r.person == s.person && r.week == s.week) <= 2)\"\n      },\n      {\n        \"key\": \"inv_consecutive\",\n        \"label\": \"同一人不能连续两晚值班\",\n        \"when\": \"every(shifts, s => !exists(shifts, r => r.id != s.id && r.person == s.person && ((r.week == s.week && abs(r.weekday - s.weekday) == 1) || (r.week == s.week + 1 && s.weekday == 7 && r.weekday == 1) || (s.week == r.week + 1 && s.weekday == 1 && r.weekday == 7))))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"管理员排班后同事成功对调\",\n        \"steps\": [\n          {\"action\": \"createShift\", \"input\": {\"id\": \"a\", \"week\": 1, \"weekday\": 1, \"person\": \"小李\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createShift\", \"input\": {\"id\": \"b\", \"week\": 1, \"weekday\": 2, \"person\": \"小张\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createShift\", \"input\": {\"id\": \"c\", \"week\": 1, \"weekday\": 3, \"person\": \"小王\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createShift\", \"input\": {\"id\": \"d\", \"week\": 1, \"weekday\": 4, \"person\": \"小李\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createShift\", \"input\": {\"id\": \"e\", \"week\": 1, \"weekday\": 5, \"person\": \"小张\"}, \"expect\": \"allowed\"},\n          {\"action\": \"swapShifts\", \"input\": {\"shiftA\": \"b\", \"shiftB\": \"c\"}, \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"对调后同一人连续两晚被拒绝\",\n        \"steps\": [\n          {\"action\": \"createShift\", \"input\": {\"id\": \"a\", \"week\": 1, \"weekday\": 1, \"person\": \"小李\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createShift\", \"input\": {\"id\": \"b\", \"week\": 1, \"weekday\": 2, \"person\": \"小张\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createShift\", \"input\": {\"id\": \"c\", \"week\": 1, \"weekday\": 3, \"person\": \"小王\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createShift\", \"input\": {\"id\": \"d\", \"week\": 1, \"weekday\": 4, \"person\": \"小李\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createShift\", \"input\": {\"id\": \"e\", \"week\": 1, \"weekday\": 5, \"person\": \"小张\"}, \"expect\": \"allowed\"},\n          {\"action\": \"swapShifts\", \"input\": {\"shiftA\": \"a\", \"shiftB\": \"c\"}, \"expect\": \"denied\"}\n        ]\n      },\n      {\n        \"name\": \"锁定日期不能对调\",\n        \"steps\": [\n          {\"action\": \"createShift\", \"input\": {\"id\": \"a\", \"week\": 1, \"weekday\": 1, \"person\": \"小李\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createShift\", \"input\": {\"id\": \"b\", \"week\": 1, \"weekday\": 2, \"person\": \"小张\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createShift\", \"input\": {\"id\": \"c\", \"week\": 1, \"weekday\": 3, \"person\": \"小王\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createShift\", \"input\": {\"id\": \"d\", \"week\": 1, \"weekday\": 4, \"person\": \"小李\"}, \"expect\": \"allowed\"},\n          {\"action\": \"createShift\", \"input\": {\"id\": \"e\", \"week\": 1, \"weekday\": 5, \"person\": \"小张\"}, \"expect\": \"allowed\"},\n          {\"action\": \"lockShift\", \"input\": {\"shiftId\": \"b\"}, \"expect\": \"allowed\"},\n          {\"action\": \"swapShifts\", \"input\": {\"shiftA\": \"a\", \"shiftB\": \"b\"}, \"expect\": \"denied\"}\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 84919
+    }
+  ],
+  "turns": [
+    {
+      "status": "prototype",
+      "prompt": "unified/19",
+      "keys": [
+        "draftHash",
+        "attempts",
+        "meta",
+        "blockers",
+        "validation",
+        "narrativeWarnings",
+        "sourceBundleHash",
+        "sources",
+        "readiness",
+        "title",
+        "summary",
+        "repaired",
+        "sourceBundle",
+        "message"
+      ],
+      "ms": 86113
+    }
+  ],
+  "pid": "p_20261219_e0ea89",
+  "actions": [
+    [
+      "action.rules.createShift",
+      "录入夜班"
+    ],
+    [
+      "action.rules.lockShift",
+      "锁定日期"
+    ],
+    [
+      "action.rules.unlockShift",
+      "解锁日期"
+    ],
+    [
+      "action.rules.swapShifts",
+      "对调两晚"
+    ]
+  ],
+  "space": "space.llm.rules",
+  "roles": [
+    "管理员",
+    "同事"
+  ],
+  "businessCheck": null,
+  "ms": 86197,
+  "knownTokens": 32166
+}

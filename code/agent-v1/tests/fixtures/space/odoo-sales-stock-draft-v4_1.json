@@ -1,0 +1,4869 @@
+{
+  "schema": "aisep-rdl-space-draft/1",
+  "title": "Odoo 行为 oracle v4.1：own/partner 记录范围进主草稿 + 报表 Print 绑定修正（v3.2 场景保留）",
+  "summary": "在 v4 基础上把 recordRules 的 own/partner 业务谓词放进主草稿（销售按销售员 own、门户客户按伙伴 partner），并把报表引用修正为 live Odoo 实际 Print 绑定的 sale_pdf_quote_builder.action_report_saleorder_raw（id 637）；旧 5 场景与动作不变，仍只做固定 manifest 静态校验与编译投影，不执行 Odoo ACL。",
+  "domain": "erp-sales-inventory",
+  "inputText": "Odoo 20 实测：S00022 已确认，5 台 FURN_6667；交货单 WH/OUT/00023 状态 confirmed/正在等待，需求 5、数量 0；产品在手 16、已预留 60、可用 -44、预测 -34。S00006 需求 1、数量 1，交货单 assigned；产品在手 45、可用 44。S00013 交货单头 assigned，但屏幕行 confirmed/0，椅子行 assigned/1；S00025 服务行不生成库存移动，Screw Driver 行生成交货移动。",
+  "clauses": [
+    {
+      "text": "Odoo 20 实测：S00022 已确认，5 台 FURN_6667；",
+      "kind": "behavior",
+      "targetStage": "behavior",
+      "interpretation": "缺货仍可确认订单。"
+    },
+    {
+      "text": "交货单 WH/OUT/00023 状态 confirmed/正在等待，需求 5、数量 0；",
+      "kind": "behavior",
+      "targetStage": "behavior",
+      "interpretation": "确认生成等待交货，需求5已交0。"
+    },
+    {
+      "text": "产品在手 16、已预留 60、可用 -44、预测 -34。",
+      "kind": "policy",
+      "targetStage": "behavior",
+      "interpretation": "库存口径：在手16、预留60、可用-44、预测-34。"
+    },
+    {
+      "text": "S00006 需求 1、数量 1，交货单 assigned；",
+      "kind": "behavior",
+      "targetStage": "behavior",
+      "interpretation": "可用时交货 assigned，需求1。"
+    },
+    {
+      "text": "产品在手 45、可用 44。",
+      "kind": "policy",
+      "targetStage": "behavior",
+      "interpretation": "正常路径在手45、可用44。"
+    },
+    {
+      "text": "S00013 交货单头 assigned，但屏幕行 confirmed/0，椅子行 assigned/1；",
+      "kind": "behavior",
+      "targetStage": "behavior",
+      "interpretation": "交货单头 assigned 但屏幕行仍 confirmed/0，必须行级判断。"
+    },
+    {
+      "text": "S00025 服务行不生成库存移动，Screw Driver 行生成交货移动。",
+      "kind": "behavior",
+      "targetStage": "behavior",
+      "interpretation": "服务行不生成库存移动；商品行生成交货移动。"
+    }
+  ],
+  "sources": [
+    {
+      "id": "source.odoo.all",
+      "kind": "imported",
+      "text": "Odoo 20 实测：S00022 已确认，5 台 FURN_6667；交货单 WH/OUT/00023 状态 confirmed/正在等待，需求 5、数量 0；产品在手 16、已预留 60、可用 -44、预测 -34。S00006 需求 1、数量 1，交货单 assigned；产品在手 45、可用 44。S00013 交货单头 assigned，但屏幕行 confirmed/0，椅子行 assigned/1；S00025 服务行不生成库存移动，Screw Driver 行生成交货移动。"
+    }
+  ],
+  "scope": {
+    "description": "单公司、单仓库、可库存商品 + 服务商品；多商品、多行，按行确认/验证；支持取消/开票。不含采购、生产、税/付款/会计凭证、退货、多仓库。",
+    "deliveryCapabilities": [
+      "创建订单",
+      "添加订单行",
+      "确认商品/服务行",
+      "确认订单",
+      "验证交货",
+      "取消",
+      "开票状态",
+      "订单/交货/可用量查询"
+    ]
+  },
+  "entities": [
+    {
+      "id": "entity.product",
+      "name": "产品库存",
+      "fields": [
+        {
+          "id": "field.product.rows",
+          "name": "产品库存行",
+          "type": "list",
+          "element": {
+            "fields": [
+              {
+                "id": "productId",
+                "type": "text"
+              },
+              {
+                "id": "kind",
+                "type": "text"
+              },
+              {
+                "id": "warehouseId",
+                "type": "text"
+              },
+              {
+                "id": "onHand",
+                "type": "integer",
+                "unit": "item"
+              },
+              {
+                "id": "reserved",
+                "type": "integer",
+                "unit": "item"
+              },
+              {
+                "id": "available",
+                "type": "integer",
+                "unit": "item"
+              },
+              {
+                "id": "forecast",
+                "type": "integer",
+                "unit": "item"
+              }
+            ]
+          },
+          "default": []
+        }
+      ]
+    },
+    {
+      "id": "entity.order",
+      "name": "销售订单",
+      "fields": [
+        {
+          "id": "field.order.rows",
+          "name": "订单头",
+          "type": "list",
+          "element": {
+            "fields": [
+              {
+                "id": "orderId",
+                "type": "text"
+              },
+              {
+                "id": "state",
+                "type": "text"
+              },
+              {
+                "id": "invoicePolicy",
+                "type": "text"
+              },
+              {
+                "id": "invoiceStatus",
+                "type": "text"
+              },
+              {
+                "id": "warehouseId",
+                "type": "text"
+              }
+            ]
+          },
+          "default": []
+        },
+        {
+          "id": "field.order.salesperson",
+          "name": "销售员",
+          "type": "text"
+        },
+        {
+          "id": "field.order.partner",
+          "name": "客户",
+          "type": "text"
+        }
+      ],
+      "odooModel": "sale.order"
+    },
+    {
+      "id": "entity.orderLine",
+      "name": "订单行",
+      "fields": [
+        {
+          "id": "field.order.line.rows",
+          "name": "订单行记录",
+          "type": "list",
+          "element": {
+            "fields": [
+              {
+                "id": "lineId",
+                "type": "text"
+              },
+              {
+                "id": "orderId",
+                "type": "text"
+              },
+              {
+                "id": "productId",
+                "type": "text"
+              },
+              {
+                "id": "kind",
+                "type": "text"
+              },
+              {
+                "id": "quantity",
+                "type": "integer",
+                "unit": "item"
+              },
+              {
+                "id": "delivered",
+                "type": "integer",
+                "unit": "item"
+              },
+              {
+                "id": "state",
+                "type": "text"
+              },
+              {
+                "id": "deliveryState",
+                "type": "text"
+              },
+              {
+                "id": "deliveryId",
+                "type": "text"
+              },
+              {
+                "id": "backorder",
+                "type": "bool"
+              }
+            ]
+          },
+          "default": []
+        }
+      ],
+      "odooModel": "sale.order.line"
+    },
+    {
+      "id": "entity.delivery",
+      "name": "交货记录",
+      "fields": [
+        {
+          "id": "field.delivery.rows",
+          "name": "交货记录行",
+          "type": "list",
+          "element": {
+            "fields": [
+              {
+                "id": "deliveryId",
+                "type": "text"
+              },
+              {
+                "id": "orderId",
+                "type": "text"
+              },
+              {
+                "id": "lineId",
+                "type": "text"
+              },
+              {
+                "id": "productId",
+                "type": "text"
+              },
+              {
+                "id": "demand",
+                "type": "integer",
+                "unit": "item"
+              },
+              {
+                "id": "quantity",
+                "type": "integer",
+                "unit": "item"
+              },
+              {
+                "id": "state",
+                "type": "text"
+              },
+              {
+                "id": "backorder",
+                "type": "bool"
+              }
+            ]
+          },
+          "default": []
+        }
+      ],
+      "odooModel": "stock.picking"
+    },
+    {
+      "id": "entity.billing",
+      "name": "开票与付款",
+      "fields": [
+        {
+          "id": "field.billing.rows",
+          "name": "账单行",
+          "type": "list",
+          "element": {
+            "fields": [
+              {
+                "id": "billingId",
+                "type": "text"
+              },
+              {
+                "id": "orderId",
+                "type": "text"
+              },
+              {
+                "id": "untaxedAmount",
+                "type": "integer",
+                "unit": "currency"
+              },
+              {
+                "id": "taxAmount",
+                "type": "integer",
+                "unit": "currency"
+              },
+              {
+                "id": "totalAmount",
+                "type": "integer",
+                "unit": "currency"
+              },
+              {
+                "id": "paidAmount",
+                "type": "integer",
+                "unit": "currency"
+              },
+              {
+                "id": "invoiceState",
+                "type": "text"
+              },
+              {
+                "id": "paymentState",
+                "type": "text"
+              }
+            ]
+          },
+          "default": []
+        }
+      ]
+    },
+    {
+      "id": "entity.return",
+      "name": "退货记录",
+      "fields": [
+        {
+          "id": "field.return.rows",
+          "name": "退货行",
+          "type": "list",
+          "element": {
+            "fields": [
+              {
+                "id": "returnId",
+                "type": "text"
+              },
+              {
+                "id": "deliveryId",
+                "type": "text"
+              },
+              {
+                "id": "orderId",
+                "type": "text"
+              },
+              {
+                "id": "lineId",
+                "type": "text"
+              },
+              {
+                "id": "productId",
+                "type": "text"
+              },
+              {
+                "id": "quantity",
+                "type": "integer",
+                "unit": "item"
+              },
+              {
+                "id": "state",
+                "type": "text"
+              }
+            ]
+          },
+          "default": []
+        }
+      ]
+    }
+  ],
+  "roles": [
+    {
+      "id": "role.sales",
+      "name": "销售",
+      "odooGroups": [
+        "sales_team.group_sale_salesman"
+      ],
+      "userType": "internal",
+      "privilege": "Sales",
+      "recordRules": [
+        {
+          "entityId": "entity.order",
+          "operations": [
+            "read",
+            "update"
+          ],
+          "scope": {
+            "kind": "own",
+            "fieldId": "field.order.salesperson"
+          }
+        },
+        {
+          "entityId": "entity.billing",
+          "operations": [
+            "read"
+          ],
+          "scope": {
+            "kind": "all"
+          }
+        }
+      ]
+    },
+    {
+      "id": "role.warehouse",
+      "name": "仓库",
+      "odooGroups": [
+        "stock.group_stock_user"
+      ],
+      "userType": "internal",
+      "privilege": "Inventory",
+      "recordRules": [
+        {
+          "entityId": "entity.delivery",
+          "operations": [
+            "read",
+            "update"
+          ],
+          "scope": {
+            "kind": "all"
+          }
+        }
+      ]
+    },
+    {
+      "id": "role.customer",
+      "name": "客户门户",
+      "odooGroups": [
+        "base.group_portal"
+      ],
+      "userType": "portal",
+      "privilege": "Portal",
+      "recordRules": [
+        {
+          "entityId": "entity.order",
+          "operations": [
+            "read"
+          ],
+          "scope": {
+            "kind": "partner",
+            "fieldId": "field.order.partner"
+          }
+        }
+      ]
+    }
+  ],
+  "policyFacts": [
+    {
+      "name": "allow-confirm-without-stock",
+      "value": true,
+      "sourceId": "source.odoo.all"
+    },
+    {
+      "name": "available-is-commitment-aware",
+      "value": true,
+      "sourceId": "source.odoo.all"
+    },
+    {
+      "name": "service-no-stock-move",
+      "value": true,
+      "sourceId": "source.odoo.all"
+    },
+    {
+      "name": "partial-delivery-backorder",
+      "value": true,
+      "sourceId": "source.odoo.all"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "capability.order.confirm",
+      "kind": "commitment.accept",
+      "targetId": "entity.order"
+    },
+    {
+      "id": "capability.stock.consume",
+      "kind": "resource.consume",
+      "targetId": "entity.product"
+    }
+  ],
+  "actions": [
+    {
+      "id": "action.order.create",
+      "name": "创建订单",
+      "entityId": "entity.order",
+      "inputFields": [
+        {
+          "id": "create.orderId",
+          "name": "订单号",
+          "type": "text"
+        },
+        {
+          "id": "create.invoicePolicy",
+          "name": "开票原则",
+          "type": "text"
+        },
+        {
+          "id": "create.warehouseId",
+          "name": "仓库",
+          "type": "text"
+        }
+      ],
+      "allowedRoles": [
+        "role.sales"
+      ],
+      "guard": {
+        "and": [
+          {
+            "not": {
+              "hasKey": {
+                "from": {
+                  "field": "field.order.rows"
+                },
+                "key": {
+                  "orderId": {
+                    "input": "create.orderId"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "or": [
+              {
+                "compare": [
+                  "eq",
+                  {
+                    "input": "create.invoicePolicy"
+                  },
+                  {
+                    "literal": {
+                      "type": "text",
+                      "value": "order"
+                    }
+                  }
+                ]
+              },
+              {
+                "compare": [
+                  "eq",
+                  {
+                    "input": "create.invoicePolicy"
+                  },
+                  {
+                    "literal": {
+                      "type": "text",
+                      "value": "delivery"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.order.rows",
+          "expr": {
+            "appendRecord": {
+              "orderId": {
+                "input": "create.orderId"
+              },
+              "state": {
+                "literal": {
+                  "type": "text",
+                  "value": "quotation"
+                }
+              },
+              "invoicePolicy": {
+                "input": "create.invoicePolicy"
+              },
+              "invoiceStatus": {
+                "literal": {
+                  "type": "text",
+                  "value": "no"
+                }
+              },
+              "warehouseId": {
+                "input": "create.warehouseId"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.order.addLine",
+      "name": "添加订单行",
+      "entityId": "entity.orderLine",
+      "inputFields": [
+        {
+          "id": "line.orderId",
+          "name": "订单号",
+          "type": "text"
+        },
+        {
+          "id": "line.lineId",
+          "name": "行号",
+          "type": "text"
+        },
+        {
+          "id": "line.productId",
+          "name": "产品",
+          "type": "text"
+        },
+        {
+          "id": "line.kind",
+          "name": "产品类型",
+          "type": "text"
+        },
+        {
+          "id": "line.quantity",
+          "name": "数量",
+          "type": "integer",
+          "unit": "item"
+        }
+      ],
+      "allowedRoles": [
+        "role.sales"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.order.rows"
+              },
+              "key": {
+                "orderId": {
+                  "input": "line.orderId"
+                }
+              }
+            }
+          },
+          {
+            "not": {
+              "hasKey": {
+                "from": {
+                  "field": "field.order.line.rows"
+                },
+                "key": {
+                  "lineId": {
+                    "input": "line.lineId"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.product.rows"
+              },
+              "key": {
+                "productId": {
+                  "input": "line.productId"
+                }
+              }
+            }
+          },
+          {
+            "or": [
+              {
+                "compare": [
+                  "eq",
+                  {
+                    "input": "line.kind"
+                  },
+                  {
+                    "literal": {
+                      "type": "text",
+                      "value": "goods"
+                    }
+                  }
+                ]
+              },
+              {
+                "compare": [
+                  "eq",
+                  {
+                    "input": "line.kind"
+                  },
+                  {
+                    "literal": {
+                      "type": "text",
+                      "value": "service"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.order.line.rows",
+          "expr": {
+            "appendRecord": {
+              "lineId": {
+                "input": "line.lineId"
+              },
+              "orderId": {
+                "input": "line.orderId"
+              },
+              "productId": {
+                "input": "line.productId"
+              },
+              "kind": {
+                "input": "line.kind"
+              },
+              "quantity": {
+                "input": "line.quantity"
+              },
+              "delivered": {
+                "literal": {
+                  "type": "integer",
+                  "unit": "item",
+                  "value": 0
+                }
+              },
+              "state": {
+                "literal": {
+                  "type": "text",
+                  "value": "open"
+                }
+              },
+              "deliveryState": {
+                "literal": {
+                  "type": "text",
+                  "value": "not_created"
+                }
+              },
+              "deliveryId": {
+                "literal": {
+                  "type": "text",
+                  "value": ""
+                }
+              },
+              "backorder": {
+                "literal": {
+                  "type": "bool",
+                  "value": false
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.line.confirmGoods",
+      "name": "确认商品行",
+      "entityId": "entity.orderLine",
+      "inputFields": [
+        {
+          "id": "cg.orderId",
+          "name": "订单号",
+          "type": "text"
+        },
+        {
+          "id": "cg.lineId",
+          "name": "行号",
+          "type": "text"
+        },
+        {
+          "id": "cg.deliveryId",
+          "name": "交货记录号",
+          "type": "text"
+        },
+        {
+          "id": "cg.productId",
+          "name": "产品",
+          "type": "text"
+        },
+        {
+          "id": "cg.quantity",
+          "name": "数量",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "cg.available",
+          "name": "当前可用量",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "cg.reserved",
+          "name": "当前预留",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "cg.forecast",
+          "name": "当前预测",
+          "type": "integer",
+          "unit": "item"
+        }
+      ],
+      "allowedRoles": [
+        "role.sales"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.order.line.rows"
+              },
+              "key": {
+                "lineId": {
+                  "input": "cg.lineId"
+                }
+              }
+            }
+          },
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.product.rows"
+              },
+              "key": {
+                "productId": {
+                  "input": "cg.productId"
+                }
+              }
+            }
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "cg.lineId"
+                    }
+                  },
+                  "fieldId": "kind"
+                }
+              },
+              {
+                "literal": {
+                  "type": "text",
+                  "value": "goods"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "cg.lineId"
+                    }
+                  },
+                  "fieldId": "state"
+                }
+              },
+              {
+                "literal": {
+                  "type": "text",
+                  "value": "open"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "cg.productId"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "cg.lineId"
+                    }
+                  },
+                  "fieldId": "productId"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "cg.quantity"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "cg.lineId"
+                    }
+                  },
+                  "fieldId": "quantity"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "cg.available"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "cg.productId"
+                    }
+                  },
+                  "fieldId": "available"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "cg.reserved"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "cg.productId"
+                    }
+                  },
+                  "fieldId": "reserved"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "cg.forecast"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "cg.productId"
+                    }
+                  },
+                  "fieldId": "forecast"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.order.line.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.order.line.rows"
+              },
+              "key": {
+                "lineId": {
+                  "input": "cg.lineId"
+                }
+              },
+              "fields": {
+                "state": {
+                  "literal": {
+                    "type": "text",
+                    "value": "confirmed"
+                  }
+                },
+                "deliveryState": {
+                  "if": [
+                    {
+                      "compare": [
+                        "gte",
+                        {
+                          "input": "cg.available"
+                        },
+                        {
+                          "input": "cg.quantity"
+                        }
+                      ]
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "ready"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "waiting"
+                      }
+                    }
+                  ]
+                },
+                "deliveryId": {
+                  "input": "cg.deliveryId"
+                }
+              }
+            }
+          }
+        },
+        {
+          "fieldId": "field.delivery.rows",
+          "expr": {
+            "appendRecord": {
+              "deliveryId": {
+                "input": "cg.deliveryId"
+              },
+              "orderId": {
+                "input": "cg.orderId"
+              },
+              "lineId": {
+                "input": "cg.lineId"
+              },
+              "productId": {
+                "input": "cg.productId"
+              },
+              "demand": {
+                "input": "cg.quantity"
+              },
+              "quantity": {
+                "literal": {
+                  "type": "integer",
+                  "unit": "item",
+                  "value": 0
+                }
+              },
+              "state": {
+                "if": [
+                  {
+                    "compare": [
+                      "gte",
+                      {
+                        "input": "cg.available"
+                      },
+                      {
+                        "input": "cg.quantity"
+                      }
+                    ]
+                  },
+                  {
+                    "literal": {
+                      "type": "text",
+                      "value": "ready"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "text",
+                      "value": "waiting"
+                    }
+                  }
+                ]
+              },
+              "backorder": {
+                "literal": {
+                  "type": "bool",
+                  "value": false
+                }
+              }
+            }
+          }
+        },
+        {
+          "fieldId": "field.product.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.product.rows"
+              },
+              "key": {
+                "productId": {
+                  "input": "cg.productId"
+                }
+              },
+              "fields": {
+                "reserved": {
+                  "add": [
+                    {
+                      "input": "cg.reserved"
+                    },
+                    {
+                      "input": "cg.quantity"
+                    }
+                  ]
+                },
+                "available": {
+                  "sub": [
+                    {
+                      "input": "cg.available"
+                    },
+                    {
+                      "input": "cg.quantity"
+                    }
+                  ]
+                },
+                "forecast": {
+                  "sub": [
+                    {
+                      "input": "cg.forecast"
+                    },
+                    {
+                      "input": "cg.quantity"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.line.confirmService",
+      "name": "确认服务行",
+      "entityId": "entity.orderLine",
+      "inputFields": [
+        {
+          "id": "cs.orderId",
+          "name": "订单号",
+          "type": "text"
+        },
+        {
+          "id": "cs.lineId",
+          "name": "行号",
+          "type": "text"
+        },
+        {
+          "id": "cs.productId",
+          "name": "产品",
+          "type": "text"
+        },
+        {
+          "id": "cs.quantity",
+          "name": "数量",
+          "type": "integer",
+          "unit": "item"
+        }
+      ],
+      "allowedRoles": [
+        "role.sales"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.order.line.rows"
+              },
+              "key": {
+                "lineId": {
+                  "input": "cs.lineId"
+                }
+              }
+            }
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "cs.lineId"
+                    }
+                  },
+                  "fieldId": "kind"
+                }
+              },
+              {
+                "literal": {
+                  "type": "text",
+                  "value": "service"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "cs.lineId"
+                    }
+                  },
+                  "fieldId": "state"
+                }
+              },
+              {
+                "literal": {
+                  "type": "text",
+                  "value": "open"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "cs.productId"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "cs.lineId"
+                    }
+                  },
+                  "fieldId": "productId"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "cs.quantity"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "cs.lineId"
+                    }
+                  },
+                  "fieldId": "quantity"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.order.line.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.order.line.rows"
+              },
+              "key": {
+                "lineId": {
+                  "input": "cs.lineId"
+                }
+              },
+              "fields": {
+                "state": {
+                  "literal": {
+                    "type": "text",
+                    "value": "confirmed"
+                  }
+                },
+                "deliveryState": {
+                  "literal": {
+                    "type": "text",
+                    "value": "not_applicable"
+                  }
+                },
+                "deliveryId": {
+                  "literal": {
+                    "type": "text",
+                    "value": ""
+                  }
+                },
+                "backorder": {
+                  "literal": {
+                    "type": "bool",
+                    "value": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.line.confirmNoStock",
+      "name": "确认无库存影响行（0/负数）",
+      "entityId": "entity.orderLine",
+      "inputFields": [
+        {
+          "id": "cz.orderId",
+          "name": "订单号",
+          "type": "text"
+        },
+        {
+          "id": "cz.lineId",
+          "name": "行号",
+          "type": "text"
+        },
+        {
+          "id": "cz.productId",
+          "name": "产品",
+          "type": "text"
+        },
+        {
+          "id": "cz.kind",
+          "name": "产品类型",
+          "type": "text"
+        },
+        {
+          "id": "cz.quantity",
+          "name": "数量",
+          "type": "integer",
+          "unit": "item"
+        }
+      ],
+      "allowedRoles": [
+        "role.sales"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.order.line.rows"
+              },
+              "key": {
+                "lineId": {
+                  "input": "cz.lineId"
+                }
+              }
+            }
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "cz.lineId"
+                    }
+                  },
+                  "fieldId": "state"
+                }
+              },
+              {
+                "literal": {
+                  "type": "text",
+                  "value": "open"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "cz.lineId"
+                    }
+                  },
+                  "fieldId": "kind"
+                }
+              },
+              {
+                "literal": {
+                  "type": "text",
+                  "value": "goods"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "cz.productId"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "cz.lineId"
+                    }
+                  },
+                  "fieldId": "productId"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "cz.quantity"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "cz.lineId"
+                    }
+                  },
+                  "fieldId": "quantity"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "lte",
+              {
+                "input": "cz.quantity"
+              },
+              {
+                "literal": {
+                  "type": "integer",
+                  "unit": "item",
+                  "value": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.order.line.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.order.line.rows"
+              },
+              "key": {
+                "lineId": {
+                  "input": "cz.lineId"
+                }
+              },
+              "fields": {
+                "state": {
+                  "literal": {
+                    "type": "text",
+                    "value": "confirmed"
+                  }
+                },
+                "deliveryState": {
+                  "literal": {
+                    "type": "text",
+                    "value": "not_applicable"
+                  }
+                },
+                "deliveryId": {
+                  "literal": {
+                    "type": "text",
+                    "value": ""
+                  }
+                },
+                "backorder": {
+                  "literal": {
+                    "type": "bool",
+                    "value": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.order.confirm",
+      "name": "确认订单",
+      "entityId": "entity.order",
+      "inputFields": [
+        {
+          "id": "oc.orderId",
+          "name": "订单号",
+          "type": "text"
+        },
+        {
+          "id": "oc.invoicePolicy",
+          "name": "开票原则",
+          "type": "text"
+        }
+      ],
+      "allowedRoles": [
+        "role.sales"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.order.rows"
+              },
+              "key": {
+                "orderId": {
+                  "input": "oc.orderId"
+                }
+              }
+            }
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "oc.invoicePolicy"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.rows"
+                  },
+                  "key": {
+                    "orderId": {
+                      "input": "oc.orderId"
+                    }
+                  },
+                  "fieldId": "invoicePolicy"
+                }
+              }
+            ]
+          },
+          {
+            "every": {
+              "from": {
+                "filter": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "as": "l",
+                  "where": {
+                    "compare": [
+                      "eq",
+                      {
+                        "get": {
+                          "record": {
+                            "var": "l"
+                          },
+                          "fieldId": "orderId"
+                        }
+                      },
+                      {
+                        "input": "oc.orderId"
+                      }
+                    ]
+                  }
+                }
+              },
+              "as": "l",
+              "where": {
+                "or": [
+                  {
+                    "compare": [
+                      "eq",
+                      {
+                        "get": {
+                          "record": {
+                            "var": "l"
+                          },
+                          "fieldId": "state"
+                        }
+                      },
+                      {
+                        "literal": {
+                          "type": "text",
+                          "value": "confirmed"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "compare": [
+                      "eq",
+                      {
+                        "get": {
+                          "record": {
+                            "var": "l"
+                          },
+                          "fieldId": "deliveryState"
+                        }
+                      },
+                      {
+                        "literal": {
+                          "type": "text",
+                          "value": "not_applicable"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.order.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.order.rows"
+              },
+              "key": {
+                "orderId": {
+                  "input": "oc.orderId"
+                }
+              },
+              "fields": {
+                "state": {
+                  "literal": {
+                    "type": "text",
+                    "value": "sale"
+                  }
+                },
+                "invoiceStatus": {
+                  "if": [
+                    {
+                      "compare": [
+                        "eq",
+                        {
+                          "input": "oc.invoicePolicy"
+                        },
+                        {
+                          "literal": {
+                            "type": "text",
+                            "value": "order"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "to invoice"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "no"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.line.validate",
+      "name": "验证交货行",
+      "entityId": "entity.delivery",
+      "inputFields": [
+        {
+          "id": "v.deliveryId",
+          "name": "交货记录号",
+          "type": "text"
+        },
+        {
+          "id": "v.orderId",
+          "name": "订单号",
+          "type": "text"
+        },
+        {
+          "id": "v.lineId",
+          "name": "行号",
+          "type": "text"
+        },
+        {
+          "id": "v.productId",
+          "name": "产品",
+          "type": "text"
+        },
+        {
+          "id": "v.quantity",
+          "name": "交货数量",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "v.demand",
+          "name": "需求数量",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "v.previousDelivered",
+          "name": "已交付",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "v.orderedQuantity",
+          "name": "订单数量",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "v.invoicePolicy",
+          "name": "开票原则",
+          "type": "text"
+        },
+        {
+          "id": "v.available",
+          "name": "当前可用量",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "v.onHand",
+          "name": "当前在手",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "v.reserved",
+          "name": "当前预留",
+          "type": "integer",
+          "unit": "item"
+        }
+      ],
+      "allowedRoles": [
+        "role.warehouse"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.delivery.rows"
+              },
+              "key": {
+                "deliveryId": {
+                  "input": "v.deliveryId"
+                }
+              }
+            }
+          },
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.order.line.rows"
+              },
+              "key": {
+                "lineId": {
+                  "input": "v.lineId"
+                }
+              }
+            }
+          },
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.product.rows"
+              },
+              "key": {
+                "productId": {
+                  "input": "v.productId"
+                }
+              }
+            }
+          },
+          {
+            "compare": [
+              "gt",
+              {
+                "input": "v.quantity"
+              },
+              {
+                "literal": {
+                  "type": "integer",
+                  "unit": "item",
+                  "value": 0
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "lte",
+              {
+                "input": "v.quantity"
+              },
+              {
+                "input": "v.demand"
+              }
+            ]
+          },
+          {
+            "compare": [
+              "lte",
+              {
+                "input": "v.quantity"
+              },
+              {
+                "input": "v.available"
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "v.demand"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.delivery.rows"
+                  },
+                  "key": {
+                    "deliveryId": {
+                      "input": "v.deliveryId"
+                    }
+                  },
+                  "fieldId": "demand"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "v.orderId"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.delivery.rows"
+                  },
+                  "key": {
+                    "deliveryId": {
+                      "input": "v.deliveryId"
+                    }
+                  },
+                  "fieldId": "orderId"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "v.lineId"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.delivery.rows"
+                  },
+                  "key": {
+                    "deliveryId": {
+                      "input": "v.deliveryId"
+                    }
+                  },
+                  "fieldId": "lineId"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "v.productId"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.delivery.rows"
+                  },
+                  "key": {
+                    "deliveryId": {
+                      "input": "v.deliveryId"
+                    }
+                  },
+                  "fieldId": "productId"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "v.previousDelivered"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "v.lineId"
+                    }
+                  },
+                  "fieldId": "delivered"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "v.orderedQuantity"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "v.lineId"
+                    }
+                  },
+                  "fieldId": "quantity"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "v.invoicePolicy"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.rows"
+                  },
+                  "key": {
+                    "orderId": {
+                      "input": "v.orderId"
+                    }
+                  },
+                  "fieldId": "invoicePolicy"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "v.available"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "v.productId"
+                    }
+                  },
+                  "fieldId": "available"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "v.onHand"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "v.productId"
+                    }
+                  },
+                  "fieldId": "onHand"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "v.reserved"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "v.productId"
+                    }
+                  },
+                  "fieldId": "reserved"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.delivery.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.delivery.rows"
+              },
+              "key": {
+                "deliveryId": {
+                  "input": "v.deliveryId"
+                }
+              },
+              "fields": {
+                "quantity": {
+                  "input": "v.quantity"
+                },
+                "state": {
+                  "if": [
+                    {
+                      "compare": [
+                        "eq",
+                        {
+                          "input": "v.quantity"
+                        },
+                        {
+                          "input": "v.demand"
+                        }
+                      ]
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "done"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "partial"
+                      }
+                    }
+                  ]
+                },
+                "backorder": {
+                  "compare": [
+                    "lt",
+                    {
+                      "input": "v.quantity"
+                    },
+                    {
+                      "input": "v.demand"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "fieldId": "field.order.line.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.order.line.rows"
+              },
+              "key": {
+                "lineId": {
+                  "input": "v.lineId"
+                }
+              },
+              "fields": {
+                "delivered": {
+                  "add": [
+                    {
+                      "input": "v.previousDelivered"
+                    },
+                    {
+                      "input": "v.quantity"
+                    }
+                  ]
+                },
+                "deliveryState": {
+                  "if": [
+                    {
+                      "compare": [
+                        "eq",
+                        {
+                          "add": [
+                            {
+                              "input": "v.previousDelivered"
+                            },
+                            {
+                              "input": "v.quantity"
+                            }
+                          ]
+                        },
+                        {
+                          "input": "v.orderedQuantity"
+                        }
+                      ]
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "done"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "partial"
+                      }
+                    }
+                  ]
+                },
+                "backorder": {
+                  "compare": [
+                    "lt",
+                    {
+                      "input": "v.quantity"
+                    },
+                    {
+                      "input": "v.demand"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "fieldId": "field.order.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.order.rows"
+              },
+              "key": {
+                "orderId": {
+                  "input": "v.orderId"
+                }
+              },
+              "fields": {
+                "invoiceStatus": {
+                  "if": [
+                    {
+                      "or": [
+                        {
+                          "compare": [
+                            "eq",
+                            {
+                              "input": "v.invoicePolicy"
+                            },
+                            {
+                              "literal": {
+                                "type": "text",
+                                "value": "order"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "compare": [
+                            "gt",
+                            {
+                              "add": [
+                                {
+                                  "input": "v.previousDelivered"
+                                },
+                                {
+                                  "input": "v.quantity"
+                                }
+                              ]
+                            },
+                            {
+                              "literal": {
+                                "type": "integer",
+                                "unit": "item",
+                                "value": 0
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "to invoice"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "no"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "fieldId": "field.product.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.product.rows"
+              },
+              "key": {
+                "productId": {
+                  "input": "v.productId"
+                }
+              },
+              "fields": {
+                "onHand": {
+                  "sub": [
+                    {
+                      "input": "v.onHand"
+                    },
+                    {
+                      "input": "v.quantity"
+                    }
+                  ]
+                },
+                "reserved": {
+                  "sub": [
+                    {
+                      "input": "v.reserved"
+                    },
+                    {
+                      "input": "v.quantity"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.line.cancel",
+      "name": "取消订单行",
+      "entityId": "entity.orderLine",
+      "inputFields": [
+        {
+          "id": "lc.orderId",
+          "name": "订单号",
+          "type": "text"
+        },
+        {
+          "id": "lc.lineId",
+          "name": "行号",
+          "type": "text"
+        },
+        {
+          "id": "lc.deliveryId",
+          "name": "交货记录号",
+          "type": "text"
+        },
+        {
+          "id": "lc.productId",
+          "name": "产品",
+          "type": "text"
+        },
+        {
+          "id": "lc.kind",
+          "name": "产品类型",
+          "type": "text"
+        },
+        {
+          "id": "lc.quantity",
+          "name": "数量",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "lc.delivered",
+          "name": "已交付",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "lc.reserved",
+          "name": "当前预留",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "lc.available",
+          "name": "当前可用",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "lc.forecast",
+          "name": "当前预测",
+          "type": "integer",
+          "unit": "item"
+        }
+      ],
+      "allowedRoles": [
+        "role.sales"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.order.line.rows"
+              },
+              "key": {
+                "lineId": {
+                  "input": "lc.lineId"
+                }
+              }
+            }
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "lc.lineId"
+                    }
+                  },
+                  "fieldId": "state"
+                }
+              },
+              {
+                "literal": {
+                  "type": "text",
+                  "value": "confirmed"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "lc.quantity"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "lc.lineId"
+                    }
+                  },
+                  "fieldId": "quantity"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "lc.delivered"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "lc.lineId"
+                    }
+                  },
+                  "fieldId": "delivered"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "lc.productId"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "lc.lineId"
+                    }
+                  },
+                  "fieldId": "productId"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "lc.kind"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "lc.lineId"
+                    }
+                  },
+                  "fieldId": "kind"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "lc.reserved"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "lc.productId"
+                    }
+                  },
+                  "fieldId": "reserved"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "lc.available"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "lc.productId"
+                    }
+                  },
+                  "fieldId": "available"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "lc.forecast"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "lc.productId"
+                    }
+                  },
+                  "fieldId": "forecast"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.order.line.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.order.line.rows"
+              },
+              "key": {
+                "lineId": {
+                  "input": "lc.lineId"
+                }
+              },
+              "fields": {
+                "state": {
+                  "literal": {
+                    "type": "text",
+                    "value": "cancel"
+                  }
+                },
+                "deliveryState": {
+                  "literal": {
+                    "type": "text",
+                    "value": "cancel"
+                  }
+                },
+                "backorder": {
+                  "literal": {
+                    "type": "bool",
+                    "value": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "fieldId": "field.delivery.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.delivery.rows"
+              },
+              "key": {
+                "deliveryId": {
+                  "input": "lc.deliveryId"
+                }
+              },
+              "fields": {
+                "state": {
+                  "literal": {
+                    "type": "text",
+                    "value": "cancel"
+                  }
+                },
+                "backorder": {
+                  "literal": {
+                    "type": "bool",
+                    "value": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "fieldId": "field.product.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.product.rows"
+              },
+              "key": {
+                "productId": {
+                  "input": "lc.productId"
+                }
+              },
+              "fields": {
+                "reserved": {
+                  "if": [
+                    {
+                      "compare": [
+                        "eq",
+                        {
+                          "input": "lc.kind"
+                        },
+                        {
+                          "literal": {
+                            "type": "text",
+                            "value": "goods"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "sub": [
+                        {
+                          "input": "lc.reserved"
+                        },
+                        {
+                          "sub": [
+                            {
+                              "input": "lc.quantity"
+                            },
+                            {
+                              "input": "lc.delivered"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "input": "lc.reserved"
+                    }
+                  ]
+                },
+                "available": {
+                  "if": [
+                    {
+                      "compare": [
+                        "eq",
+                        {
+                          "input": "lc.kind"
+                        },
+                        {
+                          "literal": {
+                            "type": "text",
+                            "value": "goods"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "add": [
+                        {
+                          "input": "lc.available"
+                        },
+                        {
+                          "sub": [
+                            {
+                              "input": "lc.quantity"
+                            },
+                            {
+                              "input": "lc.delivered"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "input": "lc.available"
+                    }
+                  ]
+                },
+                "forecast": {
+                  "if": [
+                    {
+                      "compare": [
+                        "eq",
+                        {
+                          "input": "lc.kind"
+                        },
+                        {
+                          "literal": {
+                            "type": "text",
+                            "value": "goods"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "add": [
+                        {
+                          "input": "lc.forecast"
+                        },
+                        {
+                          "sub": [
+                            {
+                              "input": "lc.quantity"
+                            },
+                            {
+                              "input": "lc.delivered"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "input": "lc.forecast"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.order.complete",
+      "name": "完成订单",
+      "entityId": "entity.order",
+      "inputFields": [
+        {
+          "id": "done.orderId",
+          "name": "订单号",
+          "type": "text"
+        }
+      ],
+      "allowedRoles": [
+        "role.sales"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.order.rows"
+              },
+              "key": {
+                "orderId": {
+                  "input": "done.orderId"
+                }
+              }
+            }
+          },
+          {
+            "every": {
+              "from": {
+                "filter": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "as": "l",
+                  "where": {
+                    "compare": [
+                      "eq",
+                      {
+                        "get": {
+                          "record": {
+                            "var": "l"
+                          },
+                          "fieldId": "orderId"
+                        }
+                      },
+                      {
+                        "input": "done.orderId"
+                      }
+                    ]
+                  }
+                }
+              },
+              "as": "l",
+              "where": {
+                "or": [
+                  {
+                    "compare": [
+                      "eq",
+                      {
+                        "get": {
+                          "record": {
+                            "var": "l"
+                          },
+                          "fieldId": "deliveryState"
+                        }
+                      },
+                      {
+                        "literal": {
+                          "type": "text",
+                          "value": "done"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "compare": [
+                      "eq",
+                      {
+                        "get": {
+                          "record": {
+                            "var": "l"
+                          },
+                          "fieldId": "deliveryState"
+                        }
+                      },
+                      {
+                        "literal": {
+                          "type": "text",
+                          "value": "not_applicable"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.order.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.order.rows"
+              },
+              "key": {
+                "orderId": {
+                  "input": "done.orderId"
+                }
+              },
+              "fields": {
+                "state": {
+                  "literal": {
+                    "type": "text",
+                    "value": "done"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.order.cancel",
+      "name": "取消订单",
+      "entityId": "entity.order",
+      "inputFields": [
+        {
+          "id": "c.orderId",
+          "name": "订单号",
+          "type": "text"
+        }
+      ],
+      "allowedRoles": [
+        "role.sales"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.order.rows"
+              },
+              "key": {
+                "orderId": {
+                  "input": "c.orderId"
+                }
+              }
+            }
+          },
+          {
+            "every": {
+              "from": {
+                "filter": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "as": "l",
+                  "where": {
+                    "compare": [
+                      "eq",
+                      {
+                        "get": {
+                          "record": {
+                            "var": "l"
+                          },
+                          "fieldId": "orderId"
+                        }
+                      },
+                      {
+                        "input": "c.orderId"
+                      }
+                    ]
+                  }
+                }
+              },
+              "as": "l",
+              "where": {
+                "compare": [
+                  "eq",
+                  {
+                    "get": {
+                      "record": {
+                        "var": "l"
+                      },
+                      "fieldId": "state"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "text",
+                      "value": "cancel"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.order.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.order.rows"
+              },
+              "key": {
+                "orderId": {
+                  "input": "c.orderId"
+                }
+              },
+              "fields": {
+                "state": {
+                  "literal": {
+                    "type": "text",
+                    "value": "cancel"
+                  }
+                },
+                "invoiceStatus": {
+                  "literal": {
+                    "type": "text",
+                    "value": "no"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.stock.adjust",
+      "name": "库存调整",
+      "entityId": "entity.product",
+      "inputFields": [
+        {
+          "id": "a.productId",
+          "name": "产品",
+          "type": "text"
+        },
+        {
+          "id": "a.quantity",
+          "name": "调整数量",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "a.onHand",
+          "name": "当前在手",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "a.available",
+          "name": "当前可用",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "a.forecast",
+          "name": "当前预测",
+          "type": "integer",
+          "unit": "item"
+        }
+      ],
+      "allowedRoles": [
+        "role.warehouse"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.product.rows"
+              },
+              "key": {
+                "productId": {
+                  "input": "a.productId"
+                }
+              }
+            }
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "a.onHand"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "a.productId"
+                    }
+                  },
+                  "fieldId": "onHand"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "a.available"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "a.productId"
+                    }
+                  },
+                  "fieldId": "available"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "a.forecast"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "a.productId"
+                    }
+                  },
+                  "fieldId": "forecast"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.product.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.product.rows"
+              },
+              "key": {
+                "productId": {
+                  "input": "a.productId"
+                }
+              },
+              "fields": {
+                "onHand": {
+                  "add": [
+                    {
+                      "input": "a.onHand"
+                    },
+                    {
+                      "input": "a.quantity"
+                    }
+                  ]
+                },
+                "available": {
+                  "add": [
+                    {
+                      "input": "a.available"
+                    },
+                    {
+                      "input": "a.quantity"
+                    }
+                  ]
+                },
+                "forecast": {
+                  "add": [
+                    {
+                      "input": "a.forecast"
+                    },
+                    {
+                      "input": "a.quantity"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.billing.open",
+      "name": "开账单",
+      "entityId": "entity.billing",
+      "inputFields": [
+        {
+          "id": "b.billingId",
+          "name": "账单号",
+          "type": "text"
+        },
+        {
+          "id": "b.orderId",
+          "name": "订单号",
+          "type": "text"
+        }
+      ],
+      "allowedRoles": [
+        "role.sales"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.order.rows"
+              },
+              "key": {
+                "orderId": {
+                  "input": "b.orderId"
+                }
+              }
+            }
+          },
+          {
+            "not": {
+              "hasKey": {
+                "from": {
+                  "field": "field.billing.rows"
+                },
+                "key": {
+                  "billingId": {
+                    "input": "b.billingId"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.billing.rows",
+          "expr": {
+            "appendRecord": {
+              "billingId": {
+                "input": "b.billingId"
+              },
+              "orderId": {
+                "input": "b.orderId"
+              },
+              "untaxedAmount": {
+                "literal": {
+                  "type": "integer",
+                  "unit": "currency",
+                  "value": 0
+                }
+              },
+              "taxAmount": {
+                "literal": {
+                  "type": "integer",
+                  "unit": "currency",
+                  "value": 0
+                }
+              },
+              "totalAmount": {
+                "literal": {
+                  "type": "integer",
+                  "unit": "currency",
+                  "value": 0
+                }
+              },
+              "paidAmount": {
+                "literal": {
+                  "type": "integer",
+                  "unit": "currency",
+                  "value": 0
+                }
+              },
+              "invoiceState": {
+                "literal": {
+                  "type": "text",
+                  "value": "draft"
+                }
+              },
+              "paymentState": {
+                "literal": {
+                  "type": "text",
+                  "value": "unpaid"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.billing.invoice",
+      "name": "开票",
+      "entityId": "entity.billing",
+      "inputFields": [
+        {
+          "id": "bi.billingId",
+          "name": "账单号",
+          "type": "text"
+        },
+        {
+          "id": "bi.orderId",
+          "name": "订单号",
+          "type": "text"
+        },
+        {
+          "id": "bi.untaxed",
+          "name": "未税金额",
+          "type": "integer",
+          "unit": "currency"
+        },
+        {
+          "id": "bi.tax",
+          "name": "税额",
+          "type": "integer",
+          "unit": "currency"
+        }
+      ],
+      "allowedRoles": [
+        "role.sales"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.billing.rows"
+              },
+              "key": {
+                "billingId": {
+                  "input": "bi.billingId"
+                }
+              }
+            }
+          },
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.order.rows"
+              },
+              "key": {
+                "orderId": {
+                  "input": "bi.orderId"
+                }
+              }
+            }
+          },
+          {
+            "compare": [
+              "gte",
+              {
+                "input": "bi.untaxed"
+              },
+              {
+                "literal": {
+                  "type": "integer",
+                  "unit": "currency",
+                  "value": 0
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "gte",
+              {
+                "input": "bi.tax"
+              },
+              {
+                "literal": {
+                  "type": "integer",
+                  "unit": "currency",
+                  "value": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.billing.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.billing.rows"
+              },
+              "key": {
+                "billingId": {
+                  "input": "bi.billingId"
+                }
+              },
+              "fields": {
+                "untaxedAmount": {
+                  "input": "bi.untaxed"
+                },
+                "taxAmount": {
+                  "input": "bi.tax"
+                },
+                "totalAmount": {
+                  "add": [
+                    {
+                      "input": "bi.untaxed"
+                    },
+                    {
+                      "input": "bi.tax"
+                    }
+                  ]
+                },
+                "invoiceState": {
+                  "literal": {
+                    "type": "text",
+                    "value": "posted"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "fieldId": "field.order.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.order.rows"
+              },
+              "key": {
+                "orderId": {
+                  "input": "bi.orderId"
+                }
+              },
+              "fields": {
+                "invoiceStatus": {
+                  "literal": {
+                    "type": "text",
+                    "value": "to invoice"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.billing.pay",
+      "name": "登记付款",
+      "entityId": "entity.billing",
+      "inputFields": [
+        {
+          "id": "bp.billingId",
+          "name": "账单号",
+          "type": "text"
+        },
+        {
+          "id": "bp.amount",
+          "name": "付款金额",
+          "type": "integer",
+          "unit": "currency"
+        },
+        {
+          "id": "bp.paidBefore",
+          "name": "已付金额",
+          "type": "integer",
+          "unit": "currency"
+        },
+        {
+          "id": "bp.total",
+          "name": "账单总额",
+          "type": "integer",
+          "unit": "currency"
+        }
+      ],
+      "allowedRoles": [
+        "role.sales"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.billing.rows"
+              },
+              "key": {
+                "billingId": {
+                  "input": "bp.billingId"
+                }
+              }
+            }
+          },
+          {
+            "compare": [
+              "gt",
+              {
+                "input": "bp.amount"
+              },
+              {
+                "literal": {
+                  "type": "integer",
+                  "unit": "currency",
+                  "value": 0
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "bp.paidBefore"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.billing.rows"
+                  },
+                  "key": {
+                    "billingId": {
+                      "input": "bp.billingId"
+                    }
+                  },
+                  "fieldId": "paidAmount"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "lte",
+              {
+                "add": [
+                  {
+                    "input": "bp.paidBefore"
+                  },
+                  {
+                    "input": "bp.amount"
+                  }
+                ]
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.billing.rows"
+                  },
+                  "key": {
+                    "billingId": {
+                      "input": "bp.billingId"
+                    }
+                  },
+                  "fieldId": "totalAmount"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "bp.total"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.billing.rows"
+                  },
+                  "key": {
+                    "billingId": {
+                      "input": "bp.billingId"
+                    }
+                  },
+                  "fieldId": "totalAmount"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.billing.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.billing.rows"
+              },
+              "key": {
+                "billingId": {
+                  "input": "bp.billingId"
+                }
+              },
+              "fields": {
+                "paidAmount": {
+                  "add": [
+                    {
+                      "input": "bp.paidBefore"
+                    },
+                    {
+                      "input": "bp.amount"
+                    }
+                  ]
+                },
+                "paymentState": {
+                  "if": [
+                    {
+                      "compare": [
+                        "eq",
+                        {
+                          "add": [
+                            {
+                              "input": "bp.paidBefore"
+                            },
+                            {
+                              "input": "bp.amount"
+                            }
+                          ]
+                        },
+                        {
+                          "input": "bp.total"
+                        }
+                      ]
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "paid"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "partial"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "action.line.return",
+      "name": "退货",
+      "entityId": "entity.return",
+      "inputFields": [
+        {
+          "id": "r.returnId",
+          "name": "退货号",
+          "type": "text"
+        },
+        {
+          "id": "r.deliveryId",
+          "name": "交货记录号",
+          "type": "text"
+        },
+        {
+          "id": "r.orderId",
+          "name": "订单号",
+          "type": "text"
+        },
+        {
+          "id": "r.lineId",
+          "name": "行号",
+          "type": "text"
+        },
+        {
+          "id": "r.productId",
+          "name": "产品",
+          "type": "text"
+        },
+        {
+          "id": "r.quantity",
+          "name": "退货数量",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "r.deliveryQuantity",
+          "name": "交货数量",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "r.lineDelivered",
+          "name": "已交数量",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "r.onHand",
+          "name": "当前在手",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "r.available",
+          "name": "当前可用",
+          "type": "integer",
+          "unit": "item"
+        },
+        {
+          "id": "r.forecast",
+          "name": "当前预测",
+          "type": "integer",
+          "unit": "item"
+        }
+      ],
+      "allowedRoles": [
+        "role.warehouse"
+      ],
+      "guard": {
+        "and": [
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.delivery.rows"
+              },
+              "key": {
+                "deliveryId": {
+                  "input": "r.deliveryId"
+                }
+              }
+            }
+          },
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.order.line.rows"
+              },
+              "key": {
+                "lineId": {
+                  "input": "r.lineId"
+                }
+              }
+            }
+          },
+          {
+            "hasKey": {
+              "from": {
+                "field": "field.product.rows"
+              },
+              "key": {
+                "productId": {
+                  "input": "r.productId"
+                }
+              }
+            }
+          },
+          {
+            "not": {
+              "hasKey": {
+                "from": {
+                  "field": "field.return.rows"
+                },
+                "key": {
+                  "returnId": {
+                    "input": "r.returnId"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "compare": [
+              "gt",
+              {
+                "input": "r.quantity"
+              },
+              {
+                "literal": {
+                  "type": "integer",
+                  "unit": "item",
+                  "value": 0
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "lte",
+              {
+                "input": "r.quantity"
+              },
+              {
+                "input": "r.deliveryQuantity"
+              }
+            ]
+          },
+          {
+            "compare": [
+              "lte",
+              {
+                "input": "r.quantity"
+              },
+              {
+                "input": "r.lineDelivered"
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "r.deliveryQuantity"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.delivery.rows"
+                  },
+                  "key": {
+                    "deliveryId": {
+                      "input": "r.deliveryId"
+                    }
+                  },
+                  "fieldId": "quantity"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "r.lineDelivered"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.order.line.rows"
+                  },
+                  "key": {
+                    "lineId": {
+                      "input": "r.lineId"
+                    }
+                  },
+                  "fieldId": "delivered"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "r.onHand"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "r.productId"
+                    }
+                  },
+                  "fieldId": "onHand"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "r.available"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "r.productId"
+                    }
+                  },
+                  "fieldId": "available"
+                }
+              }
+            ]
+          },
+          {
+            "compare": [
+              "eq",
+              {
+                "input": "r.forecast"
+              },
+              {
+                "readByKey": {
+                  "from": {
+                    "field": "field.product.rows"
+                  },
+                  "key": {
+                    "productId": {
+                      "input": "r.productId"
+                    }
+                  },
+                  "fieldId": "forecast"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "effects": [
+        {
+          "fieldId": "field.return.rows",
+          "expr": {
+            "appendRecord": {
+              "returnId": {
+                "input": "r.returnId"
+              },
+              "deliveryId": {
+                "input": "r.deliveryId"
+              },
+              "orderId": {
+                "input": "r.orderId"
+              },
+              "lineId": {
+                "input": "r.lineId"
+              },
+              "productId": {
+                "input": "r.productId"
+              },
+              "quantity": {
+                "input": "r.quantity"
+              },
+              "state": {
+                "literal": {
+                  "type": "text",
+                  "value": "done"
+                }
+              }
+            }
+          }
+        },
+        {
+          "fieldId": "field.order.line.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.order.line.rows"
+              },
+              "key": {
+                "lineId": {
+                  "input": "r.lineId"
+                }
+              },
+              "fields": {
+                "delivered": {
+                  "sub": [
+                    {
+                      "input": "r.lineDelivered"
+                    },
+                    {
+                      "input": "r.quantity"
+                    }
+                  ]
+                },
+                "deliveryState": {
+                  "if": [
+                    {
+                      "compare": [
+                        "eq",
+                        {
+                          "sub": [
+                            {
+                              "input": "r.lineDelivered"
+                            },
+                            {
+                              "input": "r.quantity"
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "integer",
+                            "unit": "item",
+                            "value": 0
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "returned"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "text",
+                        "value": "partial"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "fieldId": "field.product.rows",
+          "expr": {
+            "updateByKey": {
+              "from": {
+                "field": "field.product.rows"
+              },
+              "key": {
+                "productId": {
+                  "input": "r.productId"
+                }
+              },
+              "fields": {
+                "onHand": {
+                  "add": [
+                    {
+                      "input": "r.onHand"
+                    },
+                    {
+                      "input": "r.quantity"
+                    }
+                  ]
+                },
+                "available": {
+                  "add": [
+                    {
+                      "input": "r.available"
+                    },
+                    {
+                      "input": "r.quantity"
+                    }
+                  ]
+                },
+                "forecast": {
+                  "add": [
+                    {
+                      "input": "r.forecast"
+                    },
+                    {
+                      "input": "r.quantity"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "constraint.product.available",
+      "text": "每个产品可用量=在手-预留",
+      "condition": {
+        "every": {
+          "from": {
+            "field": "field.product.rows"
+          },
+          "as": "p",
+          "where": {
+            "compare": [
+              "eq",
+              {
+                "get": {
+                  "record": {
+                    "var": "p"
+                  },
+                  "fieldId": "available"
+                }
+              },
+              {
+                "sub": [
+                  {
+                    "get": {
+                      "record": {
+                        "var": "p"
+                      },
+                      "fieldId": "onHand"
+                    }
+                  },
+                  {
+                    "get": {
+                      "record": {
+                        "var": "p"
+                      },
+                      "fieldId": "reserved"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "constraint.product.onhand",
+      "text": "每个产品在手不能为负",
+      "condition": {
+        "every": {
+          "from": {
+            "field": "field.product.rows"
+          },
+          "as": "p",
+          "where": {
+            "compare": [
+              "gte",
+              {
+                "get": {
+                  "record": {
+                    "var": "p"
+                  },
+                  "fieldId": "onHand"
+                }
+              },
+              {
+                "literal": {
+                  "type": "integer",
+                  "unit": "item",
+                  "value": 0
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "constraint.delivery.demand",
+      "text": "交货需求必须大于零且不超需求",
+      "condition": {
+        "every": {
+          "from": {
+            "field": "field.delivery.rows"
+          },
+          "as": "d",
+          "where": {
+            "and": [
+              {
+                "compare": [
+                  "gt",
+                  {
+                    "get": {
+                      "record": {
+                        "var": "d"
+                      },
+                      "fieldId": "demand"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "integer",
+                      "unit": "item",
+                      "value": 0
+                    }
+                  }
+                ]
+              },
+              {
+                "compare": [
+                  "lte",
+                  {
+                    "get": {
+                      "record": {
+                        "var": "d"
+                      },
+                      "fieldId": "quantity"
+                    }
+                  },
+                  {
+                    "get": {
+                      "record": {
+                        "var": "d"
+                      },
+                      "fieldId": "demand"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "constraint.line.delivered",
+      "text": "正数量行已交不能超过数量；0/负数量行不适用",
+      "condition": {
+        "every": {
+          "from": {
+            "field": "field.order.line.rows"
+          },
+          "as": "l",
+          "where": {
+            "or": [
+              {
+                "compare": [
+                  "lte",
+                  {
+                    "get": {
+                      "record": {
+                        "var": "l"
+                      },
+                      "fieldId": "quantity"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "integer",
+                      "unit": "item",
+                      "value": 0
+                    }
+                  }
+                ]
+              },
+              {
+                "compare": [
+                  "lte",
+                  {
+                    "get": {
+                      "record": {
+                        "var": "l"
+                      },
+                      "fieldId": "delivered"
+                    }
+                  },
+                  {
+                    "get": {
+                      "record": {
+                        "var": "l"
+                      },
+                      "fieldId": "quantity"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.order.history",
+      "name": "订单历史",
+      "sourceFieldId": "field.order.rows",
+      "allowedRoles": [
+        "role.sales",
+        "role.warehouse",
+        "role.customer"
+      ],
+      "orderByFieldId": "orderId"
+    },
+    {
+      "id": "query.delivery.history",
+      "name": "交货历史",
+      "sourceFieldId": "field.delivery.rows",
+      "allowedRoles": [
+        "role.sales",
+        "role.warehouse"
+      ],
+      "orderByFieldId": "deliveryId"
+    },
+    {
+      "id": "query.product.availability",
+      "name": "可用量",
+      "sourceFieldId": "field.product.rows",
+      "allowedRoles": [
+        "role.sales",
+        "role.warehouse"
+      ],
+      "orderByFieldId": "productId"
+    }
+  ],
+  "holes": [],
+  "knowledge": [],
+  "scenarios": [
+    {
+      "id": "scenario.normal.confirm",
+      "name": "正常：多商品+服务行确认",
+      "initial": {
+        "field.product.rows": [
+          {
+            "productId": "A",
+            "kind": "goods",
+            "warehouseId": "W1",
+            "onHand": 45,
+            "reserved": 0,
+            "available": 45,
+            "forecast": 45
+          },
+          {
+            "productId": "B",
+            "kind": "goods",
+            "warehouseId": "W1",
+            "onHand": 40,
+            "reserved": 0,
+            "available": 40,
+            "forecast": 40
+          },
+          {
+            "productId": "S",
+            "kind": "service",
+            "warehouseId": "W1",
+            "onHand": 0,
+            "reserved": 0,
+            "available": 0,
+            "forecast": 0
+          }
+        ],
+        "field.order.rows": [],
+        "field.order.line.rows": [],
+        "field.delivery.rows": []
+      },
+      "steps": [
+        {
+          "id": "normal.create",
+          "label": "创建订单",
+          "actionId": "action.order.create",
+          "input": {
+            "create.orderId": "S-NORMAL",
+            "create.invoicePolicy": "order",
+            "create.warehouseId": "W1"
+          }
+        },
+        {
+          "id": "normal.lineA",
+          "label": "加商品 A",
+          "actionId": "action.order.addLine",
+          "input": {
+            "line.orderId": "S-NORMAL",
+            "line.lineId": "L-A",
+            "line.productId": "A",
+            "line.kind": "goods",
+            "line.quantity": 1
+          }
+        },
+        {
+          "id": "normal.lineB",
+          "label": "加商品 B",
+          "actionId": "action.order.addLine",
+          "input": {
+            "line.orderId": "S-NORMAL",
+            "line.lineId": "L-B",
+            "line.productId": "B",
+            "line.kind": "goods",
+            "line.quantity": 2
+          }
+        },
+        {
+          "id": "normal.lineS",
+          "label": "加服务 S",
+          "actionId": "action.order.addLine",
+          "input": {
+            "line.orderId": "S-NORMAL",
+            "line.lineId": "L-S",
+            "line.productId": "S",
+            "line.kind": "service",
+            "line.quantity": 5
+          }
+        },
+        {
+          "id": "normal.confirmA",
+          "label": "确认 A",
+          "actionId": "action.line.confirmGoods",
+          "input": {
+            "cg.orderId": "S-NORMAL",
+            "cg.lineId": "L-A",
+            "cg.deliveryId": "D-A",
+            "cg.productId": "A",
+            "cg.quantity": 1,
+            "cg.available": 45,
+            "cg.reserved": 0,
+            "cg.forecast": 45
+          }
+        },
+        {
+          "id": "normal.confirmB",
+          "label": "确认 B",
+          "actionId": "action.line.confirmGoods",
+          "input": {
+            "cg.orderId": "S-NORMAL",
+            "cg.lineId": "L-B",
+            "cg.deliveryId": "D-B",
+            "cg.productId": "B",
+            "cg.quantity": 2,
+            "cg.available": 40,
+            "cg.reserved": 0,
+            "cg.forecast": 40
+          }
+        },
+        {
+          "id": "normal.confirmS",
+          "label": "确认服务 S",
+          "actionId": "action.line.confirmService",
+          "input": {
+            "cs.orderId": "S-NORMAL",
+            "cs.lineId": "L-S",
+            "cs.productId": "S",
+            "cs.quantity": 5
+          }
+        },
+        {
+          "id": "normal.confirmOrder",
+          "label": "确认订单",
+          "actionId": "action.order.confirm",
+          "input": {
+            "oc.orderId": "S-NORMAL",
+            "oc.invoicePolicy": "order"
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.shortage",
+      "name": "缺货：确认后等待，验证拒绝",
+      "initial": {
+        "field.product.rows": [
+          {
+            "productId": "A",
+            "kind": "goods",
+            "warehouseId": "W1",
+            "onHand": 16,
+            "reserved": 60,
+            "available": -44,
+            "forecast": -34
+          }
+        ],
+        "field.order.rows": [],
+        "field.order.line.rows": [],
+        "field.delivery.rows": []
+      },
+      "steps": [
+        {
+          "id": "short.create",
+          "label": "创建 S00022",
+          "actionId": "action.order.create",
+          "input": {
+            "create.orderId": "S00022",
+            "create.invoicePolicy": "delivery",
+            "create.warehouseId": "W1"
+          }
+        },
+        {
+          "id": "short.line",
+          "label": "加行",
+          "actionId": "action.order.addLine",
+          "input": {
+            "line.orderId": "S00022",
+            "line.lineId": "L-22",
+            "line.productId": "A",
+            "line.kind": "goods",
+            "line.quantity": 5
+          }
+        },
+        {
+          "id": "short.confirmLine",
+          "label": "确认行",
+          "actionId": "action.line.confirmGoods",
+          "input": {
+            "cg.orderId": "S00022",
+            "cg.lineId": "L-22",
+            "cg.deliveryId": "D-22",
+            "cg.productId": "A",
+            "cg.quantity": 5,
+            "cg.available": -44,
+            "cg.reserved": 60,
+            "cg.forecast": -34
+          }
+        },
+        {
+          "id": "short.confirmOrder",
+          "label": "确认订单",
+          "actionId": "action.order.confirm",
+          "input": {
+            "oc.orderId": "S00022",
+            "oc.invoicePolicy": "delivery"
+          }
+        },
+        {
+          "id": "short.validate",
+          "label": "验证足额",
+          "actionId": "action.line.validate",
+          "input": {
+            "v.deliveryId": "D-22",
+            "v.orderId": "S00022",
+            "v.lineId": "L-22",
+            "v.productId": "A",
+            "v.quantity": 5,
+            "v.demand": 5,
+            "v.previousDelivered": 0,
+            "v.orderedQuantity": 5,
+            "v.invoicePolicy": "delivery",
+            "v.available": -49,
+            "v.onHand": 16,
+            "v.reserved": 65
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.partial",
+      "name": "部分交付：补货后先交 3",
+      "initial": {
+        "field.product.rows": [
+          {
+            "productId": "A",
+            "kind": "goods",
+            "warehouseId": "W1",
+            "onHand": 3,
+            "reserved": 0,
+            "available": 3,
+            "forecast": 3
+          }
+        ],
+        "field.order.rows": [],
+        "field.order.line.rows": [],
+        "field.delivery.rows": []
+      },
+      "steps": [
+        {
+          "id": "part.create",
+          "label": "创建订单",
+          "actionId": "action.order.create",
+          "input": {
+            "create.orderId": "S-PARTIAL",
+            "create.invoicePolicy": "delivery",
+            "create.warehouseId": "W1"
+          }
+        },
+        {
+          "id": "part.line",
+          "label": "加 5 件",
+          "actionId": "action.order.addLine",
+          "input": {
+            "line.orderId": "S-PARTIAL",
+            "line.lineId": "L-P",
+            "line.productId": "A",
+            "line.kind": "goods",
+            "line.quantity": 5
+          }
+        },
+        {
+          "id": "part.confirmLine",
+          "label": "确认行",
+          "actionId": "action.line.confirmGoods",
+          "input": {
+            "cg.orderId": "S-PARTIAL",
+            "cg.lineId": "L-P",
+            "cg.deliveryId": "D-P",
+            "cg.productId": "A",
+            "cg.quantity": 5,
+            "cg.available": 3,
+            "cg.reserved": 0,
+            "cg.forecast": 3
+          }
+        },
+        {
+          "id": "part.confirmOrder",
+          "label": "确认订单",
+          "actionId": "action.order.confirm",
+          "input": {
+            "oc.orderId": "S-PARTIAL",
+            "oc.invoicePolicy": "delivery"
+          }
+        },
+        {
+          "id": "part.adjust",
+          "label": "补 5",
+          "actionId": "action.stock.adjust",
+          "input": {
+            "a.productId": "A",
+            "a.quantity": 5,
+            "a.onHand": 3,
+            "a.available": -2,
+            "a.forecast": -2
+          }
+        },
+        {
+          "id": "part.validate",
+          "label": "先交 3",
+          "actionId": "action.line.validate",
+          "input": {
+            "v.deliveryId": "D-P",
+            "v.orderId": "S-PARTIAL",
+            "v.lineId": "L-P",
+            "v.productId": "A",
+            "v.quantity": 3,
+            "v.demand": 5,
+            "v.previousDelivered": 0,
+            "v.orderedQuantity": 5,
+            "v.invoicePolicy": "delivery",
+            "v.available": 3,
+            "v.onHand": 8,
+            "v.reserved": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.cancel",
+      "name": "取消：释放预留",
+      "initial": {
+        "field.product.rows": [
+          {
+            "productId": "A",
+            "kind": "goods",
+            "warehouseId": "W1",
+            "onHand": 10,
+            "reserved": 0,
+            "available": 10,
+            "forecast": 10
+          }
+        ],
+        "field.order.rows": [],
+        "field.order.line.rows": [],
+        "field.delivery.rows": []
+      },
+      "steps": [
+        {
+          "id": "cancel.create",
+          "label": "创建订单",
+          "actionId": "action.order.create",
+          "input": {
+            "create.orderId": "S-CANCEL",
+            "create.invoicePolicy": "order",
+            "create.warehouseId": "W1"
+          }
+        },
+        {
+          "id": "cancel.line",
+          "label": "加 2 件",
+          "actionId": "action.order.addLine",
+          "input": {
+            "line.orderId": "S-CANCEL",
+            "line.lineId": "L-C",
+            "line.productId": "A",
+            "line.kind": "goods",
+            "line.quantity": 2
+          }
+        },
+        {
+          "id": "cancel.confirmLine",
+          "label": "确认行",
+          "actionId": "action.line.confirmGoods",
+          "input": {
+            "cg.orderId": "S-CANCEL",
+            "cg.lineId": "L-C",
+            "cg.deliveryId": "D-C",
+            "cg.productId": "A",
+            "cg.quantity": 2,
+            "cg.available": 10,
+            "cg.reserved": 0,
+            "cg.forecast": 10
+          }
+        },
+        {
+          "id": "cancel.cancelLine",
+          "label": "取消行",
+          "actionId": "action.line.cancel",
+          "input": {
+            "lc.orderId": "S-CANCEL",
+            "lc.lineId": "L-C",
+            "lc.deliveryId": "D-C",
+            "lc.productId": "A",
+            "lc.kind": "goods",
+            "lc.quantity": 2,
+            "lc.delivered": 0,
+            "lc.reserved": 2,
+            "lc.available": 8,
+            "lc.forecast": 8
+          }
+        },
+        {
+          "id": "cancel.cancelOrder",
+          "label": "取消订单",
+          "actionId": "action.order.cancel",
+          "input": {
+            "c.orderId": "S-CANCEL"
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.zero",
+      "name": "零数量：Odoo 允许确认，DSL 不再误拒",
+      "initial": {
+        "field.product.rows": [
+          {
+            "productId": "A",
+            "kind": "goods",
+            "warehouseId": "W1",
+            "onHand": 10,
+            "reserved": 0,
+            "available": 10,
+            "forecast": 10
+          }
+        ],
+        "field.order.rows": [],
+        "field.order.line.rows": [],
+        "field.delivery.rows": []
+      },
+      "steps": [
+        {
+          "id": "zero.create",
+          "label": "创建订单",
+          "actionId": "action.order.create",
+          "input": {
+            "create.orderId": "O-ZERO",
+            "create.invoicePolicy": "order",
+            "create.warehouseId": "W1"
+          }
+        },
+        {
+          "id": "zero.line",
+          "label": "加 0 数量行",
+          "actionId": "action.order.addLine",
+          "input": {
+            "line.orderId": "O-ZERO",
+            "line.lineId": "L-ZERO",
+            "line.productId": "A",
+            "line.kind": "goods",
+            "line.quantity": 0
+          }
+        },
+        {
+          "id": "zero.confirmLine",
+          "label": "确认零数量行",
+          "actionId": "action.line.confirmNoStock",
+          "input": {
+            "cz.orderId": "O-ZERO",
+            "cz.lineId": "L-ZERO",
+            "cz.productId": "A",
+            "cz.kind": "goods",
+            "cz.quantity": 0
+          }
+        },
+        {
+          "id": "zero.confirmOrder",
+          "label": "确认订单",
+          "actionId": "action.order.confirm",
+          "input": {
+            "oc.orderId": "O-ZERO",
+            "oc.invoicePolicy": "order"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "税与金额以整数金额记录，税额由 Odoo/输入给出，DSL 不实现税引擎。",
+    "退货是独立记录，不改交货历史；只回写订单行已交和库存。",
+    "ACL/record rule、CSV 导入、PDF 报表属于 Role/Presentation/工具层，不在本 draft 里硬造。",
+    "批号/多公司仍为 gap，不在 v3.2 强行建模。",
+    "v4.1：recordRules 的 own（销售按销售员）与 partner（门户客户按伙伴）进入主业务草稿（observer observes 预算 64→128），语义对齐 Odoo sale.sale_order_personal_rule / sale.sale_order_rule_portal。",
+    "v4.1：报表引用改为 live Odoo 实际 Print 绑定的 sale_pdf_quote_builder.action_report_saleorder_raw（id 637）；sale.action_report_saleorder(595) 未绑定，按 fail-closed 不再引用。",
+    "Presentation 只声明 xmlid 并对固定 binding manifest 做静态校验/投影，不在 Odoo 创建菜单、动作或报表，也不执行真实 ACL。"
+  ],
+  "presentation": {
+    "odoo": {
+      "menus": [
+        {
+          "id": "presentation.menu.quotations",
+          "ref": "sale.menu_sale_quotations",
+          "entityId": "entity.order",
+          "roles": [
+            "role.sales"
+          ],
+          "actionRef": "sale.action_quotations_with_onboarding"
+        },
+        {
+          "id": "presentation.menu.pickings",
+          "ref": "stock.in_picking",
+          "entityId": "entity.delivery",
+          "roles": [
+            "role.warehouse"
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "id": "presentation.action.quotations",
+          "ref": "sale.action_quotations_with_onboarding",
+          "entityId": "entity.order",
+          "variant": "quotations",
+          "mode": "list",
+          "roles": [
+            "role.sales"
+          ]
+        },
+        {
+          "id": "presentation.action.orders",
+          "ref": "sale.action_orders",
+          "entityId": "entity.order",
+          "variant": "orders",
+          "mode": "list",
+          "roles": [
+            "role.sales"
+          ]
+        },
+        {
+          "id": "presentation.action.salesteams",
+          "ref": "sale.action_orders_salesteams",
+          "entityId": "entity.order",
+          "variant": "salesteams",
+          "mode": "list",
+          "roles": [
+            "role.sales"
+          ]
+        },
+        {
+          "id": "presentation.action.pickings",
+          "ref": "stock.action_picking_tree_incoming",
+          "entityId": "entity.delivery",
+          "variant": "incoming",
+          "mode": "list",
+          "roles": [
+            "role.warehouse"
+          ]
+        }
+      ],
+      "views": [
+        {
+          "id": "presentation.view.order.form",
+          "ref": "sale.view_order_form",
+          "entityId": "entity.order",
+          "type": "form",
+          "primary": true
+        },
+        {
+          "id": "presentation.view.order.list",
+          "ref": "sale.view_quotation_tree_with_onboarding",
+          "entityId": "entity.order",
+          "type": "list",
+          "primary": true
+        },
+        {
+          "id": "presentation.view.picking.form",
+          "ref": "stock.view_picking_form",
+          "entityId": "entity.delivery",
+          "type": "form",
+          "primary": true
+        }
+      ],
+      "reports": [
+        {
+          "id": "presentation.report.saleorder",
+          "ref": "sale_pdf_quote_builder.action_report_saleorder_raw",
+          "entityId": "entity.order",
+          "format": "pdf",
+          "roles": [
+            "role.sales"
+          ]
+        },
+        {
+          "id": "presentation.report.proforma",
+          "ref": "sale.action_report_pro_forma_invoice",
+          "entityId": "entity.order",
+          "format": "pdf"
+        },
+        {
+          "id": "presentation.report.delivery",
+          "ref": "stock.action_report_delivery",
+          "entityId": "entity.delivery",
+          "format": "pdf",
+          "roles": [
+            "role.warehouse"
+          ]
+        }
+      ]
+    }
+  }
+}

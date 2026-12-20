@@ -1,0 +1,136 @@
+{
+  "tag": "fresh-N2",
+  "key": "N2",
+  "dataset": "holdout",
+  "archive": "live",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "12353ed992b6ceecb75034c9be2d798820106a3b7d67c8432d8001aaa8e847d0",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T04:17:05.039Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "做个本场乐队歌单，往末尾加歌名、主唱和快歌或慢歌，可删歌，但不许两首慢歌挨着。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/29",
+      "receipt": {
+        "kind": "unified",
+        "draftHash": "7902fefa400c67baa6996bbcb3df49c56730b0cd063eaacd6732e2cf15157a90",
+        "sourceHash": "a1897ad81e95e942350fbbb307e9eb7d99f4853ae73f333dbe355565f404cdaf",
+        "calls": 1
+      },
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "13d1e83f8e6e26d40872e1c993ee919a24559a26e85c252898b66f0e6cbc363d",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-20T04:18:01.945Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 57000
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "5ad24dee31df8da1a5beacc9d349da45b7a3da97ffe1da14170e147e50002f35",
+      "kind": "Act as the person responsible for the business outcome before selecting any implem",
+      "tag": "workflow.v2.1",
+      "tokens": 26121,
+      "content": "{\n  \"rules\": {\n    \"title\": \"本场乐队歌单\",\n    \"summary\": \"创建歌单后按顺序追加歌曲（歌名、主唱、快歌或慢歌），可删除任意歌曲，系统会拒绝造成两首慢歌相邻的追加或删除。\",\n    \"roles\": [\"歌单管理员\"],\n    \"tables\": [\n      {\n        \"key\": \"setlist\",\n        \"label\": \"歌单\",\n        \"read\": [\"歌单管理员\"],\n        \"fields\": [\n          {\"key\": \"title\", \"label\": \"歌单名称\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"nextPos\", \"label\": \"下一序号\", \"type\": \"integer\", \"default\": 1}\n        ]\n      },\n      {\n        \"key\": \"songs\",\n        \"label\": \"歌曲\",\n        \"read\": [\"歌单管理员\"],\n        \"fields\": [\n          {\"key\": \"setlistId\", \"label\": \"所属歌单\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"songName\", \"label\": \"歌名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"singer\", \"label\": \"主唱\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"tempo\", \"label\": \"快歌或慢歌\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"position\", \"label\": \"排序\", \"type\": \"integer\", \"default\": 0}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createSetlist\",\n        \"label\": \"新建歌单\",\n        \"roles\": [\"歌单管理员\"],\n        \"inputs\": [\n          {\"key\": \"title\", \"label\": \"歌单名称\", \"type\": \"text\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(title)\", \"message\": \"歌单名称不能为空\"}\n        ],\n        \"effects\": [\n          {\"op\": \"insert\", \"table\": \"setlist\", \"values\": {\"title\": \"title\", \"nextPos\": 1}}\n        ]\n      },\n      {\n        \"key\": \"appendSong\",\n        \"label\": \"追加歌曲\",\n        \"roles\": [\"歌单管理员\"],\n        \"inputs\": [\n          {\"key\": \"setlistId\", \"label\": \"歌单\", \"type\": \"text\", \"ref\": \"setlist\"},\n          {\"key\": \"songName\", \"label\": \"歌名\", \"type\": \"text\"},\n          {\"key\": \"singer\", \"label\": \"主唱\", \"type\": \"text\"},\n          {\"key\": \"tempo\", \"label\": \"快歌或慢歌\", \"type\": \"text\"}\n        ],\n        \"let\": {\n          \"newPos\": \"find(setlist, r => r.id == setlistId).nextPos\"\n        },\n        \"checks\": [\n          {\"when\": \"nonBlank(songName)\", \"message\": \"歌名不能为空\"},\n          {\"when\": \"nonBlank(singer)\", \"message\": \"主唱不能为空\"},\n          {\"when\": \"tempo == '快歌' || tempo == '慢歌'\", \"message\": \"请填写“快歌”或“慢歌”\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"songs\",\n            \"values\": {\n              \"setlistId\": \"setlistId\",\n              \"songName\": \"songName\",\n              \"singer\": \"singer\",\n              \"tempo\": \"tempo\",\n              \"position\": \"newPos\"\n            }\n          },\n          {\n            \"op\": \"update\",\n            \"table\": \"setlist\",\n            \"where\": \"id == setlistId\",\n            \"set\": {\"nextPos\": \"newPos + 1\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"deleteSong\",\n        \"label\": \"删除歌曲\",\n        \"roles\": [\"歌单管理员\"],\n        \"inputs\": [\n          {\"key\": \"songId\", \"label\": \"歌曲\", \"type\": \"text\", \"ref\": \"songs\"}\n        ],\n        \"let\": {},\n        \"checks\": [],\n        \"effects\": [\n          {\"op\": \"delete\", \"table\": \"songs\", \"where\": \"id == songId\"}\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"slowSongsNotAdjacent\",\n        \"label\": \"两首慢歌不能相邻\",\n        \"when\": \"every(songs, r => !(r.tempo == '慢歌' && exists(songs, n => n.setlistId == r.setlistId && n.position > r.position && n.tempo == '慢歌' && !exists(songs, m => m.setlistId == r.setlistId && m.position > r.position && m.position < n.position))))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"正常追加，删除慢歌后继续追加\",\n        \"steps\": [\n          {\"action\": \"createSetlist\", \"input\": {\"id\": \"sl1\", \"title\": \"周末乐队专场\"}, \"actor\": \"队长\", \"role\": \"歌单管理员\", \"expect\": \"allowed\"},\n          {\"action\": \"appendSong\", \"input\": {\"id\": \"s1\", \"setlistId\": \"sl1\", \"songName\": \"夜空中最亮的星\", \"singer\": \"小明\", \"tempo\": \"慢歌\"}, \"actor\": \"队长\", \"role\": \"歌单管理员\", \"expect\": \"allowed\"},\n          {\"action\": \"appendSong\", \"input\": {\"id\": \"s2\", \"setlistId\": \"sl1\", \"songName\": \"海阔天空\", \"singer\": \"小红\", \"tempo\": \"快歌\"}, \"actor\": \"队长\", \"role\": \"歌单管理员\", \"expect\": \"allowed\"},\n          {\"action\": \"appendSong\", \"input\": {\"id\": \"s3\", \"setlistId\": \"sl1\", \"songName\": \"后来\", \"singer\": \"小刚\", \"tempo\": \"慢歌\"}, \"actor\": \"队长\", \"role\": \"歌单管理员\", \"expect\": \"allowed\"},\n          {\"action\": \"deleteSong\", \"input\": {\"songId\": \"s3\"}, \"actor\": \"队长\", \"role\": \"歌单管理员\", \"expect\": \"allowed\"},\n          {\"action\": \"appendSong\", \"input\": {\"id\": \"s4\", \"setlistId\": \"sl1\", \"songName\": \"突然好想你\", \"singer\": \"小李\", \"tempo\": \"慢歌\"}, \"actor\": \"队长\", \"role\": \"歌单管理员\", \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"拒绝连续慢歌，并拒绝删除后形成慢歌相邻\",\n        \"steps\": [\n          {\"action\": \"createSetlist\", \"input\": {\"id\": \"sl1\", \"title\": \"周末乐队专场\"}, \"actor\": \"队长\", \"role\": \"歌单管理员\", \"expect\": \"allowed\"},\n          {\"action\": \"appendSong\", \"input\": {\"id\": \"s1\", \"setlistId\": \"sl1\", \"songName\": \"夜空中最亮的星\", \"singer\": \"小明\", \"tempo\": \"慢歌\"}, \"actor\": \"队长\", \"role\": \"歌单管理员\", \"expect\": \"allowed\"},\n          {\"action\": \"appendSong\", \"input\": {\"id\": \"s2\", \"setlistId\": \"sl1\", \"songName\": \"海阔天空\", \"singer\": \"小红\", \"tempo\": \"快歌\"}, \"actor\": \"队长\", \"role\": \"歌单管理员\", \"expect\": \"allowed\"},\n          {\"action\": \"appendSong\", \"input\": {\"id\": \"s3\", \"setlistId\": \"sl1\", \"songName\": \"后来\", \"singer\": \"小刚\", \"tempo\": \"慢歌\"}, \"actor\": \"队长\", \"role\": \"歌单管理员\", \"expect\": \"allowed\"},\n          {\"action\": \"appendSong\", \"input\": {\"id\": \"s4\", \"setlistId\": \"sl1\", \"songName\": \"突然好想你\", \"singer\": \"小李\", \"tempo\": \"慢歌\"}, \"actor\": \"队长\", \"role\": \"歌单管理员\", \"expect\": \"denied\"},\n          {\"action\": \"deleteSong\", \"input\": {\"songId\": \"s2\"}, \"actor\": \"队长\", \"role\": \"歌单管理员\", \"expect\": \"denied\"}\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 55712
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_676223",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.createSetlist",
+      "新建歌单"
+    ],
+    [
+      "action.rules.appendSong",
+      "追加歌曲"
+    ],
+    [
+      "action.rules.deleteSong",
+      "删除歌曲"
+    ]
+  ],
+  "roles": [
+    "歌单管理员"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "歌单管理员",
+        "text": "新建歌单、追加歌曲、删除歌曲",
+        "key": "role.r1"
+      },
+      {
+        "label": "追加歌曲",
+        "text": "下一序号 = 下一序号 + 1",
+        "key": "action.rules.appendSong.nextPos"
+      },
+      {
+        "label": "规则",
+        "text": "两首慢歌不能相邻",
+        "key": "invariant.rules.slowSongsNotAdjacent"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「做个本场乐队歌单，往末尾加歌名、主唱和快歌或慢歌，可删歌，但不许两首慢歌挨着」",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "歌单管理员 · 可查看歌单、歌曲",
+      "新建歌单 · 歌单名称",
+      "追加歌曲 · 歌名、主唱、快歌或慢歌",
+      "删除歌曲 · 歌曲",
+      "新建歌单 · 歌单名称不能为空",
+      "追加歌曲 · 歌名不能为空",
+      "追加歌曲 · 主唱不能为空"
+    ]
+  },
+  "ms": 57099,
+  "knownTokens": 26121,
+  "combined": {
+    "ms": 57099,
+    "tokens": 26121,
+    "calls": 1
+  }
+}

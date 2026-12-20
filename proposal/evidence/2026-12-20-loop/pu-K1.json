@@ -1,0 +1,137 @@
+{
+  "tag": "pu-K1",
+  "key": "K1",
+  "dataset": "pair6",
+  "archive": "live",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "4d69d2dd196db6ef8faff8cd44714c85cf5dfae0b062072a4cbec07deb11dea2",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T23:03:00.113Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "我写小说记伏笔：先录伏笔名和卷号，再定死是主线揭秘还是正文留白；定好后有的最多配一篇番外名。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/26",
+      "receipt": {
+        "kind": "unified",
+        "draftHash": "68f56b1a810e6a390b2d73d4d1a2319f33b0e47ea8ab4f285b0fea49610156d0",
+        "sourceHash": "a9bc41acaa34fb0dad2eb5c5397e18ad6d76bc9c0dc7482e0855352669a9ff34",
+        "calls": 1
+      },
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "d497384bbb16f04cd66bd258d84e1bfd6b4eed7cd77b6213fec507035165d2a1",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T23:03:26.334Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 26282
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "550bcc4a75951a9975cb381a6a1dc1208953d1f236e80817d8596fac49c4ec3c",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "tokens": 18137,
+      "content": "{\"rules\":{\"title\":\"伏笔账\",\"summary\":\"录入伏笔名和卷号；再将每篇伏笔的定稿确定为主线揭秘或正文留白，确定后不可更改；确定后最多可为它配一篇番外名，未确定不可配，已有则不可再加。\",\"roles\":[\"作者\"],\"tables\":[{\"key\":\"foreshadowings\",\"label\":\"伏笔\",\"read\":[\"作者\"],\"fields\":[{\"key\":\"title\",\"label\":\"伏笔名\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"volume\",\"label\":\"卷号\",\"type\":\"integer\",\"default\":0},{\"key\":\"resolution\",\"label\":\"定稿方式\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"extra\",\"label\":\"番外名\",\"type\":\"text\",\"default\":\"\"}]}],\"actions\":[{\"key\":\"add\",\"label\":\"录入伏笔\",\"roles\":[\"作者\"],\"inputs\":[{\"key\":\"title\",\"label\":\"伏笔名\",\"type\":\"text\"},{\"key\":\"volume\",\"label\":\"卷号\",\"type\":\"integer\"}],\"checks\":[{\"when\":\"nonBlank(title)\",\"message\":\"请填写伏笔名\"}],\"effects\":[{\"op\":\"insert\",\"table\":\"foreshadowings\",\"values\":{\"title\":\"title\",\"volume\":\"volume\",\"resolution\":\"''\",\"extra\":\"''\"}}]},{\"key\":\"decide\",\"label\":\"确定定稿\",\"roles\":[\"作者\"],\"inputs\":[{\"key\":\"fid\",\"label\":\"伏笔\",\"type\":\"text\",\"ref\":\"foreshadowings\"},{\"key\":\"decision\",\"label\":\"定稿方式\",\"type\":\"text\"}],\"checks\":[{\"when\":\"decision == '主线揭秘' || decision == '正文留白'\",\"message\":\"定稿方式只能是“主线揭秘”或“正文留白”\"},{\"when\":\"find(foreshadowings, r => r.id == fid).resolution == ''\",\"message\":\"该伏笔已确定，不能更改\"}],\"effects\":[{\"op\":\"update\",\"table\":\"foreshadowings\",\"where\":\"id == fid\",\"set\":{\"resolution\":\"decision\"}}]},{\"key\":\"attach_extra\",\"label\":\"配番外\",\"roles\":[\"作者\"],\"inputs\":[{\"key\":\"fid\",\"label\":\"伏笔\",\"type\":\"text\",\"ref\":\"foreshadowings\"},{\"key\":\"extraName\",\"label\":\"番外名\",\"type\":\"text\"}],\"checks\":[{\"when\":\"nonBlank(extraName)\",\"message\":\"请填写番外名\"},{\"when\":\"find(foreshadowings, r => r.id == fid).resolution != ''\",\"message\":\"需先确定定稿方式，才能配番外\"},{\"when\":\"find(foreshadowings, r => r.id == fid).extra == ''\",\"message\":\"这篇伏笔已配过番外，最多只能配一篇\"}],\"effects\":[{\"op\":\"update\",\"table\":\"foreshadowings\",\"where\":\"id == fid\",\"set\":{\"extra\":\"extraName\"}}]}],\"invariants\":[{\"key\":\"inv_resolution\",\"label\":\"定稿方式只能是空白、主线揭秘或正文留白\",\"when\":\"every(foreshadowings, r => r.resolution == '' || r.resolution == '主线揭秘' || r.resolution == '正文留白')\"},{\"key\":\"inv_extra_after_decide\",\"label\":\"配了番外的伏笔必须已经确定定稿\",\"when\":\"every(foreshadowings, r => r.extra == '' || r.resolution != '')\"}],\"examples\":[{\"name\":\"完整流程：确定后配番外\",\"steps\":[{\"action\":\"add\",\"input\":{\"id\":\"f1\",\"title\":\"灯塔下的铜钥匙\",\"volume\":1},\"expect\":\"allowed\"},{\"action\":\"decide\",\"input\":{\"fid\":\"f1\",\"decision\":\"正文留白\"},\"expect\":\"allowed\"},{\"action\":\"attach_extra\",\"input\":{\"fid\":\"f1\",\"extraName\":\"灯塔守卫的日记\"},\"expect\":\"allowed\"}]},{\"name\":\"拒绝：未确定不能配、已配不能再配、确定后不能改\",\"steps\":[{\"action\":\"add\",\"input\":{\"id\":\"f2\",\"title\":\"旧钟楼的停摆\",\"volume\":2},\"expect\":\"allowed\"},{\"action\":\"attach_extra\",\"input\":{\"fid\":\"f2\",\"extraName\":\"钟表匠往事\"},\"expect\":\"denied\"},{\"action\":\"decide\",\"input\":{\"fid\":\"f2\",\"decision\":\"主线揭秘\"},\"expect\":\"allowed\"},{\"action\":\"attach_extra\",\"input\":{\"fid\":\"f2\",\"extraName\":\"钟表匠往事\"},\"expect\":\"allowed\"},{\"action\":\"attach_extra\",\"input\":{\"fid\":\"f2\",\"extraName\":\"停摆真相\"},\"expect\":\"denied\"},{\"action\":\"decide\",\"input\":{\"fid\":\"f2\",\"decision\":\"正文留白\"},\"expect\":\"denied\"}]}]}}",
+      "ms": 25411
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261219_434e39",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.add",
+      "录入伏笔"
+    ],
+    [
+      "action.rules.decide",
+      "确定定稿"
+    ],
+    [
+      "action.rules.attach_extra",
+      "配番外"
+    ]
+  ],
+  "roles": [
+    "作者"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "作者",
+        "text": "录入伏笔、确定定稿、配番外",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "定稿方式只能是空白、主线揭秘或正文留白",
+        "key": "invariant.rules.inv_resolution"
+      },
+      {
+        "label": "规则",
+        "text": "配了番外的伏笔必须已经确定定稿",
+        "key": "invariant.rules.inv_extra_after_decide"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「定好后有的最多配一篇番外名」",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "作者 · 可查看伏笔",
+      "录入伏笔 · 伏笔名、卷号",
+      "确定定稿 · 定稿方式",
+      "配番外 · 番外名",
+      "确定定稿 · 定稿方式只能是“主线揭秘”或“正文留白”",
+      "确定定稿 · 该伏笔已确定，不能更改",
+      "配番外 · 需先确定定稿方式，才能配番外",
+      "配番外 · 这篇伏笔已配过番外，最多只能配一篇"
+    ]
+  },
+  "ms": 26361,
+  "knownTokens": 18137,
+  "combined": {
+    "ms": 26361,
+    "tokens": 18137,
+    "calls": 1
+  }
+}

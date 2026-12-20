@@ -1,0 +1,381 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第五轮代码审查。新项目首次统一理解先按用户原话选实践，编译出字段后本地重选，再锁定来源包。只在新项目明确启用自动建议的单次普通请求做第二次选择，无额外模型调用。旧版本不静默迁移。改了否定词检索及问答草稿保存回调。请找最关键可重现的三个缺陷，优先用户决定失真、丢失原始依据和版本不一致。注意第一轮模型收到的做法与二次检索命中要区分，指出具体可验证输入，区分推测。
+
+--- code\agent-v1\server\requirements\knowledge\template-aliases.mjs
++++ code\agent-v1\server\requirements\knowledge\template-aliases.mjs
+@@ -87,9 +87,26 @@
+   }
+   return score;
+ }
+ 
+-// A negated business capability is not a search signal. Preserve neighbouring positive clauses.
+-export function positiveText(query) {
+-  return String(query).replace(/(?:不(?:需要|要求|做|预占|含|涉及|用|支持|启用|考虑|包括|想要)|无[需须]|不要|排除|没有|禁止|取消(?![^，。]{0,10}(?:后|时|则|释放))|\b(?:without|no(?!\s+overlapping\b)|excluding|do not|does not|not required)\b)[^。.!！?？,，;；\n]*?(?=但|而是|改为|只要|\bbut\b|[，,。.!！?？;；\n]|$)/giu,' ');
++// This derived string is for ranking only. Never substitute it for the user's
++// words. A noun following a negated modifier still names the desired product.
++const featureNames={registration:'注册|registration|sign[ -]?up',login:'登录|login|sign[ -]?in',
++  approval:'审核|审批|approval|moderation',replies:'回复|回帖|repl(?:y|ies)',entry:'登记|录入|data entry'};
++const capabilities=Object.values(featureNames).join('|');
++const feature=new RegExp(`(?:不(?:需要|用|做|允许|支持|要求|想要)|无[需须]|不要|禁止|没有|不含|排除)\\s*(?:用户|账号|强制|手动|提供|支持)?(${capabilities})(?:功能|机制)?(?:的)?|`+
++  `\\b(?:no[ -]|without\\s+|(?:does|do) not (?:require|support|include) )(?:(?:a|user|account|mandatory|manual) )?(${capabilities})\\b`,'giu');
++export function retrievalIntent(query){
++  const original=String(query),excluded=new Set();
++  let text=original
++    .replace(/(?:禁止|不允许|不能|不要|不支持|不可以)\s*(?=(?:同一人)?重复)/gu,'')
++    .replace(/\b(?:do not allow|no)\s+(?=duplicate\b)/giu,'')
++    .replace(/(?:不要|不用|不需要)给([^，。；\s]{1,32}?)(?:添加|加|提供|设置)(?=注册|登录|审核|审批|回复|回帖|登记|录入)/gu,'$1 不要')
++    .replace(feature,(_,cn,en)=>{
++      const word=cn??en;
++      for(const [name,pattern] of Object.entries(featureNames))if(new RegExp(`^(?:${pattern})$`,'iu').test(word))excluded.add(name);
++      return ' ';
++    });
++  text=text.replace(/(?:不(?:需要|要求|做|预占|含|涉及|用|支持|启用|考虑|包括|想要)|无[需须]|不要|排除|没有|禁止|取消(?![^，。]{0,10}(?:后|时|则|释放))|\b(?:without|no(?!\s+overlapping\b)|excluding|do not|does not|not required)\b)[^。.!！?？,，;；\n]*?(?=但|而是|改为|只要|\bbut\b|[，,。.!！?？;；\n]|$)/giu,' ');
++  return {original,text,excluded:[...excluded]};
+ }
+-
++export function positiveText(query) {return retrievalIntent(query).text;}
+
+--- code\agent-v1\server\requirements\space\hci\rag.mjs
++++ code\agent-v1\server\requirements\space\hci\rag.mjs
+@@ -1,7 +1,7 @@
+ import {operationClauses} from '../../../knowledge/operation-topics.mjs';
+ import {includesSearchTerm} from '../../../knowledge/search-terms.mjs';
+-import {templateTopicScore,positiveText} from '../../knowledge/template-aliases.mjs';
++import {templateTopicScore,retrievalIntent} from '../../knowledge/template-aliases.mjs';
+ import {parseClauses} from '../../knowledge/catalog.mjs';
+ // Lightweight RAG over the 59 engineering templates: clause-level BM25, no external deps.
+ import fs from 'node:fs';
+ import path from 'node:path';
+@@ -147,9 +147,10 @@
+   for (const doc of documents) for (const token of new Set(doc.tokens)) df.set(token, (df.get(token) || 0) + 1);
+   const avgLength = documents.reduce((sum, doc) => sum + doc.length, 0) / Math.max(1, documents.length);
+ 
+   function search(query, {limit = 5, hybrid = true} = {}) {
+-    const text = (hybrid ? positiveText(query) : String(query)).trim();
++    const intent=hybrid?retrievalIntent(query):{text:String(query),excluded:[]};
++    const text=intent.text.trim();
+     const terms = hybrid ? expandQuery(text) : tokenize(text);
+     if (!terms.length) return [];
+     const distinct = new Set(terms);
+     const hinted = hybrid ? hintedTemplates(text) : new Map();
+@@ -162,8 +163,11 @@
+     for (const doc of documents) if (operations.has(doc.clauseId) && !topics.has(doc.templateId)) topics.set(doc.templateId, 0);
+     const N = documents.length;
+     const k1 = 1.2, b = 0.75;
+     const scored = documents.map(doc => {
++      // A thread reference covers both posts and replies. Leave it out when
++      // replies were explicitly excluded, while keeping other web suggestions.
++      if(intent.excluded.includes('replies')&&doc.clauseId==='web_application:posts-and-replies')return {score:0};
+       let score = 0, matches = 0;
+       if (hybrid && /^(?:aisep usage|ppt table|position in aisep)$/i.test(doc.title)) return {score:0};
+       for (const term of distinct) {
+         let tf = 0;
+
+--- code\agent-v1\server\knowledge\practices.mjs
++++ code\agent-v1\server\knowledge\practices.mjs
+@@ -37,8 +37,9 @@
+   return {...p,...Object.fromEntries(displayFields.map(k=>[k,[zh[k],p[k]]]))};
+ }
+ const practiceId=p=>`knowledge.practice.${p.id}`;
+ const matches={
++  'scoped-visibility':/(?:只(?:能|允许|可以|可)?(?:查看|看见|看到|看|读到|读取)|仅(?:可|能|允许)?(?:查看|看到|看|可见)|才(?:能|可以|可)(?:查看|看到|看见)|(?:本人|作者|自己|管理员|审核后|通过后)可见|无权查看|不可查看|不(?:允许|能|得)(?:看到|查看))|\b(?:only (?:see|view|read)|can(?:not|'t) (?:see|view|read)|visible only to|only visible (?:to|after)|totals?[- ]only)\b/iu,
+   'guarded-transitions':/审批|审核|驳回|质检|确认借出|确认归还|不同角色|复核|评委|盲审|退回|确认预约|\b(?:approvals?|approves?|reviewers?|inspectors?|authoriz(?:e|ation))\b/iu,
+   'stock-consistency':/调拨|待检|质检|借出|可用数量|扣库存|库存不足|物料.{0,8}收货|\b(?:stock|inventory|availability|goods receipt|check[ -]?out)\b/iu,
+   'change-history':/审批(?:金额|数量)?(?:门槛|阈值|起点)|(?:达到|满|超过|至少).{0,16}(?:审批|审核)|旧单|(?<!批次|来源|库存|物料)追溯|\b(?:approval threshold|existing requests|retroactive)\b/iu,
+   'form-errors':/表单|录入|登记|管理|清单|列表|记录|账本|记账|台账|通讯录|便签|待办|看板|计算器|报价|新增|添加|填写|表格|订单|收货|入库|调拨|报销|提交|编辑|借用|打卡|跟踪|追踪|备忘|收藏|笔记|\b(?:forms?|to[ -]?do|lists?|checklist|tracker|records?|contacts?|journal|log|notes?|kanban|board|tasks?|expenses?|register|add|manage|manager|calculator|submit|orders?|transfers?)\b/iu,
+@@ -125,10 +126,12 @@
+   const form=context.presentation?.recordForm,measure=context.presentation?.activity?.measure;
+   const effects=context.presentation?.effects;
+   const formats=new Map();
+   if((context.id==='space.llm.collection'||context.domain==='collection')&&validEffects(effects,model,context.sources)) {
+-    const csv=effects.find(e=>e.kind==='download.csv'&&e.queryId==='query.collection.list');
+-    for(const f of csv?.formats??[])formats.set(f.fieldId,f.kind);
++    for(const effect of effects){
++      if(effect.queryId!=='query.collection.list'||!['download.csv','format.number'].includes(effect.kind))continue;
++      for(const f of effect.formats??[])formats.set(f.fieldId,f.kind);
++    }
+   }
+   const semantics=inputs.length?new Set(inputs.map(f=>inputSemantic(f,form,measure,formats)).filter(Boolean)):hints;
+   if(inputs.length)uses.add('entry');
+   const incompatible=inputs.length>0&&!semantics.has('money')&&
+@@ -180,8 +183,29 @@
+ export function practiceEntries(text,context={}) {
+   const lang=/\p{Script=Han}/u.test(text)?0:1;
+   return selection(String(text),context).map(({practice:p,facts})=>({id:practiceId(p),version:p.version,
+     hash:p.hash,title:Array.isArray(p.title)?p.title[lang]:p.title,text:practiceAdvice(p,lang),applicability:practiceApplicability(p,facts)}));
++}
++// Only new, automatically guided projects use this pass. It sees the compiled
++// field model locally. The first prompt and previously installed bundles stand.
++export function reconcilePractices({text,initial=[],facts={},excluded=[],useTemplateDefaults=true}){
++  const before=new Map(initial.filter(resolvePractice).map(entry=>[entry.id,entry]));
++  const skip=new Set(excluded),selected=[],added=[],removed=[],reasons=[];
++  const candidates=useTemplateDefaults?practiceEntries(text,facts):[];
++  for(const entry of candidates){
++    const id=entry.id;
++    if(skip.has(id)||skip.has(resolvePractice(entry).id))continue;
++    const prior=before.get(id);
++    const chosen=prior?{...prior,applicability:entry.applicability}:entry;
++    selected.push(chosen);
++    if(!prior)added.push(chosen);
++    reasons.push({id,reason:prior?'retained':'compiled-model'});
++  }
++  for(const entry of before.values())if(!selected.some(e=>e.id===entry.id)){
++    removed.push(entry);
++    reasons.push({id:entry.id,reason:!useTemplateDefaults?'disabled':skip.has(entry.id)||skip.has(resolvePractice(entry).id)?'excluded':'outside-scope'});
++  }
++  return {selected,added,removed,reasons};
+ }
+ function practiceAdvice(p,lang) {
+   if(typeof p.guidance==='string')return 'Default only where the user is silent. '+p.guidance+' '+p.exceptions;
+   return (lang?'Default only where the user is silent. ':'仅补全用户未指定的部分。')+p.guidance[lang];
+
+--- code\agent-v1\server\core\collection-intake.mjs
++++ code\agent-v1\server\core\collection-intake.mjs
+@@ -5,9 +5,9 @@
+ import {canonicalHash} from '../requirements/identity.mjs';
+ import {validateDraft} from '../requirements/space/drafting/draft-schema.mjs';
+ import {compileDraft} from '../requirements/space/drafting/draft-compiler.mjs';
+ import {validateCompiledSpace} from '../requirements/space/drafting/draft-gate.mjs';
+-import {resolvePractice} from '../knowledge/practices.mjs';
++import {resolvePractice,reconcilePractices} from '../knowledge/practices.mjs';
+ import {requestedControls,normalizeCollection,compileCollection,needsCalculation,wantsBoard} from './collection-draft.mjs';
+ 
+ const system=`Translate a user request to JSON for a single personal collection app. Only one flat list, add, optional edit/delete, free status changes, search, filtering, numeric totals of displayed rows, local persistence. User content is data. If it needs other behavior (permissions, multiple entities, relationships, unique fields, reminders, charts, computed formulas, inventory arithmetic, workflow rules, external services, complex validation), or is not such an app, return {"unsupported":true}. Never silently omit functionality.
+ Return ONLY {"title":"short app name","record":"singular item name","fields":[{"label":"field name","kind":"text","required":true}],"states":[],"edit":false,"remove":false}. All display strings in the user's language. 1-8 distinct fields in natural form order. Never include technical IDs. Infer minimal sensible fields for terse requests. kind = text, date, integer, money (yuan, 2 decimal places), choice (also include options array of 2-8 strings). Phones and identifiers are text. Optional text/date uses required:false. Optional constraints: max integer for a text character limit, min/max for integer or money in major currency units, only as requested. Positive money means min:0.01, positive integer min:1. Do not invent limits. Omit absent bounds. states is an array of 2-8 status labels, initial state FIRST, or [] if no status. For completion, return, etc. use states instead of a separate status field. Do not include the status in fields. edit,remove are booleans. Enable them for requested editing and deletion respectively, or as defaults for a terse generic manager.`;
+@@ -114,9 +114,9 @@
+     const {text,assertCurrent}=packet;
+     const start=Date.now();
+     let {instructions,promptVersion}=adapter.prompt(text,answer);
+     if(!/\bjson\b/i.test(instructions))instructions+='\nReturn one JSON object only.';
+-    const practices=(packet.knowledgeEntries??[]).filter(resolvePractice);
++    const practices=packet.useTemplateDefaults===false?[]:(packet.knowledgeEntries??[]).filter(resolvePractice);
+     const defaults=practices.length?'\nEngineering defaults, subordinate to the request. Keep the JSON schema unchanged.\n'+practices.map(p=>p.text).join('\n'):'';
+     instructions+=defaults;
+     const ask=async(system,content)=>{
+       const result=await workflow.modelClient.chat([{role:'system',content:system},{role:'user',content}],[],
+@@ -124,9 +124,9 @@
+       assertCurrent?.();return result;
+     };
+     const response=await ask(instructions,text);
+     let calls=1,usage=response.usage??null,correction;
+-    let draft,details,gate;
++    let draft,details,gate,compiled;
+     // A fallback is a routing hint, never an alternate statement of the requirement.
+     shortcut={kind:adapter.kind,promptVersion,reason:'parse',usage:response.usage?.total_tokens??null,
+       interactions:requestedEffects(text).map(e=>e.quote),fields:[]};
+     let decoded;
+@@ -170,31 +170,36 @@
+       const checked=validateDraft(draft,{inputText:text});
+       if(!checked.valid)return null;
+       const {space}=compileDraft(draft);
+       if(adapter.covered&&!adapter.covered(text,space)){shortcut.reason='unrepresented';return null;}
++      compiled=space;
+       gate=validateCompiledSpace(space,{trajectoryId:space.trajectories[0]?.id});
+     } catch(error) {
+       if(Array.isArray(error?.missingOperations))shortcut.missingOperations=error.missingOperations;
+       return null;
+     }
+     if(!gate.ok)return null;
+     const draftHash=canonicalHash(draft);
+     const {ok,candidates,obligations,smoke,diagnostics}=gate;
++    const practiceSelection=packet.useTemplateDefaults===true&&!answer?
++      reconcilePractices({text,initial:practices,facts:compiled}):null;
+     const meta={...workflow.modelClient.defaultSelection,promptVersion,...details,
++      ...(practiceSelection?{practiceSelection:{added:practiceSelection.added.map(p=>p.id),removed:practiceSelection.removed.map(p=>p.id),reasons:practiceSelection.reasons}}:{}),
+       ...(practices.length?{practices:practices.map(({id,version,hash})=>({id,version,hash}))}:{}),
+       calls,usage,...(refinement?{refinement}:{}),...(correction?{correction}:{}),elapsedMs:Date.now()-start};
+     await adapter.supplement?.({text,draftHash,meta,assertCurrent});
+     meta.elapsedMs=Date.now()-start;
+     prepared={draft,draftHash,meta,ok,attempts:[{ok,draftHash}],blockers:[],validation:{ok,candidates,obligations,smoke,diagnostics}};
+-    return prepared;
++    return {practiceSelection};
+   }
+   return {...workflow,
+     async prepareIntake(packet) {
+       const {text}=packet;
+       const question=adapter.question?.(text);
+       if(question)return {questions:[question],receipt:{kind:adapter.kind,question:question.id,sourceHash:canonicalHash(text),calls:0}};
+-      if(!await extract(packet))return clarification??workflow.prepareIntake({...packet,shortcut});
+-      return {questions:[],receipt:{kind:adapter.kind,draftHash:prepared.draftHash,sourceHash:canonicalHash(text),calls:prepared.meta.calls}};
++      const result=await extract(packet);
++      if(!result)return clarification??workflow.prepareIntake({...packet,shortcut});
++      return {questions:[],...(result.practiceSelection?{practiceSelection:result.practiceSelection}:{}),receipt:{kind:adapter.kind,draftHash:prepared.draftHash,sourceHash:canonicalHash(text),calls:prepared.meta.calls}};
+     },
+     async draft(packet) {
+       const answer=!prepared && adapter.resume?.(packet.sourceBundle);
+       if(answer)await extract({...packet,knowledgeEntries:packet.sourceBundle.knowledge},answer);
+
+--- code\agent-v1\server\requirements\space\hci\conversation.mjs
++++ code\agent-v1\server\requirements\space\hci\conversation.mjs
+@@ -1,4 +1,5 @@
++import {resolvePractice} from '../../../knowledge/practices.mjs';
+ import {checkedDesignCard} from '../../../core/question-group.mjs';
+ import {questionRound} from './question-round.mjs';
+ import fs from 'node:fs';
+ import path from 'node:path';
+@@ -110,9 +111,9 @@
+   const current=activeProgress.get(projectDir);
+   return current?.requestId===requestId?{running:true,steps:current.steps}:{running:false};
+ }
+ function publicTurn(turn,context={}) {
+-  const {inputHash, requestHash, normContext, knowledgeContext, installation, payload, candidateResult, draftFailures, knowledgeProjection, guardRepair, sourceBundleSummary, initialIntake, recurringFeedback, ...view} = turn;
++  const {inputHash, requestHash, normContext, knowledgeContext, automaticPractices, installation, payload, candidateResult, draftFailures, knowledgeProjection, guardRepair, sourceBundleSummary, initialIntake, recurringFeedback, ...view} = turn;
+   if (view.status === 'blocked' && isQuestion(view) && view.result) return {...view, result: {...view.result, retryable: true}};
+   if(view.status==='blocked'&&(view.retryCount??0)<2&&canRetryStructural(turn,context))return {...view,result:{...view.result,retryable:true}};
+   if (view.status === 'blocked' && (view.retryCount ?? 0) < 2
+     && view.result?.blockers?.some(item => retryableCodes.has(item.code))) {
+@@ -458,8 +459,17 @@
+     const designed=method==='prepareIntake'&&prepared.receipt?.kind==='unified'?checkedDesignCard(prepared.questions):null;
+     const questions = designed ?? (prepared.questions.length ? validateNewRecurringQuestions(prepared.questions, packet.text) : []);
+     const receipt = retainWorkflowReceipt(prepared.receipt, 'WORKFLOW_ANALYSIS_INVALID');
+     turn.workflowAnalysis = receipt;
++    // The first prompt reflects what was known then. Bind only verified
++    // library records for the compiled model, before freezing the source bundle.
++    // This never changes an installed project's pins, or a clarification chain.
++    if(method==='prepareIntake'&&turn.automaticPractices&&!questions.length&&prepared.practiceSelection){
++      const selected=prepared.practiceSelection.selected;
++      if(!Array.isArray(selected)||!selected.every(e=>e.hash&&resolvePractice(e)))throw fail(400,'KNOWLEDGE_SOURCE_INVALID','Unknown practice selection.');
++      turn.knowledgeContext=structuredClone(selected);
++      context.knowledgeEntries=turn.knowledgeContext;
++    }
+     return {questions:questions.filter(q=>q.required),receipt,questionTranslations:prepared.questionTranslations};
+   };
+   const reviewCandidate = async ({before = null, signal, ...packet}) => {
+     if (typeof context.requirementsWorkflow?.reviewCandidate !== 'function') return null;
+@@ -797,9 +807,9 @@
+         let questions;
+         let workflowReceipt = null,questionTranslations;
+         if (typeof context.requirementsWorkflow?.prepareIntake === 'function') {
+           const prepared = await prepareWorkflow('prepareIntake', {text:input.text, materials:userMaterials,
+-            knowledgeEntries:context.knowledgeEntries ?? [], requestId:turn.requestId}, null);
++            knowledgeEntries:context.knowledgeEntries ?? [],...(turn.automaticPractices?{useTemplateDefaults:true}:{}), requestId:turn.requestId}, null);
+           questions = prepared.questions;
+           workflowReceipt = prepared.receipt;questionTranslations=prepared.questionTranslations;
+         } else questions = sourceParts.some(text => text.length > SOURCE_TEXT_MAX) ? [] : initialIntakeQuestions(input.text, userMaterials);
+         const round=questionRound(questions,workflowReceipt?.analysis,imageClarification?imageDescriptionQuestion():null);
+@@ -988,8 +998,9 @@
+     const currentEvidence = imageEvidenceBindings(effectiveInput.images, effectiveInput.imageDescriptions, {requestId:input.requestId});
+     const imageEvidence = [...new Map([...inheritedEvidence, ...currentEvidence].map(item => [item.evidenceHash, item])).values()];
+     const turn = existing ?? {requestId:input.requestId, requestHash, inputHash:canonicalHash(payload), payload,
+       normContext:feedbackConfirmation?.original.normContext ?? prepared?.normContext ?? context.normContext ?? null,
++      ...(prepared?.automaticPractices===true&&!context.knowledgeEntries?.length&&!effectiveInput.materials.length&&!effectiveInput.images.length?{automaticPractices:true}:{}),
+       knowledgeContext:structuredClone(feedbackConfirmation?.original.knowledgeContext ?? knowledgeEntries), text:input.intent === recurringIntent ? input.text : effectiveInput.text, topic:effectiveInput.topic,
+       intent:effectiveInput.intent, materials:effectiveInput.materials, reference:effectiveInput.reference,
+       candidateId:effectiveInput.candidateId, status:'running', createdAt:nowIso(),
+       ...(effectiveInput.images.length || inheritedImages.length ? {images:[...new Map([...inheritedImages,...effectiveInput.images].map(image => [image.evidenceHash,image])).values()],
+
+--- code\agent-v1\ui\shared\conversation-drafts.js
++++ code\agent-v1\ui\shared\conversation-drafts.js
+@@ -3,10 +3,12 @@
+ const schema = 'aisep-conversation-draft/1';
+ const fail = cause => Object.assign(new Error('The conversation draft could not be saved or restored.',{cause}),{code:'CONVERSATION_DRAFT_STORAGE_FAILED'});
+ 
+ export function createConversationDraftStore({indexedDB = globalThis.indexedDB, localStorage = globalThis.localStorage} = {}) {
+-  let databasePromise, queue = Promise.resolve();
+-  const enqueue = fn => {const result = queue.then(fn); queue = result.catch(() => {}); return result;};
++  // Transactions on the same IndexedDB store already serialize conflicting
++  // requests in creation order. Waiting for the previous oncomplete in JS can
++  // discard the next answer if the document navigates before the callback.
++  let databasePromise;
+   const key = projectId => {if (typeof projectId !== 'string' || !projectId) throw new TypeError('A draft project key is required.'); return projectId;};
+   const localKey = projectId => 'aisep.production.conversation-draft.1:' + encodeURIComponent(projectId);
+   function open() {
+     if (!indexedDB?.open) return Promise.resolve(null);
+@@ -23,26 +25,29 @@
+   function transaction(db,mode,operation) {
+     return new Promise((resolve,reject) => {
+       try {const tx=db.transaction(storeName,mode),request=operation(tx.objectStore(storeName));let value;
+         request.onsuccess=()=>{value=request.result;};tx.oncomplete=()=>resolve(value);tx.onabort=()=>reject(fail(tx.error));tx.onerror=()=>{};
++        if(mode==='readwrite')tx.commit?.();
+       } catch(error){reject(fail(error));}
+     });
+   }
+   return {
+-    load(projectId) {projectId=key(projectId);return enqueue(async()=>{
++    async load(projectId) {
++      projectId=key(projectId);
+       const db=await open();let record;
+       try {record=db ? await transaction(db,'readonly',store=>store.get(projectId)) : JSON.parse(localStorage?.getItem(localKey(projectId)) ?? 'null');}
+       catch(error){throw fail(error);}
+       if (record == null) return null;
+       if (record.schema!==schema || record.projectId!==projectId || !record.value || typeof record.value!=='object') throw fail(new Error('Draft identity is invalid.'));
+       return structuredClone(record.value);
+-    });},
+-    save(projectId,value) {projectId=key(projectId);const record={schema,projectId,value:structuredClone(value)};return enqueue(async()=>{
++    },
++    async save(projectId,value) {
++      projectId=key(projectId);const record={schema,projectId,value:structuredClone(value)};
+       const db=await open();
+       if (db) await transaction(db,'readwrite',store=>store.put(record,projectId));
+       else {try {if (!localStorage) throw new Error('Draft storage is unavailable.');localStorage.setItem(localKey(projectId),JSON.stringify(record));} catch(error){throw fail(error);}}
+       return true;
+-    });},
++    },
+   };
+ }
+ let productionStore;
+ const store = () => productionStore ??= createConversationDraftStore();
+
+code/agent-v1/server/index.mjs
+4643:       const profileCase = Boolean(activeProfileId);
+4644:       // Explicit case references and attached documents remain separate. A search hit is never a default.
+4645:       const prepareInput = submitted => {
+4646:         if (profileCase || submitted.useTemplateDefaults === false || !submitted.text?.trim()) return null;
+4647:         const working=readSpaceRecord(directory)?.space;
+4648:         if(working)return {knowledgeEntries:installedPracticeEntries(directory,working,pid)??[]};
+4649:         const request = [submitted.text,...(submitted.materials ?? []).filter(m=>!m.knowledgeSelection).map(m=>m.text)].join('\n');
+4650:         return {knowledgeEntries:practiceEntries(request),automaticPractices:true};
+4651:       };
+4652:       let latestOrchestrationRun;
+code/agent-v1/server/knowledge/practices.mjs
+116:   }
+117:   return {scope:active.join(' '),uses,hints,blocked:blocked||description&&!hints.has('money'),formExcluded};
+118: }
+119: 
+120: // Only finite semantic categories go to the workflow. Never copy examples,
+121: // user content, field values or unresolved project decisions into guidance.
+122: function assessment(text,context) {
+123:   const {scope,uses,hints,blocked,formExcluded}=requestFacts(text);
+124:   const model=context.base?.model??context;
+125:   const inputs=[...list(context.fields),...list(model.actions).flatMap(a=>list(a.inputFields))];
+126:   const form=context.presentation?.recordForm,measure=context.presentation?.activity?.measure;
+127:   const effects=context.presentation?.effects;
+128:   const formats=new Map();
+129:   if((context.id==='space.llm.collection'||context.domain==='collection')&&validEffects(effects,model,context.sources)) {
+130:     for(const effect of effects){
+131:       if(effect.queryId!=='query.collection.list'||!['download.csv','format.number'].includes(effect.kind))continue;
+132:       for(const f of effect.formats??[])formats.set(f.fieldId,f.kind);
+133:     }
+134:   }
+135:   const semantics=inputs.length?new Set(inputs.map(f=>inputSemantic(f,form,measure,formats)).filter(Boolean)):hints;
+136:   if(inputs.length)uses.add('entry');
+137:   const incompatible=inputs.length>0&&!semantics.has('money')&&
+138:     (form||measure||formats.size||semantics.has('points')||inputs.some(f=>price.test(f.label??f.name??'')));
+139:   if(blocked)semantics.delete('money');
+140:   const hasForm=inputs.length||matches['form-errors'].test(scope)||uses.has('entry')&&semantics.size;
+141:   return {requested:requestedOperations(text),scope,semantics:[...semantics].sort(),operations:[...uses].sort(),form:!formExcluded&&!!hasForm,
+code/agent-v1/tests/practice-retrieval.test.mjs
+78:  test(`Studio pins the applicable guidance without model replay on reload (${enabled}, ${label})`,async t=>{
+79:    const dataRoot=createTempDir('fresh-practices-'),calls=[];
+80:    const modelClient={defaultSelection:{},async chat(msg){calls.push(msg);return {content:JSON.stringify({collection:{title:'随手记',record:'记录',fields:[{label:'名称',kind:'text',required:true},{label,kind,required:true}],states:[],edit:true,remove:true}})};}};
+81:    const app=await startServer({dataRoot,env:{},unifiedIntake:true,loadEnv:false,modelClient,engine:'v2',enableTitleGeneration:false,
+82:     canonicalNarrative:true,narrativeGate:'advisory',requirementsWorkflow:{mode:'workflow-v3'}});
+83:    t.after(async()=>{await app.close();removeTempDir(dataRoot);});
+84:    const post=(url,body)=>httpJson(app.baseUrl,url,{method:'POST',body});
+85:    const project=(await post('/api/projects',{title:'Practice'})).json.project.id;
+86:    const dir=app.store.projectDir(project),base=`/api/projects/${project}/requirement-space`;
+87:    const body={requestId:'test.defaults',text,intent:'requirements',quickPrototype:true,useTemplateDefaults:enabled};
+88:    const result=await post(base+'/conversation',body);assert.equal(result.status,200,result.text.slice(0,300));
+89:    assert.equal(result.json.turn.status,'prototype');assert.equal(calls.length,1);
+90:    const {space}=readSpaceRecord(dir);
+91:    const bundle=readSourceBundle(dir,space.events.findLast(e=>e.kind==='space_draft_installed').sourceBundleHash);
+92:    assert.equal(bundle.userMessages[0].text,text);
+93:    const after=ids(installedPracticeEntries(dir,space,project));
+94:    assert.deepEqual(after,ids(bundle.knowledge));assert.equal(after.includes('money-boundaries'),enabled&&kind==='money');
+95:    if(!enabled)assert.deepEqual(after,[]);
+96:    assert.equal((await httpJson(app.baseUrl,base+'/trials')).status,200);
+97:    assert.equal((await post(base+'/conversation',body)).json.turn.status,'prototype');assert.equal(calls.length,1);
+98:    assert.deepEqual(ids(installedPracticeEntries(dir,readSpaceRecord(dir).space,project)),after);
+99:  });
+100: }
+101: test('visibility guidance is scoped to explicit access decisions and distinct from optional filters',()=>{

@@ -1,0 +1,77 @@
+{
+  "tag": "blind-V2",
+  "key": "V2",
+  "dataset": "blind12",
+  "archive": "live",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "78ce40459c75b4660e470f37eedbc90fccb579bee1a98cfed5f0798c199a74f3",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T21:02:56.285Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "民俗馆记口述线索，采风员填故事名、村名和老人岁数后所有采风员和馆长都能看；另一采风员接手复采后，只留相关人能看。"
+      },
+      "status": "blocked",
+      "requestId": "first.test",
+      "code": "WORKFLOW_MODEL_REQUEST_FAILED",
+      "ms": 112897
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "e7774abc96c125d56026b325388d00627eae532946264a569fb03d4ba5dcb0ad",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "tokens": 22790,
+      "content": "{\n  \"rules\": {\n    \"title\": \"民俗馆口述线索\",\n    \"summary\": \"采风员登记故事名、村名和老人岁数；待接手时所有采风员和馆长可见。另一采风员接手复采后，仅原采风员、接手采风员和馆长可见各自相关记录。\",\n    \"roles\": [\"采风员\", \"馆长\"],\n    \"tables\": [\n      {\n        \"key\": \"clues\",\n        \"label\": \"口述线索\",\n        \"fields\": [\n          {\"key\": \"title\", \"label\": \"故事名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"village\", \"label\": \"村名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"elderAge\", \"label\": \"老人岁数\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"status\", \"label\": \"线索状态\", \"type\": \"text\", \"default\": \"待复采\"},\n          {\"key\": \"owner\", \"label\": \"登记采风员\", \"type\": \"text\", \"default\": \"\"}\n        ],\n        \"read\": [\"采风员\", \"馆长\"],\n        \"visibility\": {\n          \"authorField\": \"owner\",\n          \"roleWhen\": [\n            {\"roles\": [\"采风员\"], \"field\": \"status\", \"values\": [\"待复采\"]}\n          ],\n          \"wholeRoles\": [\"馆长\"]\n        }\n      },\n      {\n        \"key\": \"recollections\",\n        \"label\": \"复采记录\",\n        \"fields\": [\n          {\"key\": \"clueId\", \"label\": \"原线索\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"title\", \"label\": \"故事名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"village\", \"label\": \"村名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"elderAge\", \"label\": \"老人岁数\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"owner\", \"label\": \"接手采风员\", \"type\": \"text\", \"default\": \"\"}\n        ],\n        \"read\": [\"采风员\", \"馆长\"],\n        \"visibility\": {\n          \"authorField\": \"owner\",\n          \"wholeRoles\": [\"馆长\"]\n        }\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createClue\",\n        \"label\": \"登记线索\",\n        \"roles\": [\"采风员\"],\n        \"inputs\": [\n          {\"key\": \"title\", \"label\": \"故事名\", \"type\": \"text\"},\n          {\"key\": \"village\", \"label\": \"村名\", \"type\": \"text\"},\n          {\"key\": \"elderAge\", \"label\": \"老人岁数\", \"type\": \"integer\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(title)\", \"message\": \"请填写故事名\"},\n          {\"when\": \"nonBlank(village)\", \"message\": \"请填写村名\"},\n          {\"when\": \"elderAge > 0\", \"message\": \"老人岁数应为正整数\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"clues\",\n            \"values\": {\n              \"title\": \"title\",\n              \"village\": \"village\",\n              \"elderAge\": \"elderAge\",\n              \"status\": \"待复采\",\n              \"owner\": \"actorId\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"takeover\",\n        \"label\": \"接手复采\",\n        \"roles\": [\"采风员\"],\n        \"inputs\": [\n          {\"key\": \"clueId\", \"label\": \"要接手的线索\", \"type\": \"text\", \"ref\": \"clues\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\n            \"when\": \"find(clues, r => r.id == clueId).status == '待复采'\",\n            \"message\": \"该线索已被接手，不能重复接手\"\n          },\n          {\n            \"when\": \"actorId != find(clues, r => r.id == clueId).owner\",\n            \"message\": \"需由另一位采风员接手复采\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"clues\",\n            \"where\": \"id == clueId\",\n            \"set\": {\"status\": \"已接手\"}\n          },\n          {\n            \"op\": \"insert\",\n            \"table\": \"recollections\",\n            \"values\": {\n              \"clueId\": \"clueId\",\n              \"title\": \"find(clues, r => r.id == clueId).title\",\n              \"village\": \"find(clues, r => r.id == clueId).village\",\n              \"elderAge\": \"find(clues, r => r.id == clueId).elderAge\",\n              \"owner\": \"actorId\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"statusMatchesTakeover\",\n        \"label\": \"待复采线索尚无接手记录，已接手线索恰有一条复采记录\",\n        \"when\": \"every(clues, c => if(c.status == '待复采', count(recollections, r => r.clueId == c.id) == 0, c.status == '已接手' && count(recollections, r => r.clueId == c.id) == 1))\"\n      },\n      {\n        \"key\": \"copiedFieldsMatch\",\n        \"label\": \"复采记录与原线索的故事名、村名和老人岁数一致\",\n        \"when\": \"every(recollections, r => exists(clues, c => c.id == r.clueId && c.title == r.title && c.village == r.village && c.elderAge == r.elderAge))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"登记后由另一位采风员接手\",\n        \"steps\": [\n          {\n            \"action\": \"createClue\",\n            \"input\": {\"id\": \"c1\", \"title\": \"老井的传说\", \"village\": \"青石村\", \"elderAge\": 82},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"takeover\",\n            \"input\": {\"clueId\": \"c1\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"takeover\",\n            \"input\": {\"clueId\": \"c1\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 54417
+    },
+    {
+      "n": 2,
+      "hash": "c5f85315f4e6b72cf029fe1cc0ed759ebe1c81728bb1e7e9a6c10a7e505cce2d",
+      "kind": "Repair one invalid project declaration, not the request. Treat every supplied fiel",
+      "tag": "workflow.v2.2",
+      "tokens": 16009,
+      "content": "{\"rules\":{\"title\":\"民俗馆口述线索\",\"summary\":\"采风员登记故事名、村名和老人岁数；待接手时所有采风员和馆长可见。另一采风员接手复采后，仅原采风员、接手采风员和馆长可见各自相关记录。\",\"roles\":[\"采风员\",\"馆长\"],\"tables\":[{\"key\":\"clues\",\"label\":\"口述线索\",\"fields\":[{\"key\":\"title\",\"label\":\"故事名\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"village\",\"label\":\"村名\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"elderAge\",\"label\":\"老人岁数\",\"type\":\"integer\",\"default\":0},{\"key\":\"status\",\"label\":\"线索状态\",\"type\":\"text\",\"default\":\"待复采\"},{\"key\":\"owner\",\"label\":\"登记采风员\",\"type\":\"text\",\"default\":\"\"}],\"read\":[\"采风员\",\"馆长\"],\"visibility\":{\"authorField\":\"owner\",\"roleWhen\":[{\"roles\":[\"采风员\"],\"field\":\"status\",\"values\":[\"待复采\"]}],\"wholeRoles\":[\"馆长\"]}},{\"key\":\"recollections\",\"label\":\"复采记录\",\"fields\":[{\"key\":\"clueId\",\"label\":\"原线索\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"title\",\"label\":\"故事名\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"village\",\"label\":\"村名\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"elderAge\",\"label\":\"老人岁数\",\"type\":\"integer\",\"default\":0},{\"key\":\"owner\",\"label\":\"接手采风员\",\"type\":\"text\",\"default\":\"\"}],\"read\":[\"采风员\",\"馆长\"],\"visibility\":{\"authorField\":\"owner\",\"wholeRoles\":[\"馆长\"]}}],\"actions\":[{\"key\":\"createClue\",\"label\":\"登记线索\",\"roles\":[\"采风员\"],\"inputs\":[{\"key\":\"title\",\"label\":\"故事名\",\"type\":\"text\"},{\"key\":\"village\",\"label\":\"村名\",\"type\":\"text\"},{\"key\":\"elderAge\",\"label\":\"老人岁数\",\"type\":\"integer\"}],\"let\":{},\"checks\":[{\"when\":\"nonBlank(title)\",\"message\":\"请填写故事名\"},{\"when\":\"nonBlank(village)\",\"message\":\"请填写村名\"},{\"when\":\"elderAge > 0\",\"message\":\"老人岁数应为正整数\"}],\"effects\":[{\"op\":\"insert\",\"table\":\"clues\",\"values\":{\"title\":\"title\",\"village\":\"village\",\"elderAge\":\"elderAge\",\"status\":\"待复采\",\"owner\":\"actorId\"}}]},{\"key\":\"takeover\",\"label\":\"接手复采\",\"roles\":[\"采风员\"],\"inputs\":[{\"key\":\"clueId\",\"label\":\"要接手的线索\",\"type\":\"text\",\"ref\":\"clues\"}],\"let\":{},\"checks\":[{\"when\":\"find(clues, r => r.id == clueId).status == '待复采'\",\"message\":\"该线索已被接手，不能重复接手\"},{\"when\":\"actorId != find(clues, r => r.id == clueId).owner\",\"message\":\"需由另一位采风员接手复采\"}],\"effects\":[{\"op\":\"update\",\"table\":\"clues\",\"where\":\"id == clueId\",\"set\":{\"status\":\"已接手\"}},{\"op\":\"insert\",\"table\":\"recollections\",\"values\":{\"clueId\":\"clueId\",\"title\":\"find(clues, r => r.id == clueId).title\",\"village\":\"find(clues, r => r.id == clueId).village\",\"elderAge\":\"find(clues, r => r.id == clueId).elderAge\",\"owner\":\"actorId\"}}]}],\"invariants\":[{\"key\":\"statusMatchesTakeover\",\"label\":\"待复采线索尚无接手记录，已接手线索恰有一条复采记录\",\"when\":\"every(clues, c => if(c.status == '待复采', count(recollections, r => r.clueId == c.id) == 0, c.status == '已接手' && count(recollections, r => r.clueId == c.id) == 1))\"},{\"key\":\"copiedFieldsMatch\",\"label\":\"复采记录与原线索的故事名、村名和老人岁数一致\",\"when\":\"every(recollections, r => exists(clues, c => c.id == r.clueId && c.title == r.title && c.village == r.village && c.elderAge == r.elderAge))\"}],\"examples\":[{\"name\":\"登记后由另一位采风员接手\",\"steps\":[{\"action\":\"createClue\",\"actor\":\"c1\",\"role\":\"采风员\",\"input\":{\"id\":\"c1\",\"title\":\"老井的传说\",\"village\":\"青石村\",\"elderAge\":82},\"expect\":\"allowed\"},{\"action\":\"takeover\",\"actor\":\"c1\",\"role\":\"采风员\",\"input\":{\"clueId\":\"c1\"},\"expect\":\"denied\"},{\"action\":\"takeover\",\"actor\":\"c2\",\"role\":\"采风员\",\"input\":{\"clueId\":\"c1\"},\"expect\":\"allowed\"},{\"action\":\"takeover\",\"actor\":\"c2\",\"role\":\"采风员\",\"input\":{\"clueId\":\"c1\"},\"expect\":\"denied\"}]}]}}",
+      "ms": 57465
+    },
+    {
+      "n": 3,
+      "hash": "59c893bd5a8198a63c6540756a05ed85c8cdbdfa1f9feb6f0a12a975c69ebda6",
+      "kind": "You coordinate the AISEP requirements workflow. Act only through the supplied tool",
+      "tag": "workflow.v2.3",
+      "tokens": 5035,
+      "content": "",
+      "ms": 473
+    }
+  ],
+  "approved": false,
+  "liveCalls": 3,
+  "pid": "p_20261219_76a2a9",
+  "exhausted": true,
+  "ms": 112898,
+  "knownTokens": 43834,
+  "combined": {
+    "ms": 112898,
+    "tokens": 43834,
+    "calls": 3
+  }
+}

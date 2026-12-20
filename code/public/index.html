@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>需求工作台 · AISEP</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳转到需求工作台</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>AISEP</div>
+      <button type="button" id="open-history" class="button button-quiet" aria-haspopup="dialog"><span class="clock-icon" aria-hidden="true"></span>运行记录</button>
+    </div>
+  </header>
+  <main id="main" class="workspace">
+    <div class="workspace-heading">
+      <h1>需求工作台</h1>
+      <nav class="stages" aria-label="工作台导航">
+        <a href="#requirement" data-stage="requirement" aria-current="step">需求输入</a>
+        <a href="#execution" data-stage="execution">运行过程</a>
+        <a href="#review" data-stage="review">候选确认</a>
+      </nav>
+    </div>
+
+    <div class="workspace-grid">
+      <section id="requirement" class="panel requirement-panel" aria-labelledby="requirement-title">
+        <header class="panel-heading"><h2 id="requirement-title">需求输入</h2></header>
+        <form id="requirement-form" class="requirement-form">
+          <fieldset class="mode-fieldset" aria-describedby="mode-note">
+            <legend>运行模式</legend>
+            <div class="mode-options">
+              <label><input type="radio" name="mode" value="demo" checked><span>本地示例</span></label>
+              <label><input type="radio" name="mode" value="live"><span>真实模型</span></label>
+            </div>
+          </fieldset>
+          <p id="mode-note" class="field-note" aria-live="polite">正在读取运行配置…</p>
+          <div id="config-error" class="inline-notice" data-tone="danger" hidden>
+            <p id="config-message" role="alert"></p>
+            <button type="button" class="button button-small" id="retry-config">重试读取配置</button>
+          </div>
+          <label class="field" for="sample-select">
+            <span>内置需求</span>
+            <select id="sample-select" name="sample" disabled><option value="">选择内置需求</option></select>
+          </label>
+          <label class="field" for="prompt">
+            <span>需求原文</span>
+            <textarea id="prompt" name="prompt" rows="8" maxlength="10000" placeholder="描述一条 ERP 需求" aria-describedby="form-error" readonly></textarea>
+          </label>
+          <p id="form-error" class="inline-notice" data-tone="danger" role="alert" hidden></p>
+          <div class="form-footer">
+            <button class="button button-primary" id="start-run" type="submit" disabled><span id="start-run-label">开始运行</span> <span class="arrow-icon" aria-hidden="true"></span></button>
+          </div>
+        </form>
+      </section>
+
+      <div class="work-area">
+        <section id="execution" class="panel execution-panel" aria-labelledby="execution-title">
+          <header class="panel-heading">
+            <h2 id="execution-title" tabindex="-1">运行轨迹</h2>
+            <div class="badge-group" id="trace-badges" hidden>
+              <span id="trace-mode" class="badge"></span><span id="trace-status" class="badge badge-status"></span>
+            </div>
+          </header>
+          <div id="trace-notice" class="inline-notice trace-notice" hidden>
+            <p id="trace-message" role="status"></p>
+            <button type="button" class="button button-small" id="retry-run" hidden>重新连接</button>
+          </div>
+          <div id="trace-empty" class="trace-empty">
+            <span class="trace-empty-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+            <p id="trace-empty-title">尚未开始运行</p>
+            <p id="trace-empty-note">运行后可查看 Agent 任务、调用时序和结果。</p>
+          </div>
+          <div id="trace-active" hidden>
+            <div class="trace-metadata">
+              <p id="trace-metrics" class="trace-metrics"></p>
+              <div id="timeline-legend" class="trace-legend" aria-label="时间轴图例" hidden>
+                <span><i class="legend-agent" aria-hidden="true"></i>Agent 活动</span>
+                <span><i class="legend-model" aria-hidden="true"></i><span id="legend-call-text">模型调用</span></span>
+              </div>
+            </div>
+            <div id="run-context"></div>
+            <div id="timeline-scroll" class="timeline-scroll" tabindex="0" role="region" aria-label="运行时间轴">
+              <div id="timeline" class="timeline"></div>
+            </div>
+            <div class="replay-controls" id="replay-controls" hidden>
+              <button type="button" class="button button-small button-play" id="replay-play" title="按顺序播放事件，长时间间隔会缩短"><span class="play-icon" aria-hidden="true"></span><span id="replay-play-label">播放</span></button>
+              <label class="sr-only" for="replay-seek">定位到事件</label>
+              <input id="replay-seek" class="replay-seek" type="range" min="0" max="0" value="0" step="1">
+              <span id="replay-count" class="replay-count"></span>
+              <button type="button" class="button button-small" id="replay-latest">最新</button>
+            </div>
+            <div id="trace-details" class="trace-details" hidden>
+              <section class="event-pane" aria-labelledby="event-list-title">
+                <div class="event-pane-heading">
+                  <h3 id="event-list-title">事件记录</h3>
+                  <label class="sr-only" for="event-filter">筛选事件类别</label>
+                  <select id="event-filter" class="event-filter">
+                    <option value="all">全部事件</option>
+                    <option value="agent">Agent</option>
+                    <option value="decision">决策</option>
+                    <option value="context">上下文</option>
+                    <option id="event-model-option" value="model">调用</option>
+                    <option value="candidate">候选</option>
+                    <option value="run">运行</option>
+                  </select>
+                </div>
+                <p id="event-list-empty" class="event-empty" hidden>当前没有此类事件。</p>
+                <ol id="event-list" class="event-list" aria-label="已记录事件"></ol>
+              </section>
+              <section id="event-inspector" class="inspector" aria-labelledby="event-inspector-title">
+                <h3 id="event-inspector-title">事件详情</h3>
+                <div id="event-content"></div>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <section id="review" class="panel review-panel" aria-labelledby="review-title">
+          <header class="panel-heading">
+            <h2 id="review-title">候选确认</h2>
+            <div id="review-badges" class="badge-group"></div>
+          </header>
+          <div id="review-body" class="review-body">
+            <p class="review-empty">运行校验通过后，可查看规则的原文依据与验收场景。</p>
+          </div>
+        </section>
+      </div>
+    </div>
+    <p id="announcement" class="sr-only" role="status"></p>
+  </main>
+
+  <dialog id="history-dialog" class="history-dialog" aria-labelledby="history-title">
+    <header class="panel-heading">
+      <h2 id="history-title">运行记录</h2>
+      <form method="dialog"><button class="button button-small" type="submit" autofocus>关闭</button></form>
+    </header>
+    <p id="history-state" class="history-state" role="status">正在读取运行记录…</p>
+    <ol id="history-list" class="history-list" aria-label="近期运行记录"></ol>
+    <div id="history-error" class="inline-notice history-error" data-tone="danger" hidden>
+      <p id="history-message" role="alert"></p>
+      <button type="button" class="button button-small" id="retry-history">重试读取记录</button>
+    </div>
+  </dialog>
+</body>
+</html>

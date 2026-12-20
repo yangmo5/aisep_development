@@ -1,0 +1,492 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Lightweight internal network forum message board",
+    "scope": {
+      "description": "A lightweight internal network forum message board for small teams or communities, covering browser-based browsing, registered-user posting and replies, and administrator moderation."
+    },
+    "entities": [
+      {
+        "id": "entity.user",
+        "name": "User accounts",
+        "fields": [
+          {
+            "id": "field.user.users",
+            "name": "User records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {"id": "id", "type": "integer", "name": "User ID"},
+                {"id": "username", "type": "text", "name": "Username"},
+                {"id": "passwordHash", "type": "text", "name": "Password hash"},
+                {"id": "email", "type": "text", "name": "Email"},
+                {"id": "role", "type": "text", "name": "Role"},
+                {"id": "status", "type": "text", "name": "Status"},
+                {"id": "createdAt", "type": "text", "name": "Registration time"},
+                {"id": "mustChangePassword", "type": "bool", "name": "Must change initial password"}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.message",
+        "name": "Messages",
+        "fields": [
+          {
+            "id": "field.message.messages",
+            "name": "Message records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {"id": "id", "type": "integer", "name": "Message ID"},
+                {"id": "userId", "type": "integer", "name": "Publishing user ID"},
+                {"id": "parentId", "type": "integer", "name": "Parent message ID"},
+                {"id": "title", "type": "text", "name": "Title"},
+                {"id": "content", "type": "text", "name": "Content"},
+                {"id": "status", "type": "text", "name": "Status"},
+                {"id": "createdAt", "type": "text", "name": "Publication time"},
+                {"id": "updatedAt", "type": "text", "name": "Last edit time"}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.auditLog",
+        "name": "Key audit logs",
+        "fields": [
+          {
+            "id": "field.auditLog.entries",
+            "name": "Audit log entries",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {"id": "id", "type": "integer", "name": "Log entry ID"},
+                {"id": "eventType", "type": "text", "name": "Event type"},
+                {"id": "actorUsername", "type": "text", "name": "Actor or attempted username"},
+                {"id": "targetMessageId", "type": "integer", "name": "Target message ID"},
+                {"id": "occurredAt", "type": "text", "name": "Occurrence time"}
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {"id": "role.visitor", "name": "Visitor"},
+      {"id": "role.registered", "name": "Registered user"},
+      {"id": "role.admin", "name": "Administrator"}
+    ],
+    "notes": [
+      "User persistence: field.user.users stores role literals \"user\" and \"admin\"; status literals \"active\" and \"disabled\"; empty email means omitted; passwordHash stores only a hash, never plaintext; createdAt is ISO-8601 text.",
+      "Message persistence: field.message.messages stores status literals \"normal\" and \"deleted\"; parentId=0 encodes the source-empty parent_id for a topic post, while nonzero parentId is a reply's parent ID; reply title may be empty; timestamps are ISO-8601 text.",
+      "One-level replies require a reply parent with parentId=0; a record whose parentId is nonzero cannot be used as a reply parent. Owner and administrator deletion set status to \"deleted\" and preserve the record.",
+      "Audit logs: field.auditLog.entries.eventType uses \"login_failure\" and \"admin_delete\"; actorUsername stores the failed login name or trusted administrator actor identity; occurredAt is ISO-8601 text. Administrator deletion logging is mandatory under the key-log requirement despite the earlier optional wording.",
+      "Optional scope: administrator message-category management and P2 reported-message review are optional and excluded from the planned core actions; no category or report records are initialized.",
+      "Passwords: registration input passwords are never persisted directly; the registration action stores passwordHash. The minimum six-character password check applies to registration input.",
+      "UI mapping: page-list requirements are represented by queries and actions rather than separate persistent page entities; click-count and browser compatibility remain verification obligations."
+    ],
+    "qualities": [
+      {
+        "id": "quality.performance.response",
+        "text": "Ordinary query and publish operations shall respond within 2 seconds.",
+        "sourceIds": ["source.user.1"],
+        "target": {
+          "metric": "ordinary query and publish response time",
+          "operator": "lte",
+          "value": 2,
+          "unit": "seconds"
+        },
+        "condition": "Applies to ordinary query and publish operations in the deployed web application, including under the specified 50-concurrent-user workload.",
+        "verification": {
+          "method": "measurement",
+          "procedure": "Run a load script with 50 concurrent simulated users for 10 minutes issuing list, detail, search, and publish requests; record each operation latency and retain raw logs, run configuration, and maximum response time evidence."
+        },
+        "validationStage": "stage.system-validation"
+      },
+      {
+        "id": "quality.performance.concurrency",
+        "text": "The system shall support approximately 50 concurrent users.",
+        "sourceIds": ["source.user.1"],
+        "target": {
+          "metric": "supported concurrent users",
+          "operator": "gte",
+          "value": 50,
+          "unit": "users"
+        },
+        "condition": "Applies to the deployed single-machine web application while visitors and registered users exercise the main forum functions.",
+        "verification": {
+          "method": "test",
+          "procedure": "Use a load generator to maintain 50 concurrent sessions executing browse, search, login, publish, and reply workflows for 10 minutes; verify normal responses and retain concurrency, error-rate, and response-time logs."
+        },
+        "validationStage": "stage.system-validation"
+      },
+      {
+        "id": "quality.usability.clicks",
+        "text": "Main functions shall be completed within 3 clicks.",
+        "sourceIds": ["source.user.1"],
+        "target": {
+          "metric": "clicks to complete a main function",
+          "operator": "lte",
+          "value": 3,
+          "unit": "clicks"
+        },
+        "condition": "Applies to browser pages for the main functions of viewing message list and detail, publishing, replying, searching, and login or registration.",
+        "verification": {
+          "method": "inspection",
+          "procedure": "Execute a scripted browser walkthrough from the message list for each main function, count clicks per completed task, and retain the task script and observed click counts."
+        },
+        "validationStage": "stage.system-validation"
+      },
+      {
+        "id": "quality.compatibility.browsers",
+        "text": "The system shall support the latest mainstream versions of Chrome, Edge, and Firefox.",
+        "sourceIds": ["source.user.1"],
+        "target": {
+          "metric": "supported latest mainstream browsers",
+          "operator": "gte",
+          "value": 3,
+          "unit": "browsers"
+        },
+        "condition": "Applies to the latest mainstream release versions of \"Chrome、Edge、Firefox\" in the deployed web application.",
+        "verification": {
+          "method": "test",
+          "procedure": "Run the login, list, detail, publish, and reply walkthrough on the latest stable Chrome, Edge, and Firefox releases; retain browser versions, screenshots, and pass/fail evidence."
+        },
+        "validationStage": "stage.system-validation"
+      },
+      {
+        "id": "quality.acceptance.concurrent_response",
+        "text": "At 50 concurrency, main functions shall respond normally and a single operation shall not exceed 2 seconds.",
+        "sourceIds": ["source.user.1"],
+        "target": {
+          "metric": "single operation response time at 50 concurrency",
+          "operator": "lte",
+          "value": 2,
+          "unit": "seconds"
+        },
+        "condition": "Applies to main functions under a 50-concurrent-user workload in the deployed environment.",
+        "verification": {
+          "method": "measurement",
+          "procedure": "Run a load script with 50 concurrent users exercising login, listing, search, publish, and reply; measure every operation response time, retain the raw logs, and require no operation above 2 seconds."
+        },
+        "validationStage": "stage.system-validation"
+      }
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {"kind": "scope", "targetStage": "system", "interpretation": "This document is the v0.1 small software requirements specification for the simple network forum message board.", "objectRefs": ["scope"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Section 1 provides the project overview.", "objectRefs": ["scope"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Section 1.1 describes the background.", "objectRefs": ["scope"]},
+      {"kind": "goal", "targetStage": "system", "interpretation": "Develop a lightweight network forum message board intended for internal use by a small team or community.", "objectRefs": ["goal.main", "entity.message", "role.registered"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "Users can browse messages, register and log in, publish topic messages, and reply to other users' messages.", "objectRefs": ["role.visitor", "role.registered", "action.user.register", "action.user.login", "action.message.publish", "action.message.reply", "query.message.list"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "Administrators can manage user accounts and message content.", "objectRefs": ["role.admin", "action.admin.disableUser", "action.admin.enableUser", "action.message.adminDelete", "query.admin.users"]},
+      {"kind": "goal", "targetStage": "system", "interpretation": "Section 1.2 states the project goals.", "objectRefs": ["goal.main"]},
+      {"kind": "goal", "targetStage": "behavior", "interpretation": "- Provide simple and stable message publishing and reply functionality.", "objectRefs": ["goal.main", "action.message.publish", "action.message.reply", "entity.message"]},
+      {"kind": "goal", "targetStage": "interaction", "interpretation": "- Support visitor browsing, logged-in user interaction, and administrator management.", "objectRefs": ["goal.main", "role.visitor", "role.registered", "role.admin", "query.message.list"]},
+      {"kind": "goal", "targetStage": "system", "interpretation": "- Keep deployment simple and maintenance cost low so the system fits a small single-machine or low-specification server.", "objectRefs": ["goal.main"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Section 1.3 describes the product form.", "objectRefs": ["scope"]},
+      {"kind": "policy", "targetStage": "system", "interpretation": "Deliver the product as a B/S web application accessed through a browser.", "objectRefs": ["role.visitor", "role.registered", "query.message.list", "action.user.login"]},
+      {"kind": "unknown", "targetStage": "system", "interpretation": "Structural separator in the source document.", "objectRefs": ["goal.main"]},
+      {"kind": "scope", "targetStage": "interaction", "interpretation": "Section 2 defines user roles and permissions.", "objectRefs": ["scope"]},
+      {"kind": "observation", "targetStage": "interaction", "interpretation": "The role table lists the role, description, and main permissions columns.", "objectRefs": ["role.visitor", "role.registered", "role.admin"]},
+      {"kind": "unknown", "targetStage": "system", "interpretation": "Table formatting separator.", "objectRefs": ["goal.main"]},
+      {"kind": "policy", "targetStage": "interaction", "interpretation": "The role \"游客\" is an unauthenticated visitor who may browse the message list, view message detail, and search messages.", "objectRefs": ["role.visitor", "query.message.list", "query.message.detail", "query.message.search"]},
+      {"kind": "policy", "targetStage": "interaction", "interpretation": "The role \"注册用户\" is a registered and logged-in user who may publish messages, reply to messages, edit or delete their own messages, and view personal information.", "objectRefs": ["role.registered", "action.message.publish", "action.message.reply", "action.message.editOwn", "action.message.deleteOwn", "query.user.profile"]},
+      {"kind": "policy", "targetStage": "interaction", "interpretation": "The role \"管理员\" is a system administrator who holds registered-user permissions.", "objectRefs": ["role.admin", "role.registered"]},
+      {"kind": "policy", "targetStage": "interaction", "interpretation": "Administrators may delete any message, disable or enable users, and optionally manage message categories.", "objectRefs": ["role.admin", "action.message.adminDelete", "action.admin.disableUser", "action.admin.enableUser", "entity.message"]},
+      {"kind": "policy", "targetStage": "system", "interpretation": "Permission principles govern role access.", "objectRefs": ["role.visitor", "role.registered", "role.admin"]},
+      {"kind": "policy", "targetStage": "behavior", "interpretation": "- Users may edit or delete only messages they themselves published.", "objectRefs": ["inv.ownership.write_scope", "action.message.editOwn", "action.message.deleteOwn"]},
+      {"kind": "policy", "targetStage": "behavior", "interpretation": "- Administrators may delete any message, while deletion operation logging is marked optional in this clause but is required by the later key-log clause.", "objectRefs": ["role.admin", "action.message.adminDelete", "inv.audit.key_logs", "entity.auditLog"]},
+      {"kind": "exception", "targetStage": "behavior", "interpretation": "- A disabled user cannot log in or publish content.", "objectRefs": ["inv.access.authenticated_active", "action.user.login", "action.message.publish", "action.message.reply"]},
+      {"kind": "unknown", "targetStage": "system", "interpretation": "Structural separator in the source document.", "objectRefs": ["goal.main"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Section 3 defines functional requirements.", "objectRefs": ["scope"]},
+      {"kind": "scope", "targetStage": "interaction", "interpretation": "Section 3.1 covers visitor browsing.", "objectRefs": ["scope"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "- F1 message list: display messages by default in descending publication time, support pagination, and use 20 entries per page.", "objectRefs": ["query.message.list", "inv.browse.paging_search"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "- F2 message detail: selecting a message shows its body and replies.", "objectRefs": ["query.message.detail", "query.message.replies"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "- F3 simple search: search messages by title or body keyword and present search results with pagination.", "objectRefs": ["query.message.search", "inv.browse.paging_search"]},
+      {"kind": "scope", "targetStage": "interaction", "interpretation": "Section 3.2 covers user registration and login.", "objectRefs": ["scope"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "- F4 user registration: users register with a username, password, and optional email.", "objectRefs": ["action.user.register", "role.visitor", "entity.user"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "Usernames are unique and passwords contain at least 6 characters.", "objectRefs": ["inv.user.registration_rules", "action.user.register", "entity.user"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "- F5 user login/logout: after successful login the user enters the message list.", "objectRefs": ["action.user.login", "query.message.list"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "Logout is supported.", "objectRefs": ["action.user.logout"]},
+      {"kind": "exception", "targetStage": "behavior", "interpretation": "- F6 login check: unauthenticated users cannot publish, reply to, edit, or delete messages.", "objectRefs": ["inv.access.authenticated_active", "action.message.publish", "action.message.reply", "action.message.editOwn", "action.message.deleteOwn"]},
+      {"kind": "scope", "targetStage": "behavior", "interpretation": "Section 3.3 covers message management.", "objectRefs": ["scope"]},
+      {"kind": "behavior", "targetStage": "behavior", "interpretation": "- F7 publish message: a logged-in user publishes a message with a required title of at most 100 characters and required body of at most 2000 characters.", "objectRefs": ["action.message.publish", "inv.message.publish_limits", "entity.message"]},
+      {"kind": "behavior", "targetStage": "behavior", "interpretation": "- F8 reply to message: a logged-in user replies under a message with required reply content of at most 1000 characters.", "objectRefs": ["action.message.reply", "inv.reply.limits_single_level", "entity.message"]},
+      {"kind": "behavior", "targetStage": "behavior", "interpretation": "Replies support only one level and do not support nested multi-level replies.", "objectRefs": ["inv.reply.limits_single_level", "action.message.reply", "entity.message"]},
+      {"kind": "behavior", "targetStage": "behavior", "interpretation": "- F9 edit message: a user edits the title and body of their own message and retains the last edit time.", "objectRefs": ["action.message.editOwn", "inv.ownership.write_scope", "entity.message"]},
+      {"kind": "behavior", "targetStage": "behavior", "interpretation": "- F10 delete message: a user can delete their own message.", "objectRefs": ["action.message.deleteOwn", "inv.ownership.write_scope"]},
+      {"kind": "behavior", "targetStage": "behavior", "interpretation": "Deletion uses soft deletion, and the message is no longer shown in the list.", "objectRefs": ["inv.message.soft_delete", "action.message.deleteOwn", "query.message.list"]},
+      {"kind": "behavior", "targetStage": "behavior", "interpretation": "Replies become invisible after their parent message is deleted.", "objectRefs": ["inv.message.soft_delete", "query.message.replies"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "- F11 my messages: a user can view the list of messages they published.", "objectRefs": ["query.message.my", "role.registered"]},
+      {"kind": "scope", "targetStage": "interaction", "interpretation": "Section 3.4 covers administrator functions.", "objectRefs": ["scope"]},
+      {"kind": "behavior", "targetStage": "behavior", "interpretation": "- F12 delete any message: an administrator can delete any message or reply.", "objectRefs": ["action.message.adminDelete", "role.admin"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "- F13 user management: an administrator can view the user list and disable or enable users.", "objectRefs": ["action.admin.disableUser", "action.admin.enableUser", "query.admin.users", "role.admin"]},
+      {"kind": "policy", "targetStage": "interaction", "interpretation": "- F14 content review (optional): administrators may view reported messages and process them.", "objectRefs": ["role.admin", "entity.message"]},
+      {"kind": "policy", "targetStage": "system", "interpretation": "This content-review capability is an optional P2 function.", "objectRefs": ["role.admin", "entity.message"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Section 3.5 covers basic security.", "objectRefs": ["scope"]},
+      {"kind": "policy", "targetStage": "system", "interpretation": "- F15 password security: passwords must be stored encrypted and must not be stored in plaintext.", "objectRefs": ["inv.user.registration_rules", "action.user.register", "entity.user"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "- F16 input security: user input must undergo XSS filtering.", "objectRefs": ["action.message.publish", "action.message.reply", "entity.message"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "Database queries use parameterized methods to prevent SQL injection.", "objectRefs": ["query.message.list", "query.message.search", "query.message.detail"]},
+      {"kind": "policy", "targetStage": "system", "interpretation": "- F17 permission verification: edit, delete, and management operations must verify user identity and permissions on the server side.", "objectRefs": ["inv.ownership.write_scope", "inv.access.authenticated_active", "action.message.editOwn", "action.message.deleteOwn", "action.message.adminDelete"]},
+      {"kind": "unknown", "targetStage": "system", "interpretation": "Structural separator in the source document.", "objectRefs": ["goal.main"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Section 4 defines non-functional requirements.", "objectRefs": ["scope"]},
+      {"kind": "quality", "targetStage": "system", "interpretation": "- Performance: ordinary query and publish operations must respond within 2 seconds.", "objectRefs": ["quality.performance.response", "action.message.publish", "query.message.list"]},
+      {"kind": "quality", "targetStage": "system", "interpretation": "Support approximately 50 concurrent users.", "objectRefs": ["quality.performance.concurrency"]},
+      {"kind": "quality", "targetStage": "interaction", "interpretation": "- Usability: pages remain simple, and main functions are completed within 3 clicks.", "objectRefs": ["quality.usability.clicks", "query.message.list", "action.message.publish"]},
+      {"kind": "quality", "targetStage": "system", "interpretation": "- Compatibility: support the latest mainstream versions of \"Chrome、Edge、Firefox\".", "objectRefs": ["quality.compatibility.browsers"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "- Data security: automatically back up the database daily.", "objectRefs": ["entity.user", "entity.message"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "Administrator accounts are forced to change their initial password after first login.", "objectRefs": ["action.user.changePassword", "action.user.login", "entity.user", "role.admin"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "- Maintainability: use a clear code structure and simple database table design and provide basic deployment instructions.", "objectRefs": ["entity.user", "entity.message"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "- Logging: record key logs such as login failures and administrator deletion operations.", "objectRefs": ["inv.audit.key_logs", "entity.auditLog", "action.user.login", "action.message.adminDelete"]},
+      {"kind": "unknown", "targetStage": "system", "interpretation": "Structural separator in the source document.", "objectRefs": ["goal.main"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Section 5 describes the simplified data model.", "objectRefs": ["scope"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Section 5.1 describes the users table and its persisted user account records.", "objectRefs": ["scope", "entity.user"]},
+      {"kind": "observation", "targetStage": "system", "interpretation": "The user field table lists field, type, and description columns.", "objectRefs": ["entity.user"]},
+      {"kind": "unknown", "targetStage": "system", "interpretation": "Table formatting separator.", "objectRefs": ["goal.main"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The users table has an integer primary key field named id.", "objectRefs": ["entity.user", "inv.user.registration_rules"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The username field is a required unique string.", "objectRefs": ["entity.user", "inv.user.registration_rules", "action.user.register"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The password_hash field stores the password hash string.", "objectRefs": ["entity.user", "inv.user.registration_rules", "action.user.register"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The email field is an optional string.", "objectRefs": ["entity.user", "action.user.register"]},
+      {"kind": "policy", "targetStage": "system", "interpretation": "The role field stores \"user/admin\" values.", "objectRefs": ["entity.user", "role.registered", "role.admin"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The status field stores \"active/disabled\" values.", "objectRefs": ["entity.user", "inv.access.authenticated_active"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The created_at field records the registration time in text timestamp form.", "objectRefs": ["entity.user", "action.user.register"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Section 5.2 describes the messages table and its persisted message records.", "objectRefs": ["scope", "entity.message"]},
+      {"kind": "observation", "targetStage": "system", "interpretation": "The message field table lists field, type, and description columns.", "objectRefs": ["entity.message"]},
+      {"kind": "unknown", "targetStage": "system", "interpretation": "Table formatting separator.", "objectRefs": ["goal.main"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The messages table has an integer primary key field named id.", "objectRefs": ["entity.message", "action.message.publish"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The user_id field is an integer identifying the publishing user.", "objectRefs": ["entity.message", "inv.ownership.write_scope", "action.message.publish"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The integer parent_id is empty for a topic message.", "objectRefs": ["entity.message", "inv.reply.limits_single_level", "action.message.publish"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "A nonempty parent_id indicates a reply.", "objectRefs": ["entity.message", "inv.reply.limits_single_level", "action.message.reply"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The title field is required for a topic message.", "objectRefs": ["entity.message", "inv.message.publish_limits", "action.message.publish"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "A reply may have an empty title.", "objectRefs": ["entity.message", "action.message.reply"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The content field is required.", "objectRefs": ["entity.message", "inv.message.publish_limits", "inv.reply.limits_single_level"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The status field stores \"normal/deleted\" values.", "objectRefs": ["entity.message", "inv.message.soft_delete"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The created_at field records the publication time.", "objectRefs": ["entity.message", "action.message.publish"]},
+      {"kind": "behavior", "targetStage": "system", "interpretation": "The updated_at field records the last edit time.", "objectRefs": ["entity.message", "action.message.editOwn"]},
+      {"kind": "unknown", "targetStage": "system", "interpretation": "Structural separator in the source document.", "objectRefs": ["goal.main"]},
+      {"kind": "scope", "targetStage": "interaction", "interpretation": "Section 6 lists the application pages.", "objectRefs": ["scope"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "1. Message list page: message list, pagination, search box, and login or registration entry.", "objectRefs": ["query.message.list", "query.message.search", "action.user.login", "action.user.register"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "2. Message detail page: message body, reply list, and reply input box.", "objectRefs": ["query.message.detail", "query.message.replies", "action.message.reply"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "3. Publish message page: title field, content field, and submit button.", "objectRefs": ["action.message.publish"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "4. Login and registration page.", "objectRefs": ["action.user.login", "action.user.register"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "5. My messages page.", "objectRefs": ["query.message.my"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "6. Administrator backend page: user management and message management.", "objectRefs": ["query.admin.users", "action.message.adminDelete", "action.admin.disableUser", "action.admin.enableUser"]},
+      {"kind": "unknown", "targetStage": "system", "interpretation": "Structural separator in the source document.", "objectRefs": ["goal.main"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Section 7 defines acceptance criteria.", "objectRefs": ["scope"]},
+      {"kind": "exception", "targetStage": "behavior", "interpretation": "1. Visitors can browse the message list and detail but cannot publish or reply.", "objectRefs": ["scenario.visitor.write_denied", "query.message.list", "query.message.detail", "role.visitor"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "2. A user can register and log in; after login the user can publish a message and see the message list update.", "objectRefs": ["scenario.success.native_defaults", "action.user.register", "action.user.login", "action.message.publish", "query.message.list"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "3. A user can reply to a topic message and see the reply on the detail page.", "objectRefs": ["action.message.reply", "query.message.replies", "scenario.success.native_defaults"]},
+      {"kind": "policy", "targetStage": "behavior", "interpretation": "4. A user can edit or delete only their own messages.", "objectRefs": ["inv.ownership.write_scope", "action.message.editOwn", "action.message.deleteOwn"]},
+      {"kind": "exception", "targetStage": "behavior", "interpretation": "Attempts to operate on another user's message are rejected.", "objectRefs": ["scenario.ownership.edit_delete_denied", "inv.ownership.write_scope"]},
+      {"kind": "behavior", "targetStage": "behavior", "interpretation": "5. An administrator can delete any message and can disable a user.", "objectRefs": ["scenario.admin.disable_delete", "action.message.adminDelete", "action.admin.disableUser", "role.admin"]},
+      {"kind": "exception", "targetStage": "behavior", "interpretation": "A disabled user cannot log in.", "objectRefs": ["scenario.admin.disable_delete", "inv.access.authenticated_active", "action.user.login"]},
+      {"kind": "policy", "targetStage": "system", "interpretation": "6. Passwords are not stored in plaintext.", "objectRefs": ["inv.user.registration_rules", "action.user.register", "entity.user"]},
+      {"kind": "exception", "targetStage": "system", "interpretation": "Entered malicious scripts are not executed.", "objectRefs": ["action.message.publish", "action.message.reply", "entity.message"]},
+      {"kind": "behavior", "targetStage": "interaction", "interpretation": "7. The list supports pagination, and search keywords return matching results.", "objectRefs": ["query.message.list", "query.message.search", "inv.browse.paging_search"]},
+      {"kind": "behavior", "targetStage": "behavior", "interpretation": "8. After a message is deleted it no longer appears in the list, while the database retains the soft-deleted record.", "objectRefs": ["scenario.soft_delete.visibility", "inv.message.soft_delete", "query.message.list"]},
+      {"kind": "quality", "targetStage": "system", "interpretation": "9. Under 50 concurrent users, main functions respond normally and a single operation does not exceed 2 seconds.", "objectRefs": ["quality.acceptance.concurrent_response", "quality.performance.response"]},
+      {"kind": "unknown", "targetStage": "system", "interpretation": "Structural separator in the source document.", "objectRefs": ["goal.main"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Section 8 lists technical constraints and suggestions.", "objectRefs": ["scope"]},
+      {"kind": "policy", "targetStage": "system", "interpretation": "- Technology-stack suggestion: Python Flask/Django or Node.js Express with SQLite/MySQL.", "objectRefs": ["entity.user", "entity.message", "action.user.login"]},
+      {"kind": "policy", "targetStage": "system", "interpretation": "The front end uses HTML, CSS, and JavaScript.", "objectRefs": ["query.message.list", "action.user.login"]},
+      {"kind": "policy", "targetStage": "system", "interpretation": "- Deployment mode: single-machine deployment with Nginx, application service, and database.", "objectRefs": ["entity.user", "entity.message"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "- A mobile app is not required.", "objectRefs": ["scope"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "- Complex caching, message queues, and microservice architecture are not required.", "objectRefs": ["scope"]},
+      {"kind": "unknown", "targetStage": "system", "interpretation": "Structural separator in the source document.", "objectRefs": ["goal.main"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Section 9 defines items outside this release scope.", "objectRefs": ["scope"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "- Private messages, friend relationships, points levels, attachment uploads, and rich-text editors are out of scope.", "objectRefs": ["scope"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "- Multi-level nested replies, real-time notifications, and complex recommendation algorithms are out of scope.", "objectRefs": ["scope"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "- Third-party login, SMS verification, and payment functions are out of scope.", "objectRefs": ["scope"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "- High-concurrency distributed deployment is out of scope.", "objectRefs": ["scope"]},
+      {"kind": "unknown", "targetStage": "system", "interpretation": "Structural separator in the source document.", "objectRefs": ["goal.main"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Section 10 lists deliverables.", "objectRefs": ["scope"]},
+      {"kind": "goal", "targetStage": "system", "interpretation": "- A requirements specification document is a deliverable.", "objectRefs": ["goal.main"]},
+      {"kind": "goal", "targetStage": "system", "interpretation": "- A runnable web system is a deliverable.", "objectRefs": ["goal.main"]},
+      {"kind": "goal", "targetStage": "system", "interpretation": "- A database initialization script is a deliverable.", "objectRefs": ["goal.main"]},
+      {"kind": "goal", "targetStage": "system", "interpretation": "- A deployment instructions document is a deliverable.", "objectRefs": ["goal.main"]},
+      {"kind": "goal", "targetStage": "system", "interpretation": "- Basic test cases and acceptance records are deliverables.", "objectRefs": ["goal.main"]},
+      {"kind": "scope", "targetStage": "system", "interpretation": "Suggested development schedule: requirements confirmation 1 day, development 3 to 5 days, testing and fixes 1 to 2 days.", "objectRefs": ["scope"]}
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.auth",
+      "actionIds": ["action.user.register", "action.user.login", "action.user.logout", "action.user.changePassword"],
+      "queryIds": ["query.user.profile"],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.81.108",
+        "clause.source.user.1.335.384",
+        "clause.source.user.1.498.514",
+        "clause.source.user.1.679.713",
+        "clause.source.user.1.713.731",
+        "clause.source.user.1.732.761",
+        "clause.source.user.1.761.768",
+        "clause.source.user.1.769.804",
+        "clause.source.user.1.1213.1244",
+        "clause.source.user.1.1498.1517",
+        "clause.source.user.1.1607.1624",
+        "clause.source.user.1.1656.1672",
+        "clause.source.user.1.1673.1699",
+        "clause.source.user.1.1700.1730",
+        "clause.source.user.1.1731.1751",
+        "clause.source.user.1.1752.1779",
+        "clause.source.user.1.1780.1814",
+        "clause.source.user.1.1815.1841",
+        "clause.source.user.1.2208.2218",
+        "clause.source.user.1.2292.2320",
+        "clause.source.user.1.2408.2419",
+        "clause.source.user.1.1555.1584",
+        "clause.source.user.1.1301.1342"
+      ]
+    },
+    {
+      "id": "unit.messages.create",
+      "actionIds": ["action.message.publish", "action.message.reply"],
+      "queryIds": [],
+      "dependsOn": ["unit.auth"],
+      "clauseIds": [
+        "clause.source.user.1.819.880",
+        "clause.source.user.1.881.926",
+        "clause.source.user.1.926.942",
+        "clause.source.user.1.1245.1277",
+        "clause.source.user.1.1277.1300",
+        "clause.source.user.1.1843.1863",
+        "clause.source.user.1.1895.1911",
+        "clause.source.user.1.1912.1935",
+        "clause.source.user.1.1936.1964",
+        "clause.source.user.1.1964.1972",
+        "clause.source.user.1.1973.1996",
+        "clause.source.user.1.1996.2003",
+        "clause.source.user.1.2004.2025",
+        "clause.source.user.1.2026.2059",
+        "clause.source.user.1.2060.2086",
+        "clause.source.user.1.2087.2115",
+        "clause.source.user.1.2187.2207",
+        "clause.source.user.1.2292.2320",
+        "clause.source.user.1.2321.2343",
+        "clause.source.user.1.1361.1391"
+      ]
+    },
+    {
+      "id": "unit.messages.manage",
+      "actionIds": ["action.message.editOwn", "action.message.deleteOwn", "action.message.adminDelete"],
+      "queryIds": [],
+      "dependsOn": ["unit.auth", "unit.messages.create"],
+      "clauseIds": [
+        "clause.source.user.1.447.466",
+        "clause.source.user.1.467.497",
+        "clause.source.user.1.943.982",
+        "clause.source.user.1.983.1009",
+        "clause.source.user.1.1009.1025",
+        "clause.source.user.1.1025.1038",
+        "clause.source.user.1.1085.1116",
+        "clause.source.user.1.1301.1342",
+        "clause.source.user.1.1555.1584",
+        "clause.source.user.1.2087.2115",
+        "clause.source.user.1.2362.2375",
+        "clause.source.user.1.2376.2397",
+        "clause.source.user.1.2456.2484"
+      ]
+    },
+    {
+      "id": "unit.browse",
+      "actionIds": [],
+      "queryIds": ["query.message.list", "query.message.detail", "query.message.replies", "query.message.search", "query.message.my"],
+      "dependsOn": ["unit.auth", "unit.messages.create"],
+      "clauseIds": [
+        "clause.source.user.1.299.334",
+        "clause.source.user.1.546.592",
+        "clause.source.user.1.593.621",
+        "clause.source.user.1.622.661",
+        "clause.source.user.1.1039.1069",
+        "clause.source.user.1.1361.1391",
+        "clause.source.user.1.1405.1435",
+        "clause.source.user.1.1436.1476",
+        "clause.source.user.1.2133.2160",
+        "clause.source.user.1.2161.2186",
+        "clause.source.user.1.2219.2228",
+        "clause.source.user.1.2267.2291",
+        "clause.source.user.1.2432.2455",
+        "clause.source.user.1.2485.2520"
+      ]
+    },
+    {
+      "id": "unit.admin.users",
+      "actionIds": ["action.admin.disableUser", "action.admin.enableUser"],
+      "queryIds": ["query.admin.users"],
+      "dependsOn": ["unit.auth"],
+      "clauseIds": [
+        "clause.source.user.1.108.122",
+        "clause.source.user.1.385.411",
+        "clause.source.user.1.411.439",
+        "clause.source.user.1.1117.1151",
+        "clause.source.user.1.1498.1517",
+        "clause.source.user.1.2229.2249",
+        "clause.source.user.1.2376.2397",
+        "clause.source.user.1.2397.2407"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.accounts",
+      "invariantIds": ["inv.user.registration_rules", "inv.access.authenticated_active", "inv.audit.key_logs"],
+      "scenarioIds": ["scenario.admin.disable_delete"],
+      "clauseIds": [
+        "clause.source.user.1.498.514",
+        "clause.source.user.1.679.713",
+        "clause.source.user.1.713.731",
+        "clause.source.user.1.769.804",
+        "clause.source.user.1.1213.1244",
+        "clause.source.user.1.1555.1584",
+        "clause.source.user.1.2376.2397",
+        "clause.source.user.1.2397.2407",
+        "clause.source.user.1.2408.2419"
+      ]
+    },
+    {
+      "id": "property.unit.messages",
+      "invariantIds": ["inv.message.publish_limits", "inv.reply.limits_single_level", "inv.message.soft_delete", "inv.ownership.write_scope"],
+      "scenarioIds": ["scenario.success.native_defaults", "scenario.ownership.edit_delete_denied", "scenario.soft_delete.visibility"],
+      "clauseIds": [
+        "clause.source.user.1.447.466",
+        "clause.source.user.1.819.880",
+        "clause.source.user.1.881.926",
+        "clause.source.user.1.926.942",
+        "clause.source.user.1.943.982",
+        "clause.source.user.1.983.1009",
+        "clause.source.user.1.1009.1025",
+        "clause.source.user.1.1025.1038",
+        "clause.source.user.1.2292.2320",
+        "clause.source.user.1.2321.2343",
+        "clause.source.user.1.2344.2362",
+        "clause.source.user.1.2362.2375",
+        "clause.source.user.1.2456.2484"
+      ]
+    },
+    {
+      "id": "property.unit.browse",
+      "invariantIds": ["inv.browse.paging_search"],
+      "scenarioIds": ["scenario.visitor.write_denied"],
+      "clauseIds": [
+        "clause.source.user.1.299.334",
+        "clause.source.user.1.546.592",
+        "clause.source.user.1.622.661",
+        "clause.source.user.1.2267.2291",
+        "clause.source.user.1.2432.2455"
+      ]
+    }
+  ]
+}

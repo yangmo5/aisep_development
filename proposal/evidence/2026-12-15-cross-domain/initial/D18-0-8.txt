@@ -1,0 +1,151 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Pet Aftercare Case Flow and Identity Tracking",
+    "scope": {
+      "description": "Internal desktop case-management boundary for a pet aftercare studio, covering intake through pickup, cold storage, cremation and owner ash handover."
+    },
+    "entities": [
+      {
+        "id": "entity.case",
+        "name": "Pet aftercare case register",
+        "fields": [
+          {
+            "id": "field.case.records",
+            "name": "Case records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "caseNo",
+                  "name": "Case number",
+                  "type": "integer"
+                },
+                {
+                  "id": "petName",
+                  "name": "Pet name",
+                  "type": "text"
+                },
+                {
+                  "id": "ownerName",
+                  "name": "Owner name",
+                  "type": "text"
+                },
+                {
+                  "id": "pickupCompleted",
+                  "name": "Pickup completed",
+                  "type": "bool"
+                },
+                {
+                  "id": "coldStorageCompleted",
+                  "name": "Cold storage completed",
+                  "type": "bool"
+                },
+                {
+                  "id": "cremationCompleted",
+                  "name": "Cremation completed",
+                  "type": "bool"
+                },
+                {
+                  "id": "ashHandoverCompleted",
+                  "name": "Ash handover completed",
+                  "type": "bool"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.staff",
+        "name": "Studio staff"
+      }
+    ],
+    "holes": [],
+    "notes": [
+      "Stage progress is persisted as four Boolean columns on field.case.records: pickupCompleted, coldStorageCompleted, cremationCompleted and ashHandoverCompleted. These are requirements-space fields, not Odoo states; no shared text status literals are used.",
+      "caseNo is the stable integer business key for selecting and updating one pet's case; petName and ownerName are descriptive text fields for readback and are not given a source-mandated nonblank rule.",
+      "All workflow actions are internal desktop operations authorized for role.staff; the owner receives ashes physically and is not modeled as an application caller."
+    ],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The studio currently coordinates \"接运、冷藏、火化和骨灰交接\" through group messages and paper slips and fears confusing pets and ashes; the software must model these four handling stages and keep each pet and its ashes tied to one stable case identity so records cannot be mixed.",
+        "objectRefs": [
+          "entity.case",
+          "field.case.records",
+          "role.staff",
+          "action.case.pickup",
+          "action.case.cold-storage",
+          "action.case.cremate",
+          "action.case.handover-ashes",
+          "invariant.case.unique-case-number"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The studio wants a computer-based internal management application that connects the process from the initial phone call through handing the ashes to the owner, with staff carrying out the defined workflow steps.",
+        "objectRefs": [
+          "entity.case",
+          "role.staff",
+          "action.case.register",
+          "action.case.pickup",
+          "action.case.cold-storage",
+          "action.case.cremate",
+          "action.case.handover-ashes",
+          "query.case.list",
+          "invariant.case.stage-order"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.case-lifecycle",
+      "actionIds": [
+        "action.case.register",
+        "action.case.pickup",
+        "action.case.cold-storage",
+        "action.case.cremate",
+        "action.case.handover-ashes"
+      ],
+      "queryIds": [
+        "query.case.list"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.60",
+        "clause.source.user.1.60.106"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.case-integrity",
+      "invariantIds": [
+        "invariant.case.unique-case-number",
+        "invariant.case.stage-order"
+      ],
+      "scenarioIds": [
+        "scenario.case.full-flow",
+        "scenario.case.stage-skipped",
+        "scenario.case.two-case-isolation",
+        "scenario.case.nonstaff-denied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.60",
+        "clause.source.user.1.60.106"
+      ]
+    }
+  ]
+}

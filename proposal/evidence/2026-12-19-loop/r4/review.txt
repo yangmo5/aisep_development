@@ -1,0 +1,364 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第四轮代码审查。聚焦原型首屏、可选试填、表单取消、详情、键盘焦点、切换身份、卡片日期和授权状态表达。测试已回放中英文标记、跨人报名、留言、课程和投票，活动及留言试填并取消没有写试用库。请识别原型中会让用户看到错误信息、丢失填写或无法操作的三个最关键问题，给出能复现的反例，并说明推测。引导只是试填，不要扩展固定行业模板，不静默写试用数据。
+
+--- code\agent-v1\ui\studio\linked-surface.js
++++ code\agent-v1\ui\studio\linked-surface.js
+@@ -7,11 +7,22 @@
+   const date=columns.find(temporal);
+   const kind=capacity?'capacity':date?'schedule':columns.some(message)?'conversation':counted?'tally':'records';
+   return {kind,accent:design?.accent??palette[kind],date};
+ }
++export function firstHeading({kind,name,canAdd,locale}){
++  const tr=(cn,en)=>locale==='zh-CN'?cn:en;
++  if(!canAdd)return tr(`还没有可查看的${name}`,`No ${name} to show yet`);
++  if(kind==='conversation')return tr('开始一段对话','Start a conversation');
++  if(name==='活动')return tr('安排第一场活动','Plan an event');
++  if(name==='课程')return tr('添加第一门课程','Add a course');
++  if(name==='评选轮次')return tr('发起第一轮评选','Start a round');
++  return tr('从这里开始','Get started');
++}
+ export function dateBadge(raw){
+   if(typeof raw!=='string')return null;
+   const v=raw.trim();
++  const time=/[T ](\d{1,2}):(\d\d)(?::(\d\d))?$/u.exec(v);
++  if(time&&(Number(time[1])>23||Number(time[2])>59||Number(time[3])>59))return null;
+   const m=/^(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*日(?:\s+\d{1,2}:\d{2})?$/u.exec(v)??
+     /^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2})?)?$/u.exec(v);
+   if(!m)return null;
+   const month=Number(m[2]),day=Number(m[3]);
+@@ -27,9 +38,10 @@
+     if(f.type!=='text'||f.managed||f.options||f.binding||f.display&&!['text','multiline'].includes(f.display)||
+       /(?:password|credential|secret|passcode|token|(?:^|\.)(?:id|parentId))$/iu.test(f.id)||String(values[f.id]??'').length)continue;
+     let val;
+     if(message(f))val=tr('周五下午一起去看展，有人想同行吗？','Anyone interested in visiting the exhibition on Friday afternoon?');
+-    else if(/^(?:活动名称|活动主题|标题|event name|event title|title)$/iu.test(f.name))val=tr('周末城市漫步','Weekend city walk');
++    else if(/^(?:标题|title)$/iu.test(f.name)&&fields.some(message))val=tr('周五看展邀约','Friday exhibition');
++    else if(/^(?:活动名称|活动主题|event name|event title)$/iu.test(f.name))val=tr('周末城市漫步','Weekend city walk');
+     else if(/^(?:活动时间|开始时间|event time|start time)$/iu.test(f.name))val=tr(`${next.getMonth()+1} 月 ${next.getDate()} 日 14:00`,`${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,'0')}-${String(next.getDate()).padStart(2,'0')} 14:00`);
+     else if(/^(?:活动地点|地点|地址|location|venue)$/iu.test(f.name))val=tr('北门广场','North Plaza');
+     else if(/^(?:课程名称|course name)$/iu.test(f.name))val=tr('现代诗选读','Modern poetry');
+     else if(/^(?:轮次名称|round name)$/iu.test(f.name))val=tr('春季评选','Spring round');
+
+--- code\agent-v1\ui\studio\linked-records.js
++++ code\agent-v1\ui\studio\linked-records.js
+@@ -1,4 +1,5 @@
++import {firstHeading,linkedPresentation,exampleInput,dateBadge,linkedIllustration} from './linked-surface.js';
+ import {prototypeLocatorToken} from './prototype-presentation.js?v=20261217trial';
+ import {pointPlot} from './workspace-plot.js';
+ import {displayTable} from '../shared/linked-display.js';
+ import {participantName} from './trial-caption.js';
+@@ -233,9 +234,20 @@
+     const usage=new Map(capacity?.rows.map(r=>[r.key,r]));
+     const itemName=capacity&&label(query(capacity.child));
+     const unit=capacity?.sum?query(capacity.child).columns.find(f=>f.id===capacity.sum)?.name:itemName;
+     bind(panel,'page',table.queryId,'');
+-    panel.dataset.accent=design?.accent??'jade';panel.dataset.density=design?.density??'regular';
++    const surface=linkedPresentation({columns,capacity,design,counted:!!counts});
++    panel.dataset.surface=surface.kind;panel.dataset.accent=surface.accent;panel.dataset.density=design?.density??'regular';
++    panel.dataset.screen=state.task?'form':state.detail!=null?'detail':'list';
++    const avatar=(name,cls='')=>{
++      const badge=el('span','lr-avatar '+cls,Array.from(name.trim()).slice(-1)[0]??'');
++      badge.setAttribute('aria-hidden','true');badge.dataset.tone=String(Array.from(name).reduce((s,c)=>s+c.codePointAt(0),0)%4);return badge;
++    };
++    function calendar(row){
++      const date=surface.date&&dateBadge(row[surface.date.id]);if(!date)return null;
++      const m=tr(`${date.month}月`,['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][date.month-1]);
++      const badge=el('span','lr-date');badge.setAttribute('aria-hidden','true');badge.append(el('small','',m),el('b','',String(date.day)));return badge;
++    }
+     function meter(row){
+       const reading=usage.get(row[table.key]);if(!reading)return null;
+       const {used,limit}=reading,remain=limit-used;
+       const bar=el('div','lr-capacity'+(remain<0?' lr-over':remain===0?' lr-full':''));
+@@ -268,10 +280,11 @@
+     const show=c=>!data.roleId||!identityForm(c);
+     const extra=data.commands.filter(a=>canRun(data,a)&&show(a)&&!allBound.has(a.id));
+     const actions=el('div','lr-actions');tools.append(actions);
+     for(const operation of extra)actions.append(actionButton(operation.id,()=>start(operation.id)));
+-    for(const item of rules.creates(table).filter(c=>show(op(c.actionId)) && c.actionId!==state.task && !table.links.some(l=>l.actionId===c.actionId)))
+-      actions.append(actionButton(item.actionId,()=>start(item.actionId),'primary small'));
++    const creators=rules.creates(table).filter(c=>show(op(c.actionId))&&c.actionId!==state.task&&!table.links.some(l=>l.actionId===c.actionId));
++    for(const item of creators)actions.append(actionButton(item.actionId,()=>start(item.actionId),'primary small'));
++    const formKey=(source,id,target)=>JSON.stringify([table.queryId,source.queryId,id,target]);
+     const feedback=el('div',error?'lr-feedback has-issue':'lr-feedback',error||notice);
+     feedback.setAttribute('role',error?'alert':'status');feedback.hidden=!error&&!notice;panel.append(feedback);
+     const body=el('div','lr-body');panel.append(body);
+     const task=op(state.task);
+@@ -289,9 +302,9 @@
+       const context={row:current(),action:task.id,task:task.id};
+       bind(form,'form',task.id,label(task),context);
+       if(target)form.append(el('p','lr-context',source===table?title(target):source.columns.filter(c=>c!==source.key && c!==source.parent && typeof target[c]==='string').map(c=>target[c]).join(' · ')));
+       if(target&&source===table&&capacity&&table.related.find(c=>c.queryId===capacity.child)?.create.some(c=>c.actionId===task.id))form.append(meter(target));
+-      const k=JSON.stringify([table.queryId,source.queryId,task.id,state.target]);
++      const k=formKey(source,task.id,state.target);
+       const values=state.forms[k]??=Object.fromEntries((link?.changes??[]).filter(c=>target&&target[c.column]!=null).map(c=>[c.inputId,target[c.column]]));
+       const controls=typedFields(data);
+       const hierarchy=add && table.hierarchy;
+       const choices=hierarchy?parentOptions(table,groups,title,tr):null;
+@@ -345,18 +358,27 @@
+         });
+       });
+       return panel;
+     }
++    const approval=data.businessCheck?.publication&&columns.find(c=>c.type==='bool'&&c.name==='已通过');
++    const reviewState=passed=>el('span','lr-review '+(passed?'lr-passed':'lr-pending'),
++      passed?tr('已通过','Approved'):tr('待审核','Pending review'));
+     function renderRecord(row,child=false){
+       const content=el('article','lr-detail'+(child?' lr-child':''));
+       bind(content,'record',table.queryId,'',{row});
+       const h=el('h3','lr-title',title(row));h.tabIndex=-1;
+-      if(!child || row[primary?.id])content.append(h);
++      const date=!child&&calendar(row);
++      if(date){
++        const head=el('div','lr-event-heading');head.append(date,h);content.append(head);
++      }else if(!child || row[primary?.id])content.append(h);
+       if(capacity&&!child)content.append(meter(row));
+-      if(table.actorColumn)content.append(el('div','lr-by',author(row)));
++      if(table.actorColumn&&author(row)){
++        const name=String(author(row)),by=el('div','lr-by');by.append(avatar(name),el('span','',name));content.append(by);
++      }
+       for(const c of columns.filter(c=>c!==primary && row[c.id]!=null && row[c.id]!=='')){
+         const field=(cls,value)=>bind(el('p',cls,value),'column',c.id,label(c),{row});
+-        if(multiline(c))content.append(field('lr-content',text(c,row[c.id])));
++        if(c===approval&&typeof row[c.id]==='boolean')content.append(bind(reviewState(row[c.id]),'column',c.id,label(c),{row}));
++        else if(multiline(c))content.append(field('lr-content',text(c,row[c.id])));
+         else if(c.type!=='bool'||row[c.id]||checkFields.has(c.id)||table.links.some(l=>l.changes?.some(change=>change.column===c.id)))
+           content.append(field('lr-info',`${label(c)} · ${text(c,row[c.id])}${moneyUnit(c)}`));
+       }
+       const links=el('div','lr-actions');
+@@ -408,16 +430,17 @@
+         const valueFields=q.columns.filter(c=>related.columns.includes(c.id)&&c.id!==related.key&&c.id!==related.parent&&c.id!==related.actorColumn);
+         const compactFlag=Boolean(related.actorColumn)&&valueFields.every(c=>c.type==='bool');
+         const activeCount=compactFlag?related.rows.filter(r=>valueFields.every(f=>/取消|撤回|关闭|cancel|withdraw|closed/iu.test(label(f))?!r[f.id]:r[f.id]!==false)).length:related.rows.length;
+         body.append(el('h4','lr-sub',`${label(q)} · ${compactFlag?activeCount:related.rows.length}`));
++        if(!related.rows.length&&!related.scoped)body.append(el('p','lr-muted',tr(`还没有${label(q)}。`,'No entries yet.')));
+         if(related.scoped){body.append(resultTable({related,query:q,label,el,text,tr}));continue;}
+-        const compactWrap=compactFlag?el('div','lr-actions'):null;
++        const compactWrap=compactFlag?el('div','lr-actions lr-people'):null;
+         for(const row of related.rows){
+           if(compactFlag){
+             const owner=Object.hasOwn(related.owners??{},row[related.actorColumn])?related.owners[row[related.actorColumn]]:null;
+             const who=owner?participantName(data,owner.roleId,owner.number,t):(row[related.actorColumn]||label(q));
+             const links=related.links.filter(l=>rules.available(l,row));
+-            const chip=el('span','lr-info',who);
++            const chip=el('span','lr-info');chip.append(avatar(String(who)),el('span','',who));
+             const box=el('span','lr-actions');box.append(chip);
+             for(const link of links)box.append(actionButton(link.actionId,()=>start(link.actionId,row,related)));
+             compactWrap.append(box);
+             continue;
+@@ -425,9 +448,9 @@
+           const item=el('article','lr-detail lr-child');
+           if(related.actorColumn&&row[related.actorColumn]){
+             const owner=Object.hasOwn(related.owners??{},row[related.actorColumn])?related.owners[row[related.actorColumn]]:null;
+             const who=owner?participantName(data,owner.roleId,owner.number,t):row[related.actorColumn];
+-            item.append(el('div','lr-by',who));
++            const by=el('div','lr-by');by.append(avatar(String(who)),el('span','',who));item.append(by);
+           }
+           for(const field of valueFields){
+             if(row[field.id]==null||row[field.id]==='')continue;
+             const value=text(field,row[field.id]);
+@@ -441,11 +464,39 @@
+         if(compactWrap&&compactWrap.childElementCount)body.append(compactWrap);
+       }
+       return panel;
+     }
++    // A filtered-out list still needs its controls. Treat an empty authorized
++    // query as empty only for this actor, never as proof of a blank database.
++    if(!original.rows.length&&!state.search&&!groups.unlinked&&tables.length===1&&!table.hierarchy&&!displayRule?.plot&&!displayRule?.visualPlan&&!design?.metrics?.length){
++      panel.dataset.screen='welcome';
++      const first=one(creators),opener=first&&op(first.actionId),name=label(query(table.queryId));
++      const welcome=el('div','lr-welcome'),intro=el('div','lr-intro');
++      const hint=opener?.inputs.filter(f=>!f.managed&&!sensitive(f)&&!(first.auto&&f.id===first.inputId))??[];
++      const heading=firstHeading({kind:surface.kind,name,canAdd:!!opener,locale:t.locale});
++      const subtitle=opener&&hint.length?tr(`填写${hint.slice(0,3).map(label).join('、')}`,`Enter ${hint.slice(0,3).map(label).join(', ')}`):'';
++      const follow=opener&&childLabel?tr(`打开${name}即可${childLabel}`,`Open a record to use “${childLabel}”`):'';
++      const copy=[subtitle,follow].filter(Boolean).join(tr('。','. '));
++      intro.append(el('h3','lr-welcome-title',heading));
++      if(copy)intro.append(el('p','lr-intro-note',copy+tr('。','.')));
++      if(!opener&&!actions.childElementCount)intro.append(el('p','lr-intro-note',tr('切换试用身份，查看其他人的操作。','Switch trial users to see their available actions.')));
++      if(opener&&first.auto&&hint.length&&!opener.inputs.some(sensitive)){
++        const k=formKey(table,opener.id,null),prior=state.forms[k]??{};
++        const sample=exampleInput(hint,prior,t);
++        if(Object.keys(sample).some(id=>sample[id]!==prior[id])){
++          const fill=button(tr('用示例试填','Try an example'),'ghost small lr-example',()=>{
++            if(busy)return;
++            state.forms[k]=sample;start(opener.id);
++          });
++          fill.disabled=busy;actions.append(bind(fill,'example',opener.id,fill.textContent,{action:opener.id}));
++        }
++      }
++      intro.append(actions);welcome.append(intro,linkedIllustration(surface.kind));body.append(welcome);return panel;
++    }
+     const search=el('input','lr-search');search.type='search';search.value=state.search;
+     const keyField=query(table.queryId).columns.find(c=>c.id===table.key);
+     search.placeholder=!table.autoKey&&keyField?tr(`搜索${label(keyField)}或内容`,`Search ${label(keyField)} or contents`):tr('搜索内容','Search records');
++    if(table.autoKey)search.placeholder=tr(`搜索${label(query(table.queryId))}`,`Search ${label(query(table.queryId))}`);
+     search.setAttribute('aria-label',search.placeholder);bind(search,'search',table.queryId,search.placeholder);
+     const count=el('span','lr-muted');const bar=el('div','lr-filter');bar.append(search,count);
+     if(counts&&displayRule.order){
+       const order=displayRule.order==='desc'?tr('从多到少','high to low'):tr('从少到多','low to high');
+@@ -521,8 +572,15 @@
+       if(!table.hierarchy)for(const row of pageRows){
+         if(category&&group(row)!==previousGroup){previousGroup=group(row);results.append(el('h3','lr-group',previousGroup));}
+         const key=row[table.key],line=el('button','lr-row');line.type='button';line.disabled=busy;line.dataset.rowKey=String(key);
+         bind(line,'record',table.queryId,'',{row});
++        const date=calendar(row);
++        const person=author(row);
++        const mark=date??(surface.kind==='conversation'&&person?avatar(String(person)):null);
++        if(mark){line.classList.add('lr-marked');line.append(mark);}
++        const by=el('span','lr-by');
++        if(person)by.append(el('span','lr-author',String(person)));
++        if(approval&&typeof row[approval.id]==='boolean')by.append(reviewState(row[approval.id]));
+         const headline=el('span','lr-headline');headline.append(el('strong','',title(row)));line.append(headline);
+         const stateField=columns.find(c=>c.type==='text' && c!==primary && (table.links.some(l=>l.conditions?.some(t=>t.column===c.id))||/status|state|状态/iu.test(c.name)));
+         if(stateField&&row[stateField.id]!=null)headline.append(el('span',table.links.some(l=>l.conditions?.length&&rules.available(l,row)&&!rules.blocker(l,row))?'lr-state actionable':'lr-state',text(stateField,row[stateField.id])));
+         const desc=columns.find(c=>c!==primary&&c.type==='text'&&row[c.id]);
+@@ -539,21 +597,22 @@
+           const done=checkFields.size-pending.length;
+           const status=pending.length?tr(`还需${pending.map(label).join('、')}`,`Waiting for ${pending.map(label).join(', ')}`):tr('条件已满足','Ready');
+           line.append(el('span','lr-numbers',`${relationCaption(requirements.label,t)} · ${done}/${checkFields.size}　${status}`));
+         }
+-        const approval=data.businessCheck?.publication&&columns.find(c=>c.type==='bool'&&c.name==='已通过');
+-        const meta=[author(row),approval&&!row[approval.id]?tr('待审核','Pending review'):'',...columns.filter(c=>c.type==='bool'&&row[c.id]&&(!pending||checkFields.size<2||!checkFields.has(c.id))).map(label)];
++        const meta=columns.filter(c=>c!==approval&&c.type==='bool'&&row[c.id]&&(!pending||checkFields.size<2||!checkFields.has(c.id))).map(label);
+         const n=model.children.get(key)?.length;
+         if(capacity)line.append(meter(row));
+         if(counts&&(!capacity||capacity.child!==displayRule.child||displayRule.bars)){
+           const n=counts.get(key);
+           if(displayRule.bars&&Number.isInteger(n)){
+             const bar=el('progress','lr-bar-chart');bar.max=largest;bar.value=n;bar.setAttribute('aria-label',title(row));line.append(bar);
+           }
+-          line.append(el('span','lr-count',Number.isInteger(n)?`${label(query(displayRule.child))} · ${n}`:tr('数量暂不可用','Count unavailable')));
++          by.append(el('span','lr-count',Number.isInteger(n)?`${label(query(displayRule.child))} · ${n}`:tr('数量暂不可用','Count unavailable')));
+         }
+         if(n)meta.push(tr(`${n} 条${groupName}`,`${n} related`));
+-        if(meta.some(Boolean))line.append(el('small','lr-by',meta.filter(Boolean).join(' · ')));
++        if(meta.some(Boolean))by.append(el('span','',meta.filter(Boolean).join(' · ')));
++        if(by.childElementCount)line.append(by);
++        const arrow=el('span','lr-forward');arrow.setAttribute('aria-hidden','true');line.append(arrow);
+         line.onclick=()=>go({detail:key},'article .lr-title');results.append(line);
+       }
+       if(model.pages>1){
+         const nav=el('nav','lr-pages');
+
+code/agent-v1/ui/studio/linked-records.css
+150: .studio-bp .lr-app {--lr-deep:color-mix(in srgb,var(--lr-ink) 67%,#0c1d31);--lr-rule:color-mix(in srgb,var(--lr-ink) 13%,var(--se-surface));container:linked / inline-size;box-shadow:0 2px 4px #17372e03,0 10px 38px #16374905;border-radius:15px}
+151: .studio-bp .lr-app .lr-bar {background:var(--se-surface);padding:20px 26px;border-bottom:1px solid var(--lr-rule);min-height:72px}
+152: .studio-bp .lr-app .lr-bar h2.lr-title {display:flex;align-items:center;gap:10px;font-size:20px;line-height:1.45;color:var(--lr-deep);letter-spacing:0}
+153: .lr-app .lr-bar h2.lr-title:before {content:'';height:17px;width:5px;background:var(--lr-ink);border-radius:3px}
+154: .studio-bp .lr-app .lr-body {padding:22px 26px 26px}
+155: .studio-bp .lr-app .lr-actions .btn.primary,.studio-bp .lr-app .lr-detail>.lr-actions .btn:not([aria-disabled=true]):only-child {color:white;background:var(--lr-ink);border-color:var(--lr-ink);border-radius:9px;box-shadow:0 2px 3px #1828360b;padding:9px 16px;font-size:14px;font-weight:600}
+156: .studio-bp .lr-app .lr-actions .btn.primary:enabled:hover,.studio-bp .lr-app .lr-detail>.lr-actions .btn:not([aria-disabled=true]):only-child:enabled:hover {background:var(--lr-deep);border-color:var(--lr-deep)}
+157: .studio-bp .lr-app :is(.lr-body,.lr-bar) .btn:focus-visible {outline:3px solid var(--lr-ink);outline-offset:3px}
+158: .studio-bp .lr-app[data-screen=welcome] .lr-bar {border:0;min-height:auto;padding:26px 30px 0;background:transparent}
+159: .studio-bp .lr-app[data-screen=welcome] {background:linear-gradient(144deg,var(--se-surface) 45%,color-mix(in srgb,var(--lr-tint) 48%,var(--se-surface)))}
+160: .studio-bp .lr-app[data-screen=welcome] .lr-body {padding:0}
+161: .lr-welcome {display:grid;grid-template-columns:minmax(0,1fr) min(39%,250px);align-items:center;gap:20px;padding:36px 30px 52px;min-height:255px}
+162: .studio-bp .lr-intro .lr-welcome-title {font:650 26px/1.35 var(--se-font-body);letter-spacing:-.025em;color:var(--se-text);margin:0 0 12px;overflow-wrap:anywhere}
+163: .studio-bp .lr-intro .lr-intro-note {font:400 15px/1.75 var(--se-font-body);color:var(--se-text-muted);text-wrap:pretty;margin:0;max-width:30em}
+164: .lr-intro .lr-actions:not(:empty){margin-top:24px;gap:12px}
+165: .lr-illustration {display:block;width:100%;height:auto;pointer-events:none;user-select:none;overflow:visible}
+166: .studio-bp .lr-app .lr-example {font-size:14px;border:1px solid var(--lr-rule);padding:9px 15px;color:var(--lr-ink);background:var(--se-surface);border-radius:9px;box-shadow:none}
+167: .studio-bp .lr-app .lr-example:hover {background:var(--lr-tint);border-color:var(--lr-ink)}
+168: .studio-bp .lr-app .lr-filter {gap:12px;margin-bottom:15px}
+169: .studio-bp .lr-app .lr-filter input.lr-search {flex:1 1 160px;width:auto;max-width:360px;font-size:14px;border-color:var(--lr-rule);border-radius:9px;box-shadow:none;min-height:38px}
+170: .lr-app .lr-filter .lr-muted {font-size:13px;font-variant-numeric:tabular-nums}
+171: .studio-bp .lr-app .lr-rows:not(.lr-cards) .lr-row {grid-template-columns:minmax(0,1fr) 16px;grid-auto-flow:row;position:relative;align-items:center;column-gap:14px;row-gap:5px;padding:18px 10px;min-height:72px;border-top:1px solid var(--lr-rule)}
+172: .studio-bp .lr-app .lr-rows:not(.lr-cards) .lr-row.lr-marked{grid-template-columns:auto minmax(0,1fr) 16px}
+173: .studio-bp .lr-app .lr-rows:not(.lr-cards) .lr-row:hover {background:color-mix(in srgb,var(--lr-tint) 50%,var(--se-surface));border-radius:0}
+174: .lr-app .lr-rows:not(.lr-cards) .lr-row.lr-marked>:not(.lr-date,.lr-avatar,.lr-forward){grid-column:2}
+175: .lr-app .lr-rows:not(.lr-cards) .lr-row:not(.lr-marked)>:not(.lr-forward){grid-column:1}
+176: .lr-row>.lr-forward {position:absolute;right:13px;width:8px;height:8px;border:solid var(--se-text-muted);border-width:1.6px 1.6px 0 0;transform:rotate(45deg);opacity:.7}
+177: .lr-row:hover>.lr-forward {border-color:var(--lr-ink);opacity:1}
+178: 
+179: .lr-row>.lr-date,.lr-row>.lr-avatar {grid-column:1;grid-row:1 / span 3;align-self:center}
+180: .lr-date {display:grid;overflow:hidden;text-align:center;min-width:54px;border:1px solid var(--lr-rule);border-radius:10px;background:var(--se-surface);color:var(--lr-deep);font-variant-numeric:tabular-nums;line-height:1.25}
+181: .lr-date small {font-size:12px;background:var(--lr-tint);color:var(--lr-ink);padding:4px 7px;font-weight:650}
+182: .lr-date b {font-size:22px;font-weight:650;padding:3px 6px 4px}
+183: .lr-app .lr-avatar {flex:none;display:inline-grid;place-items:center;border-radius:50%;width:30px;height:30px;font-size:14px;font-weight:600;color:var(--lr-ink);background:var(--lr-tint)}
+184: .lr-app .lr-avatar[data-tone='1'] {background:#fbecd7;color:#814b08}
+185: .lr-app .lr-avatar[data-tone='2'] {background:#e1f1ea;color:#17654a}
+186: .lr-app .lr-avatar[data-tone='3'] {background:#f2e8fb;color:#7543a0}
+187: .lr-app .lr-rows:not(.lr-cards) .lr-row>.lr-avatar {width:39px;height:39px;font-size:16px;align-self:start}
+188: 
+189: .lr-app .lr-detail>.lr-by,.lr-people .lr-info {display:flex;align-items:center;gap:9px;color:var(--se-text-muted);font-size:14px}
+190: .lr-app .lr-people {margin-top:14px;gap:12px 18px}
+191: .lr-app .lr-people .lr-actions {padding:3px 8px 3px 0}
+192: .lr-app .lr-row .lr-headline strong {font-size:17px;line-height:1.55;font-weight:600}
+193: .studio-bp .lr-app .lr-row .lr-excerpt {font-size:14px;line-height:1.6}
+194: .lr-app .lr-row .lr-by {color:var(--lr-ink);font-size:13px}
+195: .lr-app .lr-row .lr-count {font-size:13px;color:var(--lr-ink);font-weight:500}
+196: .studio-bp .lr-app .lr-detail:not(.lr-child) {gap:12px;padding:20px 0 8px}
+197: .studio-bp .lr-app .lr-detail :is(h3.lr-title) {font-size:23px;line-height:1.5;color:var(--lr-deep);white-space:pre-wrap;letter-spacing:0}
+198: .studio-bp .lr-app .lr-detail.lr-child {gap:8px;background:color-mix(in srgb,var(--lr-tint) 40%,var(--se-surface));padding:16px 18px}
+199: .studio-bp .lr-app .lr-detail.lr-child .lr-content {margin-left:39px}
+200: .studio-bp .lr-app .lr-detail .lr-info {font-size:15px;line-height:1.65}
+201: .studio-bp .lr-app .lr-sub {font-size:16px;border-color:var(--lr-rule);padding-top:22px;margin-top:20px}
+202: .studio-bp .lr-app .lr-form {gap:16px;padding:22px 0 0}
+203: .studio-bp .lr-app .lr-form .studio-bp-field {font-size:14px;gap:7px}
+204: .studio-bp .lr-app .lr-form :is(input,textarea,select) {padding:10px 12px;border-radius:9px;min-height:42px;font-size:15px;line-height:1.55}
+205: .studio-bp .lr-app .lr-form textarea {min-height:130px}
+206: .studio-bp .lr-app .lr-feedback:not(.has-issue),.studio-bp .lr-app .lr-context {color:var(--lr-deep);background:var(--lr-tint);font-size:14px}
+207: @container linked (max-width:520px){
+208:   .lr-welcome{grid-template-columns:minmax(0,1fr) 30%;gap:12px;padding:25px 20px 34px;min-height:auto}
+209:   .studio-bp .lr-intro .lr-welcome-title {font-size:22px}
+210:   .studio-bp .lr-app .lr-body {padding:18px}
+211:   .studio-bp .lr-app .lr-bar {padding:16px 18px}
+212:   .lr-intro .lr-actions {gap:7px}
+213: }
+214: @container linked (max-width:360px){.lr-welcome{grid-template-columns:minmax(0,1fr)}.lr-illustration{display:none}}
+215: 
+216: /* Place the date next to the title and keep unabridged fields in the details. */
+217: .lr-app .lr-cards .lr-row {position:relative;padding:18px;gap:7px;border-color:var(--lr-rule);overflow-wrap:anywhere}
+218: .lr-app .lr-cards .lr-row.lr-marked {grid-template-columns:auto minmax(0,1fr);column-gap:15px}
+219: .lr-app .lr-cards .lr-row.lr-marked>:not(.lr-date,.lr-avatar,.lr-forward) {grid-column:2}
+220: .lr-app .lr-cards .lr-row>.lr-date,.lr-app .lr-cards .lr-row>.lr-avatar {align-self:start;grid-row:1 / span 2}
+221: .lr-app .lr-cards .lr-date small {background:var(--lr-ink);color:white}
+222: .lr-app .lr-cards .lr-row>.lr-forward {top:26px;right:18px}
+223: .lr-app .lr-cards .lr-row .lr-headline {padding-right:19px}
+224: .lr-app .lr-cards .lr-row .lr-headline strong {white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:18px}
+225: .lr-app .lr-row>.lr-by {display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;line-height:1.6;min-width:0;color:var(--se-text-muted)}
+226: .lr-app .lr-row>.lr-by>.lr-author {font-weight:500;color:var(--se-text-muted)}
+227: .lr-app .lr-row>.lr-by>.lr-count {background:var(--lr-tint);border-radius:6px;padding:2px 8px}
+228: .lr-app .lr-cards .lr-row>.lr-by {margin-top:5px}
+229: .lr-app .lr-review {display:inline-flex;align-items:center;gap:6px;justify-self:start;padding:3px 9px;border-radius:7px;font-size:13px;font-weight:550}
+230: .lr-app .lr-review::before {content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+231: .lr-app .lr-pending {background:#fff1cf;color:#79430b}
+232: .lr-app .lr-passed {background:#dff5ed;color:#116348}
+233: .lr-app .lr-event-heading {display:flex;gap:16px;align-items:center;min-width:0}
+234: .lr-app .lr-date {flex-shrink:0}
+235: .lr-app .lr-event-heading .lr-date small {background:var(--lr-ink);color:white}
+236: .lr-app .lr-row .lr-excerpt {min-width:0;max-width:100%}
+237: .lr-app .lr-sub+.lr-muted {margin:12px 0 4px}
+238: @container linked (max-width:600px){
+239:   .lr-app .lr-cards .lr-row.lr-marked {grid-template-columns:minmax(0,1fr);padding:14px;gap:6px}
+240:   .lr-app .lr-cards .lr-row.lr-marked>:not(.lr-forward) {grid-column:1;grid-row:auto}
+241:   .lr-app .lr-cards .lr-row>.lr-date {display:flex;align-items:center;width:fit-content}
+242:   .lr-app .lr-cards .lr-date b {font-size:14px}
+243:   .lr-app .lr-cards .lr-row>.lr-forward {top:22px}
+244: }
+code/agent-v1/ui/studio/linked-records.js
+150:     if(next.detail!=null && table.parent && !table.hierarchy){
+151:       const row=table.rows.find(r=>r[table.key]===next.detail);
+152:       if(row[table.parent]!=null&&row[table.parent]!=='')next.detail=row[table.parent];
+153:     }
+154:     clearError();notice='';
+155:     Object.assign(state,{table:next.table,detail:next.detail,task:task?.id??null,source:source?.queryId??null,target:target?.[source.key]??null,
+156:       showAll:hidden||state.table===next.table&&state.showAll,search:state.table===next.table?state.search:'',page:state.table===next.table?state.page:0});
+157:     save(data);return true;
+158:   }
+159:   function render(data,busy,error){
+160:     select(data);
+161:     const {tables}=data.linkedRecords;
+162:     const rules=linkedActions(tables);
+163:     const original=tables.find(p=>p.queryId===state.table)??tables[0];
+164:     const filtered=displayTable(original,data,displayRule);
+165:     const table=state.showAll?original:filtered;
+166:     // A hidden or removed selection cannot reopen later just because its key reappears.
+167:     if(state.detail!=null && !table.rows.some(row=>row[table.key]===state.detail)){
+168:       state.detail=null;invalidate();save(data);
+169:     }
+170:     // A form on the parent row needs no child read. A slow child response
+171:     // must not redraw the editor under the user and lose keyboard focus.
+172:     const parentForm=state.task && (!state.source || state.source===table.queryId);
+173:     if(parentForm || state.detail==null)invalidate();
+174:     const detailResult=parentForm?null:inspect(data,table,state.detail);

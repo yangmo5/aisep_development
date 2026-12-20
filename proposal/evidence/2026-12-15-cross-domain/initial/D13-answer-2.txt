@@ -1,0 +1,129 @@
+{
+  "obligations": [
+    {
+      "id": "obl.compare-registration-and-payment-lists",
+      "clauseIds": ["clause.source.user.1.0.25"],
+      "kind": "behavior",
+      "actors": ["System", "Event organizer"],
+      "summary": "After the event ends, compare the registration list with the payment-received list and surface mismatched rows for quick identification.",
+      "constraint": "The comparison must cover the two post-event lists and make mismatched rows readily identifiable.",
+      "sourceQuote": "活动结束有报名表和到账清单，想一眼找出对不上的行。"
+    },
+    {
+      "id": "obl.classify-four-comparison-outcomes",
+      "clauseIds": ["clause.source.user.intakeAnswers.0.18"],
+      "kind": "behavior",
+      "actors": ["System"],
+      "summary": "Classify each comparison outcome as consistent, amount mismatch, registration-only, or payment-only.",
+      "constraint": "Use exactly these four outcome categories: consistent, amount mismatch, registration-only, and payment-only.",
+      "sourceQuote": "分成一致、金额不符、只报名、只到账。"
+    },
+    {
+      "id": "obl.retain-both-amounts-and-difference",
+      "clauseIds": ["clause.source.user.intakeAnswers.18.33"],
+      "kind": "invariant",
+      "actors": ["System"],
+      "summary": "For an amount mismatch, retain the registration-side amount, the payment-received-side amount, and their difference.",
+      "constraint": "Both original side amounts and the calculated difference must be preserved in the mismatch result.",
+      "sourceQuote": "金额不符保留两边的金额和差额。"
+    },
+    {
+      "id": "obl.match-rows-by-registration-number",
+      "clauseIds": ["clause.source.user.intakeAnswers.34.54"],
+      "kind": "behavior",
+      "actors": ["System"],
+      "summary": "Match rows between the two CSV files using their registration numbers.",
+      "constraint": "The registration number is the matching key across the registration CSV and the payment-received CSV.",
+      "sourceQuote": "按两份CSV的报名号匹配"
+    },
+    {
+      "id": "obl.preserve-leading-zeros",
+      "clauseIds": ["clause.source.user.intakeAnswers.34.54"],
+      "kind": "invariant",
+      "actors": ["System"],
+      "summary": "Treat leading zeros in registration numbers as significant when matching and representing them.",
+      "constraint": "Do not strip or otherwise normalize away leading zeros from registration numbers.",
+      "sourceQuote": "前导零有意义。"
+    }
+  ],
+  "gaps": [
+    {
+      "id": "gap.duplicate-registration-numbers",
+      "question": "If a registration number appears more than once in either CSV, should rows be paired one-to-one or grouped by registration number before comparing amounts?",
+      "reason": "The supplied matching clause makes the registration number the matching key but does not state whether that key is unique or how repeated occurrences affect the amount comparison.",
+      "kind": "design-choice",
+      "required": false,
+      "options": [
+        {
+          "id": "pair-by-occurrence",
+          "label": "Pair individual rows",
+          "text": "Match repeated rows one-to-one in file order and leave any unpaired occurrences as registration-only or payment-only."
+        },
+        {
+          "id": "group-by-registration-number",
+          "label": "Group repeated rows",
+          "text": "Combine rows sharing a registration number and compare the grouped amounts for that registration number."
+        }
+      ]
+    },
+    {
+      "id": "gap.amount-difference-orientation",
+      "question": "Should the retained amount difference be displayed as an absolute value or as a signed difference in a specified direction?",
+      "reason": "The source requires retaining the difference and both side amounts but does not specify whether the difference should be absolute or signed.",
+      "kind": "design-choice",
+      "required": false,
+      "options": [
+        {
+          "id": "absolute-difference",
+          "label": "Absolute difference",
+          "text": "Show the nonnegative magnitude of the difference while retaining both side amounts."
+        },
+        {
+          "id": "payment-minus-registration",
+          "label": "Payment minus registration",
+          "text": "Show the payment-received amount minus the registration amount as a signed difference."
+        },
+        {
+          "id": "registration-minus-payment",
+          "label": "Registration minus payment",
+          "text": "Show the registration amount minus the payment-received amount as a signed difference."
+        }
+      ]
+    }
+  ],
+  "knowledgeQuestions": [
+    "What column names represent the registration number and amount in each of the two CSV files?",
+    "Are both amount fields recorded in the same currency and at the same decimal scale?",
+    "Can a registration number appear more than once within either CSV file?"
+  ],
+  "decisions": [
+    {
+      "text": "Treat registration numbers as exact strings and preserve leading zeros during matching and display.",
+      "rationale": "Leading zeros are explicitly meaningful, so converting registration numbers to numeric values would lose matching information.",
+      "sourceQuote": "前导零有意义。"
+    },
+    {
+      "text": "Compare the two recorded amounts numerically and retain each original amount when reporting the difference.",
+      "rationale": "Amount mismatch must retain both side amounts and the difference, so the calculation must not overwrite either source amount.",
+      "sourceQuote": "金额不符保留两边的金额和差额。"
+    }
+  ],
+  "clauseStatuses": [
+    {
+      "clauseId": "clause.source.user.1.0.25",
+      "status": "covered"
+    },
+    {
+      "clauseId": "clause.source.user.intakeAnswers.0.18",
+      "status": "covered"
+    },
+    {
+      "clauseId": "clause.source.user.intakeAnswers.18.33",
+      "status": "covered"
+    },
+    {
+      "clauseId": "clause.source.user.intakeAnswers.34.54",
+      "status": "covered"
+    }
+  ]
+}

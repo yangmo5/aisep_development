@@ -1,0 +1,375 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第六轮代码审查。先加评论后加审核或先加审核再加评论，应在真实已有两条同名留言、多身份下取得等价结果。实测这两组已经通过。重点检查审核者也能发帖或参与评论、原帖增加可见条件、不同类型关联和限次操作叠加，判断有无具体业务规则被忽略、存量关系出错或用户意图被错误解释，给最短可复现的三个功能性反例，区分推测与事实。
+
+--- code\agent-v1\server\core\publication-change.mjs
++++ code\agent-v1\server\core\publication-change.mjs
+@@ -7,10 +7,13 @@
+ const all=(...args)=>({op:'all',args});
+ const any=(...args)=>({op:'any',args});
+ const hasRole=roleId=>({op:'hasRole',roleId});
+ const source='field.work.rows0';
++export function existingReview(space){
++  return space.sources.filter(s=>['user_stated','feedback','user_confirmed'].includes(s.kind)).map(s=>publicationDecision(s.text)).findLast(p=>p?.type==='review');
++}
+ export function publicationRule(text,space){
+-  const prior=space.sources.filter(s=>['user_stated','feedback','user_confirmed'].includes(s.kind)).map(s=>publicationDecision(s.text)).findLast(p=>p?.type==='review');
++  const prior=existingReview(space);
+   const p=publicationDecision(text,prior);
+   if(!p||['open','reviewerOpen'].includes(p.type))return null;
+   const {model}=space.base,root=model.queries.find(q=>q.id==='query.work.q0');
+   requireMatch(root&&(!p.item||root.name.includes(p.item)||p.item.includes(root.name)));
+@@ -31,8 +34,31 @@
+   requireMatch(author.id!==reviewer.id);
+   model.roles.push(reviewer);revise('role',null,reviewer);
+   const original=structuredClone(root);root.allowedRoles.push(reviewer.id);revise('query',original,root);
+ }
++// A new child cannot evaluate parent columns against its own row. Rebind
++// the actual parent condition under an explicit join, including for writes.
++export function childAccess(root){
++  if(root.visibility.op==='literal'&&root.visibility.value===true)return null;
++  const underParent=expr=>{
++    if(!expr||typeof expr!=='object')return expr;
++    if(Array.isArray(expr))return expr.map(underParent);
++    if(expr.op==='variable'&&expr.name===root.rowVariable)return {...expr,name:'parent'};
++    requireMatch(!expr.as);
++    return Object.fromEntries(Object.entries(expr).map(([k,v])=>[k,underParent(v)]));
++  };
++  const visible=underParent(root.visibility);
++  return key=>({op:'some',as:'parent',collection:{op:'field',id:source},predicate:all(eq(get('parent','id'),key),visible)});
++}
++export function protectChildAction(a,parent){
++  if(!parent)return;
++  const input=a.inputFields.find(f=>f.id.endsWith('.parentId'));
++  const target=a.inputFields.find(f=>f.id.endsWith('.id'));
++  requireMatch(input||target);
++  const constraint=input?parent({op:'field',id:input.id}):{op:'some',as:'child',collection:{op:'field',id:a.effects[0].fieldId},
++    predicate:all(eq(get('child','id'),{op:'field',id:target.id}),parent(get('child','parentId')))};
++  a.guard=all(a.guard,constraint);
++}
+ // A pending parent is visible only to its creator and the reviewer. Apply
+ // the same parent condition to raw child reads AND writes, including by key.
+ export function restrictPublication(model,policy,revise){
+   const reviewer=model.roles.find(r=>r.name===policy.reviewer);
+@@ -50,15 +76,10 @@
+     }
+     revise('query',before,q);
+   }
+   for(const a of model.actions.filter(a=>a.entityId!=='entity.work.r0')){
+-    const input=a.inputFields.find(f=>f.id.endsWith('.parentId'));
+-    const target=a.inputFields.find(f=>f.id.endsWith('.id'));
+-    requireMatch(input||target);
+     const before=structuredClone(a);
+-    const constraint=input?parent({op:'field',id:input.id}):{op:'some',as:'child',collection:{op:'field',id:a.effects[0].fieldId},
+-      predicate:all(eq(get('child','id'),{op:'field',id:target.id}),parent(get('child','parentId')))};
+-    a.guard=all(a.guard,constraint);revise('action',before,a);
++    protectChildAction(a,parent);revise('action',before,a);
+   }
+ }
+ export function publishDirectly(model,policy,revise){
+   const role=model.roles.find(r=>r.name===policy.reviewer);
+
+--- code\agent-v1\server\core\workspace-change.mjs
++++ code\agent-v1\server\core\workspace-change.mjs
+@@ -1,5 +1,5 @@
+-import {preparePublication,restrictPublication,publishDirectly,publicationRule,scheduleReviews} from './publication-change.mjs';
++import {existingReview,childAccess,protectChildAction,preparePublication,restrictPublication,publishDirectly,publicationRule,scheduleReviews} from './publication-change.mjs';
+ import {explicitInteractionLimit} from '../../ui/shared/workspace-rules.js';
+ import {deriveClaims,interactionTarget,namedInteraction} from '../requirements/space/hci/business-claims.mjs';
+ import {canonicalHash} from '../requirements/identity.mjs';
+ import {splitInputClauses} from '../requirements/space/drafting/draft-schema.mjs';
+@@ -142,8 +142,9 @@
+ }
+ 
+ export function proposeWorkspaceEvolution(base,{text,rule,candidateId}){
+   valid(base.id==='space.llm.workspace'&&rule?.kind==='rules'&&Array.isArray(rule.rules)&&rule.rules.length>=1);
++  const priorReview=existingReview(base);
+   const next=structuredClone(base),model=next.base.model,sourceId=`source.evolution.${candidateId}`;
+   const zh=/\p{Script=Han}/u.test(text),changes=[],modifiedTrajectoryIds=[],addedTrajectoryIds=[],affectedActions=new Set(),affectedQueries=new Set();
+   const revise=(kind,before,value)=>{
+     if(kind!=='trajectory')value.sourceRefs=[...new Set([...(value.sourceRefs??[]),sourceId])];
+@@ -321,9 +322,12 @@
+       const idx=model.queries.length,entityId=`entity.work.r${idx}`,store=`field.work.rows${idx}`,queryId=`query.work.q${idx}`;
+       const addId=`action.work.add${idx}`,prefix=`add${idx}`,childName=op.name.trim();
+       const e0=model.entities[0],q0=model.queries[0],a0=model.actions.find(a=>a.id==='action.work.add0');
+       valid(e0&&q0&&a0);
+-      const readRoles=[...q0.allowedRoles];
++      const inherited=childAccess(q0);
++      // A reviewer may inspect a proposed parent. That alone does not give
++      // them a new role on its discussion or grant them permission to reply.
++      const readRoles=priorReview?q0.allowedRoles.filter(id=>model.roles.find(r=>r.id===id)?.name!==priorReview.reviewer):[...q0.allowedRoles];
+       const writeRoles=op.roles?.length?roleIds(op.roles):[...a0.allowedRoles];
+       valid(writeRoles.length&&writeRoles.every(r=>readRoles.includes(r)));
+       const trackAuthor=needsAuthor||e0.fields[0].valueType.elementType.fields.some(f=>f.id==='author');
+       const cols=[
+@@ -367,8 +371,9 @@
+         businessKey:{scope:entityId,columns:['id']},source:{op:'field',id:store},
+         predicate:{op:'compare',operator:'eq',left:{op:'get',record:{op:'variable',name:rv},fieldId:'parentId'},right:{op:'field',id:parentFilterId}},
+         projection:{op:'record',valueType:structuredClone(elemType),fields:Object.fromEntries(cols.map(c=>[c.id,getVar(rv,c.id)]))},
+         resultType:structuredClone(listType),sourceRefs:[sourceId]};
++      if(inherited)newQuery.visibility=inherited(getVar(rv,'parentId'));
+       if(Array.isArray(newQuery.orderBy))newQuery.orderBy=newQuery.orderBy.map(o=>({...o,fieldId:'id'}));
+       model.queries.push(newQuery);revise('query',null,newQuery);affectedQueries.add(queryId);
+       const addInputs=[
+         {id:`${prefix}.id`,name:zh?'编号':'ID',valueType:textType,nullable:false,nonEmpty:false,sourceRefs:[sourceId]},
+@@ -399,8 +404,9 @@
+         ...Object.fromEntries(userFields.map(f=>[f.colId,{input:`${prefix}.${f.colId}`}])),
+         ...Object.fromEntries(flagDefs.map(f=>[f.colId,{literal:{type:'bool',value:f.initial}}])),
+       };
+       newAdd.effects=[{fieldId:store,value:compileWorkspaceExpr(model,newAdd,{appendRecord:recordExprFields},store)}];
++      protectChildAction(newAdd,inherited);
+       model.actions.push(newAdd);revise('action',null,newAdd);affectedActions.add(newAdd.id);
+       const compiledFlags=[];
+       for(const fd of flagDefs){
+         valid(fd.roles.every(r=>readRoles.includes(r)));
+@@ -415,8 +421,9 @@
+           };
+           compiledAction.guard=compileWorkspaceExpr(model,compiledAction,draftAction.guard);
+           compileNotices(compiledAction,draftAction.notices);
+           compiledAction.effects=draftAction.effects.map(ef=>({fieldId:ef.fieldId,value:compileWorkspaceExpr(model,compiledAction,ef.expr)}));
++          protectChildAction(compiledAction,inherited);
+           model.actions.push(compiledAction);revise('action',null,compiledAction);affectedActions.add(compiledAction.id);
+           compiledNew.push({key,value,action:compiledAction});
+         }
+         compiledFlags.push({colId:fd.colId,initial:fd.initial,ownerOnly:fd.ownerOnly,off:Boolean(fd.clear),actions:compiledNew});
+@@ -617,8 +624,9 @@
+       const trajId=`scenario.rules.${canonicalHash(candidateId).slice(0,10)}`;
+       const proof={id:trajId,name:zh?'新增业务规则与权限边界':'Enforce updated business rules and ownership',
+         description:'Verify new workspace collaboration rules and ownership constraints.',
+         initial:{values:proofInitial},steps:proofSteps.slice(0,8)};
++      if(priorReview)scheduleReviews(proof,model,priorReview);
+       next.trajectories.push(proof);revise('trajectory',null,proof);addedTrajectoryIds.push(trajId);
+     }
+   }
+ 
+
+--- code\agent-v1\ui\shared\linked-display.js
++++ code\agent-v1\ui\shared\linked-display.js
+@@ -14,8 +14,14 @@
+   return hits.length===1?hits[0].queryId:null;
+ }
+ // Classify a presentation change for preview. This never authorizes a write.
+ // The service resolves exact bindings against the current trial and rechecks on adoption.
++// Recognize the *shape* of a follow-up. The model still proposes the noun,
++// fields and role bindings, and the user reviews the candidate before adoption.
++export function relatedEntryRequest(text){
++  if(/[?？]|不(?:要|能|可|允许|需要|用)|无[需须]|禁止|移除|删除|多层|嵌套|导[入出]|批量|\b(?:not|never|without|disable|delete|remove|nested|export|import)\b/iu.test(text))return false;
++  return /每(?:个|条|一项|项|张|本|笔|份|次|场|门|件|位|名)[^，。！？\n]{1,16}(?:下(?:面)?|里面|里|中)(?:也|可以|都能|都|能|允许|要|想|可|再|支持|给它)*(?:写|记录|登记|回复|评论|提交|新建|追加|添加|增加|填)|\b(?:add|record|write|comment|post|reply|attach)\b.{0,48}\b(?:under|on|to|for|in) (?:each|every)\b/iu.test(text);
++}
+ export function displayRequest(text,data){
+   if(data?.mode==='role'&&data?.activity&&typeof text==='string'&&text.trim()){
+     const trimmed=text.trim();
+     const isQuestion=/^(?:请问|能否解释|为什么|怎么理解|是否|哪个|谁|什么|如何理解|我想了解|怎么用|如何使用)/u.test(trimmed)||/[?？]\s*$/u.test(trimmed);
+@@ -35,13 +41,14 @@
+   if(table.parent||table.hierarchy)return null;
+   const policy=publicationDecision(text,data.businessCheck?.publication);
+   if(table.queryId==='query.work.q0'&&policy&&(policy.type==='review'||policy.type==='immediate'||['direct','reviewedPost'].includes(policy.type)&&data.businessCheck?.publication))return 'rules';
+   if(table.queryId==='query.work.q0'&&explicitInteractionLimit(text))return 'rules';
++  if(table.queryId==='query.work.q0'&&relatedEntryRequest(text))return 'rules';
+   if(capacityRequest(text,data))return 'capacity';
+   if(quantityEvidence(text))return null;
+   if(table.queryId==='query.work.q0'&&visualRequest(text))return viewChange(text)?'visual':null;
+   if(designRequest(text,data))return 'design';
+-  if(table.queryId==='query.work.q0'&&!/(?:除外|旧的删|每天|删除历史|批量|导入|导出|\b(?:except|delete old|per day|export|import)\b)/iu.test(text)&&
++  if(table.queryId==='query.work.q0'&&!/(?:[?？]|不要|不需要|不添加|不用|不支持|除外|旧的删|每天|删除历史|批量|导入|导出|\b(?:except|delete old|per day|export|import)\b)/iu.test(text)&&
+     (/(?:不能给自己|自己不能|禁止给自己|不可给自己|不能给本人|每人.*只能.*一次|每个用户.*只能.*一次|同一.*只能.*一次|不可重复|不能重复|仅限本人|只能.*自己的?|取消|撤回|收回|(?:(?:加|新增|增加|支持|允许|添加).{0,10}(?:置顶|加精|收藏|标记|举报|隐藏|评论|回复|点赞|投票))|\b(?:cannot (?:like|vote|endorse) own|forbid self|once per user|only once|owner.?only|withdraw|cancel|unlike)\b)/iu.test(text))&&
+     !/默认.{0,8}(?:看|显示|列出)|只(?:看|能看|允许看)|禁止.{0,5}(?:看|查|浏览)|不可见/iu.test(text))return 'rules';
+   if(/分组|group(?:ed)? by/iu.test(text))return null;
+   const q=data.queries?.find(item=>item.id===table.queryId);
+
+--- code\agent-v1\ui\shared\publication.js
++++ code\agent-v1\ui\shared\publication.js
+@@ -23,9 +23,9 @@
+   const sentences=line.split(/[。！；;\n]+/u).map(s=>s.trim()).filter(Boolean);
+   const layout=/^(?:请)?(?:把|将)?[\p{L}]{0,10}(?:做成|改成|改为|用|采用)(?:列表|卡片|表格)(?:展示|显示|布局)?$/u;
+   const business=sentences.filter(s=>!layout.test(s)||/不|禁止|仅|只|必须|除|限制|不可|审核|登录|权限|才能|看不到|可见/u.test(s));
+   const sentence=business.join('。').replace(/^(?:我们班用的?|给班级用|班级内部用|我们班使用)[，,。]\s*/u,'');
+-  const request=sentence.match(/^([\p{L}]{1,10}?)(?:发布|提交|发出|上传|发|交)(?:的|了)?([\p{L}]{1,12}?)(?:[，,。]\s*|(?:需要|必须|要|须|需)(?:先)?(?:由|经)?|先由|由|经)([\p{L}]{1,9}?)(?:审核|审批|审查|批准|通过)(?:通过)?(之后|以前|后|前)?[，,\s]*(?:(?:其他|别的|其余|别)的?([\p{L}]{1,8}?)|(全班))(才(?:能|可)?(?:看到|看见|查看|浏览|见)|可见|能看到|看不到(?:[，,]通过后其他[\p{L}]{1,8}?能看到)?)(?:。(.+))?$/u);
++  const request=sentence.match(/^([\p{L}]{1,10}?)(?:发布|提交|发出|上传|发|交)(?:的|了)?([\p{L}]{1,12}?)(?:之后|后)?(?:[，,。]\s*|(?:需要|必须|要|须|需)(?:先)?(?:由|经)?|先由|由|经)([\p{L}]{1,9}?)(?:审核|审批|审查|批准|通过)(?:通过)?(之后|以前|后|前)?[，,\s]*(?:(?:其他|别的|其余|别)的?([\p{L}]{1,8}?)|(全班))(才(?:能|可)?(?:看到|看见|查看|浏览|见)|可见|能看到|看不到(?:[，,]通过后其他[\p{L}]{1,8}?能看到)?)(?:。(.+))?$/u);
+   if(request){
+     const [,author,item,reviewer,when,audience,group,outcome,extra]=request;
+     if(/不能|不可|暂时|全部|仅|只在|限定|禁止|不要|还得|至少|必须先/u.test(author+item+reviewer))return null;
+     if(group&&!['学生','同学'].includes(author))return null;
+
+--- code\agent-v1\tests\workspace-followups.test.mjs
++++ code\agent-v1\tests\workspace-followups.test.mjs
+@@ -0,0 +1,58 @@
++import {test} from 'node:test';
++import assert from 'node:assert/strict';
++import {randomUUID} from 'node:crypto';
++import {compileWorkspace} from '../server/core/workspace-draft.mjs';
++import {compileDraft} from '../server/requirements/space/drafting/draft-compiler.mjs';
++import {createSpaceRecord,readSpaceRecord} from '../server/requirements/space/space-store.mjs';
++import {readPrototypeTrial,updatePrototypeTrial,readPrototypeDetail} from '../server/requirements/space/hci/prototype-trials.mjs';
++import {createTempDir,removeTempDir} from './helpers.mjs';
++import {changeLinkedDisplay} from '../server/core/linked-display-change.mjs';
++import {displayRequest} from '../ui/shared/linked-display.js';
++const addReplies='给每条留言添加回复。',review='学生发的留言要老师审核通过，其他同学才能看到。';
++const field=label=>({label,kind:'text',required:true});
++function setup(t){
++ const dir=createTempDir('later-detail-');t.after(()=>removeTempDir(dir));
++ const {draft}=compileWorkspace('我想做一个轻量的留言板软件。',{title:'留言板',summary:'成员能发布和查看留言。',roles:['成员'],trackAuthor:true,layout:'list',records:[
++   {name:'留言',read:['成员'],add:{label:'发布留言',roles:['成员']},fields:[field('内容')],flags:[]}]});
++ createSpaceRecord(dir,compileDraft(draft).space);
++ const read=()=>readPrototypeTrial(dir),change=async(text,proposed)=>{
++   const {revision,hash}=read().working,working={revision,hash};
++   const config={projectId:'fixture',modelClient:{chat:async()=>({content:JSON.stringify({rules:proposed??[{op:'addChild',name:'回复',addLabel:'回复',fields:[field('内容')],roles:['role.r1']}]})})}};
++   const {receipt}=await changeLinkedDisplay(dir,{mode:'preview',working,text},config);
++   assert.equal(read().working.hash,hash);
++   return changeLinkedDisplay(dir,{mode:'adopt',working,text,receipt,requestId:'test.'+randomUUID()},config);
++ };
++ const post=data=>{const {version,revision,roleId,participant}=read();return updatePrototypeTrial(dir,{},{version,expectedRevision:revision,roleId,participant,requestId:'test.'+randomUUID(),...data});};
++ const use=(name,n=1)=>post({kind:'role',roleId:read().roles.find(r=>r.name===name).id,participant:n});
++ const add=(index,key,text,parentId)=>{const op='add'+index;return post({kind:'command',actionId:'action.work.'+op,input:{[op+'.id']:key,[op+'.f1']:text,...(parentId?{[op+'.parentId']:parentId}:{})}});};
++ const details=id=>{const {version,revision}=read();return readPrototypeDetail(dir,{},{table:'query.work.q0',key:JSON.stringify(id),version,revision:String(revision)}).related[0].rows;};
++ const model=()=>readSpaceRecord(dir).space.base.model;
++ return {dir,read,change,add,use,details,model,post};
++}
++for(const text of ['希望大家能在每条留言下面回复。','每条留言下面都能写评论。','在每个项目下记录跟进笔记。','允许在每本书下写摘录。','Let members reply under each message.','Add notes under each project.'])test('a new one-level relationship can be proposed from '+text,()=>{
++ const data={mode:'role',roles:[{id:'member'}],queries:[{id:'query.work.q0',columns:[]}],linkedRecords:{tables:[{queryId:'query.work.q0',related:[],columns:[]}]}};
++ assert.equal(displayRequest(text,data),'rules');
++});
++for(const text of ['可以在每条留言下回复吗？','不要给留言添加回复。','删除每条留言下面的评论。','在每个项目下记录跟进笔记并导出。','每条回复下面再嵌套多层回复。','Please do not add replies under each message.'])test('queries, prohibitions and unrelated work stay out of adding a detail: '+text,t=>{
++ const {read}=setup(t);assert.notEqual(displayRequest(text,read()),'rules');
++});
++for(const order of [[addReplies,review],[review,addReplies]])test('retained posts and child access when '+order.join(' then '),async t=>{
++ const s=setup(t);for(const key of ['A','B'])assert.equal(s.add(0,key,'同名').last.status,'allowed');
++ for(const change of order)await s.change(change);
++ s.use('学生',1);assert.equal(s.read().linkedRecords.tables[0].rows.length,2);
++ assert.equal(s.add(1,'aa','甲的评论','A').last.status,'allowed');
++ assert.equal(s.details('A').length,1);assert.equal(s.details('B').length,0);
++ s.use('学生',2);assert.equal(s.read().linkedRecords.tables[0].rows.length,0);
++ const stamp=s.read().worldHash;assert.equal(s.add(1,'bb','乙的评论','A').last.status,'denied');assert.equal(s.read().worldHash,stamp);
++ s.use('老师');const approve=s.model().actions.find(a=>a.id.startsWith('action.work.set0flag'));
++ assert.equal(s.post({kind:'command',actionId:approve.id,input:{[approve.inputFields[0].id]:'A'}}).last.status,'allowed');
++ s.use('学生',2);assert.deepEqual(s.read().linkedRecords.tables[0].rows.map(r=>r.id),['A']);assert.equal(s.details('A').length,1);
++ assert.equal(s.add(1,'cc','乙的评论','A').last.status,'allowed');assert.equal(s.details('A').length,2);
++ s.use('学生',1);assert.equal(s.details('B').length,0);
++});
++import {publicationDecision} from '../ui/shared/publication.js';
++test('the word after in a submission is a time modifier, not part of the business object',()=>{
++ for(const text of ['我们班用，学生发布留言后要老师审核通过，其他同学才能看到。','学生提交作品之后需要老师审批，其他同学才能看到。']){
++   const p=publicationDecision(text);assert.equal(p.item,text.includes('作品')?'作品':'留言');assert.equal(p.author,'学生');assert.equal(p.reviewer,'老师');
++ }
++});
+
+code/agent-v1/server/core/publication-change.mjs
+1: import {publicationDecision} from '../../ui/shared/publication.js';
+2: import {assertEvolution} from '../requirements/space/hci/evolution-candidate-store.mjs';
+3: 
+4: const requireMatch=ok=>assertEvolution(ok,'EVOLUTION_REQUEST_INVALID','This publication policy needs the full requirements workflow.');
+5: const get=(name,fieldId)=>({op:'get',record:{op:'variable',name},fieldId});
+6: const eq=(left,right)=>({op:'compare',operator:'eq',left,right});
+7: const all=(...args)=>({op:'all',args});
+8: const any=(...args)=>({op:'any',args});
+9: const hasRole=roleId=>({op:'hasRole',roleId});
+10: const source='field.work.rows0';
+11: export function existingReview(space){
+12:   return space.sources.filter(s=>['user_stated','feedback','user_confirmed'].includes(s.kind)).map(s=>publicationDecision(s.text)).findLast(p=>p?.type==='review');
+13: }
+14: export function publicationRule(text,space){
+15:   const prior=existingReview(space);
+16:   const p=publicationDecision(text,prior);
+17:   if(!p||['open','reviewerOpen'].includes(p.type))return null;
+18:   const {model}=space.base,root=model.queries.find(q=>q.id==='query.work.q0');
+19:   requireMatch(root&&(!p.item||root.name.includes(p.item)||p.item.includes(root.name)));
+20:   const direct=['direct','reviewedPost'].includes(p.type);
+21:   if(direct)requireMatch(model.roles.some(r=>r.name===p.reviewer)&&prior?.reviewer===p.reviewer&&(!p.author||p.author===prior.author));
+22:   else requireMatch(p.author!==p.reviewer&&(p.author===p.audience||['学生','同学'].includes(p.author)&&['学生','同学'].includes(p.audience)));
+23:   return {kind:'rules',queryId:root.id,publication:p,rules:direct?[{op:'direct'}]:p.type==='immediate'?[{op:'enableTrackAuthor'}]:[
+24:     {op:'enableTrackAuthor'},{op:'addFlag',queryId:root.id,label:'已通过',set:'审核通过',roles:[p.reviewer]}]};
+25: }
+26: // A single provisional author role retains its id, and with it every existing
+27: // trial author. No existing participant is promoted into the new reviewer role.
+28: export function preparePublication(model,policy,revise){
+29:   const author=model.roles[0],root=model.queries.find(q=>q.id==='query.work.q0');
+30:   requireMatch(model.roles.length===1&&root.allowedRoles.includes(author.id)&&model.queries.every(q=>/^query\.work\.q\d+$/u.test(q.id)));
+31:   requireMatch(!model.actions.some(a=>a.id.startsWith('action.work.set0')));
+32:   const before=structuredClone(author);author.name=policy.author;revise('role',before,author);
+33:   const reviewer={id:'role.r2',name:policy.reviewer,sourceRefs:[]};
+34:   requireMatch(author.id!==reviewer.id);
+35:   model.roles.push(reviewer);revise('role',null,reviewer);
+36:   const original=structuredClone(root);root.allowedRoles.push(reviewer.id);revise('query',original,root);
+37: }
+38: // A new child cannot evaluate parent columns against its own row. Rebind
+39: // the actual parent condition under an explicit join, including for writes.
+40: export function childAccess(root){
+41:   if(root.visibility.op==='literal'&&root.visibility.value===true)return null;
+42:   const underParent=expr=>{
+43:     if(!expr||typeof expr!=='object')return expr;
+44:     if(Array.isArray(expr))return expr.map(underParent);
+45:     if(expr.op==='variable'&&expr.name===root.rowVariable)return {...expr,name:'parent'};
+46:     requireMatch(!expr.as);
+47:     return Object.fromEntries(Object.entries(expr).map(([k,v])=>[k,underParent(v)]));
+48:   };
+49:   const visible=underParent(root.visibility);
+50:   return key=>({op:'some',as:'parent',collection:{op:'field',id:source},predicate:all(eq(get('parent','id'),key),visible)});
+51: }
+52: export function protectChildAction(a,parent){
+53:   if(!parent)return;
+54:   const input=a.inputFields.find(f=>f.id.endsWith('.parentId'));
+55:   const target=a.inputFields.find(f=>f.id.endsWith('.id'));
+56:   requireMatch(input||target);
+57:   const constraint=input?parent({op:'field',id:input.id}):{op:'some',as:'child',collection:{op:'field',id:a.effects[0].fieldId},
+58:     predicate:all(eq(get('child','id'),{op:'field',id:target.id}),parent(get('child','parentId')))};
+59:   a.guard=all(a.guard,constraint);
+60: }
+61: // A pending parent is visible only to its creator and the reviewer. Apply
+62: // the same parent condition to raw child reads AND writes, including by key.
+63: export function restrictPublication(model,policy,revise){
+64:   const reviewer=model.roles.find(r=>r.name===policy.reviewer);
+65:   const approve=model.actions.filter(a=>/^action\.work\.set0flag\d+$/u.test(a.id)&&a.allowedRoles.length===1&&a.allowedRoles[0]===reviewer?.id);
+66:   requireMatch(reviewer&&approve.length===1);
+67:   const flag=approve[0].id.split('set0')[1];
+68:   const visible=name=>any(hasRole(reviewer.id),get(name,flag),eq(get(name,'author'),{op:'actorId'}));
+69:   const parent=key=>({op:'some',as:'parent',collection:{op:'field',id:source},predicate:all(eq(get('parent','id'),key),visible('parent'))});
+70:   for(const q of model.queries){
+71:     const before=structuredClone(q);
+72:     if(q.source.id===source)q.visibility=all(q.visibility,visible(q.rowVariable));
+73:     else{
+74:       requireMatch(q.projection.fields.parentId);
+75:       q.visibility=all(q.visibility,parent(get(q.rowVariable,'parentId')));
+76:     }
+77:     revise('query',before,q);
+78:   }
+79:   for(const a of model.actions.filter(a=>a.entityId!=='entity.work.r0')){
+80:     const before=structuredClone(a);
+81:     protectChildAction(a,parent);revise('action',before,a);
+82:   }
+83: }
+84: export function publishDirectly(model,policy,revise){
+85:   const role=model.roles.find(r=>r.name===policy.reviewer);
+86:   const action=model.actions.find(a=>a.id==='action.work.add0');
+87:   const approvals=model.actions.filter(a=>/^action\.work\.set0flag\d+$/u.test(a.id)&&a.allowedRoles.length===1&&a.allowedRoles[0]===role?.id);
+88:   requireMatch(action&&approvals.length===1&&role&&!action.allowedRoles.includes(role.id));
+89:   const id=approvals[0].id.split('set0')[1],row=action.effects.find(e=>e.fieldId===source)?.value?.right?.items[0]?.fields;
+90:   requireMatch(row?.[id]?.op==='literal'&&row[id].value===false);
+91:   const before=structuredClone(action);action.allowedRoles.push(role.id);
+92:   if(policy.type==='direct')row[id]=hasRole(role.id);
+93:   revise('action',before,action);
+94: }
+95: 
+96: // An earlier cross-author reply used to be a valid example. Keep the reply
+97: // and the original author; insert the prerequisite review into that example.
+98: export function scheduleReviews(scenario,model,policy){
+99:   const review=model.actions.find(a=>/^action\.work\.set0flag\d+$/u.test(a.id)&&a.allowedRoles.includes(model.roles.find(r=>r.name===policy.reviewer).id));
+100:   const flag=review.id.split('set0')[1],steps=[];
+101:   const committed=new Set();
+102:   for(const step of scenario.steps){
+103:     const world=step.expect?.state;
+104:     const parentId=Object.entries(step.input??{}).find(([id])=>id.endsWith('.parentId'))?.[1];
+105:     if(parentId&&step.expect?.status==='allowed'&&!committed.has(parentId)){
+106:       const before=structuredClone(steps.at(-1)?.expect?.state??scenario.initial?.values);
+107:       const target=before?.[source]?.find(row=>row.id===parentId);
+108:       requireMatch(target);
+109:       if(!target[flag]){
+110:         target[flag]=true;
+111:         steps.push({id:`step.review.${step.id}`,label:review.name,kind:'action',actionId:review.id,entityId:review.entityId,
+112:           actorRoles:[review.allowedRoles[0]],actorId:`actor.reviewer.${review.allowedRoles[0]}`,input:{[review.inputFields[0].id]:parentId},expect:{status:'allowed',state:before}});
+113:       }
+114:       committed.add(parentId);
+115:     }
+116:     for(const row of world?.[source]??[])if(committed.has(row.id))row[flag]=true;
+117:     steps.push(step);
+118:   }
+119:   scenario.steps=steps;
+120: }

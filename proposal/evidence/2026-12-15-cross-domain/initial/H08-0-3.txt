@@ -1,0 +1,166 @@
+{
+  "obligations": [
+    {
+      "id": "ob.order-intake",
+      "clauseIds": ["clause.source.user.1.0.46"],
+      "kind": "behavior",
+      "actors": ["Four-person moving team", "System"],
+      "summary": "Record each incoming moving order in the system.",
+      "constraint": "The four-person moving team must be able to enter incoming same-city moving orders into the system.",
+      "sourceQuote": "接单"
+    },
+    {
+      "id": "ob.vehicle-dispatch",
+      "clauseIds": ["clause.source.user.1.0.46"],
+      "kind": "behavior",
+      "actors": ["Four-person moving team", "System"],
+      "summary": "Record vehicle dispatch for moving orders.",
+      "constraint": "The system must support assigning and recording a vehicle dispatch from the team's two vehicles.",
+      "sourceQuote": "派车"
+    },
+    {
+      "id": "ob.carton-collection",
+      "clauseIds": ["clause.source.user.1.0.46"],
+      "kind": "behavior",
+      "actors": ["Four-person moving team", "System"],
+      "summary": "Record carton collection by the moving team.",
+      "constraint": "The system must support recording carton collection without assuming whether that event creates a customer charge.",
+      "sourceQuote": "领纸箱"
+    },
+    {
+      "id": "ob.final-payment-calculation",
+      "clauseIds": ["clause.source.user.1.0.46"],
+      "kind": "behavior",
+      "actors": ["System", "Four-person moving team"],
+      "summary": "Calculate the final payment for an order.",
+      "constraint": "The system must support calculating the remaining payment due for an order from recorded financial information.",
+      "sourceQuote": "算尾款"
+    },
+    {
+      "id": "ob.order-linked-integration",
+      "clauseIds": ["clause.source.user.1.0.46"],
+      "kind": "invariant",
+      "actors": ["System"],
+      "summary": "Keep order intake, dispatch, carton collection, and final-payment information connected in one system instead of independent records.",
+      "constraint": "Related order, dispatch, carton, and payment records must share a traceable order context within the integrated system.",
+      "sourceQuote": "接单、派车、领纸箱、算尾款各记各的，想串成一个小系统少漏账"
+    },
+    {
+      "id": "ob.missed-account-reduction",
+      "clauseIds": ["clause.source.user.1.0.46"],
+      "kind": "quality",
+      "actors": ["System"],
+      "summary": "The integrated workflow should reduce missed account entries.",
+      "constraint": "The system should make linked order activity and unsettled final-payment work visible enough that account items are less likely to be omitted.",
+      "sourceQuote": "少漏账"
+    }
+  ],
+  "gaps": [
+    {
+      "id": "gap.carton-financial-treatment",
+      "question": "When team members collect cartons, does that create a customer charge, a refundable deposit, or only an inventory movement?",
+      "reason": "The supplied clause links carton collection with order and final-payment records but does not say whether cartons affect money. Defaulting cartons to always billable or always free could misstate the final payment, although a configurable charge flag can preserve both possibilities pending confirmation.",
+      "kind": "user-fact",
+      "required": false,
+      "options": [
+        {
+          "id": "billable-charge",
+          "label": "Charge for cartons",
+          "text": "Carton collection adds a customer charge to the order and is included when the final payment is calculated."
+        },
+        {
+          "id": "refundable-deposit",
+          "label": "Refundable deposit",
+          "text": "Carton collection records a refundable deposit tracked separately from the moving-service balance."
+        },
+        {
+          "id": "inventory-only",
+          "label": "Inventory only",
+          "text": "Carton collection changes inventory records but adds no customer charge or deposit."
+        }
+      ]
+    },
+    {
+      "id": "gap.final-balance-basis",
+      "question": "How should the system determine the final payment for an order?",
+      "reason": "The supplied clause requires calculation of the final payment but does not define its inputs or whether staff may override the result. A configurable calculation model can preserve the obligation while this business rule remains unconfirmed.",
+      "kind": "user-fact",
+      "required": false,
+      "options": [
+        {
+          "id": "itemized-formula",
+          "label": "Itemized formula",
+          "text": "The system adds the agreed order price and recorded extra charges, subtracts recorded deposits or payments, and shows the remaining balance."
+        },
+        {
+          "id": "manual-total-and-receipts",
+          "label": "Manual total and receipts",
+          "text": "Staff enter the total amount due and each received payment; the system subtracts payments and shows the remaining balance."
+        },
+        {
+          "id": "itemized-with-adjustment",
+          "label": "Itemized with audited adjustment",
+          "text": "The system calculates from itemized amounts, while authorized staff can enter an adjustment with a reason retained in the order history."
+        }
+      ]
+    },
+    {
+      "id": "gap.record-edit-permissions",
+      "question": "Which team members should be allowed to create or change order, dispatch, carton, and payment records?",
+      "reason": "The supplied clause describes four team members and linked records but does not assign record permissions. Shared access with an audit trail is a bounded default, but the team's accountability rule remains a business choice.",
+      "kind": "user-fact",
+      "required": false,
+      "options": [
+        {
+          "id": "all-four-shared",
+          "label": "All four may edit",
+          "text": "Any of the four team members can create or change records, and the system retains an audit trail of who changed what."
+        },
+        {
+          "id": "assigned-owner-only",
+          "label": "Assigned owner only",
+          "text": "Only the team member assigned to a record can change it; the other members can view it."
+        },
+        {
+          "id": "shared-with-approval",
+          "label": "Edit with approval",
+          "text": "Any team member may propose a change, but another team member must approve it before it takes effect."
+        }
+      ]
+    }
+  ],
+  "knowledgeQuestions": [],
+  "decisions": [
+    {
+      "text": "Use the order as the shared reference that links dispatch, carton-collection, and payment records while keeping each record type distinct.",
+      "rationale": "The stated problem is that the activities are currently recorded separately; a common order reference connects them without discarding each activity's own details.",
+      "sourceQuote": "现在接单、派车、领纸箱、算尾款各记各的，想串成一个小系统少漏账"
+    },
+    {
+      "text": "Provide an order-level view showing dispatch, carton, and payment status so incomplete or unsettled orders can be followed up.",
+      "rationale": "Making the linked status of each order visible directly supports the stated aim of reducing missed account entries.",
+      "sourceQuote": "想串成一个小系统少漏账"
+    },
+    {
+      "text": "For each dispatch, let staff select one of the team's two vehicles and assign one of the four team members as the responsible person.",
+      "rationale": "The source states that the operation has four people and two vehicles and separately requires dispatch records, so each dispatch can preserve that operating context.",
+      "sourceQuote": "我们四个人两辆车做同城搬家，现在接单、派车"
+    },
+    {
+      "text": "Store carton quantity and an optional customer-charge amount on each carton-collection record rather than assuming cartons are always billable or always free.",
+      "rationale": "This bounded design preserves inventory-only, chargeable, and deposit-related interpretations until the business rule is confirmed.",
+      "sourceQuote": "领纸箱"
+    },
+    {
+      "text": "Show the current unpaid balance and payment status separately from individual payment entries.",
+      "rationale": "A visible outstanding balance supports final-payment work regardless of whether the total is entered manually or derived from itemized charges.",
+      "sourceQuote": "算尾款"
+    }
+  ],
+  "clauseStatuses": [
+    {
+      "clauseId": "clause.source.user.1.0.46",
+      "status": "covered"
+    }
+  ]
+}

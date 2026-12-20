@@ -1,0 +1,39 @@
+{
+  "id": "handler",
+  "mode": "live",
+  "selected": {
+    "provider": "deepseek-official",
+    "model": "deepseek-flash",
+    "reasoningEffort": "high"
+  },
+  "simulation": true,
+  "approvals": 0,
+  "calls": 1,
+  "extraRequests": 0,
+  "started": "2026-12-20T12:46:39.184Z",
+  "pid": "p_20261220_975ce5",
+  "answer": "仅提交人和实际结单的维修员可以查看",
+  "prompt": "c361856eb408ad550f4c5f0f91842ac4c1413358cbabbc7c26d74b50dcfd612a",
+  "tokens": 6167,
+  "observed": null,
+  "content": "{\n  \"rules\": {\n    \"title\": \"设备维修工单看板\",\n    \"summary\": \"员工提交设备名称和故障，生成待结单工单；待结单期间员工和维修员均可查看。维修员结单时记录实际结单人，且同一工单只能结单一次。结单后仅提交该工单的员工和实际结单的维修员可查看，其他员工和维修员均不可查看或再次结单。\",\n    \"roles\": [\"员工\", \"维修员\"],\n    \"tables\": [\n      {\n        \"key\": \"workOrders\",\n        \"label\": \"维修工单\",\n        \"fields\": [\n          {\"key\": \"deviceName\", \"label\": \"设备名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"fault\", \"label\": \"故障\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"待结单\"},\n          {\"key\": \"submitter\", \"label\": \"提交人\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"closer\", \"label\": \"结单维修员\", \"type\": \"text\", \"default\": \"\"}\n        ],\n        \"read\": [\"员工\", \"维修员\"],\n        \"visibility\": {\n          \"authorField\": \"submitter\",\n          \"holderField\": \"closer\",\n          \"roleWhen\": [\n            {\n              \"roles\": [\"员工\", \"维修员\"],\n              \"field\": \"status\",\n              \"values\": [\"待结单\"]\n            }\n          ]\n        }\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"create\",\n        \"label\": \"提交维修工单\",\n        \"roles\": [\"员工\"],\n        \"inputs\": [\n          {\"key\": \"deviceName\", \"label\": \"设备名\", \"type\": \"text\"},\n          {\"key\": \"fault\", \"label\": \"故障\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(deviceName)\", \"message\": \"设备名不能为空\"},\n          {\"when\": \"nonBlank(fault)\", \"message\": \"故障不能为空\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"workOrders\",\n            \"values\": {\n              \"deviceName\": \"deviceName\",\n              \"fault\": \"fault\",\n              \"submitter\": \"actorId\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"close\",\n        \"label\": \"结单\",\n        \"roles\": [\"维修员\"],\n        \"inputs\": [\n          {\"key\": \"workOrderId\", \"label\": \"工单\", \"type\": \"text\", \"ref\": \"workOrders\"}\n        ],\n        \"checks\": [\n          {\n            \"when\": \"find(workOrders, r => r.id == workOrderId).status == '待结单'\",\n            \"message\": \"该工单已结单，不能重复结单\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"workOrders\",\n            \"where\": \"id == workOrderId\",\n            \"set\": {\n              \"status\": \"已结单\",\n              \"closer\": \"actorId\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"closed_has_closer\",\n        \"label\": \"待结单工单尚无结单人，已结单工单必须记录实际结单维修员\",\n        \"when\": \"every(workOrders, r => (r.status == '待结单' && r.closer == '') || (r.status == '已结单' && nonBlank(r.closer)))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"员工提交后由维修员结单\",\n        \"steps\": [\n          {\n            \"actor\": \"员工甲\",\n            \"role\": \"员工\",\n            \"action\": \"create\",\n            \"input\": {\n              \"id\": \"WO-1001\",\n              \"deviceName\": \"数控机床\",\n              \"fault\": \"主轴异响\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"维修员乙\",\n            \"role\": \"维修员\",\n            \"action\": \"close\",\n            \"input\": {\"workOrderId\": \"WO-1001\"},\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"已结单工单不能由另一名维修员再次结单\",\n        \"steps\": [\n          {\n            \"actor\": \"员工甲\",\n            \"role\": \"员工\",\n            \"action\": \"create\",\n            \"input\": {\n              \"id\": \"WO-2001\",\n              \"deviceName\": \"空压机\",\n              \"fault\": \"压力不足\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"维修员乙\",\n            \"role\": \"维修员\",\n            \"action\": \"close\",\n            \"input\": {\"workOrderId\": \"WO-2001\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"维修员丙\",\n            \"role\": \"维修员\",\n            \"action\": \"close\",\n            \"input\": {\"workOrderId\": \"WO-2001\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+  "status": "prototype",
+  "audit": {
+    "ok": true,
+    "checked": [],
+    "independentVerification": false
+  },
+  "space": "space.llm.rules",
+  "roles": [
+    "员工",
+    "维修员"
+  ],
+  "commands": [
+    "提交维修工单",
+    "结单"
+  ],
+  "access": [
+    null
+  ],
+  "ms": 16286
+}

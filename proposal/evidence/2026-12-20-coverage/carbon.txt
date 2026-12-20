@@ -1,0 +1,92 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+请用 Carbon High 独立讨论架构，直接中文 700 字以内。AISEP 是用户从短句到试用原型，再到确认后生成应用的电脑浏览器工具。设计原则：不要固定模板限制意图，不为每个行业写规则，不问已经说清的业务，不让用户核对技术清单。上一轮我们把用户原话先抽成独立的预期，再绑定到编译后的 RDL 命令和授权查询，不依赖作者的例子；通过、失败、未测在中栏逐项显示，试用不调用模型。当前已经用开发对照证明严重缺口：一个条件通过，未提取的第二个条件却消失；先定死3和7两笔样本，用户说每单最多5时，去掉上限反而通过，加对上限却被错杀。请找出可落地的通用解，批判下述方案并建议最重要的三个反例，特别注意用户反馈改口/例外。不要泛泛而谈。
+设想：对组合声明，先从可追溯原话分解出按需核对的约束，一个声明只认领原文中与所测语义对应的短语，不认领整句；剩下有业务限制的原文片段显式归为未核实，只展示一行和按需展开，绝不自动问。能执行的条件要组合成合法的数据域，在域内选不同点测派生金额，上下界内外各试，支持已明确的重复提交约束；不能执行的条件不能由无关通过遮掉。候选规则或其示例不能决定期望。成本不希望新加模型调用。如何避免做成行业关键词堆叠、如何避免未测噪声和副作用？
+原始对照 (人工构造，列为输入、预期、当前)：
+['打印店的订单按待印→印好→取走的顺序走，取走时按实际打印页数收钱，每页 2 元。\n店员操作，取走时录入实际打印页数，页数是正整数。', 'passed', 'passed']
+['打印店的订单按待印→印好→取走的顺序走，取走时按实际打印页数收钱，每页 2 元。\n店员操作，取走时录入实际打印页数，页数是正整数。每单最多5页。', 'failed', 'passed']
+['打印店的订单按待印→印好→取走的顺序走，取走时按实际打印页数收钱，每页 2 元。\n店员操作，取走时录入实际打印页数，页数是正整数。每单最多5页。', 'passed', 'failed']
+['打印店的订单按待印→印好→取走的顺序走，取走时按实际打印页数收钱，每页 2 元。\n店员操作，取走时录入实际打印页数，页数是正整数。每单至少4页。', 'passed', 'failed']
+['打印店的订单按待印→印好→取走的顺序走，取走时按实际打印页数收钱，每页 2 元。\n店员操作，取走时录入实际打印页数，页数是正整数。每单至少4页，最多5页。', 'passed', 'failed']
+['打印店的订单按待印→印好→取走的顺序走，取走时按实际打印页数收钱，每页 2 元。\n店员操作，取走时录入实际打印页数，页数是正整数。每单最多5页。', 'failed', 'failed']
+['打印店的订单按待印→印好→取走的顺序走，取走时按实际打印页数收钱，每页 2 元。\n店员操作，取走时录入实际打印页数，页数是正整数。每单最多5页，结算前必须由另外一人复核。', 'unmeasured', 'failed']
+['打印店的订单按待印→印好→取走的顺序走，取走时按实际打印页数收钱，每页 2 元。\n店员操作，取走时录入实际打印页数，页数是正整数。同一笔订单不能重复取走。', 'failed', 'passed']
+['打印店的订单按待印→印好→取走的顺序走，取走时按实际打印页数收钱，每页 2 元。\n店员操作，取走时录入实际打印页数，页数是正整数。同一笔订单不能重复取走。', 'passed', 'passed']
+['打印店的订单按待印→印好→取走的顺序走，取走时按实际打印页数收钱，每页 2 元。\n店员操作，取走时录入实际打印页数，页数是正整数。所有退款都必须经主管审核。', 'unmeasured', 'passed']
+['打印店的订单按待印→印好→取走的顺序走，取走时按实际打印页数收钱，每页 2 元。\n店员操作，取走时录入实际打印页数，页数是正整数。已取走的订单不能再改价。', 'unmeasured', 'passed']
+['给陶艺教室做个作品寄存登记。记下寄存日期，寄存当天算第1天，满7天才可以标为逾期，不能提前标。逾期后必须通知寄存人。', 'unmeasured', 'passed']
+['给陶艺教室做个作品寄存登记。记下寄存日期，寄存当天算第1天，满7天才可以标为逾期，不能提前标。', 'passed', 'passed']
+现状判据：
+(messages){
+  const sources=messages.filter(s=>['user_stated','user_answer','user_confirmed','feedback'].includes(s?.kind)&&
+    s.confirmed!==false&&s.role!=='assistant'&&typeof s.text==='string'&&s.text.trim());
+  const all=sources.map(s=>s.text).join('\n');
+  const results=calendarClaims(sources);
+  let price,volume,charge;
+  for(const s of sources){
+    const text=s.text,edit=s.kind==='feedback',ambiguous=unsupported.test(text);
+    if(ambiguous&&edit)for(const claim of [volume,price,charge])if(claim)claim.uncertain=true;
+    const minimum=[...text.matchAll(quantity)];
+    if(minimum.length){const [,n,unit,action]=minimum[0];
+      volume=fact(s,'quantityBoundary',{limit:Number(n),unit,action},ambiguous||minimum.length!==1||!Number(n));}
+    const rates=[...text.matchAll(rate)],timed=[...text.matchAll(timeRate)];
+    if(rates.length){
+      const [,unit,n]=rates[0];
+      const steps=/(?:按|从|^|[，。\s])([\p{Script=Han}]{1,10})\s*→\s*([\p{Script=Han}]{1,10})\s*→\s*([\p{Script=Han}]{1,10}?)(?=的?顺序|[，。\s]|$)/u.exec(all);
+      price=fact(s,'unitRate',{unit,rate:Number(n),positive:/正整数|必须大于\s*0/u.test(all),...(steps?{stages:[steps[1].split('按').at(-1),steps[2],steps[3]]}:{})},
+        ambiguous||rates.length!==1||!Number(n)||!!price&&(!edit||price.condition.unit!==unit)||/折扣|封顶|阶梯|起步|另收|加收|免费|优惠|不足/u.test(all));
+    }else if(price&&edit&&/单价|价格|元|计费|收费/u.test(text))price.uncertain=true;
+    if(timed.length&&/实际(?:使用|用时|时长)/u.test(all)){
+      const [,unit,n]=timed[0],block=unit==='半小时'?30:parseInt(unit,10);
+      charge=fact(s,'timeCharge',{block,rate:Number(n),...recordedTimes(all)},ambiguous||timed.length!==1||!Number(n)||!block||block>120||
+        !/(?:不足|不满).{1,10}(?:算|按)|向上取整|进位/u.test(all)||/折扣|封顶|阶梯|起步|加收|优惠/u.test(all));
+    }else if(charge&&edit&&/单价|价格|元|计费|收费/u.test(text))charge.uncertain=true;
+  }
+  if(volume)results.push(volume);
+  if(price)results.push(price);
+  if(charge&&/预约|预订|约时间/u.test(all))results.push(charge);
+  const booking=bookingFacts(sources);
+  if(booking)results.push(fact(booking.source,'releaseWindow',booking.condition,booking.uncertain));
+  return results;
+}
+
+// Fix the probes and values before locating any action. A partial result is
+// never valid, including when an old receipt has lost just one observation.
+export function expectedOutcomes(kind,c){
+  switch(kind){
+    case 'calendarBoundary':return {early:'denied',due:'allowed',later:'allowed',tomorrow:'allowed'};
+    case 'quantityBoundary':return {early:'denied',due:'allowed',later:'allowed'};
+    case 'calendarHistory':return {early:'denied',pending:'allowed',tomorrow:'allowed',completed:'retained'};
+    case 'unitRate':return {...(c.stages?{skip:'denied'}:{}),...(c.positive?{zero:'denied'}:{}),first:3*c.rate,second:7*c.rate};
+    case 'timeCharge':return {first:c.rate,second:2*c.rate};
+    case 'releaseWindow':return {before:'denied',after:c.policy==='keep'?'denied':'allowed',
+      ...(c.policy==='keep'?{beforeEnd:'denied',...(c.afterEnd?{cleaning:'denied'}:{})}:{}),available:'allowed'};
+  }
+}
+
+现状执行：
+(r,claim,world,row){
+  const c=claim.condition,t=tableFor(r,claim);
+  const billed=one([t.create,...t.updates].filter(o=>o.fields.some(f=>unitName(f.name,c.unit)&&f.valueType.kind==='integer')));
+  const qty=one(billed.fields.filter(f=>unitName(f.name,c.unit)&&f.valueType.kind==='integer'));
+  const money=t.column(name=>amount.test(name)),quantity=t.column(name=>unitName(name,c.unit));
+  const stageColumn=c.stages&&t.column(name=>stage.test(name));
+  const ready=c.stages&&one(t.updates.filter(o=>o.action.name.includes(c.stages[1])));
+  if(c.stages&&(!billed.action.name.includes(c.stages[2])||billed===t.create))stop('binding');
+  const s=session(r,t,[t.create,billed,...(ready?[ready]:[])],world,row);
+  const extra=Object.fromEntries(t.create.fields.filter(f=>f.valueType.kind==='integer'&&/预估|预计|计划/u.test(f.name)).map(f=>[f.id,11]));
+  row.bound=true;row.operationId=billed.action.id;
+  if(billed!==t.create)for(const id of ['A','B']){
+    const record=s.run(t.create,id,extra);if(ready)check(record[stageColumn]===c.stages[0],'wrong-result');
+  }
+  const bill=(id,n,result)=>s.run(billed,id,{...(billed===t.create?extra:{}),[qty.id]:n},result);
+  if(ready){row.at='skip';row.probes.skip=bill('A',3,'denied');}
+  for(const [at,id,n] of [['first','A',3],['second','B',7]]){
+    row.at=at;
+    if(ready)check(s.run(ready,id)[stageColumn]===c.stages[1],'wrong-result');
+    if(id==='A'&&c.positive){row.at='zero';row.probes.zero=bill(id,0,'denied');row.at=at;}
+    const result=bill(id,n,'allowed');
+    if(ready)check(result[stageColumn]===c.stages[2],'wrong-result');
+    check(result[quantity]===n,'wrong-input');row.probes[at]=result[money];
+  }
+}
+

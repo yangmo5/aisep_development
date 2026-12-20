@@ -1,0 +1,185 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "property.unit.catalog.preservation",
+  "declarationsHash": "6841c66aa8edd1f67078bcaafce94033358aa90c87d11273177f305a04e1dceb",
+  "nodes": [
+    {
+      "id": "n0",
+      "op": "every",
+      "from": "n1",
+      "as": "row",
+      "where": "n12"
+    },
+    {
+      "id": "n1",
+      "op": "field",
+      "fieldId": "field.catalogRevisions.rows"
+    },
+    {
+      "id": "n2",
+      "op": "var",
+      "name": "row"
+    },
+    {
+      "id": "n3",
+      "op": "get",
+      "record": "n2",
+      "fieldId": "distributed"
+    },
+    {
+      "id": "n4",
+      "op": "literal",
+      "type": "bool",
+      "value": true
+    },
+    {
+      "id": "n5",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n3",
+      "right": "n4"
+    },
+    {
+      "id": "n6",
+      "op": "get",
+      "record": "n2",
+      "fieldId": "catalogKey"
+    },
+    {
+      "id": "n7",
+      "op": "nonBlank",
+      "arg": "n6"
+    },
+    {
+      "id": "n8",
+      "op": "get",
+      "record": "n2",
+      "fieldId": "content"
+    },
+    {
+      "id": "n9",
+      "op": "nonBlank",
+      "arg": "n8"
+    },
+    {
+      "id": "n10",
+      "op": "and",
+      "args": [
+        "n7",
+        "n9"
+      ]
+    },
+    {
+      "id": "n11",
+      "op": "not",
+      "arg": "n5"
+    },
+    {
+      "id": "n12",
+      "op": "or",
+      "args": [
+        "n11",
+        "n10"
+      ]
+    }
+  ],
+  "actions": [],
+  "queries": [],
+  "scenarios": [
+    {
+      "id": "scenario.catalog.preserveDistributedRevision",
+      "name": "Distributed catalog revision remains retrievable after later revision",
+      "steps": [
+        {
+          "id": "step.catalog.preservation.createFirst",
+          "label": "Create the first catalog revision",
+          "actionId": "action.catalog.createRevision",
+          "actorId": "actor.catalog.editor.1",
+          "input": {
+            "input.action.catalog.createRevision.catalogKey": "exhibition-catalog-2025",
+            "input.action.catalog.createRevision.revision": 1,
+            "input.action.catalog.createRevision.content": "First exhibition catalog edition"
+          },
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.catalogRevisions.rows": [
+                {
+                  "catalogKey": "exhibition-catalog-2025",
+                  "revision": 1,
+                  "content": "First exhibition catalog edition",
+                  "distributed": false
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "step.catalog.preservation.distributeFirst",
+          "label": "Distribute the first catalog revision",
+          "actionId": "action.catalog.distributeRevision",
+          "actorId": "actor.catalog.editor.1",
+          "input": {
+            "input.action.catalog.distributeRevision.catalogKey": "exhibition-catalog-2025",
+            "input.action.catalog.distributeRevision.revision": 1
+          },
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.catalogRevisions.rows": [
+                {
+                  "catalogKey": "exhibition-catalog-2025",
+                  "revision": 1,
+                  "content": "First exhibition catalog edition",
+                  "distributed": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "step.catalog.preservation.createLater",
+          "label": "Create a later revised catalog edition",
+          "actionId": "action.catalog.createRevision",
+          "actorId": "actor.catalog.editor.1",
+          "input": {
+            "input.action.catalog.createRevision.catalogKey": "exhibition-catalog-2025",
+            "input.action.catalog.createRevision.revision": 2,
+            "input.action.catalog.createRevision.content": "Revised exhibition catalog edition"
+          },
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.catalogRevisions.rows": [
+                {
+                  "catalogKey": "exhibition-catalog-2025",
+                  "revision": 1,
+                  "content": "First exhibition catalog edition",
+                  "distributed": true
+                },
+                {
+                  "catalogKey": "exhibition-catalog-2025",
+                  "revision": 2,
+                  "content": "Revised exhibition catalog edition",
+                  "distributed": false
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "invariant.catalog.distributedPreserved",
+      "text": "Every saved catalog revision marked as distributed has a nonblank catalog key and nonblank content so the sent old version remains retrievable.",
+      "kind": "business-policy",
+      "violationPolicy": "reject",
+      "sourceIds": [
+        "source.user.1"
+      ],
+      "condition": "n0"
+    }
+  ]
+}

@@ -1,0 +1,233 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Local defect board for playtest issue workflow",
+    "scope": {
+      "description": "A local defect board for a small game, limited to registering, claiming, repairing, and tester retesting playtest-discovered defects."
+    },
+    "entities": [
+      {
+        "id": "entity.defectBoard",
+        "name": "Local defect board",
+        "fields": [
+          {
+            "id": "field.defectBoard.defects",
+            "name": "Registered defects",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "defectNumber",
+                  "name": "Defect number",
+                  "type": "integer"
+                },
+                {
+                  "id": "summary",
+                  "name": "Defect summary",
+                  "type": "text"
+                },
+                {
+                  "id": "version",
+                  "name": "Version",
+                  "type": "text"
+                },
+                {
+                  "id": "module",
+                  "name": "Module",
+                  "type": "text"
+                },
+                {
+                  "id": "severity",
+                  "name": "Severity",
+                  "type": "text"
+                },
+                {
+                  "id": "steps",
+                  "name": "Reproduction steps",
+                  "type": "text"
+                },
+                {
+                  "id": "submitter",
+                  "name": "Submitter",
+                  "type": "text"
+                },
+                {
+                  "id": "status",
+                  "name": "Status",
+                  "type": "text"
+                },
+                {
+                  "id": "assignee",
+                  "name": "Assignee",
+                  "type": "text"
+                },
+                {
+                  "id": "retester",
+                  "name": "Retester",
+                  "type": "text"
+                },
+                {
+                  "id": "retestPassed",
+                  "name": "Retest passed",
+                  "type": "bool"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.defectBoard.nextDefectNumber",
+            "name": "Next defect number",
+            "type": "integer",
+            "default": 1,
+            "minimum": 1
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.developer",
+        "name": "Developer"
+      },
+      {
+        "id": "role.tester",
+        "name": "Tester"
+      }
+    ],
+    "holes": [],
+    "notes": [
+      "Severity literals: input.severity and persisted column defects.severity accept exactly \"阻断\", \"严重\", and \"一般\". Store the accepted source value verbatim; no English alias or other value is accepted.",
+      "Status text: persisted column defects.status is \"registered\" on creation, \"claimed\" after claim, \"pending_retest\" after repair, \"已重开\" after a failed retest (exact source literal), and \"closed\" after a passing retest. No caller supplies status directly.",
+      "Defect identifier: persisted integer key defects.defectNumber and field.defectBoard.nextDefectNumber start at 1 and increment by one per registration. Display as \"BUG-\" plus four zero-padded digits, so the first identifier is \"BUG-0001\"; the formatted label is not stored as separate text.",
+      "Registration records summary, version, module, steps, and submitter identity, but no nonblank, format, or length rule is specified for those text values; preserve their accepted text verbatim. Severity alone has the enumerated restriction.",
+      "Trusted identities: registration stores authenticated actor identity in defects.submitter; claim stores it in defects.assignee; retest stores it in defects.retester and the Boolean result in defects.retestPassed. Retest must deny when that actor equals defects.assignee, even if the actor also holds role.tester."
+    ],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "goal",
+        "targetStage": "interaction",
+        "interpretation": "The small-game team wants a local defect board to replace issues buried in chat and to support registering, claiming, repairing, and retesting playtest-discovered defects.",
+        "objectRefs": [
+          "goal.main",
+          "entity.defectBoard",
+          "action.defect.register",
+          "action.defect.claim",
+          "action.defect.fix",
+          "action.defect.retest",
+          "query.defect.board"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "A developer may not close a defect on their own (\"开发不能自己关闭\"); closure of a defect requires a tester to complete a passing retest (\"必须测试员复测通过\").",
+        "objectRefs": [
+          "action.defect.retest",
+          "role.developer",
+          "role.tester",
+          "invariant.defect.tester-verified-closure",
+          "scenario.defect.developer-cannot-retest",
+          "scenario.defect.assignee-cannot-self-retest"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "When a retest does not pass (\"复测不通过\"), the defect enters the \"已重开\" status and keeps its original assignee (\"保留原负责人\"), who continues to repair it (\"由他继续修\").",
+        "objectRefs": [
+          "action.defect.retest",
+          "action.defect.fix",
+          "role.developer",
+          "invariant.defect.reopened-retains-owner",
+          "scenario.defect.failed-retest-reopens",
+          "field.defectBoard.defects"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "interaction",
+        "interpretation": "Registering a defect captures the defect summary (\"缺陷简述\"), version (\"版本\"), module (\"模块\"), severity (\"严重级别\") restricted to \"阻断\", \"严重\", or \"一般\", reproduction steps (\"复现步骤\"), and submitter (\"提交人\").",
+        "objectRefs": [
+          "action.defect.register",
+          "field.defectBoard.defects",
+          "scenario.defect.registration-validation-rejected",
+          "query.defect.board"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Defect identifiers follow the \"BUG-0001\" format and increase by one for each subsequent registration, starting at \"BUG-0001\".",
+        "objectRefs": [
+          "action.defect.register",
+          "field.defectBoard.nextDefectNumber",
+          "field.defectBoard.defects",
+          "scenario.defect.successful-retest-closes"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.defect-intake",
+      "actionIds": [
+        "action.defect.register"
+      ],
+      "queryIds": [
+        "query.defect.board"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.43.80",
+        "clause.source.user.intakeAnswers.80.94"
+      ]
+    },
+    {
+      "id": "unit.defect-resolution",
+      "actionIds": [
+        "action.defect.claim",
+        "action.defect.fix",
+        "action.defect.retest"
+      ],
+      "queryIds": [],
+      "dependsOn": [
+        "unit.defect-intake"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.19",
+        "clause.source.user.intakeAnswers.19.43"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.defect-workflow",
+      "invariantIds": [
+        "invariant.defect.tester-verified-closure",
+        "invariant.defect.reopened-retains-owner"
+      ],
+      "scenarioIds": [
+        "scenario.defect.successful-retest-closes",
+        "scenario.defect.failed-retest-reopens",
+        "scenario.defect.developer-cannot-retest",
+        "scenario.defect.assignee-cannot-self-retest",
+        "scenario.defect.registration-validation-rejected"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.19",
+        "clause.source.user.intakeAnswers.19.43",
+        "clause.source.user.intakeAnswers.43.80",
+        "clause.source.user.intakeAnswers.80.94"
+      ]
+    }
+  ]
+}

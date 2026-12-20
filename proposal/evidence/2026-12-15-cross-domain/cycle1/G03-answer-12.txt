@@ -1,0 +1,346 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "property.unit.defect.lifecycle",
+  "declarationsHash": "fc0dba297dae63f5acbed1df0f78f6642e06b5f960d82cd0b31270f14b90a358",
+  "nodes": [
+    {
+      "id": "n0",
+      "op": "field",
+      "fieldId": "field.defectBoard.records"
+    },
+    {
+      "id": "n1",
+      "op": "var",
+      "name": "row"
+    },
+    {
+      "id": "n2",
+      "op": "get",
+      "record": "n1",
+      "fieldId": "severity"
+    },
+    {
+      "id": "n3",
+      "op": "literal",
+      "type": "text",
+      "value": "阻断"
+    },
+    {
+      "id": "n4",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n2",
+      "right": "n3"
+    },
+    {
+      "id": "n5",
+      "op": "literal",
+      "type": "text",
+      "value": "严重"
+    },
+    {
+      "id": "n6",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n2",
+      "right": "n5"
+    },
+    {
+      "id": "n7",
+      "op": "literal",
+      "type": "text",
+      "value": "一般"
+    },
+    {
+      "id": "n8",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n2",
+      "right": "n7"
+    },
+    {
+      "id": "n9",
+      "op": "or",
+      "args": [
+        "n4",
+        "n6",
+        "n8"
+      ]
+    },
+    {
+      "id": "n10",
+      "op": "every",
+      "from": "n0",
+      "as": "row",
+      "where": "n9"
+    },
+    {
+      "id": "n11",
+      "op": "field",
+      "fieldId": "field.defectBoard.records"
+    },
+    {
+      "id": "n12",
+      "op": "var",
+      "name": "row"
+    },
+    {
+      "id": "n13",
+      "op": "get",
+      "record": "n12",
+      "fieldId": "status"
+    },
+    {
+      "id": "n14",
+      "op": "literal",
+      "type": "text",
+      "value": "已重开"
+    },
+    {
+      "id": "n15",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n13",
+      "right": "n14"
+    },
+    {
+      "id": "n16",
+      "op": "get",
+      "record": "n12",
+      "fieldId": "assigneeId"
+    },
+    {
+      "id": "n17",
+      "op": "nonBlank",
+      "arg": "n16"
+    },
+    {
+      "id": "n18",
+      "op": "literal",
+      "type": "bool",
+      "value": true
+    },
+    {
+      "id": "n19",
+      "op": "if",
+      "condition": "n15",
+      "then": "n17",
+      "else": "n18"
+    },
+    {
+      "id": "n20",
+      "op": "every",
+      "from": "n11",
+      "as": "row",
+      "where": "n19"
+    }
+  ],
+  "actions": [],
+  "queries": [],
+  "scenarios": [
+    {
+      "id": "scenario.defect.lifecyclePass",
+      "name": "Successful defect register-claim-fix-retest-pass lifecycle",
+      "steps": [
+        {
+          "id": "s.lifecycle.register",
+          "actionId": "action.defect.register",
+          "actorId": "user.submitter.lifecycle",
+          "input": {
+            "input.defect.summary": "技能冷却异常",
+            "input.defect.version": "1.0.0",
+            "input.defect.module": "战斗",
+            "input.defect.severity": "严重",
+            "input.defect.reproSteps": "进入关卡后释放技能并等待冷却",
+            "input.defect.submitter": "提交人甲"
+          },
+          "expect": {
+            "status": "allowed"
+          }
+        },
+        {
+          "id": "s.lifecycle.claim",
+          "actionId": "action.defect.claim",
+          "actorId": "user.developer.lifecycle",
+          "input": {
+            "input.defect.claim.bugNumber": 1
+          },
+          "expect": {
+            "status": "allowed"
+          }
+        },
+        {
+          "id": "s.lifecycle.submitFix",
+          "actionId": "action.defect.submitFix",
+          "actorId": "user.developer.lifecycle",
+          "input": {
+            "input.defect.submitFix.bugNumber": 1
+          },
+          "expect": {
+            "status": "allowed"
+          }
+        },
+        {
+          "id": "s.lifecycle.retest",
+          "actionId": "action.defect.retest",
+          "actorId": "user.tester.lifecycle",
+          "input": {
+            "input.defect.retest.bugNumber": 1,
+            "input.defect.retest.passed": true
+          },
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.defectBoard.nextNumber": 2,
+              "field.defectBoard.records": [
+                {
+                  "bugNumber": 1,
+                  "summary": "技能冷却异常",
+                  "version": "1.0.0",
+                  "module": "战斗",
+                  "severity": "严重",
+                  "reproSteps": "进入关卡后释放技能并等待冷却",
+                  "submitter": "提交人甲",
+                  "status": "closed",
+                  "assigneeId": "user.developer.lifecycle",
+                  "fixerId": "user.developer.lifecycle",
+                  "retesterId": "user.tester.lifecycle"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.defect.failedRetestReopen",
+      "name": "Failed retest reopens defect and original assignee continues fixing",
+      "steps": [
+        {
+          "id": "s.reopen.register",
+          "actionId": "action.defect.register",
+          "actorId": "user.submitter.reopen",
+          "input": {
+            "input.defect.summary": "关卡切换后残留黑屏",
+            "input.defect.version": "1.0.2",
+            "input.defect.module": "界面",
+            "input.defect.severity": "一般",
+            "input.defect.reproSteps": "完成关卡后立即切换到下一关",
+            "input.defect.submitter": "提交人乙"
+          },
+          "expect": {
+            "status": "allowed"
+          }
+        },
+        {
+          "id": "s.reopen.claim",
+          "actionId": "action.defect.claim",
+          "actorId": "user.developer.reopen",
+          "input": {
+            "input.defect.claim.bugNumber": 1
+          },
+          "expect": {
+            "status": "allowed"
+          }
+        },
+        {
+          "id": "s.reopen.submitFix",
+          "actionId": "action.defect.submitFix",
+          "actorId": "user.developer.reopen",
+          "input": {
+            "input.defect.submitFix.bugNumber": 1
+          },
+          "expect": {
+            "status": "allowed"
+          }
+        },
+        {
+          "id": "s.reopen.retestFail",
+          "actionId": "action.defect.retest",
+          "actorId": "user.tester.reopen",
+          "input": {
+            "input.defect.retest.bugNumber": 1,
+            "input.defect.retest.passed": false
+          },
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.defectBoard.nextNumber": 2,
+              "field.defectBoard.records": [
+                {
+                  "bugNumber": 1,
+                  "summary": "关卡切换后残留黑屏",
+                  "version": "1.0.2",
+                  "module": "界面",
+                  "severity": "一般",
+                  "reproSteps": "完成关卡后立即切换到下一关",
+                  "submitter": "提交人乙",
+                  "status": "已重开",
+                  "assigneeId": "user.developer.reopen",
+                  "fixerId": "user.developer.reopen",
+                  "retesterId": "user.tester.reopen"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "s.reopen.continueFix",
+          "actionId": "action.defect.submitFix",
+          "actorId": "user.developer.reopen",
+          "input": {
+            "input.defect.submitFix.bugNumber": 1
+          },
+          "expect": {
+            "status": "allowed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.defect.invalidSeverity",
+      "name": "Registration rejects out-of-scope severity value",
+      "steps": [
+        {
+          "id": "s.invalidSeverity.register",
+          "actionId": "action.defect.register",
+          "actorId": "user.submitter.invalid",
+          "input": {
+            "input.defect.summary": "音效偶尔缺失",
+            "input.defect.version": "1.0.3",
+            "input.defect.module": "音频",
+            "input.defect.severity": "提示",
+            "input.defect.reproSteps": "触发技能命中时重复试听",
+            "input.defect.submitter": "提交人丙"
+          },
+          "expect": {
+            "status": "denied",
+            "worldUnchanged": true
+          }
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "invariant.defect.severityAllowed",
+      "condition": "n10",
+      "text": "Every saved defect must have severity 阻断, 严重, or 一般; no other severity value is permitted.",
+      "kind": "business-policy",
+      "violationPolicy": "reject",
+      "sourceIds": [
+        "source.user.intakeAnswers"
+      ]
+    },
+    {
+      "id": "invariant.defect.reopenKeepsAssignee",
+      "condition": "n20",
+      "text": "Every saved defect with status 已重开 must retain a nonblank original assignee identity in assigneeId.",
+      "kind": "conservation",
+      "violationPolicy": "reject",
+      "sourceIds": [
+        "source.user.intakeAnswers"
+      ]
+    }
+  ]
+}

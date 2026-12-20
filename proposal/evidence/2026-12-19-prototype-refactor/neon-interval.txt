@@ -1,0 +1,269 @@
+请只做代码审查。不要讨论架构、设计方案或审阅计划。不读取其他文件，不调用工具，不执行或修改任何内容。仅审查下面已有代码的改动，关注普通用户实际操作能复现的逻辑错误、过期状态、误操作、草稿和显示错误。用中文按严重度列出最多四条，写明文件、触发步骤、实际与预期。找不到确定问题就说没有，不要猜测。现有服务独立校验保存，同一日期任一资源相同则须留出间隔，时长为步长整数倍，时间输入为 HTML time。选择元素仅添加引用，不能执行操作，历史版只读。
+--- old/allocation-view.js
++++ new/allocation-view.js
+@@ -3,6 +3,27 @@
+ export function clock(n){return [Math.floor(n/60),n%60].map(x=>String(x).padStart(2,'0')).join(':');}
+ export function cell(row,column){return String.fromCharCode(64+row)+column;}
+ export function dateToday(){const d=new Date();return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,10);}
++// Suggestions are local to the visible day. The trial service checks the write again.
++export function bookingConflict(rows,request,gap=0){
++  const {group,resource,secondary,start,end}=request;
++  const related=rows.filter(r=>!r.cancelled&&r.group===group&&
++    (r.resource===resource||(secondary&&r.secondary===secondary))).sort((a,b)=>a.start-b.start);
++  let first,cursor=start;
++  for(const row of related){
++    if(row.start>=cursor+(end-start)+gap)break;
++    if(row.end+gap<=cursor)continue;
++    first??=row;
++    cursor=row.end+gap;
++  }
++  // A time input cannot express 24:00. Never roll an end into the following day.
++  return first?{row:first,next:cursor+(end-start)<1440?cursor:null}:null;
++}
++function weekDays(day){
++  const selected=new Date(day+'T00:00:00Z');
++  if(!Number.isFinite(+selected))return [];
++  const monday=+selected-((selected.getUTCDay()+6)%7)*86400000;
++  return Array.from({length:7},(_,i)=>new Date(monday+i*86400000).toISOString().slice(0,10));
++}
+ export function coveredDuration(rows){
+   let end=0,total=0;
+   for(const r of [...rows].sort((a,b)=>a.start-b.start)){
+@@ -27,7 +48,9 @@
+     status(error||notice,Boolean(error));
+     const group=grid?(plan.groups.includes(draft.group)?draft.group:plan.groups[0]):clip?media?.hash:draft.group??rows.at(-1)?.group??dateToday();
+     const history=rows.filter(r=>r.group===group),active=history.filter(r=>!r.cancelled);
+-    const title=el('div','ax-title');title.append(el('h2','',data.title),el('span','ax-meta',grid?tr(`剩余 ${plan.rows*plan.columns-active.length} 个位置 · 共 ${plan.rows*plan.columns} 个`,`Available ${plan.rows*plan.columns-active.length} of ${plan.rows*plan.columns}`):clip?tr('选取本机音频，在时间线上试听片段','Select a local file and audition a range'):tr('同一时段，每项资源只能安排一次','Each resource can be booked once per time slot')));head.append(title);
++    const title=el('div','ax-title');title.append(el('h2','',data.title));head.append(title);
++    if(grid)title.append(el('span','ax-meta',tr(`剩余 ${plan.rows*plan.columns-active.length} 个位置 · 共 ${plan.rows*plan.columns} 个`,`Available ${plan.rows*plan.columns-active.length} of ${plan.rows*plan.columns}`)));
++    if(clip)title.append(el('span','ax-meta',tr('选取本机音频，在时间线上试听片段','Select a local file and audition a range')));
+     root.append(head,main);
+     function field(key,label,type='text',initial=''){
+       const box=el('label','ax-field'),input=el('input');input.name=key;input.type=type;input.required=true;input.autocomplete='off';input.value=draft[key]??initial;
+@@ -132,34 +155,70 @@
+         main.append(form);
+       }else if(!notice)main.append(el('p','ax-guide',plan.swap?tr(`点空位填写${plan.subject}，依次点两个已安排的位置就能互换。`,'Fill an empty position, then select two occupants to swap.'):tr('选择一个位置，登记或查看预留信息。','Select a position to reserve it or see its occupant.')));
+     }else if(!clip){
+-      const date=field('group',tr('日期','Date'),'date',group);head.append(date.parentElement);date.onchange=()=>{if(date.value){notice='';redraw();}};
++      const date=field('group',tr('日期','Date'),'date',group);head.append(date.parentElement);
++      const week=el('div','ax-week');
++      function changeDay(day,viaWeek){
++        draft.group=day;notice='';persist();redraw();
++        const focus=viaWeek?'.ax-week [aria-pressed=true]':'.ax-head input[name=group]';
++        queueMicrotask(()=>document.querySelector('.ax-interval '+focus)?.focus({preventScroll:true}));
++      }
++      date.onchange=()=>changeDay(date.value,false);
++      const weekdays=tr(['一','二','三','四','五','六','日'],['Mon','Tue','Wed','Thu','Fri','Sat','Sun']);
++      weekDays(group).forEach((day,i)=>{
++        const key=button('','ax-day',()=>{if(day!==group)changeDay(day,true);});
++        key.dataset.day=day;key.dataset.referenceKey='day.'+day;
++        key.append(el('span','',weekdays[i]),el('b','',String(Number(day.slice(-2)))));
++        key.setAttribute('aria-label',day);key.setAttribute('aria-pressed',String(day===group));
++        if(rows.some(r=>!r.cancelled&&r.group===day))key.classList.add('has-bookings');
++        week.append(key);
++      });
++      head.append(week);
+       let resource=field('resource',plan.resource);
+       if(plan.capacity){
+         const select=el('select');select.name='resource';
+         for(let i=1;i<=plan.capacity;i++)select.append(new Option(`${plan.resource} ${i}`,String(i)));
+-        select.value=draft.resource||'1';select.onchange=()=>{draft.resource=select.value;persist();};
++        select.value=draft.resource||'1';select.onchange=()=>{draft.resource=select.value;persist();status('');};
+         resource.replaceWith(select);resource=select;
+       }
+       const other=plan.secondary?field('secondary',plan.secondary):null;
+-      const start=field('start',tr('开始','Start'),'time','09:00'),end=field('end',tr('结束','End'),'time','10:00');
+-      if(plan.stepMinutes)form.append(el('small','ax-guide',tr(`预约时长以 ${plan.stepMinutes} 分钟为单位`,`Duration in multiples of ${plan.stepMinutes} min`)));
++      const step=plan.stepMinutes,initial=step&&step>=900?0:540;
++      const start=field('start',tr('开始','Start'),'time',clock(initial)),end=field('end',tr('结束','End'),'time',clock(initial+(step||60)));
++      form.dataset.trialRule='interval.times';
++      if(step)end.parentElement.firstChild.append(el('small','ax-step',tr(`${step} 分钟/段`,`${step} min blocks`)));
+       const gap=plan.gapMinutes||0;
+-      if(gap)form.append(el('small','ax-guide',tr(`同一资源前后须留出 ${gap} 分钟`,`Allow a ${gap} minute gap for the same resource`)));
+       action(tr('加入排期','Schedule'),()=>{
+         const a=minutes(start.value),b=minutes(end.value),x=resource.value.trim(),y=other?.value.trim();
+         if(!date.value||!x||(other&&!y)||!(a<b))return status(tr('请补全资源，结束时间须晚于开始。','Complete the resources and choose a later end time.'),true);
+         if(plan.stepMinutes&&(b-a)%plan.stepMinutes)return status(tr(`请选择 ${plan.stepMinutes} 分钟的整数倍。`,`Use a multiple of ${plan.stepMinutes} minutes.`),true);
+-        const hit=rows.find(r=>!r.cancelled&&r.group===date.value&&a<r.end+gap&&r.start<b+gap&&(x===r.resource||other&&y===r.secondary));
+-        if(hit){const who=x===hit.resource?x:y,when=clock(hit.start)+'–'+clock(hit.end);return status(gap?tr(`${who} 在 ${when} 已有安排，前后至少留 ${gap} 分钟。`,`${who} is booked ${when}. Leave at least ${gap} minutes.`):tr(`${who} 在 ${when} 已有安排。请换资源或时段。`,`${who} is booked ${when}. Choose another resource or time.`),true);}
++        const conflict=bookingConflict(rows,{group:date.value,start:a,end:b,resource:x,secondary:y},gap);
++        if(conflict){
++          const {row,next}=conflict,who=x===row.resource?x:y,when=clock(row.start)+'–'+clock(row.end);
++          status(gap?tr(`${who} 在 ${when} 已有安排，需间隔 ${gap} 分钟。`,`${who} is booked ${when}. Allow ${gap} minutes between bookings.`):tr(`${who} 在 ${when} 已有安排。`,`${who} is booked ${when}.`),true);
++          if(next===null)hint.append(tr('请换资源或时段。','Choose another resource or time.'));
++          else hint.append(button(tr(`填入 ${clock(next)}–${clock(next+b-a)}`,`Use ${clock(next)}–${clock(next+b-a)}`),'ax-fill',()=>{
++            draft.start=start.value=clock(next);draft.end=end.value=clock(next+b-a);persist();status('');start.focus();
++          }));
++          return;
++        }
+         save({group:date.value,resource:x,...(other?{secondary:y}:{}),start:a,end:b},tr('已加入排期。','Scheduled.'));
+-      });main.append(form,hint);
+-      const list=el('div','ax-agenda');list.append(el('h3','',tr(`当日安排 · ${active.length}`,`Schedule · ${active.length}`)));
++      });
++      const list=el('div','ax-agenda');list.dataset.trialRule='interval.agenda';
++      list.append(el('h3','',tr(`当日安排 · ${active.length}`,`Schedule · ${active.length}`)));
+       for(const r of [...active].sort((a,b)=>a.start-b.start)){
+-        const line=el('div','ax-line'),period=clock(r.start)+'–'+clock(r.end);
+-        line.append(el('strong','',period),el('span','ax-person',[r.resource,r.secondary].filter(Boolean).join(' · ')));
++        const line=el('div','ax-line'),period=clock(r.start)+'–'+clock(r.end),info=el('div','ax-slot');
++        const name=[plan.capacity?`${plan.resource} ${r.resource}`:r.resource,r.secondary].filter(Boolean).join(' · ');
++        line.dataset.id=r.id;info.dataset.referenceKey='interval';info.setAttribute('aria-label',`${group} · ${period} · ${name}`);
++        info.append(el('strong','',period),el('span','ax-person',name));line.append(info);
+         if(plan.release)line.append(release(r,period));list.append(line);
+-      }
+-      if(!active.length)list.append(el('p','ax-guide',gap?tr('当天暂无安排。','No bookings today.'):tr('当天暂无安排。相邻时间可以连续预约。','No bookings. Back-to-back reservations are allowed.')));main.append(list);
++        if(gap&&r.end<1440){
++          const until=Math.min(1440,r.end+gap),range=clock(r.end)+'–'+clock(until);
++          const note=el('div','ax-gap',tr(`${range} · 预留 ${until-r.end} 分钟`,`${range} · ${until-r.end} min buffer`));
++          note.dataset.id=r.id;note.dataset.referenceKey='interval.buffer';
++          note.setAttribute('aria-label',`${group} · ${note.textContent} · ${name}`);list.append(note);
++        }
++      }
++      if(!active.length)list.append(el('p','ax-guide',group?tr('当天暂无安排。','No bookings today.'):tr('请选择日期。','Choose a date.')));
++      main.append(list,form,hint);
+     }else{
+       const pick=el('input');pick.name='file';pick.type='file';pick.accept='audio/*';pick.hidden=true;
+       const select=button(tr(media?'更换音频':'选择音频',media?'Change file':'Choose audio'),'ghost small',()=>pick.click());head.append(pick,select);
+--- old/business-prototype.js
++++ new/business-prototype.js
+@@ -392,17 +392,17 @@
+     };
+     const pageId='surface.'+prototypeLocatorToken(data.surface?.plan.kind||root.lastElementChild?.className||'view');
+     const items=new Map();
+-    for(const node of root.querySelectorAll('button,input,select,textarea,summary,a[href],[role="button"],h2,h3,[data-record],[data-row-key]')){
++    for(const node of root.querySelectorAll('button,input,select,textarea,summary,a[href],[role="button"],h2,h3,[data-record],[data-row-key],[data-reference-key]')){
+       if(node.closest('.studio-bp-host,[hidden],[inert]')||node.disabled||node.type==='hidden'||node.dataset.prototypeElement)continue;
+       const parent=node.closest('[data-prototype-element]');
+-      if(parent && parent.dataset.prototypeElement!==root.querySelector('.lr-app')?.dataset.prototypeElement)continue;
++      if(parent && !parent.dataset.prototypeElement.startsWith('surface.page.') && parent.dataset.prototypeElement!==root.querySelector('.lr-app')?.dataset.prototypeElement)continue;
+       const field=node.matches('input,select,textarea');
+       const caption=(node.getAttribute('aria-label')||(field?(node.labels?.[0]?.firstChild?.textContent||node.placeholder||node.name):node.textContent)||node.title||'').trim().replace(/\s+/gu,' ').slice(0,95);
+       if(!caption)continue;
+       const row=node.closest('[data-record],[data-row-key],[data-id]');
+       const key=row?.dataset.record??row?.dataset.rowKey??row?.dataset.id;
+       const op=operationFor(node);
+-      const id='surface.'+prototypeLocatorToken(JSON.stringify([pageId,key,op?.id,node.tagName,node.name||node.dataset.testid||node.id||caption]));
++      const id='surface.'+prototypeLocatorToken(JSON.stringify([pageId,key,op?.id,node.tagName,node.dataset.referenceKey||node.name||node.dataset.testid||node.id||caption]));
+       items.set(id,items.has(id)?null:{node,caption,op,kind:field?'field':node.matches('button,summary,a')?'action':'text'});
+     }
+     for(const [id,item] of items)if(item)selectable(item.node,id,item.caption,item.op,item.kind,pageId);
+@@ -1589,6 +1589,16 @@
+   return {
+     focusOperation,
+     focusElement,
++    locateRule(target){
++      if(!alive||detailed||state.busy||state.pendingIdentity||!stateMatches(state.data)||noAccess(state.data))return false;
++      const match=[...root.querySelectorAll('[data-trial-rule]')].filter(n=>n.dataset.trialRule===target&&n.getClientRects().length);
++      if(match.length!==1)return false;
++      const [node]=match;
++      node.scrollIntoView({block:'nearest',inline:'nearest'});
++      node.animate([{outline:'3px solid #008977',outlineOffset:'3px'},{outline:'3px solid transparent',outlineOffset:'3px'}],
++        {duration:1700,easing:matchMedia('(prefers-reduced-motion: reduce)').matches?'steps(1,end)':'ease-in'});
++      return true;
++    },
+     loadScenarios,
+     hasCollection:()=>Boolean(state.data && collectionAvailable(state.data)),
+     recordFlow:()=>boardView.summary(state.data),
+--- old/project-summary.js
++++ new/project-summary.js
+@@ -3,7 +3,7 @@
+ 
+ // There is a single live section, outside the chronological message list. The
+ // owner is the exact active trial, including a side-by-side candidate or a fork.
+-export function mountProjectSummary({log,el,tr,readVersion}) {
++export function mountProjectSummary({log,el,tr,readVersion,locate}) {
+   const host=el('section',{class:'project-summary','data-testid':'project-understanding','aria-labelledby':'summary-title'});
+   const title=el('strong',{id:'summary-title'});
+   const toggle=el('button',{type:'button','aria-controls':'summary-detail'});
+@@ -91,7 +91,12 @@
+     host.dataset.preview=String(Boolean(preview));host.dataset.version=working.hash;
+     const suffix=versions.length?' '+versions.at(-1).id:'';
+     title.textContent=preview?tr(`项目理解 · 试用副本${suffix?`（基于${suffix}）`:''}`,`Project understanding · Preview${suffix?` from${suffix}`:''}`):tr(`项目理解${suffix}`,`Project understanding${suffix}`);
+-    const row=({label,text,key},changed=false)=>el('div',{class:changed?'summary-change':''},el('dt',{text:label}),el('dd',{text}));
++    function row({label,text,target},changed=false){
++      const jump=target&&locate&&!preview;
++      const textNode=jump?el('button',{type:'button',class:'summary-locate',text,
++        title:tr('在原型中查看','Show in prototype'),on:{click:()=>locate(project,working,target)}}):text;
++      return el('div',{class:changed?'summary-change':''},el('dt',{text:label}),el('dd',{},textNode));
++    }
+     const limit=4,changed=r=>baseline&&!baseline.some(old=>old.label===r.label&&old.key===r.key&&old.text===r.text);
+     const extra=el('dl');main.replaceChildren();detail.replaceChildren(extra);
+     info.rows.forEach((r,i)=>{const hot=changed(r);(i<limit||hot||r.key==='publication.result'||r.key.startsWith('rule.')?main:extra).append(row(r,hot));});
+--- old/studio.js
++++ new/studio.js
+@@ -580,7 +580,7 @@
+   },{testId:'show-clarification'});
+   refs.returnToCard.classList.add('studio-return-to-card');refs.returnToCard.hidden=true;
+   refs.prototype.before(refs.returnToCard,refs.choicePreview);
+-  refs.summary=mountProjectSummary({readVersion:(project,id)=>apiJson(spaceBase(project)+'/business-versions/'+encodeURIComponent(id)),log:refs.chat.querySelector('#hci-conversation-log'),el,tr});
++  refs.summary=mountProjectSummary({readVersion:(project,id)=>apiJson(spaceBase(project)+'/business-versions/'+encodeURIComponent(id)),log:refs.chat.querySelector('#hci-conversation-log'),el,tr,locate:locateTrialRule});
+   conversation = mountRequirementsConversation({
+     root: refs.chat,
+     getProject: () => state.projectId,
+@@ -812,6 +812,15 @@
+   refs.pending.scrollIntoView({block:'nearest'});
+ }
+ 
++function locateTrialRule(project,working,target){
++  if(project!==state.projectId||canvas?.project!==project||canvas.context!==state.projectContext||
++    !sameStudioWorking(canvas.working,working)||canvas.rulePreview||state.comparison||state.review||state.loading){
++    setStatus('info',tr('请回到当前原型后再定位。','Return to the current prototype first.'));return;
++  }
++  if(refs.prototype.hidden||refs.canvasPane.hidden)setTab('prototype');
++  if(!canvas.prototype?.locateRule(target))setStatus('info',tr('当前页面没有可定位的内容。','This item is unavailable on the current page.'));
++}
++
+ function syncProjectSummary(){
+   const current=canvas?.project===state.projectId&&canvas?.context===state.projectContext?canvas:null;
+   const fork=current?.rulePreview;
+--- old/trial-guide.js
++++ new/trial-guide.js
+@@ -220,7 +220,7 @@
+  const unique=items=>[...new Set(items.filter(Boolean))];
+  const join=items=>unique(items).join(tr('、',', '));
+  const rows=[],more=[];
+- const add=(who,what,key)=>{if(who&&what)rows.push({label:who,text:what,key:key??String(rows.length)});};
++ const add=(who,what,key,target)=>{if(who&&what)rows.push({label:who,text:what,key:key??String(rows.length),...(target?{target}:{})});};
+  const p=trial.surface?.plan, guide=trialGuide(trial,working,t.locale);
+  const me=tr('我','I'), rules=tr('规则','Rule');
+  if(trial.activity) {
+@@ -260,7 +260,7 @@
+   }
+   more.push(...c.fields.filter(f=>!f.required).map(f=>`${f.label} · ${tr('选填','Optional')}`));
+  }else if(p?.kind==='sharedDraft'){
+-  add(p.writer,p.sharing==='save'?tr('保存后所有成员可见。','Visible to everyone after saving.'):tr('提交前仅自己可见，提交后共享并锁定内容。','Private until submission. Then shared and locked.'),'write');
++  add(p.writer,p.sharing==='save'?tr('保存后所有成员可见。','Visible to everyone after saving.'):tr('提交前仅自己可见，提交后共享并锁定内容。','Private until submission. Then shared and locked.'),'write','draft.editor');
+   if(p.sharing==='submit')add(p.item,p.confirm?tr('另一位成员确认后生效。','Effective after another member confirms.'):tr('新提交的立即生效，旧版待确认状态保留。','New submissions take effect immediately. Existing pending versions keep their status.'),'confirm');
+   else add(p.item,p.teamEdit?tr('所有成员都能修改。','All members can edit.'):tr('只有作者能修改。','Only authors can edit.'),'teamEdit');
+  }else if(p?.kind==='sequenceFlow'){
+@@ -277,8 +277,10 @@
+   add(p.editor,p.early?tr('可以随时查看已交的批注。','Read each comment as soon as it arrives.'):tr('交齐后可以查看双方的批注。','Read comments only when both submit.'),'review');
+  }else if(p?.kind==='interval'){
+   if(p.capacity)add(tr('数量','Resources'),String(p.capacity),'capacity');
+-  add(p.resource,p.gapMinutes?tr(`同一天使用同一资源，两次预约至少间隔 ${p.gapMinutes} 分钟。`,`Allow at least ${p.gapMinutes} minutes between bookings for the same resource.`):tr('同一天不能重复占用，可首尾相接。','No overlaps on the same day. Adjacent bookings are allowed.'),'reserve');
+-  if(p.stepMinutes)add(tr('时长','Duration'),tr(`${p.stepMinutes} 分钟的倍数`,`Multiples of ${p.stepMinutes} minutes`),'step');
++  const subject=p.secondary?tr(`${p.resource}或${p.secondary}`,`${p.resource} or ${p.secondary}`):p.resource;
++  const when=p.secondary?tr('同一天任一项相同，','If either matches on the same day, '):tr('同一天，','For the same resource on the same day, ');
++  add(subject,when+(p.gapMinutes?tr(`两次预约至少间隔 ${p.gapMinutes} 分钟。`,`leave at least ${p.gapMinutes} minutes between bookings.`):tr('预约不能重叠，可首尾相接。','bookings may touch but cannot overlap.')),'reserve','interval.agenda');
++  if(p.stepMinutes)add(tr('时长','Duration'),tr(`${p.stepMinutes} 分钟的倍数`,`Multiples of ${p.stepMinutes} minutes`),'step','interval.times');
+   if(p.release)add(me,tr('可以取消预约，释放资源。','Cancel a booking to release its resources.'),'release');
+  }else if(p?.kind==='grid'){
+   add(p.resource,tr(`${p.rows} 行 × ${p.columns} 列`,`${p.rows} rows × ${p.columns} columns`),'grid');
+@@ -332,7 +334,7 @@
+     const status=c.status==='passed'?tr('已试算','Checked'):c.status==='failed'?tr('结果不符','Mismatch'):tr('未核实','Unchecked');
+     add(status,c.quote,'amount-example-'+i);
+   }
+-  add(me,tr(`填写${join(p.inputs.map(x=>x.label))}`,`Enter ${join(p.inputs.map(x=>x.label))}`),'inputs');
++  add(me,tr(`填写${join(p.inputs.map(x=>x.label))}`,`Enter ${join(p.inputs.map(x=>x.label))}`),'inputs','worksheet.inputs');
+   const field=k=>[...p.inputs,...p.outputs].find(f=>f.key===k)?.label;
+   if(p.copy||p.compare)add(tr('复制','Copy'),tr('用一份已保存的方案继续试算，原方案不变。','Use a saved estimate as a starting point without changing the original.'),'copy');
+   if(p.clipboard)add(tr('复制参数','Copy inputs'),tr('把当前参数复制到剪贴板，不新增方案。','Copy current inputs to the clipboard without saving.'),'clipboard');
+@@ -346,7 +348,7 @@
+   const short=name=>name.replace(/[（(][^（）()]{8,}[）)]$/u,'');
+   const compact={...p,outputs:p.outputs.map(o=>({...o,label:short(o.label)}))};
+   const plan=new Set(compact.outputs.map(o=>o.label)).size===p.outputs.length?compact:p;
+-  for(const o of plan.outputs)add(o.label,(p.rateSchedule?.some(r=>r.output===o.key)?tr('原价 · ','Base · '):'')+worksheetFormula(plan,o.formula,tr)+(o.unit?' · '+o.unit:''),o.key);
++  for(const o of plan.outputs)add(o.label,(p.rateSchedule?.some(r=>r.output===o.key)?tr('原价 · ','Base · '):'')+worksheetFormula(plan,o.formula,tr)+(o.unit?' · '+o.unit:''),o.key,'worksheet.output.'+o.key);
+   if(p.formulaHistory)add(tr('保存的记录','Saved records'),tr('沿用各自保存时的算法，新记录按当前方式计算。','Saved entries retain their calculation. New entries use the current rule.'),'versions');
+   if(p.pendingFlag)add(tr('已有记录','Existing entries'),tr(`补充「${p.inputs.at(-1).label}」后重新计算，补充前保留原结果。`,`Previous results stay until ${p.inputs.at(-1).label} is supplied.`),'pending');
+   if(p.rateSchedule){

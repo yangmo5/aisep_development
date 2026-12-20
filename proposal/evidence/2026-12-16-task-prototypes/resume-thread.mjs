@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {archive,client,file,launch,save,startServer} from './fixtures.mjs';
+import {root} from './live-kit.mjs';
+const live=archive('talk-retest'),project=live.project,calls=[];
+const app=await startServer({port:0,dataRoot:root,env:{},unifiedIntake:true,loadEnv:false,modelClient:{async chat(){calls.push(1);throw Error('No model calls on trial');}},engine:'v2',enableTitleGeneration:false,canonicalNarrative:true,narrativeGate:'advisory',requirementsWorkflow:{mode:'workflow-v3'}});
+const browser=await launch(),page=await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN'});page.setDefaultTimeout(9000);
+const base=`/api/projects/${project}/requirement-space`,get=client(app),trial=()=>get(base+'/trials');
+const log=page.locator('.tf-messages'),draft=page.locator('.tf-compose textarea'),idle=()=>page.locator('.studio-bp[aria-busy=false] .tf-app').waitFor();
+const record={project,source:'continue live project after correcting browser selector, no new design',checks:[],errors:[],modelCalls:calls,builds:0};
+page.on('pageerror',e=>record.errors.push(e.message));page.on('request',r=>{if(r.method()==='POST'&&/\/(?:build|generate|execute|run)(?:\?|$)/.test(r.url()))record.builds++});
+const shot=async name=>{await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:file('talk-retest-'+name+'.png')});};
+try{
+ const start=Date.now();await page.goto(`${app.baseUrl}/?lang=zh-CN&project=${project}`);await idle();
+ const data=await trial(),[a,b,c]=data.surface.people;
+ const choose=async p=>{await page.locator('.studio-bp-host select').selectOption(p.roleId+(p.number===1?'':'#'+p.number));await idle()};
+ const contact=p=>page.locator('.tf-contact').filter({hasText:p.display}).first().click();
+ const send=async s=>{await draft.fill(s);await draft.press('Enter');await log.getByText(s,{exact:true}).waitFor()};
+ const marker='一会儿在图书馆见？我带了新书。',answer='好啊，靠窗的老位置见！',other='这本书我帮你留着。';
+ await choose(b);await contact(a);await log.getByText(marker).waitFor();
+ if(!data.surface.rows.some(r=>r.f1===answer))await send(answer);
+ await choose(a);await contact(b);await log.getByText(answer).waitFor();record.twoWayAt=new Date().toISOString();record.resumeToReadbackMs=Date.now()-start;
+ record.checks.push('First live sender message still visible to recipient; entered reply, switched back, read it');
+ await contact(c);assert.doesNotMatch(await log.innerText(),/图书馆/);if(!(await trial()).surface.rows.some(r=>r.f1===other))await send(other);
+ await choose(b);assert.doesNotMatch(await page.locator('.tf-app').innerText(),/帮你留着/);
+ await choose(a);await contact(b);await page.reload();await idle();await log.getByText(answer).waitFor();assert.doesNotMatch(await log.innerText(),/帮你留着/);
+ const data2=await trial();assert.equal(data2.surface.rows.length,3);assert.equal(data2.surface.rows.find(r=>r.f1===marker).target,b.id);
+ record.checks.push('Third person isolated and all 3 rows persisted, selected conversation restored');
+ record.review=await get(base+`/conversation?taskReview=${data2.working.hash}&revision=${data2.working.revision}`);assert.equal(record.review.status,'reviewed');
+ await shot('saved');await page.setViewportSize({width:1280,height:800});await shot('1280');
+ await page.getByTestId('flow-check').locator('summary').click();await page.getByTestId('task-review').scrollIntoViewIfNeeded();await shot('review');
+ assert.deepEqual(calls,[]);assert.equal(record.builds,0);assert.deepEqual(record.errors,[]);save('talk-resumed',record);console.log(record.checks,record.resumeToReadbackMs);
+}finally{await browser.close();await app.close();}

@@ -1,0 +1,225 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Pottery Studio Kiln Work Register and Firing Scheduler",
+    "scope": {
+      "description": "Local shared-computer web application for a three-person pottery studio to register greenware pieces, schedule kiln firings, and review attributed change history."
+    },
+    "entities": [
+      {
+        "id": "entity.piece",
+        "name": "Greenware piece register",
+        "fields": [
+          {
+            "id": "field.piece.entries",
+            "name": "Registered pieces",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "pieceKey",
+                  "name": "Piece key",
+                  "type": "text"
+                },
+                {
+                  "id": "pieceDescription",
+                  "name": "Piece description",
+                  "type": "text"
+                },
+                {
+                  "id": "registeredBy",
+                  "name": "Registered by",
+                  "type": "text"
+                },
+                {
+                  "id": "registeredAt",
+                  "name": "Registered at",
+                  "type": "integer",
+                  "unit": "epoch_second"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.kilnSchedule",
+        "name": "Kiln firing schedule register",
+        "fields": [
+          {
+            "id": "field.kilnSchedule.entries",
+            "name": "Kiln schedule entries",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "scheduleKey",
+                  "name": "Schedule key",
+                  "type": "text"
+                },
+                {
+                  "id": "scheduleDetail",
+                  "name": "Schedule detail",
+                  "type": "text"
+                },
+                {
+                  "id": "scheduledBy",
+                  "name": "Scheduled by",
+                  "type": "text"
+                },
+                {
+                  "id": "scheduledAt",
+                  "name": "Scheduled at",
+                  "type": "integer",
+                  "unit": "epoch_second"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.changeHistory",
+        "name": "Attributed change history",
+        "fields": [
+          {
+            "id": "field.history.entries",
+            "name": "Change history entries",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "targetKind",
+                  "name": "Target kind",
+                  "type": "text"
+                },
+                {
+                  "id": "targetKey",
+                  "name": "Target key",
+                  "type": "text"
+                },
+                {
+                  "id": "changeType",
+                  "name": "Change type",
+                  "type": "text"
+                },
+                {
+                  "id": "changedBy",
+                  "name": "Changed by",
+                  "type": "text"
+                },
+                {
+                  "id": "changedAt",
+                  "name": "Changed at",
+                  "type": "integer",
+                  "unit": "epoch_second"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.assistant",
+        "name": "Assistant"
+      }
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "notes": [
+      "Persisted categorical literals for change history: targetKind is \"piece\" or \"kiln_schedule\"; changeType is \"created\" or \"updated\". These values are set by the owning actions on field.history.entries row columns targetKind and changeType, not supplied as caller inputs.",
+      "The changedBy history column, registeredBy and scheduledBy columns store trusted execution actor identity (actorId). The changedAt, registeredAt and scheduledAt columns store trusted runtime time in epoch seconds. Callers do not submit audit attribution or timestamps.",
+      "pieceKey and scheduleKey are stable descriptive keys for record selection and readback. The source sets no uniqueness rule, so duplicate-key rejection is not required.",
+      "Assistants perform piece registration and kiln scheduling. On the shared front-desk computer, each change is attributed to the acting person's execution identity rather than to a generic workstation."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The pottery studio requires a local web page for its three members, who share one front-desk computer, to manage kiln work. Assistants must be able to register greenware pieces and arrange kiln firing schedules. The application must also make visible who changed each piece registration or kiln schedule and when that change occurred.",
+        "objectRefs": [
+          "entity.piece",
+          "entity.kilnSchedule",
+          "entity.changeHistory",
+          "role.assistant",
+          "action.piece.register",
+          "action.piece.update",
+          "action.kiln.schedule",
+          "action.kiln.reschedule",
+          "query.piece.list",
+          "query.kilnSchedule.list",
+          "query.changeHistory.list",
+          "invariant.change-history.attribution"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.piece",
+      "actionIds": [
+        "action.piece.register",
+        "action.piece.update"
+      ],
+      "queryIds": [
+        "query.piece.list"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.56"
+      ]
+    },
+    {
+      "id": "unit.kiln",
+      "actionIds": [
+        "action.kiln.schedule",
+        "action.kiln.reschedule"
+      ],
+      "queryIds": [
+        "query.kilnSchedule.list"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.56"
+      ]
+    },
+    {
+      "id": "unit.audit",
+      "actionIds": [],
+      "queryIds": [
+        "query.changeHistory.list"
+      ],
+      "dependsOn": [
+        "unit.piece",
+        "unit.kiln"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.56"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.audit",
+      "invariantIds": [
+        "invariant.change-history.attribution"
+      ],
+      "scenarioIds": [
+        "scenario.assistant.fullflow",
+        "scenario.unauthorized.denied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.56"
+      ]
+    }
+  ]
+}

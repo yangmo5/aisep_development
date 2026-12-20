@@ -1,0 +1,144 @@
+{
+  "tag": "g2-S3",
+  "key": "S3",
+  "dataset": "blind12",
+  "archive": "live",
+  "mode": "intent",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "f7d32a82d2094c0b41c723ca80593537cd94b5848c58668358e0e012a3e0f6bd",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T21:43:18.328Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "我管单位月刊收稿，规矩跟常规反着来：新收的稿子不能直接校对，必须先定进具体某期占住版面，占上版后才能办校对，校对通过算定稿；每期最多占2篇，校对没过的仍占着当期名额，作者改完可重复校对。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/intent-1",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "d92be9a174df273a69b3d3760c3b48886669726de4aa1823b6e9508e74b6cfff",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T21:43:40.218Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 22010
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "c2b1ec7d433eca3d1a037c0aa74fb87dd82cc1165a9f9f5ab79d3fc82d5a7e04",
+      "kind": "Decide whether a valid in-scope transaction forces an unstated policy. Treat the u",
+      "tag": "workflow.v2.1",
+      "tokens": 750,
+      "content": "{\"ready\":true}",
+      "ms": 799
+    },
+    {
+      "n": 2,
+      "hash": "55c8973706cbf49f082b40e44a976e9f09710ea8b8acf4a59f1ef00fb816b50b",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.2",
+      "tokens": 16172,
+      "content": "{\n  \"rules\": {\n    \"title\": \"月刊稿件占版与校对\",\n    \"summary\": \"新稿先收稿，再定入具体某期占版；占版后才能校对。每期最多占2篇，校对未通过转为退改且仍占该期名额，作者修改后可再次校对，直到通过成为定稿。\",\n    \"roles\": [\"编辑\"],\n    \"tables\": [\n      {\n        \"key\": \"submissions\",\n        \"label\": \"稿件\",\n        \"fields\": [\n          { \"key\": \"title\", \"label\": \"稿件标题\", \"type\": \"text\" },\n          { \"key\": \"author\", \"label\": \"作者\", \"type\": \"text\" },\n          { \"key\": \"issue\", \"label\": \"期号\", \"type\": \"text\" },\n          { \"key\": \"status\", \"label\": \"状态\", \"type\": \"text\" }\n        ],\n        \"read\": [\"编辑\"]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"create\",\n        \"label\": \"收稿\",\n        \"roles\": [\"编辑\"],\n        \"inputs\": [\n          { \"key\": \"title\", \"label\": \"稿件标题\", \"type\": \"text\" },\n          { \"key\": \"author\", \"label\": \"作者\", \"type\": \"text\" }\n        ],\n        \"checks\": [\n          { \"when\": \"nonBlank(title)\", \"message\": \"请填写稿件标题\" },\n          { \"when\": \"nonBlank(author)\", \"message\": \"请填写作者\" }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"submissions\",\n            \"values\": {\n              \"title\": \"title\",\n              \"author\": \"author\",\n              \"issue\": \"\",\n              \"status\": \"待定版\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"assignIssue\",\n        \"label\": \"定版\",\n        \"roles\": [\"编辑\"],\n        \"inputs\": [\n          { \"key\": \"submissionId\", \"label\": \"稿件\", \"type\": \"text\", \"ref\": \"submissions\" },\n          { \"key\": \"issueName\", \"label\": \"期号\", \"type\": \"text\" }\n        ],\n        \"checks\": [\n          { \"when\": \"exists(submissions, r => r.id == submissionId)\", \"message\": \"稿件不存在\" },\n          { \"when\": \"nonBlank(issueName)\", \"message\": \"请填写期号\" },\n          { \"when\": \"find(submissions, r => r.id == submissionId).status == '待定版'\", \"message\": \"只有尚未占版的稿件可以定版\" },\n          { \"when\": \"count(submissions, s => s.issue == issueName) < 2\", \"message\": \"该期已占满2篇，不能再定入\" }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"submissions\",\n            \"where\": \"id == submissionId\",\n            \"set\": {\n              \"issue\": \"issueName\",\n              \"status\": \"待校对\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"proofread\",\n        \"label\": \"校对\",\n        \"roles\": [\"编辑\"],\n        \"inputs\": [\n          { \"key\": \"submissionId\", \"label\": \"稿件\", \"type\": \"text\", \"ref\": \"submissions\" },\n          { \"key\": \"passed\", \"label\": \"校对通过\", \"type\": \"bool\" }\n        ],\n        \"checks\": [\n          { \"when\": \"exists(submissions, r => r.id == submissionId)\", \"message\": \"稿件不存在\" },\n          { \"when\": \"nonBlank(find(submissions, r => r.id == submissionId).issue)\", \"message\": \"稿件尚未定入具体期号，不能校对\" },\n          { \"when\": \"find(submissions, r => r.id == submissionId).status == '待校对' || find(submissions, r => r.id == submissionId).status == '退改'\", \"message\": \"当前稿件状态不能校对\" }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"submissions\",\n            \"where\": \"id == submissionId\",\n            \"set\": {\n              \"status\": \"if(passed, '定稿', '退改')\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"validStatus\",\n        \"label\": \"稿件状态必须有效\",\n        \"when\": \"every(submissions, r => r.status == '待定版' || r.status == '待校对' || r.status == '退改' || r.status == '定稿')\"\n      },\n      {\n        \"key\": \"stageIssue\",\n        \"label\": \"待定版稿件不占期号，其余状态必须已占具体期号\",\n        \"when\": \"every(submissions, r => (r.status == '待定版' && r.issue == '') || (r.status != '待定版' && nonBlank(r.issue)))\"\n      },\n      {\n        \"key\": \"issueLimit\",\n        \"label\": \"每期最多占2篇，退改稿也计入\",\n        \"when\": \"every(submissions, r => r.issue == '' || count(submissions, s => s.issue == r.issue) <= 2)\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"新稿不能直接校对，占版退改后可重审至定稿\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"actor\": \"王编辑\",\n            \"role\": \"编辑\",\n            \"input\": { \"id\": \"s1\", \"title\": \"城市夜读\", \"author\": \"林晓\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"proofread\",\n            \"actor\": \"王编辑\",\n            \"role\": \"编辑\",\n            \"input\": { \"submissionId\": \"s1\", \"passed\": true },\n            \"expect\": \"denied\"\n          },\n          {\n            \"action\": \"assignIssue\",\n            \"actor\": \"王编辑\",\n            \"role\": \"编辑\",\n            \"input\": { \"submissionId\": \"s1\", \"issueName\": \"2025年第3期\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"proofread\",\n            \"actor\": \"王编辑\",\n            \"role\": \"编辑\",\n            \"input\": { \"submissionId\": \"s1\", \"passed\": false },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"proofread\",\n            \"actor\": \"王编辑\",\n            \"role\": \"编辑\",\n            \"input\": { \"submissionId\": \"s1\", \"passed\": true },\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"退改稿仍占名额，第三篇不能定入同一期\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"actor\": \"王编辑\",\n            \"role\": \"编辑\",\n            \"input\": { \"id\": \"s1\", \"title\": \"第一稿\", \"author\": \"甲\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"create\",\n            \"actor\": \"王编辑\",\n            \"role\": \"编辑\",\n            \"input\": { \"id\": \"s2\", \"title\": \"第二稿\", \"author\": \"乙\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"create\",\n            \"actor\": \"王编辑\",\n            \"role\": \"编辑\",\n            \"input\": { \"id\": \"s3\", \"title\": \"第三稿\", \"author\": \"丙\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"assignIssue\",\n            \"actor\": \"王编辑\",\n            \"role\": \"编辑\",\n            \"input\": { \"submissionId\": \"s1\", \"issueName\": \"2025年第4期\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"proofread\",\n            \"actor\": \"王编辑\",\n            \"role\": \"编辑\",\n            \"input\": { \"submissionId\": \"s1\", \"passed\": false },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"assignIssue\",\n            \"actor\": \"王编辑\",\n            \"role\": \"编辑\",\n            \"input\": { \"submissionId\": \"s2\", \"issueName\": \"2025年第4期\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"assignIssue\",\n            \"actor\": \"王编辑\",\n            \"role\": \"编辑\",\n            \"input\": { \"submissionId\": \"s3\", \"issueName\": \"2025年第4期\" },\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 20137
+    }
+  ],
+  "approved": false,
+  "liveCalls": 2,
+  "pid": "p_20261219_2fbf3a",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.create",
+      "收稿"
+    ],
+    [
+      "action.rules.assignIssue",
+      "定版"
+    ],
+    [
+      "action.rules.proofread",
+      "校对"
+    ]
+  ],
+  "roles": [
+    "编辑"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "编辑",
+        "text": "收稿、定版、校对",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "稿件状态必须有效",
+        "key": "invariant.rules.validStatus"
+      },
+      {
+        "label": "规则",
+        "text": "待定版稿件不占期号，其余状态必须已占具体期号",
+        "key": "invariant.rules.stageIssue"
+      },
+      {
+        "label": "规则",
+        "text": "每期最多占2篇，退改稿也计入",
+        "key": "invariant.rules.issueLimit"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「规矩跟常规反着来：新收的稿子不能直接校对」，另有 3 条",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "编辑 · 可查看稿件",
+      "收稿 · 稿件标题、作者",
+      "定版 · 期号",
+      "校对 · 校对通过",
+      "定版 · 稿件不存在",
+      "定版 · 只有尚未占版的稿件可以定版",
+      "定版 · 该期已占满2篇，不能再定入",
+      "校对 · 稿件不存在",
+      "校对 · 稿件尚未定入具体期号，不能校对",
+      "校对 · 当前稿件状态不能校对",
+      "暂未核实：必须先定进具体某期占住版面",
+      "暂未核实：占上版后才能办校对",
+      "暂未核实：每期最多占2篇"
+    ]
+  },
+  "ms": 22088,
+  "knownTokens": 16922,
+  "combined": {
+    "ms": 22088,
+    "tokens": 16922,
+    "calls": 2
+  }
+}

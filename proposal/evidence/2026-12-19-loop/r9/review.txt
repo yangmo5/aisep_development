@@ -1,0 +1,400 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第九轮。审查通用格子声光交互、命令授权及本地播放。真实浏览器测试了120 BPM选第1、3格，250 ms的间距、静音、清空、选元素、语言切换和同名组合载入。重点找出明确业务遗漏、用户误存、暂停后重复响、旧工作版状态或回执问题。必要时列两项真正有影响的反例。区分已证实和推测。补充：业务原型每次render和销毁均dispose此编辑器，选择模式调用stop，只有用户操作才会使用play。
+
+--- code\agent-v1\ui\studio\pulse-clock.js
++++ code\agent-v1\ui\studio\pulse-clock.js
+@@ -0,0 +1,67 @@
++import {pulseOn,validPulseInput} from '../shared/pulse.js';
++
++function beat(ctx,when,first){
++ const oscillator=ctx.createOscillator(),gain=ctx.createGain();
++ oscillator.type='sine';oscillator.frequency.setValueAtTime(first?1160:850,when);
++ oscillator.frequency.exponentialRampToValueAtTime(first?760:560,when+.035);
++ gain.gain.setValueAtTime(0,when);gain.gain.linearRampToValueAtTime(.22,when+.002);
++ gain.gain.exponentialRampToValueAtTime(.0001,when+.05);
++ oscillator.connect(gain);gain.connect(ctx.destination);
++ const detach=()=>{oscillator.disconnect();gain.disconnect();};oscillator.onended=detach;
++ oscillator.start(when);oscillator.stop(when+.052);
++ return ()=>{detach();oscillator.stop();};
++}
++function interval(run){const handle=setInterval(run,18);return ()=>clearInterval(handle);}
++
++// Only the audio clock decides when a note starts. The screen follows it; a
++// slow repaint or a delayed timer never causes a burst of missed beats.
++export function createPulseClock({plan,valid,onStep=()=>{},finished=()=>{},failed=()=>{},open=()=>new AudioContext(),
++  ticker=interval,note=beat,now=()=>performance.now()/1000}){
++ let current=null;
++ function stop(){
++   const s=current;if(!s)return;current=null;s.clear?.();
++   for(const {cancel} of s.notes.values())cancel();s.notes.clear();
++   if(s.ctx&&s.ctx.state!=='closed')s.ctx.close()?.catch(()=>{});
++   finished();
++ }
++ const time=s=>s.ctx?s.ctx.currentTime:now();
++ function tick(s){
++   if(s!==current)return;
++   if(!valid()||s.ctx&&s.ctx.state!=='running')return stop();
++   const at=time(s),position=(at-s.origin)/s.period,step=Math.floor(position);
++   if(!plan.loop&&step>=plan.steps)return stop();
++   for(const [index,entry] of s.notes)if(entry.time+.06<at)s.notes.delete(index);
++   if(s.ctx&&!s.muted){
++     const last=Math.floor((at+.09-s.origin)/s.period);
++     for(let i=Math.max(0,step);i<=last&&(plan.loop||i<plan.steps);i++){
++       const when=s.origin+i*s.period;
++       if(when<at||s.notes.has(i)||!pulseOn(s.mask,i%plan.steps))continue;
++       s.notes.set(i,{time:when,cancel:note(s.ctx,when,i%plan.steps===0)});
++     }
++   }
++   if(step>=0){const index=step%plan.steps;onStep(index,pulseOn(s.mask,index)&&position-step<Math.min(.6,.16/s.period));}
++ }
++ function change({mask,bpm,muted=false}){
++   const s=current;if(!s)return;
++   if(!validPulseInput(plan,{mask,bpm}))throw Error('Invalid sequence');
++   const at=time(s),tempo=bpm!==s.bpm;
++   for(const [index,entry] of s.notes){
++     if(muted||entry.time>at&&(tempo||!pulseOn(mask,index%plan.steps))){entry.cancel();s.notes.delete(index);}
++   }
++   if(tempo&&s.clear){const progress=(at-s.origin)/s.period;s.period=60/bpm;s.origin=at-progress*s.period;}
++   Object.assign(s,{bpm,mask,muted});if(s.clear)tick(s);
++ }
++ async function start({mask,bpm,muted=false}){
++   stop();if(!valid()||!validPulseInput(plan,{mask,bpm}))throw Error('Invalid sequence');
++   const s=current={mask,bpm,muted,notes:new Map()};
++   try{
++     if(plan.sound){s.ctx=open();if(s.ctx.state==='suspended')await s.ctx.resume();}
++     if(s!==current)return;
++     if(!valid())return stop();
++     if(s.ctx&&s.ctx.state!=='running')throw Error('Audio unavailable');
++     s.period=60/s.bpm;s.origin=time(s)+.035;
++     s.clear=ticker(()=>{try{tick(s);}catch(error){stop();failed(error);}});tick(s);
++   }catch(error){if(s===current){stop();throw error;}}
++ }
++ return {start,stop,change,get active(){return !!current;}};
++}
+
+--- code\agent-v1\ui\studio\pulse-view.js
++++ code\agent-v1\ui\studio\pulse-view.js
+@@ -0,0 +1,142 @@
++import {pulseOn,togglePulse,pulseRate,validPulseInput} from '../shared/pulse.js';
++import {projectViewContract} from '../shared/project-view.js';
++import {createPrototypeViewHost} from './prototype-view-host.js';
++import {createPulseClock} from './pulse-clock.js';
++
++export function createPulseView({el,tr,project,basis,submit,previewKey,isCurrent}){
++ let state,owner,key,host,clock;
++ const mark=(node,id)=>{node.dataset.testid='pulse-'+id;return node;};
++ function stop(){clock?.stop();}
++ function dispose(){host?.destroy();host=null;clock=null;}
++ function preserve(){if(state&&key)try{sessionStorage.setItem(key,JSON.stringify(state));}catch{}}
++ function reset(){dispose();state=null;try{sessionStorage.removeItem(key);}catch{}}
++ function render(data,busy,error){
++  dispose();
++  const p=data.surface.plan;
++  const {declaration}=projectViewContract({projectId:project,basis,bindings:data,roleId:data.roleId});
++  const scope={version:basis,...declaration.scope};
++  key='aisep.pulse:'+JSON.stringify([scope,previewKey]);
++  const app=el('section','pulse-app');app.dataset.testid='pulse';app.dataset.output=p.sound?'audio':'light';
++  app.setAttribute('aria-label',data.title);
++  if(!declaration.effects.play){app.append(el('p','pulse-error',tr('当前身份暂时无法播放，请重新打开原型。','Playback is unavailable. Reopen the prototype.')));return app;}
++  const example=()=>Array.from({length:p.steps},(_,i)=>i).reduce((mask,i)=>i%(p.steps>8?4:2)===0?togglePulse(mask,i):mask,0);
++  if(owner!==key||!state){
++    owner=key;state={mask:example(),bpm:p.bpm,muted:false,name:'',example:true};
++    try{
++      const saved=JSON.parse(sessionStorage.getItem(key));sessionStorage.removeItem(key);
++      if(saved&&validPulseInput(p,saved)&&typeof saved.name==='string')Object.assign(state,saved);
++    }catch{}
++  }
++  const draft=state;
++  const act=(id,caption,action)=>{
++    const b=mark(el('button','pulse-'+id,caption),id);b.type='button';b.disabled=busy;
++    b.addEventListener('click',action);return b;
++  };
++  const settings=()=>({mask:draft.mask,bpm:draft.bpm});
++  const panel=el('div','pulse-panel');const head=el('header','pulse-head');
++  const title=el('div','pulse-heading');title.append(el('span','pulse-eyebrow',p.sound?tr('节奏练习','Rhythm studio'):tr('灯光序列','Light sequence')),el('h2','',data.title));
++  const meter=el('div','pulse-meter');meter.setAttribute('aria-hidden','true');
++  const lamp=el('i','pulse-lamp'),index=el('b','','–'),length=el('span','',`/ ${p.steps}`);meter.append(lamp,index,length);head.append(title,meter);
++  const strip=el('div','pulse-strip');const status=el('span','pulse-caption');const commands=el('div','pulse-edit');
++  const replace=mask=>{draft.mask=mask;draft.example=false;change();};
++  commands.append(act('all',tr('全选','All'),()=>replace(2**p.steps-1)),act('clear',tr('清空','Clear'),()=>replace(0)));
++  strip.append(status,commands);
++  const ring=p.layout==='circle'&&p.steps>=3&&p.steps<=16;
++  const pads=el('div','pulse-pads'+(ring?' pulse-ring':''));
++  pads.style.setProperty('--columns',Math.min(8,p.steps<=8?p.steps:Math.ceil(p.steps/Math.ceil(p.steps/8))));
++  const cells=Array.from({length:p.steps},(_,i)=>{
++    const pad=act('step',String(i+1),()=>replace(togglePulse(draft.mask,i)));
++    pad.dataset.step=String(i+1);pad.setAttribute('aria-label',tr(`第 ${i+1} 格`,`Step ${i+1}`));
++    if(ring){const angle=2*Math.PI*i/p.steps;pad.style.left=50+42*Math.sin(angle)+'%';pad.style.top=50-42*Math.cos(angle)+'%';}
++    pads.append(pad);return pad;
++  });
++  const bar=el('div','pulse-bar');
++  const speed=el('label','pulse-speed');
++  const tempo=mark(el('input','pulse-tempo'),'tempo');tempo.type='number';tempo.min=String(pulseRate.min);tempo.max=String(pulseRate.max);
++  const scale=mark(el('input','pulse-slider'),'rate');scale.type='range';scale.min=String(pulseRate.min);scale.max=String(pulseRate.max);
++  const label=tr('速度','Tempo');tempo.setAttribute('aria-label',label);scale.setAttribute('aria-label',label);
++  tempo.disabled=scale.disabled=busy||!p.adjustable;
++  const rate=el('div','pulse-rate');rate.append(tempo,el('span','',p.sound?'BPM':tr('格 / 分','steps/min')));
++  speed.append(el('span','',label),rate);
++  const adjust=()=>{const bpm=tempo.valueAsNumber;if(!validPulseInput(p,{...draft,bpm})){tempo.value=String(draft.bpm);return;}
++    draft.bpm=bpm;change();};
++  tempo.addEventListener('change',adjust);tempo.addEventListener('keydown',event=>{if(event.key==='Enter')adjust();});
++  scale.addEventListener('input',()=>{draft.bpm=scale.valueAsNumber;change();});
++  const message=el('p','pulse-message',error||'');message.setAttribute('role','status');
++  const warn=()=>{message.textContent=tr('声音暂不可用，请允许浏览器播放声音后重试。','Audio unavailable. Allow browser audio and try again.');};
++  const play=act('play','',()=>{
++    message.textContent='';
++    if(!current.refresh())return;
++    const op=player.active?'stop':'play';
++    current.emit(op,op==='play'?settings():{}).catch(e=>{if(e.code!=='stale')warn();});
++    sync();
++  });
++  const mute=act('mute','',()=>{draft.muted=!draft.muted;change();});
++  const transport=el('div','pulse-transport');transport.append(play);
++  if(p.sound)transport.append(mute);
++  const controls=el('div','pulse-controls');
++  if(p.adjustable)controls.append(speed,scale);
++  else controls.append(el('span','pulse-fixed',p.sound?`${p.bpm} BPM`:tr(`每秒 ${+(p.bpm/60).toFixed(2)} 格`,`${+(p.bpm/60).toFixed(2)} steps/s`)));
++  bar.append(transport,controls);panel.append(head,strip,pads,bar);app.append(panel);
++  function sync(){
++    play.dataset.playing=String(player.active);play.textContent=player.active?tr('停止','Stop'):p.loop?tr('循环播放','Play loop'):tr('播放','Play');
++    mute.textContent=draft.muted?tr('开启声音','Unmute'):tr('静音','Mute');mute.setAttribute('aria-pressed',String(draft.muted));
++    tempo.value=scale.value=String(draft.bpm);
++    for(const [i,pad] of cells.entries())pad.setAttribute('aria-pressed',String(pulseOn(draft.mask,i)));
++    status.textContent=draft.example?tr('示例 · 点格子修改','Example · Toggle steps'):!draft.mask?tr('点击格子点亮','Choose a step'):tr(`已选 ${cells.filter((_,i)=>pulseOn(draft.mask,i)).length} 格`,`${cells.filter((_,i)=>pulseOn(draft.mask,i)).length} selected`);
++  }
++  let previous=-1,light=false;
++  function paint(i,lit){
++    if(previous===i&&light===lit)return;
++    if(previous!==i){
++      const prior=cells[previous];if(prior){prior.removeAttribute('aria-current');delete prior.dataset.lit;}
++      if(i>=0)cells[i].setAttribute('aria-current','step');
++      index.textContent=i<0?'–':String(i+1);previous=i;
++    }
++    if(i>=0)cells[i].dataset.lit=String(lit);
++    light=lit;lamp.classList.toggle('is-lit',lit);
++  }
++  function change(){player.change(draft);sync();}
++  const current=host=createPrototypeViewHost({declaration,getContext:()=>isCurrent(data)?scope:null,
++    emit:(id,value)=>id==='stop'?player.stop():player.start({...value,muted:draft.muted}),
++    query:()=>data.surface.rows,
++    command:(id,row)=>{
++      if(busy||!validPulseInput(p,row)||!row.name.trim())throw Error('Invalid preset');
++      const input=Object.fromEntries(Object.entries(row).map(([k,v])=>['save.'+k,v]));
++      void submit({actionId:'action.interaction.save',input},()=>{draft.name='';draft.example=false;draft.saved=row.id;});
++    }});
++  const player=clock=createPulseClock({plan:p,valid:()=>app.isConnected&&!document.hidden&&current.refresh(),onStep:paint,
++    finished:()=>{paint(-1,false);sync();},failed:warn});
++  const hidden=()=>{if(document.hidden)player.stop();};
++  document.addEventListener('visibilitychange',hidden);window.addEventListener('pagehide',player.stop);
++  current.onDispose(()=>{document.removeEventListener('visibilitychange',hidden);window.removeEventListener('pagehide',player.stop);player.stop();});
++  sync();
++  if(p.save&&declaration.commands.save){
++    const form=el('form','pulse-form');const name=mark(el('input','pulse-name'),'name');name.value=draft.name;name.disabled=busy;
++    name.placeholder=tr('给这组'+(p.sound?'节奏':'灯光')+'取个名字','Pattern name');name.setAttribute('aria-label',tr('名称','Name'));
++    name.required=true;name.addEventListener('input',()=>{draft.name=name.value;});
++    const save=act('save',tr('另存为新组合','Save new pattern'),()=>{});save.type='submit';save.dataset.opId='action.interaction.save';
++    form.append(name,save);app.append(form);
++    form.addEventListener('submit',event=>{
++      event.preventDefault();if(!name.value.trim()){name.focus();message.textContent=tr('请输入名称。','Enter a name.');return;}
++      current.command('save',{...settings(),id:crypto.randomUUID(),name:name.value.trim()}).catch(e=>{if(e.code!=='stale')message.textContent=tr('请核对名称和速度。','Check the name and tempo.');});
++    });
++    const records=el('div','pulse-presets');app.append(records);
++    current.query('rows',{}).then(rows=>{
++      if(!current.refresh())return;
++      for(const [i,row] of rows.entries()){
++        const choose=act('load','',()=>{
++          if(!validPulseInput(p,row))return;
++          player.stop();Object.assign(draft,{mask:row.mask,bpm:row.bpm,example:false});sync();
++          message.textContent=tr(`已载入第 ${i+1} 组 · ${row.name}`,`Loaded #${i+1} · ${row.name}`);
++        });
++        choose.dataset.preset=choose.dataset.rowKey=row.id;choose.append(el('span','',String(i+1).padStart(2,'0')),el('b','',row.name),el('span','',`${row.bpm} BPM`));
++        const dots=el('div','pulse-mini');for(let j=0;j<p.steps;j++)dots.append(el('i',pulseOn(row.mask,j)?'on':''));choose.append(dots);records.prepend(choose);
++        if(draft.saved===row.id&&!error){message.textContent=tr(`已保存 · ${row.name}`,`Saved · ${row.name}`);delete draft.saved;}
++      }
++    }).catch(e=>{if(e.code!=='stale')message.textContent=tr('无法载入组合，请刷新重试。','Could not load patterns. Refresh and try again.');});
++  }else if(p.save)message.textContent=tr('本版暂时无法保存，播放可用。','Saving is unavailable. Playback still works.');
++  app.append(message);return app;
++ }
++ return {render,dispose,stop,preserve,reset};
++}
+
+--- code\agent-v1\ui\shared\project-view.js
++++ code\agent-v1\ui\shared\project-view.js
+@@ -0,0 +1,24 @@
++// Build grants from the loaded, authorized trial. Model output carries layout
++// hints, never the set of handlers, the principal or a raw service endpoint.
++export function projectViewContract({projectId,basis,bindings,roleId}){
++ const {working,roleId:current,participant=1,mode,surface,commands=[],queries=[]}=bindings;
++ const actorId=`${roleId}.${participant}`;
++ const declaration={version:basis,scope:{projectId,roleId,actorId},queries:{},commands:{},effects:{}};
++ const result={declaration,samples:{},semantics:{}};
++ const allowed=(items,id)=>items.find(op=>op.id===id&&op.allowedRoles?.includes(roleId));
++ const p=surface?.plan;
++ if(!basis||basis!==working?.hash||mode!=='role'||roleId!==current||p?.kind!=='pulse')return result;
++ const rows=allowed(queries,'query.interaction.rows');
++ if(!rows||!Array.isArray(surface.rows))return result;
++ const settings={mask:'number',bpm:'number'};
++ declaration.effects={play:{input:settings,output:null},stop:{input:{},output:null}};
++ result.semantics.play={...p,local:true};
++ if(p.save){
++   const shape={id:'string',name:'string',...settings};
++   if(Object.keys(shape).every(key=>rows.columns.some(c=>c.id===key)))declaration.queries.rows={input:{},output:[shape]};
++   const save=allowed(commands,'action.interaction.save');
++   if(declaration.queries.rows&&save&&save.inputs.length===4&&Object.keys(shape).every(key=>save.inputs.some(i=>i.id==='save.'+key)))
++     declaration.commands.save={input:shape,output:null};
++ }
++ return result;
++}
+
+--- code\agent-v1\ui\shared\pulse.js
++++ code\agent-v1\ui\shared\pulse.js
+@@ -0,0 +1,6 @@
++// A timed sequence has one boolean per step. No rows or audio resources are held here.
++export const pulseRate={min:1,max:360};
++export const pulseOn=(mask,i)=>Math.floor(mask/(2**i))%2===1;
++export const togglePulse=(mask,i)=>mask+(pulseOn(mask,i)?-1:1)*(2**i);
++export const validPulseInput=(p,{mask,bpm})=>Number.isSafeInteger(mask)&&mask>=0&&mask<2**p.steps&&Number.isInteger(bpm)&&
++  (p.adjustable?bpm>=pulseRate.min&&bpm<=pulseRate.max:bpm===p.bpm);
+
+--- code\agent-v1\server\core\pulse-draft.mjs
++++ code\agent-v1\server\core\pulse-draft.mjs
+@@ -0,0 +1,32 @@
++import {interaction,between} from './interaction-kit.mjs';
++import {col,input,requireShape} from './process-kit.mjs';
++import {validPulse,pulseRate} from '../requirements/space/pulse.mjs';
++
++// Guard against a textual interaction promising playback above an inert table.
++// This is a mismatch check, never a selection of an editor by app name.
++export function needsPlayback(text){
++ return /(?:每[一\d]?拍|格子?|每秒|节奏|闪灯|定时).{0,40}(?:循环播放|敲响|循环闪|发声)|(?:循环播放|循环闪灯|逐格播放|循环敲响).{0,40}(?:格|每拍|每秒|速度|拍子)|\b(?:pattern|steps?|beats?|pads?)\b.{0,40}\b(?:loop|playback|play on repeat)\b/iu.test(text);
++}
++export function pulseDraft(text,{title,...design}){
++ const p={layout:'grid',...design};requireShape(validPulse(p));
++ const silent=/(?:不要|不用|无需|不需要|不|无)(?:发声|声音|音效|响声|出声|敲响)|静音灯|\b(?:silent|no (?:sound|audio)|without sound)\b/iu.test(text);
++ const save=/保存|存下|存起来|存为|存档|下次.{0,8}(?:打开|加载)|\b(?:save|store|persist|presets?)\b/iu.test(text)&&!/(?:无需|不用|不需要|不)(?:自动)?保存|\b(?:do not|don't|never|no need to) save\b/iu.test(text);
++ requireShape(save===p.save&&!(silent&&p.sound)&&!(!silent&&!p.sound&&/(?:敲响|响声|发声|播放.{0,12}(?:拍|声音)|\b(?:beeps?|clicks?|sounds?)\b)/iu.test(text)));
++ const num=text.normalize('NFKC').match(/(\d+)\s*(?:个?[格拍](?!\s*(?:\/|每))|steps?\b|pads?\b|beats?\b)/iu);
++ const rate=text.normalize('NFKC').match(/(\d+)\s*BPM\b/iu);
++ requireShape((!num||+num[1]===p.steps)&&(!rate||+rate[1]===p.bpm));
++ requireShape(!/(?:逐拍加速|每拍.{0,3}(?:加快|快\d|变速)|按错|多轨|\b(?:accelerate|polyrhythm|multi-track)\b)/iu.test(text));
++ const description=/\p{Script=Han}/u.test(text)?`点选 ${p.steps} 格中的亮格，${p.sound?'亮格发声':'只亮灯'}。${p.save?'手动命名保存。':'仅当页试用。'}`:
++   `Choose active steps out of ${p.steps}. ${p.sound?'Active steps sound.':'Light only.'} ${p.save?'Save by name.':'Play locally.'}`;
++ const {tr,list,add,test,finish}=interaction(text,{title,...p},description);
++ // Non-persistent RDL steps exercise a temporary world only in simulation. The
++ // native trial exposes no write binding for them and keeps play in the page.
++ const op=p.save?'save':'play';
++ list('rows',p.save?tr('已保存的组合','Saved patterns'):tr('本次试用','Local pattern'),[
++   ...(p.save?[col('name',tr('名称','Name'))]:[]),col('mask',tr('选中的格子','Active steps'),'integer'),col('bpm',tr('每分钟格数','Steps per minute'),'integer')]);
++ add(op,p.save?tr('另存为新组合','Save new pattern'):tr('本地播放','Play locally'),'rows',{checks:[between(input(op,'mask'),0,2**p.steps-1),
++   between(input(op,'bpm'),p.adjustable?pulseRate.min:p.bpm,p.adjustable?pulseRate.max:p.bpm)]});
++ const row={id:'s1',...(p.save?{name:tr('第一组','First pattern')}:{}),mask:1,bpm:p.bpm};
++ test(op,row,s=>s.rows.push(row));test(op,{...row,id:'s2',mask:2**p.steps});
++ return finish(tr('可选的格子和速度范围','Step and tempo bounds'));
++}
+
+--- code\agent-v1\server\requirements\space\pulse.mjs
++++ code\agent-v1\server\requirements\space\pulse.mjs
+@@ -0,0 +1,6 @@
++export const pulseRate={min:1,max:360};
++export function validPulse(plan){
++ return !!plan&&plan.kind==='pulse'&&Object.keys(plan).every(k=>['kind','steps','bpm','adjustable','loop','sound','save','layout'].includes(k))&&
++   Number.isInteger(plan.steps)&&plan.steps>=1&&plan.steps<=48&&Number.isInteger(plan.bpm)&&plan.bpm>=pulseRate.min&&plan.bpm<=pulseRate.max&&
++   ['adjustable','loop','sound','save'].every(k=>typeof plan[k]==='boolean')&&['grid','circle'].includes(plan.layout);
++}
+
+code/agent-v1/server/requirements/space/hci/prototype-trials.mjs
+463:     }
+464:   }
+465:   const surfacePlan=space.presentation?.surface;
+466:   const localOnly=surfacePlan?.kind==='pulse'&&!surfacePlan.save;
+467:   const commands = (localOnly?[]:candidate.model.actions).map(action => {
+468:     const limits = directTextLimits(action);
+469:     const stateBindings = new Map(describeTrialStateInputs({context, declaration: action}).map(binding => [binding.inputFieldId, binding]));
+470:     return {id: action.id, name: action.name, allowedRoles: action.allowedRoles,
+471:       inputs: action.inputFields.map(field => {
+code/agent-v1/server/requirements/space/hci/prototype-trials.mjs
+698:     const actor = persona ? {...persona.actor} : null;
+699:     const acting={actor,actorRoles,roleId,number:record.participant??1};
+700:     let input = body.input ?? {};
+701:     let bindingReceipt = null;
+702:     const before = canonicalHash(record.world);
+703:     let result, declaration, practiceCheck, recordRef;
+704:     if (body.kind === 'command') {
+705:       const surface=resolved.space.presentation?.surface;
+706:       if(surface?.kind==='pulse'&&!surface.save)throw fail(400,'TRIAL_ACTION_LOCAL','Playback is local to the open view.');
+707:       declaration = candidate.model.actions.find(action => action.id === body.actionId);
+708:       if (!declaration) throw fail(400, 'TRIAL_ACTION_UNKNOWN', "The command is not in this trial version.");
+709:       if (context) {
+710:         try {
+711:           const bound = bindTrialCommandInput({context, persona, declaration: {id: declaration.id, entityId: declaration.entityId},
+code/agent-v1/ui/studio/business-prototype.js
+171:     submit:(actionId,input)=>post({kind:'command',roleId:state.data.roleId,actionId,input}),
+172:     loadExamples:()=>post({kind:'examples'}),
+173:     switchRole:roleId=>requestIdentity({kind:'role',roleId})});
+174:   const nativeView=(build,name)=>build({tr,el,button,previewKey,project,basis:working?.hash,isCurrent:data=>alive&&state.data===data&&stateMatches(data),redraw:render,actorName:(id,n)=>participantName(state.data,id,n,t),storageKey:`aisep.${name}:${project}`,
+175:     submit:(command,accepted)=>post({kind:'command',roleId:state.data.roleId,...command},accepted)});
+176:   // Editors are initialized on demand and are reset together with the trial.
+177:   let reviewPanel;
+178:   const editors=new Map();
+179:   const nativeEditors=[
+180:     ['pulse',createPulseView,'pulse'],
+181:     ['flow',createFlowView,'flow'],
+code/agent-v1/ui/studio/business-prototype.js
+486:     return data.mode==='role' && data.roles.length>0 && ![...data.commands,...data.queries].some(op=>canRun(data,op));
+487:   }
+488:   function render() {
+489:     visual?.clear();clearDrawing();
+490:     editors.get('pulse')?.dispose();
+491:     sheetView.detach();
+492:     activityView.stop();
+493:     if(onSelection)queueMicrotask(()=>{if(alive)onSelection();});
+494:     if (!alive) return;
+code/agent-v1/ui/studio/business-prototype.js
+1325: 
+1326:   async function post(payload, onAccepted) {
+1327:     if (state.busy || !state.data) return;
+1328:     let finishPost;
+1329:     const pending = {kind: payload.kind, queryId: payload.queryId, finished: new Promise(resolve => { finishPost = resolve; })};
+1330:     activePost = pending;
+1331:     state.busy = true;
+1332:     state.error = '';
+1333:     render();
+1334:     try {
+1335:       const body = {
+1336:         ...payload,
+1337:         version: state.data.version,
+1338:         ...(state.data.surface || state.data.timer || state.data.recordBoard || state.data.activity || state.data.linkedRecords || state.data.participants ? {working:{revision:working.revision,hash:working.hash}} : {}),
+1339:         ...(state.data.participants && ['command','query'].includes(payload.kind)?{participant:state.data.participant}:{}),
+1340:         expectedRevision: state.data.revision,
+1341:         requestId: crypto.randomUUID(),
+1342:         ...(state.data.mode === 'persona' && state.data.contextHash && ['command', 'query'].includes(payload.kind)
+1343:           ? {contextHash: state.data.contextHash} : {}),
+1344:       };
+1345:       const next = await api(base, {method: 'POST', body});
+code/agent-v1/ui/studio/business-prototype.js
+1605:     preserveForm:options=>state.data?.surface?.plan.kind==='pulse'?options?.keepFilters!==false&&editors.get('pulse')?.preserve():state.data?.activity?activityView.save():state.data?.recordBoard?boardView.preserve(state.data):collectionView?.preserveForm(options),
+1606:     collectionForm:()=>collectionView?.snapshot(),
+1607:     destroy() {
+1608:       visual?.clear();clearDrawing();
+1609:       timerView.stop();
+1610:       activityView.stop();
+1611:       linkedView.invalidate();
+1612:       allocationView.unload();
+1613:       mediaView.unload();
+1614:       sheetView.unload();
+1615:       for(const editor of editors.values())editor.dispose?.();
+1616:       reviewPanel?.dispose();
+1617:       alive = false;
+1618:       audioView?.reset();
+1619:       readSequence++;
+1620:       locateSequence++;
+1621:       queuedTarget = null;
+1622:       focusWindow?.dialog.remove();focusWindow=null;
+1623:       selection.destroy();
+code/agent-v1/server/core/unified-intake.mjs
+319:     compile(text,result,answer){
+320:       if(!publicationDecision(text)&&/(?:审核|批准|审批|审查)/u.test(text)&&/(?:可见|看得?到|看不到|查看|看见|才能读|只给)/u.test(text))throw Error('Unrepresented visibility conditions');
+321:       if((result?.workspace||result?.collection)&&unrepresentedRepetition(text))throw Error('Scoped limit requires full analysis');
+322:       if(['review','immediate','open'].includes(publicationDecision(text)?.type)&&!result?.workspace)throw Error('Unrepresented visibility');
+323:       if(result?.flow&&Object.keys(result).length===1&&(!answer||answer.kind==='flow'))return compileFlow(text,result.flow);
+324:       if((result?.collection||result?.workspace)&&needsPlayback(text))throw Error('Timed effect requires a playback binding');

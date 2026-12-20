@@ -1,0 +1,1 @@
+import {read,file,now} from './shared.mjs';import fs from 'node:fs';const arm=process.argv[2]??'initial';for(const n of fs.readdirSync(file(arm)).filter(s=>s.endsWith('.json'))){const r=read(arm+'/'+n);console.log(n,r.status??(r.failure??'running'),r.events.length,r.total,r.questions?.length??'-',r.cut??'-',r.screen?.slice(-90).replaceAll('\n',' ')??'');}

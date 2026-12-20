@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {texts} from './fixtures.mjs';
+import {experiment} from './live-kit.mjs';
+const id=process.argv[3]??'talk-scope';
+const text=texts.thread+'需要单聊、群聊、富媒体消息、朋友圈、语音通话、视频通话和个人转账。不需要商户支付。';
+const {record,page,begin,close,trial,shot,elapsed,send}=await experiment(id,text,{max:2});
+record.source='Original short request plus a single manually restated summary of prior choices. New project with no prior conversation.';
+let error;
+try{
+ const turn=await begin();assert.equal(turn.status,'prototype');
+ const loc=s=>page.locator(s),idle=()=>loc('.studio-bp[aria-busy=false] .tf-app').waitFor();
+ const draft=loc('.tf-compose textarea'),log=loc('.tf-messages'),select=async n=>{await loc('.studio-bp-host select').selectOption('role.owner'+(n>1?'#'+n:''));await idle();};
+ const message=async text=>{await draft.fill(text);await draft.press('Enter');await log.getByText(text,{exact:true}).waitFor();};
+ await idle();assert.ok(await draft.isEnabled());record.usableMs=elapsed();const data=await trial();record.flowCheck=data.flowCheck;record.plan=data.surface.plan;
+ await shot('-first');const contact=n=>loc('.tf-contact').nth(n-2).click();
+ await contact(2);await message('你周六有空吗？');await select(2);await log.getByText('你周六有空吗？').waitFor();await message('有空，想去公园走走。');
+ await select(1);await log.getByText('有空，想去公园走走。').waitFor();record.twoWayMs=elapsed();record.checks.push('Two-way direct notes');
+ await contact(3);await message('我去看一下天气。');await select(2);assert.doesNotMatch(await loc('.tf-app').innerText(),/一下天气/);await select(1);
+ await loc('.tf-new-group').click();await loc('.tf-group-form input[name=name]').fill('周末去公园');
+ await loc('.tf-group-form input[type=checkbox]').first().check();await loc('.tf-group-form input[type=checkbox]').nth(1).check();await loc('.tf-group-form button[type=submit]').click();await idle();
+ await message('那就周六上午十点，在南门见？');await select(3);await loc('.tf-contact').filter({hasText:'周末去公园'}).click();await log.getByText('那就周六上午十点，在南门见？').waitFor();
+ await message('可以，我带上野餐垫。');await select(4);assert.equal(await loc('.tf-contact').filter({hasText:'周末去公园'}).count(),0);assert.deepEqual((await trial()).surface.posts,[]);
+ await select(1);await page.reload();await idle();await log.getByText('可以，我带上野餐垫。').waitFor();record.checks.push('Group of three, invited third user replies, fourth user sees neither group nor contents, survives reopen');
+ await shot('');await loc('.tf-scope summary').click();await loc('.tf-scope').scrollIntoViewIfNeeded();await shot('-scope');
+ const scope=await loc('.tf-scope').innerText();for(const key of ['富媒体','朋友圈','语音','视频','个人转账','商户支付'])assert.ok(scope.includes(key),key+' missing');
+ assert.ok(record.plan.excluded.some(s=>s.includes('商户支付')));record.checks.push('All five pending items visible, merchant payments outside scope');
+ await page.waitForFunction(()=>{const e=document.querySelector('[data-testid=review-status]');return e&&!e.textContent.includes('正在')},null,{timeout:68000});
+ record.review=await send(`/api/projects/${record.project}/requirement-space/conversation?taskReview=${data.working.hash}&revision=${data.working.revision}`);
+ assert.equal(record.builds,0);assert.deepEqual(record.errors,[]);await loc('.tf-scope summary').click();await contact(2);await log.getByText('有空，想去公园走走。').waitFor();await shot('-direct');
+}catch(e){error=e;}finally{await close(error);}

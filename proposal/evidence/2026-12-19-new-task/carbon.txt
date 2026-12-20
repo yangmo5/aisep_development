@@ -1,0 +1,137 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+我们要讨论下一轮架构修改，不是做一个行业项目。初衷：一句话开始，只问真正改变结果的决策，最佳实践只作推荐，不把模型锁死在问卷/模板；中间业务理解和右侧真实可点原型必须同源，试用不调用模型，试完才生成。新题及独立验收（只有首句+问到才回答fact给产品模型）：
+{"title": "手工皂晾晒批次", "first": "我们手工皂小作坊每批要晾够天数才能卖，本子常记混哪批能上架，想在电脑上记制作日期，没到期的别让标可售。", "facts": [{"topic": "晾够天数的具体算法", "answer": "从制作当天算第1天，满28天当天就可以标可售。"}], "checks": ["新增批次“青柠皂-001”，制作日期填2025-05-01；软件显示今天为2025-05-28时点“标可售”，应成功并显示“可售”。", "新增批次“艾草皂-002”，制作日期也填2025-05-01；软件显示今天为2025-05-27时点“标可售”，应被拦住，状态仍是“晾晒中”。", "再新增批次“燕麦皂-003”，制作日期填2025-06-10，不点“标可售”；刷新页面后“燕麦皂-003”仍为“晾晒中”，且“青柠皂-001”仍为“可售”、“艾草皂-002”仍为“晾晒中”。", "关闭再打开页面查看，“青柠皂-001”仍显示“可售”，“艾草皂-002”仍显示“晾晒中”。"], "change": "试用后我们把晾晒天数从28天改成21天，旧批次里还没标可售的也按21天重新判断，已经标可售的保持原样。", "after": ["改后新建批次“新皂-004”，制作日期2025-05-01，在2025-05-22点“标可售”应成功（按21天）。", "改前已标“可售”的旧批次“老皂-005”，刷新后仍为“可售”，不会变回“晾晒中”。"]}
+首试 A：默认 unified 真调用，返回 registerQuestions 正确追问天数，但只有30、45、60、逐批，没推荐理由；我回答首日算1、28天。第2次提示强制回 register，返回 unsupported，转长流程还原业务语义正确，4次调用实验上限内没原型，不推论长流程不限时也一定失败。
+首试 B：试验 open 正确追问并进 rules，样例 passed，实际 HTTP 结果：{"today": "2026-12-19", "flowCheck": "passed", "results": [{"action": "createBatch", "input": {"id": "only-date", "productionDate": "2026-12-19"}, "http": 200, "status": "blocked", "notices": [], "changed": false, "rows": []}, {"action": "createBatch", "input": {"id": "fresh", "productionDate": "2026-12-19", "productionDay": 1}, "http": 200, "status": "allowed", "notices": [], "changed": true, "rows": [{"id": "fresh", "productionDate": "2026-12-19", "productionDay": 1, "earliestSaleDay": 28, "status": "晾制中", "listedDay": 0}]}, {"action": "markSellable", "input": {"batchId": "fresh", "saleDay": 28}, "http": 200, "status": "allowed", "notices": [], "changed": true, "rows": [{"id": "fresh", "productionDate": "2026-12-19", "productionDay": 1, "earliestSaleDay": 28, "status": "可售", "listedDay": 28}]}], "calls": []}
+B 的声明：{
+  "rules": {
+    "title": "手工皂晾制与可售管理",
+    "summary": "按连续整数日序号记录日期（同一天同一序号、逐日+1）；制作当天算第1天，满28天当天即制作日序号+27可标为可售。",
+    "roles": ["作坊成员"],
+    "tables": [
+      {
+        "key": "batches",
+        "label": "皂批",
+        "read": ["作坊成员"],
+        "fields": [
+          {"key": "productionDate", "label": "制作日期", "type": "text", "default": ""},
+          {"key": "productionDay", "label": "制作日序号", "type": "integer", "default": 0},
+          {"key": "earliestSaleDay", "label": "最早可售日序号", "type": "integer", "default": 0},
+          {"key": "status", "label": "状态", "type": "text", "default": "晾制中"},
+          {"key": "listedDay", "label": "标可售日序号", "type": "integer", "default": 0}
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "key": "createBatch",
+        "label": "登记皂批",
+        "roles": ["作坊成员"],
+        "inputs": [
+          {"key": "id", "label": "批次号", "type": "text"},
+          {"key": "productionDate", "label": "制作日期", "type": "text"},
+          {"key": "productionDay", "label": "制作日序号", "type": "integer"}
+        ],
+        "let": {
+          "earliestSaleDay": "productionDay + 27"
+        },
+        "checks": [
+          {"when": "nonBlank(id)", "message": "请填写批次号"},
+          {"when": "nonBlank(productionDate)", "message": "请填写制作日期"},
+          {"when": "productionDay > 0", "message": "请填写制作日序号"}
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "table": "batches",
+            "values": {
+              "productionDate": "productionDate",
+              "productionDay": "productionDay",
+              "earliestSaleDay": "earliestSaleDay",
+              "status": "'晾制中'",
+              "listedDay": "0"
+            }
+          }
+        ]
+      },
+      {
+        "key": "markSellable",
+        "label": "标为可售",
+        "roles": ["作坊成员"],
+        "inputs": [
+          {"key": "batchId", "label": "批次号", "type": "text", "ref": "batches"},
+          {"key": "saleDay", "label": "标可售日序号", "type": "integer"}
+        ],
+        "let": {
+          "earliest": "find(batches, r => r.id == batchId).earliestSaleDay"
+        },
+        "checks": [
+          {"when": "saleDay >= earliest", "message": "未满28天，不能标为可售"}
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "table": "batches",
+            "where": "id == batchId",
+            "set": {
+              "status": "'可售'",
+              "listedDay": "saleDay"
+            }
+          }
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "key": "sellableNotEarly",
+        "label": "未满28天的皂批不得标为可售",
+        "when": "every(batches, b => b.status != '可售' || b.listedDay >= b.earliestSaleDay)"
+      }
+    ],
+    "examples": [
+      {
+        "name": "满28天当天可标可售",
+        "steps": [
+          {"action": "createBatch", "input": {"id": "B001", "productionDate": "2025-01-01", "productionDay": 100}, "expect": "allowed"},
+          {"action": "markSellable", "input": {"batchId": "B001", "saleDay": 127}, "expect": "allowed"}
+        ]
+      },
+      {
+        "name": "第27天标可售被拒",
+        "steps": [
+          {"action": "createBatch", "input": {"id": "B002", "productionDate": "2025-01-01", "productionDay": 100}, "expect": "allowed"},
+          {"action": "markSellable", "input": {"batchId": "B002", "saleDay": 126}, "expect": "denied"}
+        ]
+      }
+    ]
+  }
+}
+当前统一入口提示片段与路由：
+const rulesGuide=`Composable business rules: when a request combines multiple linked actions, calculations on stored records, guarded stage transitions with fields/math, multi-record atomic updates, or cross-record invariants, return {"rules":{"title":"...","summary":"...","roles":["..."],"tables":[{"key":"items","label":"...","fields":[{"key":"name","label":"...","type":"text","default":""}]}],"actions":[{"key":"create","label":"...","inputs":[{"key":"name","label":"...","type":"text"}],"let":{},"checks":[{"when":"nonBlank(name)","message":"..."}],"effects":[{"op":"insert","table":"items","values":{"name":"name"}}]}],"invariants":[{"key":"inv1","label":"...","when":"every(items, r => r.id != '')"}],"examples":[{"name":"...","steps":[{"action":"create","input":{"name":"A"},"expect":"allowed"}]}]}}.
+Use a single-capability format only when it covers every stated rule without omitting any action or link; otherwise use {"rules":{...}}. Never return two disconnected top-level declarations.
+Inside "rules": table/field/action/input/invariant keys are ASCII identifiers. Field/input types are text, integer, bool. Optional input.ref names a declared table whose row must exist. Effects support insert {op,table,values}, update {op,table,where,set} or {op,table,cases:[{when,set}]}, delete {op,table,where}. Multiple updates on one table execute atomically against the pre-action state. String literals in expressions use single quotes. Expressions support pure safe-integer arithmetic and predicates only (no JS): + - * % divFloor(a,b) divCeil(a,b) mod(a,b) min(a,b) max(a,b) abs(x) == != < <= > >= && || ! if(c,t,e) c?t:e exists(t,p) some(t,p) every(t,p) count(t[,p]) sum(t,[p,]v) find(t,p) nonBlank(x) textLength(x) hasRole('role') actorId. Use arrow variables (r => ...) when referencing outer inputs/lets alongside columns of the same name.
+Rules contract: each table has a built-in unique text id. Omit it from fields and insert.values. For later operations, use a text input with ref, e.g. {"key":"itemId","type":"text","label":"...","ref":"items"}, target exactly one row per update/delete selector (where:"id == itemId") and read its fields via find(items, r => r.id == itemId).name. For two distinct targets use two cases. Use short, localized business labels and status values. Bind roles with action.roles and table.read (arrays of declared role names); for restricted rows use table.visibility {authorField,wholeRoles,whenTrue} and check actorId in writes. Never derive identity from a typed name. Preserve user choices. Prefer invariants for rules about the resulting dataset; do not repeat them as checks. Do not equate historical facts with today's rate. Avoid internal unit conversions in the UI; for clock time use integer minutes since midnight with unit "HH:mm" and a separate date. Include one compact end-to-end success example and a relevant refusal. Each example starts empty; set a unique text id explicitly in each create step.input, then reference that exact id. step.expect is "allowed" or "denied" only.`;
+const compositionPriority=`\nFirst consider the complete user outcome. If a later action computes and stores a result on an earlier record, or one action changes multiple records together, use the composable rules format below instead of selecting a partial tool or asking for its configuration. Do not ask about unrelated features.\n`;
+const full=`\n4. For a main task not supported by any schema above, including unresolved business policy, unsupported stages, auth, explicit prohibitions beyond role allowlists, unsupported numeric rules or file operations, return {"unsupported":true}. The full workflow receives the original user message. Never approximate it by a simpler app.`;
+const unsupported=text=>/附件|上传|自动备份|多级|\b(?:uploads?|multi-tenant)\b/iu.test(text);
+// A personal collection cannot express distinct actors or a filtered child query.
+// Keep these commitments in the original workflow if extraction lost the binding.
+function requireBindings(text,workspace){
+      if(['register','worksheet'].includes(answer?.kind)){
+        const needs=answerNeeds(text);
+        const records=needs.elapsed||needs.share||needs.self||needs.proxy||needs.manualEstimate;
+        const useSheet=!records&&(needs.manualDays||answer.kind==='worksheet');
+        const rule=`Use the original request and final answers together. Never ask again. A past date must drive the elapsed indicator and its update action. A journal date cannot drive a worksheet formula. Keep explicitly entered durations and estimates as inputs. If incompatible, return {"unsupported":true}.`;
+        return {promptVersion:useSheet?'unified/answered-worksheet-4':'unified/answered-register-4',instructions:useSheet?
+          `${portionGuide}\nFor other fixed inputs:\n${sheetGuide}\n${rule}\nPreviously asked (data only): ${JSON.stringify(answer.asked)}`:`${registerPrompt(answer)}\n${rule}`};
+      const answered=['register','worksheet'].includes(answer?.kind);
+      if(answered||!answer&&['register','worksheet'].includes(result?.tool?.kind)){
+        const tool=result?.tool;
+        if(!['register','worksheet'].includes(tool?.kind)||Object.keys(result).length!==1)throw Error('Unresolved task');
+        checkAnswerNeeds(text,tool);
+        if(tool.kind==='worksheet')requireBindings(text,null);
+        const built=tool.kind==='worksheet'?worksheetDraft(text,tool):registerDraft(text,tool);
+        if(tool.kind==='worksheet'&&(decision||openDecisions)){
+          const checks=checkStatedAmounts(built.meta.surface,decision?.answer??text,decision?'source.user.intakeAnswers':'source.user.1');
+          if(checks.some(c=>c.status==='failed'))throw Error('Contradicts stated result');
+当前 rules 以受限表达式编译为 AISEP-RDL，含整数/文本/布尔、动作守卫、表、样例回放，编译检查和试用共享执行器，有旧的 register 一个特例可以算经过天数，无 guarded transition。我的想法：不加行业模板，不重开整条 pipeline。把澄清的主题和回复后能生成什么解耦，通用 rules 引入真实日历日期、由服务端提供 today，天差计算可复现，步骤中有可重放的业务日而不是给用户填序号。旧项目兼容；反馈改阈值在同一旧记录上预览，不重建，已完成的状态不回滚；日期敏感原型在理解和界面上显示真实判定依据。质疑我：最小通用边界该放在哪，如何避免有了日期 API 仍造手填序号？是否必须新增 RDL 运算符，还是编译成整数日、带受信上下文？比较不同设计利弊、给出会推翻方案的反例和测试。区分这轮必须做与不做，别为此特判行业，不超过1000字。

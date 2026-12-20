@@ -1,0 +1,100 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第35轮，业务用户应看到清晰的变化与历史。新回复读取已采用的历史规则，隐藏不相关的工作修订号，原型切换视角可回看旧版。审查历史是否会误导用户、是否有遗漏和副作用。
+
+--- code\agent-v1\server\requirements\space\hci\business-versions.mjs
++++ code\agent-v1\server\requirements\space\hci\business-versions.mjs
+@@ -112,5 +112,5 @@
+   if(!snapshot)return {id,unavailable:true};
+   const version={id,parent:ref.parent,...snapshot.summary};
+-  if(describe&&snapshot.specification?.id==='space.llm.interaction'&&snapshot.specification.presentation?.surface){
++  if(describe&&['space.llm.interaction','space.llm.allocation'].includes(snapshot.specification?.id)&&snapshot.specification.presentation?.surface){
+     try{
+       const lines=describe(snapshot.specification.presentation.surface,{hash:snapshot.workingHash,revision:ref.revision});
+
+--- code\agent-v1\server\core\workbench-sources.mjs
++++ code\agent-v1\server\core\workbench-sources.mjs
+@@ -53,4 +53,14 @@
+           if(rule?.recheck)details.recheck=rule.recheck;
+           if(rule?.inTransit)details.inTransit=true;
++          // Describe only the event that was actually applied. Newer working
++          // rules may have different values and must not rewrite this reply.
++          if(rule&&Object.keys(rule).length===1){
++            const [kind]=Object.keys(rule);
++            if(['reverseView','union','release','copyList','compareTargets','singlePrint','sum'].includes(kind)&&rule[kind]===true)details.adjustment={kind};
++            if(kind==='group'&&typeof rule.group==='string')details.adjustment={kind,name:rule.group};
++            if(kind==='perUnit'&&typeof rule.perUnit?.name==='string'&&rule.perUnit.size!=null){
++              details.adjustment={kind,name:rule.perUnit.name,size:rule.perUnit.size};
++            }
++          }
+         }
+       }catch{/* The source itself is retained even when a local receipt is missing. */}
+
+--- code\agent-v1\ui\studio\studio.js
++++ code\agent-v1\ui\studio\studio.js
+@@ -1356,5 +1356,5 @@
+       if(state.projectId!==identity.project)return;
+       if(state.view?.workingDraft?.revision!==result.revision)throw new Error(tr('已采用，请刷新查看工作版。','Applied. Refresh to see the current version.'));
+-      setStatus('info',tr(`已采用新规则 · 工作版 r${result.revision}`,`Rule applied · Working version r${result.revision}`));
++      setStatus('info',tr('修改已采用。','Change applied.'));
+     } catch(error) {setStatus('error',error.message);}
+   };
+
+--- code\agent-v1\ui\space\conversation.js
++++ code\agent-v1\ui\space\conversation.js
+@@ -6,5 +6,5 @@
+ import {prepareRequirementImages} from '../shared/requirements-images.js';
+ import {loadConversationDraft, saveConversationDraft} from '../shared/conversation-drafts.js';
+-import {turnDuration,workTime,turnSummary,phaseLabel,messagePresentation, referenceDisplayLabel, statusPresentation, studioReply, engineeringMessage} from '../shared/conversation-content.js?v=20261216work';
++import {adjustmentReply,turnDuration,workTime,turnSummary,phaseLabel,messagePresentation, referenceDisplayLabel, statusPresentation, studioReply, engineeringMessage} from '../shared/conversation-content.js?v=20261216work';
+ import {answerBatch, mountClarificationCard, questionTurn, questionKind, receiptFor, presentQuestion, showChoice, delegation} from './clarification-card.js?v=20261216library';
+ import {createAgentTracePanel} from './agent-trace.js';
+@@ -1026,9 +1026,11 @@
+       const zh=t.locale==='zh-CN';
+       body.append(node('span','AISEP','agent-name'));
+-      if(message.publication||message.form||message.repeat||message.transaction||message.capacity||message.design||message.visual||message.reframe||message.recheck||message.rate||message.inTransit||message.activity){
++      const adjustment=message.adjustment&&adjustmentReply(message.adjustment,t.locale);
++      if(adjustment||message.publication||message.form||message.repeat||message.transaction||message.capacity||message.design||message.visual||message.reframe||message.recheck||message.rate||message.inTransit||message.activity){
+         const {limit,parent}=message.capacity??{};
+         let time;try{time=JSON.parse(sessionStorage.getItem('aisep.elapsed:'+message.candidateId));}catch{}
+         if(time)workReceipt(body,time,t.locale,[zh?'在副本中核对变更。用时不含等待你确认的时间。':'Checked the change in a copy. Time excludes your review.']);
+-        if(message.publication){
++        if(adjustment)body.append(node('p',adjustment,'requirement-reply'));
++        else if(message.publication){
+           const p=message.publication;
+           if(p.answer)body.append(node('p',p.answer,'studio-answer-line'));
+
+--- code\agent-v1\ui\shared\conversation-content.js
++++ code\agent-v1\ui\shared\conversation-content.js
+@@ -191,2 +191,18 @@
+  return lines;
+ }
++
++// A short next action for adopted changes. Use the event's own parameters.
++export function adjustmentReply({kind,name,size}={},locale){
++  const zh=locale==='zh-CN';
++  switch(kind){
++    case 'reverseView':return zh?'点「对面视角」就能从另一侧看，位置编号不变。再点一次回到原来的方向。':'Select “Opposite view” to look from the other side. Position IDs stay the same. Select it again to switch back.';
++    case 'perUnit':return zh?`每项结果旁边会显示要用多少${name}，每${name}按原单位的 ${size} 换算。试着改一下总量，两边会一起更新。`:`Each result also shows the number of ${name} at ${size} original units each. Change the total to see both amounts update.`;
++    case 'group':return zh?`加好了「${name}」。切过去试着选位置，原来场次的安排不会动。`:`Added “${name}”. Try selecting a position there. The original session is unchanged.`;
++    case 'union':return zh?'同一份音频里的重叠部分只算一次。试着选两段有重叠的音频，看看不重复时长。':'Overlaps count once per recording. Select two overlapping clips to check the unique duration.';
++    case 'release':return zh?'点开已有的预留就能单独取消。取消后可以重新安排，历史记录也会保留。':'Open a reservation to cancel it. The spot becomes available again and the history remains.';
++    case 'copyList':return zh?'现在可以复制清单。试着在副本里改一项，原清单会保持原样。':'Copy the list and edit an item in the copy. The original list stays unchanged.';
++    case 'compareTargets':return zh?'填两个目标数量就能并排比较。两列都会按原始用量换算。':'Enter two target quantities for a side-by-side comparison based on the original amounts.';
++    case 'singlePrint':return zh?'点选一条记录就能单独补打，其他记录不会一起打印。':'Select one record to reprint it on its own.';
++    case 'sum':return zh?'现在可以逐条选择是否计入合计。默认全部计入，取消一项就能看到总数变化。':'All entries start included. Deselect one to see the total change.';
++  }
++}
+
+--- code\experiments\business-understanding\check-grid.mjs
++++ code\experiments\business-understanding\check-grid.mjs
+@@ -56,4 +56,10 @@
+    step='change';await page.locator('textarea[name=message]').fill(change);await page.locator('button.studio-send').click();const apply=page.getByTestId('surface-apply');await apply.waitFor({timeout});await photo('preview');await apply.click();
+    const reverse=main.getByTestId('reverse-grid');await reverse.waitFor();await panel.getByText('项目理解 V2',{exact:true}).waitFor();run.revised=await panel.innerText();assert.match(run.revised,/视角/);
++   const chat=page.locator('article[data-message-id] .requirement-reply').last();
++   run.reply=await chat.innerText();assert.match(run.reply,/对面视角/);
++   assert.doesNotMatch(await page.locator('body').innerText(),/已采用新规则 · 工作版 r/);
++   const history=page.getByTestId('understanding-history').first();await history.locator('summary').click();await history.locator('dl').waitFor();
++   run.history=await history.innerText();assert.match(run.history,/3 行/);assert.match(run.history,/锁定/);assert.doesNotMatch(run.history,/对面|视角/);
++   assert.ok(await reverse.isVisible());assert.equal(run.writes.length,n);await photo('history');await history.locator('summary').click();
+    const box=async code=>pos(code).boundingBox();const before=await box('A1'),last=await main.locator('.ax-place').last().boundingBox();await reverse.click();const after=await box('A1');
+    assert.ok(after.x>before.x&&after.y>before.y);assert.ok(Math.abs(after.x-last.x)<2);assert.ok(await pos('A1').locator('.ax-lock-icon').isVisible());assert.equal(run.writes.length,n);await photo('reverse');

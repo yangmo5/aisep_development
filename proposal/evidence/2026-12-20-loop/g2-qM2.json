@@ -1,0 +1,119 @@
+{
+  "tag": "g2-qM2",
+  "key": "M2",
+  "dataset": "blind12",
+  "archive": "continue:g2-M2",
+  "mode": "intent",
+  "from": "g2-M2",
+  "spent": {
+    "ms": 3654,
+    "tokens": 1412,
+    "calls": 1
+  },
+  "revision": "f7d32a82d2094c0b41c723ca80593537cd94b5848c58668358e0e012a3e0f6bd",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T21:38:59.901Z",
+  "turns": [
+    {
+      "body": {
+        "intent": "confirm-intake",
+        "requestId": "reply.test",
+        "intakeRequestId": "first.test",
+        "intakeHash": "6d2b68c38e71c6157fed1bacdf30c671cc6968b428aef944768e44b494681019",
+        "answers": [
+          {
+            "questionId": "decision-1-3e384b375e09",
+            "text": "两百块封顶只卡按分钟算的那部分基础费，四十块方言补贴不算在封顶里，得单独往上加，所以带方言的一篇最多能拿两百四。"
+          }
+        ]
+      },
+      "status": "prototype",
+      "requestId": "reply.test",
+      "prompt": "unified/decisions-8",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "ddecf3fb37156d37a28472b10a41bdd6c2011094ba2043f110477be7e10d598d",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T21:39:28.493Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 28653
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "8c7a72e39204e10d5921d66fb73998b86db8d5f01d7135e7e5865e5c856fbe26",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, ",
+      "tag": "workflow.v2.1",
+      "tokens": 10615,
+      "content": "{\n  \"rules\": {\n    \"title\": \"录音听写费试算与登记\",\n    \"summary\": \"按整分钟试算：基础费为每分钟5元、最高200元；带方言另加40元补贴，不计入封顶，因此带方言最高合计240元。核对确认后按人登记一笔费用。\",\n    \"roles\": [\"计费员\"],\n    \"tables\": [\n      {\n        \"key\": \"trials\",\n        \"label\": \"试算记录\",\n        \"read\": [\"计费员\"],\n        \"fields\": [\n          {\"key\": \"person\", \"label\": \"人员\", \"type\": \"text\"},\n          {\"key\": \"minutes\", \"label\": \"整分钟数\", \"type\": \"integer\"},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\"},\n          {\"key\": \"base_fee\", \"label\": \"基础费（元）\", \"type\": \"integer\"},\n          {\"key\": \"subsidy\", \"label\": \"方言补贴（元）\", \"type\": \"integer\"},\n          {\"key\": \"total\", \"label\": \"合计（元）\", \"type\": \"integer\"}\n        ]\n      },\n      {\n        \"key\": \"fees\",\n        \"label\": \"费用登记\",\n        \"read\": [\"计费员\"],\n        \"fields\": [\n          {\"key\": \"person\", \"label\": \"人员\", \"type\": \"text\"},\n          {\"key\": \"minutes\", \"label\": \"整分钟数\", \"type\": \"integer\"},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\"},\n          {\"key\": \"base_fee\", \"label\": \"基础费（元）\", \"type\": \"integer\"},\n          {\"key\": \"subsidy\", \"label\": \"方言补贴（元）\", \"type\": \"integer\"},\n          {\"key\": \"total\", \"label\": \"合计（元）\", \"type\": \"integer\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"preview\",\n        \"label\": \"试算\",\n        \"roles\": [\"计费员\"],\n        \"inputs\": [\n          {\"key\": \"person\", \"label\": \"人员\", \"type\": \"text\"},\n          {\"key\": \"minutes\", \"label\": \"整分钟数\", \"type\": \"integer\"},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\"}\n        ],\n        \"let\": {\n          \"base\": \"min(minutes * 5, 200)\",\n          \"subsidy\": \"if(dialect, 40, 0)\",\n          \"total\": \"base + subsidy\"\n        },\n        \"checks\": [\n          {\"when\": \"nonBlank(person)\", \"message\": \"请填写人员\"},\n          {\"when\": \"minutes >= 1\", \"message\": \"分钟数须为正整数\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"trials\",\n            \"values\": {\n              \"person\": \"person\",\n              \"minutes\": \"minutes\",\n              \"dialect\": \"dialect\",\n              \"base_fee\": \"base\",\n              \"subsidy\": \"subsidy\",\n              \"total\": \"total\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"record\",\n        \"label\": \"核对后登记\",\n        \"roles\": [\"计费员\"],\n        \"inputs\": [\n          {\"key\": \"trial_id\", \"label\": \"试算记录\", \"type\": \"text\", \"ref\": \"trials\"},\n          {\"key\": \"confirmed\", \"label\": \"已核对\", \"type\": \"bool\"}\n        ],\n        \"checks\": [\n          {\"when\": \"confirmed == true\", \"message\": \"请先核对试算结果\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"fees\",\n            \"values\": {\n              \"person\": \"find(trials, r => r.id == trial_id).person\",\n              \"minutes\": \"find(trials, r => r.id == trial_id).minutes\",\n              \"dialect\": \"find(trials, r => r.id == trial_id).dialect\",\n              \"base_fee\": \"find(trials, r => r.id == trial_id).base_fee\",\n              \"subsidy\": \"find(trials, r => r.id == trial_id).subsidy\",\n              \"total\": \"find(trials, r => r.id == trial_id).total\"\n            }\n          },\n          {\n            \"op\": \"delete\",\n            \"table\": \"trials\",\n            \"where\": \"id == trial_id\"\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"fee_math\",\n        \"label\": \"登记费用按规则计算，基础费单独封顶，方言补贴另加\",\n        \"when\": \"every(fees, r => r.minutes >= 1 && r.base_fee == min(r.minutes * 5, 200) && r.subsidy == if(r.dialect, 40, 0) && r.total == r.base_fee + r.subsidy)\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"带方言50分钟试算并登记\",\n        \"steps\": [\n          {\n            \"action\": \"preview\",\n            \"actor\": \"计费员甲\",\n            \"role\": \"计费员\",\n            \"input\": {\n              \"id\": \"trial1\",\n              \"person\": \"小林\",\n              \"minutes\": 50,\n              \"dialect\": true\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"record\",\n            \"actor\": \"计费员乙\",\n            \"role\": \"计费员\",\n            \"input\": {\n              \"trial_id\": \"trial1\",\n              \"confirmed\": true\n            },\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"未核对不得登记\",\n        \"steps\": [\n          {\n            \"action\": \"preview\",\n            \"actor\": \"计费员甲\",\n            \"role\": \"计费员\",\n            \"input\": {\n              \"id\": \"trial2\",\n              \"person\": \"小周\",\n              \"minutes\": 20,\n              \"dialect\": false\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"record\",\n            \"actor\": \"计费员乙\",\n            \"role\": \"计费员\",\n            \"input\": {\n              \"trial_id\": \"trial2\",\n              \"confirmed\": false\n            },\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 27872
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "pid": "p_20261219_e8ce2d",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.preview",
+      "试算"
+    ],
+    [
+      "action.rules.record",
+      "核对后登记"
+    ]
+  ],
+  "roles": [
+    "计费员"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "计费员",
+        "text": "试算、核对后登记",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "登记费用按规则计算，基础费单独封顶，方言补贴另加",
+        "key": "invariant.rules.fee_math"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「所以带方言的一篇最多能拿两百四」",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "计费员 · 可查看试算记录、费用登记",
+      "试算 · 人员、整分钟数、带方言",
+      "核对后登记 · 试算记录、已核对",
+      "试算 · 分钟数须为正整数",
+      "核对后登记 · 请先核对试算结果"
+    ]
+  },
+  "ms": 28720,
+  "knownTokens": 10615,
+  "combined": {
+    "ms": 32374,
+    "tokens": 12027,
+    "calls": 2
+  }
+}

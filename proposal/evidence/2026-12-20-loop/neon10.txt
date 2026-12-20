@@ -1,0 +1,319 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+对 AISEP 桌面 Studio 可组合试用里人名、外键名称展示和快捷动作修改做功能正确性审查。不做安全扫描。库是授权试用中的单一数据源。两条同名记录必须按内部键分别选中，标签从同一身份当前能见的表取，内码不该混入业务展示，不猜测普通文本。跨角色、删目标、刷新、筛选、快捷动作、选择元素。区分新引入与旧行为，限3个可复验反例和最小修正方案，500字内，证据不足说明，不假设缺失的实现。\n
+server/requirements/space/hci/record-columns.mjs
+// Presentation provenance for composable rows. Only a stored copy of an
+// explicitly looked-up key (or an actorId) can acquire a different label.
+// Never join on the spelling of a column or on the contents of a user cell.
+import {appendedRecord,storedColumn} from './relation-bindings.mjs';
+import {lookupFor} from './record-target.mjs';
+
+function assignments(action,source){
+  const value=action.effects.find(e=>e.fieldId===source)?.value;
+  if(!value)return [];
+  const made=appendedRecord(action,source);
+  if(made)return [made];
+  if(value.op==='filter')return [];
+  if(value.op!=='map'||value.collection.op!=='field'||value.collection.id!==source)return null;
+  const sets=[];
+  let branch=value.value;
+  while(branch.op==='if'&&branch.then.op==='record'){
+    const changes=Object.entries(branch.then.fields).filter(([key,v])=>
+      !(v.op==='get'&&v.fieldId===key&&v.record.op==='variable'&&v.record.name===value.as));
+    sets.push(Object.fromEntries(changes));branch=branch.else;
+  }
+  return branch.op==='variable'&&branch.name===value.as?sets:null;
+}
+
+export function recordColumns({model,queryModule},tables,people){
+  const visible=new Map(tables.map(t=>[t.queryId,t]));
+  const queries=queryModule.queries.filter(q=>visible.has(q.id)&&q.businessKey?.columns?.length===1);
+  for(const q of queries){
+    const table=visible.get(q.id),source=q.source.id,writers=new Map();
+    let known=true;
+    for(const action of model.actions){
+      const sets=assignments(action,source);
+      if(!sets){known=false;break;}
+      for(const item of sets)for(const [field,v] of Object.entries(item)){
+        const column=storedColumn(q,field);
+        if(!column||column===table.key||column===table.parent||!table.columns.includes(column))continue;
+        if(v.op==='literal'&&v.value==='')continue;
+        let target=null;
+        if(v.op==='actorId')target='actor';
+        if(v.op==='field'){
+          const sources=queries.filter(other=>other!==q&&lookupFor(other,action)?.[0]?.inputId===v.id);
+          if(sources.length===1)target=sources[0].id;
+        }
+        if(!writers.has(column))writers.set(column,new Set());
+        writers.get(column).add(target);
+      }
+    }
+    if(!known)continue;
+    const actor=[],references=[];
+    for(const [column,origins]of writers){
+      if(origins.size!==1)continue;
+      const [target]=origins;
+      if(target==='actor')actor.push(column);
+      else if(target)references.push({column,queryId:target});
+    }
+    if(references.length)table.references=references;
+    if(actor.some(k=>k!==table.actorColumn)){
+      table.peopleColumns=actor;
+      for(const row of table.rows)for(const column of actor){
+        const key=row[column];if(people.has(key))table.owners[key]=people.get(key);
+      }
+    }
+  }
+}
+
+server/requirements/space/hci/linked-records.mjs
+(e=>e.count);table.rows=entries.map(e=>e.row);
+        }
+      }
+      if(space.id==='space.llm.workspace'&&table.queryId==='query.work.q0')for(const child of table.related){
+        const index=Number(child.queryId.split('query.work.q')[1]);
+        const rule=projectedCapacity(candidate.model,index);
+        if(!rule||rule.limitField&&!table.columns.includes(rule.limitField)||[rule.excludeFlag,rule.sum].some(k=>k&&!child.columns.includes(k)))continue;
+        const rows=table.rows.map(row=>{
+          const key=row[table.key],detail=visibleChildren(resolved,child,key);
+          if(!detail)return null;
+          const limit=rule.limit??row[rule.limitField];
+          const used=detail.rows.reduce((sum,item)=>sum+(rule.excludeFlag&&item[rule.excludeFlag]?0:rule.sum?item[rule.sum]:1),0);
+          return {key,used,limit};
+        });
+        if(rows.every(Boolean))table.capacity={...rule,child:child.queryId,rows};
+      }
+      tables.push(table);
+    }
+  }
+  if(tables.length>1)linkPrerequisites(candidate,tables);
+  if(space.id==='space.llm.rules'&&(participants.length||tables.length>1)){
+    recordColumns(candidate,tables,new Map(participants.map(p=>[previewIdentity(p.roleId,p.number),p])));
+  }
+  const pickers=space.id==='space.llm.rules'?inputPickers(candidate,tables):{};
+  return tables.length?{tables,...(Object.keys(pickers).length?{pickers}:{})}:null;
+}
+// Resolve child queries on demand. A detail request must name one unique visible
+// parent in this trial revision. No row index, client predicate or implicit join.
+export function visibleParent(view,{table,key,revision,version}){
+  if(String(view.revision)!==revision||view.version!==version)return null;
+  const parent=view.linkedRecords?.tables.find(p=>p.queryId===table);
+  const selected=parent && one(parent.rows.filter(row=>JSON.stringify(row[parent.key])===key));
+  return selected?{parent,selected}:null;
+}
+export function projectLinkedDetail(resolved,view,selection){
+  const {parent,selected}=visibleParent(view,selection)??{};
+  if(!selected)
+    throw Object.assign(new Error('The selected record changed. Refresh the trial.'),{status:409,code:'TRIAL_STALE'});
+  const value=selected[parent.key];
+  const related=parent.related.map(plan=>visibleChildren(resolved,plan,value)??{queryId:plan.queryId,unavailable:true});
+  return {working:view.working,revision:view.revision,version:view.version,related};
+}
+
+ui/studio/linked-records.js
+function temporalLayout(table,query,tr){
+  const cached=calendars.get(table);
+  if(cached?.tr===tr&&cached?.query===query)return cached.layout;
+  const layout=recordTimes(table,query.columns,tr);
+  calendars.set(table,{tr,query,layout});
+  return layout;
+}
+// Label only a unique row of a query that is visible to this actor. The
+// editor, element reference and command never receive the display text as ID.
+export function linkedCaptions(tables,query,person,unavailable,tr){
+  const mappings=new Map();
+  const format=(table,column,value)=>{
+    if(value===''||value==null)return;
+    if(table.peopleColumns?.includes(column)){
+      return Object.hasOwn(table.owners,value)?person(table.owners[value]):unavailable;
+    }
+    const ref=table.references?.find(r=>r.column===column);
+    if(!ref)return;
+    if(!mappings.has(ref.queryId)){
+      const source=tables.find(t=>t.queryId===ref.queryId),index=new Map();
+      for(const r of source?.rows??[]){const id=r[source.key];index.set(id,index.has(id)?null:r);}
+      mappings.set(ref.queryId,{source,index,cache:new Map()});
+    }
+    const {source,index,cache}=mappings.get(ref.queryId),row=index.get(value);
+    if(!row)return unavailable;
+    if(!cache.has(value)){
+      const meta=query(source.queryId);
+      const fields=meta.columns.filter(c=>source.columns.includes(c.id)&&c.id!==source.key&&c.id!==source.actorColumn&&
+        !source.peopleColumns?.includes(c.id)&&!source.references?.some(r=>r.column===c.id)&&!sensitive(c)&&captionAllowed(c));
+      const title=fields.find(c=>c.type==='text'&&/title|name|标题|名称|篇名|姓名/iu.test(c.name))??fields.find(c=>c.type==='text');
+      const fallback=recordName(source,row,meta,tr);
+      const name=title&&String(row[title.id]??'').trim();
+      cache.set(value,name&&fallback.startsWith('#')?name.slice(0,40)+' · '+fallback:fallback);
+    }
+    return cache.get(value);
+  };
+  return format;
+}
+const recordName=(table,row,query,tr)=>{
+  if(!row)return '';
+  const key=String(row[table.key]);
+  if(table.review){
+    const position=table.rows.findIndex(r=>r[table.key]===row[table.key]);
+    const unit=query?.columns.find(c=>c.id==='f1')?.unit;
+    return '#'+(position+1)+' · '+amountLabel(row.f1,unit);
+  }
+  if(!table.autoKey&&!/^[a-f0-9]{8}-[a-f0-9-]{27}$/iu.test(key))return key;
+  const slot=tr&&temporalLayout(table,query,tr).caption(row);
+  if(slot)return slot;
+  const ordered=table.ordered?table.rows:[...table.rows].reverse();
+  // A visible business number is a caption, never the selector. Do not
+  // fall back to the hidden system key or an actor/parent identifier.
+  const ownFields=(query?.columns??[]).filter(c=>table.columns.includes(c.id)&&![table.key,table.parent,table.actorColumn].includes(c.id)&&
+    !table.references?.some(r=>r.column===c.id)&&!table.peopleColumns?.includes(c.id));
+  const number=one(ownFields.filter(c=>
+    c.type==='text'&&!sensitive(c)&&captionAllowed(c)&&/(?:编号|单号|编码|批号|\b(?:number|code|no\.?))$/iu.test(c.name)&&String(row[c.id]??'').trim()));
+  const field=number??ownFields.find(c=>c.type==='text'&&!sensitive(c)&&/title|subject|name|标题|名称/iu.test(c.name))??
+    ownFields.find(c=>c.type==='text'&&!sensitive(c)&&/^(?:内容|正文|留言内容|content|body|message)$/iu.test(c.name));
+  const caption=field&&String(row[field.id]??'').trim();
+  const matches=caption?table.rows.filter(r=>r!==row&&r[field.id]===row[field.id]):[];
+  if(caption&&!matches.length)return caption.slice(0,48);
+  if(caption){
+    const secondary=extraNumber(table,row,query,field);
+    if(secondary)return `${caption.slice(0,40)} · ${secondary.value}`;
+    const index=ordered.filter(r=>r[field.id]===row[field.id]).findIndex(r=>r[table.key]===row[table.key]);
+    return `${caption.slice(0,40)} · #${index+1} / ${matches.length+1}`;
+  }
+  const position=table.rows.findIndex(r=>r[table.key]===row[table.key]);
+  return `#${position+1}`;
+};
+export function linkedActions(tables){
+  // An output inserted with a source row's exact input is a result of that
+  // action. Show it at the source instead of asking for the ID a second time.
+  const sources=tables.flatMap(table=>table.links.filter(l=>!l.child&&!l.related).map(link=>({table,link})));
+  const writes=(t,a)=>sources.filter(({table,link})=>table!==t && a.actionId===link.actionId && a.inputId===link.inputId);
+  function available(link,row){
+    return (link.conditions??[]).every(({column,operator,value})=>{
+      if(!Object.hasOwn(row,column))return true;
+      const v=row[column];
+      switch(operator){
+        case 'eq':return v===value;
+        case 'ne':return v!==value;
+        case 'gt':return v>value;
+        case 'gte':return v>=value;
+        case 'lt':return v<value;
+        case 'lte':return v<=value;
+        default:return true;
+      }
+    });
+  }
+  function blocker(link,record){
+    for(const condition of link.dependencies??[]){
+      const table=tables.find(t=>t.queryId===condition.queryId);
+      const row=table?.rows.find(r=>r[table.key]===record[condition.from]);
+      if(row && !available({conditions:[condition]},row))return {table,row,condition};
+    }
+    return null;
+  }
+  return {available,blocker,creates:t=>t.create.filter(c=>!writes(t,c).length),
+    receipts:(table,row)=>tables.filter(t=>t.create.some(a=>writes(t,a).some(s=>s.table===table)) &&
+      t.rows.some(r=>r[t.key]===row[table.key]))};
+}
+export function linkedGroups(table,search='',page=0){
+  const {key,parent,rows}=table;
+  const children=new Map(),roots=[];
+  for(const row of rows){
+    const ref=parent?row[parent]:null;
+    const primary=columns.find(c=>c.id===design?.title)??ordinary.find(c=>c.type==='text' && /\b(title|subject|name|summary)\b|标题|名称/iu.test(c.name))??ordinary.find(c=>c.type==='text')??(scoped?null:columns.find(c=>c.type!=='bool'));
+    const author=row=>{
+      const v=row[table.actorColumn];
+      const p=Object.hasOwn(table.owners,v)?table.owners[v]:null;
+      return p?participantName(data,p.roleId,p.number,t):v??'';
+    };
+    const caption=linkedCaptions(tables,query,p=>participantName(data,p.roleId,p.number,t),tr('当前不可见','Not available'),tr);
+    const text=(field,value,origin=table)=>caption(origin,field?.id,value)??(field && clockField(field)?clockText(value):field&&data.composableRules&&weekOptions(field,tr)?
+      weekOptions(field,tr).find(v=>v.value===value)?.label??String(value):typeof value==='boolean'?(value?tr('是','Yes'):tr('否','No')):display(field?relationValue(field,value,t):value));
+    const moneyUnit=c=>c.unit==='CNY'||c.unit?.startsWith('CNY/')?tr(' 元',' CNY'):'';
+    const summary=table.review&&columns.find(c=>c.id==='f1');
+    const limited=row=>summary&&!row.group;
+    const summaryRow=row=>visibleSummary(row,summary?.unit);
+    const findSummary=row=>{
+      const view=summaryRow(row);return [view.f1,view.f2,view.group,limited(row)?tr(`仅${label(summary)}可见`,`${label(summary)} only`):row.flag1?tr('已通过','Approved'):tr('待审批','Pending')];
+    };
+    const timing=data.composableRules&&!summary&&!design&&temporalLayout(original,query(table.queryId),tr);
+    const slot=row=>timing?.slot?.(row)||'';
+    const deferred=new Map(original.pendingValues?.map(r=>[r.key,new Set(r.columns)]));
+    const pendingCell=(row,column)=>deferred.get(row[table.key])?.has(column.id);
+    const searchable=rows=>summary?{...rows,searchValues:findSummary}:{...rows,caption:(column,value)=>caption(rows,column,value),searchFields:query(rows.queryId).columns,...(timing?{slot}:{})};
+    const uuid=/^[a-f0-9]{8}-[a-f0-9-]{27}$/iu;
+    const rowOrdinal=row=>original.rows.findIndex(r=>r[table.key]===row[table.key])+1;
+        const refTable=pickerQueryId?tables.find(t=>t.queryId===pickerQueryId):null;
+        const weekdays=data.composableRules&&!privateField&&!picker&&!refTable&&weekOptions(field,tr);
+        const refTimes=refTable&&data.composableRules&&temporalLayout(refTable,query(refTable.queryId),tr);
+        const refOptions=refTable?refTable.rows.map(r=>{
+          const caption=recordName(refTable,r,query(refTable.queryId),refTimes?tr:null);
+          const details=refTimes&&refTimes.caption(r)===caption?refTimes.details(r):query(refTable.queryId).columns;
+          return {value:r[refTable.key],label:[caption,...details
+            .filter(c=>refTable.columns.includes(c.id)&&c.id!==refTable.key&&c.id!==refTable.actorColumn&&!sensitive(c)&&captionAllowed(c)&&!refTimes?.deferred?.(r,c)&&r[c.id]!=null&&r[c.id]!==''&&String(r[c.id])!==caption)
+            .slice(0,3).map(c=>`${label(c).replace(/[（(][^）)]*[）)]$/u,'')} ${text(c,r[c.id],refTable).slice(0,32)}`)].join(' · ')};
+        }):null;
+        const editor=controls.editor({...field,name:label(field),...(clockField(field)?{clock:true}:{}),...(weekdays?{options:weekdays}:picker?{options:choices}:refOptions?{options:refOptions,reference:true}:{}),
+          display:privateField?'secret':multiline(field)?'multiline':field.display},shown[field.id],value=>{
+          if(demo)demo.fields=demo.fields.filter(id=>id!==field.id);
+          shown[field.id]=values[field.id]=weekdays?(value==null?null:Number(value)):picker?choices.find(option=>String(option.value)===value)?.value:refOptions?refOptions.find(option=>String(option.value)===value)?.value:value;
+          if(!privateField)save(data);
+        else if(multiline(c))content.append(field('lr-content',text(c,row[c.id])));
+          content.append(field('lr-info',`${label(c)} · ${text(c,row[c.id])}${moneyUnit(c)}`));
+            const value=text(field,row[field.id],related);
+      const group=row=>category?text(category,row[category.id])||tr('未分组','Ungrouped'):'';
+        if(stateField&&row[stateField.id]!=null)headline.append(el('span',table.links.some(l=>l.conditions?.length&&rules.available(l,row)&&!rules.blocker(l,row))?'lr-state actionable':'lr-state',text(stateField,row[stateField.id])));
+        if(design?.subtitle?.length){for(const id of design.subtitle){const f=columns.find(c=>c.id===id);if(f&&f!==primary&&f!==category&&!pendingCell(row,f))line.append(el('span','lr-excerpt',`${label(f)} · ${text(f,row[id])}`));}}
+          if(brief.length)line.append(el('span','lr-excerpt',brief.map(c=>c===desc?text(c,row[c.id]):`${label(c)} ${text(c,row[c.id])}`).join('　')));
+        else if(scoped && columns.length)line.append(el('span','lr-excerpt',columns.filter(c=>c!==primary).map(c=>label(c)+' · '+text(c,row[c.id])).join('　')));
+            item.append(el('b','',text(c,row[c.id])+moneyUnit(c)));metrics.append(item);
+        // with this exact key, never write from a shortcut or the picker.
+        const shortcut=eligible&&one(eligible);
+        if(shortcut){
+          const enter=()=>go({detail:key,shortcut:true,task:shortcut.actionId,target:key,source:table.queryId,example:null},
+          const action=actionButton(shortcut.actionId,enter,'ghost small lr-shortcut',row,'shortcut');
+  function feedbackContext(data){
+tests/record-display.test.mjs
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {compileComposableRules} from '../server/core/composable-draft.mjs';
+import {compileDraft} from '../server/requirements/space/drafting/draft-compiler.mjs';
+import {createSpaceRecord} from '../server/requirements/space/space-store.mjs';
+import {readPrototypeTrial,updatePrototypeTrial} from '../server/requirements/space/hci/prototype-trials.mjs';
+import {createTempDir,removeTempDir} from './helpers.mjs';
+import {linkedGroups} from '../ui/studio/linked-records.js';
+const text='登记家电的型号和送修日期，记录每次检查情况和经手人。';
+function servicePlan(){
+ return {title:'检测登记',summary:'按家电登记检测情况',roles:['技师'],tables:[
+  {key:'units',label:'家电',fields:[{key:'name',label:'型号',type:'text'},{key:'received',label:'送修日期',type:'date'},
+   {key:'creator',label:'登记人',type:'text'},{key:'operator',label:'经手人',type:'text',default:''}]},
+  {key:'checks',label:'检测单',fields:[{key:'origin',label:'送修设备',type:'text'},{key:'note',label:'检测记录',type:'text'}]}],
+ actions:[{key:'save',label:'登记家电',inputs:[{key:'name',type:'text',label:'型号'},{key:'received',type:'date',label:'送修日期'}],effects:[{op:'insert',table:'units',values:{name:'name',received:'received',creator:'actorId'}}]},
+ {key:'check',label:'检测',inputs:[{key:'unit',type:'text',label:'送修对象',ref:'units'},{key:'remark',type:'text',label:'检测记录'}],effects:[
+ {op:'update',table:'units',where:'id == unit',set:{operator:'actorId'}},{op:'insert',table:'checks',values:{origin:'unit',note:'remark'}}]}],
+ examples:[{name:'检测设备',steps:[{actor:'a',action:'save',input:{id:'u1',name:'X',received:'2030-01-01'},expect:'allowed'},{actor:'b',action:'check',input:{id:'r1',unit:'u1',remark:'完成'},expect:'allowed'}]}]};
+}
+function setup(t,plan=servicePlan()){
+ const {space,diagnostics}=compileDraft(compileComposableRules(text,plan).draft);assert.deepEqual(diagnostics,[]);
+ const dir=createTempDir('record-display-');t.after(()=>removeTempDir(dir));createSpaceRecord(dir,space);
+ const read=()=>readPrototypeTrial(dir);let n=0;
+ const cmd=body=>{const {revision,version}=read();return updatePrototypeTrial(dir,{},{version,expectedRevision:revision,requestId:'k'+(++n),...body})};
+ const act=(name,data)=>{const r=cmd({kind:'command',actionId:'action.rules.'+name,input:Object.fromEntries(Object.entries(data).map(([k,v])=>[`rules.${name}.${k}`,v]))});assert.equal(r.last.status,'allowed')};
+ return {read,act,cmd};
+}
+test('only the selected source key is bound for display; assigned people are people even after an update',t=>{
+ const {act,read,cmd}=setup(t);const first='be21ab81-e3f0-4123-a764-2541c5f737a1';
+ act('save',{id:first,name:'冷风机',received:'2030-01-01'});act('save',{id:'u2',name:'冷风机',received:'2030-02-01'});
+ cmd({kind:'role',roleId:'role.r1',participant:2});act('check',{id:'s1',unit:first,remark:'trial.person.2.role.r1'});
+ const [master,child]=read().linkedRecords.tables;
+ assert.deepEqual(child.references,[{column:'origin',queryId:'query.rules.units'}]);assert.equal(child.rows[0].origin,first);
+ assert.equal(master.actorColumn,'creator');assert.deepEqual(master.peopleColumns,['creator','operator']);
+ assert.equal(master.owners[master.rows[0].operator].number,2);assert.equal(master.owners[master.rows[0].creator].number,1);
+ assert.equal(child.peopleColumns,undefined);assert.equal(child.rows[0].note,'trial.person.2.role.r1');
+});
+test('a freely editable string is not turned into a reference or a person by a coincidental ID match',t=>{
+ const plan=servicePlan();plan.actions[1].effects[1].values.origin='remark';plan.actions[1].effects[0].set.operator='remark';
+ const {read}=setup(t,plan);const [a,b]=read().linkedRecords.tables;
+ assert.equal(b.references,undefined);assert.ok(!a.peopleColumns?.includes('operator'));
+});
+test('record search uses the displayed relation value but returns the child with its original key',()=>{
+ const rows=[{id:'c1',origin:'hidden-id',note:'蓝'},{id:'c2',origin:'else',note:'红'}];
+ const table={rows,key:'id',columns:['id','origin','note'],autoKey:true,caption:(column,v)=>column==='origin'?(v==='hidden-id'?'春日奖':'秋日奖'):v};
+ assert.deepEqual(linkedGroups(table,'春日').rows,[rows[0]]);assert.equal(linkedGroups(table,'hidden-id').total,0);assert.deepEqual(linkedGroups(table,'蓝').rows,[rows[0]]);
+});

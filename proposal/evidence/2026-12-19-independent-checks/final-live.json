@@ -1,0 +1,72 @@
+{
+  "tag": "final-live",
+  "mode": "unified",
+  "revision": "99ee6b757b1f197fc53473ceed45f2862a18219c325982b6d2bc626edd55a956",
+  "type": "first",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 1,
+    "maxMillis": 125000,
+    "knownTokenStop": 80000,
+    "retries": 0
+  },
+  "started": "2026-12-19T16:46:10.048Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "给陶艺教室做个作品寄存登记。记下寄存日期，寄存当天算第1天，满7天才可以标为逾期，不能提前标。"
+      },
+      "status": "prototype",
+      "prompt": "unified/22",
+      "keys": [
+        "draftHash",
+        "attempts",
+        "meta",
+        "blockers",
+        "validation",
+        "narrativeWarnings",
+        "sourceBundleHash",
+        "sources",
+        "readiness",
+        "title",
+        "summary",
+        "repaired",
+        "sourceBundle",
+        "message"
+      ],
+      "ms": 17535
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "2afe43013c96e4f2e2b6f81d984ab3116920790184c2089bdd33f82e475ef751",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The user text",
+      "tag": "workflow.v2.1",
+      "tokens": 13960,
+      "content": "{\n  \"rules\": {\n    \"title\": \"陶艺作品寄存登记\",\n    \"summary\": \"登记作品的寄存日期；寄存当天算第1天，满7天后才可标记为逾期，提前标记会被拒绝。\",\n    \"roles\": [\"店员\"],\n    \"tables\": [\n      {\n        \"key\": \"pieces\",\n        \"label\": \"寄存作品\",\n        \"fields\": [\n          {\"key\": \"name\", \"label\": \"作品名称\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"depositedDate\", \"label\": \"寄存日期\", \"type\": \"date\", \"default\": \"\"},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"寄存中\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"create\",\n        \"label\": \"登记寄存\",\n        \"roles\": [\"店员\"],\n        \"inputs\": [\n          {\"key\": \"name\", \"label\": \"作品名称\", \"type\": \"text\"},\n          {\"key\": \"depositedDate\", \"label\": \"寄存日期\", \"type\": \"date\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(name)\", \"message\": \"请填写作品名称\"},\n          {\"when\": \"nonBlank(depositedDate)\", \"message\": \"请填写寄存日期\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"pieces\",\n            \"values\": {\n              \"name\": \"name\",\n              \"depositedDate\": \"depositedDate\",\n              \"status\": \"'寄存中'\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"markOverdue\",\n        \"label\": \"标记逾期\",\n        \"roles\": [\"店员\"],\n        \"inputs\": [\n          {\"key\": \"pieceId\", \"label\": \"选择寄存作品\", \"type\": \"text\", \"ref\": \"pieces\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\n            \"when\": \"find(pieces, r => r.id == pieceId).status == '寄存中'\",\n            \"message\": \"该作品已标记逾期，不能重复标记\"\n          },\n          {\n            \"when\": \"daysBetween(find(pieces, r => r.id == pieceId).depositedDate, today()) + 1 >= 7\",\n            \"message\": \"寄存未满7天，不能标记逾期\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"pieces\",\n            \"where\": \"id == pieceId\",\n            \"set\": {\"status\": \"'逾期'\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"statusValid\",\n        \"label\": \"状态只能是寄存中或逾期\",\n        \"when\": \"every(pieces, r => r.status == '寄存中' || r.status == '逾期')\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"寄存第6天不能标记逾期，第7天可以标记\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"input\": {\n              \"id\": \"p1\",\n              \"name\": \"青釉茶杯\",\n              \"depositedDate\": \"2026-05-01\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"markOverdue\",\n            \"input\": {\"pieceId\": \"p1\"},\n            \"today\": \"2026-05-06\",\n            \"expect\": \"denied\"\n          },\n          {\n            \"action\": \"markOverdue\",\n            \"input\": {\"pieceId\": \"p1\"},\n            \"today\": \"2026-05-07\",\n            \"expect\": \"allowed\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 16615
+    }
+  ],
+  "pid": "p_20261219_ecb1be",
+  "actions": [
+    [
+      "action.rules.create",
+      "登记寄存"
+    ],
+    [
+      "action.rules.markOverdue",
+      "标记逾期"
+    ]
+  ],
+  "roles": [
+    "店员"
+  ],
+  "businessCheck": "passed",
+  "ms": 17596,
+  "knownTokens": 13960
+}

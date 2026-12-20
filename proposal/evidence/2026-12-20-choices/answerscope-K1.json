@@ -1,0 +1,139 @@
+{
+  "tag": "answerscope-K1",
+  "key": "K1",
+  "dataset": "development",
+  "archive": "continue:scope-K1",
+  "mode": "unified",
+  "from": "scope-K1",
+  "spent": {
+    "ms": 7860,
+    "tokens": 12250,
+    "calls": 1
+  },
+  "revision": "a8d352d11dad0305e57bad18e9d3cf5875cc1af3ce184473dbdfbb5ae727c8bf",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T04:03:46.330Z",
+  "turns": [
+    {
+      "body": {
+        "intent": "confirm-intake",
+        "requestId": "reply.test",
+        "intakeRequestId": "first.test",
+        "intakeHash": "ce66281ed099f96a8fa5eddb186a14a39ab8a669270dae4a64cad48ed7270aba",
+        "answers": [
+          {
+            "questionId": "decision-1-fa59bc0e740e",
+            "text": "正文留白的我是故意永远留给读者猜的，绝不配番外戳破；只有主线揭秘了的伏笔，才允许配一篇番外名讲幕后。"
+          }
+        ]
+      },
+      "status": "prototype",
+      "requestId": "reply.test",
+      "prompt": "unified/decisions-11",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "a9a3f51a57169155fe20b5668cdad9ede14c66052fcb515eac68f36ac74ed03b",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-20T04:04:26.990Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 40803
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "a90ecfd755e88f5fd981ebc08958ab81664b9b70d329314c0a43656a3b6ff974",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, ",
+      "tag": "workflow.v2.1",
+      "tokens": 8347,
+      "content": "{\n  \"rules\": {\n    \"title\": \"小说伏笔与番外管理\",\n    \"summary\": \"录入伏笔名与卷号；每篇伏笔的类型只能定死一次：正文留白或主线揭秘。只有主线揭秘的伏笔可以再配一篇番外名，正文留白永远不能配番外。\",\n    \"roles\": [\"作者\"],\n    \"tables\": [\n      {\n        \"key\": \"foreshadows\",\n        \"label\": \"伏笔\",\n        \"fields\": [\n          {\"key\": \"name\", \"label\": \"伏笔名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"volume\", \"label\": \"卷号\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"kind\", \"label\": \"伏笔类型\", \"type\": \"text\", \"default\": \"待定\"},\n          {\"key\": \"extra_name\", \"label\": \"番外名\", \"type\": \"text\", \"default\": \"\"}\n        ],\n        \"read\": [\"作者\"]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"record\",\n        \"label\": \"录入伏笔\",\n        \"roles\": [\"作者\"],\n        \"inputs\": [\n          {\"key\": \"name\", \"label\": \"伏笔名\", \"type\": \"text\"},\n          {\"key\": \"volume\", \"label\": \"卷号\", \"type\": \"integer\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(name)\", \"message\": \"伏笔名不能为空\"},\n          {\"when\": \"volume >= 1\", \"message\": \"卷号必须是正整数\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"foreshadows\",\n            \"values\": {\n              \"name\": \"name\",\n              \"volume\": \"volume\",\n              \"kind\": \"待定\",\n              \"extra_name\": \"\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"finalize\",\n        \"label\": \"定死伏笔类型\",\n        \"roles\": [\"作者\"],\n        \"inputs\": [\n          {\"key\": \"foreshadow_id\", \"label\": \"伏笔\", \"type\": \"text\", \"ref\": \"foreshadows\"},\n          {\"key\": \"final_kind\", \"label\": \"最终类型\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"exists(foreshadows, r => r.id == foreshadow_id)\", \"message\": \"伏笔不存在\"},\n          {\"when\": \"find(foreshadows, r => r.id == foreshadow_id).kind == '待定'\", \"message\": \"类型已定死，不能再次修改\"},\n          {\"when\": \"final_kind == '主线揭秘' || final_kind == '正文留白'\", \"message\": \"类型只能是主线揭秘或正文留白\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"foreshadows\",\n            \"where\": \"id == foreshadow_id\",\n            \"set\": {\"kind\": \"final_kind\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"add_extra\",\n        \"label\": \"配番外名\",\n        \"roles\": [\"作者\"],\n        \"inputs\": [\n          {\"key\": \"foreshadow_id\", \"label\": \"伏笔\", \"type\": \"text\", \"ref\": \"foreshadows\"},\n          {\"key\": \"extra_name\", \"label\": \"番外名\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"exists(foreshadows, r => r.id == foreshadow_id)\", \"message\": \"伏笔不存在\"},\n          {\"when\": \"find(foreshadows, r => r.id == foreshadow_id).kind == '主线揭秘'\", \"message\": \"只有主线揭秘的伏笔可以配番外名\"},\n          {\"when\": \"find(foreshadows, r => r.id == foreshadow_id).extra_name == ''\", \"message\": \"每篇伏笔最多配一篇番外名\"},\n          {\"when\": \"nonBlank(extra_name)\", \"message\": \"番外名不能为空\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"foreshadows\",\n            \"where\": \"id == foreshadow_id\",\n            \"set\": {\"extra_name\": \"extra_name\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"valid_kind\",\n        \"label\": \"伏笔类型只能是待定、主线揭秘或正文留白\",\n        \"when\": \"every(foreshadows, r => r.kind == '待定' || r.kind == '主线揭秘' || r.kind == '正文留白')\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"主线揭秘伏笔可配一篇番外\",\n        \"steps\": [\n          {\n            \"action\": \"record\",\n            \"actor\": \"作者甲\",\n            \"role\": \"作者\",\n            \"input\": {\"id\": \"f1\", \"name\": \"王城钟声\", \"volume\": 3},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"finalize\",\n            \"actor\": \"作者乙\",\n            \"role\": \"作者\",\n            \"input\": {\"foreshadow_id\": \"f1\", \"final_kind\": \"主线揭秘\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"add_extra\",\n            \"actor\": \"作者丙\",\n            \"role\": \"作者\",\n            \"input\": {\"foreshadow_id\": \"f1\", \"extra_name\": \"守钟人\"},\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"正文留白伏笔禁止配番外\",\n        \"steps\": [\n          {\n            \"action\": \"record\",\n            \"actor\": \"作者丁\",\n            \"role\": \"作者\",\n            \"input\": {\"id\": \"f2\", \"name\": \"无字碑\", \"volume\": 2},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"finalize\",\n            \"actor\": \"作者戊\",\n            \"role\": \"作者\",\n            \"input\": {\"foreshadow_id\": \"f2\", \"final_kind\": \"正文留白\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"add_extra\",\n            \"actor\": \"作者己\",\n            \"role\": \"作者\",\n            \"input\": {\"foreshadow_id\": \"f2\", \"extra_name\": \"碑下密信\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 39765
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_301914",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.record",
+      "录入伏笔"
+    ],
+    [
+      "action.rules.finalize",
+      "定死伏笔类型"
+    ],
+    [
+      "action.rules.add_extra",
+      "配番外名"
+    ]
+  ],
+  "roles": [
+    "作者"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "作者",
+        "text": "录入伏笔、定死伏笔类型、配番外名",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "伏笔类型只能是待定、主线揭秘或正文留白",
+        "key": "invariant.rules.valid_kind"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「定好后有的最多配一篇番外名」，另有 2 条",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "作者 · 可查看伏笔",
+      "录入伏笔 · 伏笔名、卷号",
+      "定死伏笔类型 · 最终类型",
+      "配番外名 · 番外名",
+      "录入伏笔 · 伏笔名不能为空",
+      "录入伏笔 · 卷号必须是正整数",
+      "定死伏笔类型 · 伏笔不存在",
+      "定死伏笔类型 · 类型已定死，不能再次修改",
+      "定死伏笔类型 · 类型只能是主线揭秘或正文留白",
+      "配番外名 · 伏笔不存在",
+      "配番外名 · 只有主线揭秘的伏笔可以配番外名",
+      "配番外名 · 每篇伏笔最多配一篇番外名",
+      "配番外名 · 番外名不能为空",
+      "暂未核实：只有主线揭秘了的伏笔",
+      "暂未核实：才允许配一篇番外名讲幕后"
+    ]
+  },
+  "ms": 40915,
+  "knownTokens": 8347,
+  "combined": {
+    "ms": 48775,
+    "tokens": 20597,
+    "calls": 2
+  }
+}

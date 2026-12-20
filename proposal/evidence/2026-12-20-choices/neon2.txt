@@ -1,0 +1,395 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+AISEP代码审查，只列能具体复现的功能缺陷、用户体验损害和最小修正。600字以内。请检查这个通用“只在确定不合法时提前禁选”实现，重点找误禁、跨栏互锁、必要选择未提示、与实际业务承诺不符。生产只对 space.llm.rules 的候选运行，按角色和查询过滤可见行后输入，字段和键唯一，列表上限256，不增加模型或网络调用。rules编译结果中 guard 使用if(a,b,false)表示and，if(a,true,b)表示or，另有全局constraints为every。只有必要条件才能禁选。原生输入的select按choice.disabled属性处理，提交仍有服务端原始校验。直接比较两个数字暂展示为已达上限，计划改成列名+数值。给出建议和优先级，缺上下文明确说。
+// Derive hints from the compiled RDL and the same authorized rows the picker
+// already shows. Never run an action or read underlying (possibly hidden) state.
+import {required,keyInputs} from './record-target.mjs';
+import {appendedRecord,storedColumn} from './relation-bindings.mjs';
+import {permitsTrialRole} from './trial-flow.mjs';
+
+const field=(node,id)=>node?.op==='field'&&node.id===id;
+const get=(node,alias)=>node?.op==='get'&&node.record?.op==='variable'&&node.record.name===alias;
+const yes=node=>node?.op==='literal'&&node.value===true;
+// The rules compiler encodes lazy OR as `if(a,true,b)`.
+function alternatives(node){
+  if(node.op==='any')return node.args.flatMap(alternatives);
+  if(node.op==='if'&&yes(node.then))return [...alternatives(node.condition),...alternatives(node.else)];
+  return [node];
+}
+function textDomain(test,action){
+  const terms=alternatives(test);
+  if(terms.length<2||terms.length>8)return;
+  let id;const values=new Set();
+  for(const {op,operator,left,right} of terms){
+    if(op!=='compare'||operator!=='eq')return;
+    const [input,value]=left.op==='field'?[left,right]:[right,left];
+    if(input.op!=='field'||(id&&id!==input.id)||value.op!=='literal'||typeof value.value!=='string'||!value.value.trim()||value.value.length>80)return;
+    id=input.id;values.add(value.value);
+  }
+  const input=action.inputFields.find(x=>x.id===id);
+  if(values.size>1&&input?.valueType.kind==='text'&&!input.nullable&&!/password|secret|credential|口令|密码/iu.test(id+' '+input.name))return {id,values:[...values]};
+}
+function visibleColumn(view,fieldId){
+  const column=storedColumn(view.query,fieldId);
+  return view.table.columns.includes(column)?column:null;
+}
+// Only compare two integer columns of the very same selected row. A second
+// input, another lookup, or an optional branch must leave the option usable.
+function selectedColumn(node,action,view){
+  const {query,table}=view;
+  if(node.op!=='get'||node.record.op!=='only')return;
+  const key=query.projection.fields[table.key].fieldId;
+  const id=keyInputs(node.record.collection,query.source.id,[key],action)?.[0];
+  const column=visibleColumn(view,node.fieldId);
+  if(id&&column)return {id,column};
+}
+
+// Normalize count(A or B) versus count(A)+count(B). The former counts a row
+// at most once per key, the latter counts deliberate duplicate contributions.
+function countByKey(expr,child,isTarget){
+  const terms=node=>node.op==='arithmetic'&&node.operator==='add'?[...terms(node.left),...terms(node.right)]:[node];
+  const groups=[],fields=new Set();
+  for(const term of terms(expr)){
+    const filter=term.collection;
+    if(term.op!=='count'||filter?.op!=='filter'||!field(filter.collection,child.query.source.id))return;
+    const columns=[];
+    for(const term of alternatives(filter.predicate)){
+      if(term.op!=='compare'||term.operator!=='eq')return;
+      const [from,to]=get(term.left,filter.as)?[term.left,term.right]:[term.right,term.left];
+      if(!get(from,filter.as)||!isTarget(to,filter.as))return;
+      const column=visibleColumn(child,from.fieldId);if(!column)return;
+      columns.push(column);fields.add(from.fieldId);
+    }
+    groups.push(columns);
+  }
+  const counts=new Map();
+  for(const row of child.table.rows)for(const columns of groups){
+    for(const id of new Set(columns.map(column=>row[column])))counts.set(id,(counts.get(id)??0)+1);
+  }
+  return {fields,counts};
+}
+function sharedLimit(test,outer,parent,child,added){
+  if(test.op!=='compare'||test.operator!=='lte'||!get(test.right,outer.as))return;
+  const limit=visibleColumn(parent,test.right.fieldId),key=parent.query.projection.fields[parent.table.key]?.fieldId;
+  if(!key||!limit)return;
+  const usage=countByKey(test.left,child,(to,alias)=>alias!==outer.as&&get(to,outer.as)&&to.fieldId===key);
+  if(!usage)return;
+  const inputs=new Set();
+  for(const fieldId of usage.fields){
+    const value=added[fieldId];if(value?.op==='field')inputs.add(value.id);
+  }
+  if(inputs.size)return {limit,counts:usage.counts,inputs};
+}
+
+export function linkedChoices(candidate,tables,pickers,roleId){
+  const options={},distinct=[],blocked=new Map();
+  const views=tables.filter(t=>!t.scoped&&!t.hierarchy).map(table=>({table,query:candidate.queryModule.queries.find(q=>q.id===table.queryId)}));
+  const addPair=(a,b)=>{
+    if(a?.op!=='field'||b?.op!=='field'||a.id===b.id||!pickers[a.id]||pickers[a.id]!==pickers[b.id])return;
+    if(!distinct.some(ids=>ids.includes(a.id)&&ids.includes(b.id)))distinct.push([a.id,b.id]);
+  };
+  function block(id,view,row,used,limit){
+    if(pickers[id]!==view.table.queryId||!Number.isSafeInteger(used)||!Number.isSafeInteger(limit))return;
+    if(!blocked.has(id))blocked.set(id,new Map());
+    const key=row[view.table.key];blocked.get(id).set(key,{key,used,limit});
+  }
+  for(const action of candidate.model.actions){
+    if(!permitsTrialRole(action,roleId?[roleId]:[]))continue;
+    for(const test of required(action.guard)){
+      const domain=textDomain(test,action);
+      if(domain&&!pickers[domain.id])options[domain.id]=options[domain.id]?.filter(v=>domain.values.includes(v))??domain.values;
+      if(test.op!=='compare')continue;
+      if(test.operator==='ne')addPair(test.left,test.right);
+      if(!['lt','lte'].includes(test.operator))continue;
+      for(const view of views){
+        const limit=selectedColumn(test.right,action,view);
+        if(!limit||pickers[limit.id]!==view.table.queryId)continue;
+        const local=selectedColumn(test.left,action,view);
+        const usage=local?null:views.map(t=>countByKey(test.left,t,n=>field(n,limit.id))).find(Boolean);
+        if(local?.id!==limit.id&&!usage)continue;
+        for(const row of view.table.rows){
+          const used=local?row[local.column]:usage.counts.get(row[view.table.key])??0;
+          const max=row[limit.column];
+          if(!Number.isSafeInteger(used)||!Number.isSafeInteger(max))continue;
+          if(test.operator==='lt'?used>=max:used>max)block(limit.id,view,row,used,max);
+        }
+      }
+    }
+    for(const child of views){
+      const added=appendedRecord(action,child.query.source.id);if(!added)continue;
+      for(const {condition} of candidate.model.constraints){
+        if(condition?.op!=='every'||condition.collection.op!=='field')continue;
+        const parent=views.find(v=>v.query.source.id===condition.collection.id);
+        if(!parent)continue;
+        for(const test of required(condition.predicate)){
+          if(parent===child&&test.op==='compare'&&test.operator==='ne'&&get(test.left,condition.as)&&get(test.right,condition.as)){
+            addPair(added[test.left.fieldId],added[test.right.fieldId]);
+          }
+          // A simultaneous change of the budget could make a full option valid.
+          if(action.effects.some(e=>e.fieldId===parent.query.source.id))continue;
+          const rule=sharedLimit(test,condition,parent,child,added);if(!rule)continue;
+          for(const row of parent.table.rows){
+            const used=rule.counts.get(row[parent.table.key])??0,limit=row[rule.limit];
+            if(Number.isSafeInteger(limit)&&used>=limit)for(const id of rule.inputs)block(id,parent,row,used,limit);
+          }
+        }
+      }
+    }
+  }
+  const out={};
+  if(Object.keys(options).length)out.options=options;
+  if(distinct.length)out.distinct=distinct;
+  if(blocked.size)out.blocked=Object.fromEntries([...blocked].map(([id,rows])=>[id,[...rows.values()]]));
+  return Object.keys(out).length?out:null;
+}
+
+// Detect action inputs constrained by an existence lookup against a visible table's primary key.
+// Used by the desktop UI to offer a stable-ID selector without duplicating data.
+export function inputPickers(candidate,tables){
+  const pickers={};
+  const bound=new Set();
+  for(const t of tables){
+    for(const l of t.links)if(!l.child&&!l.related)bound.add(l.inputId);
+    for(const c of t.create)if(c.auto)bound.add(c.inputId);
+  }
+  const bySource=new Map();
+  for(const t of tables){
+    const q=candidate.queryModule?.queries.find(item=>item.id===t.queryId);
+    if(q?.source?.op==='field')bySource.set(q.source.id,{table:t,query:q});
+  }
+  for(const action of candidate.model.actions){
+    const inputIds=new Set(action.inputFields.map(f=>f.id));
+    for(const node of required(action.guard)){
+      if(node?.op!=='some'||node.collection?.op!=='field')continue;
+      const target=bySource.get(node.collection.id);
+      if(!target)continue;
+      const {table,query}=target;
+      const keyField=query.projection?.fields?.[table.key]?.fieldId;
+      if(!keyField)continue;
+      for(const term of required(node.predicate)){
+        if(term?.op!=='compare'||term.operator!=='eq')continue;
+        const left=term.left,right=term.right;
+        const match=(a,b)=>a?.op==='get'&&a.record?.op==='variable'&&a.record.name===node.as&&a.fieldId===keyField&&b?.op==='field'&&inputIds.has(b.id);
+        const inp=match(left,right)?right.id:match(right,left)?left.id:null;
+        if(inp&&!bound.has(inp)&&!Object.hasOwn(pickers,inp))pickers[inp]=table.queryId;
+      }
+    }
+  }
+  return pickers;
+}
+export function projectLinkedRecords(resolved,queries,directory){
+  const {candidate,context,participants,space}=resolved;
+  if(context||space.presentation?.recordForm||space.presentation?.activity||space.id==='space.llm.collection')return null;
+  // The trial planner already selected scenarios applicable to this assignment.
+  const trajectories=resolved.plans?.map(p=>p.trajectory)??space.trajectories;
+  const plans=planLinkedRecords(candidate,{trajectories});
+  if(!plans.some(p=>p.hierarchy||p.links.length||p.create.some(c=>c.auto)) && !(participants.length&&plans.length) && !(space.id==='space.llm.rules'&&plans.length))return null;
+  const tables=[];
+  const display=resolved.comparisonDisplay??(directory&&currentDisplay(directory,space));
+  for(const plan of plans){
+    const visible=visiblePlan(resolved,queries,plan);
+    const table=visible && loadRows(resolved,visible,{});
+    if(table){
+  if(space.id==='space.llm.rules'){
+    recordColumns(candidate,tables,new Map(participants.map(p=>[previewIdentity(p.roleId,p.number),p])));
+  }
+  const pickers=space.id==='space.llm.rules'?inputPickers(candidate,tables):{};
+  const choices=space.id==='space.llm.rules'?linkedChoices(candidate,tables,pickers,resolved.record.roleId):null;
+  return tables.length?{tables,...(Object.keys(pickers).length?{pickers}:{}),...(choices?{choices}:{})}:null;
+}
+// Resolve child queries on demand. A detail request must name one unique visible
+      if(target&&source===table&&capacity&&table.related.find(c=>c.queryId===capacity.child)?.create.some(c=>c.actionId===task.id))form.append(meter(target));
+      const k=formKey(source,task.id,state.target);
+      const changes=link?.changes??[];
+      const values=state.forms[k]??=Object.fromEntries(changes.filter(c=>target&&target[c.column]!=null&&
+        (!data.composableRules||changes.filter(x=>x.inputId===c.inputId).length===1)).map(c=>[c.inputId,target[c.column]]));
+      const controls=typedFields(data);let editorLines;
+      const hierarchy=add && table.hierarchy;
+      const choices=hierarchy?parentOptions(table,groups,title,tr):null;
+      if(hierarchy && !Object.hasOwn(values,hierarchy.inputId) && !table.rows.length)values[hierarchy.inputId]=hierarchy.root;
+      const expiry=data.businessRules?.find(r=>r.kind==='window'&&r.actionId===task.id);
+      const fields=task.inputs.filter(f=>f.id!==link?.inputId && !(add?.auto && f.id===add.inputId)).map(f=>
+        summary&&f.id==='add0.f1'&&summary.unit==='hundredths'?{...f,display:'hundredths'}:expiry&&['Start','End'].some(s=>f.id===`input.${task.id}.window${s}`)?{...f,display:'datetime-local'}:f);
+      if(expiry){
+        const duration=expiry.minutes%60?tr(`${expiry.minutes} 分钟`,`${expiry.minutes} minutes`):tr(`${expiry.minutes/60} 小时`,`${expiry.minutes/60} hours`);
+        form.append(el('p','lr-muted',tr(`操作时间不能早于${expiry.start}时间，满 ${duration} 失效。`,`Use a time less than ${duration} from the start.`)));
+      }
+      // Examples overlay the editor only. Draft storage and ordinary creation
+      // contain exclusively the fields the user actually edited.
+      const demo=state.example?.key===k?state.example:null;
+      const shown=demo?exampleInput(fields.filter(f=>demo.fields.includes(f.id)),values,{locale:t.locale,today:new Date(demo.at)}):values;
+      if(demo&&demo.fields.length)form.append(el('p','lr-muted lr-example-info',tr('示例可改，提交后才会保存到试用数据。','Edit the example. It only enters trial data when submitted.')));
+      const hints=data.linkedRecords?.choices;
+      const restrictions=new Map(),full=new Set(),explained=new Set();
+      const fieldById=new Map(fields.map(f=>[f.id,f]));
+      for(const field of fields){
+        if(summary&&field.id==='add0.f2'&&field.type==='list'){
+          editorLines=lineEditor({items:shown[field.id],unit:summary.unit,caption:label(field),locale:t.locale,
+            change:value=>{shown[field.id]=values[field.id]=value;save(data);}});
+          bind(editorLines.frame,'field',[task.id,field.id],label(task)+' · '+label(field),context);
+          form.append(editorLines.frame);continue;
+        }
+        const privateField=sensitive(field);
+        const picker=field.id===hierarchy?.inputId;
+        const pickerQueryId=data.linkedRecords?.pickers?.[field.id];
+        const refTable=pickerQueryId?tables.find(t=>t.queryId===pickerQueryId):null;
+        const weekdays=data.composableRules&&!privateField&&!picker&&!refTable&&weekOptions(field,tr);
+        const refTimes=refTable&&data.composableRules&&temporalLayout(refTable,query(refTable.queryId),tr);
+        const domain=!refTable&&!privateField&&!picker&&!weekdays&&hints?.options?.[field.id];
+        const blocked=new Map((hints?.blocked?.[field.id]??[]).map(row=>[row.key,row]));
+        const names=[];
+        if(blocked.size&&refTable){
+          restrictions.set(field.id,blocked);
+          if(refTable.rows.length&&refTable.rows.every(r=>blocked.has(r[refTable.key])))full.add(field.id);
+        }
+        const refOptions=refTable?refTable.rows.map(r=>{
+          const caption=recordName(refTable,r,query(refTable.queryId),refTimes?tr:null);
+          const details=refTimes&&refTimes.caption(r)===caption?refTimes.details(r):query(refTable.queryId).columns;
+          const available=details
+            .filter(c=>refTable.columns.includes(c.id)&&c.id!==refTable.key&&c.id!==refTable.actorColumn&&!sensitive(c)&&captionAllowed(c)&&!refTimes?.deferred?.(r,c)&&r[c.id]!=null&&r[c.id]!==''&&String(r[c.id])!==caption&&!(c.type==='text'&&caption.startsWith(String(r[c.id])+' · ')));
+          const value=r[refTable.key],unavailable=blocked.get(value);
+          if(unavailable){
+            const {used,limit}=unavailable;
+            const reason=tr(`已达上限 ${used}/${limit}`,`Limit reached ${used}/${limit}`);
+            names.push(`${caption} · ${reason}`);
+            return {value,label:`${caption} · ${reason}`,disabled:true};
+          }
+          return {value,label:[caption,...pickerDetails(available).map(c=>`${label(c).replace(/[（(][^）)]*[）)]$/u,'')} ${text(c,r[c.id],refTable).slice(0,32)}`)].join(' · ')};
+        }):null;
+        const editor=controls.editor({...field,name:label(field),...(clockField(field)?{clock:true}:{}),...(weekdays?{options:weekdays}:picker?{options:choices}:refOptions?{options:refOptions,reference:true}:domain?.length?{options:domain.map(value=>({value})),nonEmpty:true}:{}),
+          display:privateField?'secret':multiline(field)?'multiline':field.display},shown[field.id],value=>{
+          if(demo)demo.fields=demo.fields.filter(id=>id!==field.id);
+          shown[field.id]=values[field.id]=weekdays?(value==null?null:Number(value)):picker?choices.find(option=>String(option.value)===value)?.value:refOptions?refOptions.find(option=>String(option.value)===value)?.value:value;
+          if(!privateField)save(data);
+        });
+        if(names.length&&!full.has(field.id)&&!explained.has(refTable.queryId)){
+          const same=fields.filter(f=>data.linkedRecords?.pickers?.[f.id]===refTable.queryId);
+          const shared=same.every(f=>JSON.stringify(hints.blocked[f.id])===JSON.stringify(hints.blocked[field.id]));
+          if(shared)explained.add(refTable.queryId);
+          const text=names.length===1?names[0]:tr(`${names.length} 条记录已达上限`,`${names.length} records have reached their limit`);
+          editor.append(el('small','lr-muted',text));
+        }
+        if(privateField)editor.append(el('small','lr-muted',tr('仅用虚构的试用值，请勿输入真实密码。','Use a made-up value for this trial. Never enter a real password.')));
+        bind(editor,'field',[task.id,field.id],label(task)+' · '+label(field),context);
+        form.append(editor);
+      }
+      const row=el('div','lr-actions');
+      const send=el('button','btn primary',label(task));send.type='submit';send.disabled=busy;
+      row.append(bind(send,'submit',task.id,label(task),context),button(tr('取消','Cancel'),'ghost small',close));
+      const local=el('p','lr-issue');local.setAttribute('role','alert');local.id='lr-error';
+      form.append(local,row);body.append(form);
+      // Let both selectors change freely, including during a swap. Only block
+      // submission for a proven conflict; the server still applies all rules.
+      const issue=()=>{
+        for(const id of full)return tr(`「${label(fieldById.get(id))}」的记录都已达上限，请返回后添加或调整记录。`,`All records for ${label(fieldById.get(id))} are at their limit. Go back to add or update a record.`);
+        for(const [id,blocked] of restrictions)if(blocked.has(shown[id]))return tr(`「${label(fieldById.get(id))}」已达上限，请重新选择。`,`${label(fieldById.get(id))} is at its limit. Choose again.`);
+        for(const [a,b] of hints?.distinct??[]){
+          if(!fieldById.has(a)||!fieldById.has(b)||shown[a]==null||shown[a]===''||shown[a]!==shown[b])continue;
+          const first=label(fieldById.get(a)),second=label(fieldById.get(b));
+          return tr(`「${first}」和「${second}」请选择不同的记录。`,`Choose different records for ${first} and ${second}.`);
+        }
+        return '';
+      };
+      const checkChoices=()=>{const message=issue();local.textContent=message;send.disabled=busy||Boolean(message);return !message;};
+      if(restrictions.size||hints?.distinct?.length){checkChoices();form.addEventListener('change',checkChoices);}
+      form.addEventListener('submit',event=>{
+        event.preventDefault();if(busy||!checkChoices())return;
+        const input={};
+        for(const field of fields){
+          const queryId=data.linkedRecords?.pickers?.[field.id];
+          if(queryId){
+            const ref=tables.find(x=>x.queryId===queryId);
+            if(!ref?.rows.some(r=>r[ref.key]===shown[field.id])){
+              local.textContent=tr(`请从当前可见的记录中选择「${label(field)}」。`,`Select an available record for ${label(field)}.`);
+              controls.markError(JSON.stringify([field.id]),local.id);return;
+            }
+          }
+          if(field.id===hierarchy?.inputId && !choices.some(option=>option.value===values[field.id])){
+            local.textContent=tr('请重新选择可见的上级，或选择顶层。','Choose a visible parent or the top level.');
+            controls.markError(JSON.stringify([field.id]),local.id);return;
+          }
+          if(editorLines&&field.id==='add0.f2'){
+            try{input[field.id]=editorLines.read();}catch(error){local.textContent=error.message;return;}continue;
+          }
+          try{input[field.id]=controls.inputValue(field,shown[field.id]);}
+          catch(err){local.textContent=tr(`请检查「${label(field)}」的值。`,`Check the value of ${label(field)}.`);controls.markError(err.fieldPath,local.id);return;}
+        }
+        if(link)input[link.inputId]=target[source.key];
+        if(add?.auto)input[add.inputId]=crypto.randomUUID();
+const fromField=(node,id)=>node?.op==='field' && node.id===id;
+const equality=node=>node?.op==='compare' && node.operator==='eq';
+const direct=(node,name)=>node?.op==='get' && node.record?.op==='variable' && node.record.name===name;
+const single=items=>items.length===1 ? items[0] : null;
+// Only mandatory conjuncts qualify. Conditions inside an OR, a negative branch
+// or an alternative path must not turn into a shortcut for the entire action.
+export function required(node) {
+  if(node?.op==='all')return node.args.flatMap(required);
+  if(node?.op==='if' && node.else?.op==='literal' && node.else.value===false)
+    return [...required(node.condition),...required(node.then)];
+  return node?[node]:[];
+}
+// Provide a picker only when every visible business key is tested directly
+// against a submitted input in a mandatory existence check.
+export function lookupFor(query,create){
+  const keys=query.businessKey.columns;
+  const matches=required(create.guard).filter(node=>node.op==='some'&&fromField(node.collection,query.source.id));
+  if(!matches.length)return null;
+  const bindMatch=condition=>{
+    const tests=required(condition.predicate);
+    const bindings=keys.map(column=>{
+      const expr=query.projection.fields[column];
+      if(!direct(expr,query.rowVariable))return null;
+      const test=single(tests.filter(n=>equality(n)&&direct(n.left,condition.as)&&n.left.fieldId===expr.fieldId&&n.right.op==='field'));
+      const input=create.inputFields.find(f=>f.id===test?.right?.id);
+      return input?{inputId:input.id,column}:null;
+    });
+    return bindings.length && bindings.every(Boolean) && new Set(bindings.map(b=>b.inputId)).size===bindings.length?bindings:null;
+  };
+  const bound=matches.map(bindMatch);
+  if(bound.some(b=>!b))return null;
+  const first=bound[0];
+  return bound.every(b=>b.length===first.length&&b.every((entry,i)=>entry.column===first[i].column&&entry.inputId===first[i].inputId))?first:null;
+}
+export function matchInputs(test,variable,keys,action){
+  const terms=test?.op==='all'?test.args:[test];
+  if(terms.length!==keys.length)return null;
+  const ids=keys.map(key=>{
+    const term=single(terms.filter(n=>equality(n)&&direct(n.left,variable)&&n.left.fieldId===key&&n.right?.op==='field'));
+    return action.inputFields.find(f=>f.id===term?.right.id)?.id;
+  });
+  return ids.every(Boolean) && new Set(ids).size===keys.length?ids:null;
+}
+export function keyInputs(filter,source,keys,action) {
+  if(!['filter','some'].includes(filter?.op) || !fromField(filter.collection,source))return null;
+  return matchInputs(filter.predicate,filter.as,keys,action);
+}
+export const sameKeys=(ids,other)=>other?.length===ids.length && ids.every((id,i)=>id===other[i]);
+
+// Only an explicit row identity, mandatory lookup and exact same-key write
+// qualify. A bulk predicate, extra condition, or ordinary map is not a row command.
+export function ambiguousRecordTarget(candidate,action,input,state){
+  for(const query of candidate.queryModule?.queries??[]){
+    if(!query.businessKey || query.source.op!=='field'||query.projection.op!=='record')continue;
+    c
+// Structural evidence for linked views. Never substitute row numbers, names or
+// text from the original request for a projected key or a command input.
+import {required} from './record-board.mjs';
+
+const one=items=>items.length===1?items[0]:null;
+const direct=(expr,name)=>expr?.op==='get' && expr.record.op==='variable' && expr.record.name===name;
+const from=(expr,id)=>expr?.op==='field' && expr.id===id;
+const unpaged=q=>!q.window?.offsetInputId && !q.window?.limitInputId;
+const allRows=q=>!q.inputFields.length && (!q.predicate || q.predicate.op==='literal' && q.predicate.value===true);
+const equalInput=(n,name,field)=>n.op==='compare' && n.operator==='eq' && direct(n.left,name) &&
+  n.left.fieldId===field && n.right.op==='field';
+
+export function appendedRecord(action,source){
+  const expr=action.effects.find(e=>e.fieldId===source)?.value;
+  if(expr?.op!=='concat' || !from(expr.left,source) || expr.right.op!=='list')return;
+  const row=one(expr.right.items);
+  if(row?.op==='record')return row.fields;
+}
+export function storedColumn(query,fieldId){
+  return one(Object.entries(query.projection.fields).filter(([,e])=>direct(e,query.rowVariable) && e.fieldId===fieldId).map(([id])=>id));
+}
+
+// Bind only the parent input. Every modifie

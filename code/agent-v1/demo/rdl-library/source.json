@@ -1,0 +1,112 @@
+{
+  "schema": "aisep-rdl-demo-source/1",
+  "id": "source.rdl-library.synthetic",
+  "title": "图书馆借阅业务说明（合成演示）",
+  "authority": "synthetic_demo",
+  "interpretation": "design_constructed",
+  "language": "zh-CN",
+  "notice": "这是本轮为离线演示编写的合成业务说明，不是客户原文、不是客户批准，也不代表生产合同。条款逐条标注来源权威，供规格、独立预期和独立程序共同引用。",
+  "clauseFormat": "[Sxx] <业务句子>",
+  "policyRatifications": [
+    {
+      "id": "policy.cap-count-and-limit",
+      "clauses": ["S03"],
+      "decision": "额度拒绝必须同时说明“当前已借本数”和“上限”。本数由工作台在操作处显示，上限由规范化的结构化拒绝通知承载；runtime 短消息只含上限属于已接受的呈现形态，不构成来源缺口。",
+      "surface": "工作台业务反馈、独立程序页面（两者都必须出现当前本数与上限）；规格通知文本保留上限。",
+      "acceptedAt": "2026-11-17",
+      "authority": "synthetic_demo/design_constructed"
+    },
+    {
+      "id": "policy.overdue-row-shape",
+      "clauses": ["S07"],
+      "decision": "S07 只规定业务语义（30/31 天边界、已归还不再提醒）；逾期查询的行形状（逐条未归还记录给出提醒标志）由 seed.viewContract.overdueColumns/overdueSemantics 作为合成数据合同显式声明，独立实现必须返回同一字段集合。",
+      "surface": "查询投影与独立程序页面列名",
+      "acceptedAt": "2026-11-17",
+      "authority": "synthetic_demo/design_constructed"
+    },
+    {
+      "id": "policy.role-scope-admin-and-missing-role",
+      "clauses": ["S05", "S06"],
+      "decision": "管理员可以查看全部读者的借阅记录，但管理员本人不是借阅人，不能借书、也不能代替读者归还；缺少读者角色的身份一律不能借书。这两条作为合成示例政策写入来源，不再只由 seed 隐含。",
+      "surface": "来源条款、规格 guard 与拒绝通知、独立程序页面",
+      "acceptedAt": "2026-11-17",
+      "authority": "synthetic_demo/design_constructed"
+    }
+  ],
+  "clauses": [
+    {
+      "id": "S01",
+      "requirement": "B01",
+      "text": "读者可以按书名或作者搜索书目；没有匹配结果时显示明确的空结果提示，并同时列出每本书当前是可借还是已借。",
+      "authority": "synthetic_demo/design_constructed",
+      "basis": "本轮演示政策（由规划书 B01 与合成数据设计确定），没有客户原话。"
+    },
+    {
+      "id": "S02",
+      "requirement": "B02",
+      "text": "读者借出一本可借的书以后，书目状态变为已借，我的借阅里立即出现这条记录；同一本书在归还以前不能被再次借出。",
+      "authority": "synthetic_demo/design_constructed",
+      "basis": "本轮演示政策（B02），沿用旧冻结来源中的借阅可执行口径，但未改写旧来源。"
+    },
+    {
+      "id": "S03",
+      "requirement": "B03",
+      "text": "每位读者最多同时借 3 本；已经借满 3 本以后再借书会被拒绝，并且要说明当前的借阅本数和上限。",
+      "authority": "synthetic_demo/design_constructed",
+      "basis": "本轮演示政策（B03 初始上限），额度初始值 3 属于演示数据选择。裁决 policy.cap-count-and-limit：本数在工作台与独立程序页面显示，上限由结构化拒绝通知承载。"
+    },
+    {
+      "id": "S04",
+      "requirement": "B04",
+      "text": "读者只能归还自己名下一条尚未归还的借阅记录；归还以后那本书恢复可借、借阅额度释放、历史记录保留，可以再次借同一本书。",
+      "authority": "synthetic_demo/design_constructed",
+      "basis": "本轮新增的明确演示政策：归还必须同时比对书、借阅人和未归还状态；旧冻结规格只比对了书与未归还状态（旧实现观察，记录在 D00 日志）。"
+    },
+    {
+      "id": "S05",
+      "requirement": "B05",
+      "text": "不同读者的借阅额度互相独立；我的借阅只显示当前读者自己的记录；管理员可以查看全部读者的借阅记录，但管理员不是借阅人，不能借书，也不能代替读者归还。",
+      "authority": "synthetic_demo/design_constructed",
+      "basis": "本轮演示政策（B05），角色范围沿用旧冻结来源的读者/管理员划分；管理员只读范围由裁决 policy.role-scope-admin-and-missing-role 显式写入来源。"
+    },
+    {
+      "id": "S06",
+      "requirement": "B06",
+      "text": "演示身份由演示会话的身份选择器决定（读者甲、读者乙、管理员）；读者身份不能进入管理员的全部记录功能；缺少读者角色的身份不能借书。演示身份只是示例角色，不代表生产登录鉴权。",
+      "authority": "synthetic_demo/design_constructed",
+      "basis": "本轮明确要求：身份由会话选择器确定，且不得宣称生产认证；缺读者角色一律不能借书由裁决 policy.role-scope-admin-and-missing-role 显式写入来源。"
+    },
+    {
+      "id": "S07",
+      "requirement": "B07",
+      "text": "借阅日期使用模拟当前天计算：借出满 30 天不提醒，满 31 天起显示逾期提醒；已经归还的记录不再显示待归还或逾期提醒。",
+      "authority": "synthetic_demo/design_constructed",
+      "basis": "本轮新增的明确演示政策：已归还记录不再提醒；30/31 天边界沿用旧冻结 oracle 的逾期口径。逾期查询的行形状由 seed.viewContract 声明（裁决 policy.overdue-row-shape），不是客户原文。"
+    },
+    {
+      "id": "S08",
+      "requirement": "B08",
+      "text": "同时借阅上限属于业务政策，可以由业务方提出修改；上限修改以后，旧的批准、运行、借阅轨迹和独立程序都必须重新确认，不能直接沿用到新版本。",
+      "authority": "synthetic_demo/design_constructed",
+      "basis": "本轮演示政策（B08 修订与陈旧性），不声称客户已提出变更。"
+    }
+  ],
+  "revision": {
+    "id": "S09",
+    "fromLimit": 3,
+    "toLimit": 4,
+    "text": "每位读者最多同时借 4 本",
+    "authority": "synthetic_demo/design_constructed",
+    "basis": "本轮固定的唯一修订方案；通过正式 feedback/patch/CAS 落地，不冒充客户工单。"
+  },
+  "previousProvenance": [
+    {
+      "path": "experiments/rdl-closure-2026-11-16/domains/library-source.mjs",
+      "use": "旧冻结借阅来源，保留原件未改写；本文件不复制其原文，只沿用其借阅可执行口径。"
+    },
+    {
+      "path": "experiments/rdl-closure-2026-11-16/oracles/v2/library.json",
+      "use": "旧冻结独立 oracle，保留原件；本轮新预期另写，不继承其数字与哈希。"
+    }
+  ]
+}

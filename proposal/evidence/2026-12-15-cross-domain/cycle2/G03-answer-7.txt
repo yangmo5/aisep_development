@@ -1,0 +1,231 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Local Game Defect Board",
+    "summary": "A local board where a small-game team registers playtest defects, claims and fixes them, and records tester retest decisions.",
+    "scope": {
+      "description": "Local defect board for a small-game team to register, claim, fix, and retest trial-play defects, limited to team playtest issues."
+    },
+    "entities": [
+      {
+        "id": "entity.defect",
+        "name": "Defect register",
+        "fields": [
+          {
+            "id": "field.defect.rows",
+            "name": "Defect records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "sequence",
+                  "name": "Sequence number",
+                  "type": "integer"
+                },
+                {
+                  "id": "summary",
+                  "name": "Defect summary",
+                  "type": "text"
+                },
+                {
+                  "id": "version",
+                  "name": "Version",
+                  "type": "text"
+                },
+                {
+                  "id": "module",
+                  "name": "Module",
+                  "type": "text"
+                },
+                {
+                  "id": "severity",
+                  "name": "Severity",
+                  "type": "text"
+                },
+                {
+                  "id": "reproductionSteps",
+                  "name": "Reproduction steps",
+                  "type": "text"
+                },
+                {
+                  "id": "submitter",
+                  "name": "Submitter",
+                  "type": "text"
+                },
+                {
+                  "id": "status",
+                  "name": "Status",
+                  "type": "text"
+                },
+                {
+                  "id": "ownerActorId",
+                  "name": "Original owner identity",
+                  "type": "text"
+                },
+                {
+                  "id": "fixerActorId",
+                  "name": "Last fixer identity",
+                  "type": "text"
+                },
+                {
+                  "id": "testerActorId",
+                  "name": "Last tester identity",
+                  "type": "text"
+                },
+                {
+                  "id": "retestResult",
+                  "name": "Retest result",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.developer",
+        "name": "Developer"
+      },
+      {
+        "id": "role.tester",
+        "name": "Tester"
+      }
+    ],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "holes": [],
+    "notes": [
+      "For persisted field `field.defect.rows`, record column `status` stores \"registered\", \"claimed\", \"fixed\", \"已重开\", or \"closed\". \"已重开\" is the exact source status; the other values are canonical workflow encodings. Registration starts at \"registered\" without a caller-supplied status.",
+      "For persisted field `field.defect.rows`, input `input.defect.severity` accepts only the exact text literals \"阻断\", \"严重\", or \"一般\" and stores the same text in record column `severity`; no English aliases are accepted.",
+      "For persisted field `field.defect.rows`, record column `retestResult` stores \"\" before any retest, \"pass\" after a passing retest, and \"fail\" after a failing retest. Separate tester actions set pass or fail, so not-run and negative outcomes remain distinct.",
+      "For persisted field `field.defect.rows`, record column `sequence` is an integer starting at 1. The displayed identifier is the exact prefix `BUG-` plus at least four zero-padded digits, so sequence 1 renders \"BUG-0001\" and then increases by one. Registration never accepts a caller-assigned sequence; later actions select a saved row by its assigned sequence.",
+      "Trusted authenticated identities are stored in record columns `ownerActorId`, `fixerActorId`, and `testerActorId` of persisted field `field.defect.rows`; they are action actors, not caller text. A failed retest keeps `ownerActorId`, and a passing retest requires a tester distinct from the owner and fixer.",
+      "The registration action requires the six source fields as inputs. Apart from the severity domain and automatically assigned sequence, it adds no nonblank, length, or format restriction to the recorded text.",
+      "Role proposal: `action.defect.register` permits `role.developer` and `role.tester`; `action.defect.claim` and `action.defect.fix` permit only `role.developer`; `action.defect.retestPass` and `action.defect.retestFail` permit only `role.tester`."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The small-game team uses a local defect board instead of chat so playtest issues can be registered, claimed, fixed, and retested.",
+        "objectRefs": [
+          "entity.defect",
+          "action.defect.register",
+          "action.defect.claim",
+          "action.defect.fix",
+          "action.defect.retestPass",
+          "action.defect.retestFail",
+          "query.defect.board"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "A developer must not close a defect personally; closure is permitted only after a tester retests the defect and the retest passes.",
+        "objectRefs": [
+          "action.defect.retestPass",
+          "role.developer",
+          "role.tester",
+          "invariant.defect.closed-requires-passing-tester"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "When a retest fails, the defect enters the exact status \"已重开\" and keeps its original owner, who continues fixing it.",
+        "objectRefs": [
+          "action.defect.retestFail",
+          "action.defect.fix",
+          "field.defect.rows",
+          "invariant.defect.reopened-retains-owner"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Registration records the defect summary, version, module, severity with the allowed literal values \"阻断\", \"严重\", and \"一般\", reproduction steps, and submitter.",
+        "objectRefs": [
+          "action.defect.register",
+          "field.defect.rows",
+          "invariant.defect.severity-allowed"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Defect identifiers start at \"BUG-0001\" and increase sequentially by one for each new defect.",
+        "objectRefs": [
+          "action.defect.register",
+          "field.defect.rows",
+          "invariant.defect.sequence-unique"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.defect.registration",
+      "actionIds": [
+        "action.defect.register"
+      ],
+      "queryIds": [],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.43.80",
+        "clause.source.user.intakeAnswers.80.94"
+      ]
+    },
+    {
+      "id": "unit.defect.workflow",
+      "actionIds": [
+        "action.defect.claim",
+        "action.defect.fix",
+        "action.defect.retestPass",
+        "action.defect.retestFail"
+      ],
+      "queryIds": [
+        "query.defect.board"
+      ],
+      "dependsOn": [
+        "unit.defect.registration"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.19",
+        "clause.source.user.intakeAnswers.19.43"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.defect-lifecycle",
+      "invariantIds": [
+        "invariant.defect.sequence-unique",
+        "invariant.defect.severity-allowed",
+        "invariant.defect.closed-requires-passing-tester",
+        "invariant.defect.reopened-retains-owner"
+      ],
+      "scenarioIds": [
+        "scenario.defect.default-world-register-through-close",
+        "scenario.defect.failed-retest-reopens-and-retains-owner",
+        "scenario.defect.developer-retest-pass-denied",
+        "scenario.defect.same-actor-self-review-denied",
+        "scenario.defect.invalid-severity-rejected"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.19",
+        "clause.source.user.intakeAnswers.19.43",
+        "clause.source.user.intakeAnswers.43.80",
+        "clause.source.user.intakeAnswers.80.94"
+      ]
+    }
+  ]
+}

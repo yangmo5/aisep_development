@@ -1,0 +1,334 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+对下面正在开发的 AISEP 工作版改造做功能正确性审查，范围限定在产品需求匹配、旧行为兼容、可用性、测试证据是否过度。不是安全扫描。用户要求：小区装修备案：业主张伟提交后，物业甲、乙能看到并处理，处理结果业主能看到；提交前只有业主自己看草稿，其他业主始终看不到，同名另一份互不影响。以前 wholeRoles/actorFields/whenTrue 是独立并集，新 roleWhen 指定有一组角色且处在指定阶段才有权阅读。同一谓词用于行选择和选中动作。UI/实际原话独立验收下一轮另做。请基于差异找功能缺陷，给文件、具体业务反例、最小修复和复验；最多5点，区分确定问题、证据不足、无问题。不提行业硬编码。附旧 resolveRoles(names) 当数组为空且无plan.roles时取全角色，有plan.roles且空则报错。--- old/server/core/collection-intake.mjs
++++ new/server/core/collection-intake.mjs
+@@ -213,5 +213,11 @@
+       if(result!==true){
+         if(!canCorrect || !Array.isArray(result) || !result.length)return null;
+-        const issues=result.slice(0,3).map(({code,path,message,expectation})=>({code,path,message:message?.slice(0,300),actual:expectation?.actualStatus}));
++        // The repair prompt and the durable fallback must carry the same JSON.
++        // A thrown compiler error may only have a message, not a structured path.
++        const issues=result.slice(0,3).map(({code,path,message,expectation})=>({
++          ...(code!==undefined?{code}:{}),...(path!==undefined?{path}:{}),
++          ...(typeof message==='string'?{message:message.slice(0,300)}:{}),
++          ...(expectation?.actualStatus!==undefined?{actual:expectation.actualStatus}:{}),
++        }));
+         shortcut.issues=issues;
+         // Don't swallow cancellation or a transport failure as a syntax
+
+--- old/server/core/composable-draft.mjs
++++ new/server/core/composable-draft.mjs
+@@ -3,4 +3,5 @@
+ // invariants, scenarios). No industry templates, no arbitrary JS.
+ 
++import {roleAudience, validRoleStates} from '../requirements/space/drafting/role-audience.mjs';
+ import {calendarDay,clockInput} from '../requirements/calendar.mjs';
+ import {isDeepStrictEqual as equal} from 'node:util';
+@@ -16,5 +17,5 @@
+ const EXAMPLE_KEYS = ['name', 'steps'];
+ const STEP_KEYS = ['action', 'input', 'role', 'actor', 'expect', 'today'];
+-const VISIBILITY_KEYS = ['authorField', 'wholeRoles', 'whenTrue'];
++const VISIBILITY_KEYS = ['authorField', 'wholeRoles', 'whenTrue', 'roleWhen'];
+ 
+ const KEY_RE = /^[a-z][a-zA-Z0-9_]{0,23}$/;
+@@ -381,5 +382,5 @@
+     }
+     if (t.visibility) {
+-      const {authorField, wholeRoles, whenTrue} = t.visibility;
++      const {authorField, wholeRoles, whenTrue, roleWhen} = t.visibility;
+       if (authorField) {
+         check(info.columns.get(authorField)?.type === 'text', `visibility.authorField '${authorField}' must be a text field on table '${t.key}'`);
+@@ -390,7 +391,21 @@
+       queryDef.audience = {
+         actorFields: authorField ? [authorField] : [],
+-        wholeRoles: wholeRoles ? resolveRoles(wholeRoles) : [],
++        wholeRoles: roleWhen && Array.isArray(wholeRoles) && !wholeRoles.length ? [] : wholeRoles ? resolveRoles(wholeRoles) : [],
+         ...(whenTrue ? {whenTrue} : {}),
+       };
++      if (roleWhen !== undefined) {
++        check(authorField && !Object.hasOwn(t.visibility, 'whenTrue') && Array.isArray(roleWhen) && roleWhen.length,
++          'roleWhen needs authorField and conditional readers, not public whenTrue');
++        queryDef.audience.roleWhen = roleWhen.map(group => {
++          exactKeys(group, ['roles', 'field', 'values'], 'invalid roleWhen clause');
++          check(Array.isArray(group.roles) && group.roles.length && group.roles.every(role => typeof role === 'string'),
++            'roleWhen requires declared roles');
++          check(group.field !== authorField && validRoleStates(info.columns.get(group.field)?.type, group.values),
++            'roleWhen requires a separate text or Boolean status field with matching literal values');
++          return {roles: resolveRoles(group.roles), field: group.field, values: group.values};
++        });
++        info.audience = queryDef.audience;
++        info.readRoles = readRoles;
++      }
+     }
+     queries.push(queryDef);
+@@ -478,4 +493,12 @@
+       check(inp.type === 'text', 'Reference inputs must be text IDs');
+       const refTable = tableMap.get(inp.ref);
++      if (refTable.audience) {
++        check(allowedRoles.every(id => refTable.readRoles.includes(id)), 'A referenced conditional record must be readable by the acting role');
++        const as = nextVar();
++        guardEntries.push({expr: {some: {from: {field: refTable.fieldId}, as, where: {and: [
++          {compare: ['eq', {get: {record: {var: as}, fieldId: 'id'}}, input(op, inp.key)]},
++          roleAudience(refTable.audience, as),
++        ]}}}, message: zh ? '请重新选择可见的记录。' : 'Select a visible record again.'});
++      }
+       guardEntries.push({
+         expr: {hasKey: {from: {field: refTable.fieldId}, key: {id: input(op, inp.key)}}},
+@@ -513,8 +536,18 @@
+       // A selector addresses one record. Test the same expression used by the
+       // effect, not an approximate reference derived from the request text.
+-      const matched = (as, where, n = 1) => guardEntries.push({
+-        expr: {compare: ['eq', {count: {filter: {from: {field: target.fieldId}, as, where}}}, intLit(n)]},
+-        message: zh ? `请重新选择「${target.label}」，每个目标必须唯一且不能重复。` : `Select distinct, existing ${target.label} records.`,
+-      });
++      const matched = (as, where, n = 1) => {
++        if (target.audience && n === 1) {
++          check(allowedRoles.every(id => target.readRoles.includes(id)), 'Cannot change a conditional record outside its reader roles');
++          // Check every targeted row before applying any effect, including
++          // selectors expressed without a named reference input.
++          guardEntries.push({expr: {every: {from: {field: target.fieldId}, as,
++            where: {or: [{not: where}, roleAudience(target.audience, as)]}}},
++            message: zh ? '请重新选择可见的记录。' : 'Select a visible record again.'});
++        }
++        guardEntries.push({
++          expr: {compare: ['eq', {count: {filter: {from: {field: target.fieldId}, as, where}}}, intLit(n)]},
++          message: zh ? `请重新选择「${target.label}」，每个目标必须唯一且不能重复。` : `Select distinct, existing ${target.label} records.`,
++        });
++      };
+       const kinds = new Set(list.map(item => item.op));
+       check(kinds.size === 1,
+@@ -538,4 +571,6 @@
+           }
+         }
++        if (target.audience) check(recordValues[target.audience.actorFields[0]]?.actorId === true,
++          'visibility.authorField must be assigned from actorId when creating a record');
+         compiledEffects.push(insert(target.fieldId, recordValues));
+       } else if (kinds.has('delete')) {
+@@ -571,4 +606,5 @@
+           for (const [colKey, valExpr] of Object.entries(c.set)) {
+             check(colKey !== 'id', `Primary key 'id' cannot be modified on table '${tKey}' (action '${a.key}')`);
++            check(!target.audience?.actorFields.includes(colKey), 'visibility.authorField cannot be changed');
+             const colInfo = target.columns.get(colKey);
+             check(colInfo, `Unknown column '${colKey}' in update on table '${tKey}' (action '${a.key}')`);
+
+--- old/server/requirements/space/drafting/draft-compiler.mjs
++++ new/server/requirements/space/drafting/draft-compiler.mjs
+@@ -5,4 +5,5 @@
+ // `compileDraft` 不抛异常：草稿问题返回 `diagnostics`，输出空间仍交给 draft-gate 复核。
+ import {createHash} from 'node:crypto';
++import {roleAudience} from './role-audience.mjs';
+ 
+ import {canonicalHash} from '../../identity.mjs';
+@@ -249,6 +250,6 @@
+     : [];
+ 
+-  const compileAst = (dsl, {fields, inputs, path, objectId, appendRecordTarget = null}) => {
+-    const result = compileExpression(dsl, {fields, inputs, path, objectId, appendRecordTarget});
++  const compileAst = (dsl, options) => {
++    const result = compileExpression(dsl, options);
+     if (result.diagnostics.length) { diagnostics.push(...result.diagnostics); return null; }
+     return result.ast;
+@@ -672,5 +673,8 @@
+     // Keep the trusted session identity in the query, including reads outside the editor.
+     const audience = query.audience;
+-    const visibility = audience ? {op:'any',args:[
++    // Old drafts retain their original OR (including a public whenTrue).
++    const visibility = audience?.roleWhen ? compileAst(roleAudience(audience, 'row'), {
++      locals: new Map([['row', elementType]]), objectId: query.id, path: '/audience',
++    }) : audience ? {op:'any',args:[
+       ...(audience.whenTrue?[projectionFields[audience.whenTrue]]:[]),
+       ...audience.actorFields.map(key=>({op:'compare',operator:'eq',left:projectionFields[key],right:{op:'actorId'}})),
+
+--- old/server/requirements/space/drafting/draft-schema.mjs
++++ new/server/requirements/space/drafting/draft-schema.mjs
+@@ -1,2 +1,3 @@
++import {validRoleStates} from './role-audience.mjs';
+ import {validSurface} from '../surface.mjs';
+ // space/drafting/draft-schema.mjs — 真实 LLM 领域草稿的闭合 schema（按 LLM-CONTRACT §2）。
+@@ -260,5 +261,5 @@
+  */
+ export function compileExpression(node, {fields = new Map(), inputs = new Map(), path = '', objectId = '',
+-  add = null, appendRecordTarget = null, deferUnknownInputs = false} = {}) {
++  add = null, appendRecordTarget = null, deferUnknownInputs = false, locals = new Map()} = {}) {
+   const diagnostics = [];
+   const emit = add ?? ((code, id, at, message) => diagnostics.push({code, objectId: id || '', path: at, message, severity: 'error'}));
+@@ -496,5 +497,5 @@
+     return block('DRAFT_EXPRESSION_INVALID', currentPath, `Unregistered expression operator ${key}`);
+   };
+-  const result = walk(node, path, 0);
++  const result = walk(node, path, 0, locals);
+   return {ast: result?.ast ?? null, type: result?.type ?? null, diagnostics};
+ }
+@@ -1790,5 +1791,5 @@
+             add('DRAFT_SCHEMA_INVALID',query.id,`${path}/summaryAccess`,'Use distinct group, summary and key columns, a declared reviewer and optional approval flag on an unfiltered shared list.');
+         }
+-        if (Object.hasOwn(query, 'audience') && closed(query.audience, `${path}/audience`, query.id, ['actorFields'], ['wholeRoles','whenTrue'])) {
++        if (Object.hasOwn(query, 'audience') && closed(query.audience, `${path}/audience`, query.id, ['actorFields'], ['wholeRoles','whenTrue','roleWhen'])) {
+           const {actorFields,wholeRoles=[]}=query.audience;
+           if(Object.hasOwn(query.audience,'whenTrue')&&!arrayOf(source?.element).some(field=>field.id===query.audience.whenTrue&&field.type==='bool'))
+@@ -1798,4 +1799,22 @@
+               if(!arrayOf(source?.element).some(field=>field.id===key && field.type==='text'))
+                 add('DRAFT_REFERENCE_UNKNOWN',query.id,`${path}/audience/actorFields/${i}`,'Participant identity requires a declared text column');
++            });
++          }
++          if(Object.hasOwn(query.audience,'roleWhen')){
++            const at=`${path}/audience/roleWhen`,groups=query.audience.roleWhen;
++            const invalid=(where,message)=>add('DRAFT_SCHEMA_INVALID',query.id,where,message);
++            if(Object.hasOwn(query.audience,'whenTrue'))invalid(at,'A public release cannot also be a conditional role inbox.');
++            if(list(groups,at,query.id,'Conditional role inboxes',{min:1,max:6}))groups.forEach((group,i)=>{
++              const loc=`${at}/${i}`;
++              if(!closed(group,loc,query.id,['roles','field','values']))return;
++              const type=arrayOf(source?.element).find(f=>f.id===group.field)?.type;
++              if(arrayOf(actorFields).includes(group.field)||!['text','bool'].includes(type))invalid(loc+'/field','Use an existing text or Boolean status column.');
++              if(list(group.values,loc+'/values',query.id,'Allowed statuses',{min:1,max:8})&&
++                !validRoleStates(type, group.values))
++                invalid(loc+'/values','Statuses must be literal values matching the column type.');
++              if(list(group.roles,loc+'/roles',query.id,'Conditional readers',{min:1,max:8})){
++                for(const id of group.roles)if(!roles.has(id)||!arrayOf(query.allowedRoles).includes(id)||arrayOf(wholeRoles).includes(id))
++                  invalid(loc+'/roles','A conditional reader must be an allowed role without unconditional access.');
++              }
+             });
+           }
+
+--- old/server/requirements/space/drafting/role-audience.mjs
++++ new/server/requirements/space/drafting/role-audience.mjs
+@@ -0,0 +1,24 @@
++// A status test compares persisted values, not an expression from a form.
++export function validRoleStates(type, values) {
++  if (!Array.isArray(values) || !values.length || values.length > 8) return false;
++  if (type === 'bool') return values.every(value => typeof value === 'boolean');
++  return type === 'text' && values.every(value => typeof value === 'string' && value.trim() && value.length <= 80);
++}
++
++// Conditional readers are alternatives to the author, not a public release.
++// Emit the same RDL predicate for query rows and selected command targets.
++export function roleAudience({actorFields, wholeRoles = [], roleWhen}, as) {
++  const column = fieldId => ({get: {record: {var: as}, fieldId}});
++  const role = hasRole => ({hasRole});
++  const any = items => items.length === 1 ? items[0] : {or: items};
++  const equals = (key, value) => ({compare: ['eq', column(key), value]});
++  const literal = value => ({literal: {type: typeof value === 'boolean' ? 'bool' : 'text', value}});
++  return any([
++    ...actorFields.map(key => equals(key, {actorId: true})),
++    ...wholeRoles.map(role),
++    ...roleWhen.map(({roles, field, values}) => ({and: [
++      any(roles.map(role)),
++      any(values.map(value => equals(field, literal(value)))),
++    ]})),
++  ]);
++}
+
+--- old/tests/role-gated-visibility.test.mjs
++++ new/tests/role-gated-visibility.test.mjs
+@@ -0,0 +1,110 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {withUnifiedIntake} from '../server/core/unified-intake.mjs';
++import {createTempDir,removeTempDir} from './helpers.mjs';
++import {createSpaceRecord} from '../server/requirements/space/space-store.mjs';
++import {readPrototypeTrial,updatePrototypeTrial} from '../server/requirements/space/hci/prototype-trials.mjs';
++import {jsonClone} from '../server/requirements/space/agents/workflow/contracts.mjs';
++import {compileComposableRules,sameRepairContract} from '../server/core/composable-draft.mjs';
++import {compileDraft} from '../server/requirements/space/drafting/draft-compiler.mjs';
++import {validateDraft} from '../server/requirements/space/drafting/draft-schema.mjs';
++
++const spec=()=>({
++ title:'作品送审',summary:'作者保存草稿，送审后评委查看',roles:['作者','评委'],
++ tables:[{key:'works',label:'作品',read:['作者','评委'],fields:[
++  {key:'title',type:'text',label:'作品名'}, {key:'author',type:'text',label:'提交者'},
++  {key:'sent',type:'bool',label:'已送审',default:false},
++ ],visibility:{authorField:'author',roleWhen:[{roles:['评委'],field:'sent',values:[true]}]}}],
++ actions:[{key:'save',label:'保存草稿',roles:['作者'],inputs:[{key:'name',type:'text',label:'作品名'}],effects:[{op:'insert',table:'works',values:{title:'name',author:'actorId'}}]},
++  {key:'send',label:'送审',roles:['作者'],inputs:[{key:'ref',label:'作品',type:'text',ref:'works'}],
++   checks:[{when:'exists(works, w => w.id == ref && w.author == actorId && !w.sent)',message:'只能送审自己的草稿'}],
++   effects:[{op:'update',table:'works',where:'id == ref',set:{sent:true}}]}],
++ examples:[{name:'送审',steps:[{action:'save',input:{id:'one',name:'默片'},expect:'allowed'},{action:'send',input:{ref:'one'},expect:'allowed'}]}],
++});
++const text='保存作品草稿，只有作者本人能看到。送审后评委也可以看，其他作者一直看不到。';
++
++test('an incompatible rules repair hands a plain JSON diagnostic to the full workflow without losing the reason',async()=>{
++ const original=spec(),replacement=spec();
++ original.tables[0].visibility={authorField:'author',whenTrue:"hasRole('评委') && sent"};
++ replacement.tables[0].visibility={authorField:'author',wholeRoles:['评委'],whenTrue:'sent'};
++ assert.equal(sameRepairContract(original,replacement),false);
++ const responses=[original,replacement],seen=[];
++ const api=withUnifiedIntake({modelClient:{async chat(messages){seen.push(messages);return {content:JSON.stringify({rules:responses.shift()})}}},
++  prepareIntake:async packet=>jsonClone(packet.shortcut,'WORKFLOW_STORE_INVALID'),draft:async()=>assert.fail('unexpected draft')});
++ const shortcut=await api.prepareIntake({text});assert.equal(seen.length,2);
++ assert.match(shortcut.issues[0].message,/whenTrue/u);
++ assert.deepEqual(shortcut.issues,JSON.parse(seen[1].at(-1).content).issues);
++});
++function mount(t,plan=spec()){
++ const {draft}=compileComposableRules(text,plan);
++ const {space,diagnostics}=compileDraft(draft);assert.deepEqual(diagnostics,[]);
++ const dir=createTempDir('conditional-audience-');t.after(()=>removeTempDir(dir));createSpaceRecord(dir,space);
++ const read=()=>readPrototypeTrial(dir);let seq=0;
++ const submit=body=>{const {version,revision}=read();return updatePrototypeTrial(dir,{},{requestId:`try.${++seq}`,version,expectedRevision:revision,...body})};
++ const act=(name,input,status='allowed')=>{const before=read().worldHash;const after=submit({kind:'command',actionId:`action.rules.${name}`,input:Object.fromEntries(Object.entries(input).map(([k,v])=>[`rules.${name}.${k}`,v]))});
++  assert.equal(after.last?.status,status,JSON.stringify(after.last));if(status==='denied')assert.equal(after.worldHash,before);return after};
++ const as=(role,number=1)=>submit({kind:'role',roleId:`role.r${role}`,participant:number});
++ const visible=()=>read().linkedRecords.tables[0].rows.map(r=>r.id).sort();
++ return {as,act,visible,read};
++}
++
++test('owner OR (reader role AND status) follows a single selected record, not a shared title',t=>{
++ const plan=spec();plan.roles.push('秘书');plan.tables[0].read.push('秘书');plan.tables[0].visibility.roleWhen[0].roles.push('秘书');
++ const {as,act,visible,read}=mount(t,plan);as(1);act('save',{id:'x',name:'星'});act('save',{id:'y',name:'星'});
++ assert.deepEqual(visible(),['x','y']);as(1,2);act('save',{id:'z',name:'星'});assert.deepEqual(visible(),['z']);
++ as(2);assert.deepEqual(visible(),[]);as(3);assert.deepEqual(visible(),[]);
++ as(1);act('send',{ref:'x'});assert.deepEqual(visible(),['x','y']);as(2);assert.deepEqual(visible(),['x']);as(3);assert.deepEqual(visible(),['x']);
++ as(1,2);assert.deepEqual(visible(),['z']);act('send',{ref:'y'},'denied');assert.deepEqual(visible(),['z']);as(1);assert.deepEqual(visible(),['x','y']);
++ assert.equal(read().flowCheck.status,'passed');
++});
++
++test('one trusted state field suffices for multiple visible stages; a reader cannot act before release',t=>{
++ const plan=spec(),table=plan.tables[0];table.fields[2]={key:'state',label:'状态',type:'text',default:'草稿'};
++ table.visibility.roleWhen=[{roles:['评委'],field:'state',values:['已送审','已处理']}];
++ const send=plan.actions[1];send.checks=[];send.effects[0].set={state:"'已送审'"};
++ plan.actions.push({...structuredClone(send),key:'finish',label:'评阅',roles:['评委'],effects:[{op:'update',table:'works',where:'id == ref',set:{state:"'已处理'"}}]});
++ const {as,act,visible,read}=mount(t,plan);as(1);act('save',{id:'one',name:'卷'});act('save',{id:'two',name:'卷'});
++ as(1,2);act('send',{ref:'one'},'denied');as(2);act('finish',{ref:'one'},'denied');assert.deepEqual(visible(),[]);
++ as(1);act('send',{ref:'one'});as(2);assert.deepEqual(visible(),['one']);act('finish',{ref:'one'});assert.deepEqual(visible(),['one']);
++ as(1,2);assert.deepEqual(visible(),[]);as(1);assert.deepEqual(read().linkedRecords.tables[0].rows.map(r=>[r.id,r.state]).sort(),[['one','已处理'],['two','草稿']]);
++});
++
++test('the new reader clause cannot leak through another branch, an unknown role or a user-entered owner',()=>{
++ const {draft}=compileComposableRules(text,spec());const audience=draft.queries[0].audience;assert.equal(validateDraft(draft,{inputText:text}).valid,true);
++ for(const broken of [{...audience,whenTrue:'sent'},{...audience,wholeRoles:['role.r2']},...[
++  [],[{roles:[],field:'sent',values:[true]}],[{roles:['role.r2'],field:'missing',values:[true]}],
++  [{roles:['role.r2'],field:'sent',values:['true']}],[{roles:['role.r2'],field:'sent',values:[]}],
++  [{roles:['role.fake'],field:'sent',values:[true]}],null,
++ ].map(roleWhen=>({...audience,roleWhen}))]){
++  const copy=structuredClone(draft);copy.queries[0].audience=broken;
++  assert.equal(validateDraft(copy,{inputText:text}).valid,false,JSON.stringify(broken));
++ }
++ const changed=spec();changed.tables[0].visibility.roleWhen[0].values=[false];assert.equal(sameRepairContract(spec(),changed),false);
++ for(const kind of ['create','change']){const p=spec();if(kind==='create')p.actions[0].effects[0].values.author='name';else p.actions[1].effects[0].set.author='actorId';
++  assert.throws(()=>compileComposableRules(text,p),/authorField|actorId/);}
++});
++
++test('legacy public-when-true and whole role inbox semantics are not silently changed',t=>{
++ const plan=spec();plan.tables[0].visibility={authorField:'author',whenTrue:'sent',wholeRoles:['评委']};
++ const {as,act,visible}=mount(t,plan);as(1);act('save',{id:'x',name:'星'});act('save',{id:'y',name:'星'});
++ as(2);assert.deepEqual(visible(),['x','y']);as(1,2);assert.deepEqual(visible(),[]);as(1);act('send',{ref:'x'});as(1,2);assert.deepEqual(visible(),['x']);
++});
++
++test('the actual intake teaches role-scoped release and preserves it through draft compilation',async()=>{
++ const requests=[];
++ const api=withUnifiedIntake({modelClient:{async chat(messages){requests.push(messages);return {content:JSON.stringify({rules:spec()})}}},
++  prepareIntake:async()=>assert.fail('unexpected fallback'),draft:async()=>assert.fail('unexpected draft')});
++ const result=await api.prepareIntake({text});assert.equal(requests.length,1);
++ const guide=requests[0].map(m=>m.content).join('\n');
++ assert.ok(guide.includes('"roleWhen":[{"roles":') && guide.includes('whenTrue') && guide.includes('ALL readers'));
++ const prepared=await api.draft({text,sourceBundle:{userMessages:[text]}});
++ assert.equal(prepared.draftHash,result.receipt.draftHash);
++ assert.deepEqual(prepared.draft.queries[0].audience.roleWhen,[{roles:['role.r2'],field:'sent',values:[true]}]);
++});
++
++test('malformed reader declarations fail before creating a non-JSON draft',()=>{
++ for(const patch of [{field:undefined},{field:'author'},{roles:[['评委']]},{values:[1]},{values:[null]},{values:[undefined]}]){
++  const p=spec();Object.assign(p.tables[0].visibility.roleWhen[0],patch);
++  assert.throws(()=>compileComposableRules(text,p),/roleWhen|role|visibility/i,JSON.stringify(patch));
++ }
++});
+
+实际提示变更片段： and table.read separately (arrays of declared role names). People doing the same job are different participants of one role. For owner-only rows released to specific roles at specific stages, use rules with e.g. table "visibility":{"authorField":"owner","roleWhen":[{"roles":["Reviewer"],"field":"status","values":["Submitted","Reviewed"]}]}. Readers must be in table.read AND (the owner OR in a listed role at a matching stage). Use literal text or Boolean values of a stored status field. Insert the text owner with "owner":"actorId", never a name input. Guard writes by role, ownership where needed and current stage. Optional wholeRoles grants unconditional access; whenTrue names a Boolean column releasing to ALL readers. These are independent OR grants, not restrictions. Never combine whenTrue with roleWhen. 

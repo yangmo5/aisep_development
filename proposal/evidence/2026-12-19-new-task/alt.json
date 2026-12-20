@@ -1,0 +1,85 @@
+{
+  "tag": "alt",
+  "replayOf": "next-open",
+  "revision": "994963a758ff57d57b7f349bfb0b10663e22f8c6d5163a204ad6079121348baa",
+  "mode": "open",
+  "type": "natural",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "liveCalls": 0,
+  "turns": [
+    {
+      "status": "intake-clarification",
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "我们手工皂小作坊每批要晾够天数才能卖，本子常记混哪批能上架，想在电脑上记制作日期，没到期的别让标可售。"
+      },
+      "questions": [
+        {
+          "id": "decision-1-0a5e6e79605e",
+          "text": "每批皂需要晾多少天才可标为可售，制作当天算不算第1天？",
+          "required": true,
+          "options": [
+            {
+              "id": "option-1",
+              "label": "30天；制作当天算第1天，1月1日做则1月30日可售",
+              "text": "30天；制作当天算第1天，1月1日做则1月30日可售"
+            },
+            {
+              "id": "option-2",
+              "label": "30天；制作次日算第1天，1月1日做则1月31日可售",
+              "text": "30天；制作次日算第1天，1月1日做则1月31日可售"
+            },
+            {
+              "id": "option-3",
+              "label": "45天；制作当天算第1天，1月1日做则2月14日可售",
+              "text": "45天；制作当天算第1天，1月1日做则2月14日可售"
+            },
+            {
+              "id": "option-4",
+              "label": "45天；制作次日算第1天，1月1日做则2月15日可售",
+              "text": "45天；制作次日算第1天，1月1日做则2月15日可售"
+            }
+          ],
+          "recommendation": {
+            "optionId": "option-1",
+            "reason": "选30天并把制作当天算第1天，到期日最直观、容易查对，可减少漏记到期日或误把未到期批次标为可售。",
+            "kind": "ai"
+          }
+        }
+      ]
+    },
+    {
+      "status": "prototype",
+      "body": {
+        "intent": "confirm-intake",
+        "requestId": "answer.test",
+        "intakeRequestId": "first.test",
+        "intakeHash": "e6e65fe889523baba79d40da88868918435e4e04f0a1ab444be5ed8c0731dc52",
+        "answers": [
+          {
+            "questionId": "decision-1-0a5e6e79605e",
+            "text": "从制作当天算第1天，满28天当天就可以标可售。"
+          }
+        ]
+      },
+      "prompt": "unified/decisions-5"
+    }
+  ],
+  "calls": [
+    {
+      "hash": "b00751058de78d4a2808c1c49b931139936e3679eeeabc17f80b86e3c1e61c68",
+      "content": "{\"decisions\":[{\"text\":\"每批皂需要晾多少天才可标为可售，制作当天算不算第1天？\",\"options\":[\"30天；制作当天算第1天，1月1日做则1月30日可售\",\"30天；制作次日算第1天，1月1日做则1月31日可售\",\"45天；制作当天算第1天，1月1日做则2月14日可售\",\"45天；制作次日算第1天，1月1日做则2月15日可售\"],\"reason\":\"选30天并把制作当天算第1天，到期日最直观、容易查对，可减少漏记到期日或误把未到期批次标为可售。\"}]}",
+      "sourceHash": "b5db610fd3b792acd5c7d4929364c1e197a9b370a17d345cf60dcc2168825ecd"
+    },
+    {
+      "hash": "b54c877bc3196e040aab3caa11c87b0d3410abaf1c564eea068012f80204ede4",
+      "content": "{\n  \"rules\": {\n    \"title\": \"手工皂晾制与可售标记\",\n    \"summary\": \"记录每批皂的制作日期；制作当天算第1天，满28天当天才可标记为可售，未满28天禁止标记。\",\n    \"roles\": [\"作坊人员\"],\n    \"tables\": [\n      {\n        \"key\": \"batches\",\n        \"label\": \"手工皂批次\",\n        \"fields\": [\n          {\"key\": \"madeOn\", \"label\": \"制作日期\", \"type\": \"date\"},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"晾制中\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"recordBatch\",\n        \"label\": \"登记新批次\",\n        \"roles\": [\"作坊人员\"],\n        \"inputs\": [\n          {\"key\": \"id\", \"label\": \"批次编号\", \"type\": \"text\"},\n          {\"key\": \"madeOn\", \"label\": \"制作日期\", \"type\": \"date\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(id)\", \"message\": \"请填写批次编号\"},\n          {\"when\": \"!exists(batches, r => r.id == id)\", \"message\": \"该批次编号已存在\"},\n          {\"when\": \"nonBlank(madeOn)\", \"message\": \"请填写制作日期\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"batches\",\n            \"values\": {\"madeOn\": \"madeOn\", \"status\": \"晾制中\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"markSellable\",\n        \"label\": \"标为可售\",\n        \"roles\": [\"作坊人员\"],\n        \"inputs\": [\n          {\"key\": \"batchId\", \"label\": \"批次编号\", \"type\": \"text\", \"ref\": \"batches\"}\n        ],\n        \"checks\": [\n          {\n            \"when\": \"daysBetween(find(batches, r => r.id == batchId).madeOn, today()) + 1 >= 28\",\n            \"message\": \"未满28天，不能标为可售\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"batches\",\n            \"where\": \"id == batchId\",\n            \"set\": {\"status\": \"可售\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"validStatus\",\n        \"label\": \"批次状态只能是晾制中或可售\",\n        \"when\": \"every(batches, r => r.status == '晾制中' || r.status == '可售')\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"第27天拒绝，第28天允许标为可售\",\n        \"steps\": [\n          {\n            \"action\": \"recordBatch\",\n            \"input\": {\"id\": \"B20260401-01\", \"madeOn\": \"2026-04-01\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"markSellable\",\n            \"input\": {\"batchId\": \"B20260401-01\"},\n            \"today\": \"2026-04-27\",\n            \"expect\": \"denied\"\n          },\n          {\n            \"action\": \"markSellable\",\n            \"input\": {\"batchId\": \"B20260401-01\"},\n            \"today\": \"2026-04-28\",\n            \"expect\": \"allowed\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "sourceHash": "b54c877bc3196e040aab3caa11c87b0d3410abaf1c564eea068012f80204ede4"
+    }
+  ],
+  "pid": "p_20261219_a9aa16",
+  "ok": true
+}

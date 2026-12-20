@@ -1,0 +1,236 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "unit.defect-intake",
+  "declarationsHash": "a1d463257e92705ade0c0effbddf3834cde74be5aabf16eb51b32e2e30567721",
+  "nodes": [
+    {
+      "id": "n.actor",
+      "op": "actorId"
+    },
+    {
+      "id": "n.actorNonBlank",
+      "op": "nonBlank",
+      "arg": "n.actor"
+    },
+    {
+      "id": "n.severityInput",
+      "op": "input",
+      "inputFieldId": "input.action.defect.register.severity"
+    },
+    {
+      "id": "n.severityBlock",
+      "op": "literal",
+      "type": "text",
+      "value": "阻断"
+    },
+    {
+      "id": "n.isBlock",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.severityInput",
+      "right": "n.severityBlock"
+    },
+    {
+      "id": "n.severitySevere",
+      "op": "literal",
+      "type": "text",
+      "value": "严重"
+    },
+    {
+      "id": "n.isSevere",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.severityInput",
+      "right": "n.severitySevere"
+    },
+    {
+      "id": "n.severityNormal",
+      "op": "literal",
+      "type": "text",
+      "value": "一般"
+    },
+    {
+      "id": "n.isNormal",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.severityInput",
+      "right": "n.severityNormal"
+    },
+    {
+      "id": "n.severityAllowed",
+      "op": "or",
+      "args": [
+        "n.isBlock",
+        "n.isSevere",
+        "n.isNormal"
+      ]
+    },
+    {
+      "id": "n.defectsField",
+      "op": "field",
+      "fieldId": "field.defectBoard.defects"
+    },
+    {
+      "id": "n.nextNumberField",
+      "op": "field",
+      "fieldId": "field.defectBoard.nextDefectNumber"
+    },
+    {
+      "id": "n.numberAlreadyExists",
+      "op": "hasKey",
+      "from": "n.defectsField",
+      "key": {
+        "defectNumber": "n.nextNumberField"
+      }
+    },
+    {
+      "id": "n.numberAvailable",
+      "op": "not",
+      "arg": "n.numberAlreadyExists"
+    },
+    {
+      "id": "n.guard",
+      "op": "and",
+      "args": [
+        "n.actorNonBlank",
+        "n.severityAllowed",
+        "n.numberAvailable"
+      ]
+    },
+    {
+      "id": "n.summaryInput",
+      "op": "input",
+      "inputFieldId": "input.action.defect.register.summary"
+    },
+    {
+      "id": "n.versionInput",
+      "op": "input",
+      "inputFieldId": "input.action.defect.register.version"
+    },
+    {
+      "id": "n.moduleInput",
+      "op": "input",
+      "inputFieldId": "input.action.defect.register.module"
+    },
+    {
+      "id": "n.stepsInput",
+      "op": "input",
+      "inputFieldId": "input.action.defect.register.steps"
+    },
+    {
+      "id": "n.initialStatus",
+      "op": "literal",
+      "type": "text",
+      "value": "registered"
+    },
+    {
+      "id": "n.emptyAssignee",
+      "op": "literal",
+      "type": "text",
+      "value": ""
+    },
+    {
+      "id": "n.emptyRetester",
+      "op": "literal",
+      "type": "text",
+      "value": ""
+    },
+    {
+      "id": "n.initialRetestPassed",
+      "op": "literal",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "id": "n.appendDefect",
+      "op": "appendRecord",
+      "fields": {
+        "defectNumber": "n.nextNumberField",
+        "summary": "n.summaryInput",
+        "version": "n.versionInput",
+        "module": "n.moduleInput",
+        "severity": "n.severityInput",
+        "steps": "n.stepsInput",
+        "submitter": "n.actor",
+        "status": "n.initialStatus",
+        "assignee": "n.emptyAssignee",
+        "retester": "n.emptyRetester",
+        "retestPassed": "n.initialRetestPassed"
+      }
+    },
+    {
+      "id": "n.one",
+      "op": "literal",
+      "type": "integer",
+      "unit": "1",
+      "value": 1
+    },
+    {
+      "id": "n.incrementNextNumber",
+      "op": "add",
+      "left": "n.nextNumberField",
+      "right": "n.one"
+    }
+  ],
+  "actions": [
+    {
+      "id": "action.defect.register",
+      "name": "Register defect",
+      "entityId": "entity.defectBoard",
+      "inputFields": [
+        {
+          "id": "input.action.defect.register.summary",
+          "name": "Defect summary",
+          "type": "text"
+        },
+        {
+          "id": "input.action.defect.register.version",
+          "name": "Version",
+          "type": "text"
+        },
+        {
+          "id": "input.action.defect.register.module",
+          "name": "Module",
+          "type": "text"
+        },
+        {
+          "id": "input.action.defect.register.severity",
+          "name": "Severity",
+          "type": "text"
+        },
+        {
+          "id": "input.action.defect.register.steps",
+          "name": "Reproduction steps",
+          "type": "text"
+        }
+      ],
+      "guard": "n.guard",
+      "effects": [
+        {
+          "fieldId": "field.defectBoard.defects",
+          "expr": "n.appendDefect"
+        },
+        {
+          "fieldId": "field.defectBoard.nextDefectNumber",
+          "expr": "n.incrementNextNumber"
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.defect.board",
+      "name": "Read defect board",
+      "sourceFieldId": "field.defectBoard.defects",
+      "orderByFieldId": "defectNumber",
+      "businessKey": {
+        "scope": "defectBoard.defects",
+        "columns": [
+          "defectNumber"
+        ]
+      }
+    }
+  ],
+  "scenarios": [],
+  "invariants": []
+}

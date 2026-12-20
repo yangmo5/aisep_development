@@ -1,0 +1,149 @@
+{
+  "tag": "answerwords-N4",
+  "key": "N4",
+  "dataset": "observed",
+  "archive": "continue:words-N4",
+  "mode": "unified",
+  "from": "words-N4",
+  "spent": {
+    "ms": 8333,
+    "tokens": 12565,
+    "calls": 1
+  },
+  "revision": "c8fe3e70c15060358dddd70eff2f3eb8ad4540a45aa2a31778bb1401cc7e55c0",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T04:27:18.291Z",
+  "turns": [
+    {
+      "body": {
+        "intent": "confirm-intake",
+        "requestId": "reply.test",
+        "intakeRequestId": "first.test",
+        "intakeHash": "21a79107a6b26a45fc5a59097572fcd29870b7507cfe5c74285faf1173e50581",
+        "answers": [
+          {
+            "questionId": "decision-1-f7699c88b8e8",
+            "text": "分段：1万内5%，超出10%"
+          }
+        ]
+      },
+      "status": "prototype",
+      "requestId": "reply.test",
+      "prompt": "unified/decisions-13",
+      "readiness": {
+        "status": "passed",
+        "working": {
+          "revision": 2,
+          "hash": "c46f435af9e18aa19490587c2c2a2ca664ae8c7e748aa480474dce6796978bc7",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-20T04:27:56.846Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 38743
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "18c9553d98bb22f13424eda998fee7b7ea18718163a61862d023b6f329f58c5b",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, ",
+      "tag": "workflow.v2.1",
+      "tokens": 14264,
+      "content": "{\n  \"rules\": {\n    \"title\": \"当月销售提成表\",\n    \"summary\": \"按业务员和月份维护累计签单额；提成按累计1万元内5%、超出1万元部分10%分段计算；错单可作废，作废后不计入累计并重新计算提成。\",\n    \"roles\": [\"销售文员\"],\n    \"tables\": [\n      {\n        \"key\": \"commissions\",\n        \"label\": \"月度业务员提成\",\n        \"read\": [\"销售文员\"],\n        \"fields\": [\n          {\"key\": \"salesperson\", \"label\": \"业务员\", \"type\": \"text\"},\n          {\"key\": \"month\", \"label\": \"月份（YYYY-MM）\", \"type\": \"text\"},\n          {\"key\": \"totalAmount\", \"label\": \"累计签单额（元）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"commissionCents\", \"label\": \"提成（分）\", \"type\": \"integer\", \"default\": 0}\n        ]\n      },\n      {\n        \"key\": \"orders\",\n        \"label\": \"签单明细\",\n        \"read\": [\"销售文员\"],\n        \"fields\": [\n          {\"key\": \"commissionId\", \"label\": \"提成表行\", \"type\": \"text\"},\n          {\"key\": \"amount\", \"label\": \"签单额（元）\", \"type\": \"integer\"},\n          {\"key\": \"voided\", \"label\": \"已作废\", \"type\": \"bool\", \"default\": false}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createCommission\",\n        \"label\": \"新建业务员提成行\",\n        \"roles\": [\"销售文员\"],\n        \"inputs\": [\n          {\"key\": \"month\", \"label\": \"月份（YYYY-MM）\", \"type\": \"text\"},\n          {\"key\": \"salesperson\", \"label\": \"业务员\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(month) && nonBlank(salesperson)\", \"message\": \"月份和业务员不能为空\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"commissions\",\n            \"values\": {\n              \"month\": \"month\",\n              \"salesperson\": \"salesperson\",\n              \"totalAmount\": 0,\n              \"commissionCents\": 0\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"recordOrder\",\n        \"label\": \"录入签单\",\n        \"roles\": [\"销售文员\"],\n        \"inputs\": [\n          {\"key\": \"commissionId\", \"label\": \"提成表行\", \"type\": \"text\", \"ref\": \"commissions\"},\n          {\"key\": \"amount\", \"label\": \"签单额（元）\", \"type\": \"integer\"}\n        ],\n        \"checks\": [\n          {\"when\": \"amount > 0\", \"message\": \"签单额必须大于0\"}\n        ],\n        \"let\": {\n          \"newTotal\": \"find(commissions, r => r.id == commissionId).totalAmount + amount\"\n        },\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"orders\",\n            \"values\": {\n              \"commissionId\": \"commissionId\",\n              \"amount\": \"amount\",\n              \"voided\": false\n            }\n          },\n          {\n            \"op\": \"update\",\n            \"table\": \"commissions\",\n            \"where\": \"id == commissionId\",\n            \"set\": {\n              \"totalAmount\": \"newTotal\",\n              \"commissionCents\": \"5 * min(newTotal, 10000) + 10 * max(newTotal - 10000, 0)\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"voidOrder\",\n        \"label\": \"作废错单\",\n        \"roles\": [\"销售文员\"],\n        \"inputs\": [\n          {\"key\": \"orderId\", \"label\": \"签单明细\", \"type\": \"text\", \"ref\": \"orders\"}\n        ],\n        \"checks\": [\n          {\"when\": \"!find(orders, r => r.id == orderId).voided\", \"message\": \"该签单已作废\"}\n        ],\n        \"let\": {\n          \"orderCommissionId\": \"find(orders, r => r.id == orderId).commissionId\",\n          \"newTotal\": \"find(commissions, r => r.id == find(orders, o => o.id == orderId).commissionId).totalAmount - find(orders, o => o.id == orderId).amount\"\n        },\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"orders\",\n            \"where\": \"id == orderId\",\n            \"set\": {\"voided\": true}\n          },\n          {\n            \"op\": \"update\",\n            \"table\": \"commissions\",\n            \"where\": \"id == orderCommissionId\",\n            \"set\": {\n              \"totalAmount\": \"newTotal\",\n              \"commissionCents\": \"5 * min(newTotal, 10000) + 10 * max(newTotal - 10000, 0)\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"invTotal\",\n        \"label\": \"累计签单额等于未作废签单之和\",\n        \"when\": \"every(commissions, c => c.totalAmount == sum(orders, o => o.commissionId == c.id && !o.voided, o => o.amount))\"\n      },\n      {\n        \"key\": \"invCommission\",\n        \"label\": \"提成按1万元内5%、超出部分10%分段计算\",\n        \"when\": \"every(commissions, c => c.commissionCents == 5 * min(c.totalAmount, 10000) + 10 * max(c.totalAmount - 10000, 0))\"\n      },\n      {\n        \"key\": \"invPositive\",\n        \"label\": \"签单额必须为正\",\n        \"when\": \"every(orders, o => o.amount > 0)\"\n      },\n      {\n        \"key\": \"invUnique\",\n        \"label\": \"同一业务员同一月份仅一行\",\n        \"when\": \"every(commissions, c => count(commissions, d => d.salesperson == c.salesperson && d.month == c.month) == 1)\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"分段提成与作废错单\",\n        \"steps\": [\n          {\n            \"action\": \"createCommission\",\n            \"input\": {\"id\": \"c1\", \"month\": \"2025-06\", \"salesperson\": \"张三\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"recordOrder\",\n            \"input\": {\"id\": \"o1\", \"commissionId\": \"c1\", \"amount\": 8000},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"recordOrder\",\n            \"input\": {\"id\": \"o2\", \"commissionId\": \"c1\", \"amount\": 5000},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"voidOrder\",\n            \"input\": {\"orderId\": \"o2\"},\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"重复作废被拒\",\n        \"steps\": [\n          {\n            \"action\": \"createCommission\",\n            \"input\": {\"id\": \"c1\", \"month\": \"2025-06\", \"salesperson\": \"李四\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"recordOrder\",\n            \"input\": {\"id\": \"o1\", \"commissionId\": \"c1\", \"amount\": 1000},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"voidOrder\",\n            \"input\": {\"orderId\": \"o1\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"voidOrder\",\n            \"input\": {\"orderId\": \"o1\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 37389
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_0d25cd",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.createCommission",
+      "新建业务员提成行"
+    ],
+    [
+      "action.rules.recordOrder",
+      "录入签单"
+    ],
+    [
+      "action.rules.voidOrder",
+      "作废错单"
+    ]
+  ],
+  "roles": [
+    "销售文员"
+  ],
+  "flow": "passed",
+  "businessCheck": null,
+  "guide": {
+    "rows": [
+      {
+        "label": "销售文员",
+        "text": "新建业务员提成行、录入签单、作废错单",
+        "key": "role.r1"
+      },
+      {
+        "label": "录入签单",
+        "text": "累计签单额（元） = 累计签单额（元） + 签单额（元）",
+        "key": "action.rules.recordOrder.totalAmount"
+      },
+      {
+        "label": "录入签单",
+        "text": "提成（分） = (5 × 较小值((累计签单额（元） + 签单额（元）), 10000)) + (10 × 较大值(((累计签单额（元） + 签单额（元）) − 10000), 0))",
+        "key": "action.rules.recordOrder.commissionCents"
+      },
+      {
+        "label": "规则",
+        "text": "累计签单额等于未作废签单之和",
+        "key": "invariant.rules.invTotal"
+      },
+      {
+        "label": "规则",
+        "text": "提成按1万元内5%、超出部分10%分段计算",
+        "key": "invariant.rules.invCommission"
+      },
+      {
+        "label": "规则",
+        "text": "签单额必须为正",
+        "key": "invariant.rules.invPositive"
+      },
+      {
+        "label": "规则",
+        "text": "同一业务员同一月份仅一行",
+        "key": "invariant.rules.invUnique"
+      }
+    ],
+    "more": [
+      "销售文员 · 可查看月度业务员提成、签单明细",
+      "新建业务员提成行 · 月份（YYYY-MM）、业务员",
+      "录入签单 · 签单额（元）",
+      "新建业务员提成行 · 月份和业务员不能为空",
+      "录入签单 · 签单额必须大于0",
+      "作废错单 · 该签单已作废",
+      "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+    ]
+  },
+  "ms": 38853,
+  "knownTokens": 14264,
+  "combined": {
+    "ms": 47186,
+    "tokens": 26829,
+    "calls": 2
+  }
+}

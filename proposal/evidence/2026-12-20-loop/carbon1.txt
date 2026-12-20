@@ -1,0 +1,68 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+AISEP 电脑端，原话先理解，常规可组合规则可运行原型用相同服务读写；用户确认才生成。上一轮用现场独立探针防作者自证。9h 新题专题，产品保持 DeepSeek Flash high。请作方案讨论，不写代码。用户讨厌修补式开发、每行业词表与复杂入口。
+三个新题真实首试（先看 A/C 再集中 B）。A/C 走单人 collection，本来已有全列搜索和平台 rowId，需验证用户找同名选一条，有哪些通用误判风险？B 按下方实际首句，表可见性是 owner OR wholeRoles OR whenTrue，不能把已提交行给其他业主，且不能把未提交行给物业。第一次输出不可编译，第二次（附）仍混淆；报 WORKFLOW_STORE_INVALID，另行定位中。期望扩展原生 audience，保留旧语义而不是按角色名字套业务模板。请在 900 个中文字内：指出根因；如何从合同和编译上得到 owner OR (指定角色且布尔条件) 且避免模型复用旧 OR 的误导；最简、保守的独立检验（不能只相信其自测、不能靠角色名表），能用现有输入表达的与确实应追问的界线；给两个同比例有效的跨行业反例和建议实施顺序。
+A原话：改衣店取衣：顾客可能重名，每件衣服有一张纸面取衣单号；我只按单号找到那件点“已取走”，同名顾客的另一单不变。；结果：prototype
+{"collection":{"title":"改衣取衣","record":"取衣单","fields":[{"label":"取衣单号","kind":"text","required":true},{"label":"顾客姓名","kind":"text","required":true},{"label":"衣物说明","kind":"text","required":true}],"states":["待取","已取走"],"edit":false,"remove":false}}
+B原话：小区装修备案：业主张伟提交后，物业甲、乙能看到并处理，处理结果业主能看到；提交前只有业主自己看草稿，其他业主始终看不到，同名另一份互不影响。；结果：blocked
+{"rules":{"title":"小区装修备案","summary":"业主保存草稿并提交备案，物业甲、乙查看并填写处理结果，业主可查看自己的备案及结果；其他业主不可见，同名备案互不影响。","roles":["业主","物业甲","物业乙"],"tables":[{"key":"filings","label":"装修备案","fields":[{"key":"name","label":"备案名称","type":"text","default":""},{"key":"content","label":"装修内容","type":"text","default":""},{"key":"ownerId","label":"业主标识","type":"text","default":""},{"key":"status","label":"状态","type":"text","default":"草稿"},{"key":"result","label":"处理结果","type":"text","default":""},{"key":"submitted","label":"物业可见","type":"bool","default":false}],"read":["业主","物业甲","物业乙"],"visibility":{"authorField":"ownerId","wholeRoles":["物业甲","物业乙"],"whenTrue":"submitted"}}],"actions":[{"key":"saveDraft","label":"保存草稿","roles":["业主"],"inputs":[{"key":"name","label":"备案名称","type":"text"},{"key":"content","label":"装修内容","type":"text"}],"checks":[{"when":"nonBlank(name)","message":"请填写备案名称"},{"when":"nonBlank(content)","message":"请填写装修内容"}],"effects":[{"op":"insert","table":"filings","values":{"name":"name","content":"content","ownerId":"actorId","status":"'草稿'","result":"''","submitted":false}}]},{"key":"submit","label":"提交备案","roles":["业主"],"inputs":[{"key":"filingId","label":"备案","type":"text","ref":"filings"}],"checks":[{"when":"exists(filings, r => r.id == filingId && r.ownerId == actorId)","message":"只能提交自己的备案"},{"when":"exists(filings, r => r.id == filingId && r.status == '草稿')","message":"只能提交草稿"}],"effects":[{"op":"update","table":"filings","where":"id == filingId","set":{"status":"'已提交'","submitted":true}}]},{"key":"process","label":"处理备案","roles":["物业甲","物业乙"],"inputs":[{"key":"filingId","label":"备案","type":"text","ref":"filings"},{"key":"result","label":"处理结果","type":"text"}],"checks":[{"when":"exists(filings, r => r.id == filingId && r.status == '已提交')","message":"只能处理已提交的备案"},{"when":"nonBlank(result)","message":"请填写处理结果"}],"effects":[{"op":"update","table":"filings","where":"id == filingId","set":{"status":"'已处理'","result":"result"}}]}],"invariants":[{"key":"statusResult","label":"状态与处理结果一致","when":"every(filings, r => (r.status == '草稿' && !r.submitted && r.result == '') || (r.status == '已提交' && r.submitted && r.result == '') || (r.status == '已处理' && r.submitted && nonBlank(r.result)))"}],"examples":[{"name":"同名备案独立提交处理","steps":[{"action":"saveDraft","input":{"id":"f1","name":"张伟装修备案","content":"客厅墙面翻新"},"expect":"allowed"},{"action":"saveDraft","input":{"id":"f2","name":"张伟装修备案","content":"厨房改造"},"expect":"allowed"},{"action":"submit","input":{"filingId":"f1"},"expect":"allowed"},{"action":"process","input":{"filingId":"f1","result":"材料齐全，同意备案"},"expect":"allowed"}]},{"name":"重复处理被拒","steps":[{"action":"saveDraft","input":{"id":"f3","name":"张伟装修备案","content":"阳台封窗"},"expect":"allowed"},{"action":"submit","input":{"filingId":"f3"},"expect":"allowed"},{"action":"process","input":{"filingId":"f3","result":"同意"},"expect":"allowed"},{"action":"process","input":{"filingId":"f3","result":"再次处理"},"expect":"denied"}]}]}}
+C原话：汽修店每笔维修同时留维修单号和车牌号：单号对账、车牌找车；我用其中一个编号找到那笔，把状态改成“已完工”，两个编号都不丢。；结果：prototype
+{"collection":{"title":"汽修维修台账","record":"维修单","fields":[{"label":"维修单号","kind":"text","required":true},{"label":"车牌号","kind":"text","required":true}],"states":["待维修","已完工"],"edit":false,"remove":false,"appearance":{"layout":"rows","accent":"#1F6F8B"}}}
+现有草稿编译片段：
+        inputFields.push({id: filter.inputFieldId, name: tailOf(filter.fieldId), valueType,
+          nullable: false, nonEmpty: false, sourceRefs: [...sourceIds]});
+        right = {op: 'field', id: filter.inputFieldId};
+      }
+      return {op: 'compare', operator: 'eq', left: projectionFields[filter.fieldId], right};
+    });
+    // Keep the trusted session identity in the query, including reads outside the editor.
+    const audience = query.audience;
+    const visibility = audience ? {op:'any',args:[
+      ...(audience.whenTrue?[projectionFields[audience.whenTrue]]:[]),
+      ...audience.actorFields.map(key=>({op:'compare',operator:'eq',left:projectionFields[key],right:{op:'actorId'}})),
+      ...(audience.wholeRoles??[]).map(roleId=>({op:'hasRole',roleId})),
+    ]} : {op:'literal',valueType:{kind:'bool'},value:true};
+    const predicate = comparisons.length === 0 ? {op: 'literal', valueType: {kind: 'bool'}, value: true}
+      : comparisons.length === 1 ? comparisons[0] : {op: 'all', args: comparisons};
+    return {
+      id: query.id,
+      name: query.name ?? tailOf(query.id),
+      sourceRefs: [...sourceIds],
+      inputFields,
+      allowedRoles: [...arrayOf(query.allowedRoles)],
+      source: {op: 'field', id: query.sourceFieldId},
+      rowVariable: 'row',
+      visibility,
+      predicate,
+      projection: {op: 'record', valueType: elementType, fields: projectionFields},
+      resultType: sourceField?.valueType ?? {kind: 'list', elementType},
+      orderBy: query.orderByFieldId ? [{fieldId: query.orderByFieldId, direction: 'asc', nulls: 'last'}] : [],
+      window: {offsetInputId: null, limitInputId: null},
+      ...(query.businessKey ? {businessKey: structuredClone(query.businessKey)} : {}),
+    };
+  };
+  const queryDeclarations = arrayOf(draft.queries).map(buildQueryDeclaration);
+
+  // ---- 观察者（P0-2：多场景 / 查询 / 新 action 与字段） --------------------
+  const overlayFieldIds = [];
+  const overlayActionIds = [];
+const rulesGuide=`Composable business rules: when a request combines multiple linked actions, calculations on stored records, guarded stage transitions with fields/math, multi-record atomic updates, or cross-record invariants, return {"rules":{"title":"...","summary":"...","roles":["..."],"tables":[{"key":"items","label":"...","fields":[{"key":"name","label":"...","type":"text","default":""}]}],"actions":[{"key":"create","label":"...","inputs":[{"key":"name","label":"...","type":"text"}],"let":{},"checks":[{"when":"nonBlank(name)","message":"..."}],"effects":[{"op":"insert","table":"items","values":{"name":"name"}}]}],"invariants":[{"key":"inv1","label":"...","when":"every(items, r => r.id != '')"}],"examples":[{"name":"...","steps":[{"action":"create","input":{"name":"A"},"expect":"allowed"}]}]}}.
+Use a single-capability format only when it covers every stated rule without omitting any action or link; otherwise use {"rules":{...}}. Never return two disconnected top-level declarations.
+Inside "rules": table/field/action/input/invariant keys are ASCII identifiers. Field/input types are text, integer, bool, date. For calendar dates use type date (YYYY-MM-DD), NOT day serial numbers. A record with a calendar-dependent action MUST use rules. Use daysBetween(startDate, endDate) (end minus start in calendar days) and today() (trusted local date, actions only). If the start day counts as day one, check daysBetween(storedDate, today()) + 1 >= requiredDays, replacing requiredDays with the actual constant. Read storedDate via find(...).field. Keep the gate in the later action checks, not an invariant or a deadline saved at creation. Store the date and actual status; never ask for today, derived age, eligibility or a day number. Every example step calling today() needs its own "today":"YYYY-MM-DD" BESIDE input, not inside it. Test the last refused day and first allowed day on the same record. Use a visible text name/number for identifying records unless an explicit id input is used. Optional input.ref names a declared table whose row must exist. Effects support insert {op,table,values}, update {op,table,where,set} or {op,table,cases:[{when,set}]}, delete {op,table,where}. Multiple updates on one table execute atomically against the pre-action state. String literals in expressions use single quotes. Expressions support pure safe-integer arithmetic and predicates only (no JS): + - * % divFloor(a,b) divCeil(a,b) mod(a,b) min(a,b) max(a,b) abs(x) == != < <= > >= && || ! if(c,t,e) c?t:e exists(t,p) some(t,p) every(t,p) count(t[,p]) sum(t,[p,]v) find(t,p) nonBlank(x) textLength(x) hasRole('role') actorId. Use arrow variables (r => ...) when referencing outer inputs/lets alongside columns of the same name.
+Rules contract: each table has a built-in unique text id. Omit it from fields and insert.values. For later operations, use a text input with ref, e.g. {"key":"itemId","type":"text","label":"...","ref":"items"}, target exactly one row per update/delete selector (where:"id == itemId") and read its fields via find(items, r => r.id == itemId).name. For two distinct targets use two cases. Use short, localized business labels and status values. Bind roles with action.roles and table.read (arrays of declared role names); for restricted rows use table.visibility {authorField,wholeRoles,whenTrue} and check actorId in writes. Never derive identity from a typed name. Preserve user choices. Prefer invariants for rules about the resulting dataset; do not repeat them as checks. Do not equate historical facts with today's rate. Avoid internal unit conversions in the UI; for clock time use integer minutes since midnight with unit "HH:mm" and a separate date. Include one compact end-to-end success example and a relevant refusal. Each example starts empty; set a unique text id explicitly in each create step.input, then reference that exact id. step.expect is "allowed" or "denied" only.`;
+const compositionPriority=`\nFirst consider the complete user outcome. If a date or elapsed time determines whether an action may run, a later action computes and stores a result on an earlier record, or one action changes multiple records together, use the composable rules format below instead of selecting a partial tool or asking for its configuration. Do not ask about unrelated features.\n`;
+    if (t.visibility) {
+      const {authorField, wholeRoles, whenTrue} = t.visibility;
+      if (authorField) {
+        check(info.columns.get(authorField)?.type === 'text', `visibility.authorField '${authorField}' must be a text field on table '${t.key}'`);
+      }
+      if (whenTrue) {
+        check(info.columns.get(whenTrue)?.type === 'bool', `visibility.whenTrue '${whenTrue}' must be a bool field on table '${t.key}'`);
+      }
+      queryDef.audience = {
+        actorFields: authorField ? [authorField] : [],
+        wholeRoles: wholeRoles ? resolveRoles(wholeRoles) : [],
+        ...(whenTrue ? {whenTrue} : {}),
+      };
+    }
+    queries.push(queryDef);
+  }

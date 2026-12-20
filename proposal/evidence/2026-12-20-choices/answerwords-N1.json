@@ -1,0 +1,135 @@
+{
+  "tag": "answerwords-N1",
+  "key": "N1",
+  "dataset": "observed",
+  "archive": "continue:words-N1",
+  "mode": "unified",
+  "from": "words-N1",
+  "spent": {
+    "ms": 22023,
+    "tokens": 13568,
+    "calls": 1
+  },
+  "revision": "c8fe3e70c15060358dddd70eff2f3eb8ad4540a45aa2a31778bb1401cc7e55c0",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T04:26:54.646Z",
+  "turns": [
+    {
+      "body": {
+        "intent": "confirm-intake",
+        "requestId": "reply.test",
+        "intakeRequestId": "first.test",
+        "intakeHash": "7138fd25b4b9c9b58af02128e7dea39efa723db24beda8b7388c00a880dc7c5a",
+        "answers": [
+          {
+            "questionId": "decision-1-a6101fb1184e",
+            "text": "计入分母，赞成须超总票数一半"
+          }
+        ]
+      },
+      "status": "prototype",
+      "requestId": "reply.test",
+      "prompt": "unified/decisions-13",
+      "readiness": {
+        "status": "passed",
+        "working": {
+          "revision": 2,
+          "hash": "65488315680e9cd5a8b10087852c45ff9cd271aad07851fc39b720517d64335e",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-20T04:27:16.807Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 22341
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "2bac9e84541a6e30cb9808e7654d301cdb575c3ecf580208bf0b0533b7802987",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, ",
+      "tag": "workflow.v2.1",
+      "tokens": 8965,
+      "content": "{\n  \"rules\": {\n    \"title\": \"社团表决器\",\n    \"summary\": \"成员实名创建提案并投赞成、反对或弃权；截止日当天仍可投票，次日起可计票。赞成票计入分子，所有已投票（含反对、弃权）计入总票数，赞成票乘2严格大于总票数才通过。\",\n    \"roles\": [\"成员\"],\n    \"tables\": [\n      {\n        \"key\": \"proposals\",\n        \"label\": \"提案\",\n        \"fields\": [\n          {\"key\": \"title\", \"label\": \"标题\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"deadline\", \"label\": \"截止日期\", \"type\": \"date\", \"default\": \"\"},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"表决中\"}\n        ],\n        \"read\": [\"成员\"]\n      },\n      {\n        \"key\": \"votes\",\n        \"label\": \"表决票\",\n        \"fields\": [\n          {\"key\": \"proposalId\", \"label\": \"提案\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"voter\", \"label\": \"投票人\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"choice\", \"label\": \"选择\", \"type\": \"text\", \"default\": \"\"}\n        ],\n        \"read\": [\"成员\"]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createProposal\",\n        \"label\": \"创建提案\",\n        \"roles\": [\"成员\"],\n        \"inputs\": [\n          {\"key\": \"title\", \"label\": \"标题\", \"type\": \"text\"},\n          {\"key\": \"deadline\", \"label\": \"截止日期\", \"type\": \"date\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(title)\", \"message\": \"提案标题不能为空\"}\n        ],\n        \"effects\": [\n          {\"op\": \"insert\", \"table\": \"proposals\", \"values\": {\"title\": \"title\", \"deadline\": \"deadline\", \"status\": \"表决中\"}}\n        ]\n      },\n      {\n        \"key\": \"vote\",\n        \"label\": \"实名投票\",\n        \"roles\": [\"成员\"],\n        \"inputs\": [\n          {\"key\": \"proposalId\", \"label\": \"提案\", \"type\": \"text\", \"ref\": \"proposals\"},\n          {\"key\": \"choice\", \"label\": \"选择\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"find(proposals, p => p.id == proposalId).status == '表决中'\", \"message\": \"提案不在表决中\"},\n          {\"when\": \"daysBetween(today(), find(proposals, p => p.id == proposalId).deadline) >= 0\", \"message\": \"已过截止日期，不能投票\"},\n          {\"when\": \"choice == '赞成' || choice == '反对' || choice == '弃权'\", \"message\": \"只能投赞成、反对或弃权\"},\n          {\"when\": \"!exists(votes, v => v.proposalId == proposalId && v.voter == actorId)\", \"message\": \"同一成员对同一提案只能投一票\"}\n        ],\n        \"effects\": [\n          {\"op\": \"insert\", \"table\": \"votes\", \"values\": {\"proposalId\": \"proposalId\", \"voter\": \"actorId\", \"choice\": \"choice\"}}\n        ]\n      },\n      {\n        \"key\": \"finalize\",\n        \"label\": \"截止后计票\",\n        \"roles\": [\"成员\"],\n        \"inputs\": [\n          {\"key\": \"proposalId\", \"label\": \"提案\", \"type\": \"text\", \"ref\": \"proposals\"}\n        ],\n        \"checks\": [\n          {\"when\": \"find(proposals, p => p.id == proposalId).status == '表决中'\", \"message\": \"提案已经计票\"},\n          {\"when\": \"daysBetween(find(proposals, p => p.id == proposalId).deadline, today()) >= 1\", \"message\": \"截止日次日起才能计票\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"proposals\",\n            \"where\": \"id == proposalId\",\n            \"set\": {\n              \"status\": \"if(count(votes, v => v.proposalId == proposalId && v.choice == '赞成') * 2 > count(votes, v => v.proposalId == proposalId), '通过', '未通过')\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"uniqueVote\",\n        \"label\": \"同一成员对同一提案只能有一票\",\n        \"when\": \"every(votes, v => count(votes, w => w.proposalId == v.proposalId && w.voter == v.voter) == 1)\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"赞成超过总票数一半则通过\",\n        \"steps\": [\n          {\"action\": \"createProposal\", \"actor\": \"甲\", \"role\": \"成员\", \"input\": {\"id\": \"p1\", \"title\": \"春季活动预算\", \"deadline\": \"2026-06-30\"}, \"expect\": \"allowed\"},\n          {\"action\": \"vote\", \"actor\": \"甲\", \"role\": \"成员\", \"input\": {\"proposalId\": \"p1\", \"choice\": \"赞成\"}, \"today\": \"2026-06-25\", \"expect\": \"allowed\"},\n          {\"action\": \"vote\", \"actor\": \"乙\", \"role\": \"成员\", \"input\": {\"proposalId\": \"p1\", \"choice\": \"赞成\"}, \"today\": \"2026-06-25\", \"expect\": \"allowed\"},\n          {\"action\": \"vote\", \"actor\": \"丙\", \"role\": \"成员\", \"input\": {\"proposalId\": \"p1\", \"choice\": \"反对\"}, \"today\": \"2026-06-26\", \"expect\": \"allowed\"},\n          {\"action\": \"vote\", \"actor\": \"丁\", \"role\": \"成员\", \"input\": {\"proposalId\": \"p1\", \"choice\": \"弃权\"}, \"today\": \"2026-06-27\", \"expect\": \"allowed\"},\n          {\"action\": \"vote\", \"actor\": \"戊\", \"role\": \"成员\", \"input\": {\"proposalId\": \"p1\", \"choice\": \"赞成\"}, \"today\": \"2026-06-28\", \"expect\": \"allowed\"},\n          {\"action\": \"finalize\", \"actor\": \"甲\", \"role\": \"成员\", \"input\": {\"proposalId\": \"p1\"}, \"today\": \"2026-07-01\", \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"截止日边界、截止后投票与提前计票限制\",\n        \"steps\": [\n          {\"action\": \"createProposal\", \"actor\": \"甲\", \"role\": \"成员\", \"input\": {\"id\": \"p2\", \"title\": \"社团章程修订\", \"deadline\": \"2026-06-30\"}, \"expect\": \"allowed\"},\n          {\"action\": \"vote\", \"actor\": \"甲\", \"role\": \"成员\", \"input\": {\"proposalId\": \"p2\", \"choice\": \"赞成\"}, \"today\": \"2026-06-30\", \"expect\": \"allowed\"},\n          {\"action\": \"vote\", \"actor\": \"乙\", \"role\": \"成员\", \"input\": {\"proposalId\": \"p2\", \"choice\": \"赞成\"}, \"today\": \"2026-07-01\", \"expect\": \"denied\"},\n          {\"action\": \"finalize\", \"actor\": \"甲\", \"role\": \"成员\", \"input\": {\"proposalId\": \"p2\"}, \"today\": \"2026-06-30\", \"expect\": \"denied\"},\n          {\"action\": \"finalize\", \"actor\": \"甲\", \"role\": \"成员\", \"input\": {\"proposalId\": \"p2\"}, \"today\": \"2026-07-01\", \"expect\": \"allowed\"}\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 20625
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_b2ed45",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.createProposal",
+      "创建提案"
+    ],
+    [
+      "action.rules.vote",
+      "实名投票"
+    ],
+    [
+      "action.rules.finalize",
+      "截止后计票"
+    ]
+  ],
+  "roles": [
+    "成员"
+  ],
+  "flow": "passed",
+  "businessCheck": null,
+  "guide": {
+    "rows": [
+      {
+        "label": "成员",
+        "text": "创建提案、实名投票、截止后计票",
+        "key": "role.r1"
+      },
+      {
+        "label": "截止后计票",
+        "text": "最早在截止日期的 1 天后。",
+        "key": "action.rules.finalize.deadline.day.1"
+      },
+      {
+        "label": "规则",
+        "text": "同一成员对同一提案只能有一票",
+        "key": "invariant.rules.uniqueVote"
+      }
+    ],
+    "more": [
+      "成员 · 可查看提案、表决票",
+      "创建提案 · 标题、截止日期",
+      "实名投票 · 选择",
+      "创建提案 · 提案标题不能为空",
+      "实名投票 · 提案不在表决中",
+      "实名投票 · 请先补齐有效的起算日期。",
+      "实名投票 · 已过截止日期，不能投票",
+      "实名投票 · 只能投赞成、反对或弃权",
+      "实名投票 · 同一成员对同一提案只能投一票",
+      "截止后计票 · 提案已经计票",
+      "截止后计票 · 请先补齐有效的起算日期。",
+      "截止后计票 · 截止日次日起才能计票",
+      "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+    ]
+  },
+  "ms": 22443,
+  "knownTokens": 8965,
+  "combined": {
+    "ms": 44466,
+    "tokens": 22533,
+    "calls": 2
+  }
+}

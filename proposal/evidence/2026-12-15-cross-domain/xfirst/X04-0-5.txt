@@ -1,0 +1,227 @@
+{
+  "obligations": [
+    {
+      "id": "obl.accepted-order-record",
+      "clauseIds": ["clause.source.user.1.0.53"],
+      "kind": "behavior",
+      "actors": ["Handmade soap business operator"],
+      "summary": "Create a record for each accepted customer order as the starting point of the workflow.",
+      "constraint": "Downstream production, material, stock-in, shipment, and payment records must be associated with the accepted order.",
+      "sourceQuote": "接单后"
+    },
+    {
+      "id": "obl.production-arrangement",
+      "clauseIds": ["clause.source.user.1.0.53"],
+      "kind": "behavior",
+      "actors": ["Handmade soap business operator"],
+      "summary": "Arrange production after an order is accepted.",
+      "constraint": "Each accepted order must have a production arrangement linked to it.",
+      "sourceQuote": "要安排生产"
+    },
+    {
+      "id": "obl.raw-material-deduction",
+      "clauseIds": ["clause.source.user.1.0.53"],
+      "kind": "behavior",
+      "actors": ["Handmade soap business operator"],
+      "summary": "Record raw-material deduction connected with production.",
+      "constraint": "Raw-material quantities deducted must be recorded against the associated order or production run.",
+      "sourceQuote": "扣原料"
+    },
+    {
+      "id": "obl.finished-goods-stock-in",
+      "clauseIds": ["clause.source.user.1.0.53"],
+      "kind": "behavior",
+      "actors": ["Handmade soap business operator"],
+      "summary": "Record stock-in after production.",
+      "constraint": "The stock-in record must be linked to the corresponding production or order.",
+      "sourceQuote": "入库"
+    },
+    {
+      "id": "obl.order-shipment",
+      "clauseIds": ["clause.source.user.1.0.53"],
+      "kind": "behavior",
+      "actors": ["Handmade soap business operator"],
+      "summary": "Record shipment of an order.",
+      "constraint": "Each shipment must be recorded against the corresponding order and stocked goods.",
+      "sourceQuote": "发货"
+    },
+    {
+      "id": "obl.payment-collection",
+      "clauseIds": ["clause.source.user.1.0.53"],
+      "kind": "behavior",
+      "actors": ["Handmade soap business operator"],
+      "summary": "Record payment received for an order.",
+      "constraint": "Each payment receipt must be recorded against the corresponding order.",
+      "sourceQuote": "收款"
+    },
+    {
+      "id": "obl.connected-fulfillment-record",
+      "clauseIds": ["clause.source.user.1.0.53"],
+      "kind": "quality",
+      "actors": ["Handmade soap business operator"],
+      "summary": "Keep order acceptance and fulfillment stages connected in one system to reduce missed steps.",
+      "constraint": "Production, material deduction, stock-in, shipment, and payment records for the same order must remain linked rather than existing only as disconnected paper notes.",
+      "sourceQuote": "现在用纸记容易漏，想在一个小系统里串起来"
+    }
+  ],
+  "gaps": [
+    {
+      "id": "gap.raw-material-consumption-basis",
+      "question": "How should the raw-material quantities to deduct be determined for an order?",
+      "reason": "The clause requires raw-material deduction but does not define whether quantities come from a product recipe, each production run, or the whole order; manual per-production entry preserves the obligation without blocking.",
+      "kind": "user-fact",
+      "required": false,
+      "options": [
+        {
+          "id": "manual-per-production",
+          "label": "Manual per production run",
+          "text": "An operator enters the consumed raw-material quantities for each production run."
+        },
+        {
+          "id": "recipe-calculation",
+          "label": "Calculate from recipe",
+          "text": "The system scales a configured product recipe to the production quantity and calculates the deduction."
+        },
+        {
+          "id": "order-level-manual",
+          "label": "Manual at order level",
+          "text": "An operator enters one total raw-material deduction for the whole order."
+        }
+      ]
+    },
+    {
+      "id": "gap.raw-material-stock-reduction-timing",
+      "question": "When should recorded raw-material quantities reduce available stock?",
+      "reason": "The clause says to deduct raw materials but does not specify whether stock decreases when production is scheduled, started, or completed; a bounded manual adjustment preserves the deduction rule.",
+      "kind": "user-fact",
+      "required": false,
+      "options": [
+        {
+          "id": "on-production-completion",
+          "label": "When production completes",
+          "text": "Available raw-material stock decreases when the production run is recorded as complete."
+        },
+        {
+          "id": "on-production-start",
+          "label": "When production starts",
+          "text": "Available raw-material stock decreases when the production run is started."
+        },
+        {
+          "id": "on-production-scheduling",
+          "label": "When production is scheduled",
+          "text": "Available raw-material stock decreases as soon as production is arranged."
+        }
+      ]
+    },
+    {
+      "id": "gap.partial-shipments",
+      "question": "Can one accepted order be shipped in multiple shipments?",
+      "reason": "The clause requires shipment recording but does not state whether an order must ship all at once; a single-shipment default preserves the workflow.",
+      "kind": "user-fact",
+      "required": false,
+      "options": [
+        {
+          "id": "single-shipment",
+          "label": "One shipment only",
+          "text": "The full order is recorded as shipped in one shipment."
+        },
+        {
+          "id": "multiple-shipments",
+          "label": "Multiple shipments allowed",
+          "text": "Several shipment records may be added until the ordered quantities are covered."
+        }
+      ]
+    },
+    {
+      "id": "gap.multiple-payment-receipts",
+      "question": "Can payment for one order be received in multiple installments?",
+      "reason": "The clause requires payment recording but does not state whether one order may receive several payments; a single-receipt default preserves the payment obligation.",
+      "kind": "user-fact",
+      "required": false,
+      "options": [
+        {
+          "id": "single-payment-receipt",
+          "label": "One payment receipt",
+          "text": "The order records one payment receipt for the amount collected."
+        },
+        {
+          "id": "multiple-payment-receipts",
+          "label": "Multiple receipts allowed",
+          "text": "Several payment receipts may be recorded against the same order."
+        }
+      ]
+    },
+    {
+      "id": "gap.production-scheduling-detail",
+      "question": "What level of production scheduling should be recorded for each order?",
+      "reason": "The clause requires production to be arranged but does not define planning dates, batches, or capacity; a simple planned date and status preserves the obligation.",
+      "kind": "design-choice",
+      "required": false,
+      "options": [
+        {
+          "id": "simple-order-schedule",
+          "label": "Order date and status",
+          "text": "Each order receives a planned production date or status."
+        },
+        {
+          "id": "batch-calendar",
+          "label": "Batch calendar",
+          "text": "Production is planned as batches on a calendar with capacity information."
+        },
+        {
+          "id": "freeform-production-notes",
+          "label": "Free-form notes",
+          "text": "Production arrangements are kept as unstructured notes without dates or statuses."
+        }
+      ]
+    },
+    {
+      "id": "gap.operator-account-access",
+      "question": "Do the two operators need separate accounts with different permissions?",
+      "reason": "The clause mentions two operators but does not require separate identities or differentiated permissions; either a shared workspace or separate accounts preserves the workflow.",
+      "kind": "design-choice",
+      "required": false,
+      "options": [
+        {
+          "id": "separate-same-access",
+          "label": "Separate accounts, same access",
+          "text": "Each operator has an account, and both can perform all workflow steps."
+        },
+        {
+          "id": "shared-account",
+          "label": "Shared account",
+          "text": "Both operators use one shared account."
+        },
+        {
+          "id": "separate-role-access",
+          "label": "Separate accounts with permissions",
+          "text": "Each operator has an account with permissions differentiated by workflow stage."
+        }
+      ]
+    }
+  ],
+  "knowledgeQuestions": [],
+  "decisions": [
+    {
+      "text": "Use the accepted order as the anchor record linking production, raw-material deduction, stock-in, shipment, and payment.",
+      "rationale": "The clause requests that these steps be connected in one small system and identifies disconnected paper records as the source of omissions.",
+      "sourceQuote": "接单后要安排生产、扣原料、入库、发货和收款"
+    },
+    {
+      "text": "Default raw-material deduction, shipment, and payment to manual entry against the linked order until more specific calculation or partial-processing rules are configured.",
+      "rationale": "The clause calls for recording these workflow steps but supplies no recipe calculation, partial-shipment, or installment policy.",
+      "sourceQuote": "扣原料、入库、发货和收款"
+    },
+    {
+      "text": "Default stock-in to finished goods received after production and before shipment.",
+      "rationale": "The listed workflow places stock-in between production-related material deduction and shipment.",
+      "sourceQuote": "扣原料、入库、发货"
+    }
+  ],
+  "clauseStatuses": [
+    {
+      "clauseId": "clause.source.user.1.0.53",
+      "status": "covered"
+    }
+  ]
+}

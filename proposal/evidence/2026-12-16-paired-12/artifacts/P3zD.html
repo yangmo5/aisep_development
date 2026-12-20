@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>镜片移心与毛坯直径计算</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f8;color:#1f2937;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:880px;margin:20px auto;padding:0 14px}
+h1{font-size:21px;margin:0 0 4px}
+.sub,.small{color:#64748b;font-size:13px}
+.card{background:#fff;border:1px solid #d7dde5;border-radius:10px;padding:14px 16px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 14px}
+label{display:block;font-size:13px}
+input{width:100%;margin-top:3px;padding:7px 9px;border:1px solid #b8c1ce;border-radius:6px;font:inherit;background:#fff}
+input:focus{outline:2px solid #bcd4f6;border-color:#2563eb}
+.bar,.btns{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.bar input{width:130px;margin:0}
+button{padding:7px 13px;border:1px solid #b8c1ce;border-radius:6px;background:#fff;font:inherit;cursor:pointer}
+.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.btns{margin-top:12px}
+.res{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.eye{border:1px solid #d7dde5;border-radius:8px;padding:12px}
+.eye h2{font-size:16px;margin:0 0 8px}
+.row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px dashed #e5e7eb}
+.row:last-child{border:0}
+.val{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.temporal{color:#b91c1c}.nasal{color:#1d4ed8}.none{color:#475569}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 5px;border-bottom:1px solid #e5e7eb;text-align:left;white-space:nowrap}
+td button{padding:3px 7px;font-size:12px;margin-right:3px}
+#msg{min-height:20px;font-size:13px;color:#b45309;margin:8px 0 0}
+@media(max-width:640px){.res{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>镜片移心与毛坯直径计算</h1>
+<p class="sub">移心量 = 单眼瞳距 − 镜架中心距 ÷ 2；正数为颞侧，负数为鼻侧，零为不移。所需毛坯直径 = 镜圈最大径 + 2 × |移心量|。单位：mm。</p>
+
+<div class="card bar" aria-label="操作人">
+  <label for="op">操作人</label>
+  <input id="op" list="ops" value="本机用户" maxlength="16" autocomplete="off">
+  <datalist id="ops"></datalist>
+  <button type="button" id="sw">切换 / 新增</button>
+  <span id="opmsg" class="small"></span>
+</div>
+
+<form id="f" class="card" novalidate>
+  <div class="grid">
+    <label>右眼单眼瞳距（mm）<input id="rpd" type="number" step="0.01" min="0" inputmode="decimal" placeholder="如 32.50"></label>
+    <label>左眼单眼瞳距（mm）<input id="lpd" type="number" step="0.01" min="0" inputmode="decimal" placeholder="如 31.50"></label>
+    <label>镜架中心距（mm）<input id="frame" type="number" step="0.01" min="0" inputmode="decimal" placeholder="如 66.00"></label>
+    <label>右镜圈最大径（mm）<input id="rd" type="number" step="0.01" min="0" inputmode="decimal" placeholder="如 52.00"></label>
+    <label>左镜圈最大径（mm）<input id="ld" type="number" step="0.01" min="0" inputmode="decimal" placeholder="如 52.00"></label>
+  </div>
+  <div class="btns">
+    <button type="button" class="primary" id="save">保存记录</button>
+    <button type="button" id="reset">清空表单</button>
+  </div>
+  <div id="msg" aria-live="polite"></div>
+</form>
+
+<div class="card" aria-live="polite">
+  <div class="res">
+    <div class="eye">
+      <h2>右眼（右镜片）</h2>
+      <div class="row"><span>移心量与方向</span><span class="val"><span id="rdec">—</span> <span id="rdir"></span></span></div>
+      <div class="row"><span>所需毛坯直径</span><span class="val" id="rblank">—</span></div>
+    </div>
+    <div class="eye">
+      <h2>左眼（左镜片）</h2>
+      <div class="row"><span>移心量与方向</span><span class="val"><span id="ldec">—</span> <span id="ldir"></span></span></div>
+      <div class="row"><span>所需毛坯直径</span><span class="val" id="lblank">—</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div><b>保存的记录</b> <span id="cnt" class="small"></span></div>
+  <div class="wrap">
+    <table>
+      <thead><tr><th>时间</th><th>单眼瞳距<br>右 / 左</th><th>中心距</th><th>镜圈最大径<br>右 / 左</th><th>右眼移心</th><th>左眼移心</th><th>毛坯直径<br>右 / 左</th><th>操作</th></tr></thead>
+      <tbody id="recBody"></tbody>
+    </table>
+  </div>
+  <p class="small" id="empty">暂无记录。输入内容和记录自动保存在本机浏览器中。</p>
+</div>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id),F=['rpd','lpd','frame','rd','ld'],K='lensShiftCalc.v1';
+let db={cur:'本机用户',users:{}};
+try{const o=JSON.parse(localStorage.getItem(K)||'null');if(o&&o.users)db=o}catch(e){}
+if(!db.cur)db.cur='本机用户';
+let who=db.cur;
+const f2=v=>(Math.round(v*100)/100+0).toFixed(2),sg=v=>(v>0?'+':'')+f2(v);
+const say=t=>$('msg').textContent=t||'';
+function prof(n){
+  if(!db.users[n]||typeof db.users[n]!=='object')db.users[n]={form:{},records:[]};
+  if(!Array.isArray(db.users[n].records))db.users[n].records=[];
+  return db.users[n];
+}
+function save(){try{localStorage.setItem(K,JSON.stringify(db))}catch(e){say('本机存储不可用，刷新后可能丢失数据。')}}
+function vals(){const o={};F.forEach(k=>{const s=$(k).value.trim();o[k]=s===''?NaN:Number(s)});return o}
+const ok=d=>F.every(k=>Number.isFinite(d[k])&&d[k]>0);
+function calc(d){
+  const half=d.frame/2;
+  const one=(pd,rim)=>{
+    let dec=Math.round((pd-half)*100)/100;if(dec===0)dec=0;
+    return{dec,dir:dec>0?'颞侧':dec<0?'鼻侧':'不移',blank:Math.round((rim+2*Math.abs(dec))*100)/100};
+  };
+  return{half,r:one(d.rpd,d.rd),l:one(d.lpd,d.ld)};
+}
+function dir(el,v){el.textContent=v;el.className=v==='颞侧'?'temporal':v==='鼻侧'?'nasal':'none'}
+function clr(){
+  ['rdec','rblank','ldec','lblank'].forEach(id=>$(id).textContent='—');
+  ['rdir','ldir'].forEach(id=>{$(id).textContent='';$(id).className=''});
+}
+function show(r){
+  $('rdec').textContent=sg(r.r.dec)+' mm';dir($('rdir'),r.r.dir);$('rblank').textContent=f2(r.r.blank)+' mm';
+  $('ldec').textContent=sg(r.l.dec)+' mm';dir($('ldir'),r.l.dir);$('lblank').textContent=f2(r.l.blank)+' mm';
+}
+function refresh(){const d=vals();if(!ok(d)){clr();return null}const r=calc(d);show(r);return{d,r}}
+function draft(){const o={};F.forEach(k=>o[k]=$(k).value);prof(who).form=o;db.cur=who;save()}
+function fill(form){F.forEach(k=>$(k).value=form&&form[k]!=null?form[k]:'');refresh()}
+function addOp(n){if(![...$('ops').options].some(o=>o.value===n)){const o=document.createElement('option');o.value=n;$('ops').append(o)}}
+function recs(){
+  const rs=prof(who).records;prof(who).records=rs;
+  $('cnt').textContent=`（${rs.length} 条）`;$('empty').style.display=rs.length?'none':'';
+  const tb=$('recBody');tb.textContent='';
+  rs.forEach(r=>{
+    const tr=document.createElement('tr');
+    [r.time,`${f2(r.rpd)} / ${f2(r.lpd)}`,f2(r.frame),`${f2(r.rd)} / ${f2(r.ld)}`,`${r.r.dir} ${sg(r.r.dec)}`,`${r.l.dir} ${sg(r.l.dec)}`,`${f2(r.r.blank)} / ${f2(r.l.blank)}`].forEach(v=>tr.insertCell().textContent=v);
+    const td=tr.insertCell(),b1=document.createElement('button'),b2=document.createElement('button');
+    b1.type=b2.type='button';b1.textContent='载入';b2.textContent='删除';
+    b1.onclick=()=>{fill(r);draft();say('已载入记录，可继续修改。');scrollTo(0,0)};
+    b2.onclick=()=>{prof(who).records=rs.filter(x=>x.id!==r.id);save();recs();say('记录已删除。')};
+    td.append(b1,b2);tb.append(tr);
+  });
+}
+$('f').addEventListener('input',()=>{say('');draft();refresh()});
+$('save').onclick=()=>{
+  const c=refresh();if(!c){say('请完整填写 5 项且都大于 0。');return}
+  prof(who).records.unshift({id:Date.now(),time:new Date().toLocaleString('zh-CN',{hour12:false}),...c.d,r:c.r.r,l:c.r.l});
+  draft();recs();say('已保存记录。');
+};
+$('reset').onclick=()=>{F.forEach(k=>$(k).value='');draft();clr();say('表单已清空，记录仍保留。')};
+$('sw').onclick=()=>{
+  const target=($('op').value.trim()||'本机用户').slice(0,16);
+  if(target===who){$('opmsg').textContent=`当前操作人：${who}`;return}
+  draft();who=target;db.cur=who;prof(who);save();
+  fill(prof(who).form);recs();addOp(who);$('op').value=who;$('opmsg').textContent=`已切换到「${who}」`;say('');
+};
+$('op').value=who;
+Object.keys(db.users).forEach(addOp);addOp(who);
+fill(prof(who).form);recs();
+})();
+</script>
+</body>
+</html>

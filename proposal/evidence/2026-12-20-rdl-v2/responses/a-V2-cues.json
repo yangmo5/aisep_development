@@ -1,0 +1,64 @@
+{
+  "rules": {
+    "title": "剧场排练灯光提示记录",
+    "summary": "按场次和秒数记录灯光提示；秒数必须为非负整数，同一场次同一秒只能有一条，不同场次可重复相同秒数。",
+    "roles": ["记录员"],
+    "tables": [
+      {
+        "key": "cues",
+        "label": "灯光提示",
+        "read": ["记录员"],
+        "fields": [
+          {"key": "scene", "label": "场次", "type": "text"},
+          {"key": "seconds", "label": "秒数", "type": "integer"}
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "key": "recordCue",
+        "label": "记录灯光提示",
+        "roles": ["记录员"],
+        "inputs": [
+          {"key": "scene", "label": "场次", "type": "text"},
+          {"key": "seconds", "label": "秒数", "type": "integer"}
+        ],
+        "checks": [
+          {"when": "seconds >= 0", "message": "秒数不能为负"}
+        ],
+        "effects": [
+          {"op": "insert", "table": "cues", "values": {"scene": "scene", "seconds": "seconds"}}
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "key": "uniqueSceneSecond",
+        "label": "同一场次的同一秒只能有一条提示",
+        "when": "every(cues, a => every(cues, b => a.id == b.id || a.scene != b.scene || a.seconds != b.seconds))"
+      }
+    ],
+    "examples": [
+      {
+        "name": "零秒与非负秒数记录，不同场次可重复同一秒",
+        "steps": [
+          {"actor": "甲", "role": "记录员", "action": "recordCue", "input": {"id": "cue1", "scene": "第一场", "seconds": 0}, "expect": "allowed"},
+          {"actor": "甲", "role": "记录员", "action": "recordCue", "input": {"id": "cue2", "scene": "第二场", "seconds": 0}, "expect": "allowed"}
+        ]
+      },
+      {
+        "name": "同一场次同一秒拒绝重复",
+        "steps": [
+          {"actor": "甲", "role": "记录员", "action": "recordCue", "input": {"id": "cue1", "scene": "第一场", "seconds": 12}, "expect": "allowed"},
+          {"actor": "甲", "role": "记录员", "action": "recordCue", "input": {"id": "cue2", "scene": "第一场", "seconds": 12}, "expect": "denied"}
+        ]
+      },
+      {
+        "name": "负数秒数拒绝",
+        "steps": [
+          {"actor": "甲", "role": "记录员", "action": "recordCue", "input": {"id": "cue1", "scene": "第一场", "seconds": -1}, "expect": "denied"}
+        ]
+      }
+    ]
+  }
+}

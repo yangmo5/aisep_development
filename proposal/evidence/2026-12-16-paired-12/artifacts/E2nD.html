@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light">
+<title>社区法律援助咨询券 · 本机交互原型</title>
+<style>
+:root {
+  --bg: #f4f6f4;
+  --surface: #ffffff;
+  --surface-2: #f8faf8;
+  --ink: #17221f;
+  --muted: #64736d;
+  --line: #e2e9e5;
+  --primary: #0e5a4a;
+  --primary-600: #0b493c;
+  --primary-soft: #e6f2ee;
+  --accent: #c97b2b;
+  --accent-soft: #fbefe0;
+  --danger: #b43a31;
+  --danger-soft: #fdeceb;
+  --info: #2c5d87;
+  --info-soft: #eaf2fa;
+  --shadow: 0 10px 30px rgba(23, 34, 31, .055);
+  --radius: 18px;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+[hidden] { display: none !important; }
+::selection { background: #cfe5dd; color: #0d322a; }
+:focus-visible { outline: 3px solid rgba(14, 90, 74, .28); outline-offset: 2px; }
+.svg-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.icon {
+  width: 18px; height: 18px; flex-shrink: 0; vertical-align: middle;
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.noscript { padding: 24px; text-align: center; color: var(--danger); }
+
+/* App shell */
+.app-shell { display: grid; grid-template-columns: 256px minmax(0, 1fr); min-height: 100vh; }
+.sidebar {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 24px;
+  padding: 24px 18px;
+  background: linear-gradient(180deg, #12473b 0%, #0b2f28 100%);
+  color: #e9f4f0;
+}
+.brand { display: flex; align-items: center; gap: 12px; padding: 2px 6px; }
+.brand-mark {
+  width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; flex-shrink: 0;
+  background: linear-gradient(145deg, #f0c078, #d6923f); color: #2c1a05;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45);
+}
+.brand-mark .icon { width: 24px; height: 24px; stroke-width: 1.9; }
+.brand-text strong { display: block; font-size: 15px; letter-spacing: .02em; }
+.brand-text span { display: block; font-size: 11px; color: #a9c8be; letter-spacing: .08em; margin-top: 1px; }
+.nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.nav-section-label { font-size: 11px; letter-spacing: .14em; color: #89aea3; padding: 0 12px 8px; }
+.nav-item {
+  display: flex; align-items: center; gap: 11px; width: 100%;
+  border: 0; background: transparent; color: #cfe2dc; padding: 10px 12px; border-radius: 10px;
+  text-align: left; font-size: 14px; transition: background .15s, color .15s;
+}
+.nav-item .icon { width: 19px; height: 19px; }
+.nav-item:hover { background: rgba(255,255,255,.08); color: #fff; }
+.nav-item.active { background: rgba(255,255,255,.14); color: #fff; box-shadow: inset 3px 0 0 #e6ad5e; }
+.sidebar-footer { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+.sidebar-identity {
+  display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 12px;
+  background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.08);
+}
+.sidebar-identity strong { display: block; font-size: 13px; line-height: 1.4; }
+.sidebar-identity span { display: block; font-size: 11px; color: #a9c8be; line-height: 1.4; }
+.avatar {
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
+  background: var(--primary-soft); color: var(--primary); font-weight: 800; font-size: 14px;
+}
+.avatar-sm { width: 32px; height: 32px; font-size: 13px; }
+.avatar-dark { background: rgba(240,192,120,.18); color: #f0c078; }
+.storage-pill { display: flex; align-items: center; gap: 7px; font-size: 11px; color: #9fc1b7; padding: 0 6px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #5ecb9f; box-shadow: 0 0 0 3px rgba(94,203,159,.15); flex-shrink: 0; }
+.dot.err { background: #ff8d7d; box-shadow: 0 0 0 3px rgba(255,141,125,.15); }
+
+.content-shell { min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 12px 32px; background: rgba(244,246,244,.88); backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(214,224,219,.85);
+}
+.topbar-left { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: #2f9b7f; box-shadow: 0 0 0 3px rgba(47,155,127,.14); flex-shrink: 0; }
+.topbar-left.is-error { color: var(--danger); }
+.topbar-left.is-error .live-dot { background: var(--danger); box-shadow: 0 0 0 3px rgba(180,58,49,.14); }
+.identity-switch { display: flex; align-items: center; gap: 10px; }
+.identity-label { font-size: 12px; color: var(--muted); white-space: nowrap; font-weight: 600; }
+.select-wrap { position: relative; display: flex; align-items: center; }
+.select-icon { position: absolute; left: 10px; width: 16px; height: 16px; pointer-events: none; color: var(--primary); }
+.select-wrap::after {
+  content: ''; position: absolute; right: 13px; width: 6px; height: 6px; pointer-events: none;
+  border-right: 1.8px solid var(--muted); border-bottom: 1.8px solid var(--muted);
+  transform: rotate(45deg) translateY(-2px);
+}
+.select-wrap select {
+  appearance: none; -webkit-appearance: none; max-width: 270px;
+  border: 1px solid #cfdcd6; background: #fff; color: var(--ink); border-radius: 10px;
+  padding: 8px 34px 8px 32px; font-size: 13px; font-weight: 700; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(23,34,31,.04);
+}
+.select-wrap select:hover { border-color: #b7c9c2; }
+.main { width: 100%; max-width: 1480px; margin: 0 auto; padding: 30px 32px 48px; outline: none; }
+
+/* Page foundation */
+.page { display: flex; flex-direction: column; gap: 22px; animation: rise .26s ease; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes modalIn { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+.eyebrow { margin: 0 0 6px; font-size: 12px; font-weight: 800; letter-spacing: .09em; color: var(--primary); }
+.eyebrow.light { color: #a9d3c7; }
+.page-head h1 { margin: 0; font-size: clamp(24px, 2.6vw, 32px); line-height: 1.25; letter-spacing: -.02em; font-weight: 800; }
+.page-desc { margin: 8px 0 0; color: var(--muted); max-width: 720px; font-size: 13px; }
+.page-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  border: 1px solid transparent; border-radius: 10px; padding: 9px 15px;
+  font-size: 13px; font-weight: 700; line-height: 1.4; white-space: nowrap;
+  transition: background .15s, border-color .15s, transform .15s, box-shadow .15s;
+}
+.btn .icon { width: 16px; height: 16px; }
+.btn-primary { background: var(--primary); color: #fff; box-shadow: 0 4px 12px rgba(14,90,74,.18); }
+.btn-primary:hover:not(:disabled) { background: var(--primary-600); transform: translateY(-1px); }
+.btn-secondary { background: #fff; color: var(--ink); border-color: #d6e0db; }
+.btn-secondary:hover:not(:disabled) { border-color: #b9cac3; background: #fbfcfb; }
+.btn-accent { background: #e5aa58; color: #2d1c08; box-shadow: 0 6px 18px rgba(0,0,0,.14); }
+.btn-accent:hover:not(:disabled) { background: #f0bb6c; transform: translateY(-1px); }
+.btn-ghost-light { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.22); }
+.btn-ghost-light:hover:not(:disabled) { background: rgba(255,255,255,.2); }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger:hover:not(:disabled) { background: #9b2f27; }
+.btn-danger-soft { background: var(--danger-soft); color: var(--danger); border-color: #f1c6c2; }
+.btn-danger-soft:hover:not(:disabled) { background: #fbdedc; }
+.btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+.btn:disabled { opacity: .46; box-shadow: none; transform: none; }
+.icon-btn {
+  width: 34px; height: 34px; display: grid; place-items: center; flex-shrink: 0;
+  border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--muted);
+}
+.icon-btn:hover { background: var(--surface-2); color: var(--ink); }
+.icon-btn .icon { width: 18px; height: 18px; }
+.link-btn { border: 0; background: none; color: var(--primary); font-size: 12px; font-weight: 800; padding: 0; white-space: nowrap; }
+.link-btn:hover { text-decoration: underline; }
+
+/* Layout grids */
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.grid-2.equal { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.redeem-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, .82fr); gap: 18px; align-items: start; }
+.resident-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(255px, .75fr); gap: 18px; align-items: stretch; }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(250px, .75fr); gap: 18px; align-items: stretch; }
+.data-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+
+/* Cards */
+.card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 20px; min-width: 0;
+}
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.card-head h2, .card-head h3 { margin: 0; font-size: 16px; line-height: 1.35; }
+.card-head p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.divider { height: 1px; background: var(--line); margin: 18px 0 0; }
+
+/* KPI */
+.kpi-card {
+  position: relative; overflow: hidden; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); min-width: 0;
+}
+.kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kpi-label { font-size: 12px; font-weight: 700; color: var(--muted); }
+.kpi-icon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; }
+.kpi-icon .icon { width: 18px; height: 18px; }
+.tone-green { background: var(--primary-soft); color: var(--primary); }
+.tone-amber { background: var(--accent-soft); color: #a76319; }
+.tone-blue { background: var(--info-soft); color: var(--info); }
+.tone-slate { background: #eef2f0; color: #4f625b; }
+.kpi-value {
+  display: flex; align-items: baseline; gap: 5px; margin-top: 10px;
+  font-size: 29px; font-weight: 800; letter-spacing: -.03em; line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.kpi-unit { font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: 0; }
+.kpi-meta { margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+/* Notices */
+.notice {
+  display: flex; align-items: center; gap: 11px; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid #f0d5ae; background: #fff8ee; color: #6f4414; font-size: 13px;
+}
+.notice > .icon { width: 18px; height: 18px; color: #b6731f; }
+.notice-body { flex: 1; min-width: 0; }
+.notice strong { margin-right: 4px; }
+.notice.info { border-color: #cfe0ee; background: #f5f9fd; color: #294f70; }
+.notice.info > .icon { color: #356d9d; }
+
+/* Chart */
+.bar-chart { display: flex; align-items: flex-end; gap: 10px; height: 188px; padding: 4px 2px 0; }
+.bar-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.bar-value { height: 18px; font-size: 11px; font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums; }
+.bar-track {
+  width: 100%; max-width: 38px; flex: 1; border-radius: 8px 8px 4px 4px;
+  background: linear-gradient(180deg, #f2f6f4, #e9f0ed); overflow: hidden; display: flex; align-items: flex-end;
+}
+.bar-fill { width: 100%; border-radius: 7px 7px 3px 3px; background: linear-gradient(180deg, #2b8b75, #0e5a4a); }
+.bar-fill.is-zero { background: #d8e3de; }
+.bar-label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+/* Mini lists */
+.mini-list { display: flex; flex-direction: column; }
+.lawyer-mini { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.lawyer-mini:first-child { padding-top: 0; }
+.lawyer-mini:last-child { border-bottom: 0; padding-bottom: 0; }
+.lawyer-mini-main { flex: 1; min-width: 0; }
+.lawyer-mini-main strong { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lawyer-mini-main span { display: block; font-size: 11.5px; color: var(--muted); }
+.lawyer-mini-side { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; flex-shrink: 0; }
+.lawyer-mini-side strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+.money-accent { color: #b46b19; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
+.table { width: 100%; border-collapse: collapse; min-width: 620px; }
+.table th {
+  text-align: left; font-size: 11.5px; font-weight: 800; color: var(--muted);
+  padding: 9px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--surface-2);
+}
+.table td { padding: 11px 10px; border-bottom: 1px solid #edf1ee; font-size: 13px; vertical-align: middle; }
+.table tbody tr:last-child td { border-bottom: 0; }
+.table tbody tr:hover td { background: #fbfcfb; }
+.cell-main { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.cell-main strong { font-weight: 700; }
+.cell-sub { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.cell-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.numeric { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.muted-cell { color: var(--muted); font-size: 12px; }
+.balance-strong { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.delta-plus { color: var(--primary); font-weight: 800; font-variant-numeric: tabular-nums; }
+.delta-minus { color: #9b4a18; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* Badges */
+.badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 800; line-height: 1.4; white-space: nowrap;
+}
+.badge-ok { background: var(--primary-soft); color: var(--primary); }
+.badge-warn { background: var(--accent-soft); color: #955710; }
+.badge-danger { background: var(--danger-soft); color: var(--danger); }
+.badge-neutral { background: #edf2ef; color: #50635c; }
+.badge-issue { background: #e8f4ef; color: #0d6b56; }
+.badge-redeem { background: #eef2fa; color: #385b91; }
+
+/* Empty states */
+.empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 34px 16px; color: var(--muted); }
+.empty-state.compact { padding: 22px 12px; }
+.empty-icon {
+  width: 50px; height: 50px; border-radius: 15px; background: var(--surface-2);
+  display: grid; place-items: center; margin-bottom: 12px; color: #80948d;
+}
+.empty-icon .icon { width: 24px; height: 24px; }
+.empty-state h3 { margin: 0; font-size: 15px; color: var(--ink); }
+.empty-state p { margin: 6px 0 0; font-size: 12.5px; max-width: 400px; }
+.empty-state .btn { margin-top: 14px; }
+
+/* Forms */
+.form-stack { display: flex; flex-direction: column; gap: 15px; }
+.form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field label { font-size: 12.5px; font-weight: 800; color: #32453f; }
+.optional { font-weight: 400; color: var(--muted); margin-left: 4px; }
+.field input, .field select, .field textarea {
+  width: 100%; border: 1px solid #d3ded9; border-radius: 10px; padding: 10px 12px;
+  background: #fff; color: var(--ink); font-size: 13.5px; transition: border-color .15s, box-shadow .15s;
+}
+.field textarea { resize: vertical; min-height: 82px; }
+.field input:focus, .field select:focus, .field textarea:focus {
+  outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(14,90,74,.11);
+}
+.field-hint { font-size: 11.5px; color: var(--muted); margin: 0; }
+.field-hint.is-danger { color: var(--danger); }
+.form-error {
+  background: var(--danger-soft); color: var(--danger); padding: 9px 11px;
+  border-radius: 9px; font-size: 12.5px; font-weight: 700;
+}
+.form-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding-top: 2px; }
+.form-preview {
+  border: 1px dashed #c9dad3; background: #f7faf8; border-radius: 12px;
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 7px; min-height: 68px; justify-content: center;
+}
+.preview-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; color: #435851; }
+.preview-row strong { font-size: 13px; white-space: nowrap; color: var(--ink); font-variant-numeric: tabular-nums; }
+.preview-row .arrow { color: var(--muted); margin: 0 3px; }
+.muted-text { color: var(--muted); font-size: 12.5px; }
+.subsidy-box {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 11px 14px; border-radius: 12px; background: var(--accent-soft); border: 1px solid #f0d8b8;
+}
+.subsidy-box span { font-size: 12px; color: #7a531d; font-weight: 700; }
+.subsidy-box strong { font-size: 18px; color: #8d5210; font-variant-numeric: tabular-nums; }
+.readonly-field {
+  display: flex; align-items: center; gap: 10px; border: 1px solid #d3ded9;
+  border-radius: 10px; padding: 8px 12px; background: var(--surface-2); min-height: 43px;
+}
+.readonly-field > div { display: flex; flex-direction: column; line-height: 1.35; min-width: 0; }
+.readonly-field strong { font-size: 13.5px; }
+.readonly-field span { font-size: 11.5px; color: var(--muted); }
+.rule-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.rule-list li { display: flex; gap: 10px; font-size: 12.5px; color: #465a54; line-height: 1.65; }
+.rule-list li span {
+  width: 22px; height: 22px; border-radius: 50%; background: var(--primary-soft); color: var(--primary);
+  display: grid; place-items: center; font-size: 11px; font-weight: 800; flex-shrink: 0; margin-top: 1px;
+}
+
+/* Stat strips and cards */
+.stat-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.mini-stat {
+  background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 13px 16px;
+  box-shadow: var(--shadow); display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0;
+}
+.mini-stat span { font-size: 12px; color: var(--muted); font-weight: 700; }
+.mini-stat strong { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat-card {
+  background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 13px 16px;
+  box-shadow: var(--shadow); display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.stat-card span { font-size: 12px; color: var(--muted); font-weight: 700; }
+.stat-card strong { font-size: 20px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+
+/* Quick actions */
+.quick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.quick-btn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 13px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2);
+  text-align: left; color: var(--ink); transition: background .15s, border-color .15s, transform .15s, box-shadow .15s;
+}
+.quick-btn:hover { border-color: #b9cbc4; background: #fff; transform: translateY(-1px); box-shadow: 0 6px 16px rgba(23,34,31,.06); }
+.quick-btn .icon { width: 20px; height: 20px; color: var(--primary); margin-bottom: 4px; }
+.quick-btn span { font-size: 12.5px; font-weight: 800; }
+.quick-btn small { font-size: 10.5px; color: var(--muted); }
+
+/* Lawyer cards */
+.lawyer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+.lawyer-card { display: flex; flex-direction: column; gap: 15px; }
+.lawyer-card-head { display: flex; align-items: flex-start; gap: 12px; }
+.lawyer-card-head .avatar { width: 44px; height: 44px; font-size: 16px; }
+.lawyer-card-title { flex: 1; min-width: 0; }
+.lawyer-card-title h3 { margin: 0; font-size: 16px; }
+.lawyer-card-title p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.lawyer-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.metric-box { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.metric-box span { display: block; font-size: 11.5px; color: var(--muted); font-weight: 700; }
+.metric-box strong { display: block; font-size: 21px; font-weight: 800; margin: 3px 0 1px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.metric-box small { font-size: 11px; color: var(--muted); }
+.lawyer-meta { display: flex; flex-wrap: wrap; gap: 7px 14px; font-size: 12px; color: var(--muted); }
+.lawyer-meta span { display: inline-flex; align-items: center; gap: 4px; }
+.lawyer-meta .icon { width: 14px; height: 14px; }
+.lawyer-actions { display: flex; gap: 8px; margin-top: auto; }
+.lawyer-actions .btn { flex: 1; }
+
+/* Hero */
+.hero-card {
+  position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 20px;
+  border-radius: 22px; padding: 28px; color: #fff;
+  background: linear-gradient(135deg, #12483c 0%, #0a312a 100%);
+  box-shadow: 0 18px 38px rgba(11,50,42,.2);
+}
+.hero-card::after {
+  content: ''; position: absolute; width: 260px; height: 260px; border-radius: 50%; right: -60px; top: -90px;
+  background: radial-gradient(circle, rgba(240,192,120,.27), transparent 65%); pointer-events: none;
+}
+.hero-copy { position: relative; z-index: 1; min-width: 0; }
+.hero-amount { font-size: 52px; font-weight: 800; line-height: 1.05; letter-spacing: -.04em; margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+.hero-desc { margin: 0 0 18px; color: #bfded4; font-size: 13px; max-width: 540px; }
+.hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.hero-icon {
+  position: relative; z-index: 1; width: 112px; height: 112px; border-radius: 30px; flex-shrink: 0;
+  display: grid; place-items: center; background: rgba(255,255,255,.09);
+  border: 1px solid rgba(255,255,255,.13); color: #f0c078;
+}
+.hero-icon .icon { width: 54px; height: 54px; stroke-width: 1.4; }
+.hero-stats { display: grid; grid-template-columns: 1fr; gap: 12px; }
+
+/* Resident ticket */
+.voucher-ticket {
+  position: relative; display: flex; min-height: 212px; border-radius: 20px; overflow: hidden; color: #fff;
+  background: linear-gradient(135deg, #155447 0%, #0c3a31 60%, #0a3029 100%);
+  box-shadow: 0 18px 36px rgba(11,50,42,.22);
+}
+.voucher-ticket::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(circle at 85% 15%, rgba(240,192,120,.2), transparent 40%);
+}
+.ticket-body { flex: 1; min-width: 0; padding: 24px 26px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; position: relative; }
+.ticket-kicker { font-size: 11.5px; letter-spacing: .12em; color: #a8d0c5; font-weight: 800; }
+.ticket-number { display: flex; align-items: baseline; gap: 8px; line-height: 1; }
+.ticket-number span { font-size: 62px; font-weight: 800; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+.ticket-number small { font-size: 15px; color: #c8e2da; font-weight: 700; }
+.ticket-desc { font-size: 13px; color: #cde3dc; }
+.ticket-holder { font-size: 12px; color: #b9d7ce; display: flex; gap: 12px; flex-wrap: wrap; }
+.ticket-holder strong { color: #fff; }
+.ticket-stub {
+  width: 150px; flex-shrink: 0; padding: 24px 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  background: linear-gradient(180deg, #f0bf76, #d99a46); color: #362006;
+  border-left: 2px dashed rgba(255,255,255,.5); position: relative;
+}
+.ticket-stub::before, .ticket-stub::after {
+  content: ''; position: absolute; left: -10px; width: 18px; height: 18px; border-radius: 50%; background: var(--bg);
+}
+.ticket-stub::before { top: -9px; }
+.ticket-stub::after { bottom: -9px; }
+.ticket-stub-brand {
+  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  border: 1.5px solid rgba(54,32,6,.35); font-weight: 800; font-size: 15px; letter-spacing: .05em;
+}
+.ticket-stub-text { font-size: 12px; font-weight: 800; letter-spacing: .06em; }
+.ticket-dash { width: 42px; border-top: 1.5px dashed rgba(54,32,6,.35); }
+.ticket-stub-sub { font-size: 10.5px; text-align: center; line-height: 1.5; opacity: .78; }
+.voucher-ticket.is-empty { background: linear-gradient(135deg, #51625d, #344540); box-shadow: 0 18px 36px rgba(35,48,44,.18); }
+.voucher-ticket.is-empty .ticket-stub { background: linear-gradient(180deg, #c9d0cd, #aeb9b5); color: #2f3c38; }
+.resident-stats { display: grid; grid-template-columns: 1fr; gap: 12px; }
+
+/* Transaction list */
+.txn-list { display: flex; flex-direction: column; }
+.txn-item { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.txn-item:first-child { padding-top: 0; }
+.txn-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.txn-icon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; }
+.txn-icon.plus { background: var(--primary-soft); color: var(--primary); }
+.txn-icon.minus { background: var(--accent-soft); color: #a76319; }
+.txn-icon .icon { width: 16px; height: 16px; }
+.txn-main { flex: 1; min-width: 0; }
+.txn-main strong { display: block; font-size: 13px; }
+.txn-main span { display: block; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.txn-amount { text-align: right; white-space: nowrap; flex-shrink: 0; }
+.txn-amount strong { display: block; font-size: 14px; font-variant-numeric: tabular-nums; }
+.txn-amount span { font-size: 11px; color: var(--muted); }
+
+/* Filters */
+.filter-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.filter-chip {
+  border: 1px solid #d6e0db; background: #fff; color: #4f635c; border-radius: 999px;
+  padding: 6px 12px; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px;
+}
+.filter-chip:hover { background: var(--surface-2); }
+.filter-chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+.filter-chip .count { background: rgba(0,0,0,.07); border-radius: 999px; padding: 0 5px; font-size: 11px; min-width: 18px; text-align: center; }
+.filter-chip.active .count { background: rgba(255,255,255,.2); }
+
+/* Data settings */
+.data-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 4px 0 16px; }
+.data-stat { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 8px; text-align: center; }
+.data-stat strong { display: block; font-size: 20px; font-weight: 800; line-height: 1.25; }
+.data-stat span { font-size: 11px; color: var(--muted); }
+.data-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.data-hint { margin: 12px 0 0; font-size: 11.5px; color: var(--muted); }
+.danger-zone { display: flex; flex-direction: column; gap: 12px; }
+.danger-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2);
+}
+.danger-row strong { display: block; font-size: 13.5px; }
+.danger-row p { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
+.steps-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.step-item { padding: 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+.step-num {
+  width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: #fff;
+  display: grid; place-items: center; font-size: 11px; font-weight: 800; margin-bottom: 8px;
+}
+.step-item strong { display: block; font-size: 13px; margin-bottom: 3px; }
+.step-item p { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.6; }
+
+/* Modal */
+.modal-open { overflow: hidden; }
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 100; background: rgba(10,26,22,.46); backdrop-filter: blur(3px);
+  display: flex; align-items: center; justify-content: center; padding: 20px; animation: fadeIn .15s ease;
+}
+.modal {
+  width: min(520px, 100%); max-height: calc(100vh - 40px); overflow-y: auto;
+  background: #fff; border-radius: 20px; box-shadow: 0 24px 80px rgba(7,25,20,.3); animation: modalIn .2s ease;
+}
+.modal.modal-wide { width: min(620px, 100%); }
+.modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 22px 22px 0; }
+.modal-head h2 { margin: 0; font-size: 19px; line-height: 1.35; }
+.modal-head .eyebrow { margin-bottom: 4px; }
+.modal-body { padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 16px; }
+.confirm-body { font-size: 13.5px; color: #455a53; line-height: 1.75; }
+.confirm-body p { margin: 0 0 9px; }
+.confirm-body p:last-child { margin-bottom: 0; }
+.confirm-box { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.settle-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.settle-summary > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.settle-summary span { font-size: 11px; color: var(--muted); font-weight: 700; }
+.settle-summary strong { font-size: 15px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settle-list { display: flex; flex-direction: column; gap: 6px; }
+.settle-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: #435851; padding: 7px 10px; border-radius: 8px; background: var(--surface-2); }
+.settle-item strong { font-variant-numeric: tabular-nums; }
+
+/* Toast */
+.toast-root { position: fixed; right: 22px; bottom: 22px; z-index: 200; display: flex; flex-direction: column; gap: 10px; align-items: flex-end; pointer-events: none; }
+.toast {
+  display: flex; align-items: flex-start; gap: 9px; max-width: min(430px, calc(100vw - 32px));
+  padding: 11px 14px; border-radius: 12px; background: #123b33; color: #fff; font-size: 13px;
+  line-height: 1.55; box-shadow: 0 14px 40px rgba(7,25,20,.25); opacity: 0; transform: translateY(8px);
+  transition: opacity .2s, transform .2s;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+.toast .icon { width: 17px; height: 17px; margin-top: 2px; }
+.toast-success { background: #0f4c3e; }
+.toast-error { background: #8f2f29; }
+.toast-warning { background: #7a4b12; }
+.toast-info { background: #294c6b; }
+
+/* Responsive */
+@media (max-width: 1180px) {
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-2, .redeem-layout, .resident-grid, .hero-grid, .data-grid { grid-template-columns: 1fr; }
+  .resident-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .steps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .app-shell { grid-template-columns: 1fr; }
+  .sidebar {
+    position: static; height: auto; padding: 14px 16px; flex-direction: row; align-items: center;
+    gap: 12px; flex-wrap: wrap; overflow: visible;
+  }
+  .brand { flex-shrink: 0; }
+  .brand-text span { display: none; }
+  .nav { flex-direction: row; flex: 1 1 100%; overflow-x: auto; gap: 4px; padding-bottom: 2px; order: 3; }
+  .nav-section-label { display: none; }
+  .nav-item { width: auto; white-space: nowrap; padding: 8px 11px; }
+  .nav-item.active { box-shadow: inset 0 -2px 0 #e6ad5e; }
+  .sidebar-footer { display: none; }
+  .topbar { padding: 10px 18px; }
+  .main { padding: 22px 18px 40px; }
+}
+@media (max-width: 640px) {
+  .topbar { flex-wrap: wrap; }
+  .topbar-left { width: 100%; }
+  .identity-switch { width: 100%; justify-content: space-between; }
+  .select-wrap { flex: 1; }
+  .select-wrap select { width: 100%; max-width: none; }
+  .page-head { align-items: flex-start; }
+  .page-actions { width: 100%; }
+  .page-actions .btn { flex: 1; }
+  .kpi-grid, .stat-strip, .data-stats, .resident-stats { grid-template-columns: 1fr; }
+  .form-row, .quick-grid, .steps-grid { grid-template-columns: 1fr; }
+  .card { padding: 16px; border-radius: 15px; }
+  .voucher-ticket { min-height: 190px; }
+  .ticket-body { padding: 18px; }
+  .ticket-number span { font-size: 48px; }
+  .ticket-stub { width: 108px; padding: 16px 10px; }
+  .ticket-stub-brand { width: 38px; height: 38px; font-size: 13px; }
+  .hero-card { padding: 22px; }
+  .hero-icon { display: none; }
+  .hero-amount { font-size: 42px; }
+  .danger-row { flex-direction: column; align-items: flex-start; }
+  .modal-backdrop { padding: 12px; }
+  .modal-head { padding: 18px 18px 0; }
+  .modal-body { padding: 14px 18px 18px; }
+  .settle-summary { grid-template-columns: 1fr; }
+  .bar-chart { gap: 6px; }
+  .toast-root { right: 12px; bottom: 12px; left: 12px; align-items: stretch; }
+  .toast { max-width: none; }
+}
+</style>
+</head>
+<body>
+<svg class="svg-sprite" aria-hidden="true" focusable="false" width="0" height="0">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/><rect x="14" y="14" width="7" height="7" rx="1.8"/></symbol>
+  <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M3 9a2 2 0 0 0 0 6v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3a2 2 0 0 1 0-6V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z"/><path d="M13 5v2M13 11v2M13 17v2"/></symbol>
+  <symbol id="i-ticket-check" viewBox="0 0 24 24"><path d="M3 9a2 2 0 0 0 0 6v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3a2 2 0 0 1 0-6V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z"/><path d="m8.5 12 2.2 2.2 4.8-4.8"/></symbol>
+  <symbol id="i-scale" viewBox="0 0 24 24"><path d="m16 16 3-8 3 8c-.87.65-1.75 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.75 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+</svg>
+
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-scale"></use></svg></div>
+      <div class="brand-text">
+        <strong>社区法律援助站</strong>
+        <span>咨询券管理原型</span>
+      </div>
+    </div>
+    <nav id="main-nav" class="nav" aria-label="主导航"></nav>
+    <div id="sidebar-footer" class="sidebar-footer"></div>
+  </aside>
+  <div class="content-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span id="storage-status">本机演示 · 数据仅保存在此浏览器</span>
+      </div>
+      <div class="identity-switch">
+        <label class="identity-label" for="identity-select">试用身份</label>
+        <div class="select-wrap">
+          <svg class="icon select-icon" aria-hidden="true"><use href="#i-user"></use></svg>
+          <select id="identity-select" aria-label="切换试用身份"></select>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="main" tabindex="-1"></main>
+  </div>
+</div>
+<div id="modal-root"></div>
+<div id="toast-root" class="toast-root" aria-live="polite"></div>
+<noscript><div class="noscript">本原型需要启用 JavaScript 才能运行。</div></noscript>
+<script>
+(function () {
+  'use strict';
+
+  const STORAGE_KEY = 'community-legal-voucher-proto-v1';
+  const STATE_VERSION = 1;
+
+  const NAV_ITEMS = [
+    { id: 'dashboard', label: '工作台', icon: 'i-grid', roles: ['admin'] },
+    { id: 'redeem', label: '核销咨询', icon: 'i-ticket-check', roles: ['admin', 'lawyer'], roleLabels: { lawyer: '登记核销' } },
+    { id: 'vouchers', label: '咨询券', icon: 'i-ticket', roles: ['admin'] },
+    { id: 'lawyers', label: '律师补贴', icon: 'i-scale', roles: ['admin'] },
+    { id: 'residents', label: '居民档案', icon: 'i-users', roles: ['admin'] },
+    { id: 'records', label: '咨询记录', icon: 'i-list', roles: ['admin', 'lawyer', 'resident'], roleLabels: { lawyer: '我的咨询记录', resident: '我的咨询记录' } },
+    { id: 'data', label: '数据设置', icon: 'i-db', roles: ['admin'] },
+    { id: 'lawyer-home', label: '我的工作台', icon: 'i-grid', roles: ['lawyer'] },
+    { id: 'resident-home', label: '我的咨询券', icon: 'i-ticket', roles: ['resident'] }
+  ];
+
+  const ADMIN_IDENTITY = Object.freeze({
+    key: 'admin', role: 'admin', roleLabel: '管理员', name: '值班管理员', subtitle: '社区法律援助站'
+  });
+
+  let storageOk = true;
+  let storageWarningShown = false;
+  let loadWarning = '';
+  let state;
+  let ui = { tab: null, recordFilter: 'all', redeemResidentId: null };
+  let pendingConfirm = null;
+  let lastFocusBeforeModal = null;
+
+  function $(selector, root) { return (root || document).querySelector(selector); }
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  function uid(prefix) {
+    let body = '';
+    try {
+      if (typeof crypto !== 'undefined' && crypto && typeof crypto.randomUUID === 'function') {
+        body = crypto.randomUUID().replace(/-/g, '').slice(0, 10);
+      }
+    } catch (err) { body = ''; }
+    if (!body) body = Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+    return prefix + '-' + body;
+  }
+
+  function pad2(n) { return String(n).padStart(2, '0'); }
+
+  function roundMoney(n) {
+    return Math.round((Number(n) || 0) * 100) / 100;
+  }
+
+  function money(n) {
+    const v = roundMoney(n);
+    const hasDecimals = !Number.isInteger(v);
+    return '¥' + v.toLocaleString('zh-CN', {
+      minimumFractionDigits: hasDecimals ? 2 : 0,
+      maximumFractionDigits: 2
+    });
+  }
+
+  function fmtWhen(ts) {
+    if (!ts) return '—';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '—';
+    const now = new Date();
+    const yearPart = d.getFullYear() === now.getFullYear() ? '' : (d.getFullYear() + '年');
+    return yearPart + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function todayLabel() {
+    const d = new Date();
+    const week = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
+    return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 · ' + week;
+  }
+
+  function icon(name, extraClass) {
+    return '<svg class="icon ' + (extraClass || '') + '" aria-hidden="true"><use href="#' + name + '"></use></svg>';
+  }
+
+  function avatarChar(name) {
+    const s = String(name == null ? '' : name).trim();
+    return esc((s.charAt(0) || '?').toUpperCase());
+  }
+
+  function seedState() {
+    const now = new Date();
+    function at(daysAgo, hour, minute) {
+      return new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, hour, minute, 0, 0).getTime();
+    }
+
+    const residents = [
+      { id: 'r-wang', name: '王秀兰', phone: '138-0000-1024', community: '幸福里社区', note: '独居老人，优先接待', createdAt: at(30, 9, 0) },
+      { id: 'r-chen', name: '陈建国', phone: '139-0000-3387', community: '和平路社区', note: '', createdAt: at(25, 10, 0) },
+      { id: 'r-li', name: '李小雨', phone: '136-0000-7715', community: '滨河社区', note: '', createdAt: at(20, 14, 0) }
+    ];
+
+    const lawyers = [
+      { id: 'l-zhang', name: '张明远', specialty: '婚姻家庭 / 继承', phone: '138-0000-2201', rate: 60, createdAt: at(60, 9, 0) },
+      { id: 'l-zhou', name: '周静怡', specialty: '劳动纠纷 / 合同', phone: '139-0000-5508', rate: 80, createdAt: at(52, 9, 0) },
+      { id: 'l-zhao', name: '赵文博', specialty: '交通事故 / 人身损害', phone: '137-0000-8842', rate: 60, createdAt: at(45, 9, 0) }
+    ];
+
+    const consultations = [
+      { id: 'c-seed-1', residentId: 'r-wang', lawyerId: 'l-zhang', subsidy: 60, note: '离婚财产分割咨询', status: 'pending', createdAt: at(2, 10, 30), settledAt: null },
+      { id: 'c-seed-2', residentId: 'r-wang', lawyerId: 'l-zhang', subsidy: 60, note: '遗嘱订立与见证咨询', status: 'pending', createdAt: at(6, 15, 0), settledAt: null },
+      { id: 'c-seed-3', residentId: 'r-chen', lawyerId: 'l-zhou', subsidy: 80, note: '劳动合同解除与经济补偿', status: 'pending', createdAt: at(1, 9, 20), settledAt: null },
+      { id: 'c-seed-4', residentId: 'r-chen', lawyerId: 'l-zhao', subsidy: 60, note: '交通事故赔偿项目核算', status: 'settled', createdAt: at(10, 14, 0), settledAt: at(5, 11, 0) },
+      { id: 'c-seed-5', residentId: 'r-li', lawyerId: 'l-zhao', subsidy: 60, note: '交通事故责任认定咨询', status: 'settled', createdAt: at(13, 10, 0), settledAt: at(5, 11, 0) }
+    ];
+
+    const voucherTransactions = [
+      { id: 't-seed-1', residentId: 'r-wang', type: 'issue', delta: 8, note: '年度普惠咨询券发放', createdAt: at(15, 9, 0) },
+      { id: 't-seed-2', residentId: 'r-wang', type: 'redeem', delta: -1, note: '遗嘱订立与见证咨询', createdAt: at(6, 15, 0), consultationId: 'c-seed-2' },
+      { id: 't-seed-3', residentId: 'r-wang', type: 'redeem', delta: -1, note: '离婚财产分割咨询', createdAt: at(2, 10, 30), consultationId: 'c-seed-1' },
+      { id: 't-seed-4', residentId: 'r-chen', type: 'issue', delta: 4, note: '年度普惠咨询券发放', createdAt: at(14, 10, 0) },
+      { id: 't-seed-5', residentId: 'r-chen', type: 'redeem', delta: -1, note: '交通事故赔偿项目核算', createdAt: at(10, 14, 0), consultationId: 'c-seed-4' },
+      { id: 't-seed-6', residentId: 'r-chen', type: 'redeem', delta: -1, note: '劳动合同解除与经济补偿', createdAt: at(1, 9, 20), consultationId: 'c-seed-3' },
+      { id: 't-seed-7', residentId: 'r-li', type: 'issue', delta: 1, note: '临时困难群众咨询券', createdAt: at(13, 9, 30) },
+      { id: 't-seed-8', residentId: 'r-li', type: 'redeem', delta: -1, note: '交通事故责任认定咨询', createdAt: at(13, 10, 0), consultationId: 'c-seed-5' }
+    ];
+
+    const settlements = [
+      { id: 's-seed-1', lawyerId: 'l-zhao', amount: 120, count: 2, note: '示例结算', createdAt: at(5, 11, 0) }
+    ];
+
+    return {
+      version: STATE_VERSION,
+      currentUser: 'admin',
+      residents: residents,
+      lawyers: lawyers,
+      voucherTransactions: voucherTransactions,
+      consultations: consultations,
+      settlements: settlements
+    };
+  }
+
+  function normalizeState(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error('数据根节点必须是 JSON 对象');
+    }
+
+    function arr(key, optional) {
+      if (raw[key] === undefined && optional) return [];
+      if (!Array.isArray(raw[key])) throw new Error('缺少或无效的「' + key + '」数组');
+      return raw[key];
+    }
+    function asText(v) { return v == null ? '' : String(v); }
+    function asNum(v, fallback) {
+      const n = typeof v === 'number' ? v : Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    }
+    function checkUnique(set, id, label) {
+      if (set.has(id)) throw new Error(label + ' id 重复：' + id);
+      set.add(id);
+    }
+
+    const residentIds = new Set();
+    const residents = arr('residents').map(function (item, index) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('第 ' + (index + 1) + ' 条居民数据格式错误');
+      const id = asText(item.id).trim();
+      const name = asText(item.name).trim();
+      if (!id) throw new Error('第 ' + (index + 1) + ' 条居民缺少 id');
+      if (!name) throw new Error('居民「' + id + '」缺少姓名');
+      checkUnique(residentIds, id, '居民');
+      return {
+        id: id,
+        name: name.slice(0, 40),
+        phone: asText(item.phone).trim().slice(0, 40),
+        community: asText(item.community).trim().slice(0, 60),
+        note: asText(item.note).trim().slice(0, 120),
+        createdAt: asNum(item.createdAt, Date.now())
+      };
+    });
+
+    const lawyerIds = new Set();
+    const lawyers = arr('lawyers').map(function (item, index) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('第 ' + (index + 1) + ' 条律师数据格式错误');
+      const id = asText(item.id).trim();
+      const name = asText(item.name).trim();
+      if (!id) throw new Error('第 ' + (index + 1) + ' 条律师缺少 id');
+      if (!name) throw new Error('律师「' + id + '」缺少姓名');
+      checkUnique(lawyerIds, id, '律师');
+      const rate = roundMoney(asNum(item.rate, 60));
+      if (rate < 0) throw new Error('律师「' + name + '」的补贴标准不能为负数');
+      return {
+        id: id,
+        name: name.slice(0, 40),
+        specialty: asText(item.specialty).trim().slice(0, 80),
+        phone: asText(item.phone).trim().slice(0, 40),
+        rate: rate,
+        createdAt: asNum(item.createdAt, Date.now())
+      };
+    });
+
+    const txnIds = new Set();
+    const voucherTransactions = arr('voucherTransactions').map(function (item, index) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('第 ' + (index + 1) + ' 条券流水格式错误');
+      const id = asText(item.id).trim();
+      if (!id) throw new Error('第 ' + (index + 1) + ' 条券流水缺少 id');
+      checkUnique(txnIds, id, '券流水');
+      const type = asText(item.type).trim();
+      if (type !== 'issue' && type !== 'redeem') throw new Error('券流水「' + id + '」的类型无效');
+      const residentId = asText(item.residentId).trim();
+      if (!residentIds.has(residentId)) throw new Error('券流水「' + id + '」引用了不存在的居民');
+      const rawDelta = asNum(item.delta, type === 'issue' ? asNum(item.quantity, NaN) : -1);
+      if (!Number.isFinite(rawDelta) || rawDelta === 0) throw new Error('券流水「' + id + '」的变动数量无效');
+      const delta = type === 'issue' ? Math.abs(Math.round(rawDelta)) : -Math.abs(Math.round(rawDelta));
+      if (delta === 0) throw new Error('券流水「' + id + '」的变动数量无效');
+      return {
+        id: id,
+        residentId: residentId,
+        type: type,
+        delta: delta,
+        note: asText(item.note).trim().slice(0, 120),
+        createdAt: asNum(item.createdAt, Date.now()),
+        consultationId: item.consultationId ? asText(item.consultationId).trim() : undefined
+      };
+    });
+
+    const consultationIds = new Set();
+    const consultations = arr('consultations').map(function (item, index) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('第 ' + (index + 1) + ' 条咨询记录格式错误');
+      const id = asText(item.id).trim();
+      if (!id) throw new Error('第 ' + (index + 1) + ' 条咨询记录缺少 id');
+      checkUnique(consultationIds, id, '咨询记录');
+      const residentId = asText(item.residentId).trim();
+      const lawyerId = asText(item.lawyerId).trim();
+      if (!residentIds.has(residentId)) throw new Error('咨询记录「' + id + '」引用了不存在的居民');
+      if (!lawyerIds.has(lawyerId)) throw new Error('咨询记录「' + id + '」引用了不存在的律师');
+      const status = asText(item.status) || 'pending';
+      if (status !== 'pending' && status !== 'settled') throw new Error('咨询记录「' + id + '」的状态无效');
+      const subsidy = roundMoney(asNum(item.subsidy, 0));
+      if (subsidy < 0) throw new Error('咨询记录「' + id + '」的补贴金额不能为负数');
+      const createdAt = asNum(item.createdAt, Date.now());
+      return {
+        id: id,
+        residentId: residentId,
+        lawyerId: lawyerId,
+        subsidy: subsidy,
+        note: asText(item.note).trim().slice(0, 120),
+        status: status,
+        createdAt: createdAt,
+        settledAt: status === 'settled' ? asNum(item.settledAt, createdAt) : null
+      };
+    });
+
+    const settlementIds = new Set();
+    const settlements = arr('settlements', true).map(function (item, index) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('第 ' + (index + 1) + ' 条结算记录格式错误');
+      const id = asText(item.id).trim();
+      if (!id) throw new Error('第 ' + (index + 1) + ' 条结算记录缺少 id');
+      checkUnique(settlementIds, id, '结算记录');
+      const lawyerId = asText(item.lawyerId).trim();
+      if (!lawyerIds.has(lawyerId)) throw new Error('结算记录「' + id + '」引用了不存在的律师');
+      const amount = roundMoney(asNum(item.amount, 0));
+      if (amount < 0) throw new Error('结算记录「' + id + '」的金额不能为负数');
+      return {
+        id: id,
+        lawyerId: lawyerId,
+        amount: amount,
+        count: Math.max(0, Math.round(asNum(item.count, 0))),
+        note: asText(item.note).trim().slice(0, 120),
+        createdAt: asNum(item.createdAt, Date.now())
+      };
+    });
+
+    let currentUser = asText(raw.currentUser).trim() || 'admin';
+    const validUser = currentUser === 'admin' ||
+      (currentUser.indexOf('lawyer:') === 0 && lawyerIds.has(currentUser.slice(7))) ||
+      (currentUser.indexOf('resident:') === 0 && residentIds.has(currentUser.slice(9)));
+    if (!validUser) currentUser = 'admin';
+
+    return {
+      version: STATE_VERSION,
+      currentUser: currentUser,
+      residents: residents,
+      lawyers: lawyers,
+      voucherTransactions: voucherTransactions,
+      consultations: consultations,
+      settlements: settlements
+    };
+  }
+
+  function loadState() {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(STORAGE_KEY);
+    } catch (err) {
+      storageOk = false;
+      return seedState();
+    }
+    if (!raw) return seedState();
+    try {
+      return normalizeState(JSON.parse(raw));
+    } catch (err) {
+      loadWarning = '本地数据读取异常，已载入示例数据。';
+      return seedState();
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      storageOk = true;
+    } catch (err) {
+      storageOk = false;
+      if (!storageWarningShown) {
+        storageWarningShown = true;
+        setTimeout(function () { toast('浏览器本地存储不可用，刷新后本次修改可能丢失。', 'warning'); }, 0);
+      }
+    }
+    updateStorageStatus();
+    return storageOk;
+  }
+
+  function updateStorageStatus() {
+    const top = document.getElementById('storage-status');
+    if (top) {
+      top.textContent = storageOk ? '本机演示 · 数据仅保存在此浏览器' : '本地存储不可用 · 刷新后数据可能丢失';
+      if (top.parentElement) top.parentElement.classList.toggle('is-error', !storageOk);
+    }
+    const side = document.getElementById('sidebar-storage');
+    if (side) {
+      side.innerHTML = '<span class="dot ' + (storageOk ? '' : 'err') + '"></span>' + (storageOk ? '本地存储已开启' : '本地存储不可用');
+    }
+  }
+
+  function residentById(id) {
+    return state.residents.find(function (r) { return r.id === id; }) || null;
+  }
+  function lawyerById(id) {
+    return state.lawyers.find(function (l) { return l.id === id; }) || null;
+  }
+  function balanceOf(residentId) {
+    return state.voucherTransactions.reduce(function (sum, t) {
+      return t.residentId === residentId ? sum + (Number(t.delta) || 0) : sum;
+    }, 0);
+  }
+  function residentIssued(residentId) {
+    return state.voucherTransactions.reduce(function (sum, t) {
+      return t.residentId === residentId && t.delta > 0 ? sum + t.delta : sum;
+    }, 0);
+  }
+  function residentUsed(residentId) {
+    return state.voucherTransactions.reduce(function (sum, t) {
+      return t.residentId === residentId && t.delta < 0 ? sum - t.delta : sum;
+    }, 0);
+  }
+  function sortedConsultations(list) {
+    const source = list || state.consultations;
+    return source.slice().sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+  }
+  function ledgerWithBalance() {
+    const asc = state.voucherTransactions.slice().sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+    const running = new Map();
+    const rows = asc.map(function (t) {
+      const after = (running.get(t.residentId) || 0) + (Number(t.delta) || 0);
+      running.set(t.residentId, after);
+      const copy = Object.assign({}, t);
+      copy.balanceAfter = after;
+      return copy;
+    });
+    return rows.reverse();
+  }
+  function pendingForLawyer(lawyerId) {
+    return roundMoney(state.consultations.reduce(function (sum, c) {
+      return c.lawyerId === lawyerId && c.status === 'pending' ? sum + (Number(c.subsidy) || 0) : sum;
+    }, 0));
+  }
+  function settledForLawyer(lawyerId) {
+    return roundMoney(state.consultations.reduce(function (sum, c) {
+      return c.lawyerId === lawyerId && c.status === 'settled' ? sum + (Number(c.subsidy) || 0) : sum;
+    }, 0));
+  }
+  function pendingCountForLawyer(lawyerId) {
+    return state.consultations.filter(function (c) { return c.lawyerId === lawyerId && c.status === 'pending'; }).length;
+  }
+  function settledCountForLawyer(lawyerId) {
+    return state.consultations.filter(function (c) { return c.lawyerId === lawyerId && c.status === 'settled'; }).length;
+  }
+  function pendingTotal() {
+    return roundMoney(state.consultations.reduce(function (sum, c) {
+      return c.status === 'pending' ? sum + (Number(c.subsidy) || 0) : sum;
+    }, 0));
+  }
+  function settledTotal() {
+    return roundMoney(state.consultations.reduce(function (sum, c) {
+      return c.status === 'settled' ? sum + (Number(c.subsidy) || 0) : sum;
+    }, 0));
+  }
+  function totalVoucherBalance() {
+    return state.voucherTransactions.reduce(function (sum, t) { return sum + (Number(t.delta) || 0); }, 0);
+  }
+  function totalIssued() {
+    return state.voucherTransactions.reduce(function (sum, t) { return t.delta > 0 ? sum + t.delta : sum; }, 0);
+  }
+  function totalUsed() {
+    return state.voucherTransactions.reduce(function (sum, t) { return t.delta < 0 ? sum - t.delta : sum; }, 0);
+  }
+  function redemptionChartData() {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(today);
+      d.setDate(today.getDate() - i);
+      const start = d.getTime();
+      const end = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 0).getTime();
+      const count = state.consultations.filter(function (c) {
+        return c.createdAt >= start && c.createdAt < end;
+      }).length;
+      days.push({ label: i === 0 ? '今天' : ((d.getMonth() + 1) + '/' + d.getDate()), count: count });
+    }
+    return days;
+  }
+
+  function resolveIdentity(key) {
+    if (key === 'admin') return ADMIN_IDENTITY;
+    if (typeof key === 'string') {
+      if (key.indexOf('lawyer:') === 0) {
+        const lawyer = lawyerById(key.slice(7));
+        if (lawyer) {
+          return {
+            key: key, role: 'lawyer', roleLabel: '律师', name: lawyer.name,
+            subtitle: lawyer.specialty || '执业律师', id: lawyer.id
+          };
+        }
+      }
+      if (key.indexOf('resident:') === 0) {
+        const resident = residentById(key.slice(9));
+        if (resident) {
+          return {
+            key: key, role: 'resident', roleLabel: '居民', name: resident.name,
+            subtitle: resident.community || '社区居民', id: resident.id
+          };
+        }
+      }
+    }
+    return null;
+  }
+  function currentIdentity() {
+    return resolveIdentity(state.currentUser) || ADMIN_IDENTITY;
+  }
+  function ensureCurrentUser() {
+    if (!resolveIdentity(state.currentUser)) {
+      state.currentUser = 'admin';
+      saveState();
+    }
+  }
+  function defaultTabFor(role) {
+    if (role === 'lawyer') return 'lawyer-home';
+    if (role === 'resident') return 'resident-home';
+    return 'dashboard';
+  }
+  function isTabAllowed(tab, role) {
+    const item = NAV_ITEMS.find(function (n) { return n.id === tab; });
+    return !!item && item.roles.indexOf(role) !== -1;
+  }
+  function navLabel(item, role) {
+    return (item.roleLabels && item.roleLabels[role]) || item.label;
+  }
+
+  function toast(message, type) {
+    const root = document.getElementById('toast-root');
+    if (!root) return;
+    const kind = type || 'success';
+    const iconName = kind === 'error' || kind === 'warning' ? 'i-alert' : (kind === 'info' ? 'i-info' : 'i-check');
+    const el = document.createElement('div');
+    el.className = 'toast toast-' + kind;
+    el.innerHTML = icon(iconName) + '<span>' + esc(message) + '</span>';
+    root.appendChild(el);
+    requestAnimationFrame(function () { el.classList.add('show'); });
+    setTimeout(function () {
+      el.classList.remove('show');
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 240);
+    }, 3400);
+  }
+
+  function openModal(innerHtml, options) {
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    if (!root.firstElementChild) lastFocusBeforeModal = document.activeElement;
+    pendingConfirm = null;
+    const opts = options || {};
+    root.innerHTML = '<div class="modal-backdrop" data-action="modal-backdrop"><div class="modal ' + (opts.wide ? 'modal-wide' : '') + '" role="dialog" aria-modal="true" aria-labelledby="modal-title">' + innerHtml + '</div></div>';
+    document.body.classList.add('modal-open');
+    setTimeout(function () {
+      const target = root.querySelector('[autofocus], input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])');
+      if (target && typeof target.focus === 'function') target.focus();
+    }, 30);
+  }
+
+  function closeModal() {
+    const root = document.getElementById('modal-root');
+    if (!root || !root.firstElementChild) return;
+    pendingConfirm = null;
+    root.innerHTML = '';
+    document.body.classList.remove('modal-open');
+    if (lastFocusBeforeModal && document.contains(lastFocusBeforeModal)) {
+      try { lastFocusBeforeModal.focus(); } catch (err) {}
+    }
+    lastFocusBeforeModal = null;
+  }
+
+  function openConfirmModal(options) {
+    const opts = options || {};
+    openModal(
+      '<div class="modal-head">' +
+        '<div><p class="eyebrow">' + esc(opts.eyebrow || '请确认') + '</p><h2 id="modal-title">' + esc(opts.title || '确认操作') + '</h2></div>' +
+        '<button class="icon-btn" type="button" data-action="close-modal" aria-label="关闭">' + icon('i-x') + '</button>' +
+      '</div>' +
+      '<div class="modal-body">' +
+        '<div class="confirm-body">' + (opts.bodyHtml || '') + '</div>' +
+        '<div class="form-actions">' +
+          '<button class="btn btn-secondary" type="button" data-action="close-modal">' + esc(opts.cancelText || '取消') + '</button>' +
+          '<button class="btn ' + (opts.danger ? 'btn-danger' : 'btn-primary') + '" type="button" data-action="run-confirm">' + esc(opts.confirmText || '确认') + '</button>' +
+        '</div>' +
+      '</div>',
+      { wide: !!opts.wide }
+    );
+    pendingConfirm = typeof opts.onConfirm === 'function' ? opts.onConfirm : null;
+  }
+
+  function showFormError(form, message) {
+    if (form) {
+      const box = form.querySelector('.form-error');
+      if (box) {
+        box.textContent = message;
+        box.hidden = false;
+      }
+    }
+    toast(message, 'error');
+  }
+
+  function clearFormError(form) {
+    if (!form) return;
+    const box = form.querySelector('.form-error');
+    if (box) {
+      box.hidden = true;
+      box.textContent = '';
+    }
+  }
+
+  function requireAdmin(form) {
+    if (currentIdentity().role !== 'admin') {
+      const msg = '仅管理站身份可执行此操作。';
+      if (form) showFormError(form, msg);
+      else toast(msg, 'error');
+      return false;
+    }
+    return true;
+  }

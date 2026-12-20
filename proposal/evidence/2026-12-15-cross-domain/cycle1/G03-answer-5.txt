@@ -1,0 +1,244 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Local mini-game playtest defect board",
+    "scope": {
+      "description": "The project is a local defect board for a small game team; its boundary is registering, claiming, fixing, and retesting playtest defects within that team."
+    },
+    "entities": [
+      {
+        "id": "entity.defectBoard",
+        "name": "Local defect board",
+        "fields": [
+          {
+            "id": "field.defectBoard.records",
+            "name": "Defect records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "bugNumber",
+                  "name": "Sequential bug number",
+                  "type": "integer"
+                },
+                {
+                  "id": "summary",
+                  "name": "Defect brief description",
+                  "type": "text"
+                },
+                {
+                  "id": "version",
+                  "name": "Version",
+                  "type": "text"
+                },
+                {
+                  "id": "module",
+                  "name": "Module",
+                  "type": "text"
+                },
+                {
+                  "id": "severity",
+                  "name": "Severity",
+                  "type": "text"
+                },
+                {
+                  "id": "reproSteps",
+                  "name": "Reproduction steps",
+                  "type": "text"
+                },
+                {
+                  "id": "submitter",
+                  "name": "Submitter",
+                  "type": "text"
+                },
+                {
+                  "id": "status",
+                  "name": "Defect status",
+                  "type": "text"
+                },
+                {
+                  "id": "assigneeId",
+                  "name": "Original assignee identity",
+                  "type": "text"
+                },
+                {
+                  "id": "fixerId",
+                  "name": "Fix submitter identity",
+                  "type": "text"
+                },
+                {
+                  "id": "retesterId",
+                  "name": "Retester identity",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.defectBoard.nextNumber",
+            "name": "Next bug number",
+            "type": "integer",
+            "default": 1,
+            "minimum": 1
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.submitter",
+        "name": "Defect submitter"
+      },
+      {
+        "id": "role.developer",
+        "name": "Developer"
+      },
+      {
+        "id": "role.tester",
+        "name": "Tester"
+      }
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "notes": [
+      "Severity categorical storage: planned register input \"input.defect.severity\" accepts only \"阻断\", \"严重\", or \"一般\" and persists the same literal in column \"severity\" of \"field.defectBoard.records\"; no aliases are accepted.",
+      "Defect status storage in column \"status\" of \"field.defectBoard.records\": \"registered\", \"claimed\", \"fixed\", \"closed\", and the source-defined reopened literal \"已重开\"; a failed retest writes \"已重开\" without changing \"assigneeId\".",
+      "Identifier policy: column \"bugNumber\" stores the integer sequence; the displayed identifier is \"BUG-\" followed by four zero-padded digits, starting at \"BUG-0001\", controlled by \"field.defectBoard.nextNumber\" with starting value 1.",
+      "Trusted identities: actions store the trusted execution identity in \"assigneeId\", \"fixerId\", and \"retesterId\"; retesting requires \"role.tester\" and the retester must differ from the fixer/assignee, preventing developer self-closure even when roles overlap.",
+      "Planned register input IDs: \"input.defect.summary\", \"input.defect.version\", \"input.defect.module\", \"input.defect.severity\", \"input.defect.reproSteps\", and \"input.defect.submitter\". The board assigns \"bugNumber\"; it is not a caller input."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "goal",
+        "targetStage": "behavior",
+        "interpretation": "A small multi-person game team wants a local defect board to register, claim, fix, and retest playtest defects.",
+        "objectRefs": [
+          "goal.main",
+          "entity.defectBoard",
+          "action.defect.register",
+          "action.defect.claim",
+          "action.defect.submitFix",
+          "action.defect.retest",
+          "query.defect.board"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "A developer cannot close a defect themselves; a tester must perform a retest and the retest must pass before closure.",
+        "objectRefs": [
+          "entity.defectBoard",
+          "field.defectBoard.records",
+          "role.developer",
+          "role.tester",
+          "action.defect.retest"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "When a retest does not pass, the defect enters the source-defined status \"已重开\" (reopened), retains its original assignee, and that original assignee continues fixing it.",
+        "objectRefs": [
+          "entity.defectBoard",
+          "field.defectBoard.records",
+          "role.developer",
+          "action.defect.retest",
+          "action.defect.submitFix"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Registration records the defect brief description, version, module, severity with allowed values \"阻断\", \"严重\", or \"一般\", reproduction steps, and submitter.",
+        "objectRefs": [
+          "entity.defectBoard",
+          "field.defectBoard.records",
+          "action.defect.register"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Defect identifiers increase sequentially starting with \"BUG-0001\".",
+        "objectRefs": [
+          "field.defectBoard.records",
+          "field.defectBoard.nextNumber",
+          "action.defect.register"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.defect.intake",
+      "actionIds": [
+        "action.defect.register"
+      ],
+      "queryIds": [
+        "query.defect.board"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.43.80",
+        "clause.source.user.intakeAnswers.80.94"
+      ]
+    },
+    {
+      "id": "unit.defect.workflow",
+      "actionIds": [
+        "action.defect.claim",
+        "action.defect.submitFix",
+        "action.defect.retest"
+      ],
+      "queryIds": [],
+      "dependsOn": [
+        "unit.defect.intake"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.19",
+        "clause.source.user.intakeAnswers.19.43"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.defect.lifecycle",
+      "invariantIds": [
+        "invariant.defect.severityAllowed",
+        "invariant.defect.reopenKeepsAssignee"
+      ],
+      "scenarioIds": [
+        "scenario.defect.lifecyclePass",
+        "scenario.defect.failedRetestReopen",
+        "scenario.defect.invalidSeverity"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.19.43",
+        "clause.source.user.intakeAnswers.43.80",
+        "clause.source.user.intakeAnswers.80.94"
+      ]
+    },
+    {
+      "id": "property.unit.defect.authorization",
+      "invariantIds": [
+        "invariant.defect.closedByIndependentTester"
+      ],
+      "scenarioIds": [
+        "scenario.defect.selfCloseDenied",
+        "scenario.defect.roleDenied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.19"
+      ]
+    }
+  ]
+}

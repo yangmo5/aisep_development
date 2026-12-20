@@ -1,0 +1,76 @@
+{
+  "tag": "fresh",
+  "mode": "unified",
+  "revision": "7b964cf44deb0a8c6c1437005b752c6d4ff32e5c7e1c3d571ddaf3a61110d5fe",
+  "type": "first",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 1,
+    "maxMillis": 125000,
+    "knownTokenStop": 80000,
+    "retries": 0
+  },
+  "started": "2026-12-19T17:07:12.657Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "做个花圃配货登记，订单按待配→备好→交付的顺序走。交付时填实际份数，每份3元，自动算金额。每单至少4份，最多5份，同一笔订单不能重复交付。"
+      },
+      "status": "prototype",
+      "prompt": "unified/22",
+      "keys": [
+        "draftHash",
+        "attempts",
+        "meta",
+        "blockers",
+        "validation",
+        "narrativeWarnings",
+        "sourceBundleHash",
+        "sources",
+        "readiness",
+        "title",
+        "summary",
+        "repaired",
+        "sourceBundle",
+        "message"
+      ],
+      "ms": 14743
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "295132bcf2b398db3ea0d9e470b25f859fb79137238026b81dc68dfa71066b8a",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The user text",
+      "tag": "workflow.v2.1",
+      "tokens": 13511,
+      "content": "{\n  \"rules\": {\n    \"title\": \"花圃配货登记\",\n    \"summary\": \"登记订单并按待配→备好→交付推进；交付时填写实际份数，每单选4至5份，按每份3元自动计算并记录金额，已交付订单不能再次交付。\",\n    \"roles\": [\"配货员\"],\n    \"tables\": [\n      {\n        \"key\": \"orders\",\n        \"label\": \"订单\",\n        \"fields\": [\n          {\"key\": \"orderNo\", \"label\": \"订单号\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"待配\"},\n          {\"key\": \"actualQty\", \"label\": \"实际份数\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"amount\", \"label\": \"金额（元）\", \"type\": \"integer\", \"default\": 0}\n        ],\n        \"read\": [\"配货员\"]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"create\",\n        \"label\": \"登记订单\",\n        \"roles\": [\"配货员\"],\n        \"inputs\": [\n          {\"key\": \"orderNo\", \"label\": \"订单号\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(orderNo)\", \"message\": \"请填写订单号\"},\n          {\"when\": \"!exists(orders, r => r.orderNo == orderNo)\", \"message\": \"该订单号已登记\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"orders\",\n            \"values\": {\n              \"orderNo\": \"orderNo\",\n              \"status\": \"'待配'\",\n              \"actualQty\": 0,\n              \"amount\": 0\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"ready\",\n        \"label\": \"标记备好\",\n        \"roles\": [\"配货员\"],\n        \"inputs\": [\n          {\"key\": \"orderId\", \"label\": \"订单\", \"type\": \"text\", \"ref\": \"orders\"}\n        ],\n        \"checks\": [\n          {\"when\": \"find(orders, r => r.id == orderId).status == '待配'\", \"message\": \"只有待配订单可以标记为备好\"}\n        ],\n        \"effects\": [\n          {\"op\": \"update\", \"table\": \"orders\", \"where\": \"id == orderId\", \"set\": {\"status\": \"'备好'\"}}\n        ]\n      },\n      {\n        \"key\": \"deliver\",\n        \"label\": \"登记交付\",\n        \"roles\": [\"配货员\"],\n        \"inputs\": [\n          {\"key\": \"orderId\", \"label\": \"订单\", \"type\": \"text\", \"ref\": \"orders\"},\n          {\"key\": \"actualQty\", \"label\": \"实际份数\", \"type\": \"integer\"}\n        ],\n        \"checks\": [\n          {\"when\": \"find(orders, r => r.id == orderId).status == '备好'\", \"message\": \"只有备好且尚未交付的订单可以交付\"},\n          {\"when\": \"actualQty >= 4 && actualQty <= 5\", \"message\": \"每单实际份数须为4至5份\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"orders\",\n            \"where\": \"id == orderId\",\n            \"set\": {\n              \"status\": \"'交付'\",\n              \"actualQty\": \"actualQty\",\n              \"amount\": \"actualQty * 3\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"deliveredAmount\",\n        \"label\": \"已交付订单的份数在4至5份之间，且金额为实际份数乘以3\",\n        \"when\": \"every(orders, r => r.status != '交付' || (r.actualQty >= 4 && r.actualQty <= 5 && r.amount == r.actualQty * 3))\"\n      },\n      {\n        \"key\": \"validStatus\",\n        \"label\": \"订单状态只能是待配、备好或交付\",\n        \"when\": \"every(orders, r => r.status == '待配' || r.status == '备好' || r.status == '交付')\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"订单完整配货并交付\",\n        \"steps\": [\n          {\"action\": \"create\", \"input\": {\"id\": \"o1001\", \"orderNo\": \"HD-1001\"}, \"expect\": \"allowed\"},\n          {\"action\": \"ready\", \"input\": {\"orderId\": \"o1001\"}, \"expect\": \"allowed\"},\n          {\"action\": \"deliver\", \"input\": {\"orderId\": \"o1001\", \"actualQty\": 5}, \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"同一订单不能重复交付\",\n        \"steps\": [\n          {\"action\": \"create\", \"input\": {\"id\": \"o1002\", \"orderNo\": \"HD-1002\"}, \"expect\": \"allowed\"},\n          {\"action\": \"ready\", \"input\": {\"orderId\": \"o1002\"}, \"expect\": \"allowed\"},\n          {\"action\": \"deliver\", \"input\": {\"orderId\": \"o1002\", \"actualQty\": 4}, \"expect\": \"allowed\"},\n          {\"action\": \"deliver\", \"input\": {\"orderId\": \"o1002\", \"actualQty\": 5}, \"expect\": \"denied\"}\n        ]\n      },\n      {\n        \"name\": \"少于4份不能交付\",\n        \"steps\": [\n          {\"action\": \"create\", \"input\": {\"id\": \"o1003\", \"orderNo\": \"HD-1003\"}, \"expect\": \"allowed\"},\n          {\"action\": \"ready\", \"input\": {\"orderId\": \"o1003\"}, \"expect\": \"allowed\"},\n          {\"action\": \"deliver\", \"input\": {\"orderId\": \"o1003\", \"actualQty\": 3}, \"expect\": \"denied\"}\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 13318
+    }
+  ],
+  "pid": "p_20261219_150204",
+  "actions": [
+    [
+      "action.rules.create",
+      "登记订单"
+    ],
+    [
+      "action.rules.ready",
+      "标记备好"
+    ],
+    [
+      "action.rules.deliver",
+      "登记交付"
+    ]
+  ],
+  "roles": [
+    "配货员"
+  ],
+  "businessCheck": "passed",
+  "ms": 14827,
+  "knownTokens": 13511
+}

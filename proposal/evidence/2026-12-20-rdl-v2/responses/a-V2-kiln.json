@@ -1,0 +1,151 @@
+{
+  "rules": {
+    "title": "陶艺工坊烧制申请",
+    "summary": "学员提交作品名和正整数克重，费用按每件12元加每克2元计算；待审时仅提交人本人和窑主可见，窑主通过后其他学员才可见，且同一申请不能重复通过。",
+    "roles": ["学员", "窑主"],
+    "tables": [
+      {
+        "key": "applications",
+        "label": "烧制申请",
+        "fields": [
+          {"key": "workName", "label": "作品名", "type": "text", "default": ""},
+          {"key": "weightGrams", "label": "重量（克）", "type": "integer", "default": 0},
+          {"key": "feeYuan", "label": "费用（元）", "type": "integer", "default": 0},
+          {"key": "status", "label": "状态", "type": "text", "default": "待审"},
+          {"key": "owner", "label": "提交人", "type": "text", "default": ""}
+        ],
+        "read": ["学员", "窑主"],
+        "visibility": {
+          "authorField": "owner",
+          "wholeRoles": ["窑主"],
+          "roleWhen": [
+            {"roles": ["学员"], "field": "status", "values": ["已通过"]}
+          ]
+        }
+      }
+    ],
+    "actions": [
+      {
+        "key": "submitApplication",
+        "label": "提交烧制申请",
+        "roles": ["学员"],
+        "inputs": [
+          {"key": "workName", "label": "作品名", "type": "text"},
+          {"key": "weightGrams", "label": "重量（克）", "type": "integer"}
+        ],
+        "checks": [
+          {"when": "nonBlank(workName)", "message": "请填写作品名"},
+          {"when": "weightGrams > 0", "message": "重量必须是正整数克"}
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "table": "applications",
+            "values": {
+              "workName": "workName",
+              "weightGrams": "weightGrams",
+              "feeYuan": "12 + 2 * weightGrams",
+              "status": "待审",
+              "owner": "actorId"
+            }
+          }
+        ]
+      },
+      {
+        "key": "approveApplication",
+        "label": "通过烧制申请",
+        "roles": ["窑主"],
+        "inputs": [
+          {"key": "applicationId", "label": "待审申请", "type": "text", "ref": "applications"}
+        ],
+        "checks": [
+          {
+            "when": "exists(applications, r => r.id == applicationId && r.status == '待审')",
+            "message": "只有待审申请可以通过，且不能重复通过"
+          }
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "table": "applications",
+            "where": "id == applicationId",
+            "set": {"status": "已通过"}
+          }
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "key": "feeFormula",
+        "label": "费用按每件12元加每克2元计算",
+        "when": "every(applications, r => r.feeYuan == 12 + 2 * r.weightGrams)"
+      },
+      {
+        "key": "validStatus",
+        "label": "申请状态只能是待审或已通过",
+        "when": "every(applications, r => r.status == '待审' || r.status == '已通过')"
+      }
+    ],
+    "examples": [
+      {
+        "name": "学员提交后由窑主通过",
+        "steps": [
+          {
+            "action": "submitApplication",
+            "actor": "studentA",
+            "role": "学员",
+            "input": {"id": "app1", "workName": "青釉茶杯", "weightGrams": 500},
+            "expect": "allowed"
+          },
+          {
+            "action": "approveApplication",
+            "actor": "ownerLin",
+            "role": "窑主",
+            "input": {"applicationId": "app1"},
+            "expect": "allowed"
+          }
+        ]
+      },
+      {
+        "name": "非法重量被拒绝、非窑主不能通过且不能重复通过",
+        "steps": [
+          {
+            "action": "submitApplication",
+            "actor": "studentA",
+            "role": "学员",
+            "input": {"id": "appBad", "workName": "空重作品", "weightGrams": 0},
+            "expect": "denied"
+          },
+          {
+            "action": "submitApplication",
+            "actor": "studentA",
+            "role": "学员",
+            "input": {"id": "app2", "workName": "红泥小碗", "weightGrams": 300},
+            "expect": "allowed"
+          },
+          {
+            "action": "approveApplication",
+            "actor": "studentB",
+            "role": "学员",
+            "input": {"applicationId": "app2"},
+            "expect": "denied"
+          },
+          {
+            "action": "approveApplication",
+            "actor": "ownerLin",
+            "role": "窑主",
+            "input": {"applicationId": "app2"},
+            "expect": "allowed"
+          },
+          {
+            "action": "approveApplication",
+            "actor": "ownerLin",
+            "role": "窑主",
+            "input": {"applicationId": "app2"},
+            "expect": "denied"
+          }
+        ]
+      }
+    ]
+  }
+}

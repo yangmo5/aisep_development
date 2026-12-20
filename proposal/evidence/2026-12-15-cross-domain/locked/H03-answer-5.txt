@@ -1,0 +1,78 @@
+{
+  "obligations": [
+    {
+      "id": "obl.retain-operation-log",
+      "clauseIds": ["clause.source.user.intakeAnswers.144.151"],
+      "kind": "behavior",
+      "actors": ["System"],
+      "summary": "Retain operation-log records for the segment workflow.",
+      "constraint": "Operation-log entries must be preserved rather than discarded.",
+      "sourceQuote": "保留操作日志。"
+    },
+    {
+      "id": "obl.new-segment-version-one",
+      "clauseIds": ["clause.source.user.intakeAnswers.151.189"],
+      "kind": "behavior",
+      "actors": ["System"],
+      "summary": "Initialize a newly created segment at version 1.",
+      "constraint": "The initial version of every newly created segment must be 1.",
+      "sourceQuote": "新建版本1"
+    },
+    {
+      "id": "obl.version-increment-on-change",
+      "clauseIds": ["clause.source.user.intakeAnswers.151.189"],
+      "kind": "invariant",
+      "actors": ["System"],
+      "summary": "Increase the segment version by one for every modification or status change.",
+      "constraint": "Each accepted modification event or status transition must increase the current version by exactly 1.",
+      "sourceQuote": "修改或变更状态每次加1"
+    },
+    {
+      "id": "obl.reject-stale-save-without-overwrite",
+      "clauseIds": ["clause.source.user.intakeAnswers.151.189"],
+      "kind": "behavior",
+      "actors": ["System"],
+      "summary": "Reject saves made against an outdated version without overwriting stored data.",
+      "constraint": "When a save is based on an outdated version, it must be refused and the currently stored segment data must remain unchanged.",
+      "sourceQuote": "过期保存拒绝覆盖"
+    },
+    {
+      "id": "obl.return-reason-and-log-no-extra-version",
+      "clauseIds": ["clause.source.user.intakeAnswers.151.189"],
+      "kind": "invariant",
+      "actors": ["System"],
+      "summary": "Do not create a separate version increment merely for recording a return reason or an operation-log entry.",
+      "constraint": "Recording a return reason or appending an operation-log entry must not by itself add another version increment.",
+      "sourceQuote": "原因和日志不另增版本"
+    }
+  ],
+  "gaps": [],
+  "knowledgeQuestions": [],
+  "decisions": [
+    {
+      "text": "Use version-based optimistic concurrency: include the version on which an edit is based, accept the save only when it matches the stored current version, and otherwise reject it with a conflict indication while leaving stored data unchanged.",
+      "rationale": "This implements the explicit rejection and non-overwrite rule for outdated saves without changing which users may edit.",
+      "sourceQuote": "过期保存拒绝覆盖"
+    },
+    {
+      "text": "Treat each accepted save that changes editable segment data and each workflow status transition as one incrementing event; return-reason entry or log append alone does not increment the version.",
+      "rationale": "The source requires one increment per modification or status change while excluding reasons and logs from creating additional versions.",
+      "sourceQuote": "修改或变更状态每次加1"
+    },
+    {
+      "text": "Append operation-log entries for workflow actions and data changes, preserving them as audit history; appending an entry alone does not produce another version increment.",
+      "rationale": "The source requires operation logs to be retained and separately states that logs do not create versions.",
+      "sourceQuote": "保留操作日志。"
+    }
+  ],
+  "clauseStatuses": [
+    {
+      "clauseId": "clause.source.user.intakeAnswers.144.151",
+      "status": "covered"
+    },
+    {
+      "clauseId": "clause.source.user.intakeAnswers.151.189",
+      "status": "covered"
+    }
+  ]
+}

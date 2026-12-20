@@ -1,0 +1,316 @@
+import {canonicalHash} from '../../identity-core.mjs';
+import {isSafeSpaceId} from '../schema.mjs';
+import {validateDraft} from '../drafting/draft-schema.mjs';
+import {checkCanonicalNarrative, isCanonicalEnglish} from '../drafting/draft-language.mjs';
+import {compileDraft} from '../drafting/draft-compiler.mjs';
+import {validateCompiledSpace} from '../drafting/draft-gate.mjs';
+import {normalizeUsage} from '../drafting/draft-runner.mjs';
+import {gateCandidate} from '../incremental-composition/gate.mjs';
+import {validateStagedRepairInput, validateStagedRepairBoundary} from './staged-repair.mjs';
+import {parseStagedRepairPatch} from './staged-repair-patch.mjs';
+import {assembleStagedRepairFlatPatch} from './staged-repair-flat-patch.mjs';
+import {buildLocalRepairPlanMessages, validateLocalRepairPlan} from './local-repair-contracts.mjs';
+import {buildLocalRepairPacketV2, buildLocalRepairMessagesV2} from './local-repair-contracts-v2.mjs';
+
+export const LOCAL_REQUIREMENTS_REPAIR_V2_SCHEMA = 'aisep-requirements-local-repair-run/2';
+const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+  && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+const clone = value => structuredClone(value);
+const freeze = value => {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
+  Object.values(value).forEach(freeze); return Object.freeze(value);
+};
+const immutable = value => freeze(clone(value));
+const fail = (code, message, diagnostics = []) => {throw Object.assign(new Error(message), {code, diagnostics});};
+const compositionBudgets = Object.freeze({maxCandidates: 4096, maxMaterializations: 4096,
+  maxClosureChecks: 1_000_000, maxTrajectorySteps: 65_536});
+
+function positiveLimit(value, fallback, ceiling = Number.MAX_SAFE_INTEGER) {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || value < 1) fail('AGENTS_LOCAL_REPAIR_LIMIT_INVALID', 'Local repair limits must be positive safe integers.');
+  return Math.min(value, ceiling);
+}
+function limitsFor(limits) {
+  if (!plain(limits)) fail('AGENTS_LOCAL_REPAIR_LIMIT_INVALID', 'Local repair limits must be an object.');
+  return {
+    maxCalls: positiveLimit(limits.maxCalls ?? limits.maxWorkerCalls, 4, 4),
+    maxJobs: positiveLimit(limits.maxJobs, 3, 3),
+    timeoutMs: positiveLimit(limits.timeoutMs, 600000, 600000),
+    maxRequestChars: positiveLimit(limits.maxRequestChars, 262144),
+    maxContextChars: positiveLimit(limits.maxContextChars, 262144),
+    plannerMaxTokens: positiveLimit(limits.plannerMaxTokens, 16384, 16384),
+    repairMaxTokens: positiveLimit(limits.repairMaxTokens, 32768, 32768),
+  };
+}
+function errorDiagnostics(error, jobId) {
+  const items = error?.diagnostics?.length ? error.diagnostics
+    : error?.composition?.diagnostic ? [error.composition.diagnostic]
+      : [{code: typeof error?.code === 'string' ? error.code : 'AGENTS_LOCAL_REPAIR_FAILED',
+        message: typeof error?.code === 'string' ? error.message : 'The isolated local repair could not complete.'}];
+  return clone(items).map(item => ({...item, ...(jobId ? {jobId} : {})}));
+}
+function numericUsage(value) {
+  if (!plain(value)) return null;
+  return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => {
+    if (typeof item === 'number' && Number.isFinite(item) && item >= 0) return [[key, item]];
+    const nested = numericUsage(item);
+    return nested && Object.keys(nested).length ? [[key, nested]] : [];
+  }));
+}
+function totalUsage(calls) {
+  const total = normalizeUsage(null);
+  for (const {usage} of calls) for (const key of Object.keys(total)) {
+    if (typeof usage[key] === 'number') total[key] = (total[key] ?? 0) + usage[key];
+  }
+  return total;
+}
+function strictPlan(content) {
+  try {return parseStagedRepairPatch(content);} catch (error) {
+    fail('AGENTS_LOCAL_REPAIR_PLAN_INVALID', 'The local plan must be one strict JSON object without duplicate keys.', error.diagnostics);
+  }
+}
+function needsContext(value) {
+  if (!Object.hasOwn(value, 'status')) return null;
+  if (value.status === 'no-change') return null;
+  if (Object.keys(value).length !== 3 || value.status !== 'needs-context' || !Array.isArray(value.objectIds)
+    || value.objectIds.length < 1 || value.objectIds.length > 32 || new Set(value.objectIds).size !== value.objectIds.length
+    || value.objectIds.some(id => !isSafeSpaceId(id)) || typeof value.reason !== 'string' || !value.reason.trim()
+    || value.reason.length > 2000 || !isCanonicalEnglish(value.reason)) {
+    fail('AGENTS_LOCAL_REPAIR_RESPONSE_INVALID', 'A needs-context response requires exactly status, unique objectIds and an English reason.');
+  }
+  return clone(value);
+}
+function noChange(value) {
+  if (value.status !== 'no-change') return null;
+  if (Object.keys(value).length !== 2 || !Object.hasOwn(value, 'reason') || typeof value.reason !== 'string'
+    || !value.reason.trim() || value.reason.length > 2000 || !isCanonicalEnglish(value.reason)) {
+    fail('AGENTS_LOCAL_REPAIR_RESPONSE_INVALID', 'A no-change response requires exactly status and a bounded nonempty English reason.');
+  }
+  return clone(value);
+}
+function assertPatchOwnership(patch, job) {
+  const allowed = new Set(job.editableObjectIds), queries = new Set(job.allowedNewQueryIds);
+  for (const [key, idKey] of [['actionUpdates', 'actionId'], ['entityFieldAdditions', 'entityId'], ['queryReplacements', 'id']]) {
+    for (const operation of Array.isArray(patch[key]) ? patch[key] : []) {
+      if (!allowed.has(operation?.[idKey])) fail('AGENTS_LOCAL_REPAIR_WRITE_OUTSIDE_JOB', 'The worker patch attempted a write outside its unique job ownership.');
+    }
+  }
+  for (const query of Array.isArray(patch.newQueries) ? patch.newQueries : []) {
+    if (!queries.has(query?.id)) fail('AGENTS_LOCAL_REPAIR_WRITE_OUTSIDE_JOB', 'The worker patch attempted a new query outside its unique job ownership.');
+  }
+}
+
+// All native checks consume the complete staged draft, never a worker projection.
+function validateNativeDraft(draft, input, now) {
+  const checked = validateDraft(draft, {inputText: input.packet.text, requireProposedAssignment: true});
+  const language = checkCanonicalNarrative(draft);
+  if (!checked.valid || language.length) fail('AGENTS_LOCAL_REPAIR_NATIVE_INVALID', 'The assembled draft failed native schema or English narrative validation.',
+    [...checked.diagnostics, ...language]);
+  const compiled = compileDraft(draft, {now});
+  if (!plain(compiled.space) || compiled.diagnostics?.length) fail('AGENTS_LOCAL_REPAIR_COMPILE_INVALID', 'The assembled draft failed deterministic native compilation.', compiled.diagnostics ?? []);
+  const native = validateCompiledSpace(compiled.space);
+  if (!native.ok) fail('AGENTS_LOCAL_REPAIR_NATIVE_INVALID', 'The complete assembled Space failed its native gates.', native.diagnostics);
+  if (compiled.space.decisions?.length) fail('AGENTS_REPAIR_AUTHORITY_INVALID', 'A local repair proposal cannot contain accepted decisions.');
+  const admission = gateCandidate(compiled.space, {budgets: compositionBudgets,
+    previousQueryIds: new Set(), previousConstraintIds: new Set(), sharedFields: new Set()});
+  return {space: compiled.space, validation: {ok: true, diagnostics: [], warnings: [...(compiled.warnings ?? []), ...(native.warnings ?? [])],
+    admission, candidates: native.candidates, obligations: native.obligations}};
+}
+
+/**
+ * Version 2 adds peer responsibility and program-derived typed handoffs to the
+ * opt-in rejected-proposal experiment. Full drafts and prior worker transcripts
+ * stay internal. A no-change contribution never resolves a diagnostic.
+ * Nothing here accepts, persists, approves or completes application generation.
+ */
+export async function runLocalRequirementsRepairV2({text, packet, draft, findings, editableObjectIds, allowedNewQueryIds = [],
+  workers, limits = {}, signal, onEvent} = {}) {
+  const started = Date.now(), jobs = [], diagnostics = [], modelCalls = [];
+  const liveInput = {text, packet, draft, findings, editableObjectIds, allowedNewQueryIds};
+  let config, input, inputHash, plan = null, validation = null, boundary = null, activeJob = null;
+  let calls = 0, timer, abortHandler, stopReason, pendingTransport = null, telemetryComplete = true;
+  const controller = new AbortController();
+  let rejectStopped;
+  const stopped = new Promise((resolve, reject) => {rejectStopped = reject;});
+  stopped.catch(() => {});
+  const stop = (code, message) => {
+    if (stopReason) return;
+    stopReason = Object.assign(new Error(message), {code});
+    controller.abort(); rejectStopped(stopReason);
+  };
+  const check = () => {
+    if (signal?.aborted) stop('AGENTS_ABORTED', 'Local requirements repair was cancelled.');
+    if (config && Date.now() - started >= config.timeoutMs) stop('AGENTS_DEADLINE_EXCEEDED', 'The whole local repair deadline elapsed.');
+    if (stopReason) throw stopReason;
+    if (inputHash) {
+      let current;
+      try {current = canonicalHash(liveInput);} catch {}
+      if (current !== inputHash) fail('AGENTS_LOCAL_REPAIR_STALE_INPUT', 'The caller changed the pinned source, draft, findings or edit scope.');
+    }
+  };
+  const bounded = async operation => {
+    check();
+    const result = await Promise.race([Promise.resolve().then(() => {check(); return operation();}), stopped]);
+    check(); return result;
+  };
+  const emit = async event => {
+    check();
+    if (onEvent) await bounded(() => onEvent(immutable(event)));
+    check();
+  };
+  const result = (ok, candidateDraft = null, candidateSpace = null) => ({
+    schema: LOCAL_REQUIREMENTS_REPAIR_V2_SCHEMA, status: ok ? 'candidate' : 'blocked', ok,
+    approvalGranted: false, candidateAccepted: false, completeGeneration: false, findingResolution: 'not-evaluated',
+    sourceHash: input?.packet.source.textHash ?? null, originalDraftHash: input?.draftHash ?? null,
+    plan: clone(plan), jobs: clone(jobs), diagnostics: clone(diagnostics), validation: clone(validation), boundary: clone(boundary),
+    draft: ok ? clone(candidateDraft) : null, space: ok ? clone(candidateSpace) : null,
+    stats: {workerCalls: calls, elapsedMs: Date.now() - started},
+    meta: {usage: totalUsage(modelCalls), modelCalls: clone(modelCalls), telemetryComplete},
+  });
+  const call = async (phase, messages, jobId = null) => {
+    check();
+    const maxTokens = phase === 'planner' ? config.plannerMaxTokens : config.repairMaxTokens;
+    // Native transport independently budgets the complete request, including its
+    // exact provider selection. This coordinator also rejects before dispatch.
+    const request = {messages: clone(messages), tools: [], options: {temperature: 0.1, responseFormat: 'json_object', maxTokens}};
+    const requestChars = JSON.stringify(request).length;
+    if (requestChars > config.maxRequestChars) fail('AGENTS_LOCAL_REPAIR_CONTEXT_BUDGET_EXCEEDED', 'The complete local request exceeds its explicit budget; no context was truncated.');
+    if (calls >= config.maxCalls) fail('AGENTS_CALL_BUDGET_EXCEEDED', 'The whole local repair model-call budget is exhausted.');
+    await emit({type: 'local-worker-started', phase, jobId, requestChars});
+    const evidence = {phase, jobId, request, requestChars, response: null, usage: normalizeUsage(null), rawUsage: null, error: null};
+    calls += 1; modelCalls.push(evidence);
+    try {
+      pendingTransport = Promise.resolve().then(() => {
+        check(); return workers.localRepairChat({phase, jobId, messages: immutable(messages), maxTokens, signal: controller.signal});
+      }).then(response => {
+        evidence.response = {content: typeof response?.content === 'string' ? response.content : null,
+          reasoningContent: typeof response?.reasoningContent === 'string' ? response.reasoningContent : null,
+          requestId: typeof response?.requestId === 'string' ? response.requestId : null,
+          finishReason: typeof response?.finishReason === 'string' ? response.finishReason : null};
+        evidence.usage = normalizeUsage(response?.usage); evidence.rawUsage = numericUsage(response?.usage);
+        return response;
+      }, error => {
+        if (error?.localRepairEvidence) {
+          const raw = error.localRepairEvidence;
+          evidence.response = clone(raw.response); evidence.usage = clone(raw.usage); evidence.rawUsage = clone(raw.rawUsage);
+          if (raw.telemetryComplete === false) telemetryComplete = false;
+        }
+        throw error;
+      });
+      pendingTransport.catch(() => {});
+      const response = await Promise.race([pendingTransport, stopped]);
+      pendingTransport = null;
+      check();
+      if (typeof response?.content !== 'string') fail('AGENTS_LOCAL_REPAIR_RESPONSE_INVALID', 'A local worker must return model response content.');
+      return evidence;
+    } catch (error) {
+      evidence.error = errorDiagnostics(error)[0]; throw error;
+    }
+  };
+
+  try {
+    config = limitsFor(limits);
+    if (!workers || typeof workers.localRepairChat !== 'function') fail('AGENTS_WORKERS_INVALID', 'Local repair needs its narrowly scoped localRepairChat worker transport.');
+    if (onEvent !== undefined && typeof onEvent !== 'function') fail('AGENTS_LOCAL_REPAIR_EVENT_INVALID', 'onEvent must be an awaited event function.');
+    abortHandler = () => stop('AGENTS_ABORTED', 'Local requirements repair was cancelled.');
+    signal?.addEventListener('abort', abortHandler, {once: true});
+    timer = setTimeout(() => stop('AGENTS_DEADLINE_EXCEEDED', 'The whole local repair deadline elapsed.'), config.timeoutMs);
+    check();
+    // Keep one authoritative immutable whole-source input. Contract builders
+    // defensively recheck it; staged drafts never become independent sources.
+    input = validateStagedRepairInput(liveInput);
+    inputHash = canonicalHash(liveInput);
+    const planner = await call('planner', buildLocalRepairPlanMessages({input}));
+    plan = validateLocalRepairPlan({input, plan: strictPlan(planner.response.content), maxJobs: config.maxJobs});
+    jobs.push(...plan.jobs.map(job => ({...clone(job), status: 'pending', findingResolution: 'not-evaluated', diagnostics: []})));
+    if (calls + jobs.length > config.maxCalls) fail('AGENTS_CALL_BUDGET_EXCEEDED', 'The complete plan cannot fit in the remaining whole-run call allowance.');
+    let staged = clone(input.draft), candidateSpace = null;
+    const now = new Date(started).toISOString(), completed = new Set(), completedJobs = [];
+    for (const job of jobs) {
+      activeJob = job;
+      check();
+      if (!job.dependsOn.every(id => completed.has(id))) fail('AGENTS_LOCAL_REPAIR_DEPENDENCY_BLOCKED', 'The local repair dependency order is not satisfied.');
+      job.status = 'running'; job.baseDraftHash = canonicalHash(staged);
+      const localPacket = buildLocalRepairPacketV2({input, plan, job: plan.jobs.find(item => item.id === job.id), stagedDraft: staged,
+        completedJobs, maxContextChars: config.maxContextChars});
+      job.packet = clone(localPacket);
+      const evidence = await call('repair', buildLocalRepairMessagesV2({packet: localPacket}), job.id);
+      job.response = clone(evidence.response); job.usage = clone(evidence.usage); job.rawUsage = clone(evidence.rawUsage);
+      const patch = parseStagedRepairPatch(evidence.response.content);
+      const request = needsContext(patch);
+      if (request) {
+        job.needsContext = request;
+        fail('AGENTS_LOCAL_REPAIR_NEEDS_CONTEXT', 'The worker requested missing context; the run is blocked without expanding scope.');
+      }
+      const unchanged = noChange(patch), before = clone(staged);
+      let assembled;
+      if (unchanged) {
+        job.noChange = unchanged;
+        job.modelOutput = {kind: 'worker-produced-no-change', response: unchanged, responseHash: canonicalHash(unchanged)};
+        assembled = {draft: clone(staged), assembledDraftHash: canonicalHash(staged), operationCount: 0, nodeCount: 0, expandedNodeCount: 0};
+        job.assembly = {kind: 'program-validated-unchanged-draft', baseDraftHash: job.baseDraftHash,
+          assembledDraftHash: assembled.assembledDraftHash, operationCount: 0, nodeCount: 0, expandedNodeCount: 0};
+      } else {
+        job.modelOutput = {kind: 'worker-produced-flat-patch', patch: clone(patch), patchHash: canonicalHash(patch)};
+        assertPatchOwnership(patch, job);
+        // The frozen codec's boundary helper requires a nonempty existing-object
+        // allowance. For a query-only owner, ownership validation above has
+        // already forbidden every action/entity/existing-query operation. Reuse
+        // the original validated allowance only for that codec precondition;
+        // model authority stays empty and new IDs remain exactly job-scoped.
+        assembled = assembleStagedRepairFlatPatch({input: {...input, draft: staged,
+          editableObjectIds: job.editableObjectIds.length ? job.editableObjectIds : input.editableObjectIds,
+          allowedNewQueryIds: job.allowedNewQueryIds}, patch});
+        job.assembly = {kind: 'program-assembled-full-draft', baseDraftHash: job.baseDraftHash,
+          assembledDraftHash: assembled.assembledDraftHash, operationCount: assembled.operationCount,
+          nodeCount: assembled.nodeCount, expandedNodeCount: assembled.expandedNodeCount};
+      }
+      const checked = validateNativeDraft(assembled.draft, input, now);
+      const stagedBoundary = validateStagedRepairBoundary({originalDraft: input.draft, repairedDraft: assembled.draft,
+        editableObjectIds: input.editableObjectIds, allowedNewQueryIds: input.allowedNewQueryIds});
+      if (!stagedBoundary.ok) fail('AGENTS_REPAIR_BOUNDARY_EXCEEDED', 'The assembled staged draft crossed the original full edit boundary.', stagedBoundary.diagnostics);
+      check();
+      staged = assembled.draft; candidateSpace = checked.space; validation = checked.validation;
+      job.validation = checked.validation; job.status = unchanged ? 'no-change' : 'repaired'; completed.add(job.id);
+      // Full transition drafts are internal verification material. Only actual
+      // schema/query additions derived by the packet builder reach consumers.
+      completedJobs.push({jobId: job.id, status: job.status, baseDraft: before, outputDraft: clone(staged)});
+      await emit({type: unchanged ? 'local-job-no-change' : 'local-job-repaired', jobId: job.id, baseDraftHash: job.baseDraftHash,
+        assembledDraftHash: assembled.assembledDraftHash, findingResolution: 'not-evaluated', approvalGranted: false});
+      activeJob = null;
+    }
+    check();
+    const final = validateNativeDraft(staged, input, now);
+    validation = final.validation; candidateSpace = final.space;
+    boundary = validateStagedRepairBoundary({originalDraft: input.draft, repairedDraft: staged,
+      editableObjectIds: input.editableObjectIds, allowedNewQueryIds: input.allowedNewQueryIds});
+    if (!boundary.ok) fail('AGENTS_REPAIR_BOUNDARY_EXCEEDED', 'The final proposal crossed the original full edit boundary.', boundary.diagnostics);
+    await emit({type: 'local-candidate-ready', draftHash: canonicalHash(staged), approvalGranted: false,
+      candidateAccepted: false, completeGeneration: false});
+    check();
+    return result(true, staged, candidateSpace);
+  } catch (error) {
+    if (pendingTransport) {
+      // Transport cancellation is bounded independently, so every dispatched
+      // native call gets its <=5s evidence flush before this run is finalized.
+      let flushTimer;
+      const finished = await Promise.race([pendingTransport.then(() => true, () => true), new Promise(resolve => {
+        flushTimer = setTimeout(() => resolve(false), 5000);
+      })]);
+      clearTimeout(flushTimer);
+      if (!finished) {
+        telemetryComplete = false;
+        diagnostics.push({code: 'AGENTS_LOCAL_REPAIR_TELEMETRY_INCOMPLETE', message: 'Dispatched local worker evidence did not finish within the cleanup allowance.'});
+      }
+    }
+    const failure = errorDiagnostics(error, activeJob?.id);
+    diagnostics.push(...failure);
+    if (activeJob) {activeJob.status = 'blocked'; activeJob.diagnostics.push(...failure);}
+    for (const job of jobs) if (job.status === 'pending') job.status = 'skipped';
+    validation = {ok: false, diagnostics: clone(diagnostics)};
+    return result(false);
+  } finally {
+    clearTimeout(timer); signal?.removeEventListener('abort', abortHandler); controller.abort();
+  }
+}
+

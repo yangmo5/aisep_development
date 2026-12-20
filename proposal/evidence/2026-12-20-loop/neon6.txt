@@ -1,0 +1,406 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+请审阅 AISEP 已落实的两个连接点，功能正确性代码审查，不做安全扫描。最多3个可由代码复现的问题，附最小反例，500字内。1 旧项目缺当前运行时签名相符回执时（未落盘/旧回执/损坏）提供用户主动重新核对。普通打开或普通试用POST均只读证据。合成数据隔离跑，绝不代用户确认，失败和不支持不循环。测试已有 POST 只改证据，当前签名、版号与项目，切项目、当场草稿不变。2 计时收费按用户已说清的旧单与新价分别用旧版合成数据造旧账，转到变更副本，已结、正在用、未开始，再验单独新账；客户可能反过来说未结用旧价。不做行业模板。附差异，审查漏测/错测或误报。
+--- old/server/requirements/space/hci/outcome-claims.mjs
++++ new/server/requirements/space/hci/outcome-claims.mjs
+@@ -2,3 +2,4 @@
+ // a model-written description, guards, example inputs or expected statuses.
+-import {fact,sourcePolicy,remainingFacts,quantityGate,sameGate} from './source-conditions.mjs';
++import {fact,assertedSources,remainingFacts,quantityGate,sameGate} from './source-conditions.mjs';
++import {stageAccessFacts,expectedStageProbes} from './source-stage-access.mjs';
+ import {quantityFacts} from './quantity-conditions.mjs';
+@@ -10,3 +11,3 @@
+ const replacement=/(?:改成|改为|改到|调整为|调整到|变为|换成|change(?:d)? to)\s*(?:第|满)?\s*(\d{1,5})\s*天/iu;
+-const timeRate=/每\s*(半小时|\d{1,3}\s*分钟)\s*(\d{1,6})\s*元/gu;
++const timeRate=/每\s*(半小时|\d{1,3}\s*分钟)\s*(?:单价|收费)?\s*(?:改收|调整为|改成|改为|收取|收)?\s*(\d{1,6})\s*元/gu;
+ 
+@@ -69,2 +70,21 @@
+ }
++// An explicitly retained old bill and the price for open work are two
++// independent decisions. Do not infer either from a revised formula alone.
++function rateHistory(prior,current,parts,ratePart){
++  const billing=parts.filter(p=>/(?:已结|结清|已付|还没结|未结|没结|旧[单账]|未付|原价|旧价|新价)/u.test(p.text));
++  if(!billing.length||!prior)return;
++  const closed=billing.filter(p=>/(?:已结|结清|已付)/u.test(p.text));
++  const pending=billing.filter(p=>/(?:还没结|未结|没结|未付)/u.test(p.text));
++  const retained=closed.length===1&&/(?:别动|不变|不动|不改|不调|不重算|保持原样|保留原价)[了的]?[。！!]?$/u.test(closed[0].text)&&
++    !/(?:不要|不能|不许|无需|不再)(?:保持|保留|不)/u.test(closed[0].text);
++  const target=pending[0]?.text??'';
++  const original=/按(?:照)?(?:原|旧)(?:价|单价|费率|标准)|沿用(?:原|旧)/u.test(target);
++  const updated=/按(?:照)?新(?:价|单价|费率|标准)|适用新/u.test(target);
++  const explicit=pending.length===1&&original!==updated&&!/别|不|禁止|不能|无需|不要|(?:除|另)外/u.test(target)&&
++    !billing.some(p=>p!==pending[0]&&p!==closed[0]&&p!==ratePart);
++  const choice=explicit?(original?'original':'updated'):'unknown';
++  const condition={...current.condition,previous:prior.condition,pending:choice};
++  return fact(billing[0],'timeChargeHistory',condition,!retained||!explicit||prior.uncertain||current.uncertain||
++    prior.condition.block!==current.condition.block||billing.some(p=>p.conditional||p.grouped),[ratePart,...billing]);
++}
+ function calendarClaims(sources){
+@@ -106,7 +126,6 @@
+ export function outcomeClaims(messages,existing=[]){
+-  const sources=messages.filter(s=>['user_stated','user_answer','user_confirmed','feedback'].includes(s?.kind)&&
+-    s.confirmed!==false&&s.role!=='assistant'&&typeof s.text==='string'&&s.text.trim()).map(sourcePolicy);
++  const sources=assertedSources(messages);
+   const asserted=sources.filter(s=>s.parts.length),all=asserted.map(s=>s.text).join('\n');
+   const parts=asserted.flatMap(s=>s.parts),results=calendarClaims(asserted);
+-  let volume,charge;
++  let volume,charge,history;
+   for(const {source,text,parts:clauses} of asserted){
+@@ -127,2 +146,3 @@
+     const timed=matches(timeRate);
++    const prior=charge;
+     if(timed.length&&/实际(?:使用|用时|时长)/u.test(all)){
+@@ -130,8 +150,11 @@
+       charge=fact(p,'timeCharge',{block,rate:Number(n),...recordedTimes(all)},ambiguous||p.conditional||p.grouped||timed.length!==1||!Number(n)||!block||block>120||
+-        !/(?:不足|不满).{1,10}(?:算|按)|向上取整|进位/u.test(all)||/折扣|封顶|阶梯|起步|加收|优惠/u.test(all));
+-    }else if(charge&&edit&&/单价|价格|元|计费|收费/u.test(text))charge.uncertain=true;
++        !/(?:不足|不满).{1,10}(?:算|按)|向上取整|进位/u.test(all)||/折扣|封顶|阶梯|起步|加收|优惠/u.test(all)||
++        /(?:不再|不能|不要|没有|不应|取消|禁止|不按|不收)/u.test(p.text)||!edit&&prior&&prior.condition.rate!==Number(n));
++      history=edit?rateHistory(prior,charge,clauses,p):null;
++    }else if(charge&&edit&&/单价|价格|元|计费|收费|费率|新价|原价/u.test(text))charge.uncertain=true;
++    if(history&&(charge?.uncertain||history.sourceId!==source.id&&edit))history.uncertain=true;
+   }
+   if(volume)results.push(volume);
+-  results.push(...quantityFacts(parts));
+-  if(charge&&/预约|预订|约时间/u.test(all))results.push(charge);
++  results.push(...quantityFacts(parts),...stageAccessFacts(sources));
++  if(charge&&/预约|预订|约时间/u.test(all))results.push(charge,...(history?[history]:[]));
+   const booking=bookingFacts(asserted);
+@@ -155,2 +178,4 @@
+   switch(kind){
++    case 'stageAccess':return expectedStageProbes(c);
++    case 'sameLabel':return {control:'unchanged',label:'same'};
+     case 'calendarBoundary':return {early:'denied',due:'allowed',later:'allowed',tomorrow:'allowed'};
+@@ -164,2 +189,6 @@
+     case 'timeCharge':return {first:c.rate,second:2*c.rate};
++    case 'timeChargeHistory':{
++      const rate=c.pending==='original'?c.previous.rate:c.rate;
++      return {completed:2*c.previous.rate,pending:2*rate,waiting:rate};
++    }
+     case 'releaseWindow':return {before:'denied',after:c.policy==='keep'?'denied':'allowed',
+--- old/server/requirements/space/hci/outcome-probes.mjs
++++ new/server/requirements/space/hci/outcome-probes.mjs
+@@ -4,2 +4,3 @@
+ import {clockInput,clientInputs} from '../../calendar.mjs';
++import {stageAccessProbe} from './stage-access-probe.mjs';
+ import {dateControl} from './calendar-gates.mjs';
+@@ -22,7 +23,6 @@
+ 
+-function tableFor(r,claim){
+-  const {candidate,space}=r,c=claim.condition;
++function operationTables({candidate,space}){
+   const tables=planLinkedRecords(candidate,space).filter(t=>t.key==='id'&&t.create.length);
+   const action=id=>candidate.model.actions.find(a=>a.id===id);
+-  const options=tables.map(t=>{
++  return tables.map(t=>{
+     const query=candidate.queryModule.queries.find(q=>q.id===t.queryId);
+@@ -40,2 +40,6 @@
+   });
++}
++
++function tableFor(r,claim){
++  const c=claim.condition,options=operationTables(r);
+   const table=one(options.filter(t=>c.action?t.updates.some(u=>clean(u.action.name)===clean(c.action)):
+@@ -135,2 +139,6 @@
+ }
++function carryHistory(r,previous,state){
++  try{return r.outcomeBaseline.carry(previous,state);}
++  catch(e){if(e.code==='TRIAL_CONTINUATION_INCOMPATIBLE')stop('incompatible','failed');throw e;}
++}
+ function history(r,claim,world,row){
+@@ -149,5 +157,3 @@
+   row.at='carry';
+-  let initial;
+-  try{initial=r.outcomeBaseline.carry(previous,before.state);}
+-  catch(e){if(e.code==='TRIAL_CONTINUATION_INCOMPATIBLE')stop('incompatible','failed');throw e;}
++  const initial=carryHistory(r,previous,before.state);
+   const after=session(r,b.t,[b.t.create,b.op],world,row,initial);
+@@ -211,3 +217,3 @@
+ 
+-function reservation(r,claim,world,row){
++function reservationSession(r,claim,world,row,initial){
+   const c=claim.condition,t=tableFor(r,claim),booking=t.create;
+@@ -223,3 +229,3 @@
+   if(![start,end,clock,...(actual?[actual]:[])].every(f=>f.valueType.kind==='integer'&&/分钟|min/iu.test(f.name)))stop('binding');
+-  const s=session(r,t,[booking,leave,...(begin?[begin]:[])],world,row);
++  const s=session(r,t,[booking,leave,...(begin?[begin]:[])],world,row,initial);
+   row.bound=true;row.operationId=leave.action.id;
+@@ -234,4 +240,5 @@
+   }
+-  function finish(id,a,minutes){
+-    if(begin)s.run(begin,id,{[actual.id]:a});
++  function arrive(id,a){if(begin)s.run(begin,id,{[actual.id]:a});}
++  function finish(id,a,minutes,started=false){
++    if(!started)arrive(id,a);
+     const result=s.run(leave,id,{[clock.id]:duration?minutes:a+minutes});
+@@ -241,2 +248,6 @@
+   }
++  return {s,t,book,finish,arrive,begin};
++}
++function reservation(r,claim,world,row){
++  const {t,book,finish,begin}=reservationSession(r,claim,world,row),c=claim.condition;
+   if(claim.kind==='timeCharge'){
+@@ -263,2 +274,33 @@
+ 
++// Construct three old records through the previous commands. Carry this
++// isolated world through the real version change, then bill the two open
++// records. The current user's own data is never used as an experiment.
++function chargeHistory(r,claim,world,row){
++  const c=claim.condition,previous=r.outcomeBaseline?.load();
++  const prior=previous&&outcomeClaims(previous.space.sources).find(x=>x.kind==='timeCharge');
++  if(!prior||prior.uncertain||!same(prior.condition,c.previous))stop('history');
++  row.at='old';
++  const a=reservationSession(previous,prior,world,row);
++  const oldFee=a.t.column(name=>amount.test(name));
++  const ids=['done','active','waiting'];
++  for(const [i,id] of ids.entries())a.book(id,date(i),720,900);
++  const start=a.begin?727:720;
++  const done=a.finish('done',start,c.block+1);
++  row.probes.completed=done[oldFee];
++  if(row.probes.completed!==2*c.previous.rate)stop('old-price');
++  a.arrive('active',start);
++  row.at='carry';
++  const initial=carryHistory(r,previous,a.s.state);
++  const b=reservationSession(r,claim,world,row,initial);
++  if(Boolean(a.begin)!==Boolean(b.begin))stop('history');
++  const fee=b.t.column(name=>amount.test(name));
++  for(const id of ids)check(same(a.s.visible(id),b.s.visible(id)),'history-changed');
++  for(const [key,id,duration,started] of [['pending','active',c.block+1,true],['waiting','waiting',c.block,false]]){
++    row.at=key;
++    row.probes[key]=b.finish(id,start,duration,started)[fee];
++    check(row.probes[key]===expectedOutcomes(claim.kind,c)[key],'amount');
++  }
++  row.at='completed';
++  check(same(b.s.visible('done'),done),'history-changed');
++}
+ export function runOutcome(r,claim,world,row){
+@@ -268,4 +310,6 @@
+   switch(claim.kind){
++    case 'stageAccess':stageAccessProbe(r,claim,operationTables(r),world,row);break;
+     case 'calendarBoundary':case 'quantityBoundary':boundary(r,claim,world,row);break;
+     case 'calendarHistory':history(r,claim,world,row);break;
++    case 'timeChargeHistory':chargeHistory(r,claim,world,row);break;
+     case 'quantityRange':case 'singleCompletion':case 'unitRate':checkQuantity(r,claim,world,row);break;
+--- old/server/index.mjs
++++ new/server/index.mjs
+@@ -43,3 +43,3 @@
+ import {readBusinessVersion, listBusinessVersions} from './requirements/space/hci/business-versions.mjs';
+-import { refreshBusinessEvidence, readPrototypeTrial, readPrototypeDetail, updatePrototypeTrial, checkPrototypeProcess } from './requirements/space/hci/prototype-trials.mjs';
++import { refreshBusinessEvidence, recheckBusinessEvidence, readPrototypeTrial, readPrototypeDetail, updatePrototypeTrial, checkPrototypeProcess } from './requirements/space/hci/prototype-trials.mjs';
+ import { readWorkbenchDependencies } from './requirements/space/hci/dependencies.mjs';
+@@ -4507,3 +4507,9 @@
+         if (method !== 'POST') throw new HttpError(405, 'method-not-allowed', 'method-not-allowed');
+-        sendJson(res, 200, updatePrototypeTrial(directory, target, await readJsonBody(req)));
++        if(url.searchParams.get('checks')==='business'){
++          if(url.searchParams.has('comparison')||url.searchParams.has('side')){
++            return sendJson(res,400,{error:'TRIAL_CHECK_TARGET',message:'Recheck the current prototype, not a preview.'});
++          }
++          return sendJson(res,200,recheckBusinessEvidence(directory,await readJsonBody(req)));
++        }
++        sendJson(res, 200, updatePrototypeTrial(directory, target, await readJsonBody(req),{readOnlyChecks:true}));
+       } catch (error) {
+--- old/ui/studio/project-summary.js
++++ new/ui/studio/project-summary.js
+@@ -5,3 +5,3 @@
+ // owner is the exact active trial, including a side-by-side candidate or a fork.
+-export function mountProjectSummary({log,el,tr,readVersion,locate}) {
++export function mountProjectSummary({log,el,tr,readVersion,locate,recheck}) {
+   const host=el('section',{class:'project-summary','data-testid':'project-understanding','aria-labelledby':'summary-title'});
+@@ -10,3 +10,4 @@
+   const main=el('dl'),detail=el('div',{id:'summary-detail',hidden:true});
+-  host.append(el('header',{},title,toggle),main,detail);
++  const evidence=el('div',{class:'summary-recheck',hidden:true,'aria-live':'polite'});
++  host.append(el('header',{},title,toggle),main,detail,evidence);
+   let owner,revision,prior,baseline,signature;
+@@ -82,3 +83,4 @@
+     if(!info){host.remove();return;}
+-    const next=JSON.stringify([working.hash,working.revision,preview,versions,info]);
++    const available=!preview&&recheck&&missingEvidence(trial.businessCheck);
++    const next=JSON.stringify([working.hash,working.revision,preview,versions,info,available?trial.businessCheck.subjectKey:null]);
+     if(signature===next){attach();return;}
+@@ -103,2 +105,25 @@
+     if(info.more.length)detail.append(el('ul',{},info.more.map(text=>el('li',{text}))));
++    evidence.hidden=!available;evidence.replaceChildren();
++    if(available){
++      const note=el('span',{text:tr('当前版本还没有核对结果。','No results for this version yet.')});
++      const label=tr('重新核对','Recheck');
++      const check=el('button',{type:'button',text:label,'data-testid':'recheck-rules',
++        title:tr('用样例核对当前规则，不改试用记录。','Check current rules using samples. Trial records stay unchanged.')});
++      check.addEventListener('click',async()=>{
++        if(check.disabled)return;
++        check.disabled=true;check.textContent=tr('核对中…','Checking…');
++        const subjectKey=trial.businessCheck.subjectKey;
++        try{
++          await recheck(project,working,subjectKey);
++          if(!check.isConnected&&host.isConnected&&owner===project&&host.dataset.version===working.hash&&
++            host.dataset.preview==='false'&&evidence.hidden&&document.activeElement===document.body){
++            title.tabIndex=-1;title.focus({preventScroll:true});
++          }
++        }catch(error){
++          if(check.isConnected)note.textContent=error.code==='TRIAL_STALE'?tr('版本已变，请刷新后再试。','Version changed. Refresh and try again.'):
++            tr('未能完成核对，请重试。','Check unavailable. Try again.');
++        }finally{check.disabled=false;check.textContent=label;}
++      });
++      evidence.append(note,check);
++    }
+     toggle.hidden=!info.more.length&&!extra.children.length;
+@@ -110 +135,7 @@
+ }
++
++export function missingEvidence(report){
++  return Boolean(report?.subjectKey&&report.status==='unmeasured'&&report.checks?.length&&
++    report.checks.every(c=>c.reason==='no-receipt')&&
++    report.checks.some(c=>!c.uncertain&&c.path!=='unverifiedClause'));
++}
+--- old/ui/studio/studio.js
++++ new/ui/studio/studio.js
+@@ -582,3 +582,3 @@
+   refs.prototype.before(refs.returnToCard,refs.choicePreview);
+-  refs.summary=mountProjectSummary({readVersion:(project,id)=>apiJson(spaceBase(project)+'/business-versions/'+encodeURIComponent(id)),log:refs.chat.querySelector('#hci-conversation-log'),el,tr,locate:locateTrialRule});
++  refs.summary=mountProjectSummary({recheck:recheckRules,readVersion:(project,id)=>apiJson(spaceBase(project)+'/business-versions/'+encodeURIComponent(id)),log:refs.chat.querySelector('#hci-conversation-log'),el,tr,locate:locateTrialRule});
+   conversation = mountRequirementsConversation({
+@@ -823,2 +823,16 @@
+ 
++async function recheckRules(project,working,subjectKey){
++  const identity=canvas;
++  const current=()=>identity===canvas&&identity?.project===project&&state.projectId===project&&state.projectContext===identity.context&&
++    !identity.rulePreview&&!state.comparison&&!state.loading&&sameStudioWorking(working,identity.working)&&identity.trial?.businessCheck?.subjectKey===subjectKey;
++  if(!current())return;
++  const {businessCheck}=await apiJson(spaceBase(project)+'/trials?checks=business',{
++    method:'POST',body:{working:{hash:working.hash,revision:working.revision},subjectKey}});
++  if(!current()||businessCheck?.subjectKey!==subjectKey)return;
++  // Update only the evidence for this specification. Leave any simultaneous
++  // role switch, open editor, focused field and the live data intact.
++  identity.trial.businessCheck=businessCheck;
++  syncProjectSummary();
++}
++
+ function syncProjectSummary(){
+--- old/tests/explicit-recheck.test.mjs
++++ new/tests/explicit-recheck.test.mjs
+@@ -0,0 +1,47 @@
++import test from 'node:test';import assert from 'node:assert/strict';
++import {join} from 'node:path';import {readFileSync,readdirSync,writeFileSync,existsSync} from 'node:fs';
++import {createTempDir,removeTempDir} from './helpers.mjs';
++import {startServer} from '../server/index.mjs';
++import {spaceDir,createSpaceRecord} from '../server/requirements/space/space-store.mjs';
++import {compileComposableRules} from '../server/core/composable-draft.mjs';
++import {compileDraft} from '../server/requirements/space/drafting/draft-compiler.mjs';
++import {missingEvidence} from '../ui/studio/project-summary.js';
++
++async function stale(t,{wrong=false,extra=''}={}){
++ const dataRoot=createTempDir('explicit-review-');t.after(()=>removeTempDir(dataRoot));
++ let calls=0;
++ const app=await startServer({dataRoot,port:0,env:{},loadEnv:false,modelClient:{defaultSelection:{},async chat(){calls++;throw Error('No model')}},engine:'v2',enableTitleGeneration:false,requirementsWorkflow:{mode:'workflow-v3'},unifiedIntake:true});
++ t.after(async()=>{await app.close();assert.equal(calls,0)});
++ const request=async(url,body,status=200)=>{const res=await fetch(app.baseUrl+url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const json=await res.json();assert.equal(res.status,status,JSON.stringify(json).slice(0,185));return json};
++ const {project}=await request('/api/projects',{title:'试用核对'},200);
++ const dir=app.store.projectDir(project.id),root='/api/projects/'+project.id+'/requirement-space/trials';
++ const spec={title:'登记',summary:'按件登记',tables:[{key:'orders',label:'配货单',fields:[{key:'num',label:'件数',type:'integer'}]}],actions:[{key:'save',label:'登记',inputs:[{key:'num',label:'件数',type:'integer'}],checks:[{when:`num >= 1 && num <= ${wrong?6:5}`,message:'数量不对'}],effects:[{op:'insert',table:'orders',values:{num:'num'}}]}],examples:[{name:'新建配货单',steps:[{action:'save',input:{id:'sample',num:1},expect:'allowed'}]}]};
++ const {space,diagnostics}=compileDraft(compileComposableRules('仓库装箱，填写件数，每笔至少1件，最多5件。'+extra,spec).draft);assert.deepEqual(diagnostics,[]);createSpaceRecord(dir,space);
++ const receipts=join(spaceDir(dir),'business-checks');const read=()=>request(root);
++ const trial=await read(),{working,businessCheck:{subjectKey},version,revision}=trial;
++ const body={working:{hash:working.hash,revision:working.revision},subjectKey};
++ const check=(patch={},status=200,query='')=>request(root+'?checks=business'+query,{...body,...patch},status);
++ const write=()=>request(root,{requestId:'save.today',kind:'command',version,expectedRevision:revision,actionId:'action.rules.save',input:{'rules.save.id':'R-77','rules.save.num':4}});
++ return {read,trial,check,receipts,write,subjectKey,body};
++}
++
++test('stale project: open and trial do not write or refresh checks; explicit recheck stores evidence only',async t=>{
++ const {read,trial,check,receipts,write,subjectKey,body}=await stale(t);
++ assert(missingEvidence(trial.businessCheck));assert.equal(existsSync(receipts),false);
++ assert.equal((await check({subjectKey:'a'.repeat(64)},409)).error,'TRIAL_STALE');
++ assert.equal((await check({working:{...body.working,revision:5}},409)).error,'TRIAL_STALE');
++ await check({},400,'&comparison=other&side=old');assert.equal(existsSync(receipts),false);
++ const written=await write();assert.equal(written.last.status,'allowed');assert(missingEvidence(written.businessCheck));
++ const before=await read();assert.deepEqual(before.businessCheck,written.businessCheck);assert.equal(existsSync(receipts),false);
++ const proof=await check();assert.equal(proof.businessCheck?.status,'passed');assert.equal(proof.businessCheck.subjectKey,subjectKey);
++ assert.equal(missingEvidence(proof.businessCheck),false);assert.deepEqual(await read(),{...before,businessCheck:proof.businessCheck});
++ assert.deepEqual(readdirSync(receipts),[subjectKey+'.json']);const file=join(receipts,subjectKey+'.json');
++ const recorded=readFileSync(file,'utf8');assert.deepEqual(await check(),proof);assert.equal(readFileSync(file,'utf8'),recorded);
++ writeFileSync(file,'{}');assert(missingEvidence((await read()).businessCheck));assert.equal(readFileSync(file,'utf8'),'{}');
++ assert.deepEqual((await check()).businessCheck,proof.businessCheck);
++});
++for(const [expected,options]of [['failed',{wrong:true}],['unmeasured',{extra:'登记后必须通知客户。'}]])test('a valid '+expected+' observation is not an invitation to retry forever',async t=>{
++ const {check,read}=await stale(t,options);const result=await check();assert.equal(result.businessCheck.status,expected);
++ assert.equal(missingEvidence((await read()).businessCheck),false);
++});
++
+ a user-requested recheck touches only evidence.
++// No trial row, role, form, history, business version or approval changes.
++export function recheckBusinessEvidence(projectDir,body){
++  const current=resolve(projectDir);
++  const {hash,revision}=workingIdentity(current.space);
++  const expected=checkBusinessRules(current,trialOperation,{directory:projectDir,readOnly:true});
++  if(!expected||expected.subjectKey!==body?.subjectKey||body?.working?.hash!==hash||body?.working?.revision!==revision){
++    throw fail(409,'TRIAL_STALE','This check belongs to a different working version.');
++  }
++  const businessCheck=checkBusinessRules(current,trialOperation,{directory:projectDir,save:true});
++  return {businessCheck};
+ }
+@@ -596,2 +618,3 @@
+     presentation: {id: presentation.id, version: presentation.version, hash: presentation.hash},
++    ...(space.id==='space.llm.collection'?{collectionEpoch:record.collectionEpoch??0}:{}),
+     ...(candidate.model.actions.some(clockInput)?{businessDate:localBusinessDate()}:{}),
+@@ -713,3 +736,3 @@
+     }
+-    return view(resolved,projectDir);
++    return view(resolved,projectDir,{readOnlyChecks:options?.readOnlyChecks});
+   }
+@@ -763,2 +786,5 @@
+   } else if (body.kind === 'reset') {
++    // Authoritative row IDs start again at one. Do not resolve an old
++    // reference to a replacement entry, even if every visible field matches.
++    if(resolved.space.id==='space.llm.collection')record.collectionEpoch=(record.collectionEpoch??0)+1;
+     delete record.examples;
+@@ -782,3 +808,3 @@
+     const before = canonicalHash(record.world);
+-    let result, declaration, practiceCheck, recordRef;
++    let result, declaration, practiceCheck, recordRef, ruleComparison;
+     if (body.kind === 'command') {
+@@ -907,2 +933,5 @@
+       }
++      if(target?.comparison && target.side==='new'){
++        ruleComparison=compareTrialAction(resolved,acting,declaration,input,result,carryTrial);
++      }
+       record.world = result.state;
+@@ -928,3 +957,3 @@
+     record.inputOwners = {...(record.inputOwners ?? {}), [declaration.id]: persona?.personaId ?? null};
+-    record.last = {...entry, ...(body.kind === 'query' && result.status === 'allowed' ? {rows: result.rows} : {})};
++    record.last = {...entry, ...(ruleComparison?{ruleComparison}:{}), ...(body.kind === 'query' && result.status === 'allowed' ? {rows: result.rows} : {})};
+     record.history.push(entry);
+@@ -935,3 +964,3 @@
+   writeJsonAtomic(file, record);
+-  return view(resolved,projectDir);
+-}
++  return view(resolved,projectDir,{readOnlyChecks:options?.readOnlyChecks});
++}
+
+现有核对选择约定:
+  const claims=deriveClaims({messages:r.space.sources}).filter(c=>!c.removal||r.space.id==='space.llm.workspace');
+  const outcomes=r.space.id==='space.llm.rules'?outcomeClaims(r.space.sources,claims):[];
+  const access=summaryAccessClaim(r.space);if(access)claims.push(access);
+  claims.push(...outcomes);
+  if(!claims.some(c=>c.decision==='specified'))return null;
+  const subjectKey=canonicalHash([claims.some(c=>c.removal)?'business-checks/removal-2':'business-checks/4',r.space.revision,r.record.version,r.specIdentity?.implementationHash??null,
+    r.candidate.model,r.candidate.queryModule??null,r.participants,r.context?.hash??r.context??null,claims,r.initial,...(outcomes.length?[r.space.presentation?.queryLabels??null,r.outcomeBaseline?.key??null]:[])]);
+  const local=canonicalHash([directory??null,subjectKey]);
+  const bindings=bindClaims({claims,candidate:r.candidate});
+  if(access)bindings.find(b=>b.id===access.id).bound=access.after!=='unknown';
+  const cases=planBusinessChecks({claims,bindings});
+  const expected=expectedChecks(r,cases,subjectKey);
+  if(execute===trialOperation&&directory){
+    const prior=readBusinessChecks(directory,subjectKey,expected);
+    if(prior&&same(prior.basis,claimBasis(claims)))return prior;
+  }
+  if(readOnly)return expected;
+  let result=execute===trialOperation?structuredClone(cache.get(local)):null;
+  if(!result){
+    const clock=performance.now();
+    result=withReplayValidationScope(()=>runBusinessChecks({resolved:r,cases,subjectKey,execute}));
+    result.elapsedMs=Math.round(performance.now()-clock);
+    result.basis=claimBasis(claims);
+    if(execute===trialOperation){if(cache.size>=64)cache.delete(cache.keys().next().value);cache.set(local,structuredClone(result));}
+  }
+  if(save&&directory&&execute===trialOperation)writeJsonAtomic(receiptPath(directory,subjectKey),result);
+  return result;
+}

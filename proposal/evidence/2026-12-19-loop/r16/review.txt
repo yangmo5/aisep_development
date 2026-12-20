@@ -1,0 +1,407 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第十六轮 T11，已有 V2 真实账号、同题留言和回复，增加“只有作者能删除自己的留言”并按原有确认入口生成 V3。仅考虑工作区本地生成器，原型角色权限在服务端使用同一个模型，页面按主键和账号显示操作。审核与删除可交错，审核教师不一定有发布权限。APP 初始生成和历史升级使用同一检查器，必须在已确认过的版本上运行。请从用户实际能遇到的角度找本轮差异中确凿的缺陷和未覆盖边界，尤其核对发布、同一父子关系、历史账号、预演来源和停写。区分确定问题与假设，具体指出最有价值的更改和相应回归。
+
+--- code\agent-v1\server\requirements\space\hci\record-target.mjs
++++ code\agent-v1\server\requirements\space\hci\record-target.mjs
+@@ -82,2 +82,18 @@
+   return owns?{id,fields}:null;
+ }
++
++// The deletion flag is an ordinary, checked write. Its effects on reads
++// and further commands are part of the same executable model.
++export function removedColumn(model,queries=model.queries){
++  const source='field.work.rows0',root=queries?.find(q=>q.source.id===source);
++  const candidates=required(root?.visibility).filter(t=>t.op==='not'&&t.arg?.op==='get'&&t.arg.record?.op==='variable'&&
++    t.arg.record.name===root.rowVariable&&/^flag\d+$/u.test(t.arg.fieldId)).map(t=>t.arg.fieldId);
++  if(candidates.length!==1)return null;
++  const [column]=candidates,action=model.actions.find(a=>a.id==='action.work.set0'+column);
++  const value=authorUpdate(action,source)?.fields[column];
++  if(value?.op!=='literal'||value.value!==true||model.actions.some(a=>a.id==='action.work.reset0'+column))return null;
++  return column;
++}
++export function removalAction(model){
++  const column=removedColumn(model);return column?'action.work.set0'+column:null;
++}
+
+--- code\agent-v1\server\requirements\space\hci\review-readback.mjs
++++ code\agent-v1\server\requirements\space\hci\review-readback.mjs
+@@ -2,5 +2,5 @@
+ // These functions have no access to saved trials. Every world below starts from
+ // the declared defaults. A failed probe cannot manufacture a passing example.
+-import {deriveClaims} from './business-claims.mjs';
++import {deriveClaims,matchesOwnerAction} from './business-claims.mjs';
+ import {flowRole,groupSlots} from '../flow.mjs';
+ import {canonicalHash} from '../../identity.mjs';
+@@ -99,13 +99,26 @@
+   // Derive visibility from the adopted words and declared example state, never
+   // from the query predicate or from replay output. Children follow the parent.
+-  const policy=deriveClaims({messages:space?.sources}).findLast(c=>['hiddenBefore','immediate'].includes(c.kind));
++  const claims=deriveClaims({messages:space?.sources});
++  const policy=claims.findLast(c=>['hiddenBefore','immediate'].includes(c.kind));
++  const removal=claims.findLast(c=>c.removal);
++  const deletes=removal?model.actions.filter(a=>/^action\.work\.set0flag\d+$/u.test(a.id)&&matchesOwnerAction(removal,a)):[];
++  if(removal&&deletes.length!==1)throw mismatchError('query.work.q0',trajectory.id);
++  const removed=new Set();
+   const reviewer=model?.roles.find(r=>r.name===policy?.reviewer)?.id;
+-  const approvals=model?.actions.filter(a=>/^action\.work\.set0flag\d+$/u.test(a.id)&&a.allowedRoles.includes(reviewer));
++  const approvals=model?.actions.filter(a=>/^action\.work\.set0flag\d+$/u.test(a.id)&&a.allowedRoles.includes(reviewer)&&!deletes.includes(a));
+   if(policy?.kind==='hiddenBefore'&&(!reviewer||approvals?.length!==1))throw mismatchError('query.work.q0',trajectory.id);
+   const flag=approvals?.[0]?.id.split('set0')[1];
+   const world=structuredClone(initial),expected=new Map();
+   for(const step of trajectory.steps){
+-    if(step.expect?.status==='allowed'&&step.expect.state)Object.assign(world,structuredClone(step.expect.state));
+-    else if(step.expect?.status!=='denied'||!step.expect.worldUnchanged)throw mismatchError(step.actionId,step.id);
++    if(step.expect?.status==='allowed'&&step.expect.state){
++      if(removal&&step.actionId===deletes[0].id){
++        // The intended target is in the declared command, independent of
++        // whatever row the generated flag or the query actually touches.
++        const key=step.input?.[deletes[0].inputFields[0].id];
++        if(!key||!world['field.work.rows0'].some(r=>r.id===key&&r.author===step.actorId))throw mismatchError(step.actionId,step.id);
++        removed.add(key);
++      }
++      Object.assign(world,structuredClone(step.expect.state));
++    }else if(step.expect?.status!=='denied'||!step.expect.worldUnchanged)throw mismatchError(step.actionId,step.id);
+   }
+   for(const query of queries){
+@@ -117,5 +130,5 @@
+       input:index==='0'?{}:{[parentKey]:parent??''},
+       rowsFor({actorId,actorRoles}){
+-        const visible=row=>policy?.kind!=='hiddenBefore'||actorRoles.includes(reviewer)||row[flag]===true||!!actorId&&row.author===actorId;
++        const visible=row=>!removed.has(row.id)&&(policy?.kind!=='hiddenBefore'||actorRoles.includes(reviewer)||row[flag]===true||!!actorId&&row.author===actorId);
+         if(index==='0')return rows.filter(visible);
+         if(!world['field.work.rows0'].some(r=>r.id===parent&&visible(r)))return [];
+
+--- code\agent-v1\server\requirements\space\hci\direct-release-compiler.mjs
++++ code\agent-v1\server\requirements\space\hci\direct-release-compiler.mjs
+@@ -1,2 +1,3 @@
++import {required as requiredTerms} from './record-target.mjs';
+ import {refreshBusinessEvidence} from './prototype-trials.mjs';
+ import {worksheetFormula,worksheetRates} from '../../../../ui/studio/trial-guide.js';
+@@ -414,11 +415,24 @@
+     // replacement decision from referencing the change. A display-only edit
+     // or a comment mentioning a query cannot serve as that evidence.
++    // A child can keep exactly the same stored fields and still depend on
++    // a new parent visibility rule. Require the reviewed query change and
++    // a declared change to its own store or a mandatory, keyed parent join.
++    const stores=new Set([operation.source?.id]);
++    if(space.id==='space.llm.workspace'&&operation.projection?.fields?.parentId){
++      for(const term of requiredTerms(operation.visibility)){
++        if(term.op!=='some'||term.collection?.op!=='field'||term.collection.id!=='field.work.rows0')continue;
++        const linked=requiredTerms(term.predicate).some(t=>t.op==='compare'&&t.operator==='eq'&&
++          t.left?.op==='get'&&t.left.fieldId==='id'&&t.left.record?.op==='variable'&&t.left.record.name===term.as&&
++          t.right?.op==='get'&&t.right.fieldId==='parentId'&&t.right.record?.op==='variable'&&t.right.record.name===operation.rowVariable);
++        if(linked)stores.add(term.collection.id);
++      }
++    }
+     const related=space.events?.findLast(event=>event.kind==='space-evolution-adopted'&&event.acceptedBy==='user'&&
+       event.changes?.some(c=>c.kind==='query'&&c.objectId===operation.id&&c.beforeHash!==c.afterHash&&event.reviewedChanges?.includes(c.id))&&
+-      event.changes?.some(c=>c.kind==='field'&&c.objectId===operation.source?.id&&c.beforeHash!==c.afterHash&&event.reviewedChanges?.includes(c.id)));
++      event.changes?.some(c=>c.kind==='field'&&stores.has(c.objectId)&&c.beforeHash!==c.afterHash&&event.reviewedChanges?.includes(c.id)));
+     const sourceId=related&&`source.evolution.${related.candidateId}`;
+     const reviewed=sourceId&&list(operation.sourceRefs).includes(sourceId)&&space.sources.some(s=>s.id===sourceId&&s.kind==='feedback')&&
+-      related.changes.filter(c=>c.kind==='query'&&c.objectId===operation.id||c.kind==='field'&&c.objectId===operation.source?.id)
+-        .every(c=>c.provenance?.sourceId===sourceId&&c.provenance?.origin==='user-stated');
++      related.changes.filter(c=>c.kind==='query'&&c.objectId===operation.id||c.kind==='field'&&stores.has(c.objectId))
++        .every(c=>c.provenance?.sourceId===sourceId&&c.provenance?.origin==='user-stated'&&related.reviewedChanges.includes(c.id));
+     const fresh=reviewed&&plans.some(item=>!item.viewFeedback&&!item.interaction&&item.span.sourceId===sourceId);
+     if (obligationForQuery.has(operation.id)&&!fresh) continue;
+
+--- code\agent-v1\server\harness\workspace-application.mjs
++++ code\agent-v1\server\harness\workspace-application.mjs
+@@ -1,2 +1,3 @@
++import {authorUpdate,removedColumn} from '../requirements/space/hci/record-target.mjs';
+ // Project a one-level workspace from the adopted specification. The browser
+ // knows routes and field bindings, never the policy evaluator or trial data.
+@@ -20,13 +21,13 @@
+   }
+   const root=queries.find(q=>q.index==='0');if(!root||operations.length!==queries.length+model.actions.length)return null;
++  const deleted=removedColumn(model,queryModule.queries);
+   for(const a of model.actions){
+     const match=/^action\.work\.(add|set|reset)(\d+)(flag\d+)?$/u.exec(a.id),route=routes.get(a.id);
+-    // A reversible operation restricted to the creator needs a personalized
+-    // control. Leave it to the existing author when the row UI cannot show it.
+-    if(match&&match[1]!=='add'&&JSON.stringify(a.guard).includes('"op":"actorId"'))return null;
+     if(!match||!valid(a)||route?.method!=='POST')return null;
+     const [,op,index,flag]=match,create=op==='add',q=queries.find(r=>r.index===index);
+     if(!q||a.entityId!==`entity.work.r${index}`||a.effects.length!==1||a.effects[0].fieldId!=='field.work.rows'+index||
+         !a.allowedRoles.every(role=>root.roles.includes(role)&&q.roles.includes(role))||(!create&&!q.columns.includes(flag)))return null;
++    const authorOnly=!create&&JSON.stringify(a.guard).includes('"op":"actorId"');
++    if(authorOnly&&(!q.columns.includes('author')||!authorUpdate(a,a.effects[0].fieldId)))return null;
+     const limits=directTextLimits(a);
+     const fields=a.inputFields.map(f=>({id:f.id,name:f.name,type:f.valueType.kind,column:f.id.split('.').at(-1),...limits[f.id]}));
+@@ -34,5 +35,6 @@
+         (!create&&fields.length!==1)||fields.some(f=>!['id','parentId',...q.columns].includes(f.column)))return null;
+     commands.push({id:a.id,name:a.name,roles:a.allowedRoles,path:route.path,method:route.method,fields,index,create,
+-      ...(!create?{flag,value:op==='set'}:{})});
++      ...(!create?{flag,value:op==='set'}:{}),...(authorOnly?{authorOnly:true}:{}),
++      ...(authorOnly&&q===root&&flag===deleted?{removal:true}:{})});
+   }
+   if(!queries.every(q=>commands.filter(c=>c.index===q.index&&c.create).length===1))return null;
+@@ -60,4 +62,5 @@
+     const hint=dlg.querySelector('p');hint.textContent=row?Object.keys(row).filter(k=>/^f\d+$/.test(k)||k==='author').map(k=>value(k,row[k])).join(' · '):'';
+     if(row&&duplicates.has(row.id))hint.textContent+=' · '+duplicates.get(row.id);
++    if(op.removal)hint.textContent+=t('。删除后，这条记录和关联内容将一起隐藏。',' · This entry and its related records will be hidden.');
+     hint.hidden=!hint.textContent;
+     for(const f of op.fields){
+@@ -101,4 +104,5 @@
+       if(k==='author')meta.append(el('b',v));
+       else if(typeof row[k]==='boolean'){
++        if(view.commands.some(c=>c.index===q.index&&c.removal&&c.flag===k))continue;
+         const status=label==='已通过'?(row[k]?'已通过':'待审核'):label+' · '+v;
+         meta.append(el('span',status,row[k]?'yes':'no'));
+@@ -106,5 +110,5 @@
+       else {const line=el('div',null,'work-text');if(fields.length>1)line.append(el('small',label));line.append(el('p',v));node.append(line);}
+     }
+-    for(const op of operations(q).filter(op=>!op.create&&row[op.flag]!==op.value))tools.append(button(op.name,()=>edit(op,row)));
++    for(const op of operations(q).filter(op=>!op.create&&row[op.flag]!==op.value&&(!op.authorOnly||principal?.actorId&&row.author===principal.actorId)))tools.append(button(op.name,()=>edit(op,row)));
+     if(expand){const b=button(t('查看详情','Details'),()=>{selected=row.id;notify();refresh().catch(()=>notify(unavailable,true));});b.setAttribute('aria-expanded',String(row.id===selected));tools.append(b);}
+     if(q===root&&duplicates.has(row.id))meta.append(el('small',duplicates.get(row.id)));
+
+--- code\agent-v1\server\requirements\space\hci\business-versions.mjs
++++ code\agent-v1\server\requirements\space\hci\business-versions.mjs
+@@ -141,7 +141,12 @@
+   const claims=deriveClaims({messages:space.sources}).filter(c=>c.decision==='specified');
+   const policy=claims.findLast(c=>['hiddenBefore','immediate'].includes(c.kind));
+-  if(!policy)return null;
++  const removal=claims.some(c=>c.removal);
++  if(!policy){
++    const writers=space.base.model.actions.find(a=>a.id==='action.work.add0')?.allowedRoles;
++    if(!removal||writers?.length!==1)return null;
++    return {writer:writers[0],reviewer:null,visible:true,approve:false,reviewerPost:null,removal:true};
++  }
+   const role=name=>space.base.model.roles.find(r=>r.name===name)?.id??null;
+-  return {writer:role(policy.author),reviewer:role(policy.reviewer),visible:policy.kind==='immediate',
++  return {...(removal?{removal:true}:{}),writer:role(policy.author),reviewer:role(policy.reviewer),visible:policy.kind==='immediate',
+     approve:policy.kind==='hiddenBefore'||!!policy.reviewAction,
+     reviewerPost:claims.findLast(c=>['direct','reviewedPost'].includes(c.kind))?.kind??null};
+
+--- code\agent-v1\server\engine2\business-release.mjs
++++ code\agent-v1\server\engine2\business-release.mjs
+@@ -11,5 +11,6 @@
+   const publication=input?.authority?.publication;
+   if(!input?.businessVersion||!publication||!input.applicationProfile)return null;
+-  const requiredCases=['empty','pending',...(publication.approve?['approved']:[]),...(publication.reviewerPost?['reviewer-post']:[]),'restart'];
++  const requiredCases=['empty','pending',...(publication.approve?['approved']:[]),...(publication.reviewerPost?['reviewer-post']:[]),
++    ...(publication.removal?['peer-cannot-remove','author-removed']:[]),'restart'];
+   return {businessVersion:input.businessVersion,requiredCases,oracleHash:canonicalHash([input.acceptanceBindings,publication,requiredCases])};
+ }
+
+--- code\agent-v1\server\core\desktop-publication-checks.mjs
++++ code\agent-v1\server\core\desktop-publication-checks.mjs
+@@ -6,4 +6,5 @@
+ import path from 'node:path';
+ import {randomUUID} from 'node:crypto';
++import {removedColumn} from '../requirements/space/hci/record-target.mjs';
+ import {spawn,spawnSync} from 'node:child_process';
+ import {once} from 'node:events';
+@@ -17,5 +18,5 @@
+ const service='rdl/generated/business-service.mjs';
+ const requireMatch=ok=>{if(!ok)throw Error('Missing desktop publication observation');};
+-async function observe(scaffold,policy,add,approve){
++async function observe(scaffold,policy,add,approve,remove){
+   const root=fs.mkdtempSync(path.join(os.tmpdir(),'aisep-readback-'));
+   const cwd=path.join(root,'application'),data=path.join(root,'db');
+@@ -32,5 +33,5 @@
+     }
+     const passwords=new Map();
+-    for(const [username,role] of [['writer',policy.writer],['reader',policy.writer],['reviewer',policy.reviewer]]){
++    for(const [username,role] of [['writer',policy.writer],['reader',policy.writer],...(policy.reviewer?[['reviewer',policy.reviewer]]:[])]){
+       const password='Desktop-'+randomUUID();passwords.set(username,password);
+       const result=spawnSync(process.execPath,['manage.mjs','user','add','--username',username,'--password',password,'--roles',role,'--data-dir',data],
+@@ -88,4 +89,17 @@
+       await check('reviewer-post',visible);
+     }
++    if(policy.removal){
++      // Confirm that the peer actually sees the chosen entry before checking
++      // the absence of the control. Then verify the writer can really use it.
++      await login('reader');const target=JSON.stringify(second),name=JSON.stringify(remove.name);
++      const controls=await page.eval(`(()=>{
++        const rows=[...document.querySelectorAll('.records .work-row')].filter(r=>r.querySelector('.work-text p')?.textContent===${target});
++        return [rows.length,rows.flatMap(r=>[...r.querySelectorAll('button')]).filter(b=>b.textContent===${name}).length];
++      })()`);
++      checks.push({caseId:'peer-cannot-remove',expected:[1,0],actual:controls});await logout();
++      await login('writer');await submit(remove,null,second);await until(`!${query}.includes(${target})`);
++      requireMatch((await page.eval(query)).includes(first));await logout();
++      visible.splice(visible.indexOf(second),1);await check('author-removed',visible);
++    }
+     await stop();await boot();await check('restart',visible);return checks;
+   }finally{
+@@ -96,11 +110,14 @@
+   }
+ }
+-export function registeredPublicationChecker({projectDir,packageDirectory,profile,specification,record}){
++export function registeredPublicationChecker({projectDir,packageDirectory,profile,specification,record,priorFixture}){
+   const {input,sha256:inputSha}=record,policy=input.authority?.publication;
+-  if(!policy?.writer||!policy.reviewer||policy.writer===policy.reviewer||!resolveBrowserPath())return null;
++  if(!policy?.writer||!policy.reviewer&&(!policy.removal||policy.approve||policy.reviewerPost)||policy.writer===policy.reviewer||!resolveBrowserPath())return null;
+   const basis=readReleaseBasis(projectDir,input,inputSha);if(!basis?.requiredCases)return null;
+-  const scaffold=buildApplicationScaffold({profile,specification,developmentInput:input});
++  const scaffold=buildApplicationScaffold({profile,specification,developmentInput:input,priorFixture});
+   const add=specification.model.actions.find(a=>a.id==='action.work.add0');
+-  const approvals=specification.model.actions.filter(a=>/^action\.work\.set0flag\d+$/u.test(a.id)&&a.allowedRoles.includes(policy.reviewer));
++  const column=removedColumn(specification.model,specification.queryModule?.queries);
++  const remove=column&&specification.model.actions.find(a=>a.id==='action.work.set0'+column);
++  if(policy.removal&&!remove)return null;
++  const approvals=specification.model.actions.filter(a=>/^action\.work\.set0flag\d+$/u.test(a.id)&&a.allowedRoles.includes(policy.reviewer)&&a!==remove);
+   if(!scaffold.prefilled||!add||!add.inputFields.some(f=>/^add0\.f\d+$/u.test(f.id))||
+     add.inputFields.some(f=>f.valueType.kind!=='text')||policy.approve&&approvals.length!==1)return null;
+@@ -112,5 +129,5 @@
+       files.every(f=>expected.some(e=>e.path===f.path&&f.sha256===e.sha256))&&unchanged());
+     const subject=applicationSubject(basis,binding.projectId,expected);
+-    const checks=await observe(scaffold,policy,add,approvals[0]);requireMatch(unchanged());
++    const checks=await observe(scaffold,policy,add,approvals[0],remove);requireMatch(unchanged());
+     return {checkerId:id,checkerHash,developmentInputSha256:inputSha,serviceHash:expected.find(f=>f.path===service).sha256,
+       checks:checks.map(c=>({...c,...subject,phase:'app',status:JSON.stringify(c.expected)===JSON.stringify(c.actual)?'passed':'failed'}))};
+
+--- code\agent-v1\server\core\generated-application-delivery.mjs
++++ code\agent-v1\server\core\generated-application-delivery.mjs
+@@ -8,5 +8,6 @@
+ import {registeredDesktopChecks} from './desktop-effect-checks.mjs';
+ import {canonicalHash,withValidatorSnapshot} from '../requirements/identity.mjs';
+-import {readCurrentDevelopmentInput} from './project-lifecycle.mjs';
++import {buildDevelopmentTaskPlan} from '../engine2/development-task-plan.mjs';
++import {changeFromPublication,readCurrentDevelopmentInput} from './project-lifecycle.mjs';
+ import {createApplicationDeliveryEvidence,verifyApplicationDeliveryFreshness} from '../engine2/application-delivery-evidence.mjs';
+ import {withRequirementsReleaseReadScope} from '../requirements/space/requirements-release.mjs';
+@@ -323,5 +324,10 @@
+   const registeredBusinessCheck=({projectId,packageDirectory})=>{
+     const {record,profile,specification,directory}=capture(projectId);
+-    return registeredPublicationChecker({projectDir:directory,packageDirectory,profile,specification,record});
++    // Reconstruct migrations from the exact same verified predecessor as
++    // the builder. The proposed application cannot supply its own baseline.
++    let priorFixture;
++    if(store.listRuns)changeFromPublication({store,projectId,runs:store.listRuns(projectId),inputRecord:record,specification,
++      plan:buildDevelopmentTaskPlan({developmentInput:record.input,specification}),onVerifiedPrevious:p=>{priorFixture=p;}});
++    return registeredPublicationChecker({projectDir:directory,packageDirectory,profile,specification,record,priorFixture});
+   };
+   return Object.freeze({registeredBusinessCheck,verifyCandidate,candidateEvidence,candidateFiles,acceptPublished,readFreshness,verifyRunningPublication,registeredChecks,registeredEffectChecks});
+
+--- code\agent-v1\server\core\application-upgrade-backup.mjs
++++ code\agent-v1\server\core\application-upgrade-backup.mjs
+@@ -5,4 +5,5 @@
+ import {DatabaseSync,backup} from 'node:sqlite';
+ import {createHash} from 'node:crypto';
++import {recordExtensions} from './record-extensions.mjs';
+ import {expectedApplicationSchema,observeApplicationSchemaDatabase} from './application-web-sqlite-schema.mjs';
+ 
+@@ -45,5 +46,6 @@
+ // The adopted HTTP operation schema also covers a table where every old
+ // record lacks the field. Do not require authors for untracked lists.
+-export function observeWorkspace(database,queries=[]){
++export function observeWorkspace(database,queries=[]){return observeRows(database,queries,[]);}
++function observeRows(database,queries,extensions){
+   const attributed=new Set(queries.flatMap(q=>{
+     const n=/^query\.work\.q(\d+)$/u.exec(q.operationId)?.[1];
+@@ -69,5 +71,13 @@
+         let items;try{items=JSON.parse(row.items);}catch{reject('DEPLOYMENT_LINK_UNRESOLVED');}
+         if(!Array.isArray(items))reject('DEPLOYMENT_LINK_UNRESOLVED');
+-        add([table,row.row_id,items]);
++        // Construct the expected post-upgrade state from the OLD snapshot.
++        // Never drop fields from the candidate or use it to choose defaults.
++        const change=extensions.find(e=>e.store==='field.work.rows'+n);
++        const expected=change?items.map(item=>{
++          if(!item||Object.keys(item).length!==change.previousKeys.length||!change.previousKeys.every(k=>Object.hasOwn(item,k))||
++              Object.keys(change.defaults).some(k=>Object.hasOwn(item,k)))reject('DEPLOYMENT_REHEARSAL_CHANGED_DATA');
++          return {...item,...change.defaults};
++        }):items;
++        add([table,row.row_id,expected]);
+         for(const item of items){
+           if(!key(item?.id)||ids.has(item.id))reject('DEPLOYMENT_LINK_UNRESOLVED');
+@@ -100,5 +110,5 @@
+ // The rehearsal never becomes the deployed database. The running app can still
+ // commit changes, so take a fresh final backup after the actual writer stops.
+-export async function rehearseUpgrade({database,schemaSql,directory,filename=path.basename(database),queries=[]},start){
++export async function rehearseUpgrade({database,schemaSql,directory,filename=path.basename(database),queries=[],models},start){
+   if(!filename||filename==='.'||filename==='..'||path.basename(filename)!==filename)throw Error('Invalid rehearsal database name.');
+   const expected=expectedApplicationSchema(schemaSql);
+@@ -111,4 +121,7 @@
+     await copyCommitted(database,snapshot,expected);
+     const workspace=observeWorkspace(snapshot,queries);
++    const extensions=workspace?recordExtensions(models?.previous,models?.next).filter(e=>/^field\.work\.rows\d+$/u.test(e.store)&&
++      Object.values(e.defaults).every(value=>typeof value==='boolean')):[];
++    const projected=extensions.length?observeRows(snapshot,queries,extensions):workspace;
+     // Exercise the actual recovery path before the new binary opens this copy.
+     await restoreUpgradeCopy({schema:'aisep-upgrade-backup/1',path:snapshot,bytes:fs.statSync(snapshot).size,sha256:await digest(snapshot)},copy);
+@@ -119,9 +132,10 @@
+     finally{db.close();}
+     if(!workspace)return {workspace:null};
+-    if(observeWorkspace(copy,queries)?.digest!==workspace.digest||!sameAccounts(snapshot,copy))reject('DEPLOYMENT_REHEARSAL_CHANGED_DATA');
++    if(observeWorkspace(copy,queries)?.digest!==projected.digest||!sameAccounts(snapshot,copy))reject('DEPLOYMENT_REHEARSAL_CHANGED_DATA');
+     const sourceChanged=observeWorkspace(database,queries)?.digest!==workspace.digest||!sameAccounts(snapshot,database);
+     const action=decideUpgrade({hasOldData:workspace.hasOldData,sourceChanged,ambiguousOwner:false,brokenLinks:false,rehearsed:true,restored:true});
+     if(action==='refresh-copy')reject('DEPLOYMENT_SOURCE_UPDATED');
+-    return {workspace,action,restoredCopy:true};
++    return {workspace,action,restoredCopy:true,...(extensions.length?{
++      appended:extensions.map(e=>({store:e.store,columns:Object.keys(e.defaults)}))}:{})};
+   }finally{
+     try{if(original)cleanup(parent,original);}finally{cleanup(parent,work);}
+
+--- code\agent-v1\server\core\project-generated-application-deployment.mjs
++++ code\agent-v1\server\core\project-generated-application-deployment.mjs
+@@ -10,4 +10,5 @@
+ import {launchGeneratedApplication,runGeneratedApplicationManagement} from './generated-application-process.mjs';
+ import {applicationModelEligibility} from './application-model-runtime.mjs';
++import {readReleasedRequirements} from '../requirements/space/hci/release-workbench.mjs';
+ import {readSpaceRecord} from '../requirements/space/space-store.mjs';
+ import {workingIdentity} from '../requirements/space/hci/governance.mjs';
+@@ -516,4 +517,19 @@
+   }};
+  }
++ // The deployment request carries only identity pins. Obtain row extensions
++ // from the actual installed and candidate releases, including stopped runs.
++ function workspaceModels(before,after){
++  const queries=after.profile.contract.http?.operations??[];
++  if(!queries.some(q=>q.operationId==='query.work.q0'))return;
++  const modelOf=snapshot=>{
++   const pin=snapshot.adoptedIdentity?.packageIdentity;
++   if(pin?.source!=='confirmed-space-release')return;
++   const bundle=readReleasedRequirements(snapshot.directory,pin.baselineId);
++   requireThat(bundle.hash===pin.releaseHash&&bundle.confirmation?.id===pin.baselineId&&bundle.confirmation.acceptedBy==='user'&&
++     bundle.packageV4?.pins?.specHash===pin.specHash,'DEPLOYMENT_CONTINUATION_INVALID','The confirmed workspace specification is unavailable.');
++   return bundle.packageV4.specification.model;
++  };
++  return {previous:modelOf(before),next:modelOf(after)};
++ }
+  async function preflight(snapshot,previous,operationId,{finalCopy=null}={}){
+   const stopped=Boolean(finalCopy);
+@@ -528,5 +544,6 @@
+   const report={stopped,from:previous.snapshot.revision,to:snapshot.revision,operationId,startedAt:new Date().toISOString()};
+   try{
+-   const trial=await rehearseUpgrade({database:finalCopy??file,filename:database.file,schemaSql:database.schemaSql,directory:root,queries:snapshot.profile.contract.http?.operations},async work=>{
++   const trial=await rehearseUpgrade({database:finalCopy??file,filename:database.file,schemaSql:database.schemaSql,directory:root,queries:snapshot.profile.contract.http?.operations,
++    models:workspaceModels(previous.snapshot,snapshot)},async work=>{
+     const options=applicationOptions(snapshot,work,()=>null);
+     const candidate=await launchGeneratedApplication(options);
+
+code/agent-v1/server/core/record-extensions.mjs
+40:         if(written?.op==='literal'&&written.value===next.presentation.surface.rateSchedule.length)
+41:           extensions.push({store,previousKeys:fields.slice(0,n).map(f=>f.id),defaults:{rateEdition:0},constraints});
+42:         continue;
+43:       }
+44:       if(store.startsWith('field.work.rows')&&next.id?.startsWith('space.llm.workspace')){
+45:         const idx=store.slice('field.work.rows'.length),add=next.actions.find(a=>a.id===`action.work.add${idx}`);
+46:         const insert=add?.effects.find(e=>e.fieldId===store)?.value?.right?.items?.[0]?.fields;
+47:         if(!insert)continue;
+48:         const defaults={};
+49:         for(const f of added){
+50:           const expr=insert[f.id];
+51:           if(f.id==='author'&&f.valueType.kind==='text'&&expr?.op==='actorId')defaults.author='';
+52:           else if(f.valueType.kind==='bool'&&expr?.op==='literal'&&typeof expr.value==='boolean')defaults[f.id]=expr.value;
+53:           else break;
+54:         }
+code/agent-v1/server/requirements/space/hci/record-target.mjs
+66:   }
+67:   return false;
+68: }
+69: 
+70: // Match the authenticated writer against the very same record that a
+71: // single-key command updates. Names and optional branches are not evidence.
+72: export function authorUpdate(action,source){
+73:   const write=single(action?.effects??[]);
+74:   if(write?.fieldId!==source||write.value?.op!=='map'||!fromField(write.value.collection,source))return null;
+75:   const {as,value:branch}=write.value;
+76:   if(branch?.op!=='if'||branch.then?.op!=='record'||branch.else?.op!=='variable'||branch.else.name!==as)return null;
+77:   const id=matchInputs(branch.condition,as,['id'],action)?.[0];
+78:   const fields=branch.then.fields;
+79:   if(!id||!['id','author'].every(key=>direct(fields[key],as)&&fields[key].fieldId===key))return null;
+80:   const owns=required(action.guard).some(t=>equality(t)&&t.right?.op==='actorId'&&t.left?.op==='get'&&

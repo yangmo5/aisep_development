@@ -1,0 +1,128 @@
+{
+  "tag": "delivery-chain-input",
+  "key": "N2",
+  "dataset": "holdout",
+  "archive": "repeat-N2",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "c0841b67f84feb023f97855aa13ce2a40a06b20f7b879791cf3e0ecc7290a46c",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T06:46:29.730Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "做个本场乐队歌单，往末尾加歌名、主唱和快歌或慢歌，可删歌，但不许两首慢歌挨着。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/30",
+      "receipt": {
+        "kind": "unified",
+        "draftHash": "0d176047b95f5ff30e3b3e06a23817403aa390439647dc479becb1dae2bc75a3",
+        "sourceHash": "a1897ad81e95e942350fbbb307e9eb7d99f4853ae73f333dbe355565f404cdaf",
+        "calls": 1
+      },
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "ceab0e0238075203d1797b279dda27898f798e4211a26dfcb4b213efb77d8b4b",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-20T06:46:30.695Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 964
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "0d87cc55dd10e8c85e9f924e3fb92cced64d8c6c7df1ada38018800adc856904",
+      "kind": "Act as the person responsible for the business outcome before selecting any implem",
+      "tag": "workflow.v2.1",
+      "sourceHash": "0d87cc55dd10e8c85e9f924e3fb92cced64d8c6c7df1ada38018800adc856904",
+      "content": "{\n  \"rules\": {\n    \"title\": \"本场乐队歌单\",\n    \"summary\": \"在歌单末尾追加歌曲，记录歌名、主唱和快慢，可删除歌曲，并始终禁止两首慢歌相邻。\",\n    \"roles\": [\"乐队成员\"],\n    \"tables\": [\n      {\n        \"key\": \"songs\",\n        \"label\": \"歌曲\",\n        \"fields\": [\n          { \"key\": \"songName\", \"label\": \"歌名\", \"type\": \"text\", \"default\": \"\" },\n          { \"key\": \"singer\", \"label\": \"主唱\", \"type\": \"text\", \"default\": \"\" },\n          { \"key\": \"speed\", \"label\": \"快歌或慢歌\", \"type\": \"text\", \"default\": \"\" },\n          { \"key\": \"prev\", \"label\": \"上一首\", \"type\": \"text\", \"default\": \"\" }\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"append\",\n        \"label\": \"往末尾加歌\",\n        \"roles\": [\"乐队成员\"],\n        \"inputs\": [\n          { \"key\": \"songName\", \"label\": \"歌名\", \"type\": \"text\" },\n          { \"key\": \"singer\", \"label\": \"主唱\", \"type\": \"text\" },\n          { \"key\": \"speed\", \"label\": \"快歌或慢歌\", \"type\": \"text\" }\n        ],\n        \"checks\": [\n          { \"when\": \"nonBlank(songName)\", \"message\": \"歌名不能为空\" },\n          { \"when\": \"nonBlank(singer)\", \"message\": \"主唱不能为空\" },\n          { \"when\": \"speed == '快歌' || speed == '慢歌'\", \"message\": \"快歌或慢歌只能填快歌或慢歌\" }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"songs\",\n            \"values\": {\n              \"songName\": \"songName\",\n              \"singer\": \"singer\",\n              \"speed\": \"speed\",\n              \"prev\": \"if(count(songs) == 0, '', find(songs, r => !exists(songs, s => s.prev == r.id)).id)\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"deleteSong\",\n        \"label\": \"删歌\",\n        \"roles\": [\"乐队成员\"],\n        \"inputs\": [\n          { \"key\": \"songId\", \"label\": \"要删的歌曲\", \"type\": \"text\", \"ref\": \"songs\" }\n        ],\n        \"checks\": [\n          { \"when\": \"exists(songs, r => r.id == songId)\", \"message\": \"请选择一首存在的歌曲\" }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"songs\",\n            \"where\": \"prev == songId || (id == songId && !exists(songs, s => s.prev == songId))\",\n            \"set\": {\n              \"prev\": \"if(prev == songId, find(songs, r => r.id == songId).prev, prev)\"\n            }\n          },\n          {\n            \"op\": \"delete\",\n            \"table\": \"songs\",\n            \"where\": \"id == songId\"\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"noAdjacentSlow\",\n        \"label\": \"不能有两首慢歌相邻\",\n        \"when\": \"every(songs, r => !(r.speed == '慢歌' && exists(songs, s => s.id == r.prev && s.speed == '慢歌')))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"完整流程\",\n        \"steps\": [\n          {\n            \"action\": \"append\",\n            \"actor\": \"阿青\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s1\", \"songName\": \"开场\", \"singer\": \"阿青\", \"speed\": \"快歌\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"append\",\n            \"actor\": \"小北\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s2\", \"songName\": \"月光\", \"singer\": \"小北\", \"speed\": \"慢歌\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"append\",\n            \"actor\": \"阿青\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s3\", \"songName\": \"心跳\", \"singer\": \"阿青\", \"speed\": \"快歌\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"deleteSong\",\n            \"actor\": \"小北\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"songId\": \"s2\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"append\",\n            \"actor\": \"阿青\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s4\", \"songName\": \"终场\", \"singer\": \"小北\", \"speed\": \"慢歌\" },\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"删除夹在两首慢歌之间的快歌\",\n        \"steps\": [\n          {\n            \"action\": \"append\",\n            \"actor\": \"阿青\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s1\", \"songName\": \"月光\", \"singer\": \"小北\", \"speed\": \"慢歌\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"append\",\n            \"actor\": \"小北\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s2\", \"songName\": \"心跳\", \"singer\": \"阿青\", \"speed\": \"快歌\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"append\",\n            \"actor\": \"阿青\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s3\", \"songName\": \"晚风\", \"singer\": \"小北\", \"speed\": \"慢歌\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"deleteSong\",\n            \"actor\": \"小北\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"songId\": \"s2\" },\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 0
+    }
+  ],
+  "approved": false,
+  "liveCalls": 0,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_34c0ff",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.append",
+      "往末尾加歌"
+    ],
+    [
+      "action.rules.deleteSong",
+      "删歌"
+    ]
+  ],
+  "roles": [
+    "乐队成员"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "乐队成员",
+        "text": "往末尾加歌、删歌",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "不能有两首慢歌相邻",
+        "key": "invariant.rules.noAdjacentSlow"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「做个本场乐队歌单，往末尾加歌名、主唱和快歌或慢歌，可删歌，但不许两首慢歌挨着」",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "乐队成员 · 可查看歌曲",
+      "往末尾加歌 · 歌名、主唱、快歌或慢歌",
+      "删歌 · 要删的歌曲",
+      "往末尾加歌 · 歌名不能为空",
+      "往末尾加歌 · 主唱不能为空",
+      "往末尾加歌 · 快歌或慢歌只能填快歌或慢歌",
+      "删歌 · 请选择一首存在的歌曲",
+      "删歌 · 请为修改和删除选择不同的记录。"
+    ]
+  },
+  "ms": 1055,
+  "knownTokens": 0,
+  "combined": {
+    "ms": 1055,
+    "tokens": 0,
+    "calls": 0
+  }
+}

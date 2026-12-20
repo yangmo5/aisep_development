@@ -1,0 +1,80 @@
+{
+  "tag": "answerfresh-N4",
+  "key": "N4",
+  "dataset": "holdout",
+  "archive": "continue:fresh-N4",
+  "mode": "unified",
+  "from": "fresh-N4",
+  "spent": {
+    "ms": 6315,
+    "tokens": 11546,
+    "calls": 1
+  },
+  "revision": "12353ed992b6ceecb75034c9be2d798820106a3b7d67c8432d8001aaa8e847d0",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T04:18:38.244Z",
+  "turns": [
+    {
+      "body": {
+        "intent": "confirm-intake",
+        "requestId": "reply.test",
+        "intakeRequestId": "first.test",
+        "intakeHash": "ac9a12790ec405976ea121e261b29b9fbf759835fe2523910d8b14d9e0dcacf3",
+        "answers": [
+          {
+            "questionId": "decision-1-502dbf2421f4",
+            "text": "分段：1万内5%，超出10%"
+          }
+        ]
+      },
+      "status": "blocked",
+      "requestId": "reply.test",
+      "code": "WORKFLOW_MODEL_REQUEST_FAILED",
+      "ms": 53371
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "e7db5997942b966ef7edac7d1f6e0eff30531575d0bed14d627257cc05764123",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, ",
+      "tag": "workflow.v2.1",
+      "tokens": 10996,
+      "content": "{\n  \"rules\": {\n    \"title\": \"当月销售提成表\",\n    \"summary\": \"按业务员累计有效签单额分段计提：1万元以内部分按5%，超出1万元部分按10%；错单可作废并自动回算。\",\n    \"roles\": [\"销售文员\"],\n    \"tables\": [\n      {\n        \"key\": \"people\",\n        \"label\": \"业务员汇总\",\n        \"read\": [\"销售文员\"],\n        \"fields\": [\n          {\"key\": \"salesperson\", \"label\": \"业务员\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"totalAmount\", \"label\": \"累计签单额（元）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"commissionFen\", \"label\": \"提成（分）\", \"type\": \"integer\", \"default\": 0}\n        ]\n      },\n      {\n        \"key\": \"orders\",\n        \"label\": \"签单明细\",\n        \"read\": [\"销售文员\"],\n        \"fields\": [\n          {\"key\": \"personId\", \"label\": \"业务员记录\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"salesperson\", \"label\": \"业务员\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"amount\", \"label\": \"签单额（元）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"有效\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"addPerson\",\n        \"label\": \"新增业务员\",\n        \"roles\": [\"销售文员\"],\n        \"inputs\": [\n          {\"key\": \"salesperson\", \"label\": \"业务员\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(salesperson)\", \"message\": \"业务员姓名不能为空\"},\n          {\"when\": \"!exists(people, r => r.salesperson == salesperson)\", \"message\": \"该业务员已存在\"}\n        ],\n        \"effects\": [\n          {\"op\": \"insert\", \"table\": \"people\", \"values\": {\"salesperson\": \"salesperson\", \"totalAmount\": 0, \"commissionFen\": 0}}\n        ]\n      },\n      {\n        \"key\": \"addOrder\",\n        \"label\": \"录入签单\",\n        \"roles\": [\"销售文员\"],\n        \"inputs\": [\n          {\"key\": \"personId\", \"label\": \"业务员\", \"type\": \"text\", \"ref\": \"people\"},\n          {\"key\": \"amount\", \"label\": \"签单额（元）\", \"type\": \"integer\"}\n        ],\n        \"let\": {\n          \"personName\": \"find(people, r => r.id == personId).salesperson\",\n          \"newTotal\": \"find(people, r => r.id == personId).totalAmount + amount\",\n          \"newCommission\": \"5 * min(newTotal, 10000) + 10 * max(newTotal - 10000, 0)\"\n        },\n        \"checks\": [\n          {\"when\": \"amount > 0\", \"message\": \"签单额必须大于0\"}\n        ],\n        \"effects\": [\n          {\"op\": \"insert\", \"table\": \"orders\", \"values\": {\"personId\": \"personId\", \"salesperson\": \"personName\", \"amount\": \"amount\", \"status\": \"有效\"}},\n          {\"op\": \"update\", \"table\": \"people\", \"where\": \"id == personId\", \"set\": {\"totalAmount\": \"newTotal\", \"commissionFen\": \"newCommission\"}}\n        ]\n      },\n      {\n        \"key\": \"voidOrder\",\n        \"label\": \"作废错单\",\n        \"roles\": [\"销售文员\"],\n        \"inputs\": [\n          {\"key\": \"orderId\", \"label\": \"签单记录\", \"type\": \"text\", \"ref\": \"orders\"}\n        ],\n        \"let\": {\n          \"orderPersonId\": \"find(orders, r => r.id == orderId).personId\",\n          \"orderAmount\": \"find(orders, r => r.id == orderId).amount\",\n          \"newTotal\": \"find(people, r => r.id == orderPersonId).totalAmount - orderAmount\",\n          \"newCommission\": \"5 * min(newTotal, 10000) + 10 * max(newTotal - 10000, 0)\"\n        },\n        \"checks\": [\n          {\"when\": \"find(orders, r => r.id == orderId).status == '有效'\", \"message\": \"该签单已作废\"}\n        ],\n        \"effects\": [\n          {\"op\": \"update\", \"table\": \"orders\", \"where\": \"id == orderId\", \"set\": {\"status\": \"已作废\"}},\n          {\"op\": \"update\", \"table\": \"people\", \"where\": \"id == orderPersonId\", \"set\": {\"totalAmount\": \"newTotal\", \"commissionFen\": \"newCommission\"}}\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"commissionMatches\",\n        \"label\": \"提成按分段累计计算\",\n        \"when\": \"every(people, r => r.commissionFen == 5 * min(r.totalAmount, 10000) + 10 * max(r.totalAmount - 10000, 0))\"\n      },\n      {\n        \"key\": \"totalMatchesOrders\",\n        \"label\": \"累计签单额等于有效签单合计\",\n        \"when\": \"every(people, r => r.totalAmount == sum(orders, o => o.personId == r.id && o.status == '有效', o.amount))\"\n      },\n      {\n        \"key\": \"positiveAmount\",\n        \"label\": \"签单额为正数\",\n        \"when\": \"every(orders, r => r.amount > 0)\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"累计超1万元时分段计提并作废错单\",\n        \"steps\": [\n          {\"action\": \"addPerson\", \"input\": {\"id\": \"sp1\", \"salesperson\": \"张三\"}, \"expect\": \"allowed\"},\n          {\"action\": \"addOrder\", \"input\": {\"id\": \"o1\", \"personId\": \"sp1\", \"amount\": 8000}, \"expect\": \"allowed\"},\n          {\"action\": \"addOrder\", \"input\": {\"id\": \"o2\", \"personId\": \"sp1\", \"amount\": 5000}, \"expect\": \"allowed\"},\n          {\"action\": \"voidOrder\", \"input\": {\"orderId\": \"o1\"}, \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"重复作废被拒绝\",\n        \"steps\": [\n          {\"action\": \"addPerson\", \"input\": {\"id\": \"sp2\", \"salesperson\": \"李四\"}, \"expect\": \"allowed\"},\n          {\"action\": \"addOrder\", \"input\": {\"id\": \"o3\", \"personId\": \"sp2\", \"amount\": 1000}, \"expect\": \"allowed\"},\n          {\"action\": \"voidOrder\", \"input\": {\"orderId\": \"o3\"}, \"expect\": \"allowed\"},\n          {\"action\": \"voidOrder\", \"input\": {\"orderId\": \"o3\"}, \"expect\": \"denied\"}\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 28611
+    },
+    {
+      "n": 2,
+      "hash": "ac3c0ce12d61769d6e7f7b31ea8e3728490920263486499bf9ecf40d9b3cdb1e",
+      "kind": "Repair one invalid project declaration, not the request. Treat every supplied fiel",
+      "tag": "workflow.v2.2",
+      "tokens": 9703,
+      "content": "{\n  \"rules\": {\n    \"title\": \"当月销售提成表\",\n    \"summary\": \"按业务员累计有效签单额分段计提：1万元以内部分按5%，超出1万元部分按10%；错单可作废并自动回算。\",\n    \"roles\": [\"销售文员\"],\n    \"tables\": [\n      {\n        \"key\": \"people\",\n        \"label\": \"业务员汇总\",\n        \"read\": [\"销售文员\"],\n        \"fields\": [\n          {\"key\": \"salesperson\", \"label\": \"业务员\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"totalAmount\", \"label\": \"累计签单额（元）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"commissionFen\", \"label\": \"提成（分）\", \"type\": \"integer\", \"default\": 0}\n        ]\n      },\n      {\n        \"key\": \"orders\",\n        \"label\": \"签单明细\",\n        \"read\": [\"销售文员\"],\n        \"fields\": [\n          {\"key\": \"personId\", \"label\": \"业务员记录\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"salesperson\", \"label\": \"业务员\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"amount\", \"label\": \"签单额（元）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"有效\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"addPerson\",\n        \"label\": \"新增业务员\",\n        \"roles\": [\"销售文员\"],\n        \"inputs\": [\n          {\"key\": \"salesperson\", \"label\": \"业务员\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(salesperson)\", \"message\": \"业务员姓名不能为空\"},\n          {\"when\": \"!exists(people, r => r.salesperson == salesperson)\", \"message\": \"该业务员已存在\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"people\",\n            \"values\": {\"salesperson\": \"salesperson\", \"totalAmount\": 0, \"commissionFen\": 0}\n          }\n        ]\n      },\n      {\n        \"key\": \"addOrder\",\n        \"label\": \"录入签单\",\n        \"roles\": [\"销售文员\"],\n        \"inputs\": [\n          {\"key\": \"personId\", \"label\": \"业务员\", \"type\": \"text\", \"ref\": \"people\"},\n          {\"key\": \"amount\", \"label\": \"签单额（元）\", \"type\": \"integer\"}\n        ],\n        \"let\": {\n          \"personName\": \"find(people, r => r.id == personId).salesperson\",\n          \"newTotal\": \"find(people, r => r.id == personId).totalAmount + amount\",\n          \"newCommission\": \"5 * min(newTotal, 10000) + 10 * max(newTotal - 10000, 0)\"\n        },\n        \"checks\": [\n          {\"when\": \"amount > 0\", \"message\": \"签单额必须大于0\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"orders\",\n            \"values\": {\"personId\": \"personId\", \"salesperson\": \"personName\", \"amount\": \"amount\", \"status\": \"有效\"}\n          },\n          {\n            \"op\": \"update\",\n            \"table\": \"people\",\n            \"where\": \"id == personId\",\n            \"set\": {\"totalAmount\": \"newTotal\", \"commissionFen\": \"newCommission\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"voidOrder\",\n        \"label\": \"作废错单\",\n        \"roles\": [\"销售文员\"],\n        \"inputs\": [\n          {\"key\": \"orderId\", \"label\": \"签单记录\", \"type\": \"text\", \"ref\": \"orders\"}\n        ],\n        \"let\": {\n          \"orderPersonId\": \"find(orders, r => r.id == orderId).personId\",\n          \"orderAmount\": \"find(orders, r => r.id == orderId).amount\",\n          \"newTotal\": \"find(people, r => r.id == orderPersonId).totalAmount - orderAmount\",\n          \"newCommission\": \"5 * min(newTotal, 10000) + 10 * max(newTotal - 10000, 0)\"\n        },\n        \"checks\": [\n          {\"when\": \"find(orders, r => r.id == orderId).status == '有效'\", \"message\": \"该签单已作废\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"orders\",\n            \"where\": \"id == orderId\",\n            \"set\": {\"status\": \"已作废\"}\n          },\n          {\n            \"op\": \"update\",\n            \"table\": \"people\",\n            \"where\": \"id == orderPersonId\",\n            \"set\": {\"totalAmount\": \"newTotal\", \"commissionFen\": \"newCommission\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"commissionMatches\",\n        \"label\": \"提成按分段累计计算\",\n        \"when\": \"every(people, r => r.commissionFen == 5 * min(r.totalAmount, 10000) + 10 * max(r.totalAmount - 10000, 0))\"\n      },\n      {\n        \"key\": \"totalMatchesOrders\",\n        \"label\": \"累计签单额等于有效签单合计\",\n        \"when\": \"every(people, r => r.totalAmount == sum(orders, o => o.personId == r.id && o.status == '有效', o => o.amount))\"\n      },\n      {\n        \"key\": \"positiveAmount\",\n        \"label\": \"签单额为正数\",\n        \"when\": \"every(orders, r => r.amount > 0)\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"累计超1万元时分段计提并作废错单\",\n        \"steps\": [\n          {\n            \"actor\": \"clerkA\",\n            \"role\": \"销售文员\",\n            \"action\": \"addPerson\",\n            \"input\": {\"id\": \"sp1\", \"salesperson\": \"张三\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"clerkB\",\n            \"role\": \"销售文员\",\n            \"action\": \"addOrder\",\n            \"input\": {\"id\": \"o1\", \"personId\": \"sp1\", \"amount\": 8000},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"clerkC\",\n            \"role\": \"销售文员\",\n            \"action\": \"addOrder\",\n            \"input\": {\"id\": \"o2\", \"personId\": \"sp1\", \"amount\": 5000},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"clerkD\",\n            \"role\": \"销售文员\",\n            \"action\": \"voidOrder\",\n            \"input\": {\"orderId\": \"o1\"},\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"重复作废被拒绝\",\n        \"steps\": [\n          {\n            \"actor\": \"clerkE\",\n            \"role\": \"销售文员\",\n            \"action\": \"addPerson\",\n            \"input\": {\"id\": \"sp2\", \"salesperson\": \"李四\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"clerkF\",\n            \"role\": \"销售文员\",\n            \"action\": \"addOrder\",\n            \"input\": {\"id\": \"o3\", \"personId\": \"sp2\", \"amount\": 1000},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"clerkG\",\n            \"role\": \"销售文员\",\n            \"action\": \"voidOrder\",\n            \"input\": {\"orderId\": \"o3\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"clerkH\",\n            \"role\": \"销售文员\",\n            \"action\": \"voidOrder\",\n            \"input\": {\"orderId\": \"o3\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 24598
+    }
+  ],
+  "approved": false,
+  "liveCalls": 2,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_caa383",
+  "exhausted": true,
+  "ms": 53373,
+  "knownTokens": 20699,
+  "combined": {
+    "ms": 59688,
+    "tokens": 32245,
+    "calls": 3
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "tag": "answerscope-M2",
+  "key": "M2",
+  "dataset": "development",
+  "archive": "continue:scope-M2",
+  "mode": "unified",
+  "from": "scope-M2",
+  "spent": {
+    "ms": 30446,
+    "tokens": 14654,
+    "calls": 1
+  },
+  "revision": "a8d352d11dad0305e57bad18e9d3cf5875cc1af3ce184473dbdfbb5ae727c8bf",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T04:04:19.811Z",
+  "turns": [
+    {
+      "body": {
+        "intent": "confirm-intake",
+        "requestId": "reply.test",
+        "intakeRequestId": "first.test",
+        "intakeHash": "d60bfa45ad70b950fcb97d1fc6ea148a74d718693a5f457646065c27c0671e90",
+        "answers": [
+          {
+            "questionId": "decision-1-def0fa54470b",
+            "text": "两百块封顶只卡按分钟算的那部分基础费，四十块方言补贴不算在封顶里，得单独往上加，所以带方言的一篇最多能拿两百四。"
+          }
+        ]
+      },
+      "status": "blocked",
+      "requestId": "reply.test",
+      "code": "WORKFLOW_MODEL_REQUEST_FAILED",
+      "ms": 61406
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "a073bb741bc71a6d11276ec63d0e00e377266b5ea7442bfd21c174d7be277295",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, ",
+      "tag": "workflow.v2.1",
+      "tokens": 6980,
+      "content": "{\n  \"rules\": {\n    \"title\": \"录音听写费试算与登记\",\n    \"summary\": \"按整分钟试算单篇录音听写费：基础费每分钟5元、最高200元；带方言另加40元，不计入200元封顶；核对后按人登记一笔。\",\n    \"roles\": [\"计费员\"],\n    \"tables\": [\n      {\n        \"key\": \"fees\",\n        \"label\": \"听写费记录\",\n        \"read\": [\"计费员\"],\n        \"fields\": [\n          {\"key\": \"person\", \"label\": \"兼职人员\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"minutes\", \"label\": \"录音分钟数\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\", \"default\": false},\n          {\"key\": \"base_fee\", \"label\": \"基础费\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"dialect_subsidy\", \"label\": \"方言补贴\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"total\", \"label\": \"应付金额\", \"type\": \"integer\", \"default\": 0}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"trial\",\n        \"label\": \"试算听写费\",\n        \"roles\": [\"计费员\"],\n        \"inputs\": [\n          {\"key\": \"person\", \"label\": \"兼职人员\", \"type\": \"text\"},\n          {\"key\": \"minutes\", \"label\": \"录音分钟数\", \"type\": \"integer\"},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\"}\n        ],\n        \"let\": {\n          \"raw_base\": \"minutes * 5\",\n          \"base_fee\": \"min(raw_base, 200)\",\n          \"dialect_subsidy\": \"if(dialect, 40, 0)\",\n          \"total\": \"base_fee + dialect_subsidy\"\n        },\n        \"checks\": [\n          {\"when\": \"minutes > 0\", \"message\": \"录音分钟数必须是正整数。\"}\n        ],\n        \"effects\": []\n      },\n      {\n        \"key\": \"record\",\n        \"label\": \"登记听写费\",\n        \"roles\": [\"计费员\"],\n        \"inputs\": [\n          {\"key\": \"person\", \"label\": \"兼职人员\", \"type\": \"text\"},\n          {\"key\": \"minutes\", \"label\": \"录音分钟数\", \"type\": \"integer\"},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\"}\n        ],\n        \"let\": {\n          \"raw_base\": \"minutes * 5\",\n          \"base_fee\": \"min(raw_base, 200)\",\n          \"dialect_subsidy\": \"if(dialect, 40, 0)\",\n          \"total\": \"base_fee + dialect_subsidy\"\n        },\n        \"checks\": [\n          {\"when\": \"minutes > 0\", \"message\": \"录音分钟数必须是正整数。\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"fees\",\n            \"values\": {\n              \"person\": \"person\",\n              \"minutes\": \"minutes\",\n              \"dialect\": \"dialect\",\n              \"base_fee\": \"base_fee\",\n              \"dialect_subsidy\": \"dialect_subsidy\",\n              \"total\": \"total\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"base_cap\",\n        \"label\": \"基础费按每分钟5元计算且不超过200元\",\n        \"when\": \"every(fees, r => r.base_fee == min(r.minutes * 5, 200))\"\n      },\n      {\n        \"key\": \"subsidy_separate\",\n        \"label\": \"带方言时补贴40元，不带方言为0元\",\n        \"when\": \"every(fees, r => r.dialect_subsidy == if(r.dialect, 40, 0))\"\n      },\n      {\n        \"key\": \"total_sum\",\n        \"label\": \"应付金额为基础费与方言补贴之和\",\n        \"when\": \"every(fees, r => r.total == r.base_fee + r.dialect_subsidy)\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"45分钟方言录音试算后登记\",\n        \"steps\": [\n          {\n            \"action\": \"trial\",\n            \"actor\": \"计费员甲\",\n            \"role\": \"计费员\",\n            \"input\": {\"person\": \"李娜\", \"minutes\": 45, \"dialect\": true},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"record\",\n            \"actor\": \"计费员甲\",\n            \"role\": \"计费员\",\n            \"input\": {\"id\": \"fee-1\", \"person\": \"李娜\", \"minutes\": 45, \"dialect\": true},\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"零分钟录音拒绝登记\",\n        \"steps\": [\n          {\n            \"action\": \"record\",\n            \"actor\": \"计费员甲\",\n            \"role\": \"计费员\",\n            \"input\": {\"id\": \"fee-2\", \"person\": \"王强\", \"minutes\": 0, \"dialect\": false},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 30915
+    },
+    {
+      "n": 2,
+      "hash": "37cb9c1d8c42668ecf6d6deeed46b2d903452958b8303b17376265e62bf587bc",
+      "kind": "Repair one invalid project declaration, not the request. Treat every supplied fiel",
+      "tag": "workflow.v2.2",
+      "tokens": 7209,
+      "content": "{\n  \"rules\": {\n    \"title\": \"录音听写费试算与登记\",\n    \"summary\": \"按整分钟试算单篇录音听写费：基础费每分钟5元、最高200元；带方言另加40元，不计入200元封顶；核对后按人登记一笔。\",\n    \"roles\": [\"计费员\"],\n    \"tables\": [\n      {\n        \"key\": \"trials\",\n        \"label\": \"试算记录\",\n        \"read\": [\"计费员\"],\n        \"fields\": [\n          {\"key\": \"person\", \"label\": \"兼职人员\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"minutes\", \"label\": \"录音分钟数\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\", \"default\": false},\n          {\"key\": \"base_fee\", \"label\": \"基础费\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"dialect_subsidy\", \"label\": \"方言补贴\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"total\", \"label\": \"应付金额\", \"type\": \"integer\", \"default\": 0}\n        ]\n      },\n      {\n        \"key\": \"fees\",\n        \"label\": \"听写费记录\",\n        \"read\": [\"计费员\"],\n        \"fields\": [\n          {\"key\": \"person\", \"label\": \"兼职人员\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"minutes\", \"label\": \"录音分钟数\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\", \"default\": false},\n          {\"key\": \"base_fee\", \"label\": \"基础费\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"dialect_subsidy\", \"label\": \"方言补贴\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"total\", \"label\": \"应付金额\", \"type\": \"integer\", \"default\": 0}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"trial\",\n        \"label\": \"试算听写费\",\n        \"roles\": [\"计费员\"],\n        \"inputs\": [\n          {\"key\": \"person\", \"label\": \"兼职人员\", \"type\": \"text\"},\n          {\"key\": \"minutes\", \"label\": \"录音分钟数\", \"type\": \"integer\"},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\"}\n        ],\n        \"let\": {\n          \"raw_base\": \"minutes * 5\",\n          \"base_fee\": \"min(raw_base, 200)\",\n          \"dialect_subsidy\": \"if(dialect, 40, 0)\",\n          \"total\": \"base_fee + dialect_subsidy\"\n        },\n        \"checks\": [\n          {\"when\": \"minutes > 0\", \"message\": \"录音分钟数必须是正整数。\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"trials\",\n            \"values\": {\n              \"person\": \"person\",\n              \"minutes\": \"minutes\",\n              \"dialect\": \"dialect\",\n              \"base_fee\": \"base_fee\",\n              \"dialect_subsidy\": \"dialect_subsidy\",\n              \"total\": \"total\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"record\",\n        \"label\": \"登记听写费\",\n        \"roles\": [\"计费员\"],\n        \"inputs\": [\n          {\"key\": \"person\", \"label\": \"兼职人员\", \"type\": \"text\"},\n          {\"key\": \"minutes\", \"label\": \"录音分钟数\", \"type\": \"integer\"},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\"}\n        ],\n        \"let\": {\n          \"raw_base\": \"minutes * 5\",\n          \"base_fee\": \"min(raw_base, 200)\",\n          \"dialect_subsidy\": \"if(dialect, 40, 0)\",\n          \"total\": \"base_fee + dialect_subsidy\"\n        },\n        \"checks\": [\n          {\"when\": \"minutes > 0\", \"message\": \"录音分钟数必须是正整数。\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"fees\",\n            \"values\": {\n              \"person\": \"person\",\n              \"minutes\": \"minutes\",\n              \"dialect\": \"dialect\",\n              \"base_fee\": \"base_fee\",\n              \"dialect_subsidy\": \"dialect_subsidy\",\n              \"total\": \"total\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"base_cap\",\n        \"label\": \"基础费按每分钟5元计算且不超过200元\",\n        \"when\": \"every(fees, r => r.base_fee == min(r.minutes * 5, 200))\"\n      },\n      {\n        \"key\": \"subsidy_separate\",\n        \"label\": \"带方言时补贴40元，不带方言为0元\",\n        \"when\": \"every(fees, r => r.dialect_subsidy == if(r.dialect, 40, 0))\"\n      },\n      {\n        \"key\": \"total_sum\",\n        \"label\": \"应付金额为基础费与方言补贴之和\",\n        \"when\": \"every(fees, r => r.total == r.base_fee + r.dialect_subsidy)\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"45分钟方言录音试算后登记\",\n        \"steps\": [\n          {\n            \"action\": \"trial\",\n            \"actor\": \"计费员甲\",\n            \"role\": \"计费员\",\n            \"input\": {\n              \"id\": \"trial-1\",\n              \"person\": \"李娜\",\n              \"minutes\": 45,\n              \"dialect\": true\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"record\",\n            \"actor\": \"计费员甲\",\n            \"role\": \"计费员\",\n            \"input\": {\n              \"id\": \"fee-1\",\n              \"person\": \"李娜\",\n              \"minutes\": 45,\n              \"dialect\": true\n            },\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"零分钟录音拒绝登记\",\n        \"steps\": [\n          {\n            \"action\": \"record\",\n            \"actor\": \"计费员甲\",\n            \"role\": \"计费员\",\n            \"input\": {\n              \"id\": \"fee-2\",\n              \"person\": \"王强\",\n              \"minutes\": 0,\n              \"dialect\": false\n            },\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 30337
+    }
+  ],
+  "approved": false,
+  "liveCalls": 2,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_ddc3a0",
+  "exhausted": true,
+  "ms": 61407,
+  "knownTokens": 14189,
+  "combined": {
+    "ms": 91853,
+    "tokens": 28843,
+    "calls": 3
+  }
+}

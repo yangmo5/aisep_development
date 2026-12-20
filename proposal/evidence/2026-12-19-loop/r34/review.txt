@@ -1,0 +1,354 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第34轮，在现有矩形位置图上增加互换、移到空位与锁定。请审查触发的边界错误，包括原子读写、独立试用、状态变化、可视化和兼容性。只列有意义的可复现问题，区分推测。
+
+--- code\agent-v1\server\core\allocation-draft.mjs
++++ code\agent-v1\server\core\allocation-draft.mjs
+@@ -1,2 +1,3 @@
+ import {label,requireShape as check,table,col,input,fields,insert,update,match,unique,compare,int,str,draftFor} from './process-kit.mjs';
++import {gridActions} from './grid-actions.mjs';
+ import {validSurface} from '../requirements/space/surface.mjs';
+@@ -9,3 +10,3 @@
+ const between=(name,low,high)=>({and:[compare('gte',value(name),int(low)),compare('lte',value(name),int(high))]});
+-export function releaseAction(zh){
++export function releaseAction(zh,locking=false){
+   const ref=match(key,{id:input('release','id')});
+@@ -13,3 +14,3 @@
+     inputFields:fields('release',[col('id',zh?'记录编号':'Record ID')]),
+-    guard:{and:[{hasKey:ref},unique(key,ref.key),{not:{readByKey:{...ref,fieldId:'cancelled'}}}]},
++    guard:{and:[{hasKey:ref},unique(key,ref.key),{not:{readByKey:{...ref,fieldId:'cancelled'}}},...(locking?[{not:{readByKey:{...ref,fieldId:'locked'}}}]:[])]},
+     effects:[update(ref,{cancelled:bool(true)})]};
+@@ -27,2 +28,9 @@
+   if(grid){
++    // A single arrangement needs no session name. Explicit session separation
++    // must come from the design and cannot collapse to this display default.
++    if(plan.swap&&plan.groups===undefined){
++      check(!/场次|上午|下午|晚场|早班|晚班|分组|分开|分别|每个班|多个班|\b(?:sessions?|shifts?|morning|afternoon|evening|groups?)\b/iu.test(text),'Missing grid sessions');
++      plan.groups=[tr('默认','Default')];
++    }
++    check(Array.isArray(plan.groups)&&plan.groups.length,'Missing position groups');
+     columns.push(number('row','排','Row'),number('column','列','Column'),col('subject',label(plan.subject)));
+@@ -48,4 +56,5 @@
+   const actions=[{id:'action.allocation.reserve',entityId,name,allowedRoles:[role],inputFields:fields('reserve',columns),guard:{and:checks},
+-    effects:[insert(key,{...Object.fromEntries(columns.map(f=>[f.id,value(f.id)])),cancelled:bool(false)})]}];
+-  if(plan.release)actions.push(releaseAction(zh));
++    effects:[insert(key,{...Object.fromEntries(columns.map(f=>[f.id,value(f.id)])),cancelled:bool(false),...(plan.locking?{locked:bool(false)}:{})})]}];
++  if(plan.release)actions.push(releaseAction(zh,plan.locking));
++  if(grid)gridActions(plan,text,actions,{key,role,entityId,tr});
+   check(validSurface(plan,{actions}),'Invalid allocation contract');
+@@ -53,3 +62,11 @@
+   function exercise(op,data,deny=false){
+-    if(!deny){if(op==='reserve')rows.push({...data,cancelled:false});else rows.find(r=>r.id===data.id).cancelled=true;}
++    if(!deny){
++      const item=id=>rows.find(r=>r.id===id);
++      if(op==='reserve')rows.push({...data,cancelled:false,...(plan.locking?{locked:false}:{})});
++      else if(op==='release')item(data.id).cancelled=true;
++      else if(op==='swap'||op==='move'){
++        if(op==='swap')Object.assign(item(data.other),{row:data.row,column:data.column});
++        Object.assign(item(data.id),{row:data.toRow,column:data.toColumn});
++      }else item(data.id).locked=op==='lock';
++    }
+     steps.push({id:`step.allocation.s${steps.length+1}`,actionId:`action.allocation.${op}`,actorRoles:[role],input:Object.fromEntries(Object.entries(data).map(([k,v])=>[`${op}.${k}`,v])),
+@@ -60,3 +77,14 @@
+   if(plan.release){exercise('release',{id:'r1'});exercise('release',{id:'r1'},true);exercise('reserve',{...sample,id:'r4'});}
+-  const summary=grid?tr(`每场 ${plan.rows} 排、每排 ${plan.columns} 个位置。点选空位登记，已占位置不可覆盖。`,`Select an available position in a ${plan.rows} × ${plan.columns} grid. Reservations stay separate by session.`):
++  const reservationSteps=steps.splice(0);rows.length=0;
++  if(grid&&plan.swap){
++    exercise('reserve',sample);
++    const id='r1',toRow=plan.rows>1?2:1,toColumn=plan.columns>1?2:1;
++    const src={id,row:1,column:1},pair={...src,other:'r5',toRow,toColumn};
++    exercise('move',{...src,toRow,toColumn});
++    exercise('move',{id,row:toRow,column:toColumn,toRow:1,toColumn:1});
++    exercise('reserve',{...sample,id:'r5',row:toRow,column:toColumn,subject:tr('另一位','Another')});
++    if(plan.locking){exercise('lock',src);exercise('swap',pair,true);exercise('unlock',src);}
++    exercise('swap',pair);if(!plan.locking)exercise('swap',pair,true);
++  }
++  const summary=grid&&plan.swap?tr(`选择两处互换，也能移到空位。${plan.locking?'锁定后须先解锁。':''}`,`Swap positions or move to a vacancy.${plan.locking?' Unlock a position before moving it.':''}`):grid?tr(`每场 ${plan.rows} 排、每排 ${plan.columns} 个位置。点选空位登记，已占位置不可覆盖。`,`Select an available position in a ${plan.rows} × ${plan.columns} grid. Reservations stay separate by session.`):
+     clip?tr('在同一媒体上标记片段，允许重叠，按起止点试听。','Save overlapping segments and play each within its own boundaries.'):
+@@ -64,5 +92,6 @@
+   const draft=draftFor(text,{title},{summary,roles:[{id:role,name:tr('使用者','Owner')}],
+-    entities:[{id:entityId,name:plan.resource,fields:[table(key,plan.resource,[...columns,col('cancelled',tr('已取消','Cancelled'),'bool')])]}],
++    entities:[{id:entityId,name:plan.resource,fields:[table(key,plan.resource,[...columns,col('cancelled',tr('已取消','Cancelled'),'bool'),...(plan.locking?[col('locked',tr('已锁定','Locked'),'bool')]:[])])]}],
+     queries:[{id:'query.allocation.list',name:plan.resource,sourceFieldId:key,allowedRoles:[role],businessKey:{scope:entityId,columns:['id']}}],
+-    actions,scenarios:[{id:'scenario.allocation.range',name:grid?tr('按场次选位与检查占用','Select a position and check availability by session'):clip?tr('试听重叠片段并检查边界','Audition overlapping segments and check boundaries'):tr('排期与时段冲突检查','Schedule and check overlaps'),steps}],presentation:{surface:plan}});
++    actions,scenarios:[{id:'scenario.allocation.range',name:grid?tr('按场次选位与检查占用','Select a position and check availability by session'):clip?tr('试听重叠片段并检查边界','Audition overlapping segments and check boundaries'):tr('排期与时段冲突检查','Schedule and check overlaps'),steps:reservationSteps},
++      ...(steps.length?[{id:'scenario.allocation.exchange',name:tr('移动和互换位置','Move and exchange positions'),steps:steps.map((s,i)=>({...s,id:'step.allocation.x'+(i+1)}))}]:[])],presentation:{surface:plan}});
+   draft.domain='allocation';return {draft,meta:{surface:plan}};
+
+--- code\agent-v1\server\core\grid-actions.mjs
++++ code\agent-v1\server\core\grid-actions.mjs
+@@ -0,0 +1,45 @@
++'use strict';
++import {col,fields,input,int,match,read,update,unique,compare,when,requireShape} from './process-kit.mjs';
++
++// Two positions form one operation. The caller supplies the identities and
++// coordinates it saw. Both sides must still be active in the same session.
++export function gridActions(plan,text,actions,{key,role,entityId,tr}){
++  const requested=/互换|交换|对调|调换|换座|换位|\b(?:swap|exchange|switch places)\b/iu.test(text);
++  const lock=/锁定|锁住|锁座|锁位|\block(?:ed|ing)?\b/iu.test(text);
++  if(!plan.swap&&!requested&&!lock&&!plan.locking)return;
++  requireShape(requested===!!plan.swap&&lock===!!plan.locking&&plan.swap&&plan.rows*plan.columns>1,'Confirm how positions change');
++  requireShape(!/只能同|仅(?:限|可)|只允许|审批|批准|审核|同意|随机|批量|自动(?:分配|排座)|跨场|不(?:用|要|能|可|允许|支持)(?:再)?(?:互换|锁定)|\b(?:only|approval|consent|random|bulk|automatically|no swaps?|do not swap)\b/iu.test(text.replace(/锁(?:定|住)[^，。\n]{0,6}不能调换/g,'')),'A restricted exchange needs fuller analysis');
++  const eq=(a,b)=>compare('eq',a,b),and=(...items)=>({and:items}),not=e=>({not:e});
++  const bool=value=>({literal:{type:'bool',value}});
++  const number=(id,cn,en)=>col(id,tr(cn,en),'integer');
++  const source=[col('id',tr('记录编号','Entry')),number('row','原排','Row'),number('column','原列','Column')];
++  const target=[number('toRow','目标排','Destination row'),number('toColumn','目标列','Destination column')];
++  const other=col('other',tr('另一条记录','Other entry'));
++  const live=(ref,row,column,locked=false)=>when(and({hasKey:ref},unique(key,ref.key)),and(
++    not(read(ref,'cancelled')),eq(read(ref,'row'),row),eq(read(ref,'column'),column),
++    ...(plan.locking?[eq(read(ref,'locked'),bool(locked))]:[])));
++  const action=(op,name,cols,guard,effect)=>actions.push({id:'action.allocation.'+op,name,entityId,allowedRoles:[role],inputFields:fields(op,cols),guard,effects:[effect],
++    notices:[{status:'denied',condition:null,message:tr('位置已变更或已锁定，请刷新后重新选择。','The position changed or is locked. Refresh and select again.')} ]});
++  if(plan.locking)for(const op of ['lock','unlock']){
++    const ref=match(key,{id:input(op,'id')}),on=op==='lock';
++    action(op,on?tr('锁定位置','Lock position'):tr('解锁位置','Unlock position'),source,
++      live(ref,input(op,'row'),input(op,'column'),!on),update(ref,{locked:bool(on)}));
++  }
++  for(const op of ['swap','move']){
++    const v=id=>input(op,id),a=match(key,{id:v('id')}),b=match(key,{id:v('other')});
++    const here=live(a,v('row'),v('column'));
++    const dest={row:v('toRow'),column:v('toColumn')};
++    const field=id=>({get:{record:{var:'entry'},fieldId:id}});
++    if(op==='move'){
++      const within=(id,n)=>and(compare('gte',v(id),int(1)),compare('lte',v(id),int(n)));
++      const taken={some:{from:{field:key},as:'entry',where:and(not(field('cancelled')),eq(field('group'),read(a,'group')),eq(field('row'),dest.row),eq(field('column'),dest.column))}};
++      action(op,tr('移到空位','Move to vacancy'),[...source,...target],when(here,and(within('toRow',plan.rows),within('toColumn',plan.columns),not(taken))),update(a,dest));
++    }else{
++      const both=and(here,live(b,dest.row,dest.column),not(eq(v('id'),v('other'))));
++      const replace=id=>({if:[eq(field('id'),v('id')),dest[id],{if:[eq(field('id'),v('other')),v(id),field(id)]}]});
++      const value={update:{record:{var:'entry'},fields:{row:replace('row'),column:replace('column')}}};
++      action(op,tr('互换位置','Swap positions'),[...source,other,...target],when(both,eq(read(a,'group'),read(b,'group'))),
++        {fieldId:key,expr:{map:{from:{field:key},as:'entry',value}}});
++    }
++  }
++}
+
+--- code\agent-v1\server\requirements\space\surface.mjs
++++ code\agent-v1\server\requirements\space\surface.mjs
+@@ -27,3 +27,4 @@
+   if(plan.kind==='grid'){
+-    keys.push('rows','columns','groups','subject');
++    keys.push('rows','columns','groups','subject','swap','locking','reverseView');
++    if(['swap','locking','reverseView'].some(k=>plan[k]!==undefined&&typeof plan[k]!=='boolean')||plan.locking&&!plan.swap)return false;
+     if(!label(plan.subject)||!Number.isInteger(plan.rows)||plan.rows<1||plan.rows>26||!Number.isInteger(plan.columns)||plan.columns<1||plan.columns>64||
+@@ -37,3 +38,3 @@
+   const actions=Array.isArray(model?.actions)?model.actions:[];
+-  return ['reserve',...(plan.release?['release']:[])].every(op=>actions.some(a=>a?.id===`action.allocation.${op}`));
++  return ['reserve',...(plan.release?['release']:[]),...(plan.swap?['swap','move']:[]),...(plan.locking?['lock','unlock']:[])].every(op=>actions.some(a=>a?.id===`action.allocation.${op}`));
+ }
+
+--- code\agent-v1\ui\studio\allocation-view.js
++++ code\agent-v1\ui\studio\allocation-view.js
+@@ -13,2 +13,3 @@
+ export function createAllocationView({tr,el,button,redraw,submit,storageKey}){
++  let opposite=false;
+   let draft={},notice='',player=null,media=null,epoch=0,timer,playing=null;
+@@ -18,3 +19,3 @@
+   function unload(){stop();epoch++;if(media)URL.revokeObjectURL(media.url);media=null;player=null;}
+-  function reset(){unload();draft={};notice='';persist();}
++  function reset(){unload();opposite=false;draft={};notice='';persist();}
+   function render(data,busy,error){
+@@ -47,22 +48,83 @@
+     if(grid){
+-      const sessions=el('div','ax-sessions');for(const name of plan.groups){const b=button(name,'ghost small',()=>{draft={group:name};notice='';persist();redraw();});b.setAttribute('aria-pressed',String(name===group));sessions.append(b);}head.append(sessions);
+-      const map=el('div','ax-map');map.append(el('div','ax-front',tr('前 方','FRONT')));const aisle=el('div','ax-aisle');
++      const reverse=plan.reverseView&&opposite;
++      if(plan.groups.length>1){
++        const sessions=el('div','ax-sessions');for(const name of plan.groups){
++          const b=button(name,'ghost small',()=>{draft={group:name};notice='';persist();redraw();});
++          b.setAttribute('aria-pressed',String(name===group));sessions.append(b);
++        }head.append(sessions);
++      }
++      if(plan.reverseView){
++        const change=button(tr('对面视角','Opposite view'),'ghost small ax-reverse',()=>{
++          opposite=!opposite;redraw();queueMicrotask(()=>document.querySelector('.ax-grid .ax-reverse')?.focus());
++        });
++        change.dataset.testid='reverse-grid';change.setAttribute('aria-pressed',String(reverse));head.append(change);
++      }
++      const map=el('div','ax-map'),front=el('div','ax-front',tr('前 方','FRONT')),aisle=el('div','ax-aisle');
+       const seats=el('div','ax-seats');seats.style.setProperty('--count',plan.columns);
+       const chosen=draft.group===group&&draft.row&&draft.column?cell(draft.row,draft.column):null;
+-      const byPosition=new Map(active.map(r=>[cell(r.row,r.column),r]));
+-      for(let row=1;row<=plan.rows;row++)for(let column=1;column<=plan.columns;column++){
++      const byPosition=new Map(active.map(r=>[cell(r.row,r.column),r])),source=byPosition.get(chosen);
++      const choose=(selection,focus,edit=false)=>{
++        draft={group,...selection};persist();redraw();
++        queueMicrotask(()=>root.isConnected||document.querySelector(edit?'.ax-grid input[name=subject]':`.ax-grid [data-cell="${focus}"]`)?.focus());
++      };
++      const confirm=message=>{notice=message;draft={group};persist();};
++      const lockedMessage=tr('已锁定的位置不能调换，请先解锁。','Unlock the position before exchanging it.');
++      if(plan.swap){
++        const guide=el('div','ax-summary');
++        guide.append(el('span','',tr(`已安排 ${active.length} 个位置`,`${active.length} placed`)));
++        if(plan.locking)guide.append(el('span','ax-lock-count',tr(`已锁定 ${active.filter(r=>r.locked).length}`,`${active.filter(r=>r.locked).length} locked`)));
++        main.append(guide);
++      }
++      for(let i=0;i<plan.rows*plan.columns;i++){
++        const index=reverse?plan.rows*plan.columns-1-i:i,row=Math.floor(index/plan.columns)+1,column=index%plan.columns+1;
+         const code=cell(row,column),record=byPosition.get(code);
+-        const place=el('button','ax-place'+(record?' taken':''));place.type='button';place.dataset.cell=code;
+-        place.setAttribute('aria-pressed',String(code===chosen));place.setAttribute('aria-label',code+' '+(record?.subject??tr('空闲','Available')));
++        const place=el('button','ax-place'+(record?' taken':'')+(record?.locked?' ax-locked':''));place.type='button';place.dataset.cell=code;
++        place.setAttribute('aria-pressed',String(code===chosen));
++        const occupant=record?.subject??tr('空闲','Available');
++        place.title=code+' '+occupant+(record?.locked?tr(' 已锁定',' Locked'):'');place.setAttribute('aria-label',place.title);
+         place.append(el('strong','',code),el('small','',record?.subject??tr('空闲','Free')));
+-        place.onclick=()=>{draft={group,row,column,subject:draft.subject??''};notice='';persist();redraw();if(!record)queueMicrotask(()=>document.querySelector('.ax-grid input[name=subject]')?.focus());};seats.append(place);
++        if(record?.locked)place.append(el('span','ax-lock-icon',tr('锁','L')));
++        place.onclick=()=>{
++          if(busy)return;
++          notice='';
++          if(plan.swap&&chosen===code){choose({},code);return;}
++          if(plan.swap&&draft.id&&chosen){
++            if(!source||source.id!==draft.id){notice=tr('刚才选的位置已变化，请重新选择。','Selection changed. Select again.');choose({},code);return;}
++            if(source.locked||record?.locked){notice=lockedMessage;choose({},code);return;}
++            const op=record?'swap':'move';
++            const pair={id:source.id,row:source.row,column:source.column,toRow:row,toColumn:column,...(record?{other:record.id}:{})};
++            const input=Object.fromEntries(Object.entries(pair).map(([k,v])=>[op+'.'+k,v]));
++            const message=record?tr(`${chosen} 和 ${code} 已互换。`,`${chosen} and ${code} exchanged.`):tr(`${source.subject} 已移到 ${code}。`,`${source.subject} moved to ${code}.`);
++            void submit(op,input,()=>confirm(message));return;
++          }
++          if(plan.swap&&chosen&&draft.subject?.trim()&&record){status(tr('请先保存或取消正在填写的内容。','Save or cancel the current entry first.'),true);return;}
++          if(record?.locked)notice=lockedMessage;
++          choose({row,column,subject:draft.subject??'',...(record&&plan.swap?{id:record.id}:{})},code,!record);
++        };seats.append(place);
+       }
+-      aisle.append(seats);map.append(aisle);main.append(map);
++      aisle.append(seats);if(reverse){front.classList.add('ax-back');map.append(aisle,front);}else map.append(front,aisle);
++      main.append(map);
+       if(chosen){const row=byPosition.get(chosen);form.append(el('strong','ax-code',chosen));
+-        if(row){form.append(el('span','ax-person',row.subject));if(plan.release)form.append(release(row,chosen));}
+-        else{const owner=field('subject',plan.subject);action(tr('确认预留','Reserve'),()=>{
+-          if(!owner.value.trim())return status(tr('请填写姓名。','Enter a name.'),true);
+-          save({row:draft.row,column:draft.column,group,subject:owner.value},tr(`${chosen} 已留给 ${owner.value.trim()}`,`${chosen} reserved for ${owner.value.trim()}`));});}
++        if(row){
++          form.append(el('span','ax-person',row.subject));
++          if(plan.locking){
++            const op=row.locked?'unlock':'lock';
++            const toggle=button(row.locked?tr('解锁','Unlock'):tr('锁定','Lock'),'ghost small ax-lock',()=>{
++              if(busy)return;
++              const input=Object.fromEntries(['id','row','column'].map(k=>[op+'.'+k,row[k]]));
++              void submit(op,input,()=>confirm(row.locked?tr(`${chosen} 已解锁。`,`${chosen} unlocked.`):tr(`${chosen} 已锁定。`,`${chosen} locked.`)));
++            });toggle.dataset.testid='position-'+op;form.append(toggle);
++          }
++          if(plan.release&&!row.locked)form.append(release(row,chosen));
++          if(plan.swap&&!row.locked)form.append(el('span','ax-instruction',tr('再点一个位置互换，或点空位移过去。','Choose another position to exchange, or a vacancy to move.')));
++        }
++        else{const owner=field('subject',plan.subject);action(plan.swap?tr('放到这里','Assign'):tr('确认预留','Reserve'),()=>{
++          if(!owner.value.trim())return status(tr(`请填写${plan.subject}。`,`Enter ${plan.subject}.`),true);
++          save({row:draft.row,column:draft.column,group,subject:owner.value},plan.swap?tr(`${owner.value.trim()} 已安排在 ${chosen}。`,`${owner.value.trim()} assigned to ${chosen}.`):tr(`${chosen} 已留给 ${owner.value.trim()}`,`${chosen} reserved for ${owner.value.trim()}`));});}
++        if(plan.swap){
++          const cancel=button(tr('取消','Cancel'),'ghost small',()=>{notice='';choose({},chosen);});cancel.type='button';form.append(cancel);
++          form.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();cancel.click();}};
++        }
+         main.append(form);
+-      }else if(!notice)main.append(el('p','ax-guide',tr('选择一个位置，登记或查看预留信息。','Select a position to reserve it or see its occupant.')));
++      }else if(!notice)main.append(el('p','ax-guide',plan.swap?tr(`点空位填写${plan.subject}，依次点两个已安排的位置就能互换。`,'Fill an empty position, then select two occupants to swap.'):tr('选择一个位置，登记或查看预留信息。','Select a position to reserve it or see its occupant.')));
+     }else if(!clip){
+
+--- code\agent-v1\ui\studio\trial-guide.js
++++ code\agent-v1\ui\studio\trial-guide.js
+@@ -242,2 +242,8 @@
+   more.push(...c.fields.filter(f=>!f.required).map(f=>`${f.label} · ${tr('选填','Optional')}`));
++ }else if(p?.kind==='grid'){
++  add(p.resource,tr(`${p.rows} 行 × ${p.columns} 列`,`${p.rows} rows × ${p.columns} columns`),'grid');
++  add(me,tr(`选择空位填写${p.subject}。${p.swap?'点两个位置互换，也可移到空位。':''}${p.release?'可以取消登记。':''}`,`Select a vacancy and enter ${p.subject}.${p.swap?' Select two positions to exchange or move to a vacancy.':''}${p.release?' Entries can be released.':''}`),'arrange');
++  if(p.locking)add(tr('锁定','Lock'),tr('锁定的位置不能调换，解锁后才能移动。','A locked position must be unlocked before it can move.'),'locking');
++  if(p.groups.length>1)add(tr('分组','Groups'),join(p.groups),'groups');
++  if(p.reverseView)add(tr('视角','View'),tr('可以从对面查看，位置编号和锁定状态不变。','View from the other side while keeping position IDs and locks.'),'reverseView');
+  }else if(p?.kind==='pulse'){
+@@ -460,3 +466,3 @@
+ export function historicalUnderstanding(plan,working){
+- if(!['pulse','worksheet','flow','register','reviewForm','transfer','handoff'].includes(plan?.kind)&&!plan?.splitTotal)return;
++ if(!['grid','pulse','worksheet','flow','register','reviewForm','transfer','handoff'].includes(plan?.kind)&&!plan?.splitTotal)return;
+  if(!working?.hash)return;
+
+--- code\agent-v1\ui\space\clarification-card.js
++++ code\agent-v1\ui\space\clarification-card.js
+@@ -205,2 +205,3 @@
+   if(q.id==='sheet-print'&&t.locale==='zh-CN')return '每张纸排几份？每份要一起印哪些内容？';
++  if(q.id==='arrangement-size'&&t.locale==='zh-CN')return '先排成几行几列？';
+   if(q.id==='resource-layout'&&t.locale==='zh-CN')return '位置怎么排？可以一起写下先开放的场次和取消规则。';
+@@ -242,2 +243,3 @@
+   if(zh&&q.id==='sheet-print')return {label:option.id==='four'?'A4 每页 4 份':'A4 每页 8 份',impact:'每份显示姓名和单位。'};
++  if(zh&&q.id==='arrangement-size')return {label:option.id==='small'?'3 行 6 列':'5 行 8 列',impact:option.id==='small'?'共 18 个位置':'共 40 个位置'};
+   if(zh&&q.id==='resource-layout')return {label:option.id==='small'?'先试 3 排，每排 6 个':'先试 5 排，每排 10 个',impact:'允许取消，释放后可以再次预留。'};
+
+--- code\agent-v1\ui\shared\conversation-content.js
++++ code\agent-v1\ui\shared\conversation-content.js
+@@ -50,2 +50,5 @@
+     const flow=result.meta?.surface;
++    if(flow?.kind==='grid'&&flow.swap)return zh?
++      `先点两个空位，分别填入${flow.subject}。再依次点这两个位置看看变化。${flow.locking?'也可以先锁定一个，再试着调换。':''}`:
++      `Fill two positions, then select them one after the other to swap.${flow.locking?' Try locking one before swapping again.':''}`;
+     if(flow?.kind==='flow'){
+
+--- code\agent-v1\tests\allocation-trial.test.mjs
++++ code\agent-v1\tests\allocation-trial.test.mjs
+@@ -90 +90,41 @@
+ });
++
++const seating={...grid,title:'座位安排',resource:'座位',subject:'学生',swap:true,locking:true};
++const seatText='两排四列的座位图，学生能互换位置，可以锁定单个座位，锁住不能调换。';
++test('exchange distinct occupants atomically, refuse stale, cross-session and locked positions, then move to a vacancy',async t=>{
++ const {read,run,save,deny}=await setup(t,seatText,seating);
++ const a={id:'left',group:'上午',row:1,column:1,subject:'李'},b={...a,id:'right',row:2,column:3,subject:'林'};
++ save(a);save(b);save({...a,id:'other',group:'下午'});
++ const pair={id:'left',other:'right',row:1,column:1,toRow:2,toColumn:3};
++ const locations=()=>read().surface.rows.map(x=>[x.id,x.row,x.column,x.locked]);
++ const operate=(op,values)=>assert.equal(run(op,values).last.status,'allowed',op);
++ deny('swap',{...pair,other:'other',toRow:1,toColumn:1});deny('swap',{...pair,other:'left',toRow:1,toColumn:1});
++ deny('swap',{...pair,other:'absent'});deny('move',{id:'left',row:1,column:1,toRow:2,toColumn:3});
++ operate('swap',pair);deny('swap',pair);
++ assert.deepEqual(locations(),[['left',2,3,false],['right',1,1,false],['other',1,1,false]]);
++ const right={id:'right',row:1,column:1};operate('lock',right);deny('lock',right);deny('release',{id:'right'});
++ const back={...pair,id:'right',other:'left'};deny('swap',back);deny('swap',{...pair,row:2,column:3,toRow:1,toColumn:1});
++ const move={...right,toRow:2,toColumn:2};deny('move',move);operate('unlock',right);deny('unlock',right);
++ deny('move',{...move,toRow:0});deny('move',{...move,toColumn:5});operate('move',move);
++ deny('lock',right);deny('move',move);operate('release',{id:'left'});
++ deny('move',{id:'left',row:2,column:3,toRow:1,toColumn:1});
++ assert.equal(read().surface.rows[1].column,2);
++});
++test('changing the viewing direction keeps a locked position and both occupant identities intact',async t=>{
++ const ctx=await setup(t,seatText,seating);ctx.save({id:'x',group:'上午',row:2,column:2,subject:'林'});
++ ctx.run('lock',{id:'x',row:2,column:2});const old=ctx.read();
++ const change=await preview(t,ctx,'加一个视角切换，可以旋转一百八十度，切回来复原。',{reverseView:true});
++ assert.equal(ctx.read().surface.plan.reverseView,undefined);await change.adopt();assert.equal(ctx.read().worldHash,old.worldHash);
++ assert.equal(ctx.read().surface.plan.reverseView,true);assert.deepEqual(ctx.read().surface.rows,old.surface.rows);
++});
++test('a grid may not silently lose exchange, a lock, or an extra condition',async()=>{
++ const {compileAllocation}=await import('../server/core/allocation-draft.mjs');
++ for(const [source,design] of [[seatText,grid],[seatText,{...grid,swap:true}],['只能同排互换，可以锁定座位',seating],['互换座位须经过老师批准，支持锁定',seating]])assert.throws(()=>compileAllocation(source,design));
++});
++
++test('a simple exchange layout does not need a named session, while different sessions stay distinct',async()=>{
++ const {compileAllocation}=await import('../server/core/allocation-draft.mjs');
++ const {groups,...plan}=seating;
++ assert.equal(compileAllocation(seatText,plan).meta.surface.groups.length,1);
++ assert.throws(()=>compileAllocation('座位按上午和下午分开、可以互换和锁定。',plan));
++});
+
+code\agent-v1\server\harness\process-application.mjs
+84:   if(surface){
+85:     const expected=['reserve',...(surface.release?['release']:[]),...(surface.swap?['swap','move']:[]),...(surface.locking?['lock','unlock']:[])];
+86:     if(!main||queries.length!==1||main.keys.length!==1||main.keys[0]!=='id'||commands.length!==expected.length||
+87:       !expected.every(id=>commands.some(c=>c.id==='action.allocation.'+id))||surface.locking&&!main.columns.includes('locked'))return null;
+88:     const reserve=commands.find(c=>c.id==='action.allocation.reserve');
+89:     if(!reserve || !main.columns.includes('cancelled') || !reserve.fields.every(f=>main.columns.includes(f.column)))return null;
+90:     return {zh,title,roles,queries,commands,form,surface};
+91:   }
+code\agent-v1\server\core\surface-change.mjs
+144:   if(plan.kind==='grid'&&!plan.reverseView&&closed(rule,['reverseView'])&&rule.reverseView===true&&
+145:     /180|一百八十|半圈|翻转视角|reverse view/iu.test(text)&&!/90|九十|不要|不需要|do not/iu.test(text))return {...plan,reverseView:true};
+146:   if(plan.kind==='grid'&&closed(rule,['group'])&&typeof rule.group==='string'&&rule.group.trim()&&rule.group.length<=48&&
+code\agent-v1\server\core\unified-intake.mjs
+79: - A single operator arranging people, objects or assignments on a rectangular grid can select two occupied positions to swap, or move one assignment to an empty position. For this choose the grid below with extra "swap":true, and "locking":true only for individual position locks, "reverseView":true only for an explicit opposite viewpoint. A locked assignment must be unlocked before changing it. No role or row restrictions, approvals, assignment algorithms, or automatic moves. Do not put a swap in a reservation-only grid or unrelated tool. For unknown dimensions omit both rows and columns for one question. Do not ask about registration, availability, categories or booking policy for arranging positions.
+80: - Select a position on a rectangular map to reserve it: {"allocation":{"kind":"grid","title":"...","resource":"place noun","subject":"occupant noun","groups":["exact initial session name"],"rows":integer,"columns":integer,"release":boolean}}. Use only explicit dimensions. Omit unknown dimensions for clarification. Sessions have separate occupation. Default to a single named session when not given.
+81: - Schedule use of one or two resources, preventing overlapping periods within a day: {"allocation":{"kind":"interval","title":"...","resource":"first resource noun","secondary":"second resource noun","release":false}}. Conflict on either resource prevents booking, adjacent times allowed. Omit secondary when only one resource. Enable release only on request.
+82: - Mark and audition excerpts of a local audio file: {"allocation":{"kind":"clip","title":"...","resource":"audio source noun","subject":"clip name label","union":false}}. Segments may overlap. Enable union for deduplicated total duration only if requested. No network recording or transcription.`;
+83: function arrangementSize(){
+84:   return {id:'arrangement-size',required:true,text:'How many rows and columns should the grid have?',options:[
+85:     {id:'small',label:'3 rows of 6',text:'Use 3 rows with 6 positions in each row.'},
+86:     {id:'wide',label:'5 rows of 8',text:'Use 5 rows with 8 positions in each row.'},
+87:   ]};
+88: }

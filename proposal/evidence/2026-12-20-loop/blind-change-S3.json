@@ -1,0 +1,2865 @@
+{
+  "tag": "blind-change-S3",
+  "source": "blind-S3",
+  "pid": "p_20261219_8b90ca",
+  "archive": "live",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "key": "S3",
+  "revision": "78ce40459c75b4660e470f37eedbc90fccb579bee1a98cfed5f0798c199a74f3",
+  "started": "2026-12-19T21:11:11.472Z",
+  "calls": [
+    {
+      "n": 1,
+      "hash": "86e6e67542f2553f50243c2d6f9df98b3004a4c8b0ee92da701aa1221dbbbf46",
+      "kind": "Revise an existing composable business rules JSON spec according to the use",
+      "tokens": 10345,
+      "content": "{\"rules\":{\"title\":\"月刊稿件占版与校对\",\"summary\":\"收稿后先登记稿件；为稿件指定期号占版，每期最多占两篇；未占版不能校对。新规下校对未通过即退出当期并腾出名额，须重新定入某期占版后才能再校对；改规前已定稿及已记校对未通过仍留期的旧稿照旧保留。\",\"roles\":[\"收稿编辑\"],\"tables\":[{\"key\":\"manuscripts\",\"label\":\"稿件\",\"fields\":[{\"key\":\"title\",\"label\":\"稿件标题\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"issue\",\"label\":\"所占期号\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"status\",\"label\":\"状态\",\"type\":\"text\",\"default\":\"新收\"}]}],\"actions\":[{\"key\":\"create\",\"label\":\"登记新稿\",\"inputs\":[{\"key\":\"title\",\"label\":\"稿件标题\",\"type\":\"text\"}],\"checks\":[{\"when\":\"nonBlank(title)\",\"message\":\"请填写稿件标题\"}],\"effects\":[{\"op\":\"insert\",\"table\":\"manuscripts\",\"values\":{\"title\":\"title\",\"issue\":\"\",\"status\":\"新收\"}}]},{\"key\":\"assignIssue\",\"label\":\"定入某期占版\",\"inputs\":[{\"key\":\"manuscriptId\",\"label\":\"稿件\",\"type\":\"text\",\"ref\":\"manuscripts\"},{\"key\":\"issueName\",\"label\":\"期号\",\"type\":\"text\"}],\"checks\":[{\"when\":\"nonBlank(issueName)\",\"message\":\"请填写具体期号\"},{\"when\":\"(find(manuscripts, r => r.id == manuscriptId).status == '新收' || find(manuscripts, r => r.id == manuscriptId).status == '校对未通过') && find(manuscripts, r => r.id == manuscriptId).issue == ''\",\"message\":\"只有尚未占版的新收或校对未通过稿件可以定入某期\"},{\"when\":\"count(manuscripts, r => r.issue == issueName) < 2\",\"message\":\"该期已占满两篇，不能再定入稿件\"}],\"effects\":[{\"op\":\"update\",\"table\":\"manuscripts\",\"where\":\"id == manuscriptId\",\"set\":{\"issue\":\"issueName\",\"status\":\"待校对\"}}]},{\"key\":\"proofPass\",\"label\":\"校对通过并定稿\",\"inputs\":[{\"key\":\"manuscriptId\",\"label\":\"稿件\",\"type\":\"text\",\"ref\":\"manuscripts\"}],\"checks\":[{\"when\":\"(find(manuscripts, r => r.id == manuscriptId).status == '待校对' || find(manuscripts, r => r.id == manuscriptId).status == '校对未通过') && find(manuscripts, r => r.id == manuscriptId).issue != ''\",\"message\":\"稿件必须先占版且尚未定稿，才能记录校对通过\"}],\"effects\":[{\"op\":\"update\",\"table\":\"manuscripts\",\"where\":\"id == manuscriptId\",\"set\":{\"status\":\"定稿\"}}]},{\"key\":\"proofFail\",\"label\":\"记录校对未通过\",\"inputs\":[{\"key\":\"manuscriptId\",\"label\":\"稿件\",\"type\":\"text\",\"ref\":\"manuscripts\"}],\"checks\":[{\"when\":\"(find(manuscripts, r => r.id == manuscriptId).status == '待校对' || find(manuscripts, r => r.id == manuscriptId).status == '校对未通过') && find(manuscripts, r => r.id == manuscriptId).issue != ''\",\"message\":\"稿件必须先占版且尚未定稿，才能记录校对结果\"}],\"effects\":[{\"op\":\"update\",\"table\":\"manuscripts\",\"where\":\"id == manuscriptId\",\"set\":{\"status\":\"校对未通过\",\"issue\":\"\"}}]}],\"invariants\":[{\"key\":\"issueCapacity\",\"label\":\"每期最多占两篇；已占版稿件均占名额，旧规留期的校对未通过稿也计入\",\"when\":\"every(manuscripts, m => m.issue == '' || count(manuscripts, r => r.issue == m.issue) <= 2)\"},{\"key\":\"stageNeedsIssue\",\"label\":\"新收稿件尚未占版；待校对或定稿稿件必须已占版；校对未通过稿件可留期（旧稿）或退出版（新规）\",\"when\":\"every(manuscripts, m => (m.status == '新收' && m.issue == '') || (m.status == '待校对' && m.issue != '') || (m.status == '定稿' && m.issue != '') || (m.status == '校对未通过'))\"}],\"examples\":[{\"name\":\"占版后校对通过并定稿\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"m1\",\"title\":\"城市夜班公交观察\"},\"expect\":\"allowed\"},{\"action\":\"assignIssue\",\"input\":{\"manuscriptId\":\"m1\",\"issueName\":\"2025年第3期\"},\"expect\":\"allowed\"},{\"action\":\"proofPass\",\"input\":{\"manuscriptId\":\"m1\"},\"expect\":\"allowed\"}]},{\"name\":\"未占版不能直接校对\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"m1\",\"title\":\"社区食堂改造记\"},\"expect\":\"allowed\"},{\"action\":\"proofPass\",\"input\":{\"manuscriptId\":\"m1\"},\"expect\":\"denied\"}]},{\"name\":\"校对未通过退出版并腾出名额\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"m1\",\"title\":\"旧城排水口调查\"},\"expect\":\"allowed\"},{\"action\":\"create\",\"input\":{\"id\":\"m2\",\"title\":\"青年读书会侧记\"},\"expect\":\"allowed\"},{\"action\":\"create\",\"input\":{\"id\":\"m3\",\"title\":\"秋季运动会剪影\"},\"expect\":\"allowed\"},{\"action\":\"assignIssue\",\"input\":{\"manuscriptId\":\"m1\",\"issueName\":\"2025年第4期\"},\"expect\":\"allowed\"},{\"action\":\"assignIssue\",\"input\":{\"manuscriptId\":\"m2\",\"issueName\":\"2025年第4期\"},\"expect\":\"allowed\"},{\"action\":\"assignIssue\",\"input\":{\"manuscriptId\":\"m3\",\"issueName\":\"2025年第4期\"},\"expect\":\"denied\"},{\"action\":\"proofFail\",\"input\":{\"manuscriptId\":\"m1\"},\"expect\":\"allowed\"},{\"action\":\"assignIssue\",\"input\":{\"manuscriptId\":\"m3\",\"issueName\":\"2025年第4期\"},\"expect\":\"allowed\"}]},{\"name\":\"校对未通过退出版后须重新占版才能再校对\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"m1\",\"title\":\"旧城排水口调查\"},\"expect\":\"allowed\"},{\"action\":\"assignIssue\",\"input\":{\"manuscriptId\":\"m1\",\"issueName\":\"2025年第5期\"},\"expect\":\"allowed\"},{\"action\":\"proofFail\",\"input\":{\"manuscriptId\":\"m1\"},\"expect\":\"allowed\"},{\"action\":\"proofPass\",\"input\":{\"manuscriptId\":\"m1\"},\"expect\":\"denied\"},{\"action\":\"assignIssue\",\"input\":{\"manuscriptId\":\"m1\",\"issueName\":\"2025年第5期\"},\"expect\":\"allowed\"},{\"action\":\"proofPass\",\"input\":{\"manuscriptId\":\"m1\"},\"expect\":\"allowed\"}]}]}}",
+      "ms": 28470
+    }
+  ],
+  "liveCalls": 1,
+  "unexpected": 0,
+  "approved": false,
+  "steps": [
+    {
+      "op": "create",
+      "side": "main",
+      "world": "5bcb9d5eed8c375a64efd7cd2a497ffe59c131d4ae86c1466f030ba40a521a9e",
+      "revision": 1,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "",
+            "status": "新收"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "",
+          "status": "新收"
+        }
+      ],
+      "input": {
+        "id": "a",
+        "title": "稿件a"
+      },
+      "result": {
+        "id": "change.1",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:11.906Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.create",
+        "label": "登记新稿",
+        "status": "allowed",
+        "before": "f8febb227f0ded0cbf331ccc6c123ef4b03b22f62effbac87dce228b7dcf7197",
+        "after": "5bcb9d5eed8c375a64efd7cd2a497ffe59c131d4ae86c1466f030ba40a521a9e",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "assignIssue",
+      "side": "main",
+      "world": "9a1cf34a9543bff7c4c1e44f600d8ec4597ddc564ab2222c07f15413b7cd080d",
+      "revision": 2,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "待校对"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "待校对"
+        }
+      ],
+      "input": {
+        "manuscriptId": "a",
+        "issueName": "第一期"
+      },
+      "result": {
+        "id": "change.2",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:12.044Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.assignIssue",
+        "label": "定入某期占版",
+        "status": "allowed",
+        "before": "5bcb9d5eed8c375a64efd7cd2a497ffe59c131d4ae86c1466f030ba40a521a9e",
+        "after": "9a1cf34a9543bff7c4c1e44f600d8ec4597ddc564ab2222c07f15413b7cd080d",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "proofPass",
+      "side": "main",
+      "world": "0bf5c07fca00192866f56f56532c266228f7d137d9d1fa12adf3f50d6587d198",
+      "revision": 3,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        }
+      ],
+      "input": {
+        "manuscriptId": "a"
+      },
+      "result": {
+        "id": "change.3",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:12.165Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.proofPass",
+        "label": "校对通过并定稿",
+        "status": "allowed",
+        "before": "9a1cf34a9543bff7c4c1e44f600d8ec4597ddc564ab2222c07f15413b7cd080d",
+        "after": "0bf5c07fca00192866f56f56532c266228f7d137d9d1fa12adf3f50d6587d198",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "create",
+      "side": "main",
+      "world": "d5456a1a4a93accf504c7b66c8ad19d543546012fd99b473c2eefa03be585c40",
+      "revision": 4,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "",
+            "status": "新收"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "",
+          "status": "新收"
+        }
+      ],
+      "input": {
+        "id": "b",
+        "title": "稿件b"
+      },
+      "result": {
+        "id": "change.4",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:12.282Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.create",
+        "label": "登记新稿",
+        "status": "allowed",
+        "before": "0bf5c07fca00192866f56f56532c266228f7d137d9d1fa12adf3f50d6587d198",
+        "after": "d5456a1a4a93accf504c7b66c8ad19d543546012fd99b473c2eefa03be585c40",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "assignIssue",
+      "side": "main",
+      "world": "62dcb54e45a5644e2f57af32f92164bca17dc94f5ed0d2b69d46abdb332668de",
+      "revision": 5,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "待校对"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "待校对"
+        }
+      ],
+      "input": {
+        "manuscriptId": "b",
+        "issueName": "第一期"
+      },
+      "result": {
+        "id": "change.5",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:12.405Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.assignIssue",
+        "label": "定入某期占版",
+        "status": "allowed",
+        "before": "d5456a1a4a93accf504c7b66c8ad19d543546012fd99b473c2eefa03be585c40",
+        "after": "62dcb54e45a5644e2f57af32f92164bca17dc94f5ed0d2b69d46abdb332668de",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "proofFail",
+      "side": "main",
+      "world": "c1e38a6424d09c1a8d8b9595e6ac73b21f77d8746667a5534bdd971f9c9c1a43",
+      "revision": 6,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        }
+      ],
+      "input": {
+        "manuscriptId": "b"
+      },
+      "result": {
+        "id": "change.6",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:12.524Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.proofFail",
+        "label": "记录校对未通过",
+        "status": "allowed",
+        "before": "62dcb54e45a5644e2f57af32f92164bca17dc94f5ed0d2b69d46abdb332668de",
+        "after": "c1e38a6424d09c1a8d8b9595e6ac73b21f77d8746667a5534bdd971f9c9c1a43",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "before",
+      "side": "main",
+      "world": "c1e38a6424d09c1a8d8b9595e6ac73b21f77d8746667a5534bdd971f9c9c1a43",
+      "revision": 6,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        }
+      ]
+    },
+    {
+      "op": "start",
+      "side": "new",
+      "world": "c1e38a6424d09c1a8d8b9595e6ac73b21f77d8746667a5534bdd971f9c9c1a43",
+      "revision": 7,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        }
+      ]
+    },
+    {
+      "op": "old",
+      "side": "old",
+      "world": "c1e38a6424d09c1a8d8b9595e6ac73b21f77d8746667a5534bdd971f9c9c1a43",
+      "revision": 0,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        }
+      ]
+    },
+    {
+      "op": "create",
+      "side": "new",
+      "world": "fcbb0230baf3dca407f7f4afa2f7c376842dad55100fb71069a184516bfea39a",
+      "revision": 8,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          },
+          {
+            "id": "c",
+            "title": "稿件c",
+            "issue": "",
+            "status": "新收"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "",
+          "status": "新收"
+        }
+      ],
+      "input": {
+        "id": "c",
+        "title": "稿件c"
+      },
+      "result": {
+        "id": "change.7",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:42.870Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.create",
+        "label": "登记新稿",
+        "status": "allowed",
+        "before": "c1e38a6424d09c1a8d8b9595e6ac73b21f77d8746667a5534bdd971f9c9c1a43",
+        "after": "fcbb0230baf3dca407f7f4afa2f7c376842dad55100fb71069a184516bfea39a",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "create",
+      "side": "new",
+      "world": "6ea3617fbcc7b6759a61ab6db26e18662dc125eddeb96bfc5501218a0c5389d9",
+      "revision": 9,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          },
+          {
+            "id": "c",
+            "title": "稿件c",
+            "issue": "",
+            "status": "新收"
+          },
+          {
+            "id": "d",
+            "title": "稿件d",
+            "issue": "",
+            "status": "新收"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "",
+          "status": "新收"
+        },
+        {
+          "id": "d",
+          "title": "稿件d",
+          "issue": "",
+          "status": "新收"
+        }
+      ],
+      "input": {
+        "id": "d",
+        "title": "稿件d"
+      },
+      "result": {
+        "id": "change.8",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:43.061Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.create",
+        "label": "登记新稿",
+        "status": "allowed",
+        "before": "fcbb0230baf3dca407f7f4afa2f7c376842dad55100fb71069a184516bfea39a",
+        "after": "6ea3617fbcc7b6759a61ab6db26e18662dc125eddeb96bfc5501218a0c5389d9",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "create",
+      "side": "new",
+      "world": "c4f041ab93ab37b5414a646a950e2b18318f9c9f2e8e5063490ebf0c0ca42073",
+      "revision": 10,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          },
+          {
+            "id": "c",
+            "title": "稿件c",
+            "issue": "",
+            "status": "新收"
+          },
+          {
+            "id": "d",
+            "title": "稿件d",
+            "issue": "",
+            "status": "新收"
+          },
+          {
+            "id": "e",
+            "title": "稿件e",
+            "issue": "",
+            "status": "新收"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "",
+          "status": "新收"
+        },
+        {
+          "id": "d",
+          "title": "稿件d",
+          "issue": "",
+          "status": "新收"
+        },
+        {
+          "id": "e",
+          "title": "稿件e",
+          "issue": "",
+          "status": "新收"
+        }
+      ],
+      "input": {
+        "id": "e",
+        "title": "稿件e"
+      },
+      "result": {
+        "id": "change.9",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:43.256Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.create",
+        "label": "登记新稿",
+        "status": "allowed",
+        "before": "6ea3617fbcc7b6759a61ab6db26e18662dc125eddeb96bfc5501218a0c5389d9",
+        "after": "c4f041ab93ab37b5414a646a950e2b18318f9c9f2e8e5063490ebf0c0ca42073",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "assignIssue",
+      "side": "new",
+      "world": "c4f041ab93ab37b5414a646a950e2b18318f9c9f2e8e5063490ebf0c0ca42073",
+      "revision": 11,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          },
+          {
+            "id": "c",
+            "title": "稿件c",
+            "issue": "",
+            "status": "新收"
+          },
+          {
+            "id": "d",
+            "title": "稿件d",
+            "issue": "",
+            "status": "新收"
+          },
+          {
+            "id": "e",
+            "title": "稿件e",
+            "issue": "",
+            "status": "新收"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "",
+          "status": "新收"
+        },
+        {
+          "id": "d",
+          "title": "稿件d",
+          "issue": "",
+          "status": "新收"
+        },
+        {
+          "id": "e",
+          "title": "稿件e",
+          "issue": "",
+          "status": "新收"
+        }
+      ],
+      "input": {
+        "manuscriptId": "c",
+        "issueName": "第一期"
+      },
+      "result": {
+        "id": "change.10",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:43.481Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.assignIssue",
+        "label": "定入某期占版",
+        "status": "denied",
+        "before": "c4f041ab93ab37b5414a646a950e2b18318f9c9f2e8e5063490ebf0c0ca42073",
+        "after": "c4f041ab93ab37b5414a646a950e2b18318f9c9f2e8e5063490ebf0c0ca42073",
+        "notices": [
+          "该期已占满两篇，不能再定入稿件"
+        ],
+        "reasonCodes": [
+          "GUARD_DENIED"
+        ],
+        "diagnostics": [],
+        "ruleComparison": {
+          "original": "denied",
+          "preview": "denied"
+        }
+      }
+    },
+    {
+      "op": "assignIssue",
+      "side": "new",
+      "world": "df2338f39d060643060299d4ec2395d4d2f409c88289507fd8dcb58ece3ee5c1",
+      "revision": 12,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          },
+          {
+            "id": "c",
+            "title": "稿件c",
+            "issue": "第二期",
+            "status": "待校对"
+          },
+          {
+            "id": "d",
+            "title": "稿件d",
+            "issue": "",
+            "status": "新收"
+          },
+          {
+            "id": "e",
+            "title": "稿件e",
+            "issue": "",
+            "status": "新收"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "第二期",
+          "status": "待校对"
+        },
+        {
+          "id": "d",
+          "title": "稿件d",
+          "issue": "",
+          "status": "新收"
+        },
+        {
+          "id": "e",
+          "title": "稿件e",
+          "issue": "",
+          "status": "新收"
+        }
+      ],
+      "input": {
+        "manuscriptId": "c",
+        "issueName": "第二期"
+      },
+      "result": {
+        "id": "change.11",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:43.674Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.assignIssue",
+        "label": "定入某期占版",
+        "status": "allowed",
+        "before": "c4f041ab93ab37b5414a646a950e2b18318f9c9f2e8e5063490ebf0c0ca42073",
+        "after": "df2338f39d060643060299d4ec2395d4d2f409c88289507fd8dcb58ece3ee5c1",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "assignIssue",
+      "side": "new",
+      "world": "29f54157aaee28ba345d5ecdca5448101fedaec0fafb46e18574da0595d32e87",
+      "revision": 13,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          },
+          {
+            "id": "c",
+            "title": "稿件c",
+            "issue": "第二期",
+            "status": "待校对"
+          },
+          {
+            "id": "d",
+            "title": "稿件d",
+            "issue": "第二期",
+            "status": "待校对"
+          },
+          {
+            "id": "e",
+            "title": "稿件e",
+            "issue": "",
+            "status": "新收"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "第二期",
+          "status": "待校对"
+        },
+        {
+          "id": "d",
+          "title": "稿件d",
+          "issue": "第二期",
+          "status": "待校对"
+        },
+        {
+          "id": "e",
+          "title": "稿件e",
+          "issue": "",
+          "status": "新收"
+        }
+      ],
+      "input": {
+        "manuscriptId": "d",
+        "issueName": "第二期"
+      },
+      "result": {
+        "id": "change.12",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:43.865Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.assignIssue",
+        "label": "定入某期占版",
+        "status": "allowed",
+        "before": "df2338f39d060643060299d4ec2395d4d2f409c88289507fd8dcb58ece3ee5c1",
+        "after": "29f54157aaee28ba345d5ecdca5448101fedaec0fafb46e18574da0595d32e87",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "assignIssue",
+      "side": "new",
+      "world": "29f54157aaee28ba345d5ecdca5448101fedaec0fafb46e18574da0595d32e87",
+      "revision": 14,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          },
+          {
+            "id": "c",
+            "title": "稿件c",
+            "issue": "第二期",
+            "status": "待校对"
+          },
+          {
+            "id": "d",
+            "title": "稿件d",
+            "issue": "第二期",
+            "status": "待校对"
+          },
+          {
+            "id": "e",
+            "title": "稿件e",
+            "issue": "",
+            "status": "新收"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "第二期",
+          "status": "待校对"
+        },
+        {
+          "id": "d",
+          "title": "稿件d",
+          "issue": "第二期",
+          "status": "待校对"
+        },
+        {
+          "id": "e",
+          "title": "稿件e",
+          "issue": "",
+          "status": "新收"
+        }
+      ],
+      "input": {
+        "manuscriptId": "e",
+        "issueName": "第二期"
+      },
+      "result": {
+        "id": "change.13",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:44.058Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.assignIssue",
+        "label": "定入某期占版",
+        "status": "denied",
+        "before": "29f54157aaee28ba345d5ecdca5448101fedaec0fafb46e18574da0595d32e87",
+        "after": "29f54157aaee28ba345d5ecdca5448101fedaec0fafb46e18574da0595d32e87",
+        "notices": [
+          "该期已占满两篇，不能再定入稿件"
+        ],
+        "reasonCodes": [
+          "GUARD_DENIED"
+        ],
+        "diagnostics": [],
+        "ruleComparison": {
+          "original": "denied",
+          "preview": "denied"
+        }
+      }
+    },
+    {
+      "op": "proofFail",
+      "side": "new",
+      "world": "29764e74c43d32b3e29404ad62726aa91fd93b57250538a53ec354dd8e9c9fac",
+      "revision": 15,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          },
+          {
+            "id": "c",
+            "title": "稿件c",
+            "issue": "",
+            "status": "校对未通过"
+          },
+          {
+            "id": "d",
+            "title": "稿件d",
+            "issue": "第二期",
+            "status": "待校对"
+          },
+          {
+            "id": "e",
+            "title": "稿件e",
+            "issue": "",
+            "status": "新收"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "",
+          "status": "校对未通过"
+        },
+        {
+          "id": "d",
+          "title": "稿件d",
+          "issue": "第二期",
+          "status": "待校对"
+        },
+        {
+          "id": "e",
+          "title": "稿件e",
+          "issue": "",
+          "status": "新收"
+        }
+      ],
+      "input": {
+        "manuscriptId": "c"
+      },
+      "result": {
+        "id": "change.14",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:44.249Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.proofFail",
+        "label": "记录校对未通过",
+        "status": "allowed",
+        "before": "29f54157aaee28ba345d5ecdca5448101fedaec0fafb46e18574da0595d32e87",
+        "after": "29764e74c43d32b3e29404ad62726aa91fd93b57250538a53ec354dd8e9c9fac",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "proofPass",
+      "side": "new",
+      "world": "29764e74c43d32b3e29404ad62726aa91fd93b57250538a53ec354dd8e9c9fac",
+      "revision": 16,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          },
+          {
+            "id": "c",
+            "title": "稿件c",
+            "issue": "",
+            "status": "校对未通过"
+          },
+          {
+            "id": "d",
+            "title": "稿件d",
+            "issue": "第二期",
+            "status": "待校对"
+          },
+          {
+            "id": "e",
+            "title": "稿件e",
+            "issue": "",
+            "status": "新收"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "",
+          "status": "校对未通过"
+        },
+        {
+          "id": "d",
+          "title": "稿件d",
+          "issue": "第二期",
+          "status": "待校对"
+        },
+        {
+          "id": "e",
+          "title": "稿件e",
+          "issue": "",
+          "status": "新收"
+        }
+      ],
+      "input": {
+        "manuscriptId": "c"
+      },
+      "result": {
+        "id": "change.15",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:44.431Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.proofPass",
+        "label": "校对通过并定稿",
+        "status": "denied",
+        "before": "29764e74c43d32b3e29404ad62726aa91fd93b57250538a53ec354dd8e9c9fac",
+        "after": "29764e74c43d32b3e29404ad62726aa91fd93b57250538a53ec354dd8e9c9fac",
+        "notices": [
+          "稿件必须先占版且尚未定稿，才能记录校对通过"
+        ],
+        "reasonCodes": [
+          "GUARD_DENIED"
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "assignIssue",
+      "side": "new",
+      "world": "1798f9c5a83cf699e6c2e4888f794f2c2288fa8842c6d8339bdd61c27f613632",
+      "revision": 17,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          },
+          {
+            "id": "c",
+            "title": "稿件c",
+            "issue": "",
+            "status": "校对未通过"
+          },
+          {
+            "id": "d",
+            "title": "稿件d",
+            "issue": "第二期",
+            "status": "待校对"
+          },
+          {
+            "id": "e",
+            "title": "稿件e",
+            "issue": "第二期",
+            "status": "待校对"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "",
+          "status": "校对未通过"
+        },
+        {
+          "id": "d",
+          "title": "稿件d",
+          "issue": "第二期",
+          "status": "待校对"
+        },
+        {
+          "id": "e",
+          "title": "稿件e",
+          "issue": "第二期",
+          "status": "待校对"
+        }
+      ],
+      "input": {
+        "manuscriptId": "e",
+        "issueName": "第二期"
+      },
+      "result": {
+        "id": "change.16",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:44.615Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.assignIssue",
+        "label": "定入某期占版",
+        "status": "allowed",
+        "before": "29764e74c43d32b3e29404ad62726aa91fd93b57250538a53ec354dd8e9c9fac",
+        "after": "1798f9c5a83cf699e6c2e4888f794f2c2288fa8842c6d8339bdd61c27f613632",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "assignIssue",
+      "side": "new",
+      "world": "c7fc3f2137f8e63c2cd84843ca1440e5075a6feed35c247170a0ee81f411d79a",
+      "revision": 18,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          },
+          {
+            "id": "c",
+            "title": "稿件c",
+            "issue": "第三期",
+            "status": "待校对"
+          },
+          {
+            "id": "d",
+            "title": "稿件d",
+            "issue": "第二期",
+            "status": "待校对"
+          },
+          {
+            "id": "e",
+            "title": "稿件e",
+            "issue": "第二期",
+            "status": "待校对"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "第三期",
+          "status": "待校对"
+        },
+        {
+          "id": "d",
+          "title": "稿件d",
+          "issue": "第二期",
+          "status": "待校对"
+        },
+        {
+          "id": "e",
+          "title": "稿件e",
+          "issue": "第二期",
+          "status": "待校对"
+        }
+      ],
+      "input": {
+        "manuscriptId": "c",
+        "issueName": "第三期"
+      },
+      "result": {
+        "id": "change.17",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:44.831Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.assignIssue",
+        "label": "定入某期占版",
+        "status": "allowed",
+        "before": "1798f9c5a83cf699e6c2e4888f794f2c2288fa8842c6d8339bdd61c27f613632",
+        "after": "c7fc3f2137f8e63c2cd84843ca1440e5075a6feed35c247170a0ee81f411d79a",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "proofPass",
+      "side": "new",
+      "world": "d68ad1f4e4344f1d61284c1690fa08678a916408b16e0bf69fcca9c3abbcb8d8",
+      "revision": 19,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          },
+          {
+            "id": "c",
+            "title": "稿件c",
+            "issue": "第三期",
+            "status": "定稿"
+          },
+          {
+            "id": "d",
+            "title": "稿件d",
+            "issue": "第二期",
+            "status": "待校对"
+          },
+          {
+            "id": "e",
+            "title": "稿件e",
+            "issue": "第二期",
+            "status": "待校对"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "第三期",
+          "status": "定稿"
+        },
+        {
+          "id": "d",
+          "title": "稿件d",
+          "issue": "第二期",
+          "status": "待校对"
+        },
+        {
+          "id": "e",
+          "title": "稿件e",
+          "issue": "第二期",
+          "status": "待校对"
+        }
+      ],
+      "input": {
+        "manuscriptId": "c"
+      },
+      "result": {
+        "id": "change.18",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:45.022Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.proofPass",
+        "label": "校对通过并定稿",
+        "status": "allowed",
+        "before": "c7fc3f2137f8e63c2cd84843ca1440e5075a6feed35c247170a0ee81f411d79a",
+        "after": "d68ad1f4e4344f1d61284c1690fa08678a916408b16e0bf69fcca9c3abbcb8d8",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "restart",
+      "side": "new",
+      "world": "d68ad1f4e4344f1d61284c1690fa08678a916408b16e0bf69fcca9c3abbcb8d8",
+      "revision": 19,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          },
+          {
+            "id": "c",
+            "title": "稿件c",
+            "issue": "第三期",
+            "status": "定稿"
+          },
+          {
+            "id": "d",
+            "title": "稿件d",
+            "issue": "第二期",
+            "status": "待校对"
+          },
+          {
+            "id": "e",
+            "title": "稿件e",
+            "issue": "第二期",
+            "status": "待校对"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "第三期",
+          "status": "定稿"
+        },
+        {
+          "id": "d",
+          "title": "稿件d",
+          "issue": "第二期",
+          "status": "待校对"
+        },
+        {
+          "id": "e",
+          "title": "稿件e",
+          "issue": "第二期",
+          "status": "待校对"
+        }
+      ]
+    },
+    {
+      "op": "return",
+      "side": "main",
+      "world": "c1e38a6424d09c1a8d8b9595e6ac73b21f77d8746667a5534bdd971f9c9c1a43",
+      "revision": 6,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "title": "稿件a",
+            "issue": "第一期",
+            "status": "定稿"
+          },
+          {
+            "id": "b",
+            "title": "稿件b",
+            "issue": "第一期",
+            "status": "校对未通过"
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        }
+      ]
+    }
+  ],
+  "text": "改个规矩，从现在起办校对要是没过，稿子就直接退出当期并腾出名额，得重新定进某期占版才能再校对；不过改口前已经定稿的和之前已经记了校对没过还留在期里的旧稿，都照旧保留别动。",
+  "base": {
+    "working": {
+      "revision": 2,
+      "hash": "4f54eab4d0557ff27918b3736622a741f22c54310e0abe9766221f7d26345707",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:06:22.985Z"
+    },
+    "world": "c1e38a6424d09c1a8d8b9595e6ac73b21f77d8746667a5534bdd971f9c9c1a43",
+    "business": {
+      "subjectKey": "f9276bf58830a00c8332889dd86260695e8cb1374618f49e1f928002cfc7dd47",
+      "status": "unmeasured",
+      "cases": [
+        "8b316053b939e4b39c8dd5b7",
+        "9f7c8b43ea6826f9e4eb71cf",
+        "e5e12e0c6b485cb9e737b6de",
+        "dfcffd16c2dc943c906a2490"
+      ],
+      "checks": [
+        {
+          "caseId": "8b316053b939e4b39c8dd5b7",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "规矩跟常规反着来：新收的稿子不能直接校对"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "f9276bf58830a00c8332889dd86260695e8cb1374618f49e1f928002cfc7dd47"
+        },
+        {
+          "caseId": "9f7c8b43ea6826f9e4eb71cf",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "必须先定进具体某期占住版面"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "f9276bf58830a00c8332889dd86260695e8cb1374618f49e1f928002cfc7dd47"
+        },
+        {
+          "caseId": "e5e12e0c6b485cb9e737b6de",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "占上版后才能办校对"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "f9276bf58830a00c8332889dd86260695e8cb1374618f49e1f928002cfc7dd47"
+        },
+        {
+          "caseId": "dfcffd16c2dc943c906a2490",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "每期最多占2篇"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "f9276bf58830a00c8332889dd86260695e8cb1374618f49e1f928002cfc7dd47"
+        }
+      ],
+      "elapsedMs": 0,
+      "basis": [
+        {
+          "id": "8b316053b939e4b39c8dd5b7",
+          "sourceId": "source.user.1",
+          "start": 9,
+          "end": 29,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "9f7c8b43ea6826f9e4eb71cf",
+          "sourceId": "source.user.1",
+          "start": 30,
+          "end": 43,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "e5e12e0c6b485cb9e737b6de",
+          "sourceId": "source.user.1",
+          "start": 44,
+          "end": 53,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "dfcffd16c2dc943c906a2490",
+          "sourceId": "source.user.1",
+          "start": 62,
+          "end": 69,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "收稿编辑",
+          "text": "登记新稿、定入某期占版、校对通过并定稿、记录校对未通过",
+          "key": "role.r1"
+        },
+        {
+          "label": "规则",
+          "text": "每期最多占两篇，含校对未通过和已定稿稿件",
+          "key": "invariant.rules.issueCapacity"
+        },
+        {
+          "label": "规则",
+          "text": "新收稿件尚未占版，进入校对或定稿阶段的稿件必须已占版",
+          "key": "invariant.rules.stageNeedsIssue"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「规矩跟常规反着来：新收的稿子不能直接校对」，另有 3 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "收稿编辑 · 可查看稿件",
+        "登记新稿 · 稿件标题",
+        "定入某期占版 · 期号",
+        "定入某期占版 · 只有新收且尚未占版的稿件可以定入某期",
+        "定入某期占版 · 该期已占满两篇，不能再定入稿件",
+        "校对通过并定稿 · 稿件必须先占版且尚未定稿，才能记录校对通过",
+        "记录校对未通过 · 稿件必须先占版且尚未定稿，才能记录校对结果",
+        "暂未核实：必须先定进具体某期占住版面",
+        "暂未核实：占上版后才能办校对",
+        "暂未核实：每期最多占2篇"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "title": "稿件a",
+        "issue": "第一期",
+        "status": "定稿"
+      },
+      {
+        "id": "b",
+        "title": "稿件b",
+        "issue": "第一期",
+        "status": "校对未通过"
+      }
+    ]
+  },
+  "preview": {
+    "receipt": {
+      "candidateId": "linked-display-f47bc523664e96d5296f7049",
+      "proposalHash": "3770c19e76f33a9f6b366b77b6129e19ae31206156fcee6477013686b07679cc"
+    },
+    "rule": {
+      "kind": "composable",
+      "nextRules": {
+        "title": "月刊稿件占版与校对",
+        "summary": "收稿后先登记稿件；为稿件指定期号占版，每期最多占两篇；未占版不能校对。新规下校对未通过即退出当期并腾出名额，须重新定入某期占版后才能再校对；改规前已定稿及已记校对未通过仍留期的旧稿照旧保留。",
+        "roles": [
+          "收稿编辑"
+        ],
+        "tables": [
+          {
+            "key": "manuscripts",
+            "label": "稿件",
+            "fields": [
+              {
+                "key": "title",
+                "label": "稿件标题",
+                "type": "text",
+                "default": ""
+              },
+              {
+                "key": "issue",
+                "label": "所占期号",
+                "type": "text",
+                "default": ""
+              },
+              {
+                "key": "status",
+                "label": "状态",
+                "type": "text",
+                "default": "新收"
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "key": "create",
+            "label": "登记新稿",
+            "inputs": [
+              {
+                "key": "title",
+                "label": "稿件标题",
+                "type": "text"
+              }
+            ],
+            "checks": [
+              {
+                "when": "nonBlank(title)",
+                "message": "请填写稿件标题"
+              }
+            ],
+            "effects": [
+              {
+                "op": "insert",
+                "table": "manuscripts",
+                "values": {
+                  "title": "title",
+                  "issue": "",
+                  "status": "新收"
+                }
+              }
+            ]
+          },
+          {
+            "key": "assignIssue",
+            "label": "定入某期占版",
+            "inputs": [
+              {
+                "key": "manuscriptId",
+                "label": "稿件",
+                "type": "text",
+                "ref": "manuscripts"
+              },
+              {
+                "key": "issueName",
+                "label": "期号",
+                "type": "text"
+              }
+            ],
+            "checks": [
+              {
+                "when": "nonBlank(issueName)",
+                "message": "请填写具体期号"
+              },
+              {
+                "when": "(find(manuscripts, r => r.id == manuscriptId).status == '新收' || find(manuscripts, r => r.id == manuscriptId).status == '校对未通过') && find(manuscripts, r => r.id == manuscriptId).issue == ''",
+                "message": "只有尚未占版的新收或校对未通过稿件可以定入某期"
+              },
+              {
+                "when": "count(manuscripts, r => r.issue == issueName) < 2",
+                "message": "该期已占满两篇，不能再定入稿件"
+              }
+            ],
+            "effects": [
+              {
+                "op": "update",
+                "table": "manuscripts",
+                "where": "id == manuscriptId",
+                "set": {
+                  "issue": "issueName",
+                  "status": "待校对"
+                }
+              }
+            ]
+          },
+          {
+            "key": "proofPass",
+            "label": "校对通过并定稿",
+            "inputs": [
+              {
+                "key": "manuscriptId",
+                "label": "稿件",
+                "type": "text",
+                "ref": "manuscripts"
+              }
+            ],
+            "checks": [
+              {
+                "when": "(find(manuscripts, r => r.id == manuscriptId).status == '待校对' || find(manuscripts, r => r.id == manuscriptId).status == '校对未通过') && find(manuscripts, r => r.id == manuscriptId).issue != ''",
+                "message": "稿件必须先占版且尚未定稿，才能记录校对通过"
+              }
+            ],
+            "effects": [
+              {
+                "op": "update",
+                "table": "manuscripts",
+                "where": "id == manuscriptId",
+                "set": {
+                  "status": "定稿"
+                }
+              }
+            ]
+          },
+          {
+            "key": "proofFail",
+            "label": "记录校对未通过",
+            "inputs": [
+              {
+                "key": "manuscriptId",
+                "label": "稿件",
+                "type": "text",
+                "ref": "manuscripts"
+              }
+            ],
+            "checks": [
+              {
+                "when": "(find(manuscripts, r => r.id == manuscriptId).status == '待校对' || find(manuscripts, r => r.id == manuscriptId).status == '校对未通过') && find(manuscripts, r => r.id == manuscriptId).issue != ''",
+                "message": "稿件必须先占版且尚未定稿，才能记录校对结果"
+              }
+            ],
+            "effects": [
+              {
+                "op": "update",
+                "table": "manuscripts",
+                "where": "id == manuscriptId",
+                "set": {
+                  "status": "校对未通过",
+                  "issue": ""
+                }
+              }
+            ]
+          }
+        ],
+        "invariants": [
+          {
+            "key": "issueCapacity",
+            "label": "每期最多占两篇；已占版稿件均占名额，旧规留期的校对未通过稿也计入",
+            "when": "every(manuscripts, m => m.issue == '' || count(manuscripts, r => r.issue == m.issue) <= 2)"
+          },
+          {
+            "key": "stageNeedsIssue",
+            "label": "新收稿件尚未占版；待校对或定稿稿件必须已占版；校对未通过稿件可留期（旧稿）或退出版（新规）",
+            "when": "every(manuscripts, m => (m.status == '新收' && m.issue == '') || (m.status == '待校对' && m.issue != '') || (m.status == '定稿' && m.issue != '') || (m.status == '校对未通过'))"
+          }
+        ],
+        "examples": [
+          {
+            "name": "占版后校对通过并定稿",
+            "steps": [
+              {
+                "action": "create",
+                "input": {
+                  "id": "m1",
+                  "title": "城市夜班公交观察"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "assignIssue",
+                "input": {
+                  "manuscriptId": "m1",
+                  "issueName": "2025年第3期"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "proofPass",
+                "input": {
+                  "manuscriptId": "m1"
+                },
+                "expect": "allowed"
+              }
+            ]
+          },
+          {
+            "name": "未占版不能直接校对",
+            "steps": [
+              {
+                "action": "create",
+                "input": {
+                  "id": "m1",
+                  "title": "社区食堂改造记"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "proofPass",
+                "input": {
+                  "manuscriptId": "m1"
+                },
+                "expect": "denied"
+              }
+            ]
+          },
+          {
+            "name": "校对未通过退出版并腾出名额",
+            "steps": [
+              {
+                "action": "create",
+                "input": {
+                  "id": "m1",
+                  "title": "旧城排水口调查"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "create",
+                "input": {
+                  "id": "m2",
+                  "title": "青年读书会侧记"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "create",
+                "input": {
+                  "id": "m3",
+                  "title": "秋季运动会剪影"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "assignIssue",
+                "input": {
+                  "manuscriptId": "m1",
+                  "issueName": "2025年第4期"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "assignIssue",
+                "input": {
+                  "manuscriptId": "m2",
+                  "issueName": "2025年第4期"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "assignIssue",
+                "input": {
+                  "manuscriptId": "m3",
+                  "issueName": "2025年第4期"
+                },
+                "expect": "denied"
+              },
+              {
+                "action": "proofFail",
+                "input": {
+                  "manuscriptId": "m1"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "assignIssue",
+                "input": {
+                  "manuscriptId": "m3",
+                  "issueName": "2025年第4期"
+                },
+                "expect": "allowed"
+              }
+            ]
+          },
+          {
+            "name": "校对未通过退出版后须重新占版才能再校对",
+            "steps": [
+              {
+                "action": "create",
+                "input": {
+                  "id": "m1",
+                  "title": "旧城排水口调查"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "assignIssue",
+                "input": {
+                  "manuscriptId": "m1",
+                  "issueName": "2025年第5期"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "proofFail",
+                "input": {
+                  "manuscriptId": "m1"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "proofPass",
+                "input": {
+                  "manuscriptId": "m1"
+                },
+                "expect": "denied"
+              },
+              {
+                "action": "assignIssue",
+                "input": {
+                  "manuscriptId": "m1",
+                  "issueName": "2025年第5期"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "proofPass",
+                "input": {
+                  "manuscriptId": "m1"
+                },
+                "expect": "allowed"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "comparison": "preview-602cf4c7-defc-413d-b00b-b53d03375c5d",
+    "basis": {
+      "worldHash": "c1e38a6424d09c1a8d8b9595e6ac73b21f77d8746667a5534bdd971f9c9c1a43",
+      "roleId": "role.r1"
+    },
+    "working": {
+      "revision": 2,
+      "hash": "5f2cf3a4261edab8a7016cae33fb82c7d71d831eaa43f2dd6e47cedfc26c5ac3",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:11:41.154Z"
+    },
+    "checks": {
+      "status": "passed",
+      "count": 4,
+      "businessStatus": "unmeasured"
+    },
+    "impact": {
+      "edits": [
+        {
+          "kind": "action",
+          "change": "changed",
+          "name": "定入某期占版"
+        },
+        {
+          "kind": "action",
+          "change": "changed",
+          "name": "校对通过并定稿"
+        },
+        {
+          "kind": "action",
+          "change": "changed",
+          "name": "记录校对未通过"
+        },
+        {
+          "kind": "condition",
+          "change": "changed",
+          "name": "每期最多占两篇；已占版稿件均占名额，旧规留期的校对未通过稿也计入"
+        },
+        {
+          "kind": "condition",
+          "change": "changed",
+          "name": "新收稿件尚未占版；待校对或定稿稿件必须已占版；校对未通过稿件可留期（旧稿）或退出版（新规）"
+        }
+      ],
+      "tables": 1,
+      "actions": 4,
+      "invariants": 2
+    },
+    "usage": {
+      "prompt_tokens": 1557,
+      "completion_tokens": 8788,
+      "total_tokens": 10345,
+      "prompt_tokens_details": {
+        "cached_tokens": 128
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 7272
+      },
+      "prompt_cache_hit_tokens": 128,
+      "prompt_cache_miss_tokens": 1429
+    }
+  },
+  "start": {
+    "working": {
+      "revision": 2,
+      "hash": "5f2cf3a4261edab8a7016cae33fb82c7d71d831eaa43f2dd6e47cedfc26c5ac3",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:11:41.154Z"
+    },
+    "world": "c1e38a6424d09c1a8d8b9595e6ac73b21f77d8746667a5534bdd971f9c9c1a43",
+    "business": {
+      "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c",
+      "status": "unmeasured",
+      "cases": [
+        "8b316053b939e4b39c8dd5b7",
+        "9f7c8b43ea6826f9e4eb71cf",
+        "e5e12e0c6b485cb9e737b6de",
+        "dfcffd16c2dc943c906a2490",
+        "b5b625682758f76912b51939",
+        "1d88d697e9b884c4cab15716"
+      ],
+      "checks": [
+        {
+          "caseId": "8b316053b939e4b39c8dd5b7",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "规矩跟常规反着来：新收的稿子不能直接校对"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c"
+        },
+        {
+          "caseId": "9f7c8b43ea6826f9e4eb71cf",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "必须先定进具体某期占住版面"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c"
+        },
+        {
+          "caseId": "e5e12e0c6b485cb9e737b6de",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "占上版后才能办校对"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c"
+        },
+        {
+          "caseId": "dfcffd16c2dc943c906a2490",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "每期最多占2篇"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c"
+        },
+        {
+          "caseId": "b5b625682758f76912b51939",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "得重新定进某期占版才能再校对"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c"
+        },
+        {
+          "caseId": "1d88d697e9b884c4cab15716",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "不过改口前已经定稿的和之前已经记了校对没过还留在期里的旧稿，都照旧保留别动"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c"
+        }
+      ],
+      "elapsedMs": 1,
+      "basis": [
+        {
+          "id": "8b316053b939e4b39c8dd5b7",
+          "sourceId": "source.user.1",
+          "start": 9,
+          "end": 29,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "9f7c8b43ea6826f9e4eb71cf",
+          "sourceId": "source.user.1",
+          "start": 30,
+          "end": 43,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "e5e12e0c6b485cb9e737b6de",
+          "sourceId": "source.user.1",
+          "start": 44,
+          "end": 53,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "dfcffd16c2dc943c906a2490",
+          "sourceId": "source.user.1",
+          "start": 62,
+          "end": 69,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "b5b625682758f76912b51939",
+          "sourceId": "source.evolution.linked-display-f47bc523664e96d5296f7049",
+          "start": 32,
+          "end": 46,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        },
+        {
+          "id": "1d88d697e9b884c4cab15716",
+          "sourceId": "source.evolution.linked-display-f47bc523664e96d5296f7049",
+          "start": 47,
+          "end": 84,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "收稿编辑",
+          "text": "登记新稿、定入某期占版、校对通过并定稿、记录校对未通过",
+          "key": "role.r1"
+        },
+        {
+          "label": "规则",
+          "text": "每期最多占两篇；已占版稿件均占名额，旧规留期的校对未通过稿也计入",
+          "key": "invariant.rules.issueCapacity"
+        },
+        {
+          "label": "规则",
+          "text": "新收稿件尚未占版；待校对或定稿稿件必须已占版；校对未通过稿件可留期（旧稿）或退出版（新规）",
+          "key": "invariant.rules.stageNeedsIssue"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「规矩跟常规反着来：新收的稿子不能直接校对」，另有 5 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "收稿编辑 · 可查看稿件",
+        "登记新稿 · 稿件标题",
+        "定入某期占版 · 期号",
+        "定入某期占版 · 只有尚未占版的新收或校对未通过稿件可以定入某期",
+        "定入某期占版 · 该期已占满两篇，不能再定入稿件",
+        "校对通过并定稿 · 稿件必须先占版且尚未定稿，才能记录校对通过",
+        "记录校对未通过 · 稿件必须先占版且尚未定稿，才能记录校对结果",
+        "暂未核实：必须先定进具体某期占住版面",
+        "暂未核实：占上版后才能办校对",
+        "暂未核实：每期最多占2篇",
+        "暂未核实：得重新定进某期占版才能再校对",
+        "暂未核实：不过改口前已经定稿的和之前已经记了校对没过还留在期里的旧稿，都照旧保留别动"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "title": "稿件a",
+        "issue": "第一期",
+        "status": "定稿"
+      },
+      {
+        "id": "b",
+        "title": "稿件b",
+        "issue": "第一期",
+        "status": "校对未通过"
+      }
+    ]
+  },
+  "old": {
+    "working": {
+      "revision": 2,
+      "hash": "4f54eab4d0557ff27918b3736622a741f22c54310e0abe9766221f7d26345707",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:06:22.985Z"
+    },
+    "world": "c1e38a6424d09c1a8d8b9595e6ac73b21f77d8746667a5534bdd971f9c9c1a43",
+    "business": {
+      "subjectKey": "f9276bf58830a00c8332889dd86260695e8cb1374618f49e1f928002cfc7dd47",
+      "status": "unmeasured",
+      "cases": [
+        "8b316053b939e4b39c8dd5b7",
+        "9f7c8b43ea6826f9e4eb71cf",
+        "e5e12e0c6b485cb9e737b6de",
+        "dfcffd16c2dc943c906a2490"
+      ],
+      "checks": [
+        {
+          "caseId": "8b316053b939e4b39c8dd5b7",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "规矩跟常规反着来：新收的稿子不能直接校对"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "f9276bf58830a00c8332889dd86260695e8cb1374618f49e1f928002cfc7dd47"
+        },
+        {
+          "caseId": "9f7c8b43ea6826f9e4eb71cf",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "必须先定进具体某期占住版面"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "f9276bf58830a00c8332889dd86260695e8cb1374618f49e1f928002cfc7dd47"
+        },
+        {
+          "caseId": "e5e12e0c6b485cb9e737b6de",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "占上版后才能办校对"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "f9276bf58830a00c8332889dd86260695e8cb1374618f49e1f928002cfc7dd47"
+        },
+        {
+          "caseId": "dfcffd16c2dc943c906a2490",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "每期最多占2篇"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "f9276bf58830a00c8332889dd86260695e8cb1374618f49e1f928002cfc7dd47"
+        }
+      ],
+      "elapsedMs": 0,
+      "basis": [
+        {
+          "id": "8b316053b939e4b39c8dd5b7",
+          "sourceId": "source.user.1",
+          "start": 9,
+          "end": 29,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "9f7c8b43ea6826f9e4eb71cf",
+          "sourceId": "source.user.1",
+          "start": 30,
+          "end": 43,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "e5e12e0c6b485cb9e737b6de",
+          "sourceId": "source.user.1",
+          "start": 44,
+          "end": 53,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "dfcffd16c2dc943c906a2490",
+          "sourceId": "source.user.1",
+          "start": 62,
+          "end": 69,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "收稿编辑",
+          "text": "登记新稿、定入某期占版、校对通过并定稿、记录校对未通过",
+          "key": "role.r1"
+        },
+        {
+          "label": "规则",
+          "text": "每期最多占两篇，含校对未通过和已定稿稿件",
+          "key": "invariant.rules.issueCapacity"
+        },
+        {
+          "label": "规则",
+          "text": "新收稿件尚未占版，进入校对或定稿阶段的稿件必须已占版",
+          "key": "invariant.rules.stageNeedsIssue"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「规矩跟常规反着来：新收的稿子不能直接校对」，另有 3 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "收稿编辑 · 可查看稿件",
+        "登记新稿 · 稿件标题",
+        "定入某期占版 · 期号",
+        "定入某期占版 · 只有新收且尚未占版的稿件可以定入某期",
+        "定入某期占版 · 该期已占满两篇，不能再定入稿件",
+        "校对通过并定稿 · 稿件必须先占版且尚未定稿，才能记录校对通过",
+        "记录校对未通过 · 稿件必须先占版且尚未定稿，才能记录校对结果",
+        "暂未核实：必须先定进具体某期占住版面",
+        "暂未核实：占上版后才能办校对",
+        "暂未核实：每期最多占2篇"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "title": "稿件a",
+        "issue": "第一期",
+        "status": "定稿"
+      },
+      {
+        "id": "b",
+        "title": "稿件b",
+        "issue": "第一期",
+        "status": "校对未通过"
+      }
+    ]
+  },
+  "end": {
+    "working": {
+      "revision": 2,
+      "hash": "5f2cf3a4261edab8a7016cae33fb82c7d71d831eaa43f2dd6e47cedfc26c5ac3",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:11:41.154Z"
+    },
+    "world": "d68ad1f4e4344f1d61284c1690fa08678a916408b16e0bf69fcca9c3abbcb8d8",
+    "business": {
+      "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c",
+      "status": "unmeasured",
+      "cases": [
+        "8b316053b939e4b39c8dd5b7",
+        "9f7c8b43ea6826f9e4eb71cf",
+        "e5e12e0c6b485cb9e737b6de",
+        "dfcffd16c2dc943c906a2490",
+        "b5b625682758f76912b51939",
+        "1d88d697e9b884c4cab15716"
+      ],
+      "checks": [
+        {
+          "caseId": "8b316053b939e4b39c8dd5b7",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "规矩跟常规反着来：新收的稿子不能直接校对"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c"
+        },
+        {
+          "caseId": "9f7c8b43ea6826f9e4eb71cf",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "必须先定进具体某期占住版面"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c"
+        },
+        {
+          "caseId": "e5e12e0c6b485cb9e737b6de",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "占上版后才能办校对"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c"
+        },
+        {
+          "caseId": "dfcffd16c2dc943c906a2490",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "每期最多占2篇"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c"
+        },
+        {
+          "caseId": "b5b625682758f76912b51939",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "得重新定进某期占版才能再校对"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c"
+        },
+        {
+          "caseId": "1d88d697e9b884c4cab15716",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "不过改口前已经定稿的和之前已经记了校对没过还留在期里的旧稿，都照旧保留别动"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ed0110e51eade98d7c9c5afd5101975b907512c79199b8ec6ac43aa2f1556e9c"
+        }
+      ],
+      "elapsedMs": 1,
+      "basis": [
+        {
+          "id": "8b316053b939e4b39c8dd5b7",
+          "sourceId": "source.user.1",
+          "start": 9,
+          "end": 29,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "9f7c8b43ea6826f9e4eb71cf",
+          "sourceId": "source.user.1",
+          "start": 30,
+          "end": 43,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "e5e12e0c6b485cb9e737b6de",
+          "sourceId": "source.user.1",
+          "start": 44,
+          "end": 53,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "dfcffd16c2dc943c906a2490",
+          "sourceId": "source.user.1",
+          "start": 62,
+          "end": 69,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "b5b625682758f76912b51939",
+          "sourceId": "source.evolution.linked-display-f47bc523664e96d5296f7049",
+          "start": 32,
+          "end": 46,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        },
+        {
+          "id": "1d88d697e9b884c4cab15716",
+          "sourceId": "source.evolution.linked-display-f47bc523664e96d5296f7049",
+          "start": 47,
+          "end": 84,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "收稿编辑",
+          "text": "登记新稿、定入某期占版、校对通过并定稿、记录校对未通过",
+          "key": "role.r1"
+        },
+        {
+          "label": "规则",
+          "text": "每期最多占两篇；已占版稿件均占名额，旧规留期的校对未通过稿也计入",
+          "key": "invariant.rules.issueCapacity"
+        },
+        {
+          "label": "规则",
+          "text": "新收稿件尚未占版；待校对或定稿稿件必须已占版；校对未通过稿件可留期（旧稿）或退出版（新规）",
+          "key": "invariant.rules.stageNeedsIssue"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「规矩跟常规反着来：新收的稿子不能直接校对」，另有 5 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "收稿编辑 · 可查看稿件",
+        "登记新稿 · 稿件标题",
+        "定入某期占版 · 期号",
+        "定入某期占版 · 只有尚未占版的新收或校对未通过稿件可以定入某期",
+        "定入某期占版 · 该期已占满两篇，不能再定入稿件",
+        "校对通过并定稿 · 稿件必须先占版且尚未定稿，才能记录校对通过",
+        "记录校对未通过 · 稿件必须先占版且尚未定稿，才能记录校对结果",
+        "暂未核实：必须先定进具体某期占住版面",
+        "暂未核实：占上版后才能办校对",
+        "暂未核实：每期最多占2篇",
+        "暂未核实：得重新定进某期占版才能再校对",
+        "暂未核实：不过改口前已经定稿的和之前已经记了校对没过还留在期里的旧稿，都照旧保留别动"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "title": "稿件a",
+          "issue": "第一期",
+          "status": "定稿"
+        },
+        {
+          "id": "b",
+          "title": "稿件b",
+          "issue": "第一期",
+          "status": "校对未通过"
+        },
+        {
+          "id": "c",
+          "title": "稿件c",
+          "issue": "第三期",
+          "status": "定稿"
+        },
+        {
+          "id": "d",
+          "title": "稿件d",
+          "issue": "第二期",
+          "status": "待校对"
+        },
+        {
+          "id": "e",
+          "title": "稿件e",
+          "issue": "第二期",
+          "status": "待校对"
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "title": "稿件a",
+        "issue": "第一期",
+        "status": "定稿"
+      },
+      {
+        "id": "b",
+        "title": "稿件b",
+        "issue": "第一期",
+        "status": "校对未通过"
+      },
+      {
+        "id": "c",
+        "title": "稿件c",
+        "issue": "第三期",
+        "status": "定稿"
+      },
+      {
+        "id": "d",
+        "title": "稿件d",
+        "issue": "第二期",
+        "status": "待校对"
+      },
+      {
+        "id": "e",
+        "title": "稿件e",
+        "issue": "第二期",
+        "status": "待校对"
+      }
+    ]
+  },
+  "ok": true,
+  "intact": true,
+  "knownTokens": 10345,
+  "finished": "2026-12-19T21:11:45.342Z"
+}

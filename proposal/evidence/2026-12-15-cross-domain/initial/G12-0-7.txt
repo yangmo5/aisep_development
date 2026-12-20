@@ -1,0 +1,168 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "unit.frontdesk-workflow",
+  "declarationsHash": "f6057a0bfa88cec8b8ae7667591782c81678bd559b18e70ba22c3e56f14b95d9",
+  "nodes": [
+    {"id":"book.rows","op":"field","fieldId":"field.stay.rows"},
+    {"id":"book.count","op":"count","from":"book.rows"},
+    {"id":"book.lit.one","op":"literal","type":"integer","unit":"1","value":1},
+    {"id":"book.newid","op":"add","left":"book.count","right":"book.lit.one"},
+    {"id":"book.input.guest","op":"input","inputFieldId":"input.frontdesk.book-room.guestName"},
+    {"id":"book.input.room","op":"input","inputFieldId":"input.frontdesk.book-room.roomNumber"},
+    {"id":"book.lit.four","op":"literal","type":"integer","unit":"1","value":4},
+    {"id":"book.ge.one","op":"compare","operator":"gte","left":"book.input.room","right":"book.lit.one"},
+    {"id":"book.le.four","op":"compare","operator":"lte","left":"book.input.room","right":"book.lit.four"},
+    {"id":"book.guard","op":"and","args":["book.ge.one","book.le.four"]},
+    {"id":"book.false","op":"literal","type":"bool","value":false},
+    {"id":"book.pay.zero","op":"literal","type":"integer","unit":"currency-unit","value":0},
+    {"id":"book.append","op":"appendRecord","fields":{"bookingId":"book.newid","guestName":"book.input.guest","roomNumber":"book.input.room","checkedIn":"book.false","checkedOut":"book.false","paymentAmount":"book.pay.zero"}},
+
+    {"id":"check.rows","op":"field","fieldId":"field.stay.rows"},
+    {"id":"check.input.id","op":"input","inputFieldId":"input.frontdesk.check-in.bookingId"},
+    {"id":"check.has","op":"hasKey","from":"check.rows","key":{"bookingId":"check.input.id"}},
+    {"id":"check.read.in","op":"readByKey","from":"check.rows","key":{"bookingId":"check.input.id"},"fieldId":"checkedIn"},
+    {"id":"check.not.in","op":"not","arg":"check.read.in"},
+    {"id":"check.read.out","op":"readByKey","from":"check.rows","key":{"bookingId":"check.input.id"},"fieldId":"checkedOut"},
+    {"id":"check.not.out","op":"not","arg":"check.read.out"},
+    {"id":"check.eligible","op":"and","args":["check.not.in","check.not.out"]},
+    {"id":"check.false","op":"literal","type":"bool","value":false},
+    {"id":"check.guard","op":"if","condition":"check.has","then":"check.eligible","else":"check.false"},
+    {"id":"check.true","op":"literal","type":"bool","value":true},
+    {"id":"check.update","op":"updateByKey","from":"check.rows","key":{"bookingId":"check.input.id"},"fields":{"checkedIn":"check.true"}},
+
+    {"id":"cons.rows.stay","op":"field","fieldId":"field.stay.rows"},
+    {"id":"cons.input.id","op":"input","inputFieldId":"input.frontdesk.add-consumption.bookingId"},
+    {"id":"cons.input.amount","op":"input","inputFieldId":"input.frontdesk.add-consumption.amount"},
+    {"id":"cons.has","op":"hasKey","from":"cons.rows.stay","key":{"bookingId":"cons.input.id"}},
+    {"id":"cons.read.in","op":"readByKey","from":"cons.rows.stay","key":{"bookingId":"cons.input.id"},"fieldId":"checkedIn"},
+    {"id":"cons.read.out","op":"readByKey","from":"cons.rows.stay","key":{"bookingId":"cons.input.id"},"fieldId":"checkedOut"},
+    {"id":"cons.not.out","op":"not","arg":"cons.read.out"},
+    {"id":"cons.eligible","op":"and","args":["cons.read.in","cons.not.out"]},
+    {"id":"cons.false","op":"literal","type":"bool","value":false},
+    {"id":"cons.guard","op":"if","condition":"cons.has","then":"cons.eligible","else":"cons.false"},
+    {"id":"cons.append","op":"appendRecord","fields":{"bookingId":"cons.input.id","amount":"cons.input.amount"}},
+
+    {"id":"out.rows.stay","op":"field","fieldId":"field.stay.rows"},
+    {"id":"out.input.id","op":"input","inputFieldId":"input.frontdesk.checkout-pay.bookingId"},
+    {"id":"out.input.payment","op":"input","inputFieldId":"input.frontdesk.checkout-pay.paymentAmount"},
+    {"id":"out.has","op":"hasKey","from":"out.rows.stay","key":{"bookingId":"out.input.id"}},
+    {"id":"out.read.in","op":"readByKey","from":"out.rows.stay","key":{"bookingId":"out.input.id"},"fieldId":"checkedIn"},
+    {"id":"out.read.out","op":"readByKey","from":"out.rows.stay","key":{"bookingId":"out.input.id"},"fieldId":"checkedOut"},
+    {"id":"out.not.out","op":"not","arg":"out.read.out"},
+    {"id":"out.eligible","op":"and","args":["out.read.in","out.not.out"]},
+    {"id":"out.false","op":"literal","type":"bool","value":false},
+    {"id":"out.guard","op":"if","condition":"out.has","then":"out.eligible","else":"out.false"},
+    {"id":"out.true","op":"literal","type":"bool","value":true},
+    {"id":"out.update","op":"updateByKey","from":"out.rows.stay","key":{"bookingId":"out.input.id"},"fields":{"checkedOut":"out.true","paymentAmount":"out.input.payment"}},
+    {"id":"out.read.room","op":"readByKey","from":"out.rows.stay","key":{"bookingId":"out.input.id"},"fieldId":"roomNumber"},
+    {"id":"out.append.hk","op":"appendRecord","fields":{"bookingId":"out.input.id","roomNumber":"out.read.room","cleaned":"out.false"}},
+
+    {"id":"hk.rows","op":"field","fieldId":"field.housekeeping.rows"},
+    {"id":"hk.input.id","op":"input","inputFieldId":"input.frontdesk.mark-room-cleaned.bookingId"},
+    {"id":"hk.has","op":"hasKey","from":"hk.rows","key":{"bookingId":"hk.input.id"}},
+    {"id":"hk.read.clean","op":"readByKey","from":"hk.rows","key":{"bookingId":"hk.input.id"},"fieldId":"cleaned"},
+    {"id":"hk.not.clean","op":"not","arg":"hk.read.clean"},
+    {"id":"hk.false","op":"literal","type":"bool","value":false},
+    {"id":"hk.guard","op":"if","condition":"hk.has","then":"hk.not.clean","else":"hk.false"},
+    {"id":"hk.true","op":"literal","type":"bool","value":true},
+    {"id":"hk.update","op":"updateByKey","from":"hk.rows","key":{"bookingId":"hk.input.id"},"fields":{"cleaned":"hk.true"}}
+  ],
+  "actions": [
+    {
+      "id": "action.frontdesk.book-room",
+      "entityId": "entity.stay",
+      "name": "Book a room",
+      "allowedRoles": ["role.frontdesk"],
+      "inputFields": [
+        {"id":"input.frontdesk.book-room.guestName","type":"text","name":"Guest name"},
+        {"id":"input.frontdesk.book-room.roomNumber","type":"integer","unit":"1","name":"Room number"}
+      ],
+      "guard": "book.guard",
+      "effects": [
+        {"fieldId":"field.stay.rows","expr":"book.append"}
+      ]
+    },
+    {
+      "id": "action.frontdesk.check-in",
+      "entityId": "entity.stay",
+      "name": "Check in a guest",
+      "allowedRoles": ["role.frontdesk"],
+      "inputFields": [
+        {"id":"input.frontdesk.check-in.bookingId","type":"integer","unit":"1","name":"Booking key"}
+      ],
+      "guard": "check.guard",
+      "effects": [
+        {"fieldId":"field.stay.rows","expr":"check.update"}
+      ]
+    },
+    {
+      "id": "action.frontdesk.add-consumption",
+      "entityId": "entity.consumption",
+      "name": "Add guest consumption",
+      "allowedRoles": ["role.frontdesk"],
+      "inputFields": [
+        {"id":"input.frontdesk.add-consumption.bookingId","type":"integer","unit":"1","name":"Booking key"},
+        {"id":"input.frontdesk.add-consumption.amount","type":"integer","unit":"currency-unit","name":"Consumption amount"}
+      ],
+      "guard": "cons.guard",
+      "effects": [
+        {"fieldId":"field.consumption.rows","expr":"cons.append"}
+      ]
+    },
+    {
+      "id": "action.frontdesk.checkout-pay",
+      "entityId": "entity.stay",
+      "name": "Check out and record payment",
+      "allowedRoles": ["role.frontdesk"],
+      "inputFields": [
+        {"id":"input.frontdesk.checkout-pay.bookingId","type":"integer","unit":"1","name":"Booking key"},
+        {"id":"input.frontdesk.checkout-pay.paymentAmount","type":"integer","unit":"currency-unit","name":"Checkout payment amount"}
+      ],
+      "guard": "out.guard",
+      "effects": [
+        {"fieldId":"field.stay.rows","expr":"out.update"},
+        {"fieldId":"field.housekeeping.rows","expr":"out.append.hk"}
+      ]
+    },
+    {
+      "id": "action.frontdesk.mark-room-cleaned",
+      "entityId": "entity.housekeeping",
+      "name": "Mark room cleaned",
+      "allowedRoles": ["role.frontdesk"],
+      "inputFields": [
+        {"id":"input.frontdesk.mark-room-cleaned.bookingId","type":"integer","unit":"1","name":"Booking key"}
+      ],
+      "guard": "hk.guard",
+      "effects": [
+        {"fieldId":"field.housekeeping.rows","expr":"hk.update"}
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.frontdesk.stays",
+      "sourceFieldId": "field.stay.rows",
+      "name": "Read booking and stay records",
+      "allowedRoles": ["role.frontdesk"],
+      "orderByFieldId": "bookingId",
+      "businessKey": {"scope":"stay","columns":["bookingId"]}
+    },
+    {
+      "id": "query.frontdesk.charges",
+      "sourceFieldId": "field.consumption.rows",
+      "name": "Read guest consumption charges",
+      "allowedRoles": ["role.frontdesk"],
+      "orderByFieldId": "bookingId"
+    },
+    {
+      "id": "query.frontdesk.housekeeping",
+      "sourceFieldId": "field.housekeeping.rows",
+      "name": "Read housekeeping room-status tasks",
+      "allowedRoles": ["role.frontdesk"],
+      "orderByFieldId": "bookingId",
+      "businessKey": {"scope":"housekeeping","columns":["bookingId"]}
+    }
+  ],
+  "scenarios": [],
+  "invariants": []
+}

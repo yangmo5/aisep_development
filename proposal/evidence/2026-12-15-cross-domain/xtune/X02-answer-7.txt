@@ -1,0 +1,224 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Coffee Brew Ratio and Flow Tuning with Saved Recipe Comparison",
+    "summary": "Single-workstation tool to tune coffee dose, total water and extraction time with live ratio and flow calculation, save named recipes with optional water temperature, compare up to three recipes, copy recipes, and delete only after confirmation.",
+    "domain": "coffee-brewing",
+    "scope": {
+      "description": "Coffee Brew Tuner: a single-workstation workflow for live brew-ratio and flow-rate tuning, saving named recipes, comparing up to three, copying, and confirmed deletion."
+    },
+    "entities": [
+      {
+        "id": "entity.recipe",
+        "name": "Saved recipes",
+        "fields": [
+          {
+            "id": "field.recipe.rows",
+            "name": "Saved recipe rows",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "recipeId",
+                  "name": "Stable recipe key",
+                  "type": "text"
+                },
+                {
+                  "id": "name",
+                  "name": "Recipe name",
+                  "type": "text"
+                },
+                {
+                  "id": "doseGrams",
+                  "name": "Coffee dose",
+                  "type": "integer",
+                  "unit": "g"
+                },
+                {
+                  "id": "totalWaterGrams",
+                  "name": "Total water",
+                  "type": "integer",
+                  "unit": "g"
+                },
+                {
+                  "id": "extractionSeconds",
+                  "name": "Extraction time",
+                  "type": "integer",
+                  "unit": "s"
+                },
+                {
+                  "id": "waterTempRecorded",
+                  "name": "Water temperature recorded",
+                  "type": "bool"
+                },
+                {
+                  "id": "waterTempText",
+                  "name": "Optional water temperature text",
+                  "type": "text"
+                },
+                {
+                  "id": "selectedForComparison",
+                  "name": "Selected for side-by-side comparison",
+                  "type": "bool"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [],
+    "notes": [
+      "Persisted field field.recipe.rows is list(record) with default []; each row uses recipeId as stable key and has name, doseGrams, totalWaterGrams, extractionSeconds, waterTempRecorded, waterTempText, selectedForComparison. Duplicate names are allowed; no name uniqueness guard exists.",
+      "Save inputs input.save.name, input.save.doseGrams, input.save.totalWaterGrams, input.save.extractionSeconds, input.save.waterTempRecorded and input.save.waterTempText map to row columns. Name must be nonblank and accepted text is stored exactly; dose/water/seconds are integers in grams/seconds with 0<dose<=100, 0<totalWater<=2000, 0<seconds<=1800.",
+      "query.tuning.metrics uses inputs input.tuning.doseGrams, input.tuning.totalWaterGrams and input.tuning.extractionSeconds. Brew ratio is displayed using source phrase \"1比\" as 1 to total water divided by dose rounded to two decimals; flow is (total water/seconds)*60 rounded to one decimal with unit literal \"克每分钟\". Computed text is not persisted.",
+      "selectedForComparison is a bool starting false; action.recipe.select sets it true only when fewer than three rows are true, action.recipe.deselect sets it false. query.recipe.comparison returns rows with selectedForComparison=true; query.recipe.list returns all saved rows.",
+      "action.recipe.save assigns a fresh unique recipeId; callers do not supply recipeId or selectedForComparison. action.recipe.copy uses input.copy.sourceRecipeId to find the row, then creates a new recipeId and copies name and parameters while selectedForComparison starts false.",
+      "action.recipe.delete requires input.delete.recipeId and boolean input.delete.deleteConfirmed; removal is permitted only when deleteConfirmed is true. A false or omitted confirmation must be denied with no state change. Confirmation is a runtime bool, not a persisted row column.",
+      "Water temperature is optional via waterTempRecorded bool plus waterTempText text. When not recorded, waterTempText is empty; when recorded, input.save.waterTempText is stored exactly. The source specifies no temperature unit, range or nonblank rule, so none is imposed.",
+      "No role-based restriction is stated, so allowedRoles is omitted and the single-workstation shop-owner workflow has no role-denial scenario. Number box and slider controls are bound to the same parameter input ID; changing either updates the other and immediately refreshes query.tuning.metrics."
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "goal",
+        "targetStage": "interaction",
+        "interpretation": "I opened a small coffee stall and want to try different brew ratios and flow rates on one and the same computer, see the ratio immediately while adjusting parameters, and save frequently used recipes for later comparison.",
+        "objectRefs": [
+          "goal.main",
+          "query.tuning.metrics",
+          "action.recipe.save",
+          "query.recipe.comparison"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The coffee dose in grams must be greater than 0 and no more than 100; total water in grams must be greater than 0 and no more than 2000; extraction time in seconds must be greater than 0 and no more than 1800. Each numeric box and its paired slider are linked so changing either updates the other.",
+        "objectRefs": [
+          "invariant.recipe.dose-bounds",
+          "invariant.recipe.water-bounds",
+          "invariant.recipe.seconds-bounds",
+          "action.recipe.save",
+          "query.tuning.metrics"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The application immediately displays the brew ratio as 1 to the total water divided by the dose, rounded to two decimal places, and displays the flow rate as total water divided by total seconds multiplied by 60, rounded to one decimal place in \"克每分钟\".",
+        "objectRefs": [
+          "query.tuning.metrics",
+          "scenario.recipe.full-success"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "A recipe name is required and must be nonblank; saving a recipe stores the dose, total water and extraction-time parameters above; recording water temperature is optional.",
+        "objectRefs": [
+          "action.recipe.save",
+          "invariant.recipe.name-required",
+          "scenario.recipe.full-success"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Recipes with the same name are allowed; at most three recipes may be selected for side-by-side comparison; a recipe can be copied; deleting a recipe requires confirmation before removal.",
+        "objectRefs": [
+          "action.recipe.save",
+          "action.recipe.copy",
+          "action.recipe.select",
+          "action.recipe.deselect",
+          "action.recipe.delete",
+          "query.recipe.comparison",
+          "invariant.comparison.max-three",
+          "scenario.recipe.full-success",
+          "scenario.comparison.fourth-denied",
+          "scenario.delete.unconfirmed-denied"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.tuning",
+      "actionIds": [
+        "action.recipe.save"
+      ],
+      "queryIds": [
+        "query.tuning.metrics"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.51",
+        "clause.source.user.intakeAnswers.0.53",
+        "clause.source.user.intakeAnswers.53.92",
+        "clause.source.user.intakeAnswers.93.112"
+      ]
+    },
+    {
+      "id": "unit.recipeLibrary",
+      "actionIds": [
+        "action.recipe.copy",
+        "action.recipe.select",
+        "action.recipe.deselect",
+        "action.recipe.delete"
+      ],
+      "queryIds": [
+        "query.recipe.list",
+        "query.recipe.comparison"
+      ],
+      "dependsOn": [
+        "unit.tuning"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.51",
+        "clause.source.user.intakeAnswers.93.112",
+        "clause.source.user.intakeAnswers.112.137"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.tuningChecks",
+      "invariantIds": [
+        "invariant.recipe.dose-bounds",
+        "invariant.recipe.water-bounds",
+        "invariant.recipe.seconds-bounds",
+        "invariant.recipe.name-required"
+      ],
+      "scenarioIds": [
+        "scenario.tuning.invalid-denied"
+      ],
+      "clauseIds": [
+        "clause.source.user.intakeAnswers.0.53",
+        "clause.source.user.intakeAnswers.93.112"
+      ]
+    },
+    {
+      "id": "property.recipeChecks",
+      "invariantIds": [
+        "invariant.comparison.max-three"
+      ],
+      "scenarioIds": [
+        "scenario.recipe.full-success",
+        "scenario.comparison.fourth-denied",
+        "scenario.delete.unconfirmed-denied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.51",
+        "clause.source.user.intakeAnswers.53.92",
+        "clause.source.user.intakeAnswers.93.112",
+        "clause.source.user.intakeAnswers.112.137"
+      ]
+    }
+  ]
+}

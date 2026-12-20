@@ -1,0 +1,11 @@
+结论：5确定缺陷、3推测。
+【确定】
+1.错绑与吞例外(business-claims.mjs:61,129,148)：丢item按分句，凭删除词硬绑set0flagN。反例：“只有作者能删除自己的回复”错绑删留言假通过；“只有作者能删除自己的留言，管理员也能删”吞例外仍过。
+2.误伤旧/完整流(同上:61;business-checks.mjs:266,372)：全项目提removal切subjectKey，硬编码work。反例：自定义ID或硬删旧项目回执失效，报missing-action。
+3.跨规则与私有列表(同上:284-296,307)：重投复用同who；他人不可见即求审核。反例：提案+投票叠“每条一次”重投被限次拦，未验删后禁写；私有列表报binding。
+4.跨角色与待审(同上:272,285,300-303)：只测common[0]两人且先审后删。反例：审核+管理员直发，漏验管理员删他人被拒、自删、待审删后隐藏/禁审。
+5.判重与复数(linked-display.js:51;workspace-change.mjs:78)：未判重致valid错；仅认+s。反例：重说报错；Posts/post、Entry/entries拒配。
+【推测(待核)】
+1.publication-change.mjs:149,158仅newFlag改查询/子动作，后加子表或立即公开恐漏隐藏。
+2.同上:161需根动作含.id，编辑用rowId(claims:144)恐阻断。
+3.linked-records.mjs:150若columns不含author，他人行仍显删除。

@@ -1,0 +1,1778 @@
+{
+  "tag": "blind-change-D3",
+  "source": "blind-D3",
+  "pid": "p_20261219_e7e963",
+  "archive": "live",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "key": "D3",
+  "revision": "78ce40459c75b4660e470f37eedbc90fccb579bee1a98cfed5f0798c199a74f3",
+  "started": "2026-12-19T21:10:57.352Z",
+  "calls": [
+    {
+      "n": 1,
+      "hash": "5db33f6dfed0355be95b3081f35b8a1d2d4ba520c58197d982282366d475b5ab",
+      "kind": "Revise an existing composable business rules JSON spec according to the use",
+      "tokens": 5557,
+      "content": "{\"rules\":{\"title\":\"副刊来稿登记与撤稿\",\"summary\":\"登记读者来稿，收稿时刻晚于截稿时刻的拒收；来稿仅在截稿之后且不超过 1 小时内可记录撤稿时刻并办理撤稿，截稿时刻及之前或超过 1 小时均不准撤稿。此前已收稿或已撤稿的旧记录保持不变，尚未撤稿的来稿按新时限办理。\",\"roles\":[\"编辑\"],\"tables\":[{\"key\":\"submissions\",\"label\":\"来稿\",\"fields\":[{\"key\":\"author\",\"label\":\"作者\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"title\",\"label\":\"篇名\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"deadlineDate\",\"label\":\"截稿日期\",\"type\":\"date\",\"default\":\"\"},{\"key\":\"deadlineTime\",\"label\":\"截稿时刻\",\"type\":\"integer\",\"unit\":\"HH:mm\",\"default\":0},{\"key\":\"receiptDate\",\"label\":\"收稿日期\",\"type\":\"date\",\"default\":\"\"},{\"key\":\"receiptTime\",\"label\":\"收稿时刻\",\"type\":\"integer\",\"unit\":\"HH:mm\",\"default\":0},{\"key\":\"status\",\"label\":\"状态\",\"type\":\"text\",\"default\":\"已收稿\"},{\"key\":\"withdrawDate\",\"label\":\"撤稿日期\",\"type\":\"date\",\"default\":\"\"},{\"key\":\"withdrawTime\",\"label\":\"撤稿时刻\",\"type\":\"integer\",\"unit\":\"HH:mm\",\"default\":0}],\"read\":[\"编辑\"]}],\"actions\":[{\"key\":\"create\",\"label\":\"登记来稿\",\"roles\":[\"编辑\"],\"inputs\":[{\"key\":\"author\",\"label\":\"作者\",\"type\":\"text\"},{\"key\":\"title\",\"label\":\"篇名\",\"type\":\"text\"},{\"key\":\"deadlineDate\",\"label\":\"截稿日期\",\"type\":\"date\"},{\"key\":\"deadlineTime\",\"label\":\"截稿时刻\",\"type\":\"integer\",\"unit\":\"HH:mm\"},{\"key\":\"receiptDate\",\"label\":\"收稿日期\",\"type\":\"date\"},{\"key\":\"receiptTime\",\"label\":\"收稿时刻\",\"type\":\"integer\",\"unit\":\"HH:mm\"}],\"let\":{\"lateMinutes\":\"daysBetween(deadlineDate, receiptDate) * 1440 + receiptTime - deadlineTime\"},\"checks\":[{\"when\":\"deadlineTime >= 0 && deadlineTime < 1440 && receiptTime >= 0 && receiptTime < 1440\",\"message\":\"截稿时刻和收稿时刻须在 00:00 至 23:59 之间\"},{\"when\":\"lateMinutes <= 0\",\"message\":\"收稿时刻晚于截稿时刻，拒收\"}],\"effects\":[{\"op\":\"insert\",\"table\":\"submissions\",\"values\":{\"author\":\"author\",\"title\":\"title\",\"deadlineDate\":\"deadlineDate\",\"deadlineTime\":\"deadlineTime\",\"receiptDate\":\"receiptDate\",\"receiptTime\":\"receiptTime\",\"status\":\"'已收稿'\",\"withdrawDate\":\"''\",\"withdrawTime\":\"0\"}}]},{\"key\":\"withdraw\",\"label\":\"办理撤稿\",\"roles\":[\"编辑\"],\"inputs\":[{\"key\":\"itemId\",\"label\":\"来稿\",\"type\":\"text\",\"ref\":\"submissions\"},{\"key\":\"withdrawDate\",\"label\":\"撤稿日期\",\"type\":\"date\"},{\"key\":\"withdrawTime\",\"label\":\"撤稿时刻\",\"type\":\"integer\",\"unit\":\"HH:mm\"}],\"let\":{\"dDate\":\"find(submissions, r => r.id == itemId).deadlineDate\",\"dTime\":\"find(submissions, r => r.id == itemId).deadlineTime\",\"curStatus\":\"find(submissions, r => r.id == itemId).status\",\"deltaMin\":\"daysBetween(dDate, withdrawDate) * 1440 + withdrawTime - dTime\"},\"checks\":[{\"when\":\"curStatus == '已收稿'\",\"message\":\"只有已收稿的来稿可以办理撤稿\"},{\"when\":\"withdrawTime >= 0 && withdrawTime < 1440\",\"message\":\"撤稿时刻须在 00:00 至 23:59 之间\"},{\"when\":\"deltaMin > 0\",\"message\":\"截稿时刻及之前不准撤稿\"},{\"when\":\"deltaMin <= 60\",\"message\":\"超过截稿后 1 小时不准撤稿\"}],\"effects\":[{\"op\":\"update\",\"table\":\"submissions\",\"where\":\"id == itemId\",\"set\":{\"status\":\"'已撤稿'\",\"withdrawDate\":\"withdrawDate\",\"withdrawTime\":\"withdrawTime\"}}]}],\"invariants\":[],\"examples\":[{\"name\":\"准时来稿并在截稿后一小时内撤稿\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"g1\",\"author\":\"林晓\",\"title\":\"老街的早晨\",\"deadlineDate\":\"2024-06-10\",\"deadlineTime\":1020,\"receiptDate\":\"2024-06-10\",\"receiptTime\":1000},\"expect\":\"allowed\"},{\"action\":\"withdraw\",\"input\":{\"itemId\":\"g1\",\"withdrawDate\":\"2024-06-10\",\"withdrawTime\":1020},\"expect\":\"denied\"},{\"action\":\"withdraw\",\"input\":{\"itemId\":\"g1\",\"withdrawDate\":\"2024-06-10\",\"withdrawTime\":1080},\"expect\":\"allowed\"}]},{\"name\":\"晚于截稿拒收及超过一小时撤稿被拒\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"g2\",\"author\":\"周宁\",\"title\":\"雨后书摊\",\"deadlineDate\":\"2024-06-10\",\"deadlineTime\":1020,\"receiptDate\":\"2024-06-10\",\"receiptTime\":1021},\"expect\":\"denied\"},{\"action\":\"create\",\"input\":{\"id\":\"g3\",\"author\":\"周宁\",\"title\":\"雨后书摊\",\"deadlineDate\":\"2024-06-10\",\"deadlineTime\":1020,\"receiptDate\":\"2024-06-10\",\"receiptTime\":1000},\"expect\":\"allowed\"},{\"action\":\"withdraw\",\"input\":{\"itemId\":\"g3\",\"withdrawDate\":\"2024-06-10\",\"withdrawTime\":1081},\"expect\":\"denied\"},{\"action\":\"withdraw\",\"input\":{\"itemId\":\"g3\",\"withdrawDate\":\"2024-06-10\",\"withdrawTime\":1021},\"expect\":\"allowed\"}]},{\"name\":\"跨零点撤稿仍在一小时内\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"g4\",\"author\":\"陈默\",\"title\":\"夜班公交\",\"deadlineDate\":\"2024-06-10\",\"deadlineTime\":1410,\"receiptDate\":\"2024-06-10\",\"receiptTime\":1400},\"expect\":\"allowed\"},{\"action\":\"withdraw\",\"input\":{\"itemId\":\"g4\",\"withdrawDate\":\"2024-06-11\",\"withdrawTime\":30},\"expect\":\"allowed\"}]}]}}",
+      "ms": 10361
+    }
+  ],
+  "liveCalls": 1,
+  "unexpected": 0,
+  "approved": false,
+  "steps": [
+    {
+      "op": "create",
+      "side": "main",
+      "world": "385ef75b94912bb3e120bc1c38f7aef8d0ca48b3b9b6a5f4f2e5edffde6a3398",
+      "revision": 1,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "author": "赵",
+            "title": "稿件a",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已收稿",
+            "withdrawDate": "",
+            "withdrawTime": 0
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已收稿",
+          "withdrawDate": "",
+          "withdrawTime": 0
+        }
+      ],
+      "input": {
+        "id": "a",
+        "title": "稿件a",
+        "author": "赵",
+        "deadlineDate": "2030-05-10",
+        "deadlineTime": 1080,
+        "receiptDate": "2030-05-10",
+        "receiptTime": 1050
+      },
+      "result": {
+        "id": "change.1",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:10:57.810Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.create",
+        "label": "登记来稿",
+        "status": "allowed",
+        "before": "1b998e661f3e78422711dfd9eb3aeb050542220c6cd08314cb06556b65bb52a1",
+        "after": "385ef75b94912bb3e120bc1c38f7aef8d0ca48b3b9b6a5f4f2e5edffde6a3398",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "create",
+      "side": "main",
+      "world": "64af27f16425b46f7ba4bf6c109054ef3f4a46f81c5c7092eb0c6c2b8a9cd499",
+      "revision": 2,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "author": "赵",
+            "title": "稿件a",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已收稿",
+            "withdrawDate": "",
+            "withdrawTime": 0
+          },
+          {
+            "id": "b",
+            "author": "赵",
+            "title": "稿件b",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已收稿",
+            "withdrawDate": "",
+            "withdrawTime": 0
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已收稿",
+          "withdrawDate": "",
+          "withdrawTime": 0
+        },
+        {
+          "id": "b",
+          "author": "赵",
+          "title": "稿件b",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已收稿",
+          "withdrawDate": "",
+          "withdrawTime": 0
+        }
+      ],
+      "input": {
+        "id": "b",
+        "title": "稿件b",
+        "author": "赵",
+        "deadlineDate": "2030-05-10",
+        "deadlineTime": 1080,
+        "receiptDate": "2030-05-10",
+        "receiptTime": 1050
+      },
+      "result": {
+        "id": "change.2",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:10:57.965Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.create",
+        "label": "登记来稿",
+        "status": "allowed",
+        "before": "385ef75b94912bb3e120bc1c38f7aef8d0ca48b3b9b6a5f4f2e5edffde6a3398",
+        "after": "64af27f16425b46f7ba4bf6c109054ef3f4a46f81c5c7092eb0c6c2b8a9cd499",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "withdraw",
+      "side": "main",
+      "world": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+      "revision": 3,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "author": "赵",
+            "title": "稿件a",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已撤稿",
+            "withdrawDate": "2030-05-10",
+            "withdrawTime": 1170
+          },
+          {
+            "id": "b",
+            "author": "赵",
+            "title": "稿件b",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已收稿",
+            "withdrawDate": "",
+            "withdrawTime": 0
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1170
+        },
+        {
+          "id": "b",
+          "author": "赵",
+          "title": "稿件b",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已收稿",
+          "withdrawDate": "",
+          "withdrawTime": 0
+        }
+      ],
+      "input": {
+        "itemId": "a",
+        "withdrawDate": "2030-05-10",
+        "withdrawTime": 1170
+      },
+      "result": {
+        "id": "change.3",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:10:58.112Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.withdraw",
+        "label": "办理撤稿",
+        "status": "allowed",
+        "before": "64af27f16425b46f7ba4bf6c109054ef3f4a46f81c5c7092eb0c6c2b8a9cd499",
+        "after": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "before",
+      "side": "main",
+      "world": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+      "revision": 3,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "author": "赵",
+            "title": "稿件a",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已撤稿",
+            "withdrawDate": "2030-05-10",
+            "withdrawTime": 1170
+          },
+          {
+            "id": "b",
+            "author": "赵",
+            "title": "稿件b",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已收稿",
+            "withdrawDate": "",
+            "withdrawTime": 0
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1170
+        },
+        {
+          "id": "b",
+          "author": "赵",
+          "title": "稿件b",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已收稿",
+          "withdrawDate": "",
+          "withdrawTime": 0
+        }
+      ]
+    },
+    {
+      "op": "start",
+      "side": "new",
+      "world": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+      "revision": 4,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "author": "赵",
+            "title": "稿件a",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已撤稿",
+            "withdrawDate": "2030-05-10",
+            "withdrawTime": 1170
+          },
+          {
+            "id": "b",
+            "author": "赵",
+            "title": "稿件b",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已收稿",
+            "withdrawDate": "",
+            "withdrawTime": 0
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1170
+        },
+        {
+          "id": "b",
+          "author": "赵",
+          "title": "稿件b",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已收稿",
+          "withdrawDate": "",
+          "withdrawTime": 0
+        }
+      ]
+    },
+    {
+      "op": "old",
+      "side": "old",
+      "world": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+      "revision": 0,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "author": "赵",
+            "title": "稿件a",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已撤稿",
+            "withdrawDate": "2030-05-10",
+            "withdrawTime": 1170
+          },
+          {
+            "id": "b",
+            "author": "赵",
+            "title": "稿件b",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已收稿",
+            "withdrawDate": "",
+            "withdrawTime": 0
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1170
+        },
+        {
+          "id": "b",
+          "author": "赵",
+          "title": "稿件b",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已收稿",
+          "withdrawDate": "",
+          "withdrawTime": 0
+        }
+      ]
+    },
+    {
+      "op": "withdraw",
+      "side": "new",
+      "world": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+      "revision": 5,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "author": "赵",
+            "title": "稿件a",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已撤稿",
+            "withdrawDate": "2030-05-10",
+            "withdrawTime": 1170
+          },
+          {
+            "id": "b",
+            "author": "赵",
+            "title": "稿件b",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已收稿",
+            "withdrawDate": "",
+            "withdrawTime": 0
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1170
+        },
+        {
+          "id": "b",
+          "author": "赵",
+          "title": "稿件b",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已收稿",
+          "withdrawDate": "",
+          "withdrawTime": 0
+        }
+      ],
+      "input": {
+        "itemId": "b",
+        "withdrawDate": "2030-05-10",
+        "withdrawTime": 1160
+      },
+      "result": {
+        "id": "change.4",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:10.037Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.withdraw",
+        "label": "办理撤稿",
+        "status": "denied",
+        "before": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+        "after": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+        "notices": [
+          "超过截稿后 1 小时不准撤稿"
+        ],
+        "reasonCodes": [
+          "GUARD_DENIED"
+        ],
+        "diagnostics": [],
+        "ruleComparison": {
+          "original": "allowed",
+          "preview": "denied"
+        }
+      }
+    },
+    {
+      "op": "withdraw",
+      "side": "new",
+      "world": "936f51505ab97d91c8f9410a9f3c06367737c78b3010db1df5caafa54f193436",
+      "revision": 6,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "author": "赵",
+            "title": "稿件a",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已撤稿",
+            "withdrawDate": "2030-05-10",
+            "withdrawTime": 1170
+          },
+          {
+            "id": "b",
+            "author": "赵",
+            "title": "稿件b",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已撤稿",
+            "withdrawDate": "2030-05-10",
+            "withdrawTime": 1130
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1170
+        },
+        {
+          "id": "b",
+          "author": "赵",
+          "title": "稿件b",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1130
+        }
+      ],
+      "input": {
+        "itemId": "b",
+        "withdrawDate": "2030-05-10",
+        "withdrawTime": 1130
+      },
+      "result": {
+        "id": "change.5",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:11:10.241Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.withdraw",
+        "label": "办理撤稿",
+        "status": "allowed",
+        "before": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+        "after": "936f51505ab97d91c8f9410a9f3c06367737c78b3010db1df5caafa54f193436",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "restart",
+      "side": "new",
+      "world": "936f51505ab97d91c8f9410a9f3c06367737c78b3010db1df5caafa54f193436",
+      "revision": 6,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "author": "赵",
+            "title": "稿件a",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已撤稿",
+            "withdrawDate": "2030-05-10",
+            "withdrawTime": 1170
+          },
+          {
+            "id": "b",
+            "author": "赵",
+            "title": "稿件b",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已撤稿",
+            "withdrawDate": "2030-05-10",
+            "withdrawTime": 1130
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1170
+        },
+        {
+          "id": "b",
+          "author": "赵",
+          "title": "稿件b",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1130
+        }
+      ]
+    },
+    {
+      "op": "return",
+      "side": "main",
+      "world": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+      "revision": 3,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "author": "赵",
+            "title": "稿件a",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已撤稿",
+            "withdrawDate": "2030-05-10",
+            "withdrawTime": 1170
+          },
+          {
+            "id": "b",
+            "author": "赵",
+            "title": "稿件b",
+            "deadlineDate": "2030-05-10",
+            "deadlineTime": 1080,
+            "receiptDate": "2030-05-10",
+            "receiptTime": 1050,
+            "status": "已收稿",
+            "withdrawDate": "",
+            "withdrawTime": 0
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1170
+        },
+        {
+          "id": "b",
+          "author": "赵",
+          "title": "稿件b",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已收稿",
+          "withdrawDate": "",
+          "withdrawTime": 0
+        }
+      ]
+    }
+  ],
+  "text": "改个规矩，截稿后允许撤稿的时限从2小时缩成1小时；前面已经收下和已经撤掉的旧稿子都原样留着，还没撤的按新时限算。",
+  "base": {
+    "working": {
+      "revision": 2,
+      "hash": "7ac8a95dfaec8d29333dec239abcd8e85ea7c19cc68f9c002752b9279a34f99d",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:06:02.680Z"
+    },
+    "world": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+    "business": {
+      "subjectKey": "441c905f42442ff686e4f3b1571cc5d1f736fa743ae61c99856398ab028694db",
+      "status": "unmeasured",
+      "cases": [
+        "68eb1f58b4af46e24df11ee9",
+        "95d558f9555ed4bd42bede97",
+        "e900fd0d4bbe396eab2b61c5"
+      ],
+      "checks": [
+        {
+          "caseId": "68eb1f58b4af46e24df11ee9",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "社里特殊规定：截稿及之前一律不准撤稿"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "441c905f42442ff686e4f3b1571cc5d1f736fa743ae61c99856398ab028694db"
+        },
+        {
+          "caseId": "95d558f9555ed4bd42bede97",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "只在截稿后的2小时内才允许记撤稿时刻办撤稿"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "441c905f42442ff686e4f3b1571cc5d1f736fa743ae61c99856398ab028694db"
+        },
+        {
+          "caseId": "e900fd0d4bbe396eab2b61c5",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "超2小时也不准撤"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "441c905f42442ff686e4f3b1571cc5d1f736fa743ae61c99856398ab028694db"
+        }
+      ],
+      "elapsedMs": 0,
+      "basis": [
+        {
+          "id": "68eb1f58b4af46e24df11ee9",
+          "sourceId": "source.user.1",
+          "start": 35,
+          "end": 53,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "95d558f9555ed4bd42bede97",
+          "sourceId": "source.user.1",
+          "start": 54,
+          "end": 75,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "e900fd0d4bbe396eab2b61c5",
+          "sourceId": "source.user.1",
+          "start": 76,
+          "end": 84,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "编辑",
+          "text": "登记来稿、办理撤稿",
+          "key": "role.r1"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「社里特殊规定：截稿及之前一律不准撤稿」，另有 2 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "编辑 · 可查看来稿",
+        "登记来稿 · 作者、篇名、截稿日期、截稿时刻（HH:mm）、收稿日期、收稿时刻（HH:mm）",
+        "办理撤稿 · 撤稿日期、撤稿时刻（HH:mm）",
+        "登记来稿 · 截稿时刻和收稿时刻须在 00:00 至 23:59 之间",
+        "登记来稿 · 收稿时刻晚于截稿时刻，拒收",
+        "办理撤稿 · 只有已收稿的来稿可以办理撤稿",
+        "办理撤稿 · 撤稿时刻须在 00:00 至 23:59 之间",
+        "办理撤稿 · 截稿时刻及之前不准撤稿",
+        "办理撤稿 · 超过截稿后 2 小时不准撤稿",
+        "暂未核实：只在截稿后的2小时内才允许记撤稿时刻办撤稿",
+        "暂未核实：超2小时也不准撤"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1170
+        },
+        {
+          "id": "b",
+          "author": "赵",
+          "title": "稿件b",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已收稿",
+          "withdrawDate": "",
+          "withdrawTime": 0
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "author": "赵",
+        "title": "稿件a",
+        "deadlineDate": "2030-05-10",
+        "deadlineTime": 1080,
+        "receiptDate": "2030-05-10",
+        "receiptTime": 1050,
+        "status": "已撤稿",
+        "withdrawDate": "2030-05-10",
+        "withdrawTime": 1170
+      },
+      {
+        "id": "b",
+        "author": "赵",
+        "title": "稿件b",
+        "deadlineDate": "2030-05-10",
+        "deadlineTime": 1080,
+        "receiptDate": "2030-05-10",
+        "receiptTime": 1050,
+        "status": "已收稿",
+        "withdrawDate": "",
+        "withdrawTime": 0
+      }
+    ]
+  },
+  "preview": {
+    "receipt": {
+      "candidateId": "linked-display-b0296fb813bb07274032f2a0",
+      "proposalHash": "dc2b7a62e40202898ccf37b65c9cb7e1ca332a187bd3699dd070bb1ebcc8a5c9"
+    },
+    "rule": {
+      "kind": "composable",
+      "nextRules": {
+        "title": "副刊来稿登记与撤稿",
+        "summary": "登记读者来稿，收稿时刻晚于截稿时刻的拒收；来稿仅在截稿之后且不超过 1 小时内可记录撤稿时刻并办理撤稿，截稿时刻及之前或超过 1 小时均不准撤稿。此前已收稿或已撤稿的旧记录保持不变，尚未撤稿的来稿按新时限办理。",
+        "roles": [
+          "编辑"
+        ],
+        "tables": [
+          {
+            "key": "submissions",
+            "label": "来稿",
+            "fields": [
+              {
+                "key": "author",
+                "label": "作者",
+                "type": "text",
+                "default": ""
+              },
+              {
+                "key": "title",
+                "label": "篇名",
+                "type": "text",
+                "default": ""
+              },
+              {
+                "key": "deadlineDate",
+                "label": "截稿日期",
+                "type": "date",
+                "default": ""
+              },
+              {
+                "key": "deadlineTime",
+                "label": "截稿时刻",
+                "type": "integer",
+                "unit": "HH:mm",
+                "default": 0
+              },
+              {
+                "key": "receiptDate",
+                "label": "收稿日期",
+                "type": "date",
+                "default": ""
+              },
+              {
+                "key": "receiptTime",
+                "label": "收稿时刻",
+                "type": "integer",
+                "unit": "HH:mm",
+                "default": 0
+              },
+              {
+                "key": "status",
+                "label": "状态",
+                "type": "text",
+                "default": "已收稿"
+              },
+              {
+                "key": "withdrawDate",
+                "label": "撤稿日期",
+                "type": "date",
+                "default": ""
+              },
+              {
+                "key": "withdrawTime",
+                "label": "撤稿时刻",
+                "type": "integer",
+                "unit": "HH:mm",
+                "default": 0
+              }
+            ],
+            "read": [
+              "编辑"
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "key": "create",
+            "label": "登记来稿",
+            "roles": [
+              "编辑"
+            ],
+            "inputs": [
+              {
+                "key": "author",
+                "label": "作者",
+                "type": "text"
+              },
+              {
+                "key": "title",
+                "label": "篇名",
+                "type": "text"
+              },
+              {
+                "key": "deadlineDate",
+                "label": "截稿日期",
+                "type": "date"
+              },
+              {
+                "key": "deadlineTime",
+                "label": "截稿时刻",
+                "type": "integer",
+                "unit": "HH:mm"
+              },
+              {
+                "key": "receiptDate",
+                "label": "收稿日期",
+                "type": "date"
+              },
+              {
+                "key": "receiptTime",
+                "label": "收稿时刻",
+                "type": "integer",
+                "unit": "HH:mm"
+              }
+            ],
+            "let": {
+              "lateMinutes": "daysBetween(deadlineDate, receiptDate) * 1440 + receiptTime - deadlineTime"
+            },
+            "checks": [
+              {
+                "when": "deadlineTime >= 0 && deadlineTime < 1440 && receiptTime >= 0 && receiptTime < 1440",
+                "message": "截稿时刻和收稿时刻须在 00:00 至 23:59 之间"
+              },
+              {
+                "when": "lateMinutes <= 0",
+                "message": "收稿时刻晚于截稿时刻，拒收"
+              }
+            ],
+            "effects": [
+              {
+                "op": "insert",
+                "table": "submissions",
+                "values": {
+                  "author": "author",
+                  "title": "title",
+                  "deadlineDate": "deadlineDate",
+                  "deadlineTime": "deadlineTime",
+                  "receiptDate": "receiptDate",
+                  "receiptTime": "receiptTime",
+                  "status": "'已收稿'",
+                  "withdrawDate": "''",
+                  "withdrawTime": "0"
+                }
+              }
+            ]
+          },
+          {
+            "key": "withdraw",
+            "label": "办理撤稿",
+            "roles": [
+              "编辑"
+            ],
+            "inputs": [
+              {
+                "key": "itemId",
+                "label": "来稿",
+                "type": "text",
+                "ref": "submissions"
+              },
+              {
+                "key": "withdrawDate",
+                "label": "撤稿日期",
+                "type": "date"
+              },
+              {
+                "key": "withdrawTime",
+                "label": "撤稿时刻",
+                "type": "integer",
+                "unit": "HH:mm"
+              }
+            ],
+            "let": {
+              "dDate": "find(submissions, r => r.id == itemId).deadlineDate",
+              "dTime": "find(submissions, r => r.id == itemId).deadlineTime",
+              "curStatus": "find(submissions, r => r.id == itemId).status",
+              "deltaMin": "daysBetween(dDate, withdrawDate) * 1440 + withdrawTime - dTime"
+            },
+            "checks": [
+              {
+                "when": "curStatus == '已收稿'",
+                "message": "只有已收稿的来稿可以办理撤稿"
+              },
+              {
+                "when": "withdrawTime >= 0 && withdrawTime < 1440",
+                "message": "撤稿时刻须在 00:00 至 23:59 之间"
+              },
+              {
+                "when": "deltaMin > 0",
+                "message": "截稿时刻及之前不准撤稿"
+              },
+              {
+                "when": "deltaMin <= 60",
+                "message": "超过截稿后 1 小时不准撤稿"
+              }
+            ],
+            "effects": [
+              {
+                "op": "update",
+                "table": "submissions",
+                "where": "id == itemId",
+                "set": {
+                  "status": "'已撤稿'",
+                  "withdrawDate": "withdrawDate",
+                  "withdrawTime": "withdrawTime"
+                }
+              }
+            ]
+          }
+        ],
+        "invariants": [],
+        "examples": [
+          {
+            "name": "准时来稿并在截稿后一小时内撤稿",
+            "steps": [
+              {
+                "action": "create",
+                "input": {
+                  "id": "g1",
+                  "author": "林晓",
+                  "title": "老街的早晨",
+                  "deadlineDate": "2024-06-10",
+                  "deadlineTime": 1020,
+                  "receiptDate": "2024-06-10",
+                  "receiptTime": 1000
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "withdraw",
+                "input": {
+                  "itemId": "g1",
+                  "withdrawDate": "2024-06-10",
+                  "withdrawTime": 1020
+                },
+                "expect": "denied"
+              },
+              {
+                "action": "withdraw",
+                "input": {
+                  "itemId": "g1",
+                  "withdrawDate": "2024-06-10",
+                  "withdrawTime": 1080
+                },
+                "expect": "allowed"
+              }
+            ]
+          },
+          {
+            "name": "晚于截稿拒收及超过一小时撤稿被拒",
+            "steps": [
+              {
+                "action": "create",
+                "input": {
+                  "id": "g2",
+                  "author": "周宁",
+                  "title": "雨后书摊",
+                  "deadlineDate": "2024-06-10",
+                  "deadlineTime": 1020,
+                  "receiptDate": "2024-06-10",
+                  "receiptTime": 1021
+                },
+                "expect": "denied"
+              },
+              {
+                "action": "create",
+                "input": {
+                  "id": "g3",
+                  "author": "周宁",
+                  "title": "雨后书摊",
+                  "deadlineDate": "2024-06-10",
+                  "deadlineTime": 1020,
+                  "receiptDate": "2024-06-10",
+                  "receiptTime": 1000
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "withdraw",
+                "input": {
+                  "itemId": "g3",
+                  "withdrawDate": "2024-06-10",
+                  "withdrawTime": 1081
+                },
+                "expect": "denied"
+              },
+              {
+                "action": "withdraw",
+                "input": {
+                  "itemId": "g3",
+                  "withdrawDate": "2024-06-10",
+                  "withdrawTime": 1021
+                },
+                "expect": "allowed"
+              }
+            ]
+          },
+          {
+            "name": "跨零点撤稿仍在一小时内",
+            "steps": [
+              {
+                "action": "create",
+                "input": {
+                  "id": "g4",
+                  "author": "陈默",
+                  "title": "夜班公交",
+                  "deadlineDate": "2024-06-10",
+                  "deadlineTime": 1410,
+                  "receiptDate": "2024-06-10",
+                  "receiptTime": 1400
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "withdraw",
+                "input": {
+                  "itemId": "g4",
+                  "withdrawDate": "2024-06-11",
+                  "withdrawTime": 30
+                },
+                "expect": "allowed"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "comparison": "preview-b039767a-3081-469b-8576-cdfa6da9617c",
+    "basis": {
+      "worldHash": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+      "roleId": "role.r1"
+    },
+    "working": {
+      "revision": 2,
+      "hash": "3462549933f8e3af1f7f5dfdcb64d01d3ad3b373499b3f95921152d0db7abeae",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:11:08.662Z"
+    },
+    "checks": {
+      "status": "passed",
+      "count": 3,
+      "businessStatus": "unmeasured"
+    },
+    "impact": {
+      "edits": [
+        {
+          "kind": "action",
+          "change": "changed",
+          "name": "办理撤稿"
+        }
+      ],
+      "tables": 1,
+      "actions": 2,
+      "invariants": 0
+    },
+    "usage": {
+      "prompt_tokens": 1811,
+      "completion_tokens": 3746,
+      "total_tokens": 5557,
+      "prompt_tokens_details": {
+        "cached_tokens": 128
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 2299
+      },
+      "prompt_cache_hit_tokens": 128,
+      "prompt_cache_miss_tokens": 1683
+    }
+  },
+  "start": {
+    "working": {
+      "revision": 2,
+      "hash": "3462549933f8e3af1f7f5dfdcb64d01d3ad3b373499b3f95921152d0db7abeae",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:11:08.662Z"
+    },
+    "world": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+    "business": {
+      "subjectKey": "832b02baf43e84e37a0b124831955769b07d1e042938c635c6ac712d37390bb5",
+      "status": "unmeasured",
+      "cases": [
+        "68eb1f58b4af46e24df11ee9",
+        "95d558f9555ed4bd42bede97",
+        "e900fd0d4bbe396eab2b61c5"
+      ],
+      "checks": [
+        {
+          "caseId": "68eb1f58b4af46e24df11ee9",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "社里特殊规定：截稿及之前一律不准撤稿"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "832b02baf43e84e37a0b124831955769b07d1e042938c635c6ac712d37390bb5"
+        },
+        {
+          "caseId": "95d558f9555ed4bd42bede97",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "只在截稿后的2小时内才允许记撤稿时刻办撤稿"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "832b02baf43e84e37a0b124831955769b07d1e042938c635c6ac712d37390bb5"
+        },
+        {
+          "caseId": "e900fd0d4bbe396eab2b61c5",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "超2小时也不准撤"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "832b02baf43e84e37a0b124831955769b07d1e042938c635c6ac712d37390bb5"
+        }
+      ],
+      "elapsedMs": 1,
+      "basis": [
+        {
+          "id": "68eb1f58b4af46e24df11ee9",
+          "sourceId": "source.user.1",
+          "start": 35,
+          "end": 53,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "95d558f9555ed4bd42bede97",
+          "sourceId": "source.user.1",
+          "start": 54,
+          "end": 75,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "e900fd0d4bbe396eab2b61c5",
+          "sourceId": "source.user.1",
+          "start": 76,
+          "end": 84,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "编辑",
+          "text": "登记来稿、办理撤稿",
+          "key": "role.r1"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「社里特殊规定：截稿及之前一律不准撤稿」，另有 2 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "编辑 · 可查看来稿",
+        "登记来稿 · 作者、篇名、截稿日期、截稿时刻（HH:mm）、收稿日期、收稿时刻（HH:mm）",
+        "办理撤稿 · 撤稿日期、撤稿时刻（HH:mm）",
+        "登记来稿 · 截稿时刻和收稿时刻须在 00:00 至 23:59 之间",
+        "登记来稿 · 收稿时刻晚于截稿时刻，拒收",
+        "办理撤稿 · 只有已收稿的来稿可以办理撤稿",
+        "办理撤稿 · 撤稿时刻须在 00:00 至 23:59 之间",
+        "办理撤稿 · 截稿时刻及之前不准撤稿",
+        "办理撤稿 · 超过截稿后 1 小时不准撤稿",
+        "暂未核实：只在截稿后的2小时内才允许记撤稿时刻办撤稿",
+        "暂未核实：超2小时也不准撤"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1170
+        },
+        {
+          "id": "b",
+          "author": "赵",
+          "title": "稿件b",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已收稿",
+          "withdrawDate": "",
+          "withdrawTime": 0
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "author": "赵",
+        "title": "稿件a",
+        "deadlineDate": "2030-05-10",
+        "deadlineTime": 1080,
+        "receiptDate": "2030-05-10",
+        "receiptTime": 1050,
+        "status": "已撤稿",
+        "withdrawDate": "2030-05-10",
+        "withdrawTime": 1170
+      },
+      {
+        "id": "b",
+        "author": "赵",
+        "title": "稿件b",
+        "deadlineDate": "2030-05-10",
+        "deadlineTime": 1080,
+        "receiptDate": "2030-05-10",
+        "receiptTime": 1050,
+        "status": "已收稿",
+        "withdrawDate": "",
+        "withdrawTime": 0
+      }
+    ]
+  },
+  "old": {
+    "working": {
+      "revision": 2,
+      "hash": "7ac8a95dfaec8d29333dec239abcd8e85ea7c19cc68f9c002752b9279a34f99d",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:06:02.680Z"
+    },
+    "world": "8329c33ee35a17740ad2a38dd9fdff38a27bbdbab12b91fb52b62fb0fd60cb6e",
+    "business": {
+      "subjectKey": "441c905f42442ff686e4f3b1571cc5d1f736fa743ae61c99856398ab028694db",
+      "status": "unmeasured",
+      "cases": [
+        "68eb1f58b4af46e24df11ee9",
+        "95d558f9555ed4bd42bede97",
+        "e900fd0d4bbe396eab2b61c5"
+      ],
+      "checks": [
+        {
+          "caseId": "68eb1f58b4af46e24df11ee9",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "社里特殊规定：截稿及之前一律不准撤稿"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "441c905f42442ff686e4f3b1571cc5d1f736fa743ae61c99856398ab028694db"
+        },
+        {
+          "caseId": "95d558f9555ed4bd42bede97",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "只在截稿后的2小时内才允许记撤稿时刻办撤稿"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "441c905f42442ff686e4f3b1571cc5d1f736fa743ae61c99856398ab028694db"
+        },
+        {
+          "caseId": "e900fd0d4bbe396eab2b61c5",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "超2小时也不准撤"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "441c905f42442ff686e4f3b1571cc5d1f736fa743ae61c99856398ab028694db"
+        }
+      ],
+      "elapsedMs": 0,
+      "basis": [
+        {
+          "id": "68eb1f58b4af46e24df11ee9",
+          "sourceId": "source.user.1",
+          "start": 35,
+          "end": 53,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "95d558f9555ed4bd42bede97",
+          "sourceId": "source.user.1",
+          "start": 54,
+          "end": 75,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "e900fd0d4bbe396eab2b61c5",
+          "sourceId": "source.user.1",
+          "start": 76,
+          "end": 84,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "编辑",
+          "text": "登记来稿、办理撤稿",
+          "key": "role.r1"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「社里特殊规定：截稿及之前一律不准撤稿」，另有 2 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "编辑 · 可查看来稿",
+        "登记来稿 · 作者、篇名、截稿日期、截稿时刻（HH:mm）、收稿日期、收稿时刻（HH:mm）",
+        "办理撤稿 · 撤稿日期、撤稿时刻（HH:mm）",
+        "登记来稿 · 截稿时刻和收稿时刻须在 00:00 至 23:59 之间",
+        "登记来稿 · 收稿时刻晚于截稿时刻，拒收",
+        "办理撤稿 · 只有已收稿的来稿可以办理撤稿",
+        "办理撤稿 · 撤稿时刻须在 00:00 至 23:59 之间",
+        "办理撤稿 · 截稿时刻及之前不准撤稿",
+        "办理撤稿 · 超过截稿后 2 小时不准撤稿",
+        "暂未核实：只在截稿后的2小时内才允许记撤稿时刻办撤稿",
+        "暂未核实：超2小时也不准撤"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1170
+        },
+        {
+          "id": "b",
+          "author": "赵",
+          "title": "稿件b",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已收稿",
+          "withdrawDate": "",
+          "withdrawTime": 0
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "author": "赵",
+        "title": "稿件a",
+        "deadlineDate": "2030-05-10",
+        "deadlineTime": 1080,
+        "receiptDate": "2030-05-10",
+        "receiptTime": 1050,
+        "status": "已撤稿",
+        "withdrawDate": "2030-05-10",
+        "withdrawTime": 1170
+      },
+      {
+        "id": "b",
+        "author": "赵",
+        "title": "稿件b",
+        "deadlineDate": "2030-05-10",
+        "deadlineTime": 1080,
+        "receiptDate": "2030-05-10",
+        "receiptTime": 1050,
+        "status": "已收稿",
+        "withdrawDate": "",
+        "withdrawTime": 0
+      }
+    ]
+  },
+  "end": {
+    "working": {
+      "revision": 2,
+      "hash": "3462549933f8e3af1f7f5dfdcb64d01d3ad3b373499b3f95921152d0db7abeae",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:11:08.662Z"
+    },
+    "world": "936f51505ab97d91c8f9410a9f3c06367737c78b3010db1df5caafa54f193436",
+    "business": {
+      "subjectKey": "832b02baf43e84e37a0b124831955769b07d1e042938c635c6ac712d37390bb5",
+      "status": "unmeasured",
+      "cases": [
+        "68eb1f58b4af46e24df11ee9",
+        "95d558f9555ed4bd42bede97",
+        "e900fd0d4bbe396eab2b61c5"
+      ],
+      "checks": [
+        {
+          "caseId": "68eb1f58b4af46e24df11ee9",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "社里特殊规定：截稿及之前一律不准撤稿"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "832b02baf43e84e37a0b124831955769b07d1e042938c635c6ac712d37390bb5"
+        },
+        {
+          "caseId": "95d558f9555ed4bd42bede97",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "只在截稿后的2小时内才允许记撤稿时刻办撤稿"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "832b02baf43e84e37a0b124831955769b07d1e042938c635c6ac712d37390bb5"
+        },
+        {
+          "caseId": "e900fd0d4bbe396eab2b61c5",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "超2小时也不准撤"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "832b02baf43e84e37a0b124831955769b07d1e042938c635c6ac712d37390bb5"
+        }
+      ],
+      "elapsedMs": 1,
+      "basis": [
+        {
+          "id": "68eb1f58b4af46e24df11ee9",
+          "sourceId": "source.user.1",
+          "start": 35,
+          "end": 53,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "95d558f9555ed4bd42bede97",
+          "sourceId": "source.user.1",
+          "start": 54,
+          "end": 75,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "e900fd0d4bbe396eab2b61c5",
+          "sourceId": "source.user.1",
+          "start": 76,
+          "end": 84,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "编辑",
+          "text": "登记来稿、办理撤稿",
+          "key": "role.r1"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「社里特殊规定：截稿及之前一律不准撤稿」，另有 2 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "编辑 · 可查看来稿",
+        "登记来稿 · 作者、篇名、截稿日期、截稿时刻（HH:mm）、收稿日期、收稿时刻（HH:mm）",
+        "办理撤稿 · 撤稿日期、撤稿时刻（HH:mm）",
+        "登记来稿 · 截稿时刻和收稿时刻须在 00:00 至 23:59 之间",
+        "登记来稿 · 收稿时刻晚于截稿时刻，拒收",
+        "办理撤稿 · 只有已收稿的来稿可以办理撤稿",
+        "办理撤稿 · 撤稿时刻须在 00:00 至 23:59 之间",
+        "办理撤稿 · 截稿时刻及之前不准撤稿",
+        "办理撤稿 · 超过截稿后 1 小时不准撤稿",
+        "暂未核实：只在截稿后的2小时内才允许记撤稿时刻办撤稿",
+        "暂未核实：超2小时也不准撤"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "author": "赵",
+          "title": "稿件a",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1170
+        },
+        {
+          "id": "b",
+          "author": "赵",
+          "title": "稿件b",
+          "deadlineDate": "2030-05-10",
+          "deadlineTime": 1080,
+          "receiptDate": "2030-05-10",
+          "receiptTime": 1050,
+          "status": "已撤稿",
+          "withdrawDate": "2030-05-10",
+          "withdrawTime": 1130
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "author": "赵",
+        "title": "稿件a",
+        "deadlineDate": "2030-05-10",
+        "deadlineTime": 1080,
+        "receiptDate": "2030-05-10",
+        "receiptTime": 1050,
+        "status": "已撤稿",
+        "withdrawDate": "2030-05-10",
+        "withdrawTime": 1170
+      },
+      {
+        "id": "b",
+        "author": "赵",
+        "title": "稿件b",
+        "deadlineDate": "2030-05-10",
+        "deadlineTime": 1080,
+        "receiptDate": "2030-05-10",
+        "receiptTime": 1050,
+        "status": "已撤稿",
+        "withdrawDate": "2030-05-10",
+        "withdrawTime": 1130
+      }
+    ]
+  },
+  "ok": true,
+  "intact": true,
+  "knownTokens": 5557,
+  "finished": "2026-12-19T21:11:10.568Z"
+}

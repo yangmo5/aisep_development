@@ -1,0 +1,112 @@
+{
+  "tag": "blind-D2",
+  "key": "D2",
+  "dataset": "blind12",
+  "archive": "live",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "78ce40459c75b4660e470f37eedbc90fccb579bee1a98cfed5f0798c199a74f3",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T21:01:41.592Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "码头记游船券，写券号、姓名和到期日。不超期记乘船日登船，超期拒收；每张券可记申请日办一次延期，从原到期日顺延7天。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/23",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "826c26966f0af70f7ba9e7bdffeb7cea24fed7e7b851069225e8097cc5807211",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T21:02:22.444Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 40917
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "35ffde422850e9c67b885c9fc7e5af0f99c2185b281562a9eb8a4ea3284d8b4e",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "tokens": 21494,
+      "content": "{\n  \"rules\": {\n    \"title\": \"码头游船券登记\",\n    \"summary\": \"登记游船券的券号、姓名和到期日；未超期可记录乘船日登船，超期拒收；每张券可记录申请日办理一次延期，从原到期日顺延7天。\",\n    \"roles\": [\"码头工作人员\"],\n    \"tables\": [\n      {\n        \"key\": \"tickets\",\n        \"label\": \"游船券\",\n        \"read\": [\"码头工作人员\"],\n        \"fields\": [\n          {\"key\": \"ticketNo\", \"label\": \"券号\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"name\", \"label\": \"姓名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"expiryDate\", \"label\": \"原到期日\", \"type\": \"date\", \"default\": \"\"},\n          {\"key\": \"extended\", \"label\": \"已延期\", \"type\": \"bool\", \"default\": false},\n          {\"key\": \"extensionDate\", \"label\": \"延期申请日\", \"type\": \"date\", \"default\": \"\"},\n          {\"key\": \"boardingDate\", \"label\": \"乘船日\", \"type\": \"date\", \"default\": \"\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"registerTicket\",\n        \"label\": \"登记游船券\",\n        \"roles\": [\"码头工作人员\"],\n        \"inputs\": [\n          {\"key\": \"ticketNo\", \"label\": \"券号\", \"type\": \"text\"},\n          {\"key\": \"name\", \"label\": \"姓名\", \"type\": \"text\"},\n          {\"key\": \"expiryDate\", \"label\": \"原到期日\", \"type\": \"date\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(ticketNo)\", \"message\": \"请填写券号\"},\n          {\"when\": \"nonBlank(name)\", \"message\": \"请填写姓名\"},\n          {\"when\": \"nonBlank(expiryDate)\", \"message\": \"请填写到期日\"},\n          {\"when\": \"!exists(tickets, r => r.ticketNo == ticketNo)\", \"message\": \"券号已登记\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"tickets\",\n            \"values\": {\n              \"ticketNo\": \"ticketNo\",\n              \"name\": \"name\",\n              \"expiryDate\": \"expiryDate\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"extendTicket\",\n        \"label\": \"办理延期\",\n        \"roles\": [\"码头工作人员\"],\n        \"inputs\": [\n          {\"key\": \"ticketId\", \"label\": \"游船券\", \"type\": \"text\", \"ref\": \"tickets\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\n            \"when\": \"find(tickets, r => r.id == ticketId).extended == false\",\n            \"message\": \"该券已办理过延期，每张券只能延期一次\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"tickets\",\n            \"where\": \"id == ticketId\",\n            \"set\": {\n              \"extended\": true,\n              \"extensionDate\": \"today()\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"board\",\n        \"label\": \"记录登船\",\n        \"roles\": [\"码头工作人员\"],\n        \"inputs\": [\n          {\"key\": \"ticketId\", \"label\": \"游船券\", \"type\": \"text\", \"ref\": \"tickets\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\n            \"when\": \"if(find(tickets, r => r.id == ticketId).extended, daysBetween(find(tickets, r => r.id == ticketId).expiryDate, today()) <= 7, daysBetween(find(tickets, r => r.id == ticketId).expiryDate, today()) <= 0)\",\n            \"message\": \"游船券已过期，不能登船\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"tickets\",\n            \"where\": \"id == ticketId\",\n            \"set\": {\n              \"boardingDate\": \"today()\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [],\n    \"examples\": [\n      {\n        \"name\": \"延期后最后有效日登船\",\n        \"steps\": [\n          {\n            \"action\": \"registerTicket\",\n            \"input\": {\n              \"id\": \"t1\",\n              \"ticketNo\": \"C001\",\n              \"name\": \"林晓\",\n              \"expiryDate\": \"2026-05-10\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"extendTicket\",\n            \"input\": {\"ticketId\": \"t1\"},\n            \"today\": \"2026-05-09\",\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"board\",\n            \"input\": {\"ticketId\": \"t1\"},\n            \"today\": \"2026-05-17\",\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"重复延期与延期后次日超期拒收\",\n        \"steps\": [\n          {\n            \"action\": \"registerTicket\",\n            \"input\": {\n              \"id\": \"t2\",\n              \"ticketNo\": \"C002\",\n              \"name\": \"周帆\",\n              \"expiryDate\": \"2026-05-10\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"extendTicket\",\n            \"input\": {\"ticketId\": \"t2\"},\n            \"today\": \"2026-05-09\",\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"extendTicket\",\n            \"input\": {\"ticketId\": \"t2\"},\n            \"today\": \"2026-05-10\",\n            \"expect\": \"denied\"\n          },\n          {\n            \"action\": \"board\",\n            \"input\": {\"ticketId\": \"t2\"},\n            \"today\": \"2026-05-18\",\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 40028
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "pid": "p_20261219_b81486",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.registerTicket",
+      "登记游船券"
+    ],
+    [
+      "action.rules.extendTicket",
+      "办理延期"
+    ],
+    [
+      "action.rules.board",
+      "记录登船"
+    ]
+  ],
+  "roles": [
+    "码头工作人员"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "码头工作人员",
+        "text": "登记游船券、办理延期、记录登船",
+        "key": "role.r1"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「每张券可记申请日办一次延期」",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "码头工作人员 · 可查看游船券",
+      "登记游船券 · 券号、姓名、原到期日",
+      "登记游船券 · 券号已登记",
+      "办理延期 · 该券已办理过延期，每张券只能延期一次",
+      "记录登船 · 游船券已过期，不能登船"
+    ]
+  },
+  "ms": 40991,
+  "knownTokens": 21494,
+  "combined": {
+    "ms": 40991,
+    "tokens": 21494,
+    "calls": 1
+  }
+}

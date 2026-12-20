@@ -1,0 +1,84 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "unit.defect.intake",
+  "declarationsHash": "fc0dba297dae63f5acbed1df0f78f6642e06b5f960d82cd0b31270f14b90a358",
+  "nodes": [
+    {"id": "n_ib_summary", "op": "input", "inputFieldId": "input.defect.summary"},
+    {"id": "n_nb_summary", "op": "nonBlank", "arg": "n_ib_summary"},
+    {"id": "n_ib_version", "op": "input", "inputFieldId": "input.defect.version"},
+    {"id": "n_nb_version", "op": "nonBlank", "arg": "n_ib_version"},
+    {"id": "n_ib_module", "op": "input", "inputFieldId": "input.defect.module"},
+    {"id": "n_nb_module", "op": "nonBlank", "arg": "n_ib_module"},
+    {"id": "n_ib_repro", "op": "input", "inputFieldId": "input.defect.reproSteps"},
+    {"id": "n_nb_repro", "op": "nonBlank", "arg": "n_ib_repro"},
+    {"id": "n_ib_submitter", "op": "input", "inputFieldId": "input.defect.submitter"},
+    {"id": "n_nb_submitter", "op": "nonBlank", "arg": "n_ib_submitter"},
+    {"id": "n_ib_severity", "op": "input", "inputFieldId": "input.defect.severity"},
+    {"id": "n_lit_severity_block", "op": "literal", "type": "text", "value": "阻断"},
+    {"id": "n_eq_severity_block", "op": "compare", "operator": "eq", "left": "n_ib_severity", "right": "n_lit_severity_block"},
+    {"id": "n_lit_severity_critical", "op": "literal", "type": "text", "value": "严重"},
+    {"id": "n_eq_severity_critical", "op": "compare", "operator": "eq", "left": "n_ib_severity", "right": "n_lit_severity_critical"},
+    {"id": "n_lit_severity_normal", "op": "literal", "type": "text", "value": "一般"},
+    {"id": "n_eq_severity_normal", "op": "compare", "operator": "eq", "left": "n_ib_severity", "right": "n_lit_severity_normal"},
+    {"id": "n_severity_allowed", "op": "or", "args": ["n_eq_severity_block", "n_eq_severity_critical", "n_eq_severity_normal"]},
+    {"id": "n_guard", "op": "and", "args": ["n_nb_summary", "n_nb_version", "n_nb_module", "n_nb_repro", "n_nb_submitter", "n_severity_allowed"]},
+    {"id": "n_field_next", "op": "field", "fieldId": "field.defectBoard.nextNumber"},
+    {"id": "n_lit_one", "op": "literal", "type": "integer", "unit": "1", "value": 1},
+    {"id": "n_next_plus_one", "op": "add", "left": "n_field_next", "right": "n_lit_one"},
+    {"id": "n_lit_status_registered", "op": "literal", "type": "text", "value": "registered"},
+    {"id": "n_lit_empty", "op": "literal", "type": "text", "value": ""},
+    {
+      "id": "n_append_record",
+      "op": "appendRecord",
+      "fields": {
+        "bugNumber": "n_field_next",
+        "summary": "n_ib_summary",
+        "version": "n_ib_version",
+        "module": "n_ib_module",
+        "severity": "n_ib_severity",
+        "reproSteps": "n_ib_repro",
+        "submitter": "n_ib_submitter",
+        "status": "n_lit_status_registered",
+        "assigneeId": "n_lit_empty",
+        "fixerId": "n_lit_empty",
+        "retesterId": "n_lit_empty"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "action.defect.register",
+      "entityId": "entity.defectBoard",
+      "name": "Register defect",
+      "allowedRoles": ["role.submitter"],
+      "inputFields": [
+        {"id": "input.defect.summary", "name": "Defect brief description", "type": "text"},
+        {"id": "input.defect.version", "name": "Version", "type": "text"},
+        {"id": "input.defect.module", "name": "Module", "type": "text"},
+        {"id": "input.defect.severity", "name": "Severity", "type": "text"},
+        {"id": "input.defect.reproSteps", "name": "Reproduction steps", "type": "text"},
+        {"id": "input.defect.submitter", "name": "Submitter", "type": "text"}
+      ],
+      "guard": "n_guard",
+      "effects": [
+        {"fieldId": "field.defectBoard.records", "expr": "n_append_record"},
+        {"fieldId": "field.defectBoard.nextNumber", "expr": "n_next_plus_one"}
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.defect.board",
+      "name": "Read defect board",
+      "sourceFieldId": "field.defectBoard.records",
+      "allowedRoles": ["role.submitter", "role.developer", "role.tester"],
+      "orderByFieldId": "bugNumber",
+      "businessKey": {
+        "scope": "defectBoard",
+        "columns": ["bugNumber"]
+      }
+    }
+  ],
+  "scenarios": [],
+  "invariants": []
+}

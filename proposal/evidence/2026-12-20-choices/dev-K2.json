@@ -1,0 +1,142 @@
+{
+  "tag": "dev-K2",
+  "key": "K2",
+  "dataset": "development",
+  "archive": "live",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "dccbc18d97b0b3c1418698105a12cd5a6bd65c1427c00eacf50c9ff2c6cadc9e",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T03:59:48.599Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "我玩篆刻想记刻好的印章：先录印号、毫米数和印文；边款可刻可不刻，最多刻一句；也能填谱册号归入一册印谱；有的印会定死为已赠友，送出后不能再刻款或入谱。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/27",
+      "receipt": {
+        "kind": "unified",
+        "draftHash": "68c997ac0aca0b4fbeb8d9228993b1583eea9b73887dd3e4ad79cb4b1b5534c3",
+        "sourceHash": "43675268bd3deb157ad8bdd0f7db98846fcb3367bbeccbb5cfa6c3a3a1fa98c5",
+        "calls": 1
+      },
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "62f2f3ffeb149e4e859d42e20aee01d692db3756ba834d959f6e7b053867ada1",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-20T04:00:28.276Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 39806
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "79205d5369799e82d194ef5a8bf2b9442293bf9632b4dffb89b834f821eb7ca8",
+      "kind": "First, identify only restrictions raised by the user. Check which cases each restr",
+      "tag": "workflow.v2.1",
+      "tokens": 16668,
+      "content": "{\n  \"rules\": {\n    \"title\": \"篆刻印章录\",\n    \"summary\": \"登记刻好的印章，按需补刻边款或归入一册印谱；赠友后印章状态定死，不能再刻款或入谱。\",\n    \"roles\": [\"篆刻者\"],\n    \"tables\": [\n      {\n        \"key\": \"seals\",\n        \"label\": \"印章\",\n        \"read\": [\"篆刻者\"],\n        \"fields\": [\n          {\"key\": \"sealNo\", \"label\": \"印号\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"sizeMm\", \"label\": \"毫米数\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"inscription\", \"label\": \"印文\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"sideInscription\", \"label\": \"边款\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"catalogNo\", \"label\": \"谱册号\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"在藏\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"register\",\n        \"label\": \"登记印章\",\n        \"roles\": [\"篆刻者\"],\n        \"inputs\": [\n          {\"key\": \"sealNo\", \"label\": \"印号\", \"type\": \"text\"},\n          {\"key\": \"sizeMm\", \"label\": \"毫米数\", \"type\": \"integer\"},\n          {\"key\": \"inscription\", \"label\": \"印文\", \"type\": \"text\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(sealNo)\", \"message\": \"请填写印号。\"},\n          {\"when\": \"sizeMm > 0\", \"message\": \"毫米数须大于 0。\"},\n          {\"when\": \"nonBlank(inscription)\", \"message\": \"请填写印文。\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"seals\",\n            \"values\": {\n              \"sealNo\": \"sealNo\",\n              \"sizeMm\": \"sizeMm\",\n              \"inscription\": \"inscription\",\n              \"sideInscription\": \"\",\n              \"catalogNo\": \"\",\n              \"status\": \"在藏\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"carveSide\",\n        \"label\": \"刻边款\",\n        \"roles\": [\"篆刻者\"],\n        \"inputs\": [\n          {\"key\": \"sealId\", \"label\": \"选择印章\", \"type\": \"text\", \"ref\": \"seals\"},\n          {\"key\": \"sideInscription\", \"label\": \"边款（一句）\", \"type\": \"text\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"exists(seals, r => r.id == sealId)\", \"message\": \"请选择已登记的印章。\"},\n          {\"when\": \"find(seals, r => r.id == sealId).status != '已赠友'\", \"message\": \"已赠友的印章不能再刻边款。\"},\n          {\"when\": \"find(seals, r => r.id == sealId).sideInscription == ''\", \"message\": \"这方印已经刻过边款，最多只刻一句。\"},\n          {\"when\": \"nonBlank(sideInscription)\", \"message\": \"请填写边款内容。\"}\n        ],\n        \"effects\": [\n          {\"op\": \"update\", \"table\": \"seals\", \"where\": \"id == sealId\", \"set\": {\"sideInscription\": \"sideInscription\"}}\n        ]\n      },\n      {\n        \"key\": \"catalog\",\n        \"label\": \"归入印谱\",\n        \"roles\": [\"篆刻者\"],\n        \"inputs\": [\n          {\"key\": \"sealId\", \"label\": \"选择印章\", \"type\": \"text\", \"ref\": \"seals\"},\n          {\"key\": \"catalogNo\", \"label\": \"谱册号\", \"type\": \"text\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"exists(seals, r => r.id == sealId)\", \"message\": \"请选择已登记的印章。\"},\n          {\"when\": \"find(seals, r => r.id == sealId).status != '已赠友'\", \"message\": \"已赠友的印章不能再入谱。\"},\n          {\"when\": \"find(seals, r => r.id == sealId).catalogNo == ''\", \"message\": \"这方印已经归入一册印谱。\"},\n          {\"when\": \"nonBlank(catalogNo)\", \"message\": \"请填写谱册号。\"}\n        ],\n        \"effects\": [\n          {\"op\": \"update\", \"table\": \"seals\", \"where\": \"id == sealId\", \"set\": {\"catalogNo\": \"catalogNo\"}}\n        ]\n      },\n      {\n        \"key\": \"gift\",\n        \"label\": \"赠友（定死为已赠友）\",\n        \"roles\": [\"篆刻者\"],\n        \"inputs\": [\n          {\"key\": \"sealId\", \"label\": \"选择印章\", \"type\": \"text\", \"ref\": \"seals\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"exists(seals, r => r.id == sealId)\", \"message\": \"请选择已登记的印章。\"},\n          {\"when\": \"find(seals, r => r.id == sealId).status == '在藏'\", \"message\": \"这方印已经是已赠友状态。\"}\n        ],\n        \"effects\": [\n          {\"op\": \"update\", \"table\": \"seals\", \"where\": \"id == sealId\", \"set\": {\"status\": \"已赠友\"}}\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"statusKnown\",\n        \"label\": \"印章状态只能是在藏或已赠友\",\n        \"when\": \"every(seals, r => r.status == '在藏' || r.status == '已赠友')\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"登记、刻款、入谱后赠友\",\n        \"steps\": [\n          {\n            \"actor\": \"印人甲\",\n            \"role\": \"篆刻者\",\n            \"action\": \"register\",\n            \"input\": {\"id\": \"s1\", \"sealNo\": \"甲-001\", \"sizeMm\": 25, \"inscription\": \"守拙\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"印人甲\",\n            \"role\": \"篆刻者\",\n            \"action\": \"carveSide\",\n            \"input\": {\"sealId\": \"s1\", \"sideInscription\": \"乙巳春月刻\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"印人甲\",\n            \"role\": \"篆刻者\",\n            \"action\": \"catalog\",\n            \"input\": {\"sealId\": \"s1\", \"catalogNo\": \"第一册\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"印人甲\",\n            \"role\": \"篆刻者\",\n            \"action\": \"gift\",\n            \"input\": {\"sealId\": \"s1\"},\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"赠友后不能再刻款或入谱\",\n        \"steps\": [\n          {\n            \"actor\": \"印人乙\",\n            \"role\": \"篆刻者\",\n            \"action\": \"register\",\n            \"input\": {\"id\": \"g1\", \"sealNo\": \"乙-007\", \"sizeMm\": 30, \"inscription\": \"知白\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"印人乙\",\n            \"role\": \"篆刻者\",\n            \"action\": \"gift\",\n            \"input\": {\"sealId\": \"g1\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"印人乙\",\n            \"role\": \"篆刻者\",\n            \"action\": \"carveSide\",\n            \"input\": {\"sealId\": \"g1\", \"sideInscription\": \"晚刻\"},\n            \"expect\": \"denied\"\n          },\n          {\n            \"actor\": \"印人乙\",\n            \"role\": \"篆刻者\",\n            \"action\": \"catalog\",\n            \"input\": {\"sealId\": \"g1\", \"catalogNo\": \"第二册\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 38774
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_f43c24",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.register",
+      "登记印章"
+    ],
+    [
+      "action.rules.carveSide",
+      "刻边款"
+    ],
+    [
+      "action.rules.catalog",
+      "归入印谱"
+    ],
+    [
+      "action.rules.gift",
+      "赠友（定死为已赠友）"
+    ]
+  ],
+  "roles": [
+    "篆刻者"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "篆刻者",
+        "text": "登记印章、刻边款、归入印谱、赠友（定死为已赠友）",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "印章状态只能是在藏或已赠友",
+        "key": "invariant.rules.statusKnown"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「最多刻一句」，另有 1 条",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "篆刻者 · 可查看印章",
+      "登记印章 · 印号、毫米数、印文",
+      "刻边款 · 边款（一句）",
+      "归入印谱 · 谱册号",
+      "登记印章 · 毫米数须大于 0。",
+      "刻边款 · 请选择已登记的印章。",
+      "刻边款 · 已赠友的印章不能再刻边款。",
+      "刻边款 · 这方印已经刻过边款，最多只刻一句。",
+      "归入印谱 · 请选择已登记的印章。",
+      "归入印谱 · 已赠友的印章不能再入谱。",
+      "归入印谱 · 这方印已经归入一册印谱。",
+      "赠友（定死为已赠友） · 请选择已登记的印章。",
+      "赠友（定死为已赠友） · 这方印已经是已赠友状态。",
+      "暂未核实：送出后不能再刻款或入谱"
+    ]
+  },
+  "ms": 39908,
+  "knownTokens": 16668,
+  "combined": {
+    "ms": 39908,
+    "tokens": 16668,
+    "calls": 1
+  }
+}

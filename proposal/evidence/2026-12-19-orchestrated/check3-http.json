@@ -1,0 +1,301 @@
+[
+  {
+    "name": "rerun-unified-piano",
+    "pid": "p_20261219_da1bee",
+    "calls": [
+      "Design the smallest executable desktop prototy"
+    ],
+    "turns": [
+      "prototype"
+    ],
+    "operations": [],
+    "guide": {
+      "rows": [
+        {
+          "label": "使用者",
+          "text": "预约时段、到店开始、离场结账",
+          "key": "role.r1"
+        },
+        {
+          "label": "离场结账",
+          "text": "清扫结束（当日分钟数） = 实际离场（当日分钟数） + 5",
+          "key": "action.rules.leave.cleanUntilMin"
+        },
+        {
+          "label": "离场结账",
+          "text": "费用（元） = 向上取整((实际离场（当日分钟数） − 实际开始（当日分钟数）) ÷ 30) × 20",
+          "key": "action.rules.leave.fee"
+        },
+        {
+          "label": "规则",
+          "text": "已结账费用按实际使用时长每半小时20元、不足半小时按半小时计",
+          "key": "invariant.rules.feeRule"
+        },
+        {
+          "label": "规则",
+          "text": "离场后立即清扫5分钟且清扫不计费",
+          "key": "invariant.rules.cleaningRule"
+        },
+        {
+          "label": "规则",
+          "text": "同一琴房的预约、使用与清扫时段不重叠",
+          "key": "invariant.rules.noOverlap"
+        }
+      ],
+      "more": [
+        "使用者 · 可查看预约",
+        "预约时段 · 日期、预约开始（当日分钟数）、预约结束（当日分钟数）",
+        "到店开始 · 实际开始（当日分钟数）",
+        "离场结账 · 实际离场（当日分钟数）",
+        "预约时段 · 预约时间需在当天内且结束晚于开始。",
+        "预约时段 · 该时段与已有预约或清扫时间冲突。",
+        "到店开始 · 只有已预约的时段可以开始使用。",
+        "到店开始 · 只能由预约人本人开始使用。",
+        "到店开始 · 实际开始需在预约时段内且早于预约结束。",
+        "离场结账 · 只有使用中的预约可以离场结账。",
+        "离场结账 · 只能由预约人本人结账。",
+        "离场结账 · 离场时间需晚于实际开始且在当天内。",
+        "离场结账 · 离场后5分钟清扫会与下一预约冲突，不能超时占用。",
+        "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+      ]
+    },
+    "tables": [
+      {
+        "id": "query.rules.bookings",
+        "create": [
+          {
+            "actionId": "action.rules.reserve",
+            "inputId": "rules.reserve.id",
+            "auto": true
+          }
+        ],
+        "links": [
+          {
+            "actionId": "action.rules.start",
+            "inputId": "rules.start.bookingId",
+            "changes": [
+              {
+                "inputId": "rules.start.actualStartMin",
+                "column": "actualStartMin"
+              }
+            ],
+            "conditions": [
+              {
+                "column": "status",
+                "operator": "eq",
+                "value": "已预约"
+              },
+              {
+                "column": "booker",
+                "operator": "eq",
+                "value": "trial.actor.role.r1"
+              }
+            ]
+          },
+          {
+            "actionId": "action.rules.leave",
+            "inputId": "rules.leave.bookingId",
+            "changes": [
+              {
+                "inputId": "rules.leave.leaveMin",
+                "column": "actualEndMin"
+              }
+            ],
+            "conditions": [
+              {
+                "column": "status",
+                "operator": "eq",
+                "value": "使用中"
+              },
+              {
+                "column": "booker",
+                "operator": "eq",
+                "value": "trial.actor.role.r1"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "flow": "passed",
+    "commands": [
+      "action.rules.reserve",
+      "action.rules.start",
+      "action.rules.leave"
+    ],
+    "beforeTrial": 1
+  },
+  {
+    "name": "rerun-unified-print",
+    "pid": "p_20261219_33c00b",
+    "calls": [
+      "Design the smallest executable desktop prototy"
+    ],
+    "turns": [
+      "prototype"
+    ],
+    "operations": [],
+    "guide": {
+      "rows": [
+        {
+          "label": "店员",
+          "text": "新建订单、标记印好、取走并结算",
+          "key": "role.r1"
+        },
+        {
+          "label": "取走并结算",
+          "text": "金额（元） = 实际打印页数 × 2",
+          "key": "action.rules.pickup.amount"
+        },
+        {
+          "label": "规则",
+          "text": "状态只允许待印、印好、取走；取走订单必须记录正整数页数并按每页 2 元结算，未取走订单不产生金额",
+          "key": "invariant.rules.inv1"
+        }
+      ],
+      "more": [
+        "店员 · 可查看订单",
+        "新建订单 · 订单号、客户、打印内容",
+        "取走并结算 · 实际打印页数",
+        "标记印好 · 只有待印订单可以标记为印好",
+        "取走并结算 · 只有已印好的订单可以取走",
+        "取走并结算 · 实际打印页数必须是正整数",
+        "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+      ]
+    },
+    "tables": [
+      {
+        "id": "query.rules.orders",
+        "create": [
+          {
+            "actionId": "action.rules.create",
+            "inputId": "rules.create.id",
+            "auto": false
+          }
+        ],
+        "links": [
+          {
+            "actionId": "action.rules.markPrinted",
+            "inputId": "rules.markPrinted.orderId",
+            "changes": [],
+            "conditions": [
+              {
+                "column": "status",
+                "operator": "eq",
+                "value": "待印"
+              }
+            ]
+          },
+          {
+            "actionId": "action.rules.pickup",
+            "inputId": "rules.pickup.orderId",
+            "changes": [
+              {
+                "inputId": "rules.pickup.pages",
+                "column": "pages"
+              }
+            ],
+            "conditions": [
+              {
+                "column": "status",
+                "operator": "eq",
+                "value": "印好"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "flow": "passed",
+    "commands": [
+      "action.rules.create",
+      "action.rules.markPrinted",
+      "action.rules.pickup"
+    ],
+    "beforeTrial": 1
+  },
+  {
+    "name": "rerun-unified-swap",
+    "pid": "p_20261219_08f561",
+    "calls": [
+      "Design the smallest executable desktop prototy",
+      "Repair one invalid project declaration, not th"
+    ],
+    "turns": [
+      "prototype"
+    ],
+    "operations": [],
+    "guide": {
+      "rows": [
+        {
+          "label": "管理员",
+          "text": "录入夜班、锁定/解锁日期、对调两晚值班人",
+          "key": "role.r1"
+        },
+        {
+          "label": "规则",
+          "text": "每晚只能有一名值班人",
+          "key": "invariant.rules.onePerNight"
+        },
+        {
+          "label": "规则",
+          "text": "每人每周最多两次夜班",
+          "key": "invariant.rules.weekLimit"
+        },
+        {
+          "label": "规则",
+          "text": "同一人不能连续两晚值班",
+          "key": "invariant.rules.noConsecutive"
+        }
+      ],
+      "more": [
+        "管理员 · 可查看夜班",
+        "录入夜班 · 日期、周次、星期（1=周一 … 7=周日）、值班人",
+        "锁定/解锁日期 · 锁定",
+        "对调两晚值班人 · 第一晚、第二晚",
+        "录入夜班 · 周次必须大于或等于 1",
+        "录入夜班 · 星期必须是 1 到 7（周一至周日）",
+        "对调两晚值班人 · 请选择两个不同的晚上",
+        "对调两晚值班人 · 第一晚已锁定，不能调换",
+        "对调两晚值班人 · 第二晚已锁定，不能调换",
+        "对调两晚值班人 · 两晚是同一位值班人，无需调换",
+        "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+      ]
+    },
+    "tables": [
+      {
+        "id": "query.rules.nights",
+        "create": [
+          {
+            "actionId": "action.rules.create",
+            "inputId": "rules.create.id",
+            "auto": true
+          }
+        ],
+        "links": [
+          {
+            "actionId": "action.rules.setLocked",
+            "inputId": "rules.setLocked.nightId",
+            "changes": [
+              {
+                "inputId": "rules.setLocked.locked",
+                "column": "locked"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "pickers": {
+      "rules.swap.firstId": "query.rules.nights",
+      "rules.swap.secondId": "query.rules.nights"
+    },
+    "flow": "passed",
+    "commands": [
+      "action.rules.create",
+      "action.rules.setLocked",
+      "action.rules.swap"
+    ],
+    "beforeTrial": 2
+  }
+]

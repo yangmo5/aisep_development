@@ -1,0 +1,216 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Reconcile event registrations and receipts by registration number",
+    "summary": "Import event registration and payment receipt CSV rows, join them on exact registration-number text, and classify every union row as \"一致\", \"金额不符\", \"只报名\", or \"只到账\". Preserve both original amounts and their difference on mismatches, and expose nonmatching rows for quick inspection.",
+    "domain": "Event finance reconciliation",
+    "scope": {
+      "description": "This project reconciles event registration and payment receipt CSV data by exact registration number and exposes nonmatching rows for inspection."
+    },
+    "entities": [
+      {
+        "id": "entity.registrations",
+        "name": "Registration CSV rows",
+        "fields": [
+          {
+            "id": "field.registrations.rows",
+            "name": "Registration rows",
+            "type": "list",
+            "default": [],
+            "sourceIds": [
+              "source.user.1",
+              "source.user.intakeAnswers"
+            ],
+            "element": {
+              "fields": [
+                {
+                  "id": "registrationNumber",
+                  "name": "Registration number",
+                  "type": "text"
+                },
+                {
+                  "id": "amountHundredths",
+                  "name": "Registration amount",
+                  "type": "integer",
+                  "unit": "hundredth"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.receipts",
+        "name": "Payment receipt CSV rows",
+        "fields": [
+          {
+            "id": "field.receipts.rows",
+            "name": "Receipt rows",
+            "type": "list",
+            "default": [],
+            "sourceIds": [
+              "source.user.1",
+              "source.user.intakeAnswers"
+            ],
+            "element": {
+              "fields": [
+                {
+                  "id": "registrationNumber",
+                  "name": "Registration number",
+                  "type": "text"
+                },
+                {
+                  "id": "amountHundredths",
+                  "name": "Receipt amount",
+                  "type": "integer",
+                  "unit": "hundredth"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.reconciliationResults",
+        "name": "Reconciliation results",
+        "fields": [
+          {
+            "id": "field.reconciliationResults.rows",
+            "name": "Reconciliation result rows",
+            "type": "list",
+            "default": [],
+            "sourceIds": [
+              "source.user.intakeAnswers"
+            ],
+            "element": {
+              "fields": [
+                {
+                  "id": "registrationNumber",
+                  "name": "Registration number",
+                  "type": "text"
+                },
+                {
+                  "id": "category",
+                  "name": "Reconciliation category",
+                  "type": "text"
+                },
+                {
+                  "id": "registrationAmountHundredths",
+                  "name": "Registration amount",
+                  "type": "integer",
+                  "unit": "hundredth"
+                },
+                {
+                  "id": "receiptAmountHundredths",
+                  "name": "Receipt amount",
+                  "type": "integer",
+                  "unit": "hundredth"
+                },
+                {
+                  "id": "differenceHundredths",
+                  "name": "Amount difference",
+                  "type": "integer",
+                  "unit": "hundredth"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.organizer",
+        "name": "Event organizer"
+      }
+    ],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "holes": [],
+    "notes": [
+      "The only stored reconciliation category values are the exact source literals \"一致\", \"金额不符\", \"只报名\", and \"只到账\". They populate entity.reconciliationResults field field.reconciliationResults.rows column category. No caller input supplies or aliases this value; action.build.reconciliation derives it from both source row collections.",
+      "Proposed amount encoding: persisted amount columns use integer hundredths: field.registrations.rows column amountHundredths, field.receipts.rows column amountHundredths, and result columns registrationAmountHundredths, receiptAmountHundredths, and differenceHundredths. For \"金额不符\", differenceHundredths is the absolute gap between the two retained amounts; for other categories it is 0.",
+      "Registration numbers are persisted as text in field.registrations.rows column registrationNumber, field.receipts.rows column registrationNumber, and result column registrationNumber. Exact text equality performs the join, so leading zeros are retained and are never normalized or parsed as numbers."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "goal",
+        "targetStage": "system",
+        "interpretation": "The event organizer has the registration form and payment receipt list after the event and wants to identify nonmatching rows at a glance.",
+        "objectRefs": [
+          "goal.main",
+          "query.reconciliation.exceptions",
+          "query.reconciliation.rows"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The system joins the two CSV files by registration number as exact text, preserving meaningful leading zeros, and classifies every reconciliation row into exactly one of \"一致\", \"金额不符\", \"只报名\", or \"只到账\".",
+        "objectRefs": [
+          "action.import.registrations",
+          "action.import.receipts",
+          "action.build.reconciliation",
+          "entity.registrations",
+          "entity.receipts",
+          "entity.reconciliationResults",
+          "invariant.registrationNumber.exactText",
+          "invariant.reconciliation.categoryMembership"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "For rows classified \"金额不符\", the system retains both the original registration amount and the original receipt amount and exposes their difference.",
+        "objectRefs": [
+          "action.build.reconciliation",
+          "entity.reconciliationResults",
+          "invariant.amountMismatch.retainsBothAndDifference",
+          "query.reconciliation.exceptions"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.reconciliation",
+      "actionIds": [
+        "action.import.registrations",
+        "action.import.receipts",
+        "action.build.reconciliation"
+      ],
+      "queryIds": [
+        "query.reconciliation.rows",
+        "query.reconciliation.exceptions"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.25",
+        "clause.source.user.intakeAnswers.0.38",
+        "clause.source.user.intakeAnswers.38.53"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.reconciliation",
+      "invariantIds": [
+        "invariant.registrationNumber.exactText",
+        "invariant.reconciliation.categoryMembership",
+        "invariant.amountMismatch.retainsBothAndDifference"
+      ],
+      "scenarioIds": [
+        "scenario.reconciliation.defaultPath",
+        "scenario.reconciliation.leadingZeros"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.25",
+        "clause.source.user.intakeAnswers.0.38",
+        "clause.source.user.intakeAnswers.38.53"
+      ]
+    }
+  ]
+}

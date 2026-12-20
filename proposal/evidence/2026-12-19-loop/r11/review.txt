@@ -1,0 +1,381 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第十一轮，将节奏和试算从真实 Studio 需求回放、模拟批准和部署带入独立应用。复用的是同一份可信本地代码。createViewRuntime 是原来宿主中校验、授权、调用、撤销的函数集，剔除了所有 frame 和 Worker。首次独立应用节奏两同名组合、重启、退出、原型数据隔离已经通过，非 workspace 工作版暂没有 businessVersion。请查最实质的三项业务正确性、恢复、维护、测试盲区，区分已证实与猜测，给复现动作，不谈攻击。
+
+--- code\agent-v1\server\requirements\space\hci\direct-release-compiler.mjs
++++ code\agent-v1\server\requirements\space\hci\direct-release-compiler.mjs
+@@ -233,8 +233,25 @@
+     if(op==='revise'&&recheck)return tr(`只有原提交人能修改已通过的${item}。${recheck.join('、')}实际变化后须重新送审，其他修改和原样保存保留通过状态。`,
+       `Only the author can edit an approved ${item}. Actual changes to ${recheck.join(', ')} require another review. Keep approval for other edits or unchanged values.`);
+     if(op==='save')return tr('原经办人可保存修改。送审后的内容只读。','The original editor may save edits. Pending entries are read-only.');
+   }
++  if(surface?.kind==='pulse'){
++    const tr=(cn,en)=>zh?cn:en;
++    if(kind==='query')return surface.save?tr(`${audience}可重新载入已保存的组合。同名组合各自保留。`,`${audience} can load each saved pattern, including namesakes.`):
++      tr('打开时不会自动播放，也没有以前的播放记录。','Opening does not start playback or load past patterns.');
++    return tr(`${audience}选择 ${surface.steps} 格中的亮格，${surface.adjustable?'可调整速度，初始':'速度为'}每分钟 ${surface.bpm} 格，${surface.loop?'循环播放':'播放一轮后停止'}。${surface.sound?'亮格发声，可静音。':'只亮灯，不发声。'}${surface.save?'填写名称后才能另存组合。':'仅在当前页面播放，不保存组合。'}`,
++      `${audience} chooses active steps among ${surface.steps}. ${surface.adjustable?'Adjust the rate from an initial':'Fixed rate of'} ${surface.bpm} steps per minute. ${surface.loop?'Repeat until stopped.':'Stop after one pass.'} ${surface.sound?'Active steps sound unless muted.':'Lights only.'} ${surface.save?'Save only after entering a name.':'Play locally without storing patterns.'}`);
++  }
++  if(surface?.kind==='worksheet'&&!surface.journal){
++    const tr=(cn,en)=>zh?cn:en;
++    if(operation.id==='action.interaction.run'){
++      const fields=surface.inputs.map(f=>f.label+(f.whole?tr('（整数）',' (whole)'):'')+(f.min!=null?` ≥ ${f.min}`:'')+(f.max!=null?` ≤ ${f.max}`:'')).join(tr('、',', '));
++      const formulas=surface.outputs.map(o=>`${o.label} = ${worksheetFormula(surface,o.formula,tr)}`).join(tr('。','. '));
++      return tr(`${audience}填写${fields}即可试算。确认才保存，输入不符不写入。`,`${audience} enters ${fields} to calculate. Save only on confirmation. Invalid inputs leave records unchanged. `)+formulas;
++    }
++    if(operation.id==='action.interaction.edit')return tr('修改选中的方案后重新计算，同名方案不受影响。','Recalculate the selected estimate, leaving namesakes unchanged.');
++    if(operation.id==='query.interaction.rows')return tr('查看每份已保存的方案和试算结果，刷新后保留。','Read saved estimates and results after a refresh.');
++  }
+   if(surface?.kind==='worksheet'&&surface.journal){
+     const tr=(cn,en)=>zh?cn:en;
+     const {journal,inputs,outputs,rateSchedule}=surface;
+     if(operation.id==='action.interaction.run'){
+
+--- code\agent-v1\server\harness\process-editors.mjs
++++ code\agent-v1\server\harness\process-editors.mjs
+@@ -1,6 +1,7 @@
+ // Portable editors operate solely on declared query results and single atomic
+ // commands. A batch-only control needs a matching transaction route first.
++import {createViewRuntime} from '../../ui/studio/prototype-view-host.js';
+ import {flowSource,flowStyles} from './flow-application.mjs';
+ import {readFileSync} from 'node:fs';
+ import {createCustodyView,custodyAlert,custodyConflict,custodyOrder} from '../../ui/studio/custody-view.js';
+ import {createCycleView} from '../../ui/studio/cycle-view.js';
+@@ -33,11 +34,16 @@
+ register(['custody'],'custody',createCustodyView,custodyAlert,custodyConflict,custodyOrder);
+ register(['claim','observations'],'cycle',createCycleView);
+ register(['editions','blindScore'],'review',createReviewView);
+ register(['nest'],'nesting',createNestingView,previewPlacement);
+-export const portableKind=kind=>['worksheet','reviewForm','transfer','register','flow'].includes(kind)||bindings.has(kind);
++export const portableKind=kind=>['pulse','worksheet','reviewForm','transfer','register','flow'].includes(kind)||bindings.has(kind);
+ export function editorSource(kind){
+   if(kind==='flow')return flowSource();
++  if(kind==='pulse'){
++    const parts=['shared/pulse','shared/project-view','studio/pulse-clock','studio/pulse-view'].map(file=>
++      readFileSync(new URL('../../ui/'+file+'.js',import.meta.url),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,''));
++    return [`const createBusinessEditor=(()=>{\n${createViewRuntime}\nconst {createPrototypeViewHost}=createViewRuntime();\n${parts.join('\n')}\nreturn createPulseView;\n})();`];
++  }
+   if(kind==='register'){
+     const logic=readFileSync(new URL('../requirements/space/register.mjs',import.meta.url),'utf8')
+       .replace(/^import .*$/gm,'').replace(/^export /gm,'');
+     const editor=readFileSync(new URL('../../ui/studio/register-view.js',import.meta.url),'utf8')
+@@ -54,9 +60,9 @@
+   const {editor,helpers}=bindings.get(kind);
+   return [...helpers,editor,'const createBusinessEditor='+editor.name+';'];
+ }
+ export function editorStyles(kind){
+-  const file=kind==='flow'?'flow':kind==='transfer'?'transfer':['register','reviewForm'].includes(kind)?'custody':kind==='worksheet'?'worksheet':bindings.get(kind).file;
++  const file=kind==='flow'?'flow':kind==='transfer'?'transfer':['register','reviewForm'].includes(kind)?'custody':['worksheet','pulse'].includes(kind)?kind:bindings.get(kind).file;
+   const common=kind==='flow'?flowStyles:kind==='transfer'?readFileSync(new URL('../../ui/studio/custody-view.css',import.meta.url),'utf8'):'';
+   return common+readFileSync(new URL('../../ui/studio/'+file+'-view.css',import.meta.url),'utf8')+`
+ #lists .business-surface{--se-text:var(--ink);--se-text-muted:var(--muted);--se-border:var(--line);--se-surface:white;max-width:1120px;margin:auto}
+ #lists .business-surface .btn.ghost:not([aria-pressed=true]){background:transparent;color:var(--ink);border:1px solid var(--line)}
+
+--- code\agent-v1\server\harness\process-application.mjs
++++ code\agent-v1\server\harness\process-application.mjs
+@@ -1,4 +1,5 @@
++import {canonicalHash} from '../requirements/identity-core.mjs';
+ import {describeWorkspaceApplication,workspaceBrowser} from './workspace-application.mjs';
+ import {desktopFlow} from './flow-application.mjs';
+ import {desktopActivity,activitySource} from './activity-application.mjs';
+ import {linkedBrowser,handoffStatus} from './linked-browser.mjs';
+@@ -65,8 +66,9 @@
+   const roles=model.roles.map(({id,name})=>({id,name}));
+   if(activity)return {zh,title,roles,queries,commands,form,activity};
+   if(interactive){
+     if(!main||queries.some(q=>!q.id.startsWith('query.interaction.')||!q.columns.includes('id'))||commands.some(c=>!c.id.startsWith('action.interaction.')))return null;
++    if(surface.kind==='pulse')return {zh,title,roles,queries,commands,form,surface,interactive:true,project:model.id,basis:canonicalHash({model,queryModule})};
+     if(surface.kind==='flow'){
+       const desk=desktopFlow(surface,queryModule,roles);
+       return desk?{zh,title,roles,queries,commands,form,surface:desk,interactive:true}:null;
+     }
+@@ -462,9 +464,15 @@
+   let allocation=null,submitting=false,interactive=null,selectedRole=null;
+   function projected(){
+     const surface={plan:view.surface};
+     for(const q of queries)if(records.has(q.id)&&(!q.roles.length||q.roles.includes(selectedRole)))surface[q.id.slice('query.interaction.'.length)]=records.get(q.id);
+-    return {title:view.title,surface,roleId:selectedRole,actorId:principal.actorId};
++    const data={title:view.title,surface,roleId:selectedRole,actorId:principal.actorId};
++    if(view.surface.kind==='pulse')Object.assign(data,{
++      generation,mode:'role',working:{hash:view.basis},
++      queries:queries.filter(q=>records.has(q.id)&&allowed(q)).map(q=>({id:q.id,allowedRoles:q.roles,columns:q.columns.map(id=>({id}))})),
++      commands:commands.filter(allowed).map(c=>({id:c.id,allowedRoles:c.roles,inputs:c.fields}))
++    });
++    return data;
+   }
+   function showInteraction(error=''){
+     const host=$('lists'),roles=view.roles.filter(r=>principal?.roles.includes(r.id));
+     if(!roles.some(r=>r.id===selectedRole))selectedRole=roles[0]?.id;
+@@ -472,17 +480,18 @@
+     const nodes=[];
+     if(roles.length>1){
+       const label=get('label',t('当前岗位','Working as')),role=get('select');
+       for(const r of roles)role.add(new Option(r.name,r.id));role.value=selectedRole;
+-      role.onchange=()=>{selectedRole=role.value;interactive=null;showInteraction();};label.append(role);nodes.push(label);
++      role.onchange=()=>{interactive?.dispose?.();selectedRole=role.value;interactive=null;showInteraction();};label.append(role);nodes.push(label);
+     }
+     const data=projected();
+     if(view.surface.kind==='flow'){
+       data.desktop=true;data.roles=view.roles;data.commands=commands.map(op=>({id:op.id,inputs:op.fields}));
+       const panel=desktopContacts({get,t,redraw:()=>showInteraction(),view,me:principal.actorId,role:selectedRole,surface:data.surface});
+       if(panel)nodes.push(panel);
+     }
+     interactive??=createBusinessEditor({tr:t,el:(tag,style,text)=>get(tag,text,style),button:(label,style,click)=>button(label,click,'btn '+style),
++      project:view.project,basis:view.basis,isCurrent:s=>s.generation===generation&&s.actorId===principal?.actorId&&s.roleId===selectedRole,
+       storageKey:'business/'+view.title+'/'+principal.actorId+'/'+selectedRole,redraw:()=>showInteraction(),
+       async submit({actionId,input},accepted){
+         const op=commands.find(c=>c.id===actionId);
+         if(!op||!allowed(op)||submitting||!input)return;
+@@ -554,8 +563,9 @@
+       }});
+     const block=activityEditor.render({activity,busy:false,error});block.dataset.query=main.id;$('lists').replaceChildren(block);
+   }
+   async function refresh(accepted){
++    interactive?.stop?.();
+     const current=++generation;
+     const results=await Promise.all(queries.filter(allowed).map(async q=>[q,await request(q.path)]));
+     if(current!==generation)return;
+     if(results.some(([,r])=>!r.ok||!Array.isArray(r.data?.rows))){notice(t('查询失败，请刷新核对最新数据。','Could not load records. Refresh to check current data.'),true);return;}
+@@ -641,8 +651,9 @@
+     try{await refresh();if($('notice').hidden)notice(t('已刷新数据，保留未提交的内容。','Records refreshed. Your unsent edits are preserved.'));}
+     catch{notice(retry,true);}finally{$('refresh').disabled=false;desk.inert=false;}
+   };
+   $('exit').onclick=async()=>{
++    interactive?.stop?.();
+     try{const result=await logout();if(result.ok||result.status===401)await session(null);else notice(retry,true);}catch{notice(retry,true);}
+   };
+   loadSession().then(session).catch(()=>notice(retry,true));
+ }
+
+--- code\agent-v1\server\harness\application-scaffold-seeder.mjs
++++ code\agent-v1\server\harness\application-scaffold-seeder.mjs
+@@ -2328,9 +2328,9 @@
+         if(actionId==='action.interaction.edit'&&firstCount>=0&&entries.findIndex(row=>row.id===input['edit.id'])>firstCount)
+           return {status:'denied',reasonCodes:['STOCK_ALREADY_CONSUMED']};
+         checkWorksheetState(sheetPlan,result.state);
+       } catch { return {status:'denied',reasonCodes:['ESTIMATE_INVALID']}; }`:''}
+-      saveWorld(db, result.state);
++      ${ctx.model?.presentation?.surface?.kind==='pulse'&&!ctx.model.presentation.surface.save?`// Checking playback settings never persists business data.`:`saveWorld(db, result.state);`}
+       ${ctx.activity?.reminder?`if(actionId==='action.activity.interval'){
+         db.prepare('UPDATE entity_activity SET interval_started_at = ? WHERE row_id = 1').run(result.state['field.activity.enabled'] ? Date.now() : null);
+       }`:''}
+     }
+
+--- code\agent-v1\ui\shared\project-view.js
++++ code\agent-v1\ui\shared\project-view.js
+@@ -1,9 +1,9 @@
+ // Build grants from the loaded, authorized trial. Model output carries layout
+ // hints, never the set of handlers, the principal or a raw service endpoint.
+ export function projectViewContract({projectId,basis,bindings,roleId}){
+  const {working,roleId:current,participant=1,mode,surface,commands=[],queries=[]}=bindings;
+- const actorId=`${roleId}.${participant}`;
++ const actorId=bindings.actorId??`${roleId}.${participant}`;
+  const declaration={version:basis,scope:{projectId,roleId,actorId},queries:{},commands:{},effects:{}};
+  const result={declaration,samples:{},semantics:{}};
+  const allowed=(items,id)=>items.find(op=>op.id===id&&op.allowedRoles?.includes(roleId));
+  const p=surface?.plan;
+
+code/agent-v1/server/core/pulse-draft.mjs
+35:  requireShape(!/(?:逐拍加速|每拍.{0,3}(?:加快|快\d|变速)|按错|多轨|\b(?:accelerate|polyrhythm|multi-track)\b)/iu.test(text));
+36:  const description=/\p{Script=Han}/u.test(text)?`点选 ${p.steps} 格中的亮格，${p.sound?'亮格发声':'只亮灯'}。${p.save?'手动命名保存。':'仅当页试用。'}`:
+37:    `Choose active steps out of ${p.steps}. ${p.sound?'Active steps sound.':'Light only.'} ${p.save?'Save by name.':'Play locally.'}`;
+38:  const {tr,id,list,add,command,test,finish}=interaction(text,{title,...p},description);
+39:  const op=p.save?'save':'play';
+40:  const fields=[...(p.save?[col('name',tr('名称','Name'))]:[]),col('mask',tr('选中的格子','Active steps'),'integer'),col('bpm',tr('每分钟格数','Steps per minute'),'integer')];
+41:  list('rows',p.save?tr('已保存的组合','Saved patterns'):tr('本次试用','Local pattern'),fields);
+42:  const checks=[between(input(op,'mask'),0,2**p.steps-1),between(input(op,'bpm'),p.adjustable?pulseRate.min:p.bpm,p.adjustable?pulseRate.max:p.bpm)];
+43:  if(p.save)add(op,tr('另存为新组合','Save new pattern'),'rows',{checks});
+44:  else{
+45:    // Playback itself is local. Validating a pattern has the same unchanged
+46:    // world in RDL, a trial and an installed application, even on repeat.
+47:    const fieldId=pathOf('rows');
+48:    command(op,tr('检查播放参数','Check playback settings'),[id,...fields],checks,[{fieldId,expr:{field:fieldId}}]);
+49:  }
+50:  const row={id:'s1',...(p.save?{name:tr('第一组','First pattern')}:{}),mask:1,bpm:p.bpm};
+51:  test(op,row,p.save?s=>s.rows.push(row):()=>{});test(op,{...row,id:'s2',mask:2**p.steps});
+52:  return finish(tr('可选的格子和速度范围','Step and tempo bounds'));
+53: }
+code/agent-v1/ui/studio/pulse-view.js
+1: import {pulseOn,togglePulse,pulseRate,validPulseInput} from '../shared/pulse.js';
+2: import {projectViewContract} from '../shared/project-view.js';
+3: import {createPrototypeViewHost} from './prototype-view-host.js';
+4: import {createPulseClock} from './pulse-clock.js';
+5: 
+6: export function createPulseView({el,tr,project,basis,submit,previewKey,isCurrent}){
+7:  let state,owner,key,host,clock;
+8:  const mark=(node,id)=>{node.dataset.testid='pulse-'+id;return node;};
+9:  function stop(){clock?.stop();}
+10:  function dispose(){host?.destroy();host=null;clock=null;}
+11:  function preserve(){if(state&&key&&owner===key)try{sessionStorage.setItem(key,JSON.stringify(state));}catch{}}
+12:  function reset(){dispose();state=null;try{sessionStorage.removeItem(key);}catch{}}
+13:  function render(data,busy,error){
+14:   dispose();
+15:   const p=data.surface.plan;
+16:   const {declaration}=projectViewContract({projectId:project,basis,bindings:data,roleId:data.roleId});
+17:   const scope={version:basis,...declaration.scope};
+18:   key='aisep.pulse:'+JSON.stringify([scope,previewKey]);
+19:   const app=el('section','pulse-app');app.dataset.testid='pulse';app.dataset.output=p.sound?'audio':'light';
+20:   app.setAttribute('aria-label',data.title);
+21:   if(!declaration.effects.play){app.append(el('p','pulse-error',tr('当前身份暂时无法播放，请重新打开原型。','Playback is unavailable. Reopen the prototype.')));return app;}
+22:   const example=()=>Array.from({length:p.steps},(_,i)=>i).reduce((mask,i)=>i%(p.steps>8?4:2)===0?togglePulse(mask,i):mask,0);
+23:   if(owner!==key||!state){
+24:     owner=key;state={mask:example(),bpm:p.bpm,muted:false,name:'',example:true};
+25:     try{
+26:       const saved=JSON.parse(sessionStorage.getItem(key));sessionStorage.removeItem(key);
+27:       if(saved&&validPulseInput(p,saved)&&typeof saved.name==='string')Object.assign(state,saved);
+28:     }catch{}
+29:   }
+30:   const draft=state;
+31:   const act=(id,caption,action)=>{
+32:     const b=mark(el('button','pulse-'+id,caption),id);b.type='button';b.disabled=busy;
+code/agent-v1/ui/studio/pulse-view.js
+103:       index.textContent=i<0?'–':String(i+1);previous=i;
+104:     }
+105:     if(i>=0)cells[i].dataset.lit=String(lit);
+106:     light=lit;lamp.classList.toggle('is-lit',lit);
+107:   }
+108:   function change(){player.change(draft);sync();}
+109:   const current=host=createPrototypeViewHost({declaration,getContext:()=>isCurrent(data)?scope:null,
+110:     emit:(id,value)=>id==='stop'?player.stop():player.start({...value,muted:draft.muted}),
+111:     query:()=>data.surface.rows,
+112:     command:(id,row)=>{
+113:       if(busy||!validPulseInput(p,row)||!row.name.trim())throw Error('Invalid preset');
+114:       const input=Object.fromEntries(Object.entries(row).map(([k,v])=>['save.'+k,v]));
+115:       return submit({actionId:'action.interaction.save',input},()=>{draft.name='';draft.example=false;draft.saved=row.id;});
+116:     }});
+117:   const player=clock=createPulseClock({plan:p,valid:()=>app.isConnected&&!document.hidden&&current.refresh(),onStep:paint,
+118:     finished:()=>{paint(-1,false);sync();},failed:warn});
+119:   const hidden=()=>{if(document.hidden)player.stop();};
+120:   document.addEventListener('visibilitychange',hidden);window.addEventListener('pagehide',player.stop);
+121:   current.onDispose(()=>{document.removeEventListener('visibilitychange',hidden);window.removeEventListener('pagehide',player.stop);player.stop();});
+122:   sync();
+123:   if(p.save&&declaration.commands.save){
+124:     const form=el('form','pulse-form');const name=mark(el('input','pulse-name'),'name');name.value=draft.name;name.disabled=busy;
+125:     name.placeholder=tr('给这组'+(p.sound?'节奏':'灯光')+'取个名字','Pattern name');name.setAttribute('aria-label',tr('名称','Name'));
+126:     name.required=true;name.addEventListener('input',()=>{draft.name=name.value;});
+127:     const save=act('save',tr('另存为新组合','Save new pattern'),()=>{});save.type='submit';save.dataset.opId='action.interaction.save';
+128:     form.append(name,save);app.append(form);
+129:     form.addEventListener('submit',event=>{
+130:       event.preventDefault();if(p.adjustable&&!adjust()){tempo.focus();return;}
+131:       if(!name.value.trim()){name.focus();message.textContent=tr('请输入名称。','Enter a name.');return;}
+132:       current.command('save',{...settings(),id:crypto.randomUUID(),name:name.value.trim()}).catch(e=>{if(e.code!=='stale')message.textContent=tr('请核对名称和速度。','Check the name and tempo.');});
+133:     });
+134:   }
+135:   if(p.save&&declaration.queries.rows){
+136:     const records=el('div','pulse-presets');app.append(records);
+137:     current.query('rows',{}).then(rows=>{
+138:       if(!current.refresh())return;
+139:       for(const [i,row] of rows.entries()){
+140:         const choose=act('load','',()=>{
+141:           if(!validPulseInput(p,row))return;
+142:           player.stop();delete draft.invalidTempo;Object.assign(draft,{mask:row.mask,bpm:row.bpm,example:false});sync();
+143:           message.textContent=tr(`已载入第 ${i+1} 组 · ${row.name}`,`Loaded #${i+1} · ${row.name}`);
+144:         });
+145:         choose.dataset.preset=choose.dataset.rowKey=row.id;choose.append(el('span','',String(i+1).padStart(2,'0')),el('b','',row.name),el('span','',p.sound?`${row.bpm} BPM`:tr(`${row.bpm} 格 / 分`,`${row.bpm} steps/min`)));
+146:         const dots=el('div','pulse-mini');for(let j=0;j<p.steps;j++)dots.append(el('i',pulseOn(row.mask,j)?'on':''));choose.append(dots);records.prepend(choose);
+147:         if(draft.saved===row.id&&!error){message.textContent=tr(`已保存 · ${row.name}`,`Saved · ${row.name}`);delete draft.saved;}
+148:       }
+149:     }).catch(e=>{if(e.code!=='stale')message.textContent=tr('无法载入组合，请刷新重试。','Could not load patterns. Refresh and try again.');});
+150:   }
+151:   if(p.save&&!declaration.commands.save)message.textContent=tr('本版暂时无法保存，播放可用。','Saving is unavailable. Playback still works.');
+152:   app.append(message);return app;
+153:  }
+154:  return {render,dispose,stop,preserve,reset};
+155: }
+code/agent-v1/server/harness/process-application.mjs
+495:       async submit({actionId,input},accepted){
+496:         const op=commands.find(c=>c.id===actionId);
+497:         if(!op||!allowed(op)||submitting||!input)return;
+498:         const current=generation;submitting=true;desk.inert=true;$('refresh').disabled=true;notice('');
+499:         try{
+500:           const result=await request(op.path,{method:op.method,body:input});
+501:           if(current!==generation)return;
+502:           if(!result.ok){
+503:             if(result.status===401){await session(null);notice(t('登录已过期，请重新登录。','Sign in again.'),true);return;}
+504:             if(view.surface.kind==='flow'&&view.surface.address==='person'&&['action.interaction.create','action.interaction.openGroup'].includes(op.id)){
+505:               showInteraction(t('未能送达。请核对联系码、收件人的岗位和内容，草稿已保留。','Not delivered. Check the contact code, recipient role and message. Your draft was kept.'));return;
+code/experiments/business-understanding/check-tools-application.mjs
+66:  const timer=setTimeout(()=>child.kill(),12000);
+67:  try{for await(const line of lines){const r=JSON.parse(line);if(r.port){baseUrl=`http://127.0.0.1:${r.port}`;return;}}throw Error('Application startup failed '+error.slice(-380));}
+68:  finally{clearTimeout(timer);lines.close();}
+69: }
+70: async function stop(){if(child&&child.exitCode===null&&child.signalCode===null){const closed=once(child,'exit');child.kill();await closed;}child=null;}
+71: const buttons=(locator,name)=>locator.getByRole('button',{name,exact:true});
+72: const openStudio=()=>startServer({host:'127.0.0.1',port:0,dataRoot,engine:'v2',env:{},loadEnv:false,modelClient:mock,canonicalNarrative:true,
+73:   unifiedIntake:true,narrativeGate:'advisory',requirementsWorkflow:{mode:'workflow-v3'},enableTitleGeneration:false});
+74: const tool=p=>p.getByTestId(quote?'ws-view':'pulse');
+75: const photo=label=>page.screenshot({path:path.join(out,label+'.png')});
+76: const control=name=>tool(page).getByTestId('pulse-'+name);
+77: const field=label=>tool(page).locator('.ws-field').filter({hasText:label}).locator('.ws-input');
+78: const writeIds=[];
+79: async function calculate(price,qty,rate,expected){
+80:  await field(/单价/).fill(String(price));await field(/数量/).fill(String(qty));await field(/折扣|折率/).fill(String(rate));
+81:  const outputs=await tool(page).locator('.ws-preview .ws-amount strong').allTextContents();
+82:  if(expected===null)assert.equal(outputs.length,0);else assert.equal(outputs.at(-1),expected);
+83:  receipt.checks.push({price,qty,rate,expected,outputs});
+84: }
+85: async function login(width){
+86:  page=await browser.newPage({viewport:{width,height:width===1440?900:800}});page.setDefaultTimeout(6000);
+87:  await page.addInitScript(probe);page.on('pageerror',e=>receipt.errors.push(e.message));
+88:  page.on('request',r=>{const url=new URL(r.url());if(url.origin!==baseUrl)receipt.errors.push('unexpected network origin');
+89:    if(url.pathname.includes('/api/commands/')&&r.method()==='POST'){const data=r.postDataJSON();writeIds.push(data['save.id']??data['run.id']??'unexpected');}
+90:  });
+91:  await page.goto(baseUrl);await page.locator('input[name=username]').fill('owner');await page.locator('input[name=password]').fill(password);
+92:  await buttons(page,'登录').click();await tool(page).waitFor();
+93:  assert.equal(await page.evaluate(()=>window.soundMeter.opened),0);
+94:  assert.ok(await tool(page).evaluate(n=>n.scrollWidth-n.clientWidth<2));
+95: }
+96: async function pattern(){
+97:  const step=n=>tool(page).locator(`[data-step="${n}"]`);
+98:  await control('clear').click();await step(1).click();await step(3).click();
+99:  if(await control('tempo').count()){await control('tempo').fill('120');await control('tempo').press('Enter');}
+100:  await control('play').click();await page.waitForFunction(()=>window.soundMeter.lights.length>=2);
+101:  if(key!=='signal')await page.waitForFunction(()=>window.soundMeter.signal.length>=2);
+102:  await photo('play');await control('play').click();
+103:  const sample=receipt.sample=await page.evaluate(()=>window.soundMeter);
+104:  assert.deepEqual(sample.lights.slice(0,2).map(s=>s.step),[1,3]);
+105:  if(key==='signal')assert.equal(sample.opened,0);
+106:  else{const gap=receipt.gapMs=Math.round((sample.signal[1].t-sample.signal[0].t)*1000);assert.ok(Math.abs(gap-1000)<45);assert.equal(sample.closed,sample.opened);}
+107:  assert.equal(writeIds.length,0);
+108:  if(!saved){assert.equal(await control('save').count(),0);return;}
+109:  await control('save').click();assert.equal(writeIds.length,0);
+110:  for(const i of [0,1]){
+111:    if(i)await step(2).click();await control('name').fill('同名节奏');await control('save').click();
+112:    await control('load').nth(i).waitFor();assert.equal(writeIds.length,i+1);
+113:  }
+114:  assert.equal(new Set(writeIds).size,2);assert.ok(!writeIds.includes('unexpected'));
+115: }
+116: try{
+117:  app=await openStudio();step('intake');browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});receipt.browser=browser.version();
+118:  studio=page=await browser.newPage({viewport:{width:1440,height:900}});studio.setDefaultTimeout(8000);studio.on('pageerror',e=>receipt.errors.push(e.message));
+119:  await studio.goto(app.baseUrl+'/?lang=zh-CN');const start=studio.getByTestId('studio-start-input');await start.fill(input);await start.press('Control+Enter');
+120:  if(quote){const card=studio.getByTestId('studio-intake-card');await card.locator('[data-option-id=__other__]').check();await card.locator('textarea:visible').fill(archive.reply);await studio.getByTestId('studio-intake-submit').click();}
+121:  await tool(studio).waitFor();here=new URL(studio.url()).searchParams.get('project');dir=app.store.projectDir(here);
+122:  if(saved){await control('name').fill('只在试用中存在');await control('save').click();await control('load').waitFor();}
+123:  if(quote){await calculate(8,2,90,'30.00');await tool(page).getByTestId('ws-save').click();await page.locator('.ws-entry').waitFor();}
+124:  await photo('studio');const release=await build('V1');const launch=await install(release);
+125:  step('separate');cwd=launch.packageDirectory;data=launch.dataDirectory;
+126:  await studio.close();await app.close();app=null;receipt.studioStopped=true;
+127:  run(cwd,['manage.mjs','user','add','--username','owner','--password',password,'--roles','role.owner','--data-dir',data]);
+128:  await boot();step('login');await login(1440);await photo('empty');
+129:  assert.equal(await tool(page).locator('.ws-entry,[data-preset]').count(),0);receipt.checks.push('no prototype rows in application');
+130:  if(quote){step('compute');await calculate(8,2,90,'30.00');assert.match(await page.locator('.ws-preview').innerText(),/下限|最低/);await photo('floor');
+131:   await calculate(10,3,100,'30.00');await calculate(20,3,90,'54.00');await calculate(45,1,0,'30.00');
+132:   for(const row of [[-1,1,50],[80,1.5,100],[8,2,101]]){await calculate(...row,null);const button=tool(page).getByTestId('ws-save');if(await button.isEnabled())await button.click();}
+133:   await calculate(37.65,1,90,'33.89');assert.equal(writeIds.length,0);await tool(page).getByTestId('ws-save').click();await page.locator('.ws-entry').waitFor();assert.equal(writeIds.length,1);
+134:  }else{step('play');await pattern();}
+135:  step('restart');await page.close();await stop();await boot();await login(1280);
+136:  if(quote){await page.locator('.ws-entry').waitFor();assert.equal((await page.locator('.ws-entry .ws-amount strong').allTextContents()).at(-1),'33.89');}
+137:  else if(saved){
+138:    for(const [i,id] of writeIds.entries()){
+139:     await page.locator(`[data-preset="${id}"]`).click();
+140:     const active=await tool(page).locator('[data-step][aria-pressed=true]').evaluateAll(nodes=>nodes.map(n=>+n.dataset.step));
+141:     assert.deepEqual(active,i?[1,2,3]:[1,3]);receipt.checks.push({id,active});
+142:    }
+143:  }else assert.equal(await control('load').count(),0);
+144:  receipt.writes=writeIds.length;await photo('restored');
+145:  if(!quote){await control('play').click();await page.waitForFunction(()=>window.soundMeter.lights.length>0);}
+146:  await page.locator('#exit').click();await page.locator('#login').waitFor();
+147:  const end=await page.evaluate(()=>window.soundMeter);assert.equal(end.opened,end.closed);assert.deepEqual(receipt.errors,[]);
+148:  assert.equal(receipt.replays,quote?2:1);receipt.passed=true;step('done');
+149: }catch(e){receipt.failedAt=phase;receipt.failure=e.message.slice(0,380);console.log(receipt.failure);if(page&&!page.isClosed()){await photo('failure').catch(()=>{});console.log((await page.locator('body').innerText()).slice(-320));}throw e;}
+150: finally{save();await stop();await browser?.close();await app?.close();removeTempDir(root);}

@@ -1,0 +1,373 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Local oral history segment transcription and peer review",
+    "summary": "A local peer-review workflow for oral-history transcript segments with keyed segment records, time validation, claimant-only editing, independent review, retained operation logs, and optimistic version checks.",
+    "domain": "Oral history transcription",
+    "scope": {
+      "description": "The local oral history project covers segment creation, claiming, editing, submission, peer review, return and resubmission, version control, and operation logging, without email file exchange."
+    },
+    "entities": [
+      {
+        "id": "entity.segmentRegister",
+        "name": "Transcript segment register",
+        "fields": [
+          {
+            "id": "field.segmentRecords",
+            "name": "Saved transcript segments",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "segmentNumber",
+                  "name": "Segment number",
+                  "type": "text"
+                },
+                {
+                  "id": "startSeconds",
+                  "name": "Start time",
+                  "type": "integer",
+                  "unit": "seconds"
+                },
+                {
+                  "id": "endSeconds",
+                  "name": "End time",
+                  "type": "integer",
+                  "unit": "seconds"
+                },
+                {
+                  "id": "durationSeconds",
+                  "name": "Duration",
+                  "type": "integer",
+                  "unit": "seconds"
+                },
+                {
+                  "id": "body",
+                  "name": "Transcript body",
+                  "type": "text"
+                },
+                {
+                  "id": "status",
+                  "name": "Workflow status",
+                  "type": "text"
+                },
+                {
+                  "id": "version",
+                  "name": "Record version",
+                  "type": "integer"
+                },
+                {
+                  "id": "claimantId",
+                  "name": "Claimant identity",
+                  "type": "text"
+                },
+                {
+                  "id": "reviewerId",
+                  "name": "Reviewer identity",
+                  "type": "text"
+                },
+                {
+                  "id": "returnReason",
+                  "name": "Return reason",
+                  "type": "text"
+                },
+                {
+                  "id": "submittedById",
+                  "name": "Submitting transcriber identity",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.operationLogs",
+            "name": "Retained operation log",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "segmentNumber",
+                  "name": "Segment number",
+                  "type": "text"
+                },
+                {
+                  "id": "operation",
+                  "name": "Operation",
+                  "type": "text"
+                },
+                {
+                  "id": "actorId",
+                  "name": "Authenticated actor identity",
+                  "type": "text"
+                },
+                {
+                  "id": "fromVersion",
+                  "name": "Version before operation",
+                  "type": "integer"
+                },
+                {
+                  "id": "toVersion",
+                  "name": "Version after operation",
+                  "type": "integer"
+                },
+                {
+                  "id": "detail",
+                  "name": "Operation detail",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.coordinator",
+        "name": "Coordinator"
+      },
+      {
+        "id": "role.transcriber",
+        "name": "Transcriber"
+      },
+      {
+        "id": "role.reviewer",
+        "name": "Reviewer"
+      }
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "notes": [
+      "Persisted status values are exact text literals in element column status: \"待领取\" on creation, \"已领取\" on claim, \"待审\" on submission, \"已通过\" on approval, and \"退回\" on return. Separate actions set status directly; no caller-supplied status alias is accepted.",
+      "Operation log column operation uses text literals \"create\", \"claim\", \"save\", \"submit\", \"approve\", and \"return\". These are internal persisted values, not caller inputs.",
+      "Segment time inputs are startSeconds and endSeconds in integer seconds and persist to element columns startSeconds and endSeconds. durationSeconds is computed as endSeconds minus startSeconds and is not caller input.",
+      "Trusted actor identities persist as element columns claimantId, submittedById, and reviewerId. They come from authenticated actorId, not caller input; review compares the reviewer actorId with submittedById.",
+      "The stale-save input expectedVersion must equal the selected segment version; rejected stale saves leave the stored segment record and operation log unchanged.",
+      "Appending an operation-log entry or recording returnReason creates no separate version increment; any accepted edit or status transition increments version exactly once.",
+      "The local application works only on persisted segment and log collections; no workflow step requires emailing files.",
+      "Return reason input persists verbatim to returnReason for a return; body text input persists verbatim to body and may be empty on save, but submission requires non-empty body."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "goal",
+        "targetStage": "behavior",
+        "interpretation": "The user wants a small local application for oral-history work so several team members can separately claim and transcribe segments, review one another's work, and keep modification records, without exchanging files back and forth by email.",
+        "objectRefs": [
+          "goal.main",
+          "action.segment.claim",
+          "action.segment.save",
+          "action.segment.submit",
+          "action.segment.approve",
+          "action.segment.return",
+          "field.operationLogs",
+          "query.segment.list",
+          "query.operationLog.list"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Each transcript segment is distinguished by its segment number, which is persisted as the record key and used to select that segment.",
+        "objectRefs": [
+          "entity.segmentRegister",
+          "field.segmentRecords",
+          "action.segment.create",
+          "invariant.segment.identityUnique",
+          "query.segment.list"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Segment start and end seconds must each be within 0 to 7200, the start point must be less than the end point, and distinct segments must not overlap.",
+        "objectRefs": [
+          "action.segment.create",
+          "action.segment.save",
+          "invariant.segment.temporalValidity",
+          "invariant.segment.nonOverlap"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Segment records keep body text, claimant, reviewer, and return-reason information.",
+        "objectRefs": [
+          "entity.segmentRegister",
+          "field.segmentRecords",
+          "action.segment.claim",
+          "action.segment.save",
+          "action.segment.approve",
+          "action.segment.return"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "A segment's duration is defined as its end point minus its start point.",
+        "objectRefs": [
+          "field.segmentRecords",
+          "action.segment.create",
+          "action.segment.save",
+          "invariant.segment.duration"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The coordinator creates segments; a transcriber must first claim a segment; only the claimant may edit its times and body and save; and only non-empty body text may be submitted.",
+        "objectRefs": [
+          "role.coordinator",
+          "role.transcriber",
+          "action.segment.create",
+          "action.segment.claim",
+          "action.segment.save",
+          "action.segment.submit",
+          "invariant.segment.submittedBodyNonempty"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "Segments are locked while pending review and after approval; a reviewer cannot review their own submission.",
+        "objectRefs": [
+          "role.reviewer",
+          "action.segment.save",
+          "action.segment.submit",
+          "action.segment.approve",
+          "action.segment.return",
+          "invariant.segment.reviewIndependence"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "A return must supply a reason; after a return, the original transcriber may edit the segment and resubmit it.",
+        "objectRefs": [
+          "action.segment.return",
+          "action.segment.save",
+          "action.segment.submit",
+          "invariant.segment.returnReasonRequired",
+          "scenario.segment.returnResubmitApprove"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The application retains operation-log records for the segment workflow.",
+        "objectRefs": [
+          "entity.segmentRegister",
+          "field.operationLogs",
+          "query.operationLog.list",
+          "action.segment.create",
+          "action.segment.claim",
+          "action.segment.save",
+          "action.segment.submit",
+          "action.segment.approve",
+          "action.segment.return"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "A new segment starts at version 1; every modification or status change increments version by 1; a stale save is rejected without overwriting stored data; and recording a reason or log entry does not add another version increment.",
+        "objectRefs": [
+          "action.segment.create",
+          "action.segment.save",
+          "action.segment.claim",
+          "action.segment.submit",
+          "action.segment.approve",
+          "action.segment.return",
+          "invariant.segment.versionPositive",
+          "scenario.segment.staleSaveDenied",
+          "field.operationLogs"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.segment.authoring",
+      "actionIds": [
+        "action.segment.create",
+        "action.segment.claim",
+        "action.segment.save",
+        "action.segment.submit"
+      ],
+      "queryIds": [
+        "query.segment.list"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.55",
+        "clause.source.user.intakeAnswers.0.8",
+        "clause.source.user.intakeAnswers.8.33",
+        "clause.source.user.intakeAnswers.33.51",
+        "clause.source.user.intakeAnswers.51.64",
+        "clause.source.user.intakeAnswers.65.106",
+        "clause.source.user.intakeAnswers.106.127",
+        "clause.source.user.intakeAnswers.127.144",
+        "clause.source.user.intakeAnswers.144.151",
+        "clause.source.user.intakeAnswers.151.189"
+      ]
+    },
+    {
+      "id": "unit.segment.review",
+      "actionIds": [
+        "action.segment.approve",
+        "action.segment.return"
+      ],
+      "queryIds": [
+        "query.operationLog.list"
+      ],
+      "dependsOn": [
+        "unit.segment.authoring"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.55",
+        "clause.source.user.intakeAnswers.33.51",
+        "clause.source.user.intakeAnswers.106.127",
+        "clause.source.user.intakeAnswers.127.144",
+        "clause.source.user.intakeAnswers.144.151",
+        "clause.source.user.intakeAnswers.151.189"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.segmentWorkflow",
+      "invariantIds": [
+        "invariant.segment.identityUnique",
+        "invariant.segment.temporalValidity",
+        "invariant.segment.nonOverlap",
+        "invariant.segment.duration",
+        "invariant.segment.submittedBodyNonempty",
+        "invariant.segment.reviewIndependence",
+        "invariant.segment.returnReasonRequired",
+        "invariant.segment.versionPositive"
+      ],
+      "scenarioIds": [
+        "scenario.segment.successfulApproval",
+        "scenario.segment.returnResubmitApprove",
+        "scenario.segment.selfReviewDenied",
+        "scenario.segment.staleSaveDenied",
+        "scenario.segment.outOfScopeDenied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.55",
+        "clause.source.user.intakeAnswers.0.8",
+        "clause.source.user.intakeAnswers.8.33",
+        "clause.source.user.intakeAnswers.51.64",
+        "clause.source.user.intakeAnswers.65.106",
+        "clause.source.user.intakeAnswers.106.127",
+        "clause.source.user.intakeAnswers.127.144",
+        "clause.source.user.intakeAnswers.151.189"
+      ]
+    }
+  ]
+}

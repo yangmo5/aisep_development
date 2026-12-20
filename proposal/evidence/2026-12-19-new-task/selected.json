@@ -1,0 +1,80 @@
+{
+  "tag": "selected",
+  "replayOf": "choose-first",
+  "revision": "994963a758ff57d57b7f349bfb0b10663e22f8c6d5163a204ad6079121348baa",
+  "mode": "unified",
+  "type": "option",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "liveCalls": 0,
+  "turns": [
+    {
+      "status": "intake-clarification",
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "我们手工皂小作坊每批要晾够天数才能卖，本子常记混哪批能上架，想在电脑上记制作日期，没到期的别让标可售。"
+      },
+      "questions": [
+        {
+          "id": "decision-1-e77ec97e4ac4",
+          "text": "每批肥皂从制作当天算起，晾满多少天才能标为可售？",
+          "required": true,
+          "options": [
+            {
+              "id": "option-1",
+              "label": "满30天，制作当天算第1天",
+              "text": "满30天，制作当天算第1天"
+            },
+            {
+              "id": "option-2",
+              "label": "满45天，制作当天算第1天",
+              "text": "满45天，制作当天算第1天"
+            },
+            {
+              "id": "option-3",
+              "label": "满28天，制作当天算第1天",
+              "text": "满28天，制作当天算第1天"
+            }
+          ],
+          "recommendation": {
+            "optionId": "option-1",
+            "reason": "先按满30天且制作当日算第1天，起算规则明确，日常也较容易核对和安排上架。",
+            "kind": "ai"
+          }
+        }
+      ]
+    },
+    {
+      "status": "prototype",
+      "body": {
+        "intent": "confirm-intake",
+        "requestId": "answer.test",
+        "intakeRequestId": "first.test",
+        "intakeHash": "c29007bb45ebb047d0297ce7495fbf633e35838be6e5414b251865c9477e7d1e",
+        "answers": [
+          {
+            "questionId": "decision-1-e77ec97e4ac4",
+            "text": "满30天，制作当天算第1天"
+          }
+        ]
+      },
+      "prompt": "unified/decisions-5"
+    }
+  ],
+  "calls": [
+    {
+      "hash": "6a4bac8dae5feeddc260863d5b5523624a9b1959b23a356aeec4d52a5310aa49",
+      "content": "{\"decisions\":[{\"text\":\"每批肥皂从制作当天算起，晾满多少天才能标为可售？\",\"options\":[\"满30天，制作当天算第1天\",\"满45天，制作当天算第1天\",\"满28天，制作当天算第1天\"],\"reason\":\"先按满30天且制作当日算第1天，起算规则明确，日常也较容易核对和安排上架。\"}]}",
+      "sourceHash": "6a4bac8dae5feeddc260863d5b5523624a9b1959b23a356aeec4d52a5310aa49"
+    },
+    {
+      "hash": "ea580d1e67c7ca6b7066e2593b939080e5e649f432497a4b13fa881201315222",
+      "content": "{\n  \"rules\": {\n    \"title\": \"手工皂晾制与可售标记\",\n    \"summary\": \"记录每批肥皂的制作日期，制作当天算第1天；晾满30天后才允许把批次标为可售。\",\n    \"roles\": [\"作坊人员\"],\n    \"tables\": [\n      {\n        \"key\": \"batches\",\n        \"label\": \"肥皂批次\",\n        \"read\": [\"作坊人员\"],\n        \"fields\": [\n          {\"key\": \"batchNo\", \"label\": \"批次编号\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"madeOn\", \"label\": \"制作日期\", \"type\": \"date\", \"default\": \"\"},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"晾制中\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createBatch\",\n        \"label\": \"登记新批次\",\n        \"roles\": [\"作坊人员\"],\n        \"inputs\": [\n          {\"key\": \"id\", \"label\": \"批次ID\", \"type\": \"text\"},\n          {\"key\": \"batchNo\", \"label\": \"批次编号\", \"type\": \"text\"},\n          {\"key\": \"madeOn\", \"label\": \"制作日期\", \"type\": \"date\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(batchNo)\", \"message\": \"请填写批次编号。\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"batches\",\n            \"values\": {\n              \"batchNo\": \"batchNo\",\n              \"madeOn\": \"madeOn\",\n              \"status\": \"晾制中\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"markSellable\",\n        \"label\": \"标为可售\",\n        \"roles\": [\"作坊人员\"],\n        \"inputs\": [\n          {\"key\": \"batchId\", \"label\": \"肥皂批次\", \"type\": \"text\", \"ref\": \"batches\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\n            \"when\": \"daysBetween(find(batches, r => r.id == batchId).madeOn, today()) + 1 >= 30\",\n            \"message\": \"该批次尚未晾满30天（制作当天算第1天），不能标为可售。\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"batches\",\n            \"where\": \"id == batchId\",\n            \"set\": {\"status\": \"可售\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [],\n    \"examples\": [\n      {\n        \"name\": \"第29天拒绝，第30天允许标为可售\",\n        \"steps\": [\n          {\n            \"action\": \"createBatch\",\n            \"input\": {\n              \"id\": \"B001\",\n              \"batchNo\": \"2026-001\",\n              \"madeOn\": \"2026-01-01\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"markSellable\",\n            \"input\": {\"batchId\": \"B001\"},\n            \"today\": \"2026-01-29\",\n            \"expect\": \"denied\"\n          },\n          {\n            \"action\": \"markSellable\",\n            \"input\": {\"batchId\": \"B001\"},\n            \"today\": \"2026-01-30\",\n            \"expect\": \"allowed\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "sourceHash": "ea580d1e67c7ca6b7066e2593b939080e5e649f432497a4b13fa881201315222"
+    }
+  ],
+  "pid": "p_20261219_eda6f2",
+  "ok": true
+}

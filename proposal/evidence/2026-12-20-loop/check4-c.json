@@ -1,0 +1,130 @@
+{
+  "tag": "check4-c",
+  "key": "B",
+  "dataset": "sealed",
+  "archive": "third-B",
+  "revision": "cfeffde41ac2bc4541dcc97d81537b17321b097d06dc742128df04afcd992735",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T18:47:47.222Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "小区装修备案：业主张伟提交后，物业甲、乙能看到并处理，处理结果业主能看到；提交前只有业主自己看草稿，其他业主始终看不到，同名另一份互不影响。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/23",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "f672936f146e9c1a481a42bf2effe74a40c57b1199b50a04e39e0aeb5b4172f5",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T18:47:48.048Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 1142
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "115bbfadb8e75668a3fb7d4f17b6dccabef16aaa1e74b8a46128da76fe238785",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "sourceHash": "115bbfadb8e75668a3fb7d4f17b6dccabef16aaa1e74b8a46128da76fe238785",
+      "content": "{\n  \"rules\": {\n    \"title\": \"小区装修备案\",\n    \"summary\": \"业主保存草稿并提交，物业甲、乙查看并处理，业主查看处理结果；其他业主始终看不到，同名另一份备案互不影响。\",\n    \"roles\": [\"业主\", \"物业\"],\n    \"tables\": [\n      {\n        \"key\": \"filings\",\n        \"label\": \"装修备案\",\n        \"read\": [\"业主\", \"物业\"],\n        \"visibility\": {\n          \"authorField\": \"owner\",\n          \"roleWhen\": [\n            {\n              \"roles\": [\"物业\"],\n              \"field\": \"status\",\n              \"values\": [\"已提交\", \"已处理\"]\n            }\n          ]\n        },\n        \"fields\": [\n          {\"key\": \"unit\", \"label\": \"房号\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"works\", \"label\": \"装修内容\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"草稿\"},\n          {\"key\": \"result\", \"label\": \"处理结果\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"owner\", \"label\": \"业主账号\", \"type\": \"text\", \"default\": \"\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createDraft\",\n        \"label\": \"保存草稿\",\n        \"roles\": [\"业主\"],\n        \"inputs\": [\n          {\"key\": \"id\", \"label\": \"备案编号\", \"type\": \"text\"},\n          {\"key\": \"unit\", \"label\": \"房号\", \"type\": \"text\"},\n          {\"key\": \"works\", \"label\": \"装修内容\", \"type\": \"text\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(id)\", \"message\": \"备案编号不能为空\"},\n          {\"when\": \"nonBlank(unit)\", \"message\": \"房号不能为空\"},\n          {\"when\": \"nonBlank(works)\", \"message\": \"装修内容不能为空\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"filings\",\n            \"values\": {\n              \"unit\": \"unit\",\n              \"works\": \"works\",\n              \"status\": \"草稿\",\n              \"result\": \"\",\n              \"owner\": \"actorId\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"submitFiling\",\n        \"label\": \"提交备案\",\n        \"roles\": [\"业主\"],\n        \"inputs\": [\n          {\"key\": \"filingId\", \"label\": \"备案编号\", \"type\": \"text\", \"ref\": \"filings\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\n            \"when\": \"find(filings, r => r.id == filingId).owner == actorId\",\n            \"message\": \"只能提交本人的草稿\"\n          },\n          {\n            \"when\": \"find(filings, r => r.id == filingId).status == '草稿'\",\n            \"message\": \"该备案已提交或已处理，不能重复提交\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"filings\",\n            \"where\": \"id == filingId\",\n            \"set\": {\"status\": \"已提交\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"processFiling\",\n        \"label\": \"处理备案\",\n        \"roles\": [\"物业\"],\n        \"inputs\": [\n          {\"key\": \"filingId\", \"label\": \"备案编号\", \"type\": \"text\", \"ref\": \"filings\"},\n          {\"key\": \"result\", \"label\": \"处理结果\", \"type\": \"text\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\n            \"when\": \"find(filings, r => r.id == filingId).status == '已提交'\",\n            \"message\": \"只能处理已提交的备案\"\n          },\n          {\"when\": \"nonBlank(result)\", \"message\": \"处理结果不能为空\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"filings\",\n            \"where\": \"id == filingId\",\n            \"set\": {\n              \"status\": \"已处理\",\n              \"result\": \"result\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"validStatus\",\n        \"label\": \"备案状态必须有效且属于某位业主\",\n        \"when\": \"every(filings, r => nonBlank(r.owner) && (r.status == '草稿' || r.status == '已提交' || r.status == '已处理'))\"\n      },\n      {\n        \"key\": \"processedHasResult\",\n        \"label\": \"已处理的备案必须有处理结果\",\n        \"when\": \"every(filings, r => r.status != '已处理' || nonBlank(r.result))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"业主张伟提交后物业处理成功\",\n        \"steps\": [\n          {\n            \"action\": \"createDraft\",\n            \"input\": {\n              \"id\": \"BA-001\",\n              \"unit\": \"3栋502\",\n              \"works\": \"厨房墙砖翻新\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"submitFiling\",\n            \"input\": {\"filingId\": \"BA-001\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"processFiling\",\n            \"input\": {\n              \"filingId\": \"BA-001\",\n              \"result\": \"资料齐全，同意备案\"\n            },\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"同名另一份草稿互不影响且未提交不能处理\",\n        \"steps\": [\n          {\n            \"action\": \"createDraft\",\n            \"input\": {\n              \"id\": \"BA-101\",\n              \"unit\": \"3栋502\",\n              \"works\": \"厨房墙砖翻新\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createDraft\",\n            \"input\": {\n              \"id\": \"BA-102\",\n              \"unit\": \"3栋502\",\n              \"works\": \"厨房墙砖翻新\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"submitFiling\",\n            \"input\": {\"filingId\": \"BA-101\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"processFiling\",\n            \"input\": {\n              \"filingId\": \"BA-102\",\n              \"result\": \"资料齐全，同意备案\"\n            },\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 1
+    }
+  ],
+  "approved": false,
+  "liveCalls": 0,
+  "pid": "p_20261219_f077f1",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.createDraft",
+      "保存草稿"
+    ],
+    [
+      "action.rules.submitFiling",
+      "提交备案"
+    ],
+    [
+      "action.rules.processFiling",
+      "处理备案"
+    ]
+  ],
+  "roles": [
+    "业主",
+    "物业"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "业主",
+        "text": "保存草稿、提交备案",
+        "key": "role.r1"
+      },
+      {
+        "label": "物业",
+        "text": "处理备案",
+        "key": "role.r2"
+      },
+      {
+        "label": "规则",
+        "text": "备案状态必须有效且属于某位业主",
+        "key": "invariant.rules.validStatus"
+      },
+      {
+        "label": "规则",
+        "text": "已处理的备案必须有处理结果",
+        "key": "invariant.rules.processedHasResult"
+      },
+      {
+        "label": "实测",
+        "text": "草稿仅本人可见。提交后物业甲、物业乙都能处理，本人能看到结果。",
+        "key": "rule.stageAccess",
+        "checkStatus": "passed"
+      },
+      {
+        "label": "暂未核实",
+        "text": "同名记录是否互不影响，当前没有可比对的名称。",
+        "key": "rule.sameLabel",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "业主 · 可查看装修备案",
+      "保存草稿 · 备案编号、房号、装修内容",
+      "物业 · 可查看装修备案",
+      "处理备案 · 处理结果",
+      "保存草稿 · 备案编号不能为空",
+      "保存草稿 · 房号不能为空",
+      "保存草稿 · 装修内容不能为空",
+      "提交备案 · 只能提交本人的草稿",
+      "提交备案 · 该备案已提交或已处理，不能重复提交",
+      "处理备案 · 只能处理已提交的备案",
+      "处理备案 · 处理结果不能为空",
+      "另一位业主始终只看到自己的记录。",
+      "各自在同一份记录的副本上试办，未测试重复办理。"
+    ]
+  },
+  "ms": 1241,
+  "knownTokens": 0
+}

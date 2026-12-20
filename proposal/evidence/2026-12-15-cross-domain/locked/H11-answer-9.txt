@@ -1,0 +1,316 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "unit.session.board",
+  "declarationsHash": "753e2067d28d33009cc9d6b01f2cb7139390755e56a214fe02103abf4c9b7138",
+  "nodes": [
+    {"id": "sess.rows", "op": "field", "fieldId": "field.session.rows"},
+    {"id": "reg.rows", "op": "field", "fieldId": "field.registration.rows"},
+    {"id": "lit.false", "op": "literal", "type": "bool", "value": false},
+    {"id": "lit.true", "op": "literal", "type": "bool", "value": true},
+    {"id": "lit.zero.minute", "op": "literal", "type": "integer", "unit": "minute", "value": 0},
+    {"id": "lit.1439.minute", "op": "literal", "type": "integer", "unit": "minute", "value": 1439},
+    {"id": "lit.2.player", "op": "literal", "type": "integer", "unit": "player", "value": 2},
+    {"id": "lit.8.player", "op": "literal", "type": "integer", "unit": "player", "value": 8},
+    {"id": "lit.1.player", "op": "literal", "type": "integer", "unit": "player", "value": 1},
+    {"id": "actor.id", "op": "actorId"},
+
+    {"id": "c.in.name", "op": "input", "inputFieldId": "input.action.session.create.sessionName"},
+    {"id": "c.in.game", "op": "input", "inputFieldId": "input.action.session.create.game"},
+    {"id": "c.in.host", "op": "input", "inputFieldId": "input.action.session.create.host"},
+    {"id": "c.in.table", "op": "input", "inputFieldId": "input.action.session.create.tableNumber"},
+    {"id": "c.in.date", "op": "input", "inputFieldId": "input.action.session.create.sessionDate"},
+    {"id": "c.in.start", "op": "input", "inputFieldId": "input.action.session.create.startMinute"},
+    {"id": "c.in.end", "op": "input", "inputFieldId": "input.action.session.create.endMinute"},
+    {"id": "c.in.max", "op": "input", "inputFieldId": "input.action.session.create.maxPlayers"},
+
+    {"id": "c.nb.name", "op": "nonBlank", "arg": "c.in.name"},
+    {"id": "c.nb.game", "op": "nonBlank", "arg": "c.in.game"},
+    {"id": "c.nb.host", "op": "nonBlank", "arg": "c.in.host"},
+    {"id": "c.nb.table", "op": "nonBlank", "arg": "c.in.table"},
+    {"id": "c.nb.date", "op": "nonBlank", "arg": "c.in.date"},
+
+    {"id": "c.start.ge0", "op": "compare", "operator": "gte", "left": "c.in.start", "right": "lit.zero.minute"},
+    {"id": "c.end.le1439", "op": "compare", "operator": "lte", "left": "c.in.end", "right": "lit.1439.minute"},
+    {"id": "c.end.gt.start", "op": "compare", "operator": "gt", "left": "c.in.end", "right": "c.in.start"},
+    {"id": "c.max.ge2", "op": "compare", "operator": "gte", "left": "c.in.max", "right": "lit.2.player"},
+    {"id": "c.max.le8", "op": "compare", "operator": "lte", "left": "c.in.max", "right": "lit.8.player"},
+
+    {"id": "c.row.var", "op": "var", "name": "row"},
+    {"id": "c.row.host", "op": "get", "record": "c.row.var", "fieldId": "host"},
+    {"id": "c.row.table", "op": "get", "record": "c.row.var", "fieldId": "tableNumber"},
+    {"id": "c.row.date", "op": "get", "record": "c.row.var", "fieldId": "sessionDate"},
+    {"id": "c.row.start", "op": "get", "record": "c.row.var", "fieldId": "startMinute"},
+    {"id": "c.row.end", "op": "get", "record": "c.row.var", "fieldId": "endMinute"},
+
+    {"id": "c.row.date.eq", "op": "compare", "operator": "eq", "left": "c.row.date", "right": "c.in.date"},
+    {"id": "c.row.host.eq", "op": "compare", "operator": "eq", "left": "c.row.host", "right": "c.in.host"},
+    {"id": "c.row.table.eq", "op": "compare", "operator": "eq", "left": "c.row.table", "right": "c.in.table"},
+    {"id": "c.same.resource", "op": "or", "args": ["c.row.host.eq", "c.row.table.eq"]},
+    {"id": "c.overlap.start", "op": "compare", "operator": "lt", "left": "c.in.start", "right": "c.row.end"},
+    {"id": "c.overlap.end", "op": "compare", "operator": "gt", "left": "c.in.end", "right": "c.row.start"},
+    {"id": "c.overlap", "op": "and", "args": ["c.overlap.start", "c.overlap.end"]},
+    {"id": "c.conflict.body", "op": "and", "args": ["c.row.date.eq", "c.same.resource", "c.overlap"]},
+    {"id": "c.conflict.some", "op": "some", "from": "sess.rows", "as": "row", "where": "c.conflict.body"},
+    {"id": "c.no.conflict", "op": "not", "arg": "c.conflict.some"},
+    {"id": "c.guard", "op": "and", "args": [
+      "c.nb.name",
+      "c.nb.game",
+      "c.nb.host",
+      "c.nb.table",
+      "c.nb.date",
+      "c.start.ge0",
+      "c.end.le1439",
+      "c.end.gt.start",
+      "c.max.ge2",
+      "c.max.le8",
+      "c.no.conflict"
+    ]},
+    {"id": "c.append", "op": "appendRecord", "fields": {
+      "sessionName": "c.in.name",
+      "game": "c.in.game",
+      "host": "c.in.host",
+      "tableNumber": "c.in.table",
+      "sessionDate": "c.in.date",
+      "startMinute": "c.in.start",
+      "endMinute": "c.in.end",
+      "maxPlayers": "c.in.max",
+      "hostConfirmed": "lit.false",
+      "createdBy": "actor.id"
+    }},
+
+    {"id": "cf.in.table", "op": "input", "inputFieldId": "input.action.session.confirm.tableNumber"},
+    {"id": "cf.in.date", "op": "input", "inputFieldId": "input.action.session.confirm.sessionDate"},
+    {"id": "cf.in.start", "op": "input", "inputFieldId": "input.action.session.confirm.startMinute"},
+    {"id": "cf.hasKey", "op": "hasKey", "from": "sess.rows", "key": {
+      "tableNumber": "cf.in.table",
+      "sessionDate": "cf.in.date",
+      "startMinute": "cf.in.start"
+    }},
+    {"id": "cf.read.pending", "op": "readByKey", "from": "sess.rows", "key": {
+      "tableNumber": "cf.in.table",
+      "sessionDate": "cf.in.date",
+      "startMinute": "cf.in.start"
+    }, "fieldId": "hostConfirmed"},
+    {"id": "cf.read.creator", "op": "readByKey", "from": "sess.rows", "key": {
+      "tableNumber": "cf.in.table",
+      "sessionDate": "cf.in.date",
+      "startMinute": "cf.in.start"
+    }, "fieldId": "createdBy"},
+    {"id": "cf.pending.eq", "op": "compare", "operator": "eq", "left": "cf.read.pending", "right": "lit.false"},
+    {"id": "cf.actor.is.creator", "op": "compare", "operator": "eq", "left": "actor.id", "right": "cf.read.creator"},
+    {"id": "cf.not.creator", "op": "not", "arg": "cf.actor.is.creator"},
+    {"id": "cf.inner.ok", "op": "and", "args": ["cf.pending.eq", "cf.not.creator"]},
+    {"id": "cf.guard", "op": "if", "condition": "cf.hasKey", "then": "cf.inner.ok", "else": "lit.false"},
+    {"id": "cf.update", "op": "updateByKey", "from": "sess.rows", "key": {
+      "tableNumber": "cf.in.table",
+      "sessionDate": "cf.in.date",
+      "startMinute": "cf.in.start"
+    }, "fields": {"hostConfirmed": "lit.true"}},
+
+    {"id": "rg.in.table", "op": "input", "inputFieldId": "input.action.registration.register.sessionTable"},
+    {"id": "rg.in.date", "op": "input", "inputFieldId": "input.action.registration.register.sessionDate"},
+    {"id": "rg.in.start", "op": "input", "inputFieldId": "input.action.registration.register.sessionStartMinute"},
+    {"id": "rg.session.exists", "op": "hasKey", "from": "sess.rows", "key": {
+      "tableNumber": "rg.in.table",
+      "sessionDate": "rg.in.date",
+      "startMinute": "rg.in.start"
+    }},
+    {"id": "rg.read.max", "op": "readByKey", "from": "sess.rows", "key": {
+      "tableNumber": "rg.in.table",
+      "sessionDate": "rg.in.date",
+      "startMinute": "rg.in.start"
+    }, "fieldId": "maxPlayers"},
+
+    {"id": "rg.rc.var", "op": "var", "name": "activeReg"},
+    {"id": "rg.rc.active", "op": "get", "record": "rg.rc.var", "fieldId": "active"},
+    {"id": "rg.rc.table", "op": "get", "record": "rg.rc.var", "fieldId": "sessionTable"},
+    {"id": "rg.rc.date", "op": "get", "record": "rg.rc.var", "fieldId": "sessionDate"},
+    {"id": "rg.rc.start", "op": "get", "record": "rg.rc.var", "fieldId": "sessionStartMinute"},
+    {"id": "rg.rc.active.eq", "op": "compare", "operator": "eq", "left": "rg.rc.active", "right": "lit.true"},
+    {"id": "rg.rc.table.eq", "op": "compare", "operator": "eq", "left": "rg.rc.table", "right": "rg.in.table"},
+    {"id": "rg.rc.date.eq", "op": "compare", "operator": "eq", "left": "rg.rc.date", "right": "rg.in.date"},
+    {"id": "rg.rc.start.eq", "op": "compare", "operator": "eq", "left": "rg.rc.start", "right": "rg.in.start"},
+    {"id": "rg.rc.match", "op": "and", "args": [
+      "rg.rc.active.eq",
+      "rg.rc.table.eq",
+      "rg.rc.date.eq",
+      "rg.rc.start.eq"
+    ]},
+    {"id": "rg.active.filter", "op": "filter", "from": "reg.rows", "as": "activeReg", "where": "rg.rc.match"},
+    {"id": "rg.active.count", "op": "count", "from": "rg.active.filter"},
+    {"id": "rg.active.count.player", "op": "mul", "left": "rg.active.count", "right": "lit.1.player"},
+    {"id": "rg.has.capacity", "op": "compare", "operator": "lt", "left": "rg.active.count.player", "right": "rg.read.max"},
+
+    {"id": "rg.dup.var", "op": "var", "name": "duplicateReg"},
+    {"id": "rg.dup.active", "op": "get", "record": "rg.dup.var", "fieldId": "active"},
+    {"id": "rg.dup.table", "op": "get", "record": "rg.dup.var", "fieldId": "sessionTable"},
+    {"id": "rg.dup.date", "op": "get", "record": "rg.dup.var", "fieldId": "sessionDate"},
+    {"id": "rg.dup.start", "op": "get", "record": "rg.dup.var", "fieldId": "sessionStartMinute"},
+    {"id": "rg.dup.player", "op": "get", "record": "rg.dup.var", "fieldId": "playerId"},
+    {"id": "rg.dup.active.eq", "op": "compare", "operator": "eq", "left": "rg.dup.active", "right": "lit.true"},
+    {"id": "rg.dup.table.eq", "op": "compare", "operator": "eq", "left": "rg.dup.table", "right": "rg.in.table"},
+    {"id": "rg.dup.date.eq", "op": "compare", "operator": "eq", "left": "rg.dup.date", "right": "rg.in.date"},
+    {"id": "rg.dup.start.eq", "op": "compare", "operator": "eq", "left": "rg.dup.start", "right": "rg.in.start"},
+    {"id": "rg.dup.player.eq", "op": "compare", "operator": "eq", "left": "rg.dup.player", "right": "actor.id"},
+    {"id": "rg.dup.match", "op": "and", "args": [
+      "rg.dup.active.eq",
+      "rg.dup.table.eq",
+      "rg.dup.date.eq",
+      "rg.dup.start.eq",
+      "rg.dup.player.eq"
+    ]},
+    {"id": "rg.duplicate.some", "op": "some", "from": "reg.rows", "as": "duplicateReg", "where": "rg.dup.match"},
+    {"id": "rg.no.active.duplicate", "op": "not", "arg": "rg.duplicate.some"},
+    {"id": "rg.inner.ok", "op": "and", "args": ["rg.has.capacity", "rg.no.active.duplicate"]},
+    {"id": "rg.guard", "op": "if", "condition": "rg.session.exists", "then": "rg.inner.ok", "else": "lit.false"},
+
+    {"id": "rg.reg.exists", "op": "hasKey", "from": "reg.rows", "key": {
+      "sessionTable": "rg.in.table",
+      "sessionDate": "rg.in.date",
+      "sessionStartMinute": "rg.in.start",
+      "playerId": "actor.id"
+    }},
+    {"id": "rg.reactivate", "op": "updateByKey", "from": "reg.rows", "key": {
+      "sessionTable": "rg.in.table",
+      "sessionDate": "rg.in.date",
+      "sessionStartMinute": "rg.in.start",
+      "playerId": "actor.id"
+    }, "fields": {"active": "lit.true"}},
+    {"id": "rg.append", "op": "appendRecord", "fields": {
+      "sessionTable": "rg.in.table",
+      "sessionDate": "rg.in.date",
+      "sessionStartMinute": "rg.in.start",
+      "playerId": "actor.id",
+      "active": "lit.true"
+    }},
+    {"id": "rg.effect.list", "op": "if", "condition": "rg.reg.exists", "then": "rg.reactivate", "else": "rg.append"},
+
+    {"id": "cn.in.table", "op": "input", "inputFieldId": "input.action.registration.cancel.sessionTable"},
+    {"id": "cn.in.date", "op": "input", "inputFieldId": "input.action.registration.cancel.sessionDate"},
+    {"id": "cn.in.start", "op": "input", "inputFieldId": "input.action.registration.cancel.sessionStartMinute"},
+    {"id": "cn.reg.exists", "op": "hasKey", "from": "reg.rows", "key": {
+      "sessionTable": "cn.in.table",
+      "sessionDate": "cn.in.date",
+      "sessionStartMinute": "cn.in.start",
+      "playerId": "actor.id"
+    }},
+    {"id": "cn.read.active", "op": "readByKey", "from": "reg.rows", "key": {
+      "sessionTable": "cn.in.table",
+      "sessionDate": "cn.in.date",
+      "sessionStartMinute": "cn.in.start",
+      "playerId": "actor.id"
+    }, "fieldId": "active"},
+    {"id": "cn.active.eq", "op": "compare", "operator": "eq", "left": "cn.read.active", "right": "lit.true"},
+    {"id": "cn.guard", "op": "if", "condition": "cn.reg.exists", "then": "cn.active.eq", "else": "lit.false"},
+    {"id": "cn.update", "op": "updateByKey", "from": "reg.rows", "key": {
+      "sessionTable": "cn.in.table",
+      "sessionDate": "cn.in.date",
+      "sessionStartMinute": "cn.in.start",
+      "playerId": "actor.id"
+    }, "fields": {"active": "lit.false"}}
+  ],
+  "actions": [
+    {
+      "id": "action.session.create",
+      "entityId": "entity.session",
+      "name": "Create a session pending host confirmation",
+      "allowedRoles": ["role.manager"],
+      "inputFields": [
+        {"id": "input.action.session.create.sessionName", "type": "text"},
+        {"id": "input.action.session.create.game", "type": "text"},
+        {"id": "input.action.session.create.host", "type": "text"},
+        {"id": "input.action.session.create.tableNumber", "type": "text"},
+        {"id": "input.action.session.create.sessionDate", "type": "text"},
+        {"id": "input.action.session.create.startMinute", "type": "integer", "unit": "minute"},
+        {"id": "input.action.session.create.endMinute", "type": "integer", "unit": "minute"},
+        {"id": "input.action.session.create.maxPlayers", "type": "integer", "unit": "player"}
+      ],
+      "guard": "c.guard",
+      "effects": [
+        {"fieldId": "field.session.rows", "expr": "c.append"}
+      ],
+      "notices": [
+        {
+          "status": "denied",
+          "condition": "c.conflict.some",
+          "message": "Host or table number overlaps another session on the same date."
+        }
+      ]
+    },
+    {
+      "id": "action.session.confirm",
+      "entityId": "entity.session",
+      "name": "Host confirms a pending session",
+      "allowedRoles": ["role.host"],
+      "inputFields": [
+        {"id": "input.action.session.confirm.tableNumber", "type": "text"},
+        {"id": "input.action.session.confirm.sessionDate", "type": "text"},
+        {"id": "input.action.session.confirm.startMinute", "type": "integer", "unit": "minute"}
+      ],
+      "guard": "cf.guard",
+      "effects": [
+        {"fieldId": "field.session.rows", "expr": "cf.update"}
+      ]
+    },
+    {
+      "id": "action.registration.register",
+      "entityId": "entity.registration",
+      "name": "Player registers for a session",
+      "allowedRoles": ["role.player"],
+      "inputFields": [
+        {"id": "input.action.registration.register.sessionTable", "type": "text"},
+        {"id": "input.action.registration.register.sessionDate", "type": "text"},
+        {"id": "input.action.registration.register.sessionStartMinute", "type": "integer", "unit": "minute"}
+      ],
+      "guard": "rg.guard",
+      "effects": [
+        {"fieldId": "field.registration.rows", "expr": "rg.effect.list"}
+      ]
+    },
+    {
+      "id": "action.registration.cancel",
+      "entityId": "entity.registration",
+      "name": "Player cancels a session registration",
+      "allowedRoles": ["role.player"],
+      "inputFields": [
+        {"id": "input.action.registration.cancel.sessionTable", "type": "text"},
+        {"id": "input.action.registration.cancel.sessionDate", "type": "text"},
+        {"id": "input.action.registration.cancel.sessionStartMinute", "type": "integer", "unit": "minute"}
+      ],
+      "guard": "cn.guard",
+      "effects": [
+        {"fieldId": "field.registration.rows", "expr": "cn.update"}
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.session.board",
+      "sourceFieldId": "field.session.rows",
+      "name": "Session schedule board",
+      "allowedRoles": ["role.manager", "role.host", "role.player"],
+      "businessKey": {
+        "scope": "session.schedule",
+        "columns": ["tableNumber", "sessionDate", "startMinute"]
+      }
+    },
+    {
+      "id": "query.session.conflictCheck",
+      "sourceFieldId": "field.session.rows",
+      "name": "Same-day host or table conflict candidates",
+      "allowedRoles": ["role.manager", "role.host", "role.player"],
+      "businessKey": {
+        "scope": "session.schedule",
+        "columns": ["tableNumber", "sessionDate", "startMinute"]
+      },
+      "filters": [
+        {
+          "fieldId": "sessionDate",
+          "inputFieldId": "input.query.session.conflictCheck.sessionDate"
+        }
+      ]
+    }
+  ],
+  "scenarios": [],
+  "invariants": []
+}

@@ -1,0 +1,108 @@
+{
+  "revision": "current",
+  "id": "swap",
+  "mode": "unified",
+  "text": "做一个同事互相调夜班的小工具。\n管理员录入每晚值班人，可以选两晚把两人对调。每人每周最多两次夜班，不能连续两晚，锁定的日期不能调换。周一到周日算一周。",
+  "started": "2026-12-19T13:09:29.646Z",
+  "model": "deepseek-flash",
+  "effort": "high",
+  "limits": {
+    "timeoutMs": 210000,
+    "maxCalls": 10,
+    "maxTotalTokens": 320000
+  },
+  "calls": [
+    {
+      "n": 1,
+      "hash": "0223ebead8927622626506ff2d19d89876c5c80d0072c1e74d7021c16442dd79",
+      "length": 44014,
+      "tag": "workflow.v2.1",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The user",
+      "tokens": 28211,
+      "content": "{\n  \"rules\": {\n    \"title\": \"夜班调换\",\n    \"summary\": \"管理员按周录入每晚值班人，选择两个未锁定的夜晚交换值班人；系统阻止同一人每周超过两次夜班、连续两晚值班，并禁止锁定日期参与调换。\",\n    \"roles\": [\"管理员\"],\n    \"tables\": [\n      {\n        \"key\": \"weeks\",\n        \"label\": \"周\",\n        \"fields\": [\n          { \"key\": \"weekStart\", \"label\": \"周一日期\", \"type\": \"text\", \"default\": \"\" },\n          { \"key\": \"sequence\", \"label\": \"周序号\", \"type\": \"integer\", \"default\": 0 }\n        ],\n        \"read\": [\"管理员\"]\n      },\n      {\n        \"key\": \"nights\",\n        \"label\": \"夜班\",\n        \"fields\": [\n          { \"key\": \"weekId\", \"label\": \"所属周\", \"type\": \"text\", \"default\": \"\", \"ref\": \"weeks\" },\n          { \"key\": \"day\", \"label\": \"星期几（1为周一，7为周日）\", \"type\": \"integer\", \"default\": 1 },\n          { \"key\": \"person\", \"label\": \"值班人\", \"type\": \"text\", \"default\": \"\" },\n          { \"key\": \"locked\", \"label\": \"已锁定\", \"type\": \"bool\", \"default\": false }\n        ],\n        \"read\": [\"管理员\"]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createWeek\",\n        \"label\": \"新建周\",\n        \"roles\": [\"管理员\"],\n        \"inputs\": [\n          { \"key\": \"weekStart\", \"label\": \"周一日期\", \"type\": \"text\" },\n          { \"key\": \"sequence\", \"label\": \"周序号\", \"type\": \"integer\" }\n        ],\n        \"checks\": [\n          { \"when\": \"nonBlank(weekStart)\", \"message\": \"请填写周一日期\" },\n          { \"when\": \"sequence >= 1\", \"message\": \"周序号必须为正整数\" },\n          { \"when\": \"!exists(weeks, r => r.weekStart == weekStart)\", \"message\": \"该周一日期已存在\" },\n          { \"when\": \"!exists(weeks, r => r.sequence == sequence)\", \"message\": \"该周序号已存在\" }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"weeks\",\n            \"values\": { \"weekStart\": \"weekStart\", \"sequence\": \"sequence\" }\n          }\n        ]\n      },\n      {\n        \"key\": \"createNight\",\n        \"label\": \"录入夜班\",\n        \"roles\": [\"管理员\"],\n        \"inputs\": [\n          { \"key\": \"weekId\", \"label\": \"所属周\", \"type\": \"text\", \"ref\": \"weeks\" },\n          { \"key\": \"day\", \"label\": \"星期几（1为周一，7为周日）\", \"type\": \"integer\" },\n          { \"key\": \"person\", \"label\": \"值班人\", \"type\": \"text\" },\n          { \"key\": \"locked\", \"label\": \"锁定该晚\", \"type\": \"bool\" }\n        ],\n        \"checks\": [\n          { \"when\": \"exists(weeks, w => w.id == weekId)\", \"message\": \"请选择所属周\" },\n          { \"when\": \"nonBlank(person)\", \"message\": \"请填写值班人\" },\n          { \"when\": \"day >= 1 && day <= 7\", \"message\": \"星期几必须是1到7\" }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"nights\",\n            \"values\": {\n              \"weekId\": \"weekId\",\n              \"day\": \"day\",\n              \"person\": \"person\",\n              \"locked\": \"locked\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"toggleLock\",\n        \"label\": \"锁定/解锁\",\n        \"roles\": [\"管理员\"],\n        \"inputs\": [\n          { \"key\": \"nightId\", \"label\": \"夜班\", \"type\": \"text\", \"ref\": \"nights\" }\n        ],\n        \"checks\": [\n          { \"when\": \"exists(nights, r => r.id == nightId)\", \"message\": \"请选择夜班\" }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"nights\",\n            \"where\": \"id == nightId\",\n            \"set\": { \"locked\": \"!find(nights, r => r.id == nightId).locked\" }\n          }\n        ]\n      },\n      {\n        \"key\": \"swapNights\",\n        \"label\": \"交换两晚值班人\",\n        \"roles\": [\"管理员\"],\n        \"inputs\": [\n          { \"key\": \"nightAId\", \"label\": \"第一晚\", \"type\": \"text\", \"ref\": \"nights\" },\n          { \"key\": \"nightBId\", \"label\": \"第二晚\", \"type\": \"text\", \"ref\": \"nights\" }\n        ],\n        \"let\": {\n          \"a\": \"find(nights, r => r.id == nightAId)\",\n          \"b\": \"find(nights, r => r.id == nightBId)\"\n        },\n        \"checks\": [\n          { \"when\": \"nightAId != nightBId\", \"message\": \"请选择两个不同的夜晚\" },\n          { \"when\": \"!a.locked && !b.locked\", \"message\": \"锁定的日期不能调换\" },\n          { \"when\": \"a.person != b.person\", \"message\": \"两晚值班人相同，无需调换\" }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"nights\",\n            \"where\": \"id == nightAId\",\n            \"set\": { \"person\": \"b.person\" }\n          },\n          {\n            \"op\": \"update\",\n            \"table\": \"nights\",\n            \"where\": \"id == nightBId\",\n            \"set\": { \"person\": \"a.person\" }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"invUniqueNight\",\n        \"label\": \"同一周同一天只能有一名值班人\",\n        \"when\": \"every(nights, n => count(nights, m => m.weekId == n.weekId && m.day == n.day) <= 1)\"\n      },\n      {\n        \"key\": \"invWeekLimit\",\n        \"label\": \"每人每周最多两次夜班\",\n        \"when\": \"every(nights, n => count(nights, m => m.weekId == n.weekId && m.person == n.person) <= 2)\"\n      },\n      {\n        \"key\": \"invNoAdjacent\",\n        \"label\": \"同一人不能连续两晚值班\",\n        \"when\": \"every(nights, n => !exists(nights, m => m.id != n.id && m.person == n.person && ((m.weekId == n.weekId && abs(m.day - n.day) == 1) || (m.weekId != n.weekId && abs(find(weeks, w => w.id == m.weekId).sequence - find(weeks, w => w.id == n.weekId).sequence) == 1 && ((m.day == 7 && n.day == 1 && find(weeks, w => w.id == m.weekId).sequence + 1 == find(weeks, w => w.id == n.weekId).sequence) || (m.day == 1 && n.day == 7 && find(weeks, w => w.id == n.weekId).sequence + 1 == find(weeks, w => w.id == m.weekId).sequence)))))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"同周调换成功\",\n        \"steps\": [\n          {\n            \"action\": \"createWeek\",\n            \"input\": { \"id\": \"w1\", \"weekStart\": \"2025-06-02\", \"sequence\": 1 },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createNight\",\n            \"input\": { \"id\": \"n1\", \"weekId\": \"w1\", \"day\": 1, \"person\": \"张三\", \"locked\": false },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createNight\",\n            \"input\": { \"id\": \"n2\", \"weekId\": \"w1\", \"day\": 2, \"person\": \"李四\", \"locked\": false },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createNight\",\n            \"input\": { \"id\": \"n3\", \"weekId\": \"w1\", \"day\": 3, \"person\": \"王五\", \"locked\": false },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createNight\",\n            \"input\": { \"id\": \"n4\", \"weekId\": \"w1\", \"day\": 4, \"person\": \"张三\", \"locked\": false },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"swapNights\",\n            \"input\": { \"nightAId\": \"n1\", \"nightBId\": \"n2\" },\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"锁定日期拒绝调换\",\n        \"steps\": [\n          {\n            \"action\": \"createWeek\",\n            \"input\": { \"id\": \"w2\", \"weekStart\": \"2025-06-09\", \"sequence\": 2 },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createNight\",\n            \"input\": { \"id\": \"n5\", \"weekId\": \"w2\", \"day\": 1, \"person\": \"张三\", \"locked\": true },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createNight\",\n            \"input\": { \"id\": \"n6\", \"weekId\": \"w2\", \"day\": 2, \"person\": \"李四\", \"locked\": false },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"swapNights\",\n            \"input\": { \"nightAId\": \"n5\", \"nightBId\": \"n6\" },\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 72644
+    },
+    {
+      "n": 2,
+      "hash": "2755cf26e48680c4fc9d9ccd8b978b878c3608528a151a3959c93d38a9c8be72",
+      "length": 11207,
+      "tag": "workflow.v2.2",
+      "kind": "You coordinate the AISEP requirements workflow. Act only through the supplied tools. ",
+      "tokens": 4283,
+      "content": "",
+      "ms": 855
+    },
+    {
+      "n": 3,
+      "hash": "950e5e4d63de629c15cbc1bd4090dc0d3745dba7fafe95a8144e64ca2eadfb32",
+      "length": 9421,
+      "tag": "workflow.v2.3",
+      "kind": "You are a closed JSON AISEP requirements specialist. Return one complete JSON object ",
+      "tokens": 8519,
+      "content": "{\n  \"obligations\": [\n    {\n      \"id\": \"obl.enter-night-assignees\",\n      \"clauseIds\": [\"clause.source.user.1.16.38\"],\n      \"kind\": \"behavior\",\n      \"actors\": [\"Administrator\"],\n      \"summary\": \"The administrator records the colleague assigned to each night.\",\n      \"constraint\": \"The administrator enters one assigned colleague for every night.\",\n      \"sourceQuote\": \"管理员录入每晚值班人\"\n    },\n    {\n      \"id\": \"obl.admin-selects-two-nights-swap\",\n      \"clauseIds\": [\"clause.source.user.1.16.38\"],\n      \"kind\": \"permission\",\n      \"actors\": [\"Administrator\"],\n      \"summary\": \"The administrator may select two nights and exchange their assigned colleagues.\",\n      \"constraint\": \"A swap exchanges the two assigned colleagues between the two selected nights.\",\n      \"sourceQuote\": \"可以选两晚把两人对调。\"\n    },\n    {\n      \"id\": \"obl.weekly-max-two-night-shifts\",\n      \"clauseIds\": [\"clause.source.user.1.38.66\"],\n      \"kind\": \"invariant\",\n      \"actors\": [\"Administrator\", \"Colleague\"],\n      \"summary\": \"Each colleague may work at most two night shifts in a week.\",\n      \"constraint\": \"After every assignment operation, no colleague may have more than two night shifts in the applicable Monday-to-Sunday week.\",\n      \"sourceQuote\": \"每人每周最多两次夜班\"\n    },\n    {\n      \"id\": \"obl.no-consecutive-night-shifts\",\n      \"clauseIds\": [\"clause.source.user.1.38.66\"],\n      \"kind\": \"invariant\",\n      \"actors\": [\"Administrator\", \"Colleague\"],\n      \"summary\": \"A colleague cannot be assigned to two consecutive nights.\",\n      \"constraint\": \"No colleague may be assigned to both nights in any pair of consecutive nights.\",\n      \"sourceQuote\": \"不能连续两晚\"\n    },\n    {\n      \"id\": \"obl.locked-dates-excluded-from-swaps\",\n      \"clauseIds\": [\"clause.source.user.1.38.66\"],\n      \"kind\": \"invariant\",\n      \"actors\": [\"Administrator\"],\n      \"summary\": \"A locked date cannot participate in a swap.\",\n      \"constraint\": \"A swap must not change the assignment on any locked date.\",\n      \"sourceQuote\": \"锁定的日期不能调换。\"\n    },\n    {\n      \"id\": \"obl.week-monday-through-sunday\",\n      \"clauseIds\": [\"clause.source.user.1.66.75\"],\n      \"kind\": \"invariant\",\n      \"actors\": [\"Administrator\"],\n      \"summary\": \"A week is counted from Monday through Sunday.\",\n      \"constraint\": \"The weekly night-shift limit is evaluated within a Monday-to-Sunday week.\",\n      \"sourceQuote\": \"周一到周日算一周。\"\n    }\n  ],\n  \"gaps\": [\n    {\n      \"id\": \"gap.lock-management\",\n      \"question\": \"Who should be able to mark or clear a night as locked?\",\n      \"reason\": \"The source requires that locked dates cannot be swapped but does not specify who sets or clears a lock. A bounded default is for the schedule administrator to control locks.\",\n      \"kind\": \"design-choice\",\n      \"required\": false,\n      \"suggestion\": \"Lets the schedule administrator protect dates directly while keeping locked nights out of swaps.\",\n      \"options\": [\n        {\n          \"id\": \"admin-marks-locked\",\n          \"label\": \"Administrator sets locks\",\n          \"text\": \"The administrator can lock or unlock nights, and locked nights cannot participate in swaps.\"\n        },\n        {\n          \"id\": \"admin-locks-permanently\",\n          \"label\": \"Administrator locks permanently\",\n          \"text\": \"The administrator can lock a night, but a lock cannot later be cleared in the tool.\"\n        },\n        {\n          \"id\": \"external-lock-status\",\n          \"label\": \"Locks come from outside\",\n          \"text\": \"The tool only reads lock status supplied by another system and cannot change it.\"\n        }\n      ]\n    }\n  ],\n  \"knowledgeQuestions\": [],\n  \"decisions\": [\n    {\n      \"text\": \"Evaluate each proposed swap against the complete resulting schedule, and reject it if the exchange would exceed the weekly limit, create consecutive night assignments, or alter a locked date.\",\n      \"rationale\": \"This applies all stated scheduling invariants at the point where a swap is applied while preserving the existing schedule on rejection.\",\n      \"sourceQuote\": \"每人每周最多两次夜班，不能连续两晚，锁定的日期不能调换。\"\n    },\n    {\n      \"text\": \"The weekly limit is counted separately within each Monday-through-Sunday week.\",\n      \"rationale\": \"This gives the weekly cap a definite boundary without changing the calendar-based prohibition on consecutive nights.\",\n      \"sourceQuote\": \"周一到周日算一周。\"\n    }\n  ],\n  \"clauseStatuses\": [\n    {\n      \"clauseId\": \"clause.source.user.1.0.15\",\n      \"status\": \"covered\"\n    },\n    {\n      \"clauseId\": \"clause.source.user.1.16.38\",\n      \"status\": \"covered\"\n    },\n    {\n      \"clauseId\": \"clause.source.user.1.38.66\",\n      \"status\": \"covered\"\n    },\n    {\n      \"clauseId\": \"clause.source.user.1.66.75\",\n      \"status\": \"covered\"\n    }\n  ]\n}",
+      "ms": 29741
+    },
+    {
+      "n": 4,
+      "hash": "fd55b16a32db9c49e8dc693f27a549ce7d1e031d23c72933625ac23c98980923",
+      "length": 12630,
+      "tag": "workflow.v2.4",
+      "kind": "You coordinate the AISEP requirements workflow. Act only through the supplied tools. ",
+      "tokens": 6430,
+      "content": "",
+      "ms": 1178
+    },
+    {
+      "n": 5,
+      "hash": "92feb77db515d8452f4ca3e5260d94d7cc739f7d5a0ae7162e6dcf2b2f8e833b",
+      "length": 43875,
+      "tag": "workflow.v2.5",
+      "kind": "You are a closed JSON AISEP requirements specialist. Return one complete JSON object ",
+      "tokens": 23008,
+      "content": "{\n  \"schema\": \"aisep-requirements-modeling-declarations/1\",\n  \"draft\": {\n    \"schema\": \"aisep-rdl-space-draft/1\",\n    \"title\": \"Night-shift scheduling and swap tool\",\n    \"entities\": [\n      {\n        \"id\": \"entity.night-schedule\",\n        \"name\": \"Night shift schedule\",\n        \"fields\": [\n          {\n            \"id\": \"schedule.rows\",\n            \"name\": \"Night assignments\",\n            \"type\": \"list\",\n            \"default\": [],\n            \"element\": {\n              \"fields\": [\n                {\n                  \"id\": \"date\",\n                  \"name\": \"Night date\",\n                  \"type\": \"text\"\n                },\n                {\n                  \"id\": \"weekStart\",\n                  \"name\": \"Week start (Monday)\",\n                  \"type\": \"text\"\n                },\n                {\n                  \"id\": \"dayOrdinal\",\n                  \"name\": \"Day ordinal\",\n                  \"type\": \"integer\"\n                },\n                {\n                  \"id\": \"assignee\",\n                  \"name\": \"Assigned colleague\",\n                  \"type\": \"text\"\n                },\n                {\n                  \"id\": \"locked\",\n                  \"name\": \"Locked date\",\n                  \"type\": \"bool\"\n                }\n              ]\n            }\n          }\n        ]\n      }\n    ],\n    \"roles\": [\n      {\n        \"id\": \"role.administrator\",\n        \"name\": \"Administrator\"\n      }\n    ],\n    \"holes\": [],\n    \"notes\": [\n      \"`date` is the schedule business key and is stored as ISO-8601 `YYYY-MM-DD`; `weekStart` is the Monday ISO date for that night, and `dayOrdinal` is a consecutive-day integer derived from `date` for adjacency checks.\",\n      \"`assignee` stores the colleague name verbatim. `locked` is true only for a source-defined locked date; no source action defines locking, so locked dates are pre-existing schedule state, and swaps must not change them.\"\n    ],\n    \"actions\": [],\n    \"queries\": [],\n    \"invariants\": [],\n    \"scenarios\": [],\n    \"clauseKinds\": [\n      {\n        \"kind\": \"goal\",\n        \"targetStage\": \"behavior\",\n        \"interpretation\": \"Build a small tool for exchanging night shifts among colleagues.\",\n        \"objectRefs\": [\n          \"goal.main\",\n          \"entity.night-schedule\",\n          \"action.night.swap-assignments\"\n        ]\n      },\n      {\n        \"kind\": \"behavior\",\n        \"targetStage\": \"behavior\",\n        \"interpretation\": \"The administrator records the assigned colleague for each night and may select two nights to exchange their two assigned colleagues.\",\n        \"objectRefs\": [\n          \"role.administrator\",\n          \"action.night.record-assignment\",\n          \"action.night.swap-assignments\",\n          \"entity.night-schedule\"\n        ]\n      },\n      {\n        \"kind\": \"policy\",\n        \"targetStage\": \"behavior\",\n        \"interpretation\": \"Each colleague may have at most two night shifts in a week and may not be assigned to two consecutive nights; a locked date cannot be swapped.\",\n        \"objectRefs\": [\n          \"invariant.night.weekly-max-two\",\n          \"invariant.night.no-consecutive\",\n          \"invariant.night.locked-no-swap\",\n          \"action.night.record-assignment\",\n          \"action.night.swap-assignments\",\n          \"entity.night-schedule\"\n        ]\n      },\n      {\n        \"kind\": \"policy\",\n        \"targetStage\": \"behavior\",\n        \"interpretation\": \"A week is counted from Monday through Sunday.\",\n        \"objectRefs\": [\n          \"invariant.night.weekly-max-two\",\n          \"entity.night-schedule\"\n        ]\n      }\n    ]\n  },\n  \"units\": [\n    {\n      \"id\": \"unit.night-schedule\",\n      \"actionIds\": [\n        \"action.night.record-assignment\",\n        \"action.night.swap-assignments\"\n      ],\n      \"queryIds\": [\n        \"query.night.schedule-readback\"\n      ],\n      \"dependsOn\": [],\n      \"clauseIds\": [\n        \"clause.source.user.1.0.15\",\n        \"clause.source.user.1.16.38\",\n        \"clause.source.user.1.38.66\",\n        \"clause.source.user.1.66.75\"\n      ]\n    }\n  ],\n  \"propertyUnits\": [\n    {\n      \"id\": \"property.night-schedule-rules\",\n      \"invariantIds\": [\n        \"invariant.night.weekly-max-two\",\n        \"invariant.night.no-consecutive\",\n        \"invariant.night.locked-no-swap\"\n      ],\n      \"scenarioIds\": [\n        \"scenario.night.valid-record-and-swap\",\n        \"scenario.night.weekly-limit-denied\",\n        \"scenario.night.consecutive-denied\",\n        \"scenario.night.locked-swap-denied\",\n        \"scenario.night.unauthorized-denied\"\n      ],\n      \"clauseIds\": [\n        \"clause.source.user.1.16.38\",\n        \"clause.source.user.1.38.66\",\n        \"clause.source.user.1.66.75\"\n      ]\n    }\n  ]\n}",
+      "ms": 58134
+    },
+    {
+      "n": 6,
+      "hash": "77aa065f1ee9541335963791b63a15e98d923d07efb9fe2b9ab80b2b59e12e1e",
+      "length": 16339,
+      "tag": "workflow.v2.6",
+      "kind": "You coordinate the AISEP requirements workflow. Act only through the supplied tools. ",
+      "tokens": 7617,
+      "content": "",
+      "ms": 1475
+    },
+    {
+      "n": 7,
+      "hash": "501b6e555432f5deec0548f42dad62da140d14a600cacbc250d8133312551e12",
+      "length": 27929,
+      "tag": "workflow.v2.7",
+      "kind": "You are a closed JSON AISEP requirements specialist. Return one complete JSON object ",
+      "error": "bad-response",
+      "ms": 45836
+    }
+  ],
+  "turns": [
+    {
+      "status": "blocked",
+      "keys": [
+        "draftHash",
+        "attempts",
+        "meta",
+        "blockers",
+        "validation",
+        "narrativeWarnings",
+        "sourceBundleHash",
+        "sources",
+        "understanding",
+        "retryable",
+        "message",
+        "sourceBundle"
+      ],
+      "ms": 210019
+    }
+  ],
+  "pid": "p_20261219_02bb36",
+  "ms": 210020,
+  "knownTokens": 78068
+}

@@ -1,0 +1,244 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Reconcile registration and payment-received lists",
+    "summary": "Classify registration and payment-received rows by registration number, preserve leading zeros and both amounts, and identify unmatched rows at a glance.",
+    "scope": {
+      "description": "Event payment reconciliation compares the registration list and payment-received list after an event and reports matched, amount-mismatch, registration-only, and payment-only rows."
+    },
+    "notes": [
+      "Categorical outcome literals are exact text values \"一致\", \"金额不符\", \"只报名\", \"只到账\". `action.reconciliation.run` derives them; no caller supplies an outcome input. Persist the selected literal in the `outcome` column of `field.reconciliation.rows`.",
+      "Registration numbers are text and must be accepted and persisted verbatim, including leading zeros. Inputs: `input.registration.number` and `input.payment.number`. Persist as `registrationNumber` in the registration, payment, and result row records.",
+      "Reasoned encoding proposal: amounts are integer `minor currency unit` values. Inputs: `input.registration.amount` and `input.payment.amount`. Persist in registration and payment row `amount` columns and result `registrationAmount` and `paymentAmount`; do not convert currency.",
+      "Result flags `hasRegistration` and `hasPayment` keep an absent side distinct from a recorded zero amount. Reasoned proposal: `difference` is the nonnegative absolute difference in the same unit, stored as 0 when a side is absent or amounts match.",
+      "Match a registration row to a payment row only by exact text equality of `registrationNumber`; do not trim, parse as an integer, or drop leading zeros. For example, \"0012\" and \"12\" remain distinct keys.",
+      "`action.reconciliation.run` derives all result rows from the current registration and payment collections and refreshes `field.reconciliation.rows`; both read queries target that active result collection."
+    ],
+    "entities": [
+      {
+        "id": "entity.registrationRows",
+        "name": "Registration list rows",
+        "fields": [
+          {
+            "id": "field.registration.rows",
+            "name": "Saved registration rows",
+            "type": "list",
+            "default": [],
+            "sourceIds": [
+              "source.user.1",
+              "source.user.intakeAnswers"
+            ],
+            "element": {
+              "fields": [
+                {
+                  "id": "registrationNumber",
+                  "name": "Registration number",
+                  "type": "text"
+                },
+                {
+                  "id": "amount",
+                  "name": "Registration amount",
+                  "type": "integer",
+                  "unit": "minor currency unit"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.paymentRows",
+        "name": "Payment-received list rows",
+        "fields": [
+          {
+            "id": "field.payment.rows",
+            "name": "Saved payment-received rows",
+            "type": "list",
+            "default": [],
+            "sourceIds": [
+              "source.user.1",
+              "source.user.intakeAnswers"
+            ],
+            "element": {
+              "fields": [
+                {
+                  "id": "registrationNumber",
+                  "name": "Registration number",
+                  "type": "text"
+                },
+                {
+                  "id": "amount",
+                  "name": "Payment-received amount",
+                  "type": "integer",
+                  "unit": "minor currency unit"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.reconciliationResults",
+        "name": "Reconciliation result rows",
+        "fields": [
+          {
+            "id": "field.reconciliation.rows",
+            "name": "Active reconciliation results",
+            "type": "list",
+            "default": [],
+            "sourceIds": [
+              "source.user.1",
+              "source.user.intakeAnswers"
+            ],
+            "element": {
+              "fields": [
+                {
+                  "id": "registrationNumber",
+                  "name": "Registration number",
+                  "type": "text"
+                },
+                {
+                  "id": "outcome",
+                  "name": "Outcome category",
+                  "type": "text"
+                },
+                {
+                  "id": "registrationAmount",
+                  "name": "Registration-side amount",
+                  "type": "integer",
+                  "unit": "minor currency unit"
+                },
+                {
+                  "id": "paymentAmount",
+                  "name": "Payment-received-side amount",
+                  "type": "integer",
+                  "unit": "minor currency unit"
+                },
+                {
+                  "id": "difference",
+                  "name": "Amount difference",
+                  "type": "integer",
+                  "unit": "minor currency unit"
+                },
+                {
+                  "id": "hasRegistration",
+                  "name": "Registration row present",
+                  "type": "bool"
+                },
+                {
+                  "id": "hasPayment",
+                  "name": "Payment-received row present",
+                  "type": "bool"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "After the event ends, compare the \"报名表\" with the \"到账清单\" and expose unmatched rows so they can be identified at a glance.",
+        "objectRefs": [
+          "action.registration.record",
+          "action.payment.record",
+          "action.reconciliation.run",
+          "query.reconciliation.mismatches",
+          "query.reconciliation.results",
+          "entity.registrationRows",
+          "entity.paymentRows",
+          "entity.reconciliationResults"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Classify each comparison outcome into exactly four categories: \"一致\", \"金额不符\", \"只报名\", and \"只到账\".",
+        "objectRefs": [
+          "action.reconciliation.run",
+          "entity.reconciliationResults",
+          "field.reconciliation.rows",
+          "invariant.reconciliation.outcome-categories"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "When the outcome is \"金额不符\", retain both the registration-side amount and the payment-received-side amount plus their difference.",
+        "objectRefs": [
+          "action.reconciliation.run",
+          "entity.reconciliationResults",
+          "field.reconciliation.rows",
+          "invariant.amount-mismatch.retained"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Match rows between the two CSV files by registration number, treating leading zeros as significant.",
+        "objectRefs": [
+          "action.registration.record",
+          "action.payment.record",
+          "action.reconciliation.run",
+          "entity.registrationRows",
+          "entity.paymentRows",
+          "entity.reconciliationResults",
+          "field.registration.rows",
+          "field.payment.rows",
+          "field.reconciliation.rows",
+          "invariant.registration-number.preserved"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.reconciliation",
+      "actionIds": [
+        "action.registration.record",
+        "action.payment.record",
+        "action.reconciliation.run"
+      ],
+      "queryIds": [
+        "query.reconciliation.mismatches",
+        "query.reconciliation.results"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.25",
+        "clause.source.user.intakeAnswers.0.18",
+        "clause.source.user.intakeAnswers.18.33",
+        "clause.source.user.intakeAnswers.34.54"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.reconciliation",
+      "invariantIds": [
+        "invariant.registration-number.preserved",
+        "invariant.amount-mismatch.retained",
+        "invariant.reconciliation.outcome-categories"
+      ],
+      "scenarioIds": [
+        "scenario.reconciliation.four-outcomes-success",
+        "scenario.registration-number.leading-zero-distinction"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.25",
+        "clause.source.user.intakeAnswers.0.18",
+        "clause.source.user.intakeAnswers.18.33",
+        "clause.source.user.intakeAnswers.34.54"
+      ]
+    }
+  ]
+}

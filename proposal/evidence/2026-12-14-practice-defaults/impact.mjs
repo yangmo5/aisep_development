@@ -1,0 +1,25 @@
+// In-memory update only. The two projects are the isolated Studio samples from this experiment.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {practiceImpact} from '../../../code/agent-v1/scripts/practice-impact.mjs';
+const dataRoot=path.resolve(import.meta.dirname,'../../../code/data/studio-practices');
+const rows=JSON.parse(fs.readFileSync(new URL('../../../code/software_engineering_templates/practices/1.0.0.json',import.meta.url)));
+const before=practiceImpact(dataRoot,rows);
+const art=r=>r.projects.find(p=>p.id==='p_20261214_c2e11b');
+const stock=r=>r.projects.find(p=>p.id==='p_20261214_f95396');
+assert.deepEqual(before.changes,[]);assert.equal(art(before).status,'unchanged');assert.equal(art(before).pins.length,2);
+assert.equal(stock(before).status,'no-source-bundle');
+const candidate=structuredClone(rows);
+candidate.find(p=>p.id==='board-move').check[0]+=' 再检查原有卡片。';
+assert.throws(()=>practiceImpact(dataRoot,candidate),/already exists/);
+for(const item of candidate)item.version='1.0.1';
+const after=practiceImpact(dataRoot,candidate);
+assert.deepEqual(after.changes,[{id:'board-move',fields:['check']}]);assert.equal(art(after).status,'review');
+assert.deepEqual(art(after).pins.find(p=>p.id==='board-move').fields,['check']);
+assert.deepEqual(art(after).pins.find(p=>p.id==='form-errors').fields,[]);
+assert.equal(stock(after).status,'no-source-bundle');
+assert.deepEqual(practiceImpact(dataRoot),before);
+const samples=r=>({...r,projects:[art(r),stock(r)]});
+fs.writeFileSync(new URL('impact.json',import.meta.url),JSON.stringify({simulated:true,before:samples(before),candidate:samples(after),sameVersionEditRejected:true,originalRereadUnchanged:true},null,2)+'\n');
+console.log(after.changes,art(after).status,stock(after).status);

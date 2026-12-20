@@ -1,0 +1,71 @@
+{
+  "revision": "current",
+  "id": "print",
+  "mode": "unified",
+  "text": "打印店的订单按待印→印好→取走的顺序走，取走时按实际打印页数收钱，每页 2 元。\n店员操作，取走时录入实际打印页数，页数是正整数。",
+  "started": "2026-12-19T13:09:09.236Z",
+  "model": "deepseek-flash",
+  "effort": "high",
+  "limits": {
+    "timeoutMs": 210000,
+    "maxCalls": 10,
+    "maxTotalTokens": 320000
+  },
+  "calls": [
+    {
+      "n": 1,
+      "hash": "7583b8d05e7ac1c961a00892ec3c329e28b70ed5de98ee5865ecbeafd70cfe5f",
+      "length": 44004,
+      "tag": "workflow.v2.1",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The user",
+      "tokens": 11452,
+      "content": "{\n  \"rules\": {\n    \"title\": \"打印订单\",\n    \"summary\": \"店员新建订单，按待印、印好、取走的顺序推进；确认取走时录入正整数实际页数，系统按每页 2 元自动算出应收金额。\",\n    \"roles\": [\"店员\"],\n    \"tables\": [\n      {\n        \"key\": \"orders\",\n        \"label\": \"订单\",\n        \"read\": [\"店员\"],\n        \"fields\": [\n          { \"key\": \"content\", \"label\": \"打印内容\", \"type\": \"text\", \"default\": \"\" },\n          { \"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"待印\" },\n          { \"key\": \"pages\", \"label\": \"实际打印页数\", \"type\": \"integer\", \"default\": 0 },\n          { \"key\": \"charge\", \"label\": \"应收金额\", \"type\": \"integer\", \"default\": 0 }\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"create\",\n        \"label\": \"新建订单\",\n        \"roles\": [\"店员\"],\n        \"inputs\": [\n          { \"key\": \"content\", \"label\": \"打印内容\", \"type\": \"text\" }\n        ],\n        \"checks\": [\n          { \"when\": \"nonBlank(content)\", \"message\": \"请填写打印内容\" }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"orders\",\n            \"values\": {\n              \"content\": \"content\",\n              \"status\": \"'待印'\",\n              \"pages\": \"0\",\n              \"charge\": \"0\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"markPrinted\",\n        \"label\": \"标记印好\",\n        \"roles\": [\"店员\"],\n        \"inputs\": [\n          { \"key\": \"orderId\", \"label\": \"订单\", \"type\": \"text\", \"ref\": \"orders\" }\n        ],\n        \"checks\": [\n          {\n            \"when\": \"find(orders, r => r.id == orderId).status == '待印'\",\n            \"message\": \"只有待印订单可以标记为印好\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"orders\",\n            \"where\": \"id == orderId\",\n            \"set\": { \"status\": \"'印好'\" }\n          }\n        ]\n      },\n      {\n        \"key\": \"pickup\",\n        \"label\": \"确认取走\",\n        \"roles\": [\"店员\"],\n        \"inputs\": [\n          { \"key\": \"orderId\", \"label\": \"订单\", \"type\": \"text\", \"ref\": \"orders\" },\n          { \"key\": \"actualPages\", \"label\": \"实际打印页数\", \"type\": \"integer\" }\n        ],\n        \"checks\": [\n          {\n            \"when\": \"find(orders, r => r.id == orderId).status == '印好'\",\n            \"message\": \"只有已印好的订单可以确认取走\"\n          },\n          {\n            \"when\": \"actualPages > 0\",\n            \"message\": \"实际打印页数必须是正整数\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"orders\",\n            \"where\": \"id == orderId\",\n            \"set\": {\n              \"status\": \"'取走'\",\n              \"pages\": \"actualPages\",\n              \"charge\": \"actualPages * 2\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"validStatus\",\n        \"label\": \"订单状态只能是待印、印好或取走\",\n        \"when\": \"every(orders, r => r.status == '待印' || r.status == '印好' || r.status == '取走')\"\n      },\n      {\n        \"key\": \"chargeRule\",\n        \"label\": \"取走订单按实际页数每页 2 元计费，未取走订单不计费\",\n        \"when\": \"every(orders, r => (r.status == '取走' && r.pages > 0 && r.charge == r.pages * 2) || ((r.status == '待印' || r.status == '印好') && r.pages == 0 && r.charge == 0))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"完整流程：建单、印好、取走并计费\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"input\": { \"id\": \"o1\", \"content\": \"论文装订稿 3 份\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"markPrinted\",\n            \"input\": { \"orderId\": \"o1\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"pickup\",\n            \"input\": { \"orderId\": \"o1\", \"actualPages\": 12 },\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"未印好不能取走，页数为零也不能取走\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"input\": { \"id\": \"o2\", \"content\": \"海报 20 张\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"pickup\",\n            \"input\": { \"orderId\": \"o2\", \"actualPages\": 8 },\n            \"expect\": \"denied\"\n          },\n          {\n            \"action\": \"markPrinted\",\n            \"input\": { \"orderId\": \"o2\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"pickup\",\n            \"input\": { \"orderId\": \"o2\", \"actualPages\": 0 },\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 8273
+    }
+  ],
+  "turns": [
+    {
+      "status": "prototype",
+      "prompt": "unified/19",
+      "keys": [
+        "draftHash",
+        "attempts",
+        "meta",
+        "blockers",
+        "validation",
+        "narrativeWarnings",
+        "sourceBundleHash",
+        "sources",
+        "readiness",
+        "title",
+        "summary",
+        "repaired",
+        "sourceBundle",
+        "message"
+      ],
+      "ms": 9009
+    }
+  ],
+  "pid": "p_20261219_b5d1da",
+  "actions": [
+    [
+      "action.rules.create",
+      "新建订单"
+    ],
+    [
+      "action.rules.markPrinted",
+      "标记印好"
+    ],
+    [
+      "action.rules.pickup",
+      "确认取走"
+    ]
+  ],
+  "space": "space.llm.rules",
+  "roles": [
+    "店员"
+  ],
+  "businessCheck": null,
+  "ms": 9065,
+  "knownTokens": 11452
+}

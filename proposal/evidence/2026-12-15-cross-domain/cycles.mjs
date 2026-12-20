@@ -1,0 +1,26 @@
+import {launch} from './kit.mjs';import {trial} from './browser.mjs';import assert from 'node:assert/strict';
+const [tag,keys='G03,G11',mode='local']=process.argv.slice(2);const browser=await launch(),live=mode==='--live';
+try{for(const key of keys.split(',')){
+ const claim=key==='G03';await trial({tag,key,browser,arm:claim?'cycle4':'cycle3',source:'answer',width:claim?1440:1280,height:claim?900:800,live,timeout:mode==='red'?1250:9500},async({p,loc,find,state,shot,step,submit,ready,feedback,c,api})=>{
+ const f=k=>find('cy-'+k),root=f('view'),fill=async obj=>{for(const [k,v] of Object.entries(obj)){const field=root.locator(`[name="${k}"]`);if(k==='level')await field.selectOption(v);else await field.fill(String(v));}},click=k=>f(k).click(),hash=async()=>(await state()).worldHash;
+ const role=async name=>{let s=await submit(()=>loc('.studio-bp-role select:visible').selectOption('role.'+name));assert.equal(s.roleId,'role.'+name.split('#')[0]);await root.waitFor();return s;};
+ const save=async(k,denied=false)=>{const prev=await hash(),s=await submit(()=>click(k));assert.equal(s.last.status,denied?'denied':'allowed');if(denied)assert.equal(await hash(),prev);return s.surface;};
+ const reload=async()=>{await p.reload();await ready();await root.waitFor();};
+ const change=async()=>{const old=await hash();await feedback(c.feedback,async()=>{await find('surface-apply').waitFor({timeout:130000});await shot('preview');assert.equal(await hash(),old);await find('surface-apply').click();await find('surface-apply').waitFor({state:'hidden'});await ready();await root.waitFor();assert.equal(await hash(),old);});};
+ async function forbidden(name,row){const s=await state();const input=Object.fromEntries(Object.entries(row).map(([k,v])=>[name+'.'+k,v]));const reply=await p.request.post(api,{data:{kind:'command',roleId:s.roleId,participant:s.participant,actionId:'action.interaction.'+name,version:s.version,expectedRevision:s.revision,requestId:crypto.randomUUID(),input}});assert.equal(reply.status(),200);assert.equal((await reply.json()).last.status,'denied');assert.equal(await hash(),s.worldHash);await reload();}
+ await root.waitFor();assert.equal((await state()).flowCheck.status,'passed');
+ if(claim){
+  const report={title:'战斗结算卡住',area:'战斗',detail:'点击结束回合',date:'2026-05-07',edition:'0.3.2',level:'严重',by:'小周'};
+  await fill(report);const post=await save('report');assert.equal(post.rows[0].id,'BUG-0001');assert.equal(post.rows[0].status,'open');
+  await role('worker');await fill({by:'阿凯'});const assigned=await save('claim0');assert.equal(assigned.rows[0].assignee,'阿凯');
+  await role('worker#2');await fill({by:'小梁'});await forbidden('claim',{id:'BUG-0001',event:crypto.randomUUID(),by:'小梁'});assert.equal((await state()).surface.rows[0].assignee,'阿凯');await shot('taken');step('Only the first of two worker identities owns BUG-0001');
+  await role('worker');await fill({body0:'修正计分',version0:'0.3.3'});const submitted=await save('submit0');assert.equal(submitted.rows[0].status,'pending');assert.equal(submitted.events.length,2);
+  await forbidden('review',{id:'BUG-0001',by:'阿凯',reason:'',edition:'0.3.3',passed:true,event:crypto.randomUUID()});assert.equal(await f('accept0').count(),0);assert.deepEqual((await state()).surface,submitted);step('No review control for worker. Service refuses self-closure without appending an event');
+  if(live){await change();assert.equal(await f('total').innerText(),'2');await role('owner');await fill({...report,level:'阻断',title:'第二个问题'});await save('report');assert.equal(await f('total').innerText(),'5');await fill({version0:'0.3.3',by:'小周'});const checked=await save('accept0');assert.equal(checked.rows[0].closedBy,'小周');assert.equal(checked.rows[1].id,'BUG-0002');assert.equal(checked.events[1].body,'修正计分');await reload();assert.equal(await f('total').innerText(),'3');await shot('score');step('Open scores 2 → 5 → 3. All previous resolution notes remain');}
+ }else{
+  await fill({name:'4月东塘观察',segment:'S2'});await save('group');await role('author');const sample={title:'白鹭',at:'07:15',quantity:3,by:'小林'};await fill(sample);await save('observe');await role('reviewer');await fill({by:'阿岚'});await save('accept0');assert.equal(await f('total').innerText(),'1 · 3 只');step('One approved sighting with 3 individuals in S2');
+  await role('author#2');await fill({...sample,quantity:2,by:'小陈'});await save('observe',true);assert.equal(await root.locator('[name=title]').inputValue(),'白鹭');await shot('duplicate');await reload();assert.equal(await f('total').innerText(),'1 · 3 只');step('Second recorder cannot double count. Refused values preserved');
+  if(live){await change();await role('author');await fill({...sample,at:'07:40',title:'池鹭',quantity:1});await save('observe');assert.equal(await f('total').innerText(),'1 · 3 只');await role('owner');const closed=await save('close');await role('author#2');await forbidden('observe',{id:'third',batch:closed.groups[0].id,at:480,title:'夜鹭',quantity:1,by:'小陈',note:''});await role('reviewer');await fill({by:'阿岚'});await save('accept1');await reload();assert.equal(await f('total').innerText(),'2 · 4 只');await shot('closed');step('Close intake. Third entry blocked at service. Pending item approved. Total 2 entries and 4 individuals');}
+ }
+ });
+}}finally{await browser.close();}

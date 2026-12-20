@@ -1,0 +1,164 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Local sheet-metal rectangle placement, rotation, overlap and utilization tool",
+    "summary": "A local tool for placing and rotating rectangular parts on one sheet, with immediate overlap and material-utilization feedback.",
+    "scope": {
+      "description": "The local sheet-metal placement tool supports dragging and rotating rectangular parts on a sheet and immediately reporting overlap and material utilization only within the local tool."
+    },
+    "entities": [
+      {
+        "id": "entity.sheetLayout",
+        "name": "Sheet layout",
+        "fields": [
+          {
+            "id": "field.sheet.width",
+            "name": "Sheet width",
+            "type": "integer",
+            "default": 0,
+            "minimum": 0
+          },
+          {
+            "id": "field.sheet.height",
+            "name": "Sheet height",
+            "type": "integer",
+            "default": 0,
+            "minimum": 0
+          },
+          {
+            "id": "field.sheet.parts",
+            "name": "Placed rectangular parts",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "partId",
+                  "name": "Part identifier",
+                  "type": "text"
+                },
+                {
+                  "id": "width",
+                  "name": "Current bounding width",
+                  "type": "integer"
+                },
+                {
+                  "id": "height",
+                  "name": "Current bounding height",
+                  "type": "integer"
+                },
+                {
+                  "id": "x",
+                  "name": "Left coordinate of rotated bounding rectangle",
+                  "type": "integer"
+                },
+                {
+                  "id": "y",
+                  "name": "Top coordinate of rotated bounding rectangle",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [],
+    "policyFacts": [],
+    "capabilities": [],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "notes": [
+      "A part's stored x and y values always denote the top-left corner of its current rotated outer bounding rectangle; stored width and height are that rectangle's current dimensions.",
+      "Rotation exchanges the selected part's stored width and height and leaves its stored x and y unchanged; no separate angle value is stored.",
+      "Overlap means the interiors intersect with positive area. Contact along a shared edge or at only one corner is legal and is not overlap.",
+      "Proposed utilization calculation: total area of placed rectangular parts divided by configured sheet area. Sheet width and height are configured before placement because the source specifies neither a sheet size nor a unit.",
+      "The stable partId key selects a placed rectangle for move and rotate operations; it is an implementation identifier, not a source-specified label. Coordinates and dimensions are stored as integers in the tool's chosen unit."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "I am helping at a friend's small sheet-metal processing shop, and I want to make a small local tool that can directly drag rectangular parts on the sheet and rotate them, and immediately see whether there is overlap and the material utilization rate.",
+        "objectRefs": [
+          "entity.sheetLayout",
+          "action.sheet.configure",
+          "action.part.add",
+          "action.part.move",
+          "action.part.rotate",
+          "query.layout.feedback",
+          "scenario.layout.drag-rotate-feedback"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "Coordinates always refer to the top-left corner of the rotated outer bounding rectangle; rotation only swaps width and height and leaves x and y unchanged.",
+        "objectRefs": [
+          "entity.sheetLayout",
+          "action.part.add",
+          "action.part.move",
+          "action.part.rotate",
+          "invariant.part.rotated-bounding-origin",
+          "invariant.part.rotation-swap-keep-position"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "Sharing an edge or touching only at one corner is legal and does not count as overlap.",
+        "objectRefs": [
+          "entity.sheetLayout",
+          "query.layout.feedback",
+          "invariant.contact.not-overlap",
+          "scenario.contact.allowed",
+          "scenario.overlap.interior"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.sheet-layout",
+      "actionIds": [
+        "action.sheet.configure",
+        "action.part.add",
+        "action.part.move",
+        "action.part.rotate"
+      ],
+      "queryIds": [
+        "query.layout.feedback"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.55",
+        "clause.source.user.intakeAnswers.0.33",
+        "clause.source.user.intakeAnswers.33.52"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.sheet-layout",
+      "invariantIds": [
+        "invariant.part.rotated-bounding-origin",
+        "invariant.part.rotation-swap-keep-position",
+        "invariant.contact.not-overlap"
+      ],
+      "scenarioIds": [
+        "scenario.layout.drag-rotate-feedback",
+        "scenario.contact.allowed",
+        "scenario.overlap.interior"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.55",
+        "clause.source.user.intakeAnswers.0.33",
+        "clause.source.user.intakeAnswers.33.52"
+      ]
+    }
+  ]
+}

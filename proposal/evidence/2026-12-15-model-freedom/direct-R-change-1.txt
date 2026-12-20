@@ -1,0 +1,894 @@
+这是更新后的失物认领台HTML原型，访客默认只看到待认领的物品，值班员仍能查看全部。
+```html
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>失物认领台</title>
+<style>
+  :root{
+    --blue:#2563eb;
+    --green:#16a34a;
+    --ink:#1f2937;
+    --muted:#6b7280;
+    --line:#e5e7eb;
+    --bg:#f4f6fa;
+  }
+  *{box-sizing:border-box;}
+  [hidden]{display:none!important;}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:var(--bg);
+    color:var(--ink);
+    font-size:14px;
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* 顶栏 */
+  .topbar{
+    position:sticky;top:0;z-index:20;
+    display:flex;align-items:center;justify-content:space-between;gap:16px;
+    padding:14px 24px;background:#fff;border-bottom:1px solid var(--line);
+    box-shadow:0 1px 4px rgba(15,23,42,.04);
+    flex-wrap:wrap;
+  }
+  .brand{display:flex;align-items:center;gap:12px;}
+  .logo{
+    width:42px;height:42px;border-radius:12px;
+    background:linear-gradient(135deg,#2563eb,#4f8ef7);
+    color:#fff;display:flex;align-items:center;justify-content:center;
+    font-size:18px;font-weight:700;box-shadow:0 4px 10px rgba(37,99,235,.28);
+  }
+  .brand h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.3px;}
+  .brand p{margin:0;font-size:12px;color:var(--muted);}
+  .role-wrap{display:flex;align-items:center;gap:10px;}
+  .role-wrap .lbl{font-size:12px;color:var(--muted);}
+  .segmented{display:inline-flex;background:#eef2f7;border-radius:10px;padding:3px;gap:2px;}
+  .segmented button{
+    border:0;background:transparent;padding:7px 16px;border-radius:8px;
+    font-size:14px;color:#475569;cursor:pointer;font-weight:500;
+    transition:.15s;font-family:inherit;
+  }
+  .segmented button.active{
+    background:#fff;color:var(--blue);font-weight:600;
+    box-shadow:0 1px 3px rgba(15,23,42,.12);
+  }
+
+  /* 主体 */
+  main{max-width:1160px;margin:0 auto;padding:24px 24px 32px;}
+  .toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px;}
+  .search{position:relative;flex:1;min-width:220px;}
+  .search input{
+    width:100%;padding:10px 14px 10px 38px;border:1px solid var(--line);
+    border-radius:10px;background:#fff;font-size:14px;outline:none;
+    transition:.15s;font-family:inherit;color:var(--ink);
+  }
+  .search input:focus{border-color:#93c5fd;box-shadow:0 0 0 3px rgba(37,99,235,.12);}
+  .search .ico{position:absolute;left:13px;top:50%;transform:translateY(-50%);color:#9ca3af;font-size:14px;line-height:1;}
+  .filters{
+    display:inline-flex;gap:6px;background:#fff;border:1px solid var(--line);
+    border-radius:10px;padding:4px;
+  }
+  .filters button{
+    border:0;background:transparent;padding:6px 14px;border-radius:7px;
+    cursor:pointer;font-size:13px;color:#475569;transition:.15s;font-family:inherit;
+  }
+  .filters button.active{background:#eef4ff;color:var(--blue);font-weight:600;}
+
+  .btn{
+    border:0;border-radius:9px;padding:9px 16px;font-size:14px;cursor:pointer;
+    font-weight:600;transition:.15s;font-family:inherit;white-space:nowrap;
+  }
+  .btn.primary{background:var(--blue);color:#fff;box-shadow:0 2px 8px rgba(37,99,235,.25);}
+  .btn.primary:hover{background:#1d4ed8;}
+  .btn.success{background:#16a34a;color:#fff;box-shadow:0 2px 8px rgba(22,163,74,.22);}
+  .btn.success:hover{background:#15803d;}
+  .btn.ghost{background:#f1f5f9;color:#475569;}
+  .btn.ghost:hover{background:#e2e8f0;}
+  .btn.sm{padding:6px 12px;font-size:13px;}
+  .btn.link{background:transparent;color:var(--blue);padding:6px 4px;font-weight:500;}
+  .btn.link:hover{text-decoration:underline;}
+
+  .hint{
+    display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:10px;
+    font-size:13px;margin-bottom:16px;
+    background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;
+  }
+  .hint.staff{background:#eff6ff;border-color:#bfdbfe;color:#1e40af;}
+
+  .stats{
+    display:flex;gap:22px;font-size:13px;color:var(--muted);
+    margin-bottom:16px;flex-wrap:wrap;align-items:baseline;
+  }
+  .stats b{color:var(--ink);font-size:15px;font-weight:700;}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;}
+  .card{
+    background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;
+    display:flex;flex-direction:column;gap:10px;transition:.18s;cursor:pointer;
+  }
+  .card:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(15,23,42,.08);border-color:#dbeafe;}
+  .card.claimed{background:#fafbfc;opacity:.8;}
+  .card-top{display:flex;justify-content:space-between;align-items:center;gap:8px;}
+  .tag{font-size:12px;padding:3px 9px;border-radius:6px;background:#eef2ff;color:#4338ca;white-space:nowrap;}
+  .status{font-size:12px;padding:3px 9px;border-radius:6px;font-weight:600;white-space:nowrap;}
+  .status.unclaimed{background:#dcfce7;color:#15803d;}
+  .status.claimed{background:#f1f5f9;color:#64748b;}
+  .card h3{margin:0;font-size:16px;font-weight:700;line-height:1.4;}
+  .desc{
+    margin:0;font-size:13px;color:var(--muted);
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+    min-height:20px;
+  }
+  .meta{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:5px;font-size:13px;color:#475569;}
+  .meta li{display:flex;gap:8px;align-items:flex-start;}
+  .meta li .ic{flex:0 0 16px;text-align:center;opacity:.85;}
+  .card-foot{
+    margin-top:auto;padding-top:10px;border-top:1px dashed var(--line);
+    display:flex;justify-content:space-between;align-items:center;gap:8px;
+  }
+
+  .empty{text-align:center;padding:60px 20px;color:var(--muted);}
+  .empty .big{font-size:44px;opacity:.3;line-height:1;}
+  .empty p{margin:12px 0 0;font-size:14px;}
+
+  /* 弹窗 */
+  .modal{
+    position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:50;
+    display:flex;align-items:center;justify-content:center;padding:20px;
+    backdrop-filter:blur(2px);animation:fade .15s ease;
+  }
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  .modal-card{
+    background:#fff;border-radius:16px;width:min(560px,100%);max-height:88vh;overflow:auto;
+    padding:22px;box-shadow:0 24px 60px rgba(15,23,42,.25);animation:pop .18s ease;
+  }
+  @keyframes pop{from{transform:translateY(10px) scale(.98);opacity:0}to{transform:none;opacity:1}}
+  .modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;}
+  .modal-head h2{margin:0;font-size:17px;font-weight:700;}
+  .icon-btn{
+    border:0;background:#f1f5f9;width:30px;height:30px;border-radius:8px;
+    cursor:pointer;color:#64748b;font-size:13px;line-height:1;transition:.15s;font-family:inherit;
+  }
+  .icon-btn:hover{background:#e2e8f0;}
+
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+  .form-grid label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#374151;font-weight:500;}
+  .form-grid .full{grid-column:1 / -1;}
+  .form-grid input,.form-grid select,.form-grid textarea{
+    font-family:inherit;font-size:14px;padding:9px 12px;border:1px solid var(--line);
+    border-radius:9px;outline:none;transition:.15s;color:var(--ink);background:#fff;width:100%;
+  }
+  .form-grid textarea{resize:vertical;min-height:64px;}
+  .form-grid input:focus,.form-grid select:focus,.form-grid textarea:focus{
+    border-color:#93c5fd;box-shadow:0 0 0 3px rgba(37,99,235,.12);
+  }
+  .form-grid em{color:#dc2626;font-style:normal;}
+  .modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px;}
+  .modal-sub{font-size:13px;color:var(--muted);margin:0 0 14px;}
+
+  .detail-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;}
+  .detail-head h2{margin:0;font-size:18px;font-weight:700;}
+  .detail-sub{font-size:12px;color:var(--muted);margin-top:2px;}
+  .detail-list{
+    display:grid;grid-template-columns:84px 1fr;gap:10px 14px;
+    margin:16px 0;font-size:14px;
+  }
+  .detail-list dt{color:var(--muted);font-weight:400;}
+  .detail-list dd{margin:0;word-break:break-word;}
+
+  #toast{
+    position:fixed;left:50%;bottom:32px;transform:translate(-50%,20px);
+    background:#1f2937;color:#fff;padding:10px 20px;border-radius:10px;
+    font-size:14px;opacity:0;pointer-events:none;transition:.25s;z-index:80;
+    box-shadow:0 10px 30px rgba(15,23,42,.25);max-width:80vw;text-align:center;
+  }
+  #toast.show{opacity:1;transform:translate(-50%,0);}
+
+  footer{
+    max-width:1160px;margin:0 auto;padding:0 24px 40px;
+    display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+    font-size:12px;color:#94a3b8;
+  }
+  footer .reset{
+    border:0;background:transparent;color:#94a3b8;cursor:pointer;font-size:12px;
+    text-decoration:underline;font-family:inherit;padding:0;
+  }
+  footer .reset:hover{color:#ef4444;}
+
+  @media (max-width:640px){
+    .topbar{padding:12px 16px;}
+    main{padding:18px 16px 28px;}
+    .form-grid{grid-template-columns:1fr;}
+    .role-wrap .lbl{display:none;}
+    .detail-list{grid-template-columns:72px 1fr;font-size:13px;}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">失</div>
+    <div>
+      <h1>失物认领台</h1>
+      <p>社区服务中心 · 值班台</p>
+    </div>
+  </div>
+  <div class="role-wrap">
+    <span class="lbl">当前身份</span>
+    <div class="segmented" id="roleSwitch">
+      <button type="button" data-role="visitor" class="active">访客</button>
+      <button type="button" data-role="staff">值班员</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="toolbar">
+    <div class="search">
+      <span class="ico">🔍</span>
+      <input id="searchInput" type="search" placeholder="搜索物品名称、拾获地点、编号或描述…" autocomplete="off">
+    </div>
+    <div class="filters" id="statusFilter">
+      <button type="button" data-status="all" class="active">全部</button>
+      <button type="button" data-status="unclaimed">待认领</button>
+      <button type="button" data-status="claimed">已领走</button>
+    </div>
+    <button type="button" class="btn primary" id="btnAdd" hidden>＋ 登记失物</button>
+  </div>
+
+  <div class="hint" id="roleHint"></div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="grid" id="list"></div>
+
+  <div class="empty" id="empty" hidden>
+    <div class="big">🗂️</div>
+    <p id="emptyText">暂无符合条件的失物记录</p>
+  </div>
+</main>
+
+<footer>
+  <span>数据保存在本机浏览器中，刷新后仍可保留。</span>
+  <button type="button" class="reset" id="btnReset" hidden>重置演示数据</button>
+</footer>
+
+<!-- 登记失物 -->
+<div class="modal" id="addModal" hidden>
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>登记失物</h2>
+      <button type="button" class="icon-btn" data-close aria-label="关闭">✕</button>
+    </div>
+    <form id="addForm" class="form-grid" novalidate>
+      <label class="full">物品名称 <em>*</em>
+        <input name="name" maxlength="40" placeholder="例如：黑色皮质钱包" required>
+      </label>
+      <label>物品分类
+        <select name="category" id="categorySelect"></select>
+      </label>
+      <label>拾获地点 <em>*</em>
+        <input name="location" maxlength="40" placeholder="例如：图书馆二楼自习区" required>
+      </label>
+      <label>拾获时间
+        <input type="datetime-local" name="foundAt">
+      </label>
+      <label>存放位置
+        <input name="storage" maxlength="20" placeholder="例如：A柜 2号">
+      </label>
+      <label class="full">物品描述
+        <textarea name="description" maxlength="200" placeholder="颜色、特征、内含物品等，便于失主辨认"></textarea>
+      </label>
+      <label class="full">领取联系
+        <input name="contact" maxlength="60" placeholder="例如：值班台 020-8888 1234">
+      </label>
+      <div class="modal-actions full">
+        <button type="button" class="btn ghost" data-close>取消</button>
+        <button type="submit" class="btn primary">保存登记</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 标记已领走 -->
+<div class="modal" id="claimModal" hidden>
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>标记已领走</h2>
+      <button type="button" class="icon-btn" data-close aria-label="关闭">✕</button>
+    </div>
+    <p class="modal-sub" id="claimTarget"></p>
+    <form id="claimForm" class="form-grid" novalidate>
+      <label>领取人姓名 <em>*</em>
+        <input name="claimant" maxlength="20" placeholder="请核对本人身份" required>
+      </label>
+      <label>证件号后四位
+        <input name="idLast4" maxlength="4" placeholder="例如：1234">
+      </label>
+      <label class="full">领取时间 <em>*</em>
+        <input type="datetime-local" name="claimedAt" required>
+      </label>
+      <label class="full">备注
+        <textarea name="note" maxlength="120" placeholder="例如：本人凭身份证领取，已核对照片"></textarea>
+      </label>
+      <div class="modal-actions full">
+        <button type="button" class="btn ghost" data-close>取消</button>
+        <button type="submit" class="btn success">确认领走</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 详情 -->
+<div class="modal" id="detailModal" hidden>
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>失物详情</h2>
+      <button type="button" class="icon-btn" data-close aria-label="关闭">✕</button>
+    </div>
+    <div id="detailBody"></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var STORAGE_KEY = 'lost_found_desk_v1';
+  var CATEGORIES = ['钱包/证件', '电子产品', '日用品', '包袋', '钥匙', '书籍文具', '其他'];
+
+  function iso(y, m, d, h, mi) {
+    return new Date(y, m - 1, d, h, mi, 0, 0).toISOString();
+  }
+
+  var SEED_ITEMS = [
+    {
+      id: 'LF-1001', name: '黑色皮质钱包', category: '钱包/证件',
+      location: '图书馆二楼自习区', foundAt: iso(2025, 6, 11, 9, 20),
+      description: '内有校园卡一张与少量现金，无照片类证件。',
+      storage: 'A柜 2号', contact: '值班台 020-8888 1234',
+      status: 'unclaimed', createdAt: iso(2025, 6, 11, 9, 45)
+    },
+    {
+      id: 'LF-1002', name: '蓝色折叠雨伞', category: '日用品',
+      location: '食堂一楼入口', foundAt: iso(2025, 6, 12, 12, 40),
+      description: '长柄自动伞，手柄处有一小块磨损。',
+      storage: 'B柜 1号', contact: '值班台 020-8888 1234',
+      status: 'unclaimed', createdAt: iso(2025, 6, 12, 13, 10)
+    },
+    {
+      id: 'LF-1003', name: '白色无线耳机盒', category: '电子产品',
+      location: '体育馆更衣室', foundAt: iso(2025, 6, 10, 18, 5),
+      description: '仅有右耳耳机，充电盒表面有划痕。',
+      storage: 'A柜 5号', contact: '值班台 020-8888 1234',
+      status: 'unclaimed', createdAt: iso(2025, 6, 10, 18, 40)
+    },
+    {
+      id: 'LF-1004', name: '学生证（陈同学）', category: '钱包/证件',
+      location: '教学楼B栋305', foundAt: iso(2025, 6, 9, 15, 30),
+      description: '姓名与照片清晰，已由本人凭身份证领走。',
+      storage: 'A柜 1号', contact: '值班台 020-8888 1234',
+      status: 'claimed', claimant: '陈同学', idLast4: '4821',
+      claimedAt: iso(2025, 6, 9, 17, 10),
+      claimNote: '本人凭身份证领取，已核对照片。',
+      createdAt: iso(2025, 6, 9, 15, 50)
+    },
+    {
+      id: 'LF-1005', name: '银色保温杯', category: '日用品',
+      location: '办公楼一楼大厅', foundAt: iso(2025, 6, 8, 8, 50),
+      description: '杯身贴有姓名贴（已遮挡处理），容量约 500ml。',
+      storage: 'B柜 3号', contact: '值班台 020-8888 1234',
+      status: 'unclaimed', createdAt: iso(2025, 6, 8, 9, 20)
+    },
+    {
+      id: 'LF-1006', name: '黑色双肩包', category: '包袋',
+      location: '南门公交站台', foundAt: iso(2025, 6, 7, 19, 15),
+      description: '内有几本教材与一根充电线，无贵重物品。',
+      storage: 'C柜 1号', contact: '值班台 020-8888 1234',
+      status: 'unclaimed', createdAt: iso(2025, 6, 7, 19, 40)
+    },
+    {
+      id: 'LF-1007', name: '钥匙串（红色挂饰）', category: '钥匙',
+      location: '南区停车场', foundAt: iso(2025, 6, 5, 11, 0),
+      description: '含电动车钥匙一把、门禁卡一张。',
+      storage: 'A柜 4号', contact: '值班台 020-8888 1234',
+      status: 'claimed', claimant: '李女士', idLast4: '0937',
+      claimedAt: iso(2025, 6, 5, 14, 20),
+      claimNote: '已核对挂饰特征后领取。',
+      createdAt: iso(2025, 6, 5, 11, 20)
+    }
+  ];
+
+  /* ---------- 状态 ---------- */
+  var state = loadState();
+
+  function loadState() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        var data = JSON.parse(raw);
+        if (data && Array.isArray(data.items)) {
+          return {
+            role: data.role === 'staff' ? 'staff' : 'visitor',
+            items: data.items,
+            filter: 'all',
+            query: ''
+          };
+        }
+      }
+    } catch (e) {
+      console.warn('读取本地数据失败', e);
+    }
+    return {
+      role: 'visitor',
+      items: JSON.parse(JSON.stringify(SEED_ITEMS)),
+      filter: 'all',
+      query: ''
+    };
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        role: state.role,
+        items: state.items
+      }));
+    } catch (e) {
+      console.warn('保存本地数据失败', e);
+    }
+  }
+
+  /* ---------- 工具 ---------- */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  function fmt(isoStr) {
+    if (!isoStr) return '—';
+    var d = new Date(isoStr);
+    if (isNaN(d.getTime())) return String(isoStr);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+      ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function nowLocalInput() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+      'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  /* 访客强制只看待认领，值班员按界面筛选 */
+  function effectiveFilter() {
+    return state.role === 'visitor' ? 'unclaimed' : state.filter;
+  }
+
+  /* ---------- DOM ---------- */
+  var roleSwitch = document.getElementById('roleSwitch');
+  var searchInput = document.getElementById('searchInput');
+  var statusFilter = document.getElementById('statusFilter');
+  var btnAdd = document.getElementById('btnAdd');
+  var roleHint = document.getElementById('roleHint');
+  var statsEl = document.getElementById('stats');
+  var listEl = document.getElementById('list');
+  var emptyEl = document.getElementById('empty');
+  var emptyText = document.getElementById('emptyText');
+  var btnReset = document.getElementById('btnReset');
+  var toastEl = document.getElementById('toast');
+
+  var addModal = document.getElementById('addModal');
+  var addForm = document.getElementById('addForm');
+  var categorySelect = document.getElementById('categorySelect');
+
+  var claimModal = document.getElementById('claimModal');
+  var claimForm = document.getElementById('claimForm');
+  var claimTarget = document.getElementById('claimTarget');
+
+  var detailModal = document.getElementById('detailModal');
+  var detailBody = document.getElementById('detailBody');
+
+  var claimTargetId = null;
+
+  /* 分类下拉 */
+  CATEGORIES.forEach(function (c) {
+    var opt = document.createElement('option');
+    opt.value = c;
+    opt.textContent = c;
+    categorySelect.appendChild(opt);
+  });
+
+  /* ---------- 提示 ---------- */
+  var toastTimer = null;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      toastEl.classList.remove('show');
+    }, 2200);
+  }
+
+  /* ---------- 弹窗 ---------- */
+  function openModal(el) { el.hidden = false; }
+  function closeModal(el) { el.hidden = true; }
+  function closeAllModals() {
+    document.querySelectorAll('.modal').forEach(function (m) { m.hidden = true; });
+  }
+
+  /* ---------- 渲染 ---------- */
+  function filteredItems() {
+    var q = state.query.trim().toLowerCase();
+    var f = effectiveFilter();
+    var arr = state.items.filter(function (it) {
+      if (f !== 'all' && it.status !== f) return false;
+      if (!q) return true;
+      var hay = [it.name, it.category, it.location, it.description, it.id, it.storage, it.claimant]
+        .join(' ').toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+    arr.sort(function (a, b) {
+      if (a.status !== b.status) return a.status === 'unclaimed' ? -1 : 1;
+      return new Date(b.foundAt) - new Date(a.foundAt);
+    });
+    return arr;
+  }
+
+  function cardHtml(it) {
+    var claimed = it.status === 'claimed';
+    var claimLine = claimed
+      ? '<li><span class="ic">✅</span>' + esc(it.claimant || '—') + ' 于 ' + fmt(it.claimedAt) + ' 领走</li>'
+      : '';
+    var actionBtn = (state.role === 'staff' && !claimed)
+      ? '<button type="button" class="btn success sm" data-action="claim" data-id="' + esc(it.id) + '">标记已领走</button>'
+      : '';
+
+    return '' +
+      '<article class="card' + (claimed ? ' claimed' : '') + '" data-id="' + esc(it.id) + '">' +
+        '<div class="card-top">' +
+          '<span class="tag">' + esc(it.category) + '</span>' +
+          '<span class="status ' + it.status + '">' + (claimed ? '已领走' : '待认领') + '</span>' +
+        '</div>' +
+        '<h3>' + esc(it.name) + '</h3>' +
+        '<p class="desc">' + esc(it.description || '暂无描述') + '</p>' +
+        '<ul class="meta">' +
+          '<li><span class="ic">📍</span>' + esc(it.location) + '</li>' +
+          '<li><span class="ic">🕘</span>' + fmt(it.foundAt) + '</li>' +
+          '<li><span class="ic">📦</span>存放：' + esc(it.storage || '待整理') + '</li>' +
+          '<li><span class="ic">🔖</span>编号：' + esc(it.id) + '</li>' +
+          claimLine +
+        '</ul>' +
+        '<div class="card-foot">' +
+          '<button type="button" class="btn link" data-action="detail" data-id="' + esc(it.id) + '">查看详情</button>' +
+          actionBtn +
+        '</div>' +
+      '</article>';
+  }
+
+  function render() {
+    var f = effectiveFilter();
+
+    /* 身份按钮 */
+    Array.prototype.forEach.call(roleSwitch.querySelectorAll('button'), function (b) {
+      b.classList.toggle('active', b.dataset.role === state.role);
+    });
+
+    /* 筛选按钮：访客仅保留「待认领」 */
+    Array.prototype.forEach.call(statusFilter.querySelectorAll('button'), function (b) {
+      var hideForVisitor = state.role === 'visitor' && b.dataset.status !== 'unclaimed';
+      b.hidden = hideForVisitor;
+      b.classList.toggle('active', b.dataset.status === f);
+    });
+
+    /* 登记按钮权限 */
+    btnAdd.hidden = state.role !== 'staff';
+    btnReset.hidden = state.role !== 'staff';
+
+    /* 提示条 */
+    if (state.role === 'staff') {
+      roleHint.className = 'hint staff';
+      roleHint.innerHTML = '<span>🛠️</span><span>值班员模式：可查看全部失物，登记新失物、标记已领走，操作会立即生效并保存。</span>';
+    } else {
+      roleHint.className = 'hint';
+      roleHint.innerHTML = '<span>🔒</span><span>访客模式：仅显示待认领的失物。登记失物、标记已领走需切换为值班员身份。</span>';
+    }
+
+    /* 统计 */
+    var total = state.items.length;
+    var unclaimed = state.items.filter(function (i) { return i.status === 'unclaimed'; }).length;
+    var claimed = total - unclaimed;
+    if (state.role === 'staff') {
+      statsEl.innerHTML =
+        '<span>待认领 <b>' + unclaimed + '</b> 件</span>' +
+        '<span>已领走 <b>' + claimed + '</b> 件</span>' +
+        '<span>共 <b>' + total + '</b> 件</span>';
+    } else {
+      statsEl.innerHTML = '<span>待认领 <b>' + unclaimed + '</b> 件</span>';
+    }
+
+    /* 列表 */
+    var items = filteredItems();
+    listEl.innerHTML = items.map(cardHtml).join('');
+    emptyEl.hidden = items.length > 0;
+    if (items.length === 0) {
+      if (state.query.trim()) {
+        emptyText.textContent = '没有找到匹配「' + state.query.trim() + '」的失物';
+      } else if (f === 'unclaimed') {
+        emptyText.textContent = '当前没有待认领的失物';
+      } else if (f === 'claimed') {
+        emptyText.textContent = '还没有已领走的失物记录';
+      } else {
+        emptyText.textContent = '暂无失物记录';
+      }
+    }
+  }
+
+  /* ---------- 详情 ---------- */
+  function openDetail(id) {
+    var it = state.items.find(function (i) { return i.id === id; });
+    if (!it) return;
+    if (state.role === 'visitor' && it.status === 'claimed') {
+      toast('该失物已领走，访客不可查看');
+      return;
+    }
+    var claimed = it.status === 'claimed';
+
+    var rows = '' +
+      '<dt>拾获地点</dt><dd>' + esc(it.location) + '</dd>' +
+      '<dt>拾获时间</dt><dd>' + fmt(it.foundAt) + '</dd>' +
+      '<dt>存放位置</dt><dd>' + esc(it.storage || '待整理') + '</dd>' +
+      '<dt>物品描述</dt><dd>' + esc(it.description || '暂无描述') + '</dd>' +
+      '<dt>领取联系</dt><dd>' + esc(it.contact || '值班台') + '</dd>';
+
+    if (claimed) {
+      rows +=
+        '<dt>领取人</dt><dd>' + esc(it.claimant || '—') +
+          (it.idLast4 ? '（证件尾号 ' + esc(it.idLast4) + '）' : '') + '</dd>' +
+        '<dt>领取时间</dt><dd>' + fmt(it.claimedAt) + '</dd>' +
+        (it.claimNote ? '<dt>领取备注</dt><dd>' + esc(it.claimNote) + '</dd>' : '');
+    }
+
+    var claimBtn = (state.role === 'staff' && !claimed)
+      ? '<button type="button" class="btn success" data-action="claim" data-id="' + esc(it.id) + '">标记已领走</button>'
+      : '';
+
+    detailBody.innerHTML = '' +
+      '<div class="detail-head">' +
+        '<div>' +
+          '<h2>' + esc(it.name) + '</h2>' +
+          '<div class="detail-sub">编号 ' + esc(it.id) + ' · ' + esc(it.category) + '</div>' +
+        '</div>' +
+        '<span class="status ' + it.status + '">' + (claimed ? '已领走' : '待认领') + '</span>' +
+      '</div>' +
+      '<dl class="detail-list">' + rows + '</dl>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn ghost" data-close>关闭</button>' +
+        claimBtn +
+      '</div>';
+
+    openModal(detailModal);
+  }
+
+  /* ---------- 登记 ---------- */
+  function openAdd() {
+    if (state.role !== 'staff') {
+      toast('仅值班员可登记失物');
+      return;
+    }
+    addForm.reset();
+    addForm.foundAt.value = nowLocalInput();
+    openModal(addModal);
+    setTimeout(function () { addForm.name.focus(); }, 30);
+  }
+
+  function nextId() {
+    var max = 1000;
+    state.items.forEach(function (i) {
+      var m = /^LF-(\d+)$/.exec(i.id || '');
+      if (m) {
+        var n = parseInt(m[1], 10);
+        if (n > max) max = n;
+      }
+    });
+    return 'LF-' + (max + 1);
+  }
+
+  addForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (state.role !== 'staff') {
+      toast('仅值班员可登记失物');
+      return;
+    }
+    var fd = new FormData(addForm);
+    var name = String(fd.get('name') || '').trim();
+    var location = String(fd.get('location') || '').trim();
+
+    if (!name) {
+      toast('请填写物品名称');
+      addForm.name.focus();
+      return;
+    }
+    if (!location) {
+      toast('请填写拾获地点');
+      addForm.location.focus();
+      return;
+    }
+
+    var foundRaw = String(fd.get('foundAt') || '');
+    var item = {
+      id: nextId(),
+      name: name,
+      category: String(fd.get('category') || '其他'),
+      location: location,
+      foundAt: foundRaw ? new Date(foundRaw).toISOString() : new Date().toISOString(),
+      description: String(fd.get('description') || '').trim(),
+      storage: String(fd.get('storage') || '').trim(),
+      contact: String(fd.get('contact') || '').trim() || '值班台',
+      status: 'unclaimed',
+      createdAt: new Date().toISOString()
+    };
+
+    state.items.push(item);
+    saveState();
+    closeModal(addModal);
+    addForm.reset();
+    render();
+    toast('已登记失物，编号 ' + item.id);
+  });
+
+  /* ---------- 标记已领走 ---------- */
+  function openClaim(id) {
+    if (state.role !== 'staff') {
+      toast('仅值班员可标记已领走');
+      return;
+    }
+    var it = state.items.find(function (i) { return i.id === id; });
+    if (!it) return;
+    if (it.status === 'claimed') {
+      toast('该失物已标记为已领走');
+      return;
+    }
+    claimTargetId = id;
+    claimTarget.textContent = it.name + '（' + it.id + '）· 拾获于 ' + it.location;
+    claimForm.reset();
+    claimForm.claimedAt.value = nowLocalInput();
+    closeAllModals();
+    openModal(claimModal);
+    setTimeout(function () { claimForm.claimant.focus(); }, 30);
+  }
+
+  claimForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (state.role !== 'staff') {
+      toast('仅值班员可标记已领走');
+      return;
+    }
+    var fd = new FormData(claimForm);
+    var claimant = String(fd.get('claimant') || '').trim();
+    var claimedRaw = String(fd.get('claimedAt') || '');
+
+    if (!claimant) {
+      toast('请填写领取人姓名');
+      claimForm.claimant.focus();
+      return;
+    }
+    if (!claimedRaw) {
+      toast('请选择领取时间');
+      claimForm.claimedAt.focus();
+      return;
+    }
+
+    var it = state.items.find(function (i) { return i.id === claimTargetId; });
+    if (!it) return;
+
+    it.status = 'claimed';
+    it.claimant = claimant;
+    it.idLast4 = String(fd.get('idLast4') || '').trim();
+    it.claimedAt = new Date(claimedRaw).toISOString();
+    it.claimNote = String(fd.get('note') || '').trim();
+
+    saveState();
+    closeModal(claimModal);
+    render();
+    toast('已将「' + it.name + '」标记为已领走');
+  });
+
+  /* ---------- 事件 ---------- */
+  roleSwitch.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-role]');
+    if (!btn) return;
+    if (state.role === btn.dataset.role) return;
+    state.role = btn.dataset.role;
+    /* 访客固定看待认领；值班员切回后默认看全部 */
+    state.filter = state.role === 'visitor' ? 'unclaimed' : 'all';
+    saveState();
+    closeAllModals();
+    render();
+    toast(state.role === 'staff' ? '已切换为值班员身份' : '已切换为访客身份，仅显示待认领失物');
+  });
+
+  searchInput.addEventListener('input', function () {
+    state.query = searchInput.value;
+    render();
+  });
+
+  statusFilter.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-status]');
+    if (!btn) return;
+    if (state.role === 'visitor' && btn.dataset.status !== 'unclaimed') return;
+    state.filter = btn.dataset.status;
+    render();
+  });
+
+  btnAdd.addEventListener('click', openAdd);
+
+  listEl.addEventListener('click', function (e) {
+    if (e.target.closest('button')) return;
+    var card = e.target.closest('.card');
+    if (card) openDetail(card.dataset.id);
+  });
+
+  document.addEventListener('click', function (e) {
+    var closeBtn = e.target.closest('[data-close]');
+    if (closeBtn) {
+      var m = closeBtn.closest('.modal');
+      if (m) closeModal(m);
+      return;
+    }
+    if (e.target.classList && e.target.classList.contains('modal')) {
+      closeModal(e.target);
+      return;
+    }
+    var actionEl = e.target.closest('[data-action]');
+    if (actionEl) {
+      var action = actionEl.dataset.action;
+      var id = actionEl.dataset.id;
+      if (action === 'claim') openClaim(id);
+      else if (action === 'detail') openDetail(id);
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeAllModals();
+  });
+
+  btnReset.addEventListener('click', function () {
+    if (state.role !== 'staff') {
+      toast('仅值班员可重置数据');
+      return;
+    }
+    if (!window.confirm('确定要清除当前所有失物记录并恢复到演示数据吗？此操作不可撤销。')) return;
+    state.items = JSON.parse(JSON.stringify(SEED_ITEMS));
+    state.filter = 'all';
+    state.query = '';
+    searchInput.value = '';
+    saveState();
+    render();
+    toast('已恢复演示数据');
+  });
+
+  /* ---------- 启动 ---------- */
+  render();
+})();
+</script>
+</body>
+</html>
+```
+### 访客与值班员的失物可见范围
+
+- **访客视角**：身份切到“访客”后，列表固定只展示待认领的失物，筛选栏里只保留“待认领”按钮，顶部统计也只显示待认领数量。
+- **值班员视角**：切到“值班员”后，筛选栏恢复“全部 / 待认领 / 已领走”三个选项，统计包含待认领、已领走和总数，并能执行登记和标记已领走。
+- **身份切换逻辑**：从访客切回值班员时，筛选会自动回到“全部”，方便查看所有记录。
+- **隐私与限制**：访客无法打开已领走失物的详情页，如果强行查看会被拦截并提示；值班员仍可正常查看已领走记录及领取人信息。
+---
+
+**优化建议：** 如果您希望访客默认看到的是“全部”，可以把 `effectiveFilter()` 里访客分支返回的 `'unclaimed'` 改为 `'all'`，并恢复筛选栏按钮的显示判断。

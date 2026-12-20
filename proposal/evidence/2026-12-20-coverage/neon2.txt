@@ -1,0 +1,441 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+请用 Neon Extra High 做最后一轮代码复审。只找现在还会发生的、足以影响交付的错误，给最小反例、根因和改法，最多3项，中文600字内。不用复述一般做法，不要调用工具。组合原型从用户原话提取可测要求，没测到的限制原话在中栏折为一行。第一轮审查指出逗号后的例外会全局化、范围样本选择、跨句改口、过度剥离和错误切句，现有10个测试覆盖了首批反例。保留范围：不做完整语义证明，未知条件不判通过，建议、问句、模型声明、例子不能新增验证义务。每个claim独立模拟，拒绝时核对全状态和回读不变，成功时核对别行和选定行，落盘再校验条件和全部观察值。一旦有failed整条报告就是failed，否则有任何unmeasured整条就是unmeasured。另在电脑浏览器单表为有前置状态且可见的唯一动作打开编辑器（不是提交），引用展示业务编号，仍按内部键定位。仅审以下源文件或增量。
+
+source-conditions.mjs:
+// Verbatim source spans only. Nothing here can inspect candidate guards,
+// sample outcomes, generated summaries or trial records.
+import {canonicalHash} from '../../identity.mjs';
+
+const span=({id:sourceId,kind:origin,start=0,text})=>({sourceId,origin,start,end:start+text.length});
+export function fact(source,kind,condition,uncertain=false,parts=[]){
+  const basis=span(source),quote=source.text;
+  const spans=[...new Set(parts.filter(Boolean))].map(span);
+  return {id:canonicalHash([basis,quote,kind,condition,spans]).slice(0,24),kind,...basis,quote,
+    ...(spans.length?{spans}:{}),decision:'specified',condition,...(uncertain?{uncertain:true}:{})};
+}
+
+// Keep conditionals and exceptions together, including their antecedents.
+// Offsets always index the original JS string (including supplementary characters).
+const sentenceEnd=/[；;。！!？?\n]+|\.(?=\s|$)/gu;
+const separator=/[，,]+|并且|而且|且|但是|但(?!是)|\band\s+(?=(?:must|shall|cannot|only)\b)/giu;
+const hypothetical=/^(?:举例|例如|比如|假设|建议|可以考虑|是否|要不要|可选|e\.g\.|for example|perhaps|should we)|不是规则|仅供参考|待定$/iu;
+const scoped=/如果|一旦|若|除非|针对|仅对|限定于|专享|限于|除此|例外|除外|特批|VIP|当[^，。；]{1,20}时[，,]|会员|\b(?:if|unless|except|exempt|provided that)\b/iu;
+const aggregate=/每(?:人|位|天|日|周|月|年|小时|组)|累计|合计|总计|同一(?:用户|人)|每个用户/u;
+function split(text,separator,start=0){
+  const result=[];let pos=0;
+  for(const m of [...text.matchAll(separator),{index:text.length,0:''}]){
+    const raw=text.slice(pos,m.index);
+    if(raw.trim())result.push({text:raw.trim(),start:start+pos+raw.length-raw.trimStart().length,after:m[0]});
+    pos=m.index+m[0].length;
+  }
+  return result;
+}
+export function sourceParts(sources){
+  const parts=[];
+  for(const {id,kind,text} of sources)for(const sentence of split(text,sentenceEnd)){
+    if(/[?？]/u.test(sentence.after)||hypothetical.test(sentence.text))continue;
+    const conditional=scoped.test(sentence.text),grouped=aggregate.test(sentence.text);
+    const keepScope=conditional||grouped&&!signals(sentence.text.split(/[，,]/u)[0]);
+    for(const part of keepScope?[sentence]:split(sentence.text,separator,sentence.start)){
+      if(hypothetical.test(part.text))break;
+      parts.push({id,kind,text:part.text,start:part.start,conditional,grouped});
+    }
+  }
+  return parts;
+}
+
+// A signal keeps the original words in view. It never proves a requirement,
+// fails an action, triggers a question or authorizes a change.
+const modal=/必须|务必|要求|(?:^|[^无不])需(?!求)|不能|不可|不得|不许|不允许|禁止|严禁|不准|别让|无法|无权|不再|只(?:能|有|限|允许|对)|仅(?:能|限|可|允许|由|对)|(?:才|方)(?:能|可|允许)|例外|除外|特批/iu;
+const numeric=/至少|至多|最少|最多|超过|少于|低于|高于|上限|下限|限[制定每为]|不限|恰好|正整数|大于|小于|等于|[<>≤≥]\s*\d|倍数|[奇偶]数|(?:每|同一).{0,10}(?:限|一次|\d+次)|\d+\s*[^\d\s]?(?:以上|以下|起步)|(?:保留|有效期).{0,6}\d+\s*[天日月年]/u;
+const dependent=/(?:后|时)(?:自动|立即|由|给|向)|(?:后|前)(?:要|需)|^自动|^(?:在|由).{1,10}(?:后|前)(?:才|方)|(?:都|全部)不算了/u;
+const english=/\b(?:must|shall|cannot|can't|may not|never|only|at least|at most|no more than|requires?|required|prohibited|not allowed|limit(?:ed)? to|max(?:imum)?|min(?:imum)?|up to)\b/iu;
+const signals=text=>modal.test(text)||numeric.test(text)||dependent.test(text)||english.test(text);
+export const quantityGate=/(?:至少|满|不少于)\s*(\d{1,7})\s*([件份箱张页个瓶包台本套人])\s*(?:才|方)(?:可以|允许|可|能)\s*([\p{Script=Han}]{1,15})/gu;
+export function sameGate(text,match,condition){
+  if(!match||!condition||match.index+match[0].length!==text.length)return false;
+  const calendar=condition.days!==undefined,action=match[calendar?2:3];
+  return !signals(text.slice(0,match.index))&&!/^(?:由|仅|限|让)|必须|还要|并|才可/u.test(action)&&
+    action===condition.action&&Number(match[1])===(condition.days??condition.limit)&&(calendar||match[2]===condition.unit);
+}
+function accountedFor(text,byKind){
+  const day=byKind.get('calendarBoundary'),volume=byKind.get('quantityBoundary');
+  if(byKind.has('unitRate')&&/^(?:系统|软件)?自动(?:计算|算)(?:出)?(?:应收)?金额$/u.test(text))return true;
+  if(day){
+    const early=/^(?:不|没|未)到期的?(?:不允许|不能|不可|不得|别让)(.+)$|^(?:不允许|不能|不可|不得)提前(.+)$/u.exec(text);
+    const verb=early?.[1]??early?.[2];
+    if(verb&&(verb===day.action||verb==='标'&&day.action.startsWith('标')))return true;
+    if(/^(?:不允许|不能|不得)(?:手动|自行)(?:输入|填写)天数$/u.test(text))return true;
+    // A vague wait-for-days goal may have been specified by a later answer.
+    if(/^[^，。；]{0,30}(?:满|够)天数才(?:能|可)[\p{Script=Han}]{1,4}$/u.test(text)&&!modal.test(text.split('天数')[0]))return true;
+  }
+  if(volume&&sameGate(text,[...text.matchAll(quantityGate)][0],volume))return true;
+  if(byKind.get('unitRate')?.stages&&/^(?:不能|不允许|不得|禁止)跳步$/u.test(text))return true;
+  if(byKind.get('timeCharge')?.recorded&&/^(?:必须|需要)记录实际(?:开始|离场|结束|入场|到场|离开)时间(?:和实际(?:结束|离开|离场)时间)?$/u.test(text))return true;
+  return byKind.has('releaseWindow')&&/^(?:提前离开|提前离场)?(?:不能|不得|不允许)(?:自动|提前|立即|马上)*释放(?:剩余|原)?(?:预约|时段)?$/u.test(text);
+}
+export function remainingFacts(parts,recognized,existing){
+  const known=new Map(recognized.map(c=>[c.kind,c.condition]));
+  return parts.filter(p=>{
+    if(p.used)return false;
+    if(p.unresolved||p.conditional)return true;
+    if(!signals(p.text))return false;
+    if(existing.some(c=>c.decision==='specified'&&c.sourceId===p.id&&c.start===p.start&&c.quote===p.text))return false;
+    return !accountedFor(p.text,known);
+  }).map(p=>fact(p,'unverifiedClause',{quote:p.text},true));
+}
+
+quantity-conditions.mjs:
+// Integer quantities for a single action. Select valid probes before looking
+// for a table or command; neither the implementation nor its examples vote.
+import {fact} from './source-conditions.mjs';
+
+const rate=/每\s*([件份箱张页个瓶包台本套])\s*(\d{1,7})\s*元/gu;
+const sequence=/(?:按|从|^|\s)([\p{Script=Han}]{1,10})\s*→\s*([\p{Script=Han}]{1,10})\s*→\s*([\p{Script=Han}]{1,10}?)(?=的?顺序|\s|$)/u;
+const adjustment=/折扣|封顶|阶梯|起步|另收|加收|免费|优惠|打折|不足|半价|\d+\s*折|最低消费|满减|翻倍|超(?:过)?\s*\d+.{0,6}每/u;
+const perItem=/^(?:同时)?(?:(?:每|单)(?:单|笔|次|个|条)(?:订单|记录)?|一单|单笔订单)(?:的)?/u;
+const comparison=/^(至少|最少|不(?:能|得)?少于|不低于|下限|最多|至多|不(?:能|得)?超过|不高于|上限)(?:从\d+[^\d]?)?(?:为|是|改为|改到|改成|调整为)?(\d{1,7})(.)$/u;
+const change=/^(?:改成|改为|改到|调整为|调整到|放宽到|收紧到)(\d{1,7})(.)$/u;
+const quantitySignal=/超\d|改到|改为|改成|取消|不限|例外|特批|除外|最多|最少|至少|至多|超过|少于|上限|下限|不再|不必|不用|正整数|大于|小于|[<>≤≥]|以上|以下|[奇偶]数|倍数|限[制定]|不算了/u;
+const repeatRule=/^(?:(?:同一|每|一)(?:笔|条|单|个)?(?:订单|记录|单据|单)?)?(?:(?:不能|不可|不得|禁止|不允许)(?:再次|重复|再)(.+)|只能(.+?)一次)$/u;
+
+function readBounds(original,unit,current,edit){
+  const text=edit?original.replace(/^(?:现在)?(?:把|改成|改为|改到|调整为)/u,''):original;
+  const body=text.replace(perItem,'').replace(/^(?:实际)?(?:数量|[件份箱张页个瓶包台本套]数)?(?:必须|只能|限制为|限定)?/u,head=>
+    !head.includes('数')||head.includes('数量')||head.includes(unit+'数')?'':head);
+  const pair=/^(?:至少|最少)?(\d{1,7})(.?)(?:至|到|~|～|—|-|最多|不超过)(\d{1,7})(.)$/u.exec(body);
+  if(pair&&(!pair[2]||pair[2]===unit)&&pair[4]===unit)return {min:+pair[1],max:+pair[3]};
+  const m=comparison.exec(body);
+  if(m&&m[3]===unit)return {[/^(至少|最少|不(?:能|得)?少于|不低于|下限)$/u.test(m[1])?'min':'max']:+m[2]};
+  const keys=Object.keys(current),n=edit&&change.exec(original);
+  if(n&&n[2]===unit&&keys.length===1)return {[keys[0]]:+n[1]};
+}
+function sampleDomain(min,max){
+  if(min!==undefined&&max!==undefined)return min>max?[]:min===max?[min]:[min,max];
+  if(max!==undefined)return max===1?[1]:[Math.min(3,max-1),max];
+  return min!==undefined?[min,Math.max(min+1,7)]:[3,7];
+}
+function pricing(parts){
+  let price,steps;
+  for(const p of parts){
+    const m=sequence.exec(p.text);
+    if(m&&!p.conditional)steps={source:p,stages:[m[1].split('按').at(-1),m[2],m[3]]};
+    const matches=[...p.text.matchAll(rate)],edit=p.kind==='feedback';
+    if(!matches.length){
+      if(edit&&price&&/单价|价格|计费|收费|元/u.test(p.text))price.uncertain=true;
+      continue;
+    }
+    const [raw,unit,n]=matches[0];
+    // A conditional or tiered price is not an edit to the ordinary rate.
+    const qualified=p.conditional||p.grouped||adjustment.test(p.text)||/超|满\d|除|或者|不再|取消|不用|不按|特价/u.test(p.text);
+    if(qualified&&price){p.unresolved=true;price.uncertain=true;continue;}
+    const amended=price&&(!edit||price.source.id===p.id||price.unit!==unit);
+    const uncertain=qualified||matches.length>1||!Number(n)||!!amended;
+    if(uncertain)p.unresolved=true;
+    price={source:{...p,text:raw,start:p.start+matches[0].index},unit,rate:+n,uncertain};
+  }
+  if(price)for(const p of parts)if(adjustment.test(p.text)){p.unresolved=true;price.uncertain=true;}
+  return {price,steps};
+}
+
+// A standalone limit has to explicitly specify a per-entry scope. Never
+// translate a total across people, time or records to an individual limit.
+function standaloneUnit(parts){
+  const units=new Set(parts.filter(p=>perItem.test(p.text)&&!p.grouped&&!p.conditional)
+    .map(p=>/\d\s*([件份箱张页个瓶包台本套])$/u.exec(p.text)?.[1]).filter(Boolean));
+  return units.size===1?[...units][0]:null;
+}
+export function quantityFacts(parts){
+  const {price,steps}=pricing(parts),unit=price?.unit??standaloneUnit(parts);
+  if(!unit)return [];
+  const action=steps?.stages[2],bounds={},anchors={},conflicts=new Set();
+  let positive,repeat,rangeSource,unclear=false;
+  for(const p of parts){
+    const text=p.text.replace(/\s/gu,''),edit=p.kind==='feedback';
+    const scoped=p.conditional||p.grouped;
+    const limit=!scoped&&readBounds(text,unit,bounds,edit);
+    if(limit){
+      for(const [key,n] of Object.entries(limit)){
+        const previous=anchors[key];
+        if(edit&&previous?.id!==p.id)conflicts.delete(key);
+        if(!n||previous&&bounds[key]!==n&&(!edit||previous.id===p.id))conflicts.add(key);
+        bounds[key]=n;anchors[key]=p;
+      }
+      p.used=true;rangeSource=p;continue;
+    }
+    const sign=/^(?:实际)?(.数|数量)?(?:是|为|必须是|必须为|必须)?(?:正整数|大于0)$/u.exec(text);
+    if(!scoped&&price&&sign&&(!sign[1]||sign[1]===unit+'数'||sign[1]==='数量')){positive=p;p.used=true;continue;}
+    const once=repeatRule.exec(text);
+    if(!scoped&&action&&once&&(once[1]??once[2])===action){repeat=p;p.used=true;continue;}
+    if(edit&&repeat&&action&&text.includes(action)&&/允许|可以|取消|改为|改成/u.test(text)&&/重复|再次|多次|再/u.test(text)){repeat=null;p.unresolved=true;}
+    if((text.includes(unit)||/上限|下限|数量|限制|[奇偶]数|倍数|不算了/u.test(text))&&quantitySignal.test(text)){
+      unclear=true;p.unresolved=true;
+    }
+  }
+  const samples=sampleDomain(bounds.min,bounds.max),conflict=!!conflicts.size||!samples.length;
+  const base={unit,...(steps?{stages:steps.stages}:{}),samples,...(rangeSource?{bounded:true}:{})};
+  const domain=[anchors.min,anchors.max],rows=[];
+  if(price)rows.push(fact(price.source,'unitRate',{...base,rate:price.rate,positive:!!positive},
+    price.uncertain||conflict||unclear,[price.source,positive,steps?.source,...domain]));
+  if(rangeSource)rows.push(fact(rangeSource,'quantityRange',{...base,...bounds,...(conflict?{conflict:true}:{})},conflict||unclear,domain));
+  if(repeat)rows.push(fact(repeat,'singleCompletion',base,conflict||unclear,[repeat,steps.source,...domain]));
+  return rows;
+}
+
+outcome-claims.mjs:
+--- before/agent-v1/server/requirements/space/hci/outcome-claims.mjs
++++ after/agent-v1/server/requirements/space/hci/outcome-claims.mjs
+@@ -1,5 +1,6 @@
+ // This module sees only verbatim decisions. It cannot inspect a candidate,
+ // a model-written description, guards, example inputs or expected statuses.
+-import {canonicalHash} from '../../identity.mjs';
++import {fact,sourceParts,remainingFacts,quantityGate,sameGate} from './source-conditions.mjs';
++import {quantityFacts} from './quantity-conditions.mjs';
+ import {dayTransitions,firstDayCounts} from '../record-date-terms.mjs';
+ import {gapMinutes} from '../../../core/allocation-draft.mjs';
+@@ -8,6 +9,4 @@
+ const unsupported=/特批|除外|例外|不是规则|不再需要|不用等|不必等|取消.{0,8}(?:限制|等待)|工作日|节假日|视情况|待定|例如|比如|假设|是否|或者|[?？]|\b(?:unless|except|business days|for example)\b/iu;
+ const replacement=/(?:改成|改为|改到|调整为|调整到|变为|换成|change(?:d)? to)\s*(?:第|满)?\s*(\d{1,5})\s*天/iu;
+-const quantity=/(?:至少|满|不少于)\s*(\d{1,7})\s*([件份箱张页个瓶包台本套人])\s*(?:才|方)(?:可以|允许|可|能)\s*([\p{Script=Han}]{1,15})/gu;
+-const rate=/每\s*([件份箱张页个瓶包台本套])\s*(\d{1,7})\s*元/gu;
+ const timeRate=/每\s*(半小时|\d{1,3}\s*分钟)\s*(\d{1,6})\s*元/gu;
+ 
+@@ -58,9 +57,4 @@
+ export const releasePolicy=text=>bookingFacts([{text}])?.condition??null;
+ 
+-function fact(source,kind,condition,uncertain=false){
+-  const {text:quote,id:sourceId,kind:origin}=source;
+-  return {id:canonicalHash([sourceId,quote,kind,condition]).slice(0,24),kind,sourceId,origin,
+-    start:0,end:quote.length,quote,decision:'specified',condition,...(uncertain?{uncertain:true}:{})};
+-}
+ function historyChoice(text,n){
+   const pending=/(?:旧|之前|以前|原有|已有|存量).{0,24}(?:未|还没|没|待办)([^，。；,;\n]*)/u.exec(text)?.[1];
+@@ -74,11 +68,12 @@
+   return {pending:!retained||negated?'unknown':original?'original':updated?'updated':'unknown'};
+ }
+-function calendarClaims(sources){
+-  let limit,period,history,convention=null;
++function calendarClaims(sources,parts){
++  let limit,period,history,convention=null,conventionPart,threshold;
+   for(const s of sources){
+     const text=s.text,edit=s.kind==='feedback',start=firstDayCounts(text);
+     const limits=dayTransitions(text),change=edit&&limit&&replacement.exec(text);
+     const prior=period;
+-    if(start!==null)convention=start;
++    const policyParts=parts.filter(p=>p.id===s.id);
++    if(start!==null){convention=start;conventionPart=policyParts.find(p=>firstDayCounts(p.text)!==null);}
+     const asksManual=text.split(/[，。；,;\n]/u).some(line=>/(?:手动|自己|自行).{0,6}(?:输入|填|录).{0,6}天数/u.test(line)&&!/不|禁止|无需|别/u.test(line));
+     if(limits.length||change){
+@@ -87,5 +82,8 @@
+       const uncertain=!n||asksManual||unsupported.test(text)||different(limits.map(m=>m[1]+m[2]))||
+         !!change&&limits.some(m=>Number(m[1])!==n)||!edit&&!!limit&&(limit.n!==n||limit.action!==action);
+-      limit={n,action,uncertain};
++      threshold=policyParts.find(p=>sameGate(p.text,dayTransitions(p.text)[0],{days:n,action}))??
++        (change&&policyParts.find(p=>replacement.test(p.text)));
++      limit={n,action,uncertain:uncertain||!threshold||threshold.conditional||threshold.grouped};
++      if(!limit.uncertain&&!change)threshold.used=true;
+     }else if(!limit)continue;
+     else if(start===null){
+@@ -97,32 +95,27 @@
+     const includeStart=typeof convention==='boolean'?convention:null;
+     const condition={days:limit.n,includeStart,offset:limit.n-Number(includeStart),action:limit.action};
+-    period=fact(s,'calendarBoundary',condition,limit.uncertain||includeStart===null||unsupported.test(text));
++    period=fact(threshold||s,'calendarBoundary',condition,limit.uncertain||includeStart===null||unsupported.test(text),[threshold,conventionPart]);
+     if(prior&&edit){
+       const choice=historyChoice(text,limit.n);
+-      history=choice?fact(s,'calendarHistory',{...condition,previous:prior.condition,...choice},
+-        period.uncertain||prior.uncertain||choice.pending==='unknown'):null;
++      const edits=policyParts.filter(p=>historyChoice(p.text,limit.n));
++      history=choice?fact(edits[0]??s,'calendarHistory',{...condition,previous:prior.condition,...choice},
++        period.uncertain||prior.uncertain||choice.pending==='unknown',[...edits,threshold]):null;
+     }
+   }
+   return period?[period,...(history?[history]:[])]:[];
+ }
+-export function outcomeClaims(messages){
++export function outcomeClaims(messages,existing=[]){
+   const sources=messages.filter(s=>['user_stated','user_answer','user_confirmed','feedback'].includes(s?.kind)&&
+     s.confirmed!==false&&s.role!=='assistant'&&typeof s.text==='string'&&s.text.trim());
+   const all=sources.map(s=>s.text).join('\n');
+-  const results=calendarClaims(sources);
+-  let price,volume,charge;
++  const parts=sourceParts(sources),results=calendarClaims(sources,parts);
++  let volume,charge;
+   for(const s of sources){
+     const text=s.text,edit=s.kind==='feedback',ambiguous=unsupported.test(text);
+-    if(ambiguous&&edit)for(const claim of [volume,price,charge])if(claim)claim.uncertain=true;
+-    const minimum=[...text.matchAll(quantity)];
++    if(ambiguous&&edit)for(const claim of [volume,charge])if(claim)claim.uncertain=true;
++    const minimum=[...text.matchAll(quantityGate)];
+     if(minimum.length){const [,n,unit,action]=minimum[0];
+       volume=fact(s,'quantityBoundary',{limit:Number(n),unit,action},ambiguous||minimum.length!==1||!Number(n));}
+-    const rates=[...text.matchAll(rate)],timed=[...text.matchAll(timeRate)];
+-    if(rates.length){
+-      const [,unit,n]=rates[0];
+-      const steps=/(?:按|从|^|[，。\s])([\p{Script=Han}]{1,10})\s*→\s*([\p{Script=Han}]{1,10})\s*→\s*([\p{Script=Han}]{1,10}?)(?=的?顺序|[，。\s]|$)/u.exec(all);
+-      price=fact(s,'unitRate',{unit,rate:Number(n),positive:/正整数|必须大于\s*0/u.test(all),...(steps?{stages:[steps[1].split('按').at(-1),steps[2],steps[3]]}:{})},
+-        ambiguous||rates.length!==1||!Number(n)||!!price&&(!edit||price.condition.unit!==unit)||/折扣|封顶|阶梯|起步|另收|加收|免费|优惠|不足/u.test(all));
+-    }else if(price&&edit&&/单价|价格|元|计费|收费/u.test(text))price.uncertain=true;
++    const timed=[...text.matchAll(timeRate)];
+     if(timed.length&&/实际(?:使用|用时|时长)/u.test(all)){
+       const [,unit,n]=timed[0],block=unit==='半小时'?30:parseInt(unit,10);
+@@ -132,9 +125,12 @@
+   }
+   if(volume)results.push(volume);
+-  if(price)results.push(price);
++  results.push(...quantityFacts(parts));
+   if(charge&&/预约|预订|约时间/u.test(all))results.push(charge);
+   const booking=bookingFacts(sources);
+-  if(booking)results.push(fact(booking.source,'releaseWindow',booking.condition,booking.uncertain));
+-  return results;
++  if(booking){
++    const policy=parts.filter(p=>p.id===booking.source.id&&departureChoice(p.text));
++    results.push(fact(policy.at(-1)??booking.source,'releaseWindow',booking.condition,booking.uncertain,policy));
++  }
++  return [...results,...remainingFacts(parts,results,existing)];
+ }
+ 
+@@ -146,5 +142,9 @@
+     case 'quantityBoundary':return {early:'denied',due:'allowed',later:'allowed'};
+     case 'calendarHistory':return {early:'denied',pending:'allowed',tomorrow:'allowed',completed:'retained'};
+-    case 'unitRate':return {...(c.stages?{skip:'denied'}:{}),...(c.positive?{zero:'denied'}:{}),first:3*c.rate,second:7*c.rate};
++    case 'unitRate':return {...(c.stages?{skip:'denied'}:{}),...(c.positive?{zero:'denied'}:{}),
++      first:c.samples[0]*c.rate,...(c.samples.length>1?{second:c.samples[1]*c.rate}:{})};
++    case 'quantityRange':return {...(c.min!==undefined?{below:'denied'}:{}),...(c.max!==undefined?{above:'denied'}:{}),
++      first:'allowed',...(c.samples.length>1?{second:'allowed'}:{})};
++    case 'singleCompletion':return {first:'allowed',repeat:'denied',...(c.samples.length>1?{changed:'denied'}:{}),another:'allowed'};
+     case 'timeCharge':return {first:c.rate,second:2*c.rate};
+     case 'releaseWindow':return {before:'denied',after:c.policy==='keep'?'denied':'allowed',
+
+outcome-probes.mjs:
+--- before/agent-v1/server/requirements/space/hci/outcome-probes.mjs
++++ after/agent-v1/server/requirements/space/hci/outcome-probes.mjs
+@@ -40,5 +40,5 @@
+   });
+   const table=one(options.filter(t=>c.action?t.updates.some(u=>clean(u.action.name)===clean(c.action)):
+-    claim.kind==='unitRate'?[...t.creates,...t.updates].some(u=>u.fields.some(f=>unitName(f.name,c.unit))):
++    c.samples?[...t.creates,...t.updates].some(u=>u.fields.some(f=>unitName(f.name,c.unit))):
+       t.creates.some(u=>u.fields.some(f=>isDate(f.name)))&&t.updates.some(u=>/离场|离开|结算|结账|check.?out/iu.test(u.action.name))));
+   table.create=one(table.creates);
+@@ -161,9 +161,9 @@
+ }
+ 
+-function unitRate(r,claim,world,row){
++function checkQuantity(r,claim,world,row){
+   const c=claim.condition,t=tableFor(r,claim);
+   const billed=one([t.create,...t.updates].filter(o=>o.fields.some(f=>unitName(f.name,c.unit)&&f.valueType.kind==='integer')));
+   const qty=one(billed.fields.filter(f=>unitName(f.name,c.unit)&&f.valueType.kind==='integer'));
+-  const money=t.column(name=>amount.test(name)),quantity=t.column(name=>unitName(name,c.unit));
++  const pricing=claim.kind==='unitRate',money=pricing&&t.column(name=>amount.test(name)),quantity=t.column(name=>unitName(name,c.unit));
+   const stageColumn=c.stages&&t.column(name=>stage.test(name));
+   const ready=c.stages&&one(t.updates.filter(o=>o.action.name.includes(c.stages[1])));
+@@ -176,12 +176,34 @@
+   }
+   const bill=(id,n,result)=>s.run(billed,id,{...(billed===t.create?extra:{}),[qty.id]:n},result);
+-  if(ready){row.at='skip';row.probes.skip=bill('A',3,'denied');}
+-  for(const [at,id,n] of [['first','A',3],['second','B',7]]){
++  const deny=(at,id,n)=>{row.at=at;row.probes[at]=bill(id,n,'denied');};
++  const [first,second]=c.samples,once=claim.kind==='singleCompletion';
++  if(ready&&pricing)deny('skip','A',first);
++  // Each assertion gets a clean simulation. A rejection must preserve both
++  // storage and the authorized read, so no failed attempt advances readiness.
++  const inputs=once?[first,second??first]:c.samples;
++  for(const [i,n] of inputs.entries()){
++    const id=i?'B':'A',at=i?once?'another':'second':'first';
++    if(ready){row.at='prepare';check(s.run(ready,id)[stageColumn]===c.stages[1],'wrong-result');}
++    if(!i){
++      if(c.positive)deny('zero',id,0);
++      if(c.min!==undefined)deny('below',id,c.min-1);
++      if(c.max!==undefined)deny('above',id,c.max+1);
++    }
+     row.at=at;
+-    if(ready)check(s.run(ready,id)[stageColumn]===c.stages[1],'wrong-result');
+-    if(id==='A'&&c.positive){row.at='zero';row.probes.zero=bill(id,0,'denied');row.at=at;}
+-    const result=bill(id,n,'allowed');
++    let result;
++    try{result=bill(id,n,'allowed');}
++    catch(e){
++      // Only the range check can diagnose a missing legal boundary. A
++      // blocked control cannot prove a pricing or repeat-policy defect.
++      if(e.reason==='unexpected-denial'&&c.bounded&&claim.kind!=='quantityRange')stop('quantity-blocked');
++      throw e;
++    }
+     if(ready)check(result[stageColumn]===c.stages[2],'wrong-result');
+-    check(result[quantity]===n,'wrong-input');row.probes[at]=result[money];
++    check(result[quantity]===n,'wrong-input');row.probes[at]=pricing?result[money]:'allowed';
++    if(pricing)check(result[money]===n*c.rate,'amount');
++    if(!i&&once){
++      deny('repeat',id,n);
++      if(second!==undefined)deny('changed',id,second);
++    }
+   }
+ }
+@@ -246,5 +268,5 @@
+     case 'calendarBoundary':case 'quantityBoundary':boundary(r,claim,world,row);break;
+     case 'calendarHistory':history(r,claim,world,row);break;
+-    case 'unitRate':unitRate(r,claim,world,row);break;
++    case 'quantityRange':case 'singleCompletion':case 'unitRate':checkQuantity(r,claim,world,row);break;
+     case 'releaseWindow':case 'timeCharge':reservation(r,claim,world,row);break;
+     default:stop('binding');
+--- before/agent-v1/ui/studio/linked-records.js
++++ after/agent-v1/ui/studio/linked-records.js
+@@ -40,5 +40,9 @@
+   if(!table.autoKey&&!/^[a-f0-9]{8}-[a-f0-9-]{27}$/iu.test(key))return key;
+   const ordered=table.ordered?table.rows:[...table.rows].reverse();
+-  const field=query?.columns.find(c=>table.columns.includes(c.id)&&c.type==='text'&&!sensitive(c)&&/title|subject|name|标题|名称/iu.test(c.name))??
++  // A visible business number is a caption, never the selector. Do not
++  // fall back to the hidden system key or an actor/parent identifier.
++  const number=one((query?.columns??[]).filter(c=>table.columns.includes(c.id)&&![table.key,table.parent,table.actorColumn].includes(c.id)&&
++    c.type==='text'&&!sensitive(c)&&/(?:编号|单号|编码|批号|\b(?:number|code|no\.?))$/iu.test(c.name)&&String(row[c.id]??'').trim()));
++  const field=number??query?.columns.find(c=>table.columns.includes(c.id)&&c.type==='text'&&!sensitive(c)&&/title|subject|name|标题|名称/iu.test(c.name))??
+     query?.columns.find(c=>table.columns.includes(c.id)&&c.type==='text'&&!sensitive(c)&&/^(?:内容|正文|留言内容|content|body|message)$/iu.test(c.name));
+   const caption=field&&String(row[field.id]??'').trim();
+@@ -50,5 +54,5 @@
+   }
+   const position=table.rows.findIndex(r=>r[table.key]===row[table.key]);
+-  return `${query?.name??'记录'} · #${position+1}`;
++  return `#${position+1}`;
+ };
+ export function linkedActions(tables){
+@@ -403,10 +407,10 @@
+         const pickerQueryId=data.linkedRecords?.pickers?.[field.id];
+         const refTable=pickerQueryId?tables.find(t=>t.queryId===pickerQueryId):null;
+-        const refOptions=refTable?refTable.rows.map(r=>({
+-          value:r[refTable.key],
+-          label:[recordName(refTable,r,query(refTable.queryId)),...query(refTable.queryId).columns
+-            .filter(c=>refTable.columns.includes(c.id)&&c.id!==refTable.key&&c.id!==refTable.actorColumn&&!sensitive(c)&&r[c.id]!=null&&r[c.id]!=='')
+-            .slice(0,3).map(c=>`${label(c).replace(/[（(][^）)]*[）)]$/u,'')} ${text(c,r[c.id]).slice(0,32)}`)].join(' · '),
+-        })):null;
++        const refOptions=refTable?refTable.rows.map(r=>{
++          const caption=recordName(refTable,r,query(refTable.queryId));
++          return {value:r[refTable.key],label:[caption,...query(refTable.queryId).columns
++            .filter(c=>refTable.columns.includes(c.id)&&c.id!==refTable.key&&c.id!==refTable.actorColumn&&!sensitive(c)&&r[c.id]!=null&&r[c.id]!==''&&String(r[c.id])!==caption)
++            .slice(0,3).map(c=>`${label(c).replace(/[（(][^）)]*[）)]$/u,'')} ${text(c,r[c.id]).slice(0,32)}`)].join(' · ')};
++        }):null;
+         const editor=controls.editor({...field,name:label(field),...(clockField(field)?{clock:true}:{}),...(picker?{options:choices}:refOptions?{options:refOptions,reference:true}:{}),
+           display:privateField?'secret':multiline(field)?'multiline':field.display},shown[field.id],value=>{
+@@ -449,5 +453,5 @@
+         if(add?.auto)input[add.inputId]=crypto.randomUUID();
+         submit(task.id,input,next=>{
+-          if(state.shortcut&&(summary||calendarRules.some(g=>g.actionId===task.id)))state.detail=null;
++          if(state.shortcut&&(summary||data.composableRules||calendarRules.some(g=>g.actionId===task.id)))state.detail=null;
+           delete state.forms[k];state.shortcut=false;state.task=null;state.target=null;state.example=null;
+           const active=next.linkedRecords?.tables.find(q=>q.queryId===table.queryId);
+@@ -797,10 +801,15 @@
+         // The same bound command as in the detail. Open the existing editor
+         // with this exact key, never write from a shortcut or the picker.
+-        const eligible=(sparse||summary)&&!scoped&&!table.hierarchy&&table.links.filter(link=>{
++        const simpleStages=data.composableRules&&tables.length===1&&!table.parent&&!table.related.length;
++        const eligible=(sparse||summary||simpleStages)&&!scoped&&!table.hierarchy&&table.links.filter(link=>{
+           const operation=op(link.actionId);
+           if(!operation||!canRun(data,operation)||!show(operation)||!rules.available(link,row)||rules.blocker(link,row))return false;
+           const related=table.related.some(q=>q.create.some(c=>c.actionId===operation.id));
+           const approve=approval&&row[approval.id]===false&&operation.id==='action.work.set0'+approval.id&&(summary?!limited(row):link.conditions?.some(c=>c.column===approval.id&&c.operator==='ne'&&c.value===true));
+-          return related||approve||calendarRules.some(g=>g.actionId===operation.id);
++          // Prefer the one current transition only when it is identified by
++          // a mandatory equality against a visible field of this exact row.
++          const stage=simpleStages&&!link.emptyOnly&&!link.child&&!link.related&&link.conditions?.some(c=>
++            c.operator==='eq'&&typeof c.value==='string'&&row[c.column]===c.value&&columns.some(f=>f.id===c.column&&f.type==='text'));
++          return related||approve||stage||calendarRules.some(g=>g.actionId===operation.id);
+         });
+         const shortcut=eligible&&one(eligible);

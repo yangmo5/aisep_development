@@ -1,0 +1,180 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Local defect board for game playtest issues",
+    "scope": {
+      "description": "The local defect board project provides a local team-only space to register, claim, fix, retest, close, and reopen game playtest defects."
+    },
+    "entities": [
+      {
+        "id": "entity.defectBoard",
+        "name": "Local defect board",
+        "fields": [
+          {
+            "id": "field.board.nextBugNumber",
+            "type": "integer",
+            "name": "Next bug number",
+            "default": 1,
+            "minimum": 1
+          },
+          {
+            "id": "field.board.defects",
+            "type": "list",
+            "name": "Defects",
+            "default": [],
+            "element": {
+              "fields": [
+                {"id": "bugNumber", "type": "integer", "name": "Bug number"},
+                {"id": "summary", "type": "text", "name": "Summary"},
+                {"id": "version", "type": "text", "name": "Version"},
+                {"id": "module", "type": "text", "name": "Module"},
+                {"id": "severity", "type": "text", "name": "Severity"},
+                {"id": "reproductionSteps", "type": "text", "name": "Reproduction steps"},
+                {"id": "submitter", "type": "text", "name": "Submitter"},
+                {"id": "ownerActorId", "type": "text", "name": "Owner actor identity"},
+                {"id": "status", "type": "text", "name": "Status"}
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {"id": "role.developer", "name": "Developer"},
+      {"id": "role.tester", "name": "Tester"}
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "notes": [
+      "Severity input input.defect.severity and persisted field field.board.defects.severity use exactly \"阻断\" (blocker), \"严重\" (major), and \"一般\" (normal). Registration accepts only these exact text values; no alias or case conversion is accepted.",
+      "Integer field field.board.nextBugNumber starts at 1; registration stores that number in field.board.defects.bugNumber and increments nextBugNumber by one. The canonical label is \"BUG-\" followed by four zero-padded digits, so \"BUG-0001\" maps to bugNumber 1; lifecycle actions use integer input.defect.bugNumber.",
+      "Persisted field field.board.defects.status uses the source literal \"已重开\" after a failed retest and proposed encodings \"待认领\", \"已认领\", \"待复测\", and \"已关闭\" for the other states. No caller status input is planned; actions transition status.",
+      "Registration inputs input.defect.summary, input.defect.version, input.defect.module, input.defect.reproductionSteps, and input.defect.submitter are recorded exactly in the matching row fields of field.board.defects. The source requires recording these values but states no nonblank, format, or length rule.",
+      "Claiming stores the trusted actor identity in field.board.defects.ownerActorId. Retest input input.defect.retestPassed is bool: true yields \"已关闭\"; false yields \"已重开\" and preserves ownerActorId. Retest requires a different authenticated actor with the tester role."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "goal",
+        "targetStage": "interaction",
+        "interpretation": "A small game team wants a local defect board for playtest-discovered issues previously buried in chat, so they can register, claim, fix, and retest defects.",
+        "objectRefs": [
+          "goal.main",
+          "entity.defectBoard",
+          "action.defect.register",
+          "action.defect.claim",
+          "action.defect.submitFix",
+          "action.defect.retest",
+          "query.defect.board"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "A developer cannot close a defect by themselves; closure must follow a tester's passing retest.",
+        "objectRefs": [
+          "role.developer",
+          "role.tester",
+          "action.defect.retest",
+          "scenario.defect.self-review-denied",
+          "scenario.defect.developer-retest-denied",
+          "invariant.defect.owner-consistency"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "When a retest fails, the defect enters \"已重开\" and keeps its original owner, who continues fixing it.",
+        "objectRefs": [
+          "action.defect.retest",
+          "action.defect.submitFix",
+          "field.board.defects",
+          "scenario.defect.failed-retest-reopen"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Registration records defect summary, version, module, severity, reproduction steps, and submitter; severity is exactly \"阻断\", \"严重\", or \"一般\".",
+        "objectRefs": [
+          "action.defect.register",
+          "field.board.defects",
+          "invariant.defect.severity",
+          "scenario.defect.invalid-severity-denied",
+          "scenario.defect.full-pass"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The board assigns sequential defect identifiers starting at \"BUG-0001\" and increments by one for each new defect.",
+        "objectRefs": [
+          "action.defect.register",
+          "field.board.nextBugNumber",
+          "field.board.defects",
+          "invariant.defect.sequence"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.defect.intake",
+      "actionIds": ["action.defect.register"],
+      "queryIds": ["query.defect.board"],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.43.80",
+        "clause.source.user.intakeAnswers.80.94"
+      ]
+    },
+    {
+      "id": "unit.defect.lifecycle",
+      "actionIds": [
+        "action.defect.claim",
+        "action.defect.submitFix",
+        "action.defect.retest"
+      ],
+      "queryIds": [],
+      "dependsOn": ["unit.defect.intake"],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.19",
+        "clause.source.user.intakeAnswers.19.43"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.defect.intake",
+      "invariantIds": [
+        "invariant.defect.sequence",
+        "invariant.defect.severity"
+      ],
+      "scenarioIds": ["scenario.defect.invalid-severity-denied"],
+      "clauseIds": [
+        "clause.source.user.intakeAnswers.43.80",
+        "clause.source.user.intakeAnswers.80.94"
+      ]
+    },
+    {
+      "id": "property.defect.lifecycle",
+      "invariantIds": ["invariant.defect.owner-consistency"],
+      "scenarioIds": [
+        "scenario.defect.full-pass",
+        "scenario.defect.failed-retest-reopen",
+        "scenario.defect.self-review-denied",
+        "scenario.defect.developer-retest-denied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.19",
+        "clause.source.user.intakeAnswers.19.43"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,235 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "property.frontdesk-workflow",
+  "declarationsHash": "f6057a0bfa88cec8b8ae7667591782c81678bd559b18e70ba22c3e56f14b95d9",
+  "nodes": [
+    {"id": "n0", "op": "field", "fieldId": "field.stay.rows"},
+    {"id": "n1", "op": "var", "name": "stay"},
+    {"id": "n2", "op": "get", "record": "n1", "fieldId": "roomNumber"},
+    {"id": "n3", "op": "literal", "type": "integer", "value": 1},
+    {"id": "n4", "op": "literal", "type": "integer", "value": 4},
+    {"id": "n5", "op": "compare", "operator": "gte", "left": "n2", "right": "n3"},
+    {"id": "n6", "op": "compare", "operator": "lte", "left": "n2", "right": "n4"},
+    {"id": "n7", "op": "and", "args": ["n5", "n6"]},
+    {"id": "n8", "op": "every", "from": "n0", "as": "stay", "where": "n7"},
+    {"id": "n9", "op": "field", "fieldId": "field.housekeeping.rows"},
+    {"id": "n10", "op": "var", "name": "hk"},
+    {"id": "n11", "op": "get", "record": "n10", "fieldId": "roomNumber"},
+    {"id": "n12", "op": "compare", "operator": "gte", "left": "n11", "right": "n3"},
+    {"id": "n13", "op": "compare", "operator": "lte", "left": "n11", "right": "n4"},
+    {"id": "n14", "op": "and", "args": ["n12", "n13"]},
+    {"id": "n15", "op": "every", "from": "n9", "as": "hk", "where": "n14"},
+    {"id": "n16", "op": "and", "args": ["n8", "n15"]},
+    {"id": "n17", "op": "field", "fieldId": "field.consumption.rows"},
+    {"id": "n18", "op": "var", "name": "charge"},
+    {"id": "n19", "op": "get", "record": "n18", "fieldId": "bookingId"},
+    {"id": "n20", "op": "var", "name": "bookStay"},
+    {"id": "n21", "op": "get", "record": "n20", "fieldId": "bookingId"},
+    {"id": "n22", "op": "compare", "operator": "eq", "left": "n19", "right": "n21"},
+    {"id": "n23", "op": "some", "from": "n0", "as": "bookStay", "where": "n22"},
+    {"id": "n24", "op": "every", "from": "n17", "as": "charge", "where": "n23"},
+    {"id": "n25", "op": "var", "name": "task"},
+    {"id": "n26", "op": "get", "record": "n25", "fieldId": "bookingId"},
+    {"id": "n27", "op": "var", "name": "taskStay"},
+    {"id": "n28", "op": "get", "record": "n27", "fieldId": "bookingId"},
+    {"id": "n29", "op": "get", "record": "n27", "fieldId": "roomNumber"},
+    {"id": "n30", "op": "get", "record": "n25", "fieldId": "roomNumber"},
+    {"id": "n31", "op": "compare", "operator": "eq", "left": "n26", "right": "n28"},
+    {"id": "n32", "op": "compare", "operator": "eq", "left": "n30", "right": "n29"},
+    {"id": "n33", "op": "and", "args": ["n31", "n32"]},
+    {"id": "n34", "op": "some", "from": "n0", "as": "taskStay", "where": "n33"},
+    {"id": "n35", "op": "every", "from": "n9", "as": "task", "where": "n34"},
+    {"id": "n36", "op": "var", "name": "s"},
+    {"id": "n37", "op": "get", "record": "n36", "fieldId": "checkedOut"},
+    {"id": "n38", "op": "get", "record": "n36", "fieldId": "checkedIn"},
+    {"id": "n39", "op": "literal", "type": "bool", "value": true},
+    {"id": "n40", "op": "if", "condition": "n37", "then": "n38", "else": "n39"},
+    {"id": "n41", "op": "every", "from": "n0", "as": "s", "where": "n40"},
+    {"id": "n42", "op": "and", "args": ["n24", "n35"]},
+    {"id": "n43", "op": "and", "args": ["n42", "n41"]}
+  ],
+  "actions": [],
+  "queries": [],
+  "scenarios": [
+    {
+      "id": "scenario.frontdesk.full-stay-all-allowed",
+      "name": "Complete booking through housekeeping all allowed",
+      "steps": [
+        {
+          "id": "step.full.book",
+          "actionId": "action.frontdesk.book-room",
+          "input": {
+            "input.frontdesk.book-room.guestName": "Li Wei",
+            "input.frontdesk.book-room.roomNumber": 2
+          },
+          "actorId": "actor.frontdesk.staff.1",
+          "actorRoles": ["role.frontdesk"],
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.stay.rows": [
+                {
+                  "bookingId": 1,
+                  "guestName": "Li Wei",
+                  "roomNumber": 2,
+                  "checkedIn": false,
+                  "checkedOut": false,
+                  "paymentAmount": 0
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "step.full.checkin",
+          "actionId": "action.frontdesk.check-in",
+          "input": {
+            "input.frontdesk.check-in.bookingId": 1
+          },
+          "actorId": "actor.frontdesk.staff.1",
+          "actorRoles": ["role.frontdesk"],
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.stay.rows": [
+                {
+                  "bookingId": 1,
+                  "guestName": "Li Wei",
+                  "roomNumber": 2,
+                  "checkedIn": true,
+                  "checkedOut": false,
+                  "paymentAmount": 0
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "step.full.consumption",
+          "actionId": "action.frontdesk.add-consumption",
+          "input": {
+            "input.frontdesk.add-consumption.bookingId": 1,
+            "input.frontdesk.add-consumption.amount": 120
+          },
+          "actorId": "actor.frontdesk.staff.1",
+          "actorRoles": ["role.frontdesk"],
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.consumption.rows": [
+                {
+                  "bookingId": 1,
+                  "amount": 120
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "step.full.checkout",
+          "actionId": "action.frontdesk.checkout-pay",
+          "input": {
+            "input.frontdesk.checkout-pay.bookingId": 1,
+            "input.frontdesk.checkout-pay.paymentAmount": 120
+          },
+          "actorId": "actor.frontdesk.staff.1",
+          "actorRoles": ["role.frontdesk"],
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.stay.rows": [
+                {
+                  "bookingId": 1,
+                  "guestName": "Li Wei",
+                  "roomNumber": 2,
+                  "checkedIn": true,
+                  "checkedOut": true,
+                  "paymentAmount": 120
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "step.full.clean",
+          "actionId": "action.frontdesk.mark-room-cleaned",
+          "input": {
+            "input.frontdesk.mark-room-cleaned.bookingId": 1
+          },
+          "actorId": "actor.frontdesk.staff.1",
+          "actorRoles": ["role.frontdesk"],
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.housekeeping.rows": [
+                {
+                  "bookingId": 1,
+                  "roomNumber": 2,
+                  "cleaned": true
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.frontdesk.room-out-of-scope-denied",
+      "name": "Room 5 outside four-room inventory denied",
+      "steps": [
+        {
+          "id": "step.room.scope.denied",
+          "actionId": "action.frontdesk.book-room",
+          "input": {
+            "input.frontdesk.book-room.guestName": "Walk-in Guest",
+            "input.frontdesk.book-room.roomNumber": 5
+          },
+          "actorId": "actor.frontdesk.scope.1",
+          "actorRoles": ["role.frontdesk"],
+          "expect": {
+            "status": "denied",
+            "worldUnchanged": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.frontdesk.unauthorized-role-denied",
+      "name": "Front-desk action without required role denied",
+      "steps": [
+        {
+          "id": "step.role.unauthorized.denied",
+          "actionId": "action.frontdesk.book-room",
+          "input": {
+            "input.frontdesk.book-room.guestName": "Walk-in Guest",
+            "input.frontdesk.book-room.roomNumber": 3
+          },
+          "actorId": "actor.unaffiliated.1",
+          "actorRoles": [],
+          "expect": {
+            "status": "denied",
+            "worldUnchanged": true
+          }
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "invariant.frontdesk.room-range",
+      "condition": "n16",
+      "text": "All persisted booking/stay and housekeeping room numbers must remain within the property's four-room inventory (1 through 4).",
+      "kind": "business-policy",
+      "violationPolicy": "reject",
+      "sourceIds": ["source.user.1"]
+    },
+    {
+      "id": "invariant.frontdesk.integrated-links",
+      "condition": "n43",
+      "text": "Every consumption charge and housekeeping task must link to an existing stay by bookingId; housekeeping roomNumber must match the linked stay; checkout implies check-in.",
+      "kind": "business-policy",
+      "violationPolicy": "reject",
+      "sourceIds": ["source.user.1"]
+    }
+  ]
+}

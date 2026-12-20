@@ -1,0 +1,217 @@
+{
+  "schema": "aisep-space-knowledge-interpretation/1",
+  "id": "persisted-fact-readback",
+  "title": "持久化事实与授权回看",
+  "status": "published",
+  "review": {
+    "kind": "regression-suite",
+    "author": "AISEP requirements-space knowledge bridge",
+    "suite": "requirements-space-knowledge-bridge.test.mjs",
+    "suiteHash": "fad1fac9cd30eeb3fb00536130eb61266352bb6b12ad2b2b46c5e273360912cd",
+    "suiteHashAlgorithm": "sha256-utf8-lf"
+  },
+  "sources": [
+    {
+      "id": "data-inputs",
+      "template": {
+        "id": "data_model",
+        "version": "1.0.0-fixture.3",
+        "bundleHash": "0da9b784987777dbfe8a752cbc4ec5a82c7726e24487956db8ce06068c17b1d3"
+      },
+      "clauseId": "DATA-inputs",
+      "excerptHash": "6ecb4d15cae1a8de443b9fbcdef4fce9899fdd0a7347b795fbc8eeed7886d8ff"
+    },
+    {
+      "id": "workflow-inputs",
+      "template": {
+        "id": "enterprise_workflow_app",
+        "version": "1.0.0-fixture.3",
+        "bundleHash": "259d9aa5b0c931aecf95ddc6346c4f0ab80014e812f18e5dec0d90b61cf9a931"
+      },
+      "clauseId": "WF-inputs",
+      "excerptHash": "2de09841abd36f14a53d6ecf34e900a04a5729b126543b19e8c7151c3498496e"
+    },
+    {
+      "id": "runtime-gates",
+      "template": {
+        "id": "runnable_acceptance",
+        "version": "1.0.0-fixture.3",
+        "bundleHash": "5acfdf838173a965b944ab0667bd9996151e022fa4c8f1d93b2c54eb5362cc5e"
+      },
+      "clauseId": "R2",
+      "excerptHash": "369f7840c30ecd7917f2938f35054016953d6ad423f11cd6b12f999d83753347"
+    },
+    {
+      "id": "runtime-persistence",
+      "template": {
+        "id": "runnable_acceptance",
+        "version": "1.0.0-fixture.3",
+        "bundleHash": "5acfdf838173a965b944ab0667bd9996151e022fa4c8f1d93b2c54eb5362cc5e"
+      },
+      "clauseId": "R3",
+      "excerptHash": "f1d319a0823c8d433f7e636b880e42f247569078a15c999409272f1b53f73287"
+    },
+    {
+      "id": "runtime-audit",
+      "template": {
+        "id": "runnable_acceptance",
+        "version": "1.0.0-fixture.3",
+        "bundleHash": "5acfdf838173a965b944ab0667bd9996151e022fa4c8f1d93b2c54eb5362cc5e"
+      },
+      "clauseId": "R6",
+      "excerptHash": "9e6aa76b10abeb767ebc4e14755c47c0be26c4512f11a88c82dac0fe03d62886"
+    }
+  ],
+  "checks": [
+    {
+      "id": "typed-composition",
+      "expectation": "Same typed field and scoped audience; compose a write, authorized read and refusal. Persistence alone and a different fact or scope never grant visibility."
+    },
+    {
+      "id": "independent-support",
+      "expectation": "Withdraw an independent matching capability or clause; retain the obligation if supported by another."
+    },
+    {
+      "id": "migration-preserves-policy",
+      "expectation": "Pin both publications; preserve effective project decisions and residual requirements. Report a conflicting policy with both sides."
+    },
+    {
+      "id": "unknown-is-explicit",
+      "expectation": "Missing applicability evidence or a resource limit yields unknown with a reason."
+    }
+  ],
+  "version": "2.0.0",
+  "rules": [
+    {
+      "id": "model-save-path",
+      "title": "持久数据需要保存路径",
+      "sourceIds": [
+        "data-inputs"
+      ],
+      "requires": [
+        "fact.persist"
+      ],
+      "emits": [
+        "save-path"
+      ],
+      "checkIds": [
+        "typed-composition",
+        "independent-support"
+      ],
+      "explanation": "数据建模的持久实体与迁移输入解释为已有写操作及字段关系，业务动作由项目绑定。"
+    },
+    {
+      "id": "acceptance-save-path",
+      "title": "持久事实不得只存在内存",
+      "sourceIds": [
+        "runtime-persistence"
+      ],
+      "requires": [
+        "fact.persist"
+      ],
+      "emits": [
+        "save-path"
+      ],
+      "checkIds": [
+        "typed-composition",
+        "independent-support"
+      ],
+      "explanation": "R3 的独立验证依据同样要求可定位保存路径。"
+    },
+    {
+      "id": "authorized-readback",
+      "title": "授权回看与拒绝场景",
+      "sourceIds": [
+        "workflow-inputs",
+        "runtime-gates",
+        "runtime-persistence"
+      ],
+      "requires": [
+        "fact.persist",
+        "fact.promised-later-observation"
+      ],
+      "emits": [
+        "authorized-query",
+        "readback-scenario",
+        "readback-choice",
+        "restart"
+      ],
+      "checkIds": [
+        "typed-composition",
+        "unknown-is-explicit"
+      ],
+      "explanation": "综合角色/范围门禁、持久化和项目已承诺的可见性。保存本身不赋予任意角色查询权。",
+      "policy": {
+        "id": "readback-value",
+        "allowedValues": [
+          "recorded-value",
+          "current-value"
+        ]
+      }
+    },
+    {
+      "id": "continuous-history",
+      "title": "保存并回看的事实需要连续历史检查",
+      "sourceIds": [
+        "runtime-audit",
+        "runtime-persistence"
+      ],
+      "requires": [
+        "fact.persist",
+        "fact.promised-later-observation"
+      ],
+      "emits": [
+        "history-continuity"
+      ],
+      "checkIds": [
+        "migration-preserves-policy",
+        "unknown-is-explicit"
+      ],
+      "explanation": "将 R6 生命周期重建与 R3 连续性解释为同对象的历史轨迹验证。"
+    },
+    {
+      "id": "related-fact-readback",
+      "title": "已确定关联事实需要跨对象回看",
+      "sourceIds": [
+        "runtime-audit",
+        "data-inputs"
+      ],
+      "requires": [
+        "fact.persist",
+        "fact.promised-later-observation"
+      ],
+      "emits": [
+        "related-readback"
+      ],
+      "checkIds": [
+        "migration-preserves-policy",
+        "unknown-is-explicit"
+      ],
+      "explanation": "对项目明确关联的事实验证可追踪性，例如发货与应收。关联未知时留下待绑定要求。"
+    },
+    {
+      "id": "recorded-history-policy",
+      "title": "明确要求历史连续性时保留事件时事实",
+      "sourceIds": [
+        "runtime-audit"
+      ],
+      "requires": [
+        "fact.persist",
+        "fact.promised-later-observation",
+        "continuityRequired"
+      ],
+      "emits": [],
+      "checkIds": [
+        "migration-preserves-policy"
+      ],
+      "explanation": "历史连续性已成为项目前提时，仅允许回看事件时事实。新增限制通过迁移评审处理。",
+      "policy": {
+        "id": "readback-value",
+        "allowedValues": [
+          "recorded-value"
+        ]
+      }
+    }
+  ],
+  "hash": "cf80159bb931c4250a8895d09c149834964f3a1ba2e2aa5615b16f2c02cdb517"
+}

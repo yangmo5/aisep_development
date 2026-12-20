@@ -1,0 +1,23 @@
+import {load,save,hash,config,model,reasoningEffort,client,limits,temp} from './common.mjs';
+import {startServer} from '../../../code/agent-v1/server/index.mjs';
+import {readSpaceRecord} from '../../../code/agent-v1/server/requirements/space/space-store.mjs';
+import {projectUnderstanding} from '../../../code/agent-v1/ui/studio/trial-guide.js';
+import {existsSync,mkdirSync} from 'node:fs';import {join} from 'node:path';import assert from 'node:assert/strict';
+const [tag,key,source='baseline',archive='live',reply='none',dataset='sealed']=process.argv.slice(2);assert.match(tag,/^[\w-]+$/);
+const item=load(dataset).items.find(i=>i.key===key);assert(item);const dataRoot=join(temp,'trials',tag);assert(!existsSync(dataRoot));mkdirSync(dataRoot,{recursive:true});
+const prior=archive==='live'?null:load(archive),api=prior?null:client();
+const row={tag,key,dataset,archive,revision:load(source).revision,model,reasoningEffort,limits,started:new Date().toISOString(),turns:[],calls:[],approved:false,liveCalls:0};save(tag,row);const write=()=>save(tag,row,'w');let start,deadline;const tokens=()=>row.calls.reduce((a,b)=>a+(b.tokens??0),0);
+const wrapper={defaultSelection:{provider:'deepseek-official',model,reasoningEffort},async chat(messages,tools,opts={}){
+ const t=Date.now();if(row.calls.length>=limits.maxRequests||tokens()>=limits.knownTokenStop||t>=deadline){row.exhausted=true;throw Error('Experiment budget');}
+ const call={n:row.calls.length+1,hash:hash(JSON.stringify(messages)),kind:String(messages[0]?.content).slice(0,82),tag:opts.logicalCallId};row.calls.push(call);write();
+ try{const recorded=prior?.calls[call.n-1];if(recorded?.content){call.sourceHash=recorded.hash;call.content=recorded.content;return {content:call.content}}
+ if(prior)throw Error('unplanned replay request');row.liveCalls++;write();const out=await api.chat(messages,tools,{...opts,model,reasoningEffort,requestTimeoutMs:Math.min(opts.requestTimeoutMs??limits.maxMillis,Math.max(1,deadline-t))});call.tokens=out.usage?.total_tokens??null;call.content=out.content;return out;}catch(e){call.error=e.code??e.name;throw e}finally{call.ms=Date.now()-t;write();console.log(tag,call.n,call.kind,call.ms,call.tokens??call.error??'archived');}
+}};
+const app=await startServer({...config.options,port:0,dataRoot,modelClient:wrapper,enableTitleGeneration:false,unifiedIntake:true,openDecisions:false,requirementsWorkflow:{...config.options.requirementsWorkflow,mode:'workflow-v3',limits:{timeoutMs:limits.maxMillis,maxCalls:10,maxTotalTokens:320000}}});
+try{const req=async(path,body)=>{const res=await fetch(app.baseUrl+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const json=await res.json();if(!res.ok){row.failure={http:res.status,error:json.error?.code??json.code??String(json.error).slice(0,120),message:String(json.message??'').slice(0,220)};throw Error('HTTP failed');}return json};
+ const pid=(await req('/api/projects',{title:'新项目'})).project.id,base='/api/projects/'+pid+'/requirement-space';row.pid=pid;start=Date.now();deadline=start+limits.maxMillis;
+ const submit=async body=>{const {turn}=await req(base+'/conversation',body);const q=turn.result?.intake?.questions;row.turns.push({body,status:turn.status,requestId:turn.requestId,intakeHash:turn.result?.intake?.hash,method:turn.result?.review?.method,prompt:turn.result?.meta?.promptVersion,questions:q,error:turn.error?.code,code:turn.result?.code,readiness:turn.result?.readiness,ms:Date.now()-start});write();console.log(turn.status,q?.map(z=>z.text),turn.result?.code);return turn};
+ let turn=await submit({requestId:'first.test',intent:'requirements',quickPrototype:true,text:item.first});
+ if(reply!=='none'&&turn.result?.intake?.questions?.length){const {questions,hash}=turn.result.intake;const answers=load(reply);assert.deepEqual(questions.map(q=>q.text),answers.questions);turn=await submit({intent:'confirm-intake',requestId:'reply.test',intakeRequestId:turn.requestId,intakeHash:hash,answers:questions.map((q,i)=>({questionId:q.id,text:answers.texts[i]}))})}
+ if(turn.status==='prototype'){const space=readSpaceRecord(app.store.projectDir(pid)).space;row.space=space.id;row.actions=space.base.model.actions.map(a=>[a.id,a.name]);const t=await req(base+'/trials');row.surface=t.surface?.plan?.kind;row.roles=t.roles?.map(r=>r.name);row.flow=t.flowCheck?.status;row.businessCheck=t.businessCheck?.status??null;row.guide=projectUnderstanding(t,t.working,{locale:'zh-CN'});save(tag+'-trial',t);}
+}catch(e){row.error=e.name+':'+e.message.slice(0,180);process.exitCode=1}finally{await app.close();row.ms=Date.now()-start;row.knownTokens=tokens();write();console.log(tag,row.space,row.actions,row.error??'',row.ms,tokens());}

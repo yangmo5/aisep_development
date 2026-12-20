@@ -1,0 +1,253 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "property.unit.training.desk-signs",
+  "declarationsHash": "3c882ecfc8d70283d80f970ba607679d733b1f8e9240155832d357d4da47e7da",
+  "nodes": [
+    {
+      "id": "n.inv.root",
+      "op": "or",
+      "args": ["n.inv.unGenerated", "n.inv.countEqual"]
+    },
+    {
+      "id": "n.inv.unGenerated",
+      "op": "not",
+      "arg": "n.inv.layoutGenerated"
+    },
+    {
+      "id": "n.inv.layoutGenerated",
+      "op": "field",
+      "fieldId": "field.training.deskSigns.layoutGenerated"
+    },
+    {
+      "id": "n.inv.countEqual",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.inv.signsCount",
+      "right": "n.inv.attendeesCount"
+    },
+    {
+      "id": "n.inv.signsCount",
+      "op": "count",
+      "from": "n.inv.signs"
+    },
+    {
+      "id": "n.inv.signs",
+      "op": "field",
+      "fieldId": "field.training.deskSigns.signs"
+    },
+    {
+      "id": "n.inv.attendeesCount",
+      "op": "count",
+      "from": "n.inv.attendees"
+    },
+    {
+      "id": "n.inv.attendees",
+      "op": "field",
+      "fieldId": "field.training.deskSigns.attendees"
+    },
+    {
+      "id": "n.record.inputName",
+      "op": "input",
+      "inputFieldId": "input.attendeeName"
+    },
+    {
+      "id": "n.record.guard",
+      "op": "nonBlank",
+      "arg": "n.record.inputName"
+    },
+    {
+      "id": "n.record.appendAttendee",
+      "op": "appendRecord",
+      "fields": {
+        "attendeeName": "n.record.inputName"
+      }
+    },
+    {
+      "id": "n.record.layoutFalse",
+      "op": "literal",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "id": "n.generate.attendees",
+      "op": "field",
+      "fieldId": "field.training.deskSigns.attendees"
+    },
+    {
+      "id": "n.generate.row",
+      "op": "var",
+      "name": "row"
+    },
+    {
+      "id": "n.generate.rowName",
+      "op": "get",
+      "record": "n.generate.row",
+      "fieldId": "attendeeName"
+    },
+    {
+      "id": "n.generate.signRecord",
+      "op": "update",
+      "record": "n.generate.row",
+      "fields": {
+        "attendeeName": "n.generate.rowName"
+      }
+    },
+    {
+      "id": "n.generate.signs",
+      "op": "map",
+      "from": "n.generate.attendees",
+      "as": "row",
+      "value": "n.generate.signRecord"
+    },
+    {
+      "id": "n.generate.guard",
+      "op": "literal",
+      "type": "bool",
+      "value": true
+    },
+    {
+      "id": "n.generate.layoutTrue",
+      "op": "literal",
+      "type": "bool",
+      "value": true
+    }
+  ],
+  "actions": [
+    {
+      "id": "action.roster.recordAttendee",
+      "entityId": "entity.training.deskSigns",
+      "allowedRoles": ["role.trainingOrganizer"],
+      "inputFields": [
+        {
+          "id": "input.attendeeName",
+          "type": "text",
+          "name": "Attendee name"
+        }
+      ],
+      "guard": "n.record.guard",
+      "effects": {
+        "field.training.deskSigns.attendees": "n.record.appendAttendee",
+        "field.training.deskSigns.layoutGenerated": "n.record.layoutFalse"
+      }
+    },
+    {
+      "id": "action.deskSigns.generateBatch",
+      "entityId": "entity.training.deskSigns",
+      "allowedRoles": ["role.layoutService"],
+      "inputFields": [],
+      "guard": "n.generate.guard",
+      "effects": {
+        "field.training.deskSigns.signs": "n.generate.signs",
+        "field.training.deskSigns.layoutGenerated": "n.generate.layoutTrue"
+      }
+    }
+  ],
+  "queries": [],
+  "scenarios": [
+    {
+      "id": "scenario.deskSigns.batchGenerated",
+      "name": "Batch-generated desk signs match the roster",
+      "steps": [
+        {
+          "id": "step.deskSigns.batch.recordLi",
+          "actionId": "action.roster.recordAttendee",
+          "actorId": "actor.organizer.1",
+          "actorRoles": ["role.trainingOrganizer"],
+          "input": {
+            "input.attendeeName": "Li Wei"
+          },
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.training.deskSigns.attendees": [
+                {"attendeeName": "Li Wei"}
+              ],
+              "field.training.deskSigns.layoutGenerated": false
+            }
+          }
+        },
+        {
+          "id": "step.deskSigns.batch.recordChen",
+          "actionId": "action.roster.recordAttendee",
+          "actorId": "actor.organizer.1",
+          "actorRoles": ["role.trainingOrganizer"],
+          "input": {
+            "input.attendeeName": "Chen Fang"
+          },
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.training.deskSigns.attendees": [
+                {"attendeeName": "Li Wei"},
+                {"attendeeName": "Chen Fang"}
+              ],
+              "field.training.deskSigns.layoutGenerated": false
+            }
+          }
+        },
+        {
+          "id": "step.deskSigns.batch.generate",
+          "actionId": "action.deskSigns.generateBatch",
+          "actorId": "actor.layout.1",
+          "actorRoles": ["role.layoutService"],
+          "input": {},
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.training.deskSigns.signs": [
+                {"attendeeName": "Li Wei"},
+                {"attendeeName": "Chen Fang"}
+              ],
+              "field.training.deskSigns.layoutGenerated": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.deskSigns.organizerCannotGenerate",
+      "name": "Training organizer cannot generate desk-sign layout",
+      "steps": [
+        {
+          "id": "step.deskSigns.deny.recordLi",
+          "actionId": "action.roster.recordAttendee",
+          "actorId": "actor.organizer.2",
+          "actorRoles": ["role.trainingOrganizer"],
+          "input": {
+            "input.attendeeName": "Li Wei"
+          },
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.training.deskSigns.attendees": [
+                {"attendeeName": "Li Wei"}
+              ],
+              "field.training.deskSigns.layoutGenerated": false
+            }
+          }
+        },
+        {
+          "id": "step.deskSigns.deny.generateAsOrganizer",
+          "actionId": "action.deskSigns.generateBatch",
+          "actorId": "actor.organizer.2",
+          "actorRoles": ["role.trainingOrganizer"],
+          "input": {},
+          "expect": {
+            "status": "denied",
+            "worldUnchanged": true
+          }
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "invariant.deskSigns.generatedCountMatchesRoster",
+      "condition": "n.inv.root",
+      "text": "When batch generation has completed, the number of generated desk signs must equal the number of current training roster entries.",
+      "kind": "business-policy",
+      "violationPolicy": "reject",
+      "sourceIds": ["source.user.1"]
+    }
+  ]
+}

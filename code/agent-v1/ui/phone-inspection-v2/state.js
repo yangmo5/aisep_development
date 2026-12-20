@@ -1,0 +1,32 @@
+const fail=(code,message)=>Object.assign(new Error(message),{code});
+const text=value=>typeof value==='string'&&value.trim().length>0;
+const methods={power:'charger_test',lcd:'lcd_visual_test',mechanical:'mechanical_visual_test'};
+export function createUiState(){return {current:null,selectedInspectionId:null,contextVersion:0,sequence:0,busy:new Set(),drafts:new Map(),inspections:[],session:null,schema:null};}
+export function resolveInspectionSelection(href,inspections){const requested=new URL(href).searchParams.getAll('inspection');if(!requested.length)return inspections[0]?.inspectionId??null;if(requested.length!==1||!text(requested[0]))throw fail('INSPECTION_LINK_INVALID','The inspection link is invalid. Select an inspection or start a new one.');if(!inspections.some(item=>item.inspectionId===requested[0]))throw fail('INSPECTION_NOT_FOUND','The requested inspection was not found. Select an inspection or start a new one.');return requested[0];}
+export function inspectionNavigationUrl(href,inspectionId){const url=new URL(href);url.searchParams.delete('inspection');if(inspectionId!==null)url.searchParams.set('inspection',inspectionId);return url.pathname+url.search+url.hash;}
+export function selectContext(state,inspectionId){state.selectedInspectionId=inspectionId;state.current=null;state.contextVersion++;state.sequence++;}
+export function requestContext(state){return {inspectionId:state.selectedInspectionId,contextVersion:state.contextVersion,sequence:++state.sequence};}
+export function matchesContext(state,context){return state.selectedInspectionId===context.inspectionId&&state.contextVersion===context.contextVersion;}
+export function applyProjection(state,projection,context){if(!matchesContext(state,context)||context.sequence!==state.sequence||projection?.inspectionId!==context.inspectionId||state.current&&projection.revision<state.current.revision)return false;state.current=projection;return true;}
+export function createAcquisitionDraft(projection,component,schema){const enums=schema?.observations?.[component];if(!enums||Object.values(enums).some(options=>!options.includes('unknown')))throw fail('OBSERVATIONS_INVALID','The component needs an explicit unknown status for every observation.');return {component,observations:Object.fromEntries(Object.keys(enums).map(key=>[key,'unknown'])),observedAt:'',sessionId:projection.acquisitionSessionId,toolId:'',imageIds:[],note:''};}
+export function settleComposerDraft(state,{inspectionId,note,image}){const draft=state.drafts.get(inspectionId);if(!draft)return;if(draft.note===note)draft.note='';if(draft.image===image)draft.image=null;}
+export function appendImageCircle(image,circle){if(!image||!Array.isArray(image.annotations)||image.annotations.length>=50||!circle||Object.keys(circle).some(key=>!['x','y','r'].includes(key))||![circle.x,circle.y,circle.r].every(value=>typeof value==='number'&&Number.isFinite(value))||circle.x<0||circle.x>1||circle.y<0||circle.y>1||circle.r<.01||circle.r>.5)throw fail('IMAGE_CIRCLE_INVALID','Use a normalized circle and at most 50 overlays per image.');image.annotations.push({x:circle.x,y:circle.y,r:circle.r});return image;}
+export function buildAcquisitionPayload(projection,component,draft,schema){
+ const enums=schema?.observations?.[component],values=draft?.observations;
+ if(!enums||!values||Object.keys(values).length!==Object.keys(enums).length||Object.entries(enums).some(([key,allowed])=>!allowed.includes(values[key])))throw fail('OBSERVATIONS_INVALID','Complete every observation using a supported status.');
+ const observedAt=new Date(draft.observedAt);if(!text(draft.observedAt)||!Number.isFinite(observedAt.getTime()))throw fail('PROVENANCE_INVALID','Enter the actual acquisition time.');
+ const sessionId=draft.sessionId??projection.acquisitionSessionId;if(!text(sessionId))throw fail('PROVENANCE_INVALID','Enter the acquisition session.');
+ const imageIds=draft.imageIds??[];if(!Array.isArray(imageIds)||new Set(imageIds).size!==imageIds.length||imageIds.some(id=>!projection.images?.some(image=>image.id===id)))throw fail('IMAGE_REFERENCES_INVALID','Select saved images from this inspection.');
+ return {expectedRevision:projection.revision,component,observations:structuredClone(values),provenance:{method:methods[component],observedAt:observedAt.toISOString(),sessionId,toolId:draft.toolId??'',toolKind:{power:'charger',lcd:'pinky_tool',mechanical:'sim_tool'}[component]},imageIds:[...imageIds],note:draft.note??''};
+}
+export function buildReviewPayload(projection,{checkId,decision,reason,result}={}){
+ const check=projection?.checks?.find(item=>item.checkId===checkId);if(!check?.currentJudgmentId||check.status!=='pending')throw fail('CURRENT_PENDING_JUDGMENT_REQUIRED','Reload the current pending judgment before review.');
+ if(!text(reason))throw fail('REVIEW_REASON_REQUIRED','Enter a human review reason.');
+ if(!['confirm','amend','request_evidence'].includes(decision))throw fail('REVIEW_DECISION_INVALID','Choose a supported review decision.');
+ if(decision==='amend'&&!['Y','N','unknown'].includes(result))throw fail('REVIEW_RESULT_INVALID','Choose Y, N or unknown.');
+ return {expectedRevision:projection.revision,checkId,expectedJudgmentId:check.currentJudgmentId,decision,reason,...(decision==='amend'?{amendedJudgment:{result,rationale:reason}}:{})};
+}
+export function buildImagePayload(projection,image,{observe=false}={}){if(!image?.dataUrl||!image.type||!image.name)throw fail('IMAGE_REQUIRED','Attach an original image.');return {expectedRevision:projection.revision,name:image.name,type:image.type,dataUrl:image.dataUrl,note:image.note??'',annotations:structuredClone(image.annotations??[]),sessionId:image.sessionId??projection.acquisitionSessionId,observe};}
+export function canExportReport(projection){return projection?.report?.ok===true&&projection.report.status==='ready'&&projection.grade?.status==='available'&&!projection.busy;}
+export function safeAssetUrl(value,inspectionId){if(typeof value!=='string'||typeof inspectionId!=='string')return false;const prefix='/api/phone-inspection-v2/'+encodeURIComponent(inspectionId)+'/';return value.startsWith(prefix)&&/^(?:images|reports)\/[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(value.slice(prefix.length));}
+export function label(value){return String(value??'').replace(/^ecoatm\./u,'').replaceAll('_',' ').replaceAll('-',' ').replace(/\b\w/gu,letter=>letter.toUpperCase()).replace(/\bLcd\b/gu,'LCD');}

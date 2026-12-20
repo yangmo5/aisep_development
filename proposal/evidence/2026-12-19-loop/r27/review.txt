@@ -1,0 +1,188 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第二十七轮，同名记录改为已授权结果内编号。审查这个具体改动，关注可见性、选中目标、列表/详情和顺序、成品能否一致。给出可实证的高影响反例。
+
+--- code\agent-v1\ui\studio\linked-records.js
++++ code\agent-v1\ui\studio\linked-records.js
+@@ -235,25 +235,32 @@
+     };
+     const searchable=rows=>summary?{...rows,searchValues:findSummary}:rows;
+     const baseTitle=row=>summary?[row.group,label(summary)+' '+amountLabel(row.f1,summary.unit)].filter(Boolean).join(' · '):primary?.type==='integer'&&Number.isFinite(row[primary.id])?`${display(row[table.key])} · ${label(primary)} ${text(primary,row[primary.id])}`:primary && row[primary.id]!=null && row[primary.id]!==''?text(primary,row[primary.id]):display(row[table.key]);
+     const ordinal=row=>'#'+(original.rows.findIndex(r=>r[table.key]===row[table.key])+1);
+     const groups=linkedGroups(searchable(table),state.search,state.page);
+-    // Keep same-name items distinguishable across sorting, search and refresh.
+-    const duplicateNames=new Set(),seen=new Set();
+-    for(const row of original.rows){const name=baseTitle(row);if(seen.has(name))duplicateNames.add(name);seen.add(name);}
+-    const title=row=>{
++    // Display ordinals are local to the authorized result. Selection and
++    // references continue to use the real key, including after filtering.
++    const uuid=/^[a-f0-9]{8}-[a-f0-9-]{27}$/iu;
++    const headingFor=row=>{
+       const name=baseTitle(row),key=String(row[table.key]);
+-      if(!design&&!table.autoKey&&primary?.type==='text'&&key!==name&&!/^[a-f0-9]{8}-[a-f0-9-]{27}$/iu.test(key))return `${key} · ${name}`;
+       if(summary)return `${ordinal(row)} · ${name}`;
+-      if(!duplicateNames.has(name))return name;
+-      let short=key;
+-      if(/^[a-f0-9]{8}-[a-f0-9-]{27}$/iu.test(key)){
+-        let n=4;
+-        while(n<key.length&&original.rows.some(r=>r!==row&&baseTitle(r)===name&&String(r[table.key]).startsWith(key.slice(0,n))))n+=2;
+-        short=key.slice(0,n).toUpperCase();
+-      }
+-      return `${name} · ${short}`;
++      if(!design&&!table.autoKey&&primary?.type==='text'&&key!==name&&!uuid.test(key))return `${key} · ${name}`;
++      return (table.autoKey||uuid.test(key))&&key===name?`${label(query(table.queryId))} ${ordinal(row)}`:name;
++    };
++    const names=new Map(),matches=new Map();
++    for(const row of original.rows){
++      const name=headingFor(row);
++      if(!names.has(name))names.set(name,[]);
++      names.get(name).push(row[table.key]);
++    }
++    for(const keys of names.values())if(keys.length>1)keys.forEach((key,i)=>{
++      matches.set(key,tr('同名记录 ','Matching entry ')+(i+1)+' / '+keys.length);
++    });
++    const title=row=>[headingFor(row),matches.get(row[table.key])].filter(Boolean).join(' · ');
++    const markMatch=(host,row)=>{
++      const match=matches.get(row[table.key]);
++      if(match)host.append(el('small','lr-same',match));
+     };
+     const counts=displayRule?.kind==='count'&&displayRule.queryId===table.queryId&&table.related.some(q=>q.queryId===displayRule.child)
+       ?new Map(original.rows.map((r,i)=>[r[table.key],original.counts?.[i]])):null;
+     const panel=el('section','lr-app');panel.dataset.testid='linked-records';
+     const capacity=table.capacity;
+@@ -415,15 +422,16 @@
+     const reviewState=passed=>el('span','lr-review '+(passed?'lr-passed':'lr-pending'),
+       passed?tr('已通过','Approved'):tr('待审核','Pending review'));
+     function renderRecord(row,child=false){
+       const content=el('article','lr-detail'+(child?' lr-child':''));
+       bind(content,'record',table.queryId,'',{row});
+-      const h=el('h3','lr-title',title(row));h.tabIndex=-1;
++      const h=el('h3','lr-title',headingFor(row));h.tabIndex=-1;
+       const date=!child&&calendar(row);
+       if(date){
+         const head=el('div','lr-event-heading');head.append(date,h);content.append(head);
+       }else if(!child || row[primary?.id])content.append(h);
++      if(!child)markMatch(content,row);
+       if(limited(row))content.append(el('p','lr-muted',tr(`当前身份只能查看${label(summary)}。`,`You can only view the ${label(summary)}.`)));
+       if(capacity&&!child)content.append(meter(row));
+       if(table.actorColumn&&author(row)){
+         const name=String(author(row)),by=el('div','lr-by');by.append(avatar(name),el('span','',name));content.append(by);
+       }
+@@ -695,11 +703,11 @@
+         const mark=date??(surface.kind==='conversation'&&person?avatar(String(person)):null);
+         if(mark){line.classList.add('lr-marked');line.append(mark);}
+         const by=el('span','lr-by');
+         if(person)by.append(el('span','lr-author',String(person)));
+         if(approval&&typeof row[approval.id]==='boolean')by.append(reviewState(row[approval.id]));
+-        const headline=el('span','lr-headline');headline.append(el('strong','',title(row)));line.append(headline);
++        const headline=el('span','lr-headline');headline.append(el('strong','',headingFor(row)));markMatch(headline,row);line.append(headline);
+         const stateField=columns.find(c=>c.type==='text' && c!==primary && (table.links.some(l=>l.conditions?.some(t=>t.column===c.id))||/status|state|状态/iu.test(c.name)));
+         if(stateField&&row[stateField.id]!=null)headline.append(el('span',table.links.some(l=>l.conditions?.length&&rules.available(l,row)&&!rules.blocker(l,row))?'lr-state actionable':'lr-state',text(stateField,row[stateField.id])));
+         const desc=columns.find(c=>c!==primary&&c.type==='text'&&row[c.id]);
+         if(design?.subtitle?.length){for(const id of design.subtitle){const f=columns.find(c=>c.id===id);if(f&&f!==primary&&f!==category)line.append(el('span','lr-excerpt',`${label(f)} · ${text(f,row[id])}`));}}
+         else if(desc&&desc!==category){
+
+--- code\agent-v1\ui\studio\linked-records.css
++++ code\agent-v1\ui\studio\linked-records.css
+@@ -322,5 +322,8 @@
+ .line-editor .line-item button{font-size:20px;color:#686f85}
+ .line-editor .line-item button:disabled{opacity:.35;cursor:default}
+ .line-editor .line-foot{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:13px 5px 5px 0;border-top:1px solid #dfe3eb}
+ .line-editor .line-foot button{background:var(--lr-tint);padding:8px 12px}
+ .line-editor output{font-size:17px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--lr-deep)}
++
++.lr-app .lr-same {display:inline-block;flex:none;color:var(--lr-deep);font-weight:500;font-size:12px;line-height:1.6;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:.01em}
++.lr-app .lr-headline:has(.lr-same) {flex-wrap:wrap;column-gap:10px;row-gap:3px}
+
+--- code\experiments\business-understanding\check-surface.mjs
++++ code\experiments\business-understanding\check-surface.mjs
+@@ -100,11 +100,15 @@
+        await button(action).click();await inputs.first().fill(value);await form.locator('button[type=submit]').click();await rows.nth(index+1).waitFor();
+        assert.equal(await search.isVisible(),index>=2);
+        if(index===1){
+          const twins=surface.locator('.lr-object').filter({hasText:custom});assert.equal(await twins.count(),2);
+          const target=twins.filter({hasText:'回复 · 0'});assert.equal(await target.count(),1);
+-         const caption=await target.locator('.lr-headline strong').innerText();await target.locator('.lr-shortcut').click();
++         const caption=await target.locator('.lr-headline strong').innerText();
++         assert.equal(caption,custom,'automatically assigned keys are not business titles');
++         const labels=await twins.locator('.lr-same').allInnerTexts();assert.deepEqual([...labels].sort(),['同名记录 1 / 2','同名记录 2 / 2']);
++         const match=await target.locator('.lr-same').innerText();await target.locator('.lr-shortcut').click();
++         assert.equal(await surface.locator('article.lr-detail .lr-same').first().innerText(),match);
+          assert.equal(await surface.locator('article.lr-detail .lr-title').first().innerText(),caption);await inputs.first().fill('只回复第二条');
+          await form.locator('[type=submit]').click();await surface.getByText('只回复第二条',{exact:true}).waitFor();
+          assert.equal(await surface.getByText('我想读《城南旧事》。',{exact:true}).count(),0);
+          await surface.getByRole('button',{name:/返回列表/}).click();await rows.nth(2).waitFor();await photo('08-three');
+        }
+
+code/agent-v1/ui/studio/linked-records.js
+188:       data.commands.find(op=>op.id===state.task)?.inputs.some(f=>multiline(f)&&!sensitive(f));
+189:     const retained=reply?inspect(data,table,state.detail):null;
+190:     if((parentForm&&!retained)||state.detail==null)invalidate();
+191:     const detailResult=parentForm?retained:inspect(data,table,state.detail);
+192:     const query=id=>data.queries.find(q=>q.id===id);
+193:     const op=id=>data.commands.find(o=>o.id===id);
+194:     const label=item=>relationCaption(item.name,t);
+195:     const page=(row,action)=>linkedPage(table,row?.[table.key],action,action?state.source:null,action?state.target:null);
+196:     const current=()=>table.rows.find(r=>r[table.key]===state.detail);
+197:     function bind(node,kind,identifier,caption,{row,action,task,section=table,queryId=section.queryId}={}){
+198:       const operation=action?{...op(action),kind:'command'}:{...query(queryId),kind:'query'};
+199:       const location=kind==='shortcut'?page(null):section===table?page(row,task):linkedPage(section);
+200:       const suffix=recordName(section,row,query(section.queryId));
+201:       const quote=[label(query(section.queryId)),suffix,caption].filter(Boolean).join(' · ').slice(0,500);
+202:       return selectable(node,elementId(kind,[section.queryId,row?.[section.key],identifier]),quote,operation,kind,location);
+203:     }
+204:     const actionButton=(id,handler,cls='ghost small',row,kind='action')=>{
+205:       const control=button(label(op(id)),cls,handler);control.disabled=busy;control.dataset.opId=id;
+206:       return bind(control,kind,id,label(op(id)),{action:id,row});
+207:     };
+208:     const children=table.links.filter(link=>link.child);
+209:     const childAction=table.childActions?.length===1?op(table.childActions[0]):children.length===1?op(children[0].actionId):null;
+210:     const childLabel=childAction?label(childAction):'';
+211:     const requirements=data.businessRules?.find(r=>r.kind==='handoff'&&r.queryId===table.queryId);
+212:     const checkFields=new Set(requirements?.requirements.map(f=>f.id));
+213:     function pendingFor(row){
+214:       if(!requirements||!requirements.requirements.every(f=>typeof row[f.id]==='boolean'))return null;
+215:       return requirements.requirements.filter(f=>!row[f.id]);
+216:     }
+217:     const groupName=t.locale==='zh-CN' && childLabel && childLabel.length<=4?childLabel:tr('相关记录','Related records');
+218:     const byKey=value=>table.rows.find(r=>r[table.key]===value);
+219:     const columns=query(table.queryId).columns.filter(c=>table.columns.includes(c.id)&&![table.key,table.parent,table.actorColumn].includes(c.id));
+220:     const scoped=table.related.some(q=>q.scoped);
+221:     const design=displayRule?.queryId===table.queryId?displayRule.view:null;
+222:     const primary=columns.find(c=>c.id===design?.title)??columns.find(c=>c.type==='text' && /\b(title|subject|name|summary)\b|标题|名称/iu.test(c.name))??columns.find(c=>c.type==='text')??(scoped?null:columns.find(c=>c.type!=='bool'));
+223:     const author=row=>{
+224:       const v=row[table.actorColumn];
+225:       const p=Object.hasOwn(table.owners,v)?table.owners[v]:null;
+226:       return p?participantName(data,p.roleId,p.number,t):v??'';
+227:     };
+228:     const text=(field,value)=>typeof value==='boolean'?(value?tr('是','Yes'):tr('否','No')):display(field?relationValue(field,value,t):value);
+229:     const moneyUnit=c=>c.unit==='CNY'||c.unit?.startsWith('CNY/')?tr(' 元',' CNY'):'';
+230:     const summary=table.review&&columns.find(c=>c.id==='f1');
+231:     const limited=row=>summary&&!row.group;
+232:     const summaryRow=row=>visibleSummary(row,summary?.unit);
+233:     const findSummary=row=>{
+234:       const view=summaryRow(row);return [view.f1,view.f2,view.group,limited(row)?tr(`仅${label(summary)}可见`,`${label(summary)} only`):row.flag1?tr('已通过','Approved'):tr('待审批','Pending')];
+235:     };
+236:     const searchable=rows=>summary?{...rows,searchValues:findSummary}:rows;
+237:     const baseTitle=row=>summary?[row.group,label(summary)+' '+amountLabel(row.f1,summary.unit)].filter(Boolean).join(' · '):primary?.type==='integer'&&Number.isFinite(row[primary.id])?`${display(row[table.key])} · ${label(primary)} ${text(primary,row[primary.id])}`:primary && row[primary.id]!=null && row[primary.id]!==''?text(primary,row[primary.id]):display(row[table.key]);
+238:     const ordinal=row=>'#'+(original.rows.findIndex(r=>r[table.key]===row[table.key])+1);
+239:     const groups=linkedGroups(searchable(table),state.search,state.page);
+240:     // Display ordinals are local to the authorized result. Selection and
+241:     // references continue to use the real key, including after filtering.
+242:     const uuid=/^[a-f0-9]{8}-[a-f0-9-]{27}$/iu;
+code/agent-v1/server/harness/workspace-application.mjs
+308:       const target=entries.some(row=>row.id===requested)?requested:null;
+309:       const details=await Promise.all(view.queries.filter(q=>q!==root&&allowed(q)).map(async q=>[q,target?await read(q,target):[]]));
+310:       if(revision!==ticket)return;
+311:       names=people.data?.users??{};rows=entries.slice().reverse();selected=target;
+312:       // Distinguish equal labels in the list and confirmation. Commands still
+313:       // send the full immutable key, never this display-only ordinal.
+314:       const groups=new Map();duplicates.clear();
+315:       for(const row of entries){
+316:         const key=JSON.stringify(root.columns.filter(k=>typeof row[k]!=='boolean').map(k=>row[k]));
+317:         if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row.id);
+318:       }
+319:       for(const ids of groups.values())if(ids.length>1)ids.forEach((id,i)=>duplicates.set(id,t('同名记录 ','Matching entry ')+(i+1)+' / '+ids.length));
+320:       if(root.review)entries.forEach((row,i)=>duplicates.set(row.id,'#'+(i+1)));
+321:       draw(details,focusDetails);
+322:     }catch(e){if(revision!==ticket)return;if(e.status===401)await session(null);else throw e;}
+323:   }

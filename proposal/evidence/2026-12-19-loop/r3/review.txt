@@ -1,0 +1,373 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第三轮审查。绕开快捷脚本后，Studio 逐步生成普通班级留言板 V2 遇到旧 UI 权限 JSON、工作版核对证据丢失、应用已生成但永远不显示部署按钮。修复后 V2 浏览器能生成并部署。请审代码，给出最严重且能复现的三个反例。重点排查：序列化后发布判定、已核对证据、新旧运行版、授权可见范围漏条件或含糊。区分已证实的问题和推测，不将 UI 视为后端的唯一校验，给精准的最小修法。原生交互是单一角色及账号，动作可多角色。
+
+--- code\agent-v1\server\core\publication-record.mjs
++++ code\agent-v1\server\core\publication-record.mjs
+@@ -1,4 +1,5 @@
++import {isDeepStrictEqual} from 'node:util';
+ import {completeReadback} from '../engine2/business-release.mjs';
+ import fs from 'node:fs';
+ import path from 'node:path';
+ import {createHash} from 'node:crypto';
+@@ -122,9 +123,9 @@
+   if (!plan.current) return result;
+   const read = (run,pin) => {
+     const row = readDecision(store,project.id,run,pin);
+     if (!row || row.planHash !== plan.planHash || row.developmentInputSha256 !== inputSha256 ||
+-        Object.entries(plan.source).some(([key,value]) => row.source?.[key] !== value)) return null;
++        !isDeepStrictEqual(row.source,plan.source)) return null;
+     return row;
+   };
+   const run = runs.find(item => item.publicationDecision && item.rdl?.developmentInputHash === inputSha256);
+   if (run) {
+
+--- code\agent-v1\server\core\project-lifecycle.mjs
++++ code\agent-v1\server\core\project-lifecycle.mjs
+@@ -1,6 +1,7 @@
+ // Read-only composition of existing requirements, execution and delivery authorities.
+ // Action flags are conservative UI hints. The owning POST routes still enforce gates.
++import {isDeepStrictEqual} from 'node:util';
+ import fs from 'node:fs';
+ import path from 'node:path';
+ import {createHash} from 'node:crypto';
+ 
+@@ -449,13 +450,15 @@
+     } catch (error) { development.gaps.push(problem(error, 'TASK_GRAPH_UNAVAILABLE')); }
+   }
+   const idle = !runService.busy && !verifying;
+   const deploymentSource = developmentCurrent ? developmentTaskGraphSource(input) : null;
++  const published=development.publication?.published;
++  const dispatch=deploymentSource?.businessReadback&&published?.applicationDispatch?verifiedDispatchForPublication({store,projectId,
++    runId:published.runId,attempt:published.attempt,pin:published.applicationDispatch,plan:development.taskPlan,inputSha256:inputRecord.sha256}):null;
+   const deploymentCurrent = Boolean(publicationVerified && deploymentSource && deployment?.schema === 'aisep-project-deployment/1' &&
+     deployment.projectId === projectId && deployment.supported === true && deployment.current === true &&
+     deployment.inputHash === input.inputHash && deployment.revision === revision &&
+-    deployment.buildHash === preview.buildHash && Object.entries(deploymentSource)
+-      .every(([key, value]) => deployment.source?.[key] === value));
++    deployment.buildHash === preview.buildHash && deploymentSourceMatches(deploymentSource,deployment,published,dispatch));
+   return {schema: PROJECT_LIFECYCLE_SCHEMA, projectId,
+     // Adoption establishes the discussion phase; stale evidence only closes action gates.
+     // Returning to requirements is an explicit UI action, never a recovery side effect.
+     interactionPhase: confirmed ? 'delivered' : developmentAdopted ? 'development' : 'requirements',
+@@ -468,4 +471,16 @@
+       // Opening an installed version has no write or scheduling effects. Another
+       // project's build must not replace this project's app with a static preview.
+       openSystem: Boolean(!active && !verifying && deploymentCurrent && deployment.status === 'running' && deployment.url)}};
+ }
++
++// The process receipt owns the installed identity. Business verification lives
++// with the certified publication and its separately verified dispatch.
++export function deploymentSourceMatches(expected,deployment,published,dispatch){
++  const {businessReadback,...identity}=expected;
++  if(!Object.entries(identity).every(([key,value])=>isDeepStrictEqual(deployment.source?.[key],value)))return false;
++  if(!businessReadback)return true;
++  return published?.status==='published'&&published.allowed===true&&published.applicationCertified===true&&
++    published.projectId===deployment.projectId&&published.buildHash===deployment.buildHash&&published.revision===deployment.revision&&
++    isDeepStrictEqual(published.source,expected)&&dispatch?.allowed===true&&dispatch.inputHash===expected.inputHash&&
++    ['projectId','runId','attempt','planHash','developmentInputSha256'].every(key=>published[key]!=null&&dispatch[key]===published[key]);
++}
+
+--- code\agent-v1\server\requirements\space\hci\direct-release-compiler.mjs
++++ code\agent-v1\server\requirements\space\hci\direct-release-compiler.mjs
+@@ -1,4 +1,5 @@
++import {refreshBusinessEvidence} from './prototype-trials.mjs';
+ import {worksheetFormula,worksheetRates} from '../../../../ui/studio/trial-guide.js';
+ import {nativeRuleLabels} from './native-rule-labels.mjs';
+ import {trialCaption} from '../../../../ui/studio/trial-caption.js';
+ import {projectedCapacity} from '../../../core/workspace-rules.mjs';
+@@ -126,8 +127,9 @@
+   }
+   const {space: next, added} = projectedCapabilities(current);
+   if (!added.length) return {...current, added};
+   const {space} = mutateSpaceRecord(projectDir, {expectedRevision: current.space.revision}, () => next);
++  refreshBusinessEvidence(projectDir);
+   return materializedProjection(space, added);
+ }
+ 
+ function materializedProjection(space, added) {
+@@ -704,8 +706,16 @@
+   return {working: current.working, candidate: current.candidate, space: current.space, operations,
+     ...(presentationEffects.length ? {presentationEffects} : {}), suggestion, contract: prepared.contract, reviewRequired: prepared.reviewRequired};
+ }
+ 
++// Studio owns rechecking its working trial. Keep the independent delivery
++// reader free of prototype dependencies and never recheck just for browsing.
++export function actStudioReleaseReview(projectDir,body,options){
++  const result=actReleaseReview(projectDir,body,options);
++  if(result.ok&&result.working?.revision>body.workingRevision)refreshBusinessEvidence(projectDir);
++  return result;
++}
++
+ // Studio can explicitly request a proposal without authorizing any review step.
+ export function suggestProcessReview(projectDir, body) {
+   return withReplayValidationScope(()=>prepareProcessReview(projectDir,body));
+ }
+
+--- code\agent-v1\server\requirements\space\hci\release-workbench.mjs
++++ code\agent-v1\server\requirements\space\hci\release-workbench.mjs
+@@ -247,9 +247,9 @@
+   for (const entry of summary.access.entries) {
+     const old = history.effective.find(p=>p.operationId===entry.basis.operationId);
+     if (!old || old.id!==entry.prior?.id || entry.status==='requires_replacement' ||
+         !matchesQueryAccessPolicyBasis(old,{...entry.basis,baseWorking:old.baseWorking})) return null;
+-    queries.push({name:entry.name,access:entry.basis.access,roles:entry.roleNames,visibility:entry.visibility,predicate:entry.predicate});
++    queries.push({operationId:entry.basis.operationId,name:entry.name,access:entry.basis.access,roles:entry.roleNames,visibility:entry.visibility,predicate:entry.predicate});
+   }
+   const decisions = new Map(source.reviewed.map(item=>[item.obligationId,item]));
+   if (summary.sources.some(item=>!decisions.has(item.id))) return null;
+   const view = {from:prior.revision,acceptance:space.base.model.acceptance,queries,
+@@ -295,8 +295,16 @@
+     ...(model?.roles ?? []), ...(model?.actions ?? []), ...(model?.qualities ?? []), ...(model?.entities ?? []),
+     ...(model?.entities ?? []).flatMap(entity => entity.fields), ...(model?.actions ?? []).flatMap(action => action.inputFields),
+     ...(candidate?.queryModule?.queries ?? []),
+   ].map(item => [item.id, item.name ?? item.title ?? item.id]));
++  // Column IDs repeat across tables, so resolve display labels within the
++  // actual query. A computed projection does not name its source predicate.
++  for(const q of candidate?.queryModule?.queries??[]){
++    for(const [key,expression] of Object.entries(q.projection?.fields??{})){
++      const name=space.presentation?.queryLabels?.[q.id]?.[key];
++      if(name&&expression.op==='get'&&expression.record?.op==='variable'&&expression.record.name==='row')names[q.id+'.'+expression.fieldId]=name;
++    }
++  }
+   const continuation=!contract&&!suggestion&&!receipt&&!draft&&space.events.at(-1)?.evolutionType==='application-environment'
+     ? environmentContinuation(projectDir,{space,working,candidate,history})?.view : null;
+   return {working, suggestion, names,...(continuation?{continuation}:{}),
+     // The draft compiler derives the space id from the domain supplied by the model.
+
+--- code\agent-v1\ui\space\requirements-release.js
++++ code\agent-v1\ui\space\requirements-release.js
+@@ -1,6 +1,60 @@
+ import {trialCaption} from '../studio/trial-caption.js';
+ import {createReleaseReviewDraft} from './requirements-release-draft.js';
++
++import {printExpression} from './dsl-format.js';
++
++// Summarize what the actual predicate says. Show the original expression in
++// details when any term is unfamiliar. A partial paraphrase can broaden access.
++export function describeRowScope(entry,state,locale='en') {
++  const tr=(cn,en)=>locale==='zh-CN'?cn:en;
++  const lookup=id=>state.names?.[id]?trialCaption(state.names[id],{locale}):null;
++  const id=entry.basis?.operationId??entry.operationId??entry.id;
++  const parent='query.work.q0',parentName=lookup(parent);
++  const isLinked=/^query\.work\.q[1-9]\d*$/u.test(id);
++  const get=(e,variable,field)=>e?.op==='get'&&e.record?.op==='variable'&&e.record.name===variable&&e.fieldId===field;
++  const eq=(e,v,f)=>e.op==='compare'&&e.operator==='eq'&&get(e.left,v,f);
++  const yes=e=>e?.op==='literal'&&e.value===true;
++  const no=e=>e?.op==='literal'&&e.value===false;
++  const group=(items,and,variable,query)=>{
++    const parts=items.filter(e=>!(and?yes(e):no(e))).map(e=>{
++      const term=render(e,variable,query);
++      return term&&((and&&e.op==='any')||(!and&&e.op==='all'))&&items.length>1?tr(`（${term}）`,`(${term})`):term;
++    });
++    if(parts.some(p=>!p))return null;
++    if(!parts.length)return and?tr('全部记录','All records'):tr('没有可见记录','No visible records');
++    return parts.join(and?tr('，且',' and '):tr('，或',' or '));
++  };
++  function render(e,variable,query){
++    if(!e)return null;
++    if(e.op==='all'||e.op==='any')return group(e.args,e.op==='all',variable,query);
++    if(e.op==='literal')return yes(e)?tr('全部记录','All records'):no(e)?tr('没有可见记录','No visible records'):typeof e.value==='string'?tr(`「${e.value}」`,`“${e.value}”`):typeof e.value==='number'?String(e.value):null;
++    if(e.op==='hasRole')return lookup(e.roleId)?tr(`查看者是${lookup(e.roleId)}`,`You are a ${lookup(e.roleId)}`):null;
++    if(e.op==='field')return lookup(e.id);
++    if(e.op==='actorId')return tr('本人','You');
++    if(e.op==='get'&&get(e,variable,e.fieldId))return lookup(`${query}.${e.fieldId}`);
++    if(e.op==='not'){
++      const part=render(e.arg,variable,query);return part?tr(`不满足（${part}）`,`Not (${part})`):null;
++    }
++    if(e.op==='compare'){
++      if(eq(e,variable,'author')&&e.right?.op==='actorId'&&/^query\.work\.q\d+$/u.test(query))return tr('由本人创建','Created by you');
++      if(isLinked&&variable==='row'&&eq(e,'row','parentId')&&e.right?.op==='field'&&e.right.id===id+'.parentId'&&parentName)return tr(`仅限所选${parentName}`,`Only for the selected ${parentName}`);
++      const symbol={eq:'=',ne:'≠',gt:'>',gte:'≥',lt:'<',lte:'≤'}[e.operator];
++      const l=render(e.left,variable,query),r=render(e.right,variable,query);
++      return l&&symbol&&r?`${l} ${symbol} ${r}`:null;
++    }
++    if(e.op==='some'&&isLinked&&variable==='row'&&e.as!=='row'&&parentName&&e.collection?.op==='field'&&e.collection.id==='field.work.rows0'&&e.predicate?.op==='all'){
++      const [link,...other]=e.predicate.args;
++      if(link&&eq(link,e.as,'id')&&get(link.right,'row','parentId')){
++        if(!other.length)return tr(`关联的${parentName}存在`,`The related ${parentName} exists`);
++        const terms=group(other,true,e.as,parent);
++        if(terms)return tr(`关联的${parentName}满足（${terms}）`,`The related ${parentName} meets (${terms})`);
++      }
++    }
++    return null;
++  }
++  return group([entry.visibility,entry.predicate].filter(Boolean).filter(e=>!yes(e)),true,'row',id);
++}
+ 
+ export function mountRequirementsRelease({root, project, api, locale='en', capabilityLabels = {}, activeDecisions = [], context, onReviewGap, onRestored, onWorkingChanged, onReleaseChanged, onAdopted, onPrepareApplication}) {
+   const tr = (cn,en) => locale === 'zh-CN' ? cn : en;
+   const base = `/api/projects/${encodeURIComponent(project)}/requirement-space/releases`;
+@@ -651,18 +705,15 @@
+       field.append(grid);
+     } else field.append(node('strong', typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)));
+     container.append(field);
+   }
+-  function policyExpression(expression) {
+-    if (!expression) return '';
+-    if (expression.op === 'literal') return String(expression.value);
+-    if (expression.op === 'field') return label(expression.id);
+-    if (expression.op === 'get') return label(expression.fieldId);
+-    if (expression.op === 'hasRole') return `Role is ${label(expression.roleId)}`;
+-    if (expression.op === 'compare') return `${policyExpression(expression.left)} ${{eq: '=', ne: '≠', gt: '>', gte: '≥', lt: '<', lte: '≤'}[expression.operator]} ${policyExpression(expression.right)}`;
+-    if (expression.op === 'all' || expression.op === 'any') return expression.args.map(policyExpression).join(expression.op === 'all' ? ' and ' : ' or ');
+-    if (expression.op === 'not') return `Not (${policyExpression(expression.arg)})`;
+-    return JSON.stringify(expression);
++  function showScope(area,entry,heading=tr('可见范围','Row scope')){
++    const scope=describeRowScope(entry,state,locale);
++    if(scope){area.append(node('p',`${heading} · ${scope}`));return;}
++    const details=node('details');
++    details.append(node('summary',`${heading} · ${tr('含额外条件，展开核对完整规则','Additional conditions. Review the full rule')}`));
++    for(const condition of [entry.visibility,entry.predicate].filter(Boolean))details.append(node('pre',printExpression(condition)));
++    area.append(details);
+   }
+   function renderScenarioCondition(details, scenario) {
+     const conditions = state.scenarioConditions?.entries.find(item => item.scenarioId === scenario.id);
+     const pending = scenarioDraft?.scenarioAssociations?.some(item => item.scenarioId === scenario.id);
+@@ -924,12 +975,10 @@
+       item.disposition==='confirmed'?tr('纳入','Included'):tr('暂缓','Deferred'),item.text,item.note].filter(Boolean).join(' · '));
+     if(review.queries.length){
+       area.append(node('h4',tr('以下查询将继续授权','Query permissions to renew')));
+       for(const entry of review.queries){
+-        const filters=[entry.visibility,entry.predicate].filter(x=>x&&!(x.op==='literal'&&x.value===true));
+         const roles=entry.access==='public'?tr('公开','Public'):entry.roles.map(name=>trialCaption(name,{locale})).join(tr('、',', '));
+-        const scope=filters.length?filters.map(policyExpression).join(tr(' 且 ',' and ')):tr('全部记录','All records');
+-        area.append(node('p',`${trialCaption(entry.name,{locale})} · ${roles} · ${scope}`));
++        showScope(area,entry,`${trialCaption(entry.name,{locale})} · ${roles}`);
+       }
+     }
+     const confirm=primaryButton(tr('沿用验收和范围并授权查询','Keep criteria and scope and authorize queries'),async()=>{
+       const generation=refreshGeneration;
+@@ -1055,10 +1104,9 @@
+         const row = node('section');
+         row.append(node('h4', `${caption(entry.name)} · ${accessLabels[entry.status]}`),
+           node('p', `${tr('可查看的角色','Access roles')} · ${entry.basis.access === 'public' ? tr('公开，包括未登录访问','Public, including access without a role') : entry.roleNames.map(caption).join(tr('、',', '))}`),
+           node('blockquote', entry.source));
+-        const conditions = [entry.visibility, entry.predicate].filter(value => value && !(value.op === 'literal' && value.value === true));
+-        row.append(node('p', `${tr('可见范围','Row scope')} · ${conditions.length ? conditions.map(policyExpression).join(' and ') : tr('此查询下的全部记录','All rows from this query source')}`));
++        showScope(row,entry);
+         if(entry.additionalFeedback)row.append(node('p',tr('本轮补充了业务要求，查看角色和可见记录范围不变。请核对后重新授权。','New business details were added. Review the same roles and record scope again.')));
+         if (entry.status !== 'confirmed') {
+           const replaces = entry.status === 'requires_replacement';
+           const reason = replaces ? node('input') : null;
+@@ -1099,16 +1147,14 @@
+       accessEvidence.append(node('summary', tr('查看权限验收依据','View access acceptance evidence')));
+       for (const permission of summary.permissions ?? []) {
+         const box = node('section');
+         box.className = 'hci-subcard';
+-        const unfiltered = expression => expression?.op === 'literal' && expression.value === true;
+-        const conditions = [permission.visibility, permission.predicate].filter(expression => expression && !unfiltered(expression));
+         box.append(node('h4', permission.name), node('p', `${tr('可查询的角色','Query audience')} · ${permission.roleNames.join(', ') || tr('全部试用角色','All trial roles')}`),
+-          node('p', `${tr('验收角色','Acceptance roles')} · ${permission.proposedRoleNames.join(', ') || tr('待核对','Pending confirmation')}`),
+-          node('p', `${tr('可见范围','Row scope')} · ${conditions.length ? conditions.map(policyExpression).join(' and ') : tr('全部可见记录','All visible rows from this query source')}`));
+-        if (permission.deniedRoleNames.length) box.append(node('p', `Denial scenarios: ${permission.deniedRoleNames.map(roles => roles.join(' + ') || tr('未指定角色','No role')).join(', ')}`));
++          node('p', `${tr('验收角色','Acceptance roles')} · ${permission.proposedRoleNames.join(', ') || tr('待核对','Pending confirmation')}`));
++        showScope(box,permission);
++        if (permission.deniedRoleNames.length) box.append(node('p', `${tr('拒绝访问的角色','Denied roles')} · ${permission.deniedRoleNames.map(roles => roles.join(' + ') || tr('未指定角色','No role')).join(', ')}`));
+         for (const binding of permission.readbackBindings ?? []) {
+-          box.append(node('p', `History readback: ${label(binding.entityId)} · ${label(binding.fieldId)} · ${label(binding.audienceId)}`));
++          box.append(node('p', `${tr('历史记录','History')} · ${label(binding.entityId)} · ${label(binding.fieldId)} · ${label(binding.audienceId)}`));
+         }
+         const source = summary.sources.find(item => item.id === permission.obligationId);
+         if (source) box.append(node('blockquote', source.source ?? source.text));
+         accessEvidence.append(box);
+@@ -1179,17 +1225,21 @@
+         review.append(box);
+       }
+       const approvals = [];
+       if (summary.expectations?.rows.length) {
+-        const steps = node('section');
++        const steps = node('details');
+         steps.className = 'release-step-review';
+-        steps.append(node('h4', tr('步骤预期','Step expectations')), node('p', tr('勾选你已审阅的角色与结果。未选中的步骤将保持未确认状态。','Select only the exact roles and outcomes you have reviewed. Unselected steps remain unconfirmed.')));
++        const count=summary.expectations.rows.filter(row=>row.reviewable).length;
++        steps.open=count>0;
++        const title=count?tr(`可逐项核对 · ${count} 条`,`${count} steps available for review`):tr(`查看自动回放 · ${summary.expectations.rows.length} 步`,`Replay details · ${summary.expectations.rows.length} steps`);
++        steps.append(node('summary',title));
++        if(count)steps.append(node('p', tr('勾选你已审阅的角色与结果。未选中的步骤将保持未确认状态。','Select only the exact roles and outcomes you have reviewed. Unselected steps remain unconfirmed.')));
+         for (const row of summary.expectations.rows) {
+           const {basis} = row;
+           const item = node('details');
+           item.append(node('summary', `${label(basis.operationId) || row.stepId} · ${outcome[basis.expected?.status] ?? basis.expected?.status ?? tr('自动回放','generated replay')} · ${basis.actorRoles?.map(label).join(', ') || tr('自动角色','automatic role')}`));
+           for (const link of basis.links) item.append(node('blockquote', link.text));
+-          item.append(node('p', `${label(basis.operationId)} · ${tr('回放角色','Replay roles')} · ${row.replayRoles?.map(label).join(', ') || tr('无','none')}`));
++          item.append(node('p', `${label(basis.operationId)} · ${tr('回放角色','Replay roles')} · ${row.replayRoles?.map(label).join(tr('、',', ')) || tr('无','none')}`));
+           if (basis.expected) {
+             const expected = node('pre', JSON.stringify(basis.expected, null, 2));
+             expected.className = 'hci-pre';
+             item.append(expected);
+
+code/agent-v1/tests/release-visibility.test.mjs
+1: import assert from 'node:assert/strict';
+2: import {test} from 'node:test';
+3: import path from 'node:path';
+4: import {createTempDir,removeTempDir} from './helpers.mjs';
+5: import {decisionSchema,saveDecision,readPublication} from '../server/core/publication-record.mjs';
+6: import * as life from '../server/core/project-lifecycle.mjs';
+7: const inputHash='a'.repeat(64),buildHash='b'.repeat(64),sha='c'.repeat(64),revision='rev_002';
+8: const businessReadback={businessVersion:{id:'V2',digest:'e'.repeat(64)},requiredCases:['empty','pending','approved','restart'],oracleHash:'f'.repeat(64)};
+9: const source={inputHash,baselineId:'base',releaseHash:'r',verifiedPinsHash:'h',specHash:'s',businessReadback};
+10: const published={schema:decisionSchema,status:'published',allowed:true,runId:'r1',attempt:1,planHash:'p',projectId:'p1',source,revision,buildHash,developmentInputSha256:sha,applicationCertified:true};
+11: test('serialized business readback belongs to the current publication and still rejects a changed case or version',t=>{
+12:  const root=createTempDir('publication-readback-');t.after(()=>removeTempDir(root));
+13:  const run={id:'r1',rdl:{developmentInputHash:sha},status:'completed'};
+14:  const store={runDir:()=>path.join(root,'r1'),readRun:()=>run,updateRun:(pid,rid,v)=>Object.assign(run,v)};
+15:  saveDecision(store,published);
+16:  const load=source=>readPublication({store,project:{id:'p1',publicationAttempt:{runId:run.id},previewRevision:revision,previewBuildHash:buildHash},runs:[run],plan:{current:true,planHash:'p',source},verified:true,inputSha256:sha});
+17:  assert.deepEqual(load(structuredClone(source)).published,published);
+18:  for(const change of [{requiredCases:['empty']},{businessVersion:{id:'V3'}},{oracleHash:'other'}])assert.equal(load({...source,businessReadback:{...businessReadback,...change}}).published,null);
+19: });
+20: test('deployment joins the certified publication and verified dispatch with the current deployment identity',()=>{
+21:  const {businessReadback:required,...scalars}=source;
+22:  const deployment={source:scalars,projectId:'p1',inputHash,revision,buildHash};
+23:  const dispatch={projectId:'p1',runId:'r1',attempt:1,planHash:'p',inputHash,developmentInputSha256:sha,allowed:true};
+24:  const same=(d=deployment,p=published,v=dispatch)=>life.deploymentSourceMatches(structuredClone(source),d,p,v);
+25:  assert.equal(same(),true);assert.equal(same(deployment,published,null),false);
+26:  for(const change of [{applicationCertified:false},{revision:'rev_003'},{buildHash:'other'},{projectId:'else'},{source:{...source,businessReadback:null}}])assert.equal(same(deployment,{...published,...change}),false);
+27:  for(const change of [{attempt:2},{runId:'other'},{inputHash:'other'},{planHash:'other'},{allowed:false}])assert.equal(same(deployment,published,{...dispatch,...change}),false);
+28:  assert.equal(same({...deployment,source:{...scalars,specHash:'bad'}}),false);
+29:  assert.equal(life.deploymentSourceMatches(scalars,deployment,null,null),true);
+30: });
+code/agent-v1/server/core/publication-record.mjs
+50: // including earlier denials, stay available for inspection only.
+51: export function verifiedDispatchForPublication({store,projectId,runId,attempt,pin,plan,inputSha256}) {
+52:   if (!plan?.current || !pin || pin.attempt!==attempt) return null;
+53:   const run=store.readRun(projectId,runId);
+54:   if (run?.id!==runId || !Array.isArray(run.applicationDispatches) ||
+55:       !run.applicationDispatches.some(p=>p?.attempt===attempt && p.sha256===pin.sha256)) return null;
+56:   const row=readApplicationDispatches({store,projectId,runs:[run],plan,inputSha256}).find(r=>r.attempt===attempt);
+57:   if (!row?.allowed || row.reasons.length || ![row.policy,row.gates,row.capable,row.resources].every(v=>v===true)) return null;
+58:   const expected=plan.nodes.find(node=>node.id==='application.assembly')?.outputs??[];
+59:   const tasks=plan.nodes.filter(node=>node.kind==='application-check');
+60:   const profile=plan.nodes.find(node=>node.id==='development.input')?.outputs.find(item=>item.id==='artifact.application-profile');
+61:   if (!profile || profile.contractHash!==row.profileHash || !expected.length || expected.length!==row.files.length ||
+62:       !tasks.length || tasks.length!==row.taskIds.length || tasks.some(task=>!row.taskIds.includes(task.id))) return null;
+63:   if (!expected.every(item=>row.files.some(file=>file.path===item.path && file.artifactId===item.id && file.accepted===true &&
+64:       /^[a-f0-9]{64}$/u.test(file.sha256) && file.sha256===file.currentSha256))) return null;
+65:   if(!completeReadback(plan.source,row,row.files,row.business))return null;
+66:   if (row.adapter && (!Array.isArray(row.adapter.rows) || row.adapter.passed!==row.adapter.rows.length ||
+67:       row.adapter.rows.some(item=>item.ok!==true))) return null;
+68:   return row;
+69: }
+code/agent-v1/server/engine2/development-task-graph.mjs
+20: export function developmentTaskGraphSource(input) {
+21:   const businessReadback=applicationReadback(input);
+22:   return {inputHash: input?.inputHash ?? null, specHash: input?.packageIdentity?.specHash ?? null,
+23:     ...(businessReadback?{businessReadback}:{}),
+24:     ...(input?.presentationEffects ? {presentationEffectsHash:input.authority.presentationEffectsHash} : {}),
+25:     verifiedPinsHash: input?.packageIdentity?.verifiedPinsHash ?? null,
+26:     releaseHash: input?.packageIdentity?.releaseHash ?? null, baselineId: input?.packageIdentity?.baselineId ?? null};
+code/agent-v1/server/engine2/business-release.mjs
+49: 
+50: export function completeReadback(source,binding,files,evidence){
+51:   const expected=source.businessReadback;
+52:   if(!expected)return true;
+53:   if(evidence?.checkerId!=='aisep.desktop.publication'||!digest(evidence.checkerHash)||!digest(evidence.serviceHash)||
+54:      evidence.developmentInputSha256!==binding.developmentInputSha256||!Array.isArray(evidence.checks))return false;
+55:   const subject=applicationSubject({...expected,inputHash:source.inputHash},binding.projectId,
+56:     [...files,{path:'rdl/generated/business-service.mjs',sha256:evidence.serviceHash}]);
+57:   return evidence.checks.length===expected.requiredCases.length&&expected.requiredCases.every(id=>{
+58:     const row=evidence.checks.find(c=>c.caseId===id);
+59:     return matchesApplicationCase(subject,id,row)&&Array.isArray(row.expected)&&row.expected.length>0&&Array.isArray(row.actual)&&
+60:       canonicalHash(row.expected)===canonicalHash(row.actual);
+61:   });
+62: }

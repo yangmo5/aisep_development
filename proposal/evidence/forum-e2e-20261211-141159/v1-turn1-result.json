@@ -1,0 +1,1947 @@
+{
+  "requestId": "turn.0405ca11-ff79-4dba-b997-6c66ab0b4dd9",
+  "text": "Minimal Forum V1\n\nV1 delivers a single-section forum. Signed-in users can start topics and post replies, moderators can hide replies, and the system administrator can grant or revoke the moderator role.\n\n## 1. V1 Functional Requirements\n\n| ID | Feature | Business Rules | Acceptance Criteria |\n| --- | --- | --- | --- |\n| F-01 | Sign in | Users sign in with the username and password of a preconfigured account. Successful sign-in opens the topic list and displays the signed-in user's display name and role. Store passwords as salted hashes. | Valid credentials open the forum. Invalid credentials show a sign-in failure and provide no access to forum data. |\n| F-02 | Sign out and access control | Signing out invalidates the current session. Forum data and actions require sign-in. The server checks the session identity and current role on every protected request. | Opening a forum page before sign-in or after sign-out prompts the user to sign in. The server rejects unauthorized requests, returns no protected data, and writes no business data. |\n| F-03 | Browse topics | The list shows each topic's title, author, and creation time, with newest topics first. Break ties by ID in descending order. Selecting a title opens its detail page. | An empty forum shows a no-topics state. After two topics are published, the newer one appears first and both can be opened. |\n| F-04 | Start a topic | Any signed-in user can start a topic. The title must contain 1–100 characters and the body 1–2,000 characters. Measure length in Unicode code points after trimming leading and trailing whitespace. The server takes the author from the current session and records the creation time. | A valid submission creates a topic and opens its detail page. The server rejects blank or overlong input, and the page shows the error next to the relevant field. The saved author is the signed-in user. |\n| F-05 | View topic details | Show the full title and body, the author, and the creation time. Display visible replies in a flat list, with the content, author, and creation time for each reply. Sort replies by creation time in ascending order, then by ID in ascending order. Render topic titles, bodies, and replies as plain text. | The detail view shows only visible replies to that topic. Show an empty state when there are no visible replies and a not-found message when the topic does not exist. Entered text and line breaks are readable. |\n| F-06 | Post a reply | Any signed-in user can reply to an existing topic. A reply must contain 1–1,000 characters, measured as in F-04. The server records the signed-in user as the author and records the submission time. | Bob replies to Alice's topic and the detail view shows Bob and the reply text. The server rejects blank or overlong replies and requests targeting a topic that does not exist. |\n| F-07 | Hide a reply | Moderators and system administrators can hide any visible reply. Record the first hide time and retain the original text and author in storage. The topic detail page and its data response return only visible replies for every role. | The server rejects attempts by members to hide any reply. After a moderator or system administrator hides a reply, no role can see it after refreshing the topic. Repeating the hide action as an authorized user preserves the original hide time. |\n| F-08 | View accounts and roles | A system administrator can open User Management and see the username, display name, and current role of each preconfigured account. | A system administrator sees all four accounts. Members and moderators are denied when they open User Management directly or request its account list. |\n| F-09 | Grant and revoke the moderator role | Only system administrators can change a member to a moderator or change a moderator back to a member. The system administrator account's role is fixed. After a successful change, the server uses the new role on subsequent requests, including requests from existing sessions. | After an administrator grants Bob the moderator role, Bob can hide a reply without signing in again. After revocation his next hide request is rejected, and previously hidden replies remain hidden. The server rejects role changes by non-administrators and attempts to change a system administrator's role. After a refresh the displayed role and controls reflect the server's current authorization. |\n| F-10 | Page states and submission feedback | Distinguish loading, empty, permission-denied, and failure states. Prevent duplicate submission of the same form while a submission is in progress. Show validation errors next to their fields and retain correctable input in topic and reply forms. Make primary actions keyboard-accessible. | An empty list is distinguishable from a load failure. A user can correct a field error and submit again. A single valid submission creates one record. A request explicitly rejected by the server leaves business data intact. |\n| F-11 | Initialization and persistence | Initialize four preconfigured accounts in a new local data store, with no topics or replies. Persist account roles, topics, replies, and reply visibility in the local business data store. | Existing business data remains readable after page refresh and application restart. Repeated startup uses the existing accounts and data and preserves role changes. |\n\n## 2. Permission Matrix\n\nEach account has one role. Members, moderators, and system administrators can start topics and post replies. The author's identity comes from the topic's author field.\n\n| Action | Signed Out | Member | Moderator | System Administrator |\n| --- | --- | --- | --- | --- |\n| Browse topics and visible replies | Denied | Allowed | Allowed | Allowed |\n| Start a topic | Denied | Allowed | Allowed | Allowed |\n| Reply to a topic that accepts replies | Denied | Allowed | Allowed | Allowed |\n| Hide a reply | Denied | Denied | Allowed | Allowed |\n| View the account list | Denied | Denied | Denied | Allowed |\n| Grant or revoke the moderator role | Denied | Denied | Denied | Allowed |\n\nThe acceptance accounts are Alice (`alice`, member), Bob (`bob`, member), the moderator (`moderator`), and the system administrator (`admin`). Credentials are provided with the local demo environment.\n\n## 3. Pages and Entry Points\n\n| Page | Available To | Content and Actions |\n| --- | --- | --- |\n| Sign In | Signed-out users | Username, password, sign-in action, and failure feedback. |\n| Topic List | All signed-in users | Current account, sign-out action, topic list, and links to topic details. Users start topics on this page. The system administrator can open User Management. |\n| Topic Detail | All signed-in users | Full topic, visible replies, reply form, and a link back to the list. Moderators and system administrators can hide visible replies. |\n| User Management | System administrator | Account list and current roles. Offer Grant Moderator for members and Revoke Moderator for moderators. The system administrator role is read-only. |\n\n## 4. Data Tables\n\n| Table | Fields | Constraints |\n| --- | --- | --- |\n| `users` | `id`, `username`, `display_name`, `password_hash`, `role` | `id` is the primary key. Usernames are unique. Allowed roles are `member`, `moderator`, and `admin`, corresponding to the member, moderator, and system administrator roles. |\n| `topics` | `id`, `author_id`, `title`, `body`, `created_at` | `id` is the primary key. `author_id` references `users.id`. |\n| `replies` | `id`, `topic_id`, `author_id`, `body`, `created_at`, `hidden_at` | `id` is the primary key. `topic_id` references `topics.id` and `author_id` references `users.id`. A null `hidden_at` means visible and a timestamp means hidden. |\n\nAll business fields are required except `hidden_at`. The server records creation and hide times.\n\n## 6. Main Acceptance Sequence\n\n| Case | Action | Expected Result | Related Requirements |\n| --- | --- | --- | --- |\n| A-01 | Alice signs in, signs out, and opens the topic list again. Also try signing in with an incorrect password. | Valid credentials open the forum. Signing out invalidates the previous session. Invalid credentials provide no access to forum data. | F-01, F-02 |\n| A-02 | Alice starts a topic titled “Friday Activity Discussion.” Bob posts three replies from a separate session. Refresh, then restart the application and revisit the topic. | Authors, content, relationships, and order are correct. The records persist. | F-03 through F-06, F-11 |\n| A-03 | Bob tries to hide his first reply. The preconfigured moderator hides it. Reopen the topic as each role. | Bob's request is rejected. All roles see only the remaining two replies. | F-07 |\n| A-04 | The administrator opens User Management and grants Bob the moderator role. Bob hides the second reply using his existing session. The administrator revokes the role. Bob tries to hide the third reply using the same session. | Bob can hide the second reply after the grant. His attempt after revocation is rejected. The two hidden replies remain hidden and the third stays visible. | F-07 through F-09 |",
+  "topic": "Project overview",
+  "intent": "requirements",
+  "materials": [],
+  "reference": null,
+  "candidateId": null,
+  "status": "blocked",
+  "createdAt": "2026-12-11T06:13:36.364Z",
+  "workflowAnalysis": {
+    "schema": "aisep-requirements-workflow/1",
+    "stage": "intake",
+    "sourceHash": "4fd42bb5d59c2e656fde3940498df137a2352ee73949a89b711a8e152f28aeef",
+    "workingHash": null,
+    "analysis": {
+      "obligations": [
+        {
+          "id": "OBL-INTRO-SINGLE-SECTION",
+          "clauseIds": [
+            "clause.source.user.1.18.202"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "system"
+          ],
+          "summary": "V1 is a single-section forum.",
+          "constraint": "The forum has one section; no additional sections are defined for V1.",
+          "sourceQuote": "V1 delivers a single-section forum."
+        },
+        {
+          "id": "OBL-INTRO-START-TOPIC",
+          "clauseIds": [
+            "clause.source.user.1.18.202"
+          ],
+          "kind": "permission",
+          "actors": [
+            "signed-in user"
+          ],
+          "summary": "Signed-in users can start topics.",
+          "constraint": "Signed-in users are permitted to start topics.",
+          "sourceQuote": "Signed-in users can start topics"
+        },
+        {
+          "id": "OBL-INTRO-POST-REPLY",
+          "clauseIds": [
+            "clause.source.user.1.18.202"
+          ],
+          "kind": "permission",
+          "actors": [
+            "signed-in user"
+          ],
+          "summary": "Signed-in users can post replies.",
+          "constraint": "Signed-in users are permitted to post replies.",
+          "sourceQuote": "post replies"
+        },
+        {
+          "id": "OBL-INTRO-MODERATOR-HIDE",
+          "clauseIds": [
+            "clause.source.user.1.18.202"
+          ],
+          "kind": "permission",
+          "actors": [
+            "moderator"
+          ],
+          "summary": "Moderators can hide replies.",
+          "constraint": "Moderators are allowed to hide replies.",
+          "sourceQuote": "moderators can hide replies"
+        },
+        {
+          "id": "OBL-INTRO-ADMIN-GRANT-REVOKE",
+          "clauseIds": [
+            "clause.source.user.1.18.202"
+          ],
+          "kind": "permission",
+          "actors": [
+            "system administrator"
+          ],
+          "summary": "The system administrator can grant or revoke the moderator role.",
+          "constraint": "The system administrator is allowed to grant or revoke the moderator role.",
+          "sourceQuote": "the system administrator can grant or revoke the moderator role"
+        },
+        {
+          "id": "OBL-F01-AUTHENTICATE",
+          "clauseIds": [
+            "clause.source.user.1.320.660"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "user"
+          ],
+          "summary": "Users sign in with the username and password of a preconfigured account.",
+          "constraint": "Authentication uses a preconfigured account's username and password.",
+          "sourceQuote": "Users sign in with the username and password of a preconfigured account."
+        },
+        {
+          "id": "OBL-F01-SUCCESS-DISPLAY",
+          "clauseIds": [
+            "clause.source.user.1.320.660"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system",
+            "signed-in user"
+          ],
+          "summary": "Successful sign-in opens the topic list and displays the signed-in user's display name and role.",
+          "constraint": "On successful sign-in, open the topic list and show the display name and role.",
+          "sourceQuote": "Successful sign-in opens the topic list and displays the signed-in user's display name and role."
+        },
+        {
+          "id": "OBL-F01-SALTED-HASHES",
+          "clauseIds": [
+            "clause.source.user.1.320.660"
+          ],
+          "kind": "quality",
+          "actors": [
+            "system"
+          ],
+          "summary": "Passwords are stored as salted hashes.",
+          "constraint": "Persist passwords only as salted hashes.",
+          "sourceQuote": "Store passwords as salted hashes."
+        },
+        {
+          "id": "OBL-F01-INVALID-CREDENTIALS",
+          "clauseIds": [
+            "clause.source.user.1.320.660"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system",
+            "user"
+          ],
+          "summary": "Invalid credentials show a sign-in failure and provide no access to forum data.",
+          "constraint": "Invalid sign-in attempts must fail visibly and expose no forum data.",
+          "sourceQuote": "Invalid credentials show a sign-in failure and provide no access to forum data."
+        },
+        {
+          "id": "OBL-F02-SIGNOUT-INVALIDATES",
+          "clauseIds": [
+            "clause.source.user.1.661.1053"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system",
+            "user"
+          ],
+          "summary": "Signing out invalidates the current session.",
+          "constraint": "The current session no longer authorizes access after sign-out.",
+          "sourceQuote": "Signing out invalidates the current session."
+        },
+        {
+          "id": "OBL-F02-SIGNIN-REQUIRED",
+          "clauseIds": [
+            "clause.source.user.1.661.1053"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "system",
+            "signed-in user"
+          ],
+          "summary": "Forum data and actions require sign-in.",
+          "constraint": "Protected forum data and actions are available only to signed-in users.",
+          "sourceQuote": "Forum data and actions require sign-in."
+        },
+        {
+          "id": "OBL-F02-SERVER-ROLE-CHECK",
+          "clauseIds": [
+            "clause.source.user.1.661.1053"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "server"
+          ],
+          "summary": "The server checks session identity and current role on every protected request.",
+          "constraint": "Each protected request re-evaluates the session identity and current role.",
+          "sourceQuote": "The server checks the session identity and current role on every protected request."
+        },
+        {
+          "id": "OBL-F02-SIGNIN-PROMPT",
+          "clauseIds": [
+            "clause.source.user.1.661.1053"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system",
+            "signed-out user"
+          ],
+          "summary": "Opening a forum page before sign-in or after sign-out prompts the user to sign in.",
+          "constraint": "Unsigned-in access attempts lead to a sign-in prompt.",
+          "sourceQuote": "Opening a forum page before sign-in or after sign-out prompts the user to sign in."
+        },
+        {
+          "id": "OBL-F02-REJECT-UNAUTHORIZED",
+          "clauseIds": [
+            "clause.source.user.1.661.1053"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "server"
+          ],
+          "summary": "The server rejects unauthorized requests, returns no protected data, and writes no business data.",
+          "constraint": "Unauthorized requests must not disclose protected data or write business data.",
+          "sourceQuote": "The server rejects unauthorized requests, returns no protected data, and writes no business data."
+        },
+        {
+          "id": "OBL-F03-LIST-FIELDS",
+          "clauseIds": [
+            "clause.source.user.1.1054.1373"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system"
+          ],
+          "summary": "The topic list shows each topic's title, author, and creation time.",
+          "constraint": "Each listed topic includes title, author, and creation time.",
+          "sourceQuote": "The list shows each topic's title, author, and creation time"
+        },
+        {
+          "id": "OBL-F03-TOPIC-SORT",
+          "clauseIds": [
+            "clause.source.user.1.1054.1373"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system"
+          ],
+          "summary": "Topics are ordered newest first, with ties broken by ID descending.",
+          "constraint": "Sort by creation time descending; when equal, sort ID descending.",
+          "sourceQuote": "with newest topics first. Break ties by ID in descending order."
+        },
+        {
+          "id": "OBL-F03-OPEN-DETAIL",
+          "clauseIds": [
+            "clause.source.user.1.1054.1373"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system",
+            "signed-in user"
+          ],
+          "summary": "Selecting a topic title opens its detail page.",
+          "constraint": "Topic title links navigate to the topic detail page.",
+          "sourceQuote": "Selecting a title opens its detail page."
+        },
+        {
+          "id": "OBL-F03-EMPTY-STATE",
+          "clauseIds": [
+            "clause.source.user.1.1054.1373"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system"
+          ],
+          "summary": "An empty forum shows a no-topics state.",
+          "constraint": "When no topics exist, display a no-topics state.",
+          "sourceQuote": "An empty forum shows a no-topics state."
+        },
+        {
+          "id": "OBL-F04-START-PERMISSION",
+          "clauseIds": [
+            "clause.source.user.1.1374.1886"
+          ],
+          "kind": "permission",
+          "actors": [
+            "signed-in user"
+          ],
+          "summary": "Any signed-in user can start a topic.",
+          "constraint": "Topic creation is allowed for every signed-in role.",
+          "sourceQuote": "Any signed-in user can start a topic."
+        },
+        {
+          "id": "OBL-F04-TITLE-LENGTH",
+          "clauseIds": [
+            "clause.source.user.1.1374.1886"
+          ],
+          "kind": "quality",
+          "actors": [
+            "system",
+            "signed-in user"
+          ],
+          "summary": "A topic title must contain 1–100 characters.",
+          "constraint": "Title length is bounded to 1–100 characters.",
+          "sourceQuote": "The title must contain 1–100 characters"
+        },
+        {
+          "id": "OBL-F04-BODY-LENGTH",
+          "clauseIds": [
+            "clause.source.user.1.1374.1886"
+          ],
+          "kind": "quality",
+          "actors": [
+            "system",
+            "signed-in user"
+          ],
+          "summary": "A topic body must contain 1–2,000 characters.",
+          "constraint": "Body length is bounded to 1–2,000 characters.",
+          "sourceQuote": "the body 1–2,000 characters"
+        },
+        {
+          "id": "OBL-F04-TRIM-CODE-POINTS",
+          "clauseIds": [
+            "clause.source.user.1.1374.1886"
+          ],
+          "kind": "quality",
+          "actors": [
+            "system"
+          ],
+          "summary": "Topic length is measured in Unicode code points after trimming leading and trailing whitespace.",
+          "constraint": "Trim leading and trailing whitespace before counting Unicode code points.",
+          "sourceQuote": "Measure length in Unicode code points after trimming leading and trailing whitespace."
+        },
+        {
+          "id": "OBL-F04-AUTHOR-TIME",
+          "clauseIds": [
+            "clause.source.user.1.1374.1886"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "server",
+            "signed-in user"
+          ],
+          "summary": "The server takes the topic author from the current session and records creation time.",
+          "constraint": "The author is the current session user; creation time is server-recorded.",
+          "sourceQuote": "The server takes the author from the current session and records the creation time."
+        },
+        {
+          "id": "OBL-F04-CREATE-OPEN",
+          "clauseIds": [
+            "clause.source.user.1.1374.1886"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system",
+            "signed-in user"
+          ],
+          "summary": "A valid topic submission creates the topic and opens its detail page.",
+          "constraint": "Successful valid submission results in one topic and navigation to its detail page.",
+          "sourceQuote": "A valid submission creates a topic and opens its detail page."
+        },
+        {
+          "id": "OBL-F04-REJECT-ERROR",
+          "clauseIds": [
+            "clause.source.user.1.1374.1886"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "server",
+            "system"
+          ],
+          "summary": "The server rejects blank or overlong topic input, and the page shows the error next to the relevant field.",
+          "constraint": "Blank or overlong topic data is rejected; a field-level error is displayed.",
+          "sourceQuote": "The server rejects blank or overlong input, and the page shows the error next to the relevant field."
+        },
+        {
+          "id": "OBL-F04-SAVED-AUTHOR",
+          "clauseIds": [
+            "clause.source.user.1.1374.1886"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "system",
+            "signed-in user"
+          ],
+          "summary": "The saved topic author is the signed-in user.",
+          "constraint": "Persist the session user's identity as the topic author.",
+          "sourceQuote": "The saved author is the signed-in user."
+        },
+        {
+          "id": "OBL-F05-DETAIL-FIELDS",
+          "clauseIds": [
+            "clause.source.user.1.1887.2432"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system"
+          ],
+          "summary": "Show the full topic title and body, author, and creation time.",
+          "constraint": "The detail view presents complete topic metadata.",
+          "sourceQuote": "Show the full title and body, the author, and the creation time."
+        },
+        {
+          "id": "OBL-F05-REPLY-FIELDS",
+          "clauseIds": [
+            "clause.source.user.1.1887.2432"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system"
+          ],
+          "summary": "Display visible replies in a flat list, with content, author, and creation time for each reply.",
+          "constraint": "Replies are presented flat and include content, author, and creation time.",
+          "sourceQuote": "Display visible replies in a flat list, with the content, author, and creation time for each reply."
+        },
+        {
+          "id": "OBL-F05-REPLY-SORT",
+          "clauseIds": [
+            "clause.source.user.1.1887.2432"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system"
+          ],
+          "summary": "Replies sort by creation time ascending, then by ID ascending.",
+          "constraint": "Order replies by creation time ascending; ties by ID ascending.",
+          "sourceQuote": "Sort replies by creation time in ascending order, then by ID in ascending order."
+        },
+        {
+          "id": "OBL-F05-PLAIN-TEXT",
+          "clauseIds": [
+            "clause.source.user.1.1887.2432"
+          ],
+          "kind": "quality",
+          "actors": [
+            "system"
+          ],
+          "summary": "Topic titles, bodies, and replies render as plain text.",
+          "constraint": "Do not interpret user-entered content as markup.",
+          "sourceQuote": "Render topic titles, bodies, and replies as plain text."
+        },
+        {
+          "id": "OBL-F05-VISIBLE-REPLIES-ONLY",
+          "clauseIds": [
+            "clause.source.user.1.1887.2432"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "system"
+          ],
+          "summary": "The detail view shows only visible replies to the selected topic.",
+          "constraint": "Exclude hidden replies from the detail view.",
+          "sourceQuote": "The detail view shows only visible replies to that topic."
+        },
+        {
+          "id": "OBL-F05-EMPTY-REPLIES",
+          "clauseIds": [
+            "clause.source.user.1.1887.2432"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system"
+          ],
+          "summary": "Show an empty state when there are no visible replies.",
+          "constraint": "When no visible replies exist, display an empty state.",
+          "sourceQuote": "Show an empty state when there are no visible replies"
+        },
+        {
+          "id": "OBL-F05-TOPIC-NOT-FOUND",
+          "clauseIds": [
+            "clause.source.user.1.1887.2432"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system"
+          ],
+          "summary": "Show a not-found message when the topic does not exist.",
+          "constraint": "A missing topic produces a not-found message.",
+          "sourceQuote": "a not-found message when the topic does not exist"
+        },
+        {
+          "id": "OBL-F05-READABLE-TEXT",
+          "clauseIds": [
+            "clause.source.user.1.1887.2432"
+          ],
+          "kind": "quality",
+          "actors": [
+            "system"
+          ],
+          "summary": "Entered text and line breaks are readable.",
+          "constraint": "Preserve readable line breaks in displayed content.",
+          "sourceQuote": "Entered text and line breaks are readable."
+        },
+        {
+          "id": "OBL-F06-REPLY-PERMISSION",
+          "clauseIds": [
+            "clause.source.user.1.2433.2834"
+          ],
+          "kind": "permission",
+          "actors": [
+            "signed-in user"
+          ],
+          "summary": "Any signed-in user can reply to an existing topic.",
+          "constraint": "Reply creation is allowed for every signed-in role on existing topics.",
+          "sourceQuote": "Any signed-in user can reply to an existing topic."
+        },
+        {
+          "id": "OBL-F06-REPLY-LENGTH",
+          "clauseIds": [
+            "clause.source.user.1.2433.2834"
+          ],
+          "kind": "quality",
+          "actors": [
+            "system",
+            "signed-in user"
+          ],
+          "summary": "A reply must contain 1–1,000 characters, measured as in F-04.",
+          "constraint": "Apply F-04 trimming and Unicode code point measurement to reply length.",
+          "sourceQuote": "A reply must contain 1–1,000 characters, measured as in F-04."
+        },
+        {
+          "id": "OBL-F06-AUTHOR-TIME",
+          "clauseIds": [
+            "clause.source.user.1.2433.2834"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "server",
+            "signed-in user"
+          ],
+          "summary": "The server records the signed-in user as reply author and records submission time.",
+          "constraint": "The author is the session user; submission time is server-recorded.",
+          "sourceQuote": "The server records the signed-in user as the author and records the submission time."
+        },
+        {
+          "id": "OBL-F06-DISPLAY-REPLY",
+          "clauseIds": [
+            "clause.source.user.1.2433.2834"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system",
+            "signed-in user"
+          ],
+          "summary": "A reply to a topic is displayed in the detail view with its author and reply text.",
+          "constraint": "The detail view identifies the reply author and shows the reply text.",
+          "sourceQuote": "Bob replies to Alice's topic and the detail view shows Bob and the reply text."
+        },
+        {
+          "id": "OBL-F06-REJECT-INVALID",
+          "clauseIds": [
+            "clause.source.user.1.2433.2834"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "server"
+          ],
+          "summary": "The server rejects blank or overlong replies and requests targeting a topic that does not exist.",
+          "constraint": "Invalid reply submissions and replies to missing topics are rejected.",
+          "sourceQuote": "The server rejects blank or overlong replies and requests targeting a topic that does not exist."
+        },
+        {
+          "id": "OBL-F07-HIDE-PERMISSION",
+          "clauseIds": [
+            "clause.source.user.1.2835.3338"
+          ],
+          "kind": "permission",
+          "actors": [
+            "moderator",
+            "system administrator"
+          ],
+          "summary": "Moderators and system administrators can hide any visible reply.",
+          "constraint": "The hide action is permitted for moderators and system administrators.",
+          "sourceQuote": "Moderators and system administrators can hide any visible reply."
+        },
+        {
+          "id": "OBL-F07-RETENTION-FIRST-HIDE",
+          "clauseIds": [
+            "clause.source.user.1.2835.3338"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "system"
+          ],
+          "summary": "Record the first hide time and retain the original reply text and author in storage.",
+          "constraint": "Persist the first hidden timestamp and preserve original text and author.",
+          "sourceQuote": "Record the first hide time and retain the original text and author in storage."
+        },
+        {
+          "id": "OBL-F07-VISIBLE-ONLY-ALL-ROLES",
+          "clauseIds": [
+            "clause.source.user.1.2835.3338"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "system"
+          ],
+          "summary": "The topic detail page and its data response return only visible replies for every role.",
+          "constraint": "Hidden replies are excluded from the detail page and data response regardless of role.",
+          "sourceQuote": "The topic detail page and its data response return only visible replies for every role."
+        },
+        {
+          "id": "OBL-F07-MEMBER-DENY",
+          "clauseIds": [
+            "clause.source.user.1.2835.3338"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "server"
+          ],
+          "summary": "The server rejects attempts by members to hide any reply.",
+          "constraint": "Members cannot hide replies.",
+          "sourceQuote": "The server rejects attempts by members to hide any reply."
+        },
+        {
+          "id": "OBL-F07-HIDE-AFTER-REFRESH",
+          "clauseIds": [
+            "clause.source.user.1.2835.3338"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system"
+          ],
+          "summary": "After an authorized hide, no role can see the reply after refreshing the topic.",
+          "constraint": "A hidden reply stays excluded from all roles after refresh.",
+          "sourceQuote": "After a moderator or system administrator hides a reply, no role can see it after refreshing the topic."
+        },
+        {
+          "id": "OBL-F07-IDEMPOTENT-HIDE",
+          "clauseIds": [
+            "clause.source.user.1.2835.3338"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system",
+            "moderator",
+            "system administrator"
+          ],
+          "summary": "Repeating the hide action as an authorized user preserves the original hide time.",
+          "constraint": "Subsequent hide attempts do not change the first hidden timestamp.",
+          "sourceQuote": "Repeating the hide action as an authorized user preserves the original hide time."
+        },
+        {
+          "id": "OBL-F08-ADMIN-ACCOUNT-VIEW",
+          "clauseIds": [
+            "clause.source.user.1.3339.3659"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "System administrator"
+          ],
+          "summary": "System administrators can open User Management and see each preconfigured account's username, display name, and current role.",
+          "constraint": "User Management must expose the specified account fields to system administrators.",
+          "sourceQuote": "A system administrator can open User Management and see the username, display name, and current role of each preconfigured account."
+        },
+        {
+          "id": "OBL-F08-DENY-NONADMINS",
+          "clauseIds": [
+            "clause.source.user.1.3339.3659"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "Member",
+            "Moderator"
+          ],
+          "summary": "Members and moderators are denied access to User Management and its account list.",
+          "constraint": "Only system administrators may access User Management or request its account list.",
+          "sourceQuote": "Members and moderators are denied when they open User Management directly or request its account list."
+        },
+        {
+          "id": "OBL-F09-ADMIN-ONLY-ROLE-CHANGE",
+          "clauseIds": [
+            "clause.source.user.1.3660.4383"
+          ],
+          "kind": "permission",
+          "actors": [
+            "System administrator"
+          ],
+          "summary": "Only system administrators may grant or revoke the moderator role.",
+          "constraint": "A member can be changed to moderator and a moderator back to member only by a system administrator.",
+          "sourceQuote": "Only system administrators can change a member to a moderator or change a moderator back to a member."
+        },
+        {
+          "id": "OBL-F09-ADMIN-ROLE-FIXED",
+          "clauseIds": [
+            "clause.source.user.1.3660.4383"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System administrator"
+          ],
+          "summary": "The system administrator account's role cannot be changed.",
+          "constraint": "The system administrator role remains fixed.",
+          "sourceQuote": "The system administrator account's role is fixed."
+        },
+        {
+          "id": "OBL-F09-NEW-ROLE-EXISTING-SESSIONS",
+          "clauseIds": [
+            "clause.source.user.1.3660.4383"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "System"
+          ],
+          "summary": "After a successful role change, the server applies the new role on later requests, including requests from existing sessions.",
+          "constraint": "Existing sessions must be evaluated against the current server-side role.",
+          "sourceQuote": "After a successful change, the server uses the new role on subsequent requests, including requests from existing sessions."
+        },
+        {
+          "id": "OBL-F09-GRANT-EFFECT-NO-RELOGIN",
+          "clauseIds": [
+            "clause.source.user.1.3660.4383"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "System administrator",
+            "Moderator"
+          ],
+          "summary": "After Bob is granted the moderator role, he can hide a reply without signing in again.",
+          "constraint": "A granted role affects existing session authorization immediately.",
+          "sourceQuote": "After an administrator grants Bob the moderator role, Bob can hide a reply without signing in again."
+        },
+        {
+          "id": "OBL-F09-REVOKE-EFFECT-HIDDEN",
+          "clauseIds": [
+            "clause.source.user.1.3660.4383"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "System",
+            "Moderator"
+          ],
+          "summary": "After moderator role revocation, the next hide request is rejected and replies already hidden remain hidden.",
+          "constraint": "Revocation blocks further hiding without restoring previously hidden replies.",
+          "sourceQuote": "After revocation his next hide request is rejected, and previously hidden replies remain hidden."
+        },
+        {
+          "id": "OBL-F09-REJECT-UNAUTHORIZED-ROLE-CHANGES",
+          "clauseIds": [
+            "clause.source.user.1.3660.4383"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "The server rejects role changes attempted by non-administrators and attempts to change a system administrator's role.",
+          "constraint": "Unauthorized role-change attempts must fail.",
+          "sourceQuote": "The server rejects role changes by non-administrators and attempts to change a system administrator's role."
+        },
+        {
+          "id": "OBL-F09-REFRESH-ROLE-CONTROLS",
+          "clauseIds": [
+            "clause.source.user.1.3660.4383"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "User"
+          ],
+          "summary": "After refresh, displayed roles and controls reflect the server's current authorization.",
+          "constraint": "Role display and available controls must not rely on stale authorization.",
+          "sourceQuote": "After a refresh the displayed role and controls reflect the server's current authorization."
+        },
+        {
+          "id": "OBL-F10-DISTINGUISH-STATES",
+          "clauseIds": [
+            "clause.source.user.1.4384.4947"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "User"
+          ],
+          "summary": "Pages distinguish loading, empty, permission-denied, and failure states.",
+          "constraint": "The four page states must be distinguishable.",
+          "sourceQuote": "Distinguish loading, empty, permission-denied, and failure states."
+        },
+        {
+          "id": "OBL-F10-PREVENT-DUPLICATE-SUBMIT",
+          "clauseIds": [
+            "clause.source.user.1.4384.4947"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "User"
+          ],
+          "summary": "The system prevents duplicate submission of the same form while a submission is in progress.",
+          "constraint": "A form in progress must not create duplicate submissions.",
+          "sourceQuote": "Prevent duplicate submission of the same form while a submission is in progress."
+        },
+        {
+          "id": "OBL-F10-FIELD-ERRORS-RETAIN-INPUT",
+          "clauseIds": [
+            "clause.source.user.1.4384.4947"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "User"
+          ],
+          "summary": "Validation errors appear next to their fields, and correctable input is retained in topic and reply forms.",
+          "constraint": "Topic and reply forms preserve correctable input after validation errors.",
+          "sourceQuote": "Show validation errors next to their fields and retain correctable input in topic and reply forms."
+        },
+        {
+          "id": "OBL-F10-KEYBOARD-PRIMARY-ACTIONS",
+          "clauseIds": [
+            "clause.source.user.1.4384.4947"
+          ],
+          "kind": "quality",
+          "actors": [
+            "User"
+          ],
+          "summary": "Primary actions are keyboard-accessible.",
+          "constraint": "Users can activate primary actions by keyboard.",
+          "sourceQuote": "Make primary actions keyboard-accessible."
+        },
+        {
+          "id": "OBL-F10-EMPTY-VS-FAILURE",
+          "clauseIds": [
+            "clause.source.user.1.4384.4947"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "User"
+          ],
+          "summary": "An empty list is distinguishable from a load failure.",
+          "constraint": "Empty-list presentation must differ from failure presentation.",
+          "sourceQuote": "An empty list is distinguishable from a load failure."
+        },
+        {
+          "id": "OBL-F10-CORRECT-RESUBMIT",
+          "clauseIds": [
+            "clause.source.user.1.4384.4947"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "User"
+          ],
+          "summary": "A user can correct a field error and submit again.",
+          "constraint": "Validation errors must not prevent correction and resubmission.",
+          "sourceQuote": "A user can correct a field error and submit again."
+        },
+        {
+          "id": "OBL-F10-SINGLE-SUBMISSION-ONE-RECORD",
+          "clauseIds": [
+            "clause.source.user.1.4384.4947"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "A single valid submission creates exactly one record.",
+          "constraint": "Valid form submission must produce one business record.",
+          "sourceQuote": "A single valid submission creates one record."
+        },
+        {
+          "id": "OBL-F10-REJECTED-REQUEST-PRESERVES-DATA",
+          "clauseIds": [
+            "clause.source.user.1.4384.4947"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "A request explicitly rejected by the server leaves business data intact.",
+          "constraint": "Server rejection must not alter business data.",
+          "sourceQuote": "A request explicitly rejected by the server leaves business data intact."
+        },
+        {
+          "id": "OBL-F11-INITIALIZE-ACCOUNTS-NO-CONTENT",
+          "clauseIds": [
+            "clause.source.user.1.4948.5346"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "System"
+          ],
+          "summary": "A new local data store initializes four preconfigured accounts with no topics or replies.",
+          "constraint": "Initial state has four accounts and no topic or reply content.",
+          "sourceQuote": "Initialize four preconfigured accounts in a new local data store, with no topics or replies."
+        },
+        {
+          "id": "OBL-F11-PERSIST-BUSINESS-DATA",
+          "clauseIds": [
+            "clause.source.user.1.4948.5346"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "Account roles, topics, replies, and reply visibility persist in the local business data store.",
+          "constraint": "Business data persistence includes reply visibility.",
+          "sourceQuote": "Persist account roles, topics, replies, and reply visibility in the local business data store."
+        },
+        {
+          "id": "OBL-F11-READABLE-AFTER-RESTART",
+          "clauseIds": [
+            "clause.source.user.1.4948.5346"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "System",
+            "User"
+          ],
+          "summary": "Existing business data remains readable after page refresh and application restart.",
+          "constraint": "Refresh and restart must not make persisted business data unreadable.",
+          "sourceQuote": "Existing business data remains readable after page refresh and application restart."
+        },
+        {
+          "id": "OBL-F11-REPEATED-STARTUP-PRESERVE",
+          "clauseIds": [
+            "clause.source.user.1.4948.5346"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "Repeated startup uses existing accounts and data and preserves role changes.",
+          "constraint": "Startup must not recreate accounts or discard role changes.",
+          "sourceQuote": "Repeated startup uses the existing accounts and data and preserves role changes."
+        },
+        {
+          "id": "OBL-PERMISSION-ONE-ROLE-PER-ACCOUNT",
+          "clauseIds": [
+            "clause.source.user.1.5373.5540"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "Each account has exactly one role.",
+          "constraint": "An account cannot hold more than one role at a time.",
+          "sourceQuote": "Each account has one role."
+        },
+        {
+          "id": "OBL-PERMISSION-START-TOPICS-REPLIES",
+          "clauseIds": [
+            "clause.source.user.1.5373.5540"
+          ],
+          "kind": "permission",
+          "actors": [
+            "Member",
+            "Moderator",
+            "System administrator"
+          ],
+          "summary": "Members, moderators, and system administrators can start topics and post replies.",
+          "constraint": "These roles may create topics and replies.",
+          "sourceQuote": "Members, moderators, and system administrators can start topics and post replies."
+        },
+        {
+          "id": "OBL-PERMISSION-AUTHOR-FIELD",
+          "clauseIds": [
+            "clause.source.user.1.5373.5540"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "The author's identity comes from the topic's author field.",
+          "constraint": "Author identity is represented by the topic author field.",
+          "sourceQuote": "The author's identity comes from the topic's author field."
+        },
+        {
+          "id": "OBL-ACCOUNTS-PRECONFIGURED",
+          "clauseIds": [
+            "clause.source.user.1.6052.6252"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "The acceptance accounts are alice and bob as members, moderator as moderator, and admin as system administrator.",
+          "constraint": "The four acceptance accounts and their roles are fixed for the demo environment.",
+          "sourceQuote": "The acceptance accounts are Alice (`alice`, member), Bob (`bob`, member), the moderator (`moderator`), and the system administrator (`admin`)."
+        },
+        {
+          "id": "OBL-ACCOUNTS-CREDENTIALS-ENV",
+          "clauseIds": [
+            "clause.source.user.1.6052.6252"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "Credentials for the acceptance accounts are provided by the local demo environment.",
+          "constraint": "Authentication uses credentials supplied with the local demo environment.",
+          "sourceQuote": "Credentials are provided with the local demo environment."
+        },
+        {
+          "id": "OBL-USERS-TABLE-FIELDS",
+          "clauseIds": [
+            "clause.source.user.1.7077.7323"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "The users table stores id, username, display name, password hash, and role.",
+          "constraint": "Users records use those fields.",
+          "sourceQuote": "| `users` | `id`, `username`, `display_name`, `password_hash`, `role` |"
+        },
+        {
+          "id": "OBL-USERS-ID-PRIMARY-KEY",
+          "clauseIds": [
+            "clause.source.user.1.7077.7323"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "The users table primary key is id.",
+          "constraint": "User id is the primary key.",
+          "sourceQuote": "`id` is the primary key."
+        },
+        {
+          "id": "OBL-USERS-USERNAME-UNIQUE",
+          "clauseIds": [
+            "clause.source.user.1.7077.7323"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "Usernames are unique.",
+          "constraint": "No two users may share a username.",
+          "sourceQuote": "Usernames are unique."
+        },
+        {
+          "id": "OBL-USERS-ROLE-ALLOWED",
+          "clauseIds": [
+            "clause.source.user.1.7077.7323"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "Allowed user roles are member, moderator, and admin, corresponding to member, moderator, and system administrator roles.",
+          "constraint": "The users role field is limited to member, moderator, or admin.",
+          "sourceQuote": "Allowed roles are `member`, `moderator`, and `admin`, corresponding to the member, moderator, and system administrator roles."
+        },
+        {
+          "id": "OBL-TOPICS-TABLE-FIELDS",
+          "clauseIds": [
+            "clause.source.user.1.7324.7449"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "The topics table stores id, author id, title, body, and creation time.",
+          "constraint": "Topic records use those fields.",
+          "sourceQuote": "| `topics` | `id`, `author_id`, `title`, `body`, `created_at` |"
+        },
+        {
+          "id": "OBL-TOPICS-ID-PRIMARY-KEY",
+          "clauseIds": [
+            "clause.source.user.1.7324.7449"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "The topics table primary key is id.",
+          "constraint": "Topic id is the primary key.",
+          "sourceQuote": "`id` is the primary key."
+        },
+        {
+          "id": "OBL-TOPICS-AUTHOR-REFERENCES-USERS",
+          "clauseIds": [
+            "clause.source.user.1.7324.7449"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System"
+          ],
+          "summary": "A topic's author id references a users record.",
+          "constraint": "author_id is a foreign key to users.id.",
+          "sourceQuote": "`author_id` references `users.id`."
+        },
+        {
+          "id": "OBL-PAGE-SIGNIN-CONTROLS",
+          "clauseIds": [
+            "clause.source.user.1.6350.6440"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "signed-out users"
+          ],
+          "summary": "Provide a Sign In page for signed-out users with username, password, sign-in action, and failure feedback.",
+          "constraint": "The Sign In page is available to signed-out users and contains username, password, sign-in action, and failure feedback.",
+          "sourceQuote": "| Sign In | Signed-out users | Username, password, sign-in action, and failure feedback. |"
+        },
+        {
+          "id": "OBL-PAGE-TOPIC-LIST-CONTENT",
+          "clauseIds": [
+            "clause.source.user.1.6441.6637"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "signed-in users"
+          ],
+          "summary": "Show the current account, sign-out action, topic list, and links to topic details on the Topic List page.",
+          "constraint": "The Topic List page includes the current account, sign-out action, topic list, and links to topic details.",
+          "sourceQuote": "Current account, sign-out action, topic list, and links to topic details."
+        },
+        {
+          "id": "OBL-PAGE-TOPIC-LIST-START",
+          "clauseIds": [
+            "clause.source.user.1.6441.6637"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "signed-in users"
+          ],
+          "summary": "Allow users to start topics from the Topic List page.",
+          "constraint": "Users start topics on the Topic List page.",
+          "sourceQuote": "Users start topics on this page."
+        },
+        {
+          "id": "OBL-PAGE-TOPIC-LIST-ADMIN-USER-MGMT",
+          "clauseIds": [
+            "clause.source.user.1.6441.6637"
+          ],
+          "kind": "permission",
+          "actors": [
+            "system administrator"
+          ],
+          "summary": "Allow the system administrator to open User Management from the Topic List page.",
+          "constraint": "The system administrator can open User Management from the Topic List page.",
+          "sourceQuote": "The system administrator can open User Management."
+        },
+        {
+          "id": "OBL-PAGE-TOPIC-DETAIL-CONTENT",
+          "clauseIds": [
+            "clause.source.user.1.6638.6811"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "signed-in users"
+          ],
+          "summary": "Show the full topic, visible replies, reply form, and a link back to the list on the Topic Detail page.",
+          "constraint": "The Topic Detail page includes the full topic, visible replies, reply form, and a link back to the list.",
+          "sourceQuote": "Full topic, visible replies, reply form, and a link back to the list."
+        },
+        {
+          "id": "OBL-PAGE-TOPIC-DETAIL-HIDE-CONTROLS",
+          "clauseIds": [
+            "clause.source.user.1.6638.6811"
+          ],
+          "kind": "permission",
+          "actors": [
+            "moderators",
+            "system administrators"
+          ],
+          "summary": "Allow moderators and system administrators to hide visible replies from the Topic Detail page.",
+          "constraint": "Moderators and system administrators can hide visible replies.",
+          "sourceQuote": "Moderators and system administrators can hide visible replies."
+        },
+        {
+          "id": "OBL-PAGE-USER-MGMT-CONTENT",
+          "clauseIds": [
+            "clause.source.user.1.6812.7003"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system administrator"
+          ],
+          "summary": "Show the account list and current roles on the User Management page.",
+          "constraint": "User Management contains the account list and current roles.",
+          "sourceQuote": "Account list and current roles."
+        },
+        {
+          "id": "OBL-PAGE-USER-MGMT-ROLE-ACTIONS",
+          "clauseIds": [
+            "clause.source.user.1.6812.7003"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "system administrator"
+          ],
+          "summary": "Offer Grant Moderator for members and Revoke Moderator for moderators in User Management.",
+          "constraint": "User Management offers Grant Moderator for members and Revoke Moderator for moderators.",
+          "sourceQuote": "Offer Grant Moderator for members and Revoke Moderator for moderators."
+        },
+        {
+          "id": "OBL-PAGE-USER-MGMT-ADMIN-READONLY",
+          "clauseIds": [
+            "clause.source.user.1.6812.7003"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "system administrator"
+          ],
+          "summary": "Keep the system administrator role read-only in User Management.",
+          "constraint": "The system administrator role is read-only.",
+          "sourceQuote": "The system administrator role is read-only."
+        },
+        {
+          "id": "OBL-REPLIES-TABLE-FIELDS",
+          "clauseIds": [
+            "clause.source.user.1.7450.7693"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "system"
+          ],
+          "summary": "The replies table includes id, topic_id, author_id, body, created_at, and hidden_at.",
+          "constraint": "Replies are stored with fields id, topic_id, author_id, body, created_at, and hidden_at.",
+          "sourceQuote": "`id`, `topic_id`, `author_id`, `body`, `created_at`, `hidden_at`"
+        },
+        {
+          "id": "OBL-REPLIES-KEY-CONSTRAINTS",
+          "clauseIds": [
+            "clause.source.user.1.7450.7693"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "system"
+          ],
+          "summary": "The reply id is the primary key, topic_id references topics.id, and author_id references users.id.",
+          "constraint": "Reply records use id as primary key and reference topics.id and users.id through topic_id and author_id.",
+          "sourceQuote": "`id` is the primary key. `topic_id` references `topics.id` and `author_id` references `users.id`."
+        },
+        {
+          "id": "OBL-REPLIES-HIDDEN-AT-VISIBILITY",
+          "clauseIds": [
+            "clause.source.user.1.7450.7693"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "system"
+          ],
+          "summary": "A null hidden_at means the reply is visible; a timestamp means it is hidden.",
+          "constraint": "Reply visibility is represented by hidden_at: null is visible and a timestamp is hidden.",
+          "sourceQuote": "A null `hidden_at` means visible and a timestamp means hidden."
+        },
+        {
+          "id": "OBL-BUSINESS-FIELDS-REQUIRED-EXCEPT-HIDDEN-AT",
+          "clauseIds": [
+            "clause.source.user.1.7695.7791"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "system"
+          ],
+          "summary": "Require all business fields except hidden_at.",
+          "constraint": "All business fields are required except hidden_at.",
+          "sourceQuote": "All business fields are required except `hidden_at`."
+        },
+        {
+          "id": "OBL-SERVER-RECORDS-CREATION-HIDE-TIMES",
+          "clauseIds": [
+            "clause.source.user.1.7695.7791"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "server"
+          ],
+          "summary": "The server records creation and hide times.",
+          "constraint": "Creation times and hide times are recorded by the server.",
+          "sourceQuote": "The server records creation and hide times."
+        },
+        {
+          "id": "OBL-PERM-BROWSE-TOPICS-VISIBLE-REPLIES",
+          "clauseIds": [
+            "clause.source.user.1.5642.5718"
+          ],
+          "kind": "permission",
+          "actors": [
+            "Signed-out user",
+            "Member",
+            "Moderator",
+            "System administrator"
+          ],
+          "summary": "Signed-out users are denied browsing topics and visible replies; members, moderators, and system administrators are allowed.",
+          "constraint": "Browsing topics and visible replies requires a signed-in account with one of the member, moderator, or system administrator roles.",
+          "sourceQuote": "| Browse topics and visible replies | Denied | Allowed | Allowed | Allowed |"
+        },
+        {
+          "id": "OBL-PERM-START-TOPIC",
+          "clauseIds": [
+            "clause.source.user.1.5719.5775"
+          ],
+          "kind": "permission",
+          "actors": [
+            "Signed-out user",
+            "Member",
+            "Moderator",
+            "System administrator"
+          ],
+          "summary": "Signed-out users are denied starting a topic; members, moderators, and system administrators are allowed.",
+          "constraint": "Starting a topic is permitted only for signed-in members, moderators, and system administrators.",
+          "sourceQuote": "| Start a topic | Denied | Allowed | Allowed | Allowed |"
+        },
+        {
+          "id": "OBL-PERM-REPLY-ACCEPTING-TOPIC",
+          "clauseIds": [
+            "clause.source.user.1.5776.5856"
+          ],
+          "kind": "permission",
+          "actors": [
+            "Signed-out user",
+            "Member",
+            "Moderator",
+            "System administrator"
+          ],
+          "summary": "Signed-out users are denied replying to a topic that accepts replies; members, moderators, and system administrators are allowed.",
+          "constraint": "Replying is permitted only for signed-in members, moderators, and system administrators on a topic that accepts replies.",
+          "sourceQuote": "| Reply to a topic that accepts replies | Denied | Allowed | Allowed | Allowed |"
+        },
+        {
+          "id": "OBL-PERM-HIDE-REPLY",
+          "clauseIds": [
+            "clause.source.user.1.5857.5911"
+          ],
+          "kind": "permission",
+          "actors": [
+            "Signed-out user",
+            "Member",
+            "Moderator",
+            "System administrator"
+          ],
+          "summary": "Hiding a reply is denied to signed-out users and members and allowed to moderators and system administrators.",
+          "constraint": "A reply hide action is authorized only for moderator or system administrator roles; signed-out users and members are denied.",
+          "sourceQuote": "| Hide a reply | Denied | Denied | Allowed | Allowed |"
+        },
+        {
+          "id": "OBL-PERM-VIEW-ACCOUNT-LIST",
+          "clauseIds": [
+            "clause.source.user.1.5912.5974"
+          ],
+          "kind": "permission",
+          "actors": [
+            "Signed-out user",
+            "Member",
+            "Moderator",
+            "System administrator"
+          ],
+          "summary": "Viewing the account list is allowed only to system administrators and denied to all other roles and signed-out users.",
+          "constraint": "Only a system administrator may view the account list; members, moderators, and signed-out users are denied.",
+          "sourceQuote": "| View the account list | Denied | Denied | Denied | Allowed |"
+        },
+        {
+          "id": "OBL-PERM-GRANT-REVOKE-MODERATOR",
+          "clauseIds": [
+            "clause.source.user.1.5975.6050"
+          ],
+          "kind": "permission",
+          "actors": [
+            "Signed-out user",
+            "Member",
+            "Moderator",
+            "System administrator"
+          ],
+          "summary": "Granting or revoking the moderator role is allowed only to system administrators and denied to all other roles and signed-out users.",
+          "constraint": "Only a system administrator may grant or revoke the moderator role; members, moderators, and signed-out users are denied.",
+          "sourceQuote": "| Grant or revoke the moderator role | Denied | Denied | Denied | Allowed |"
+        },
+        {
+          "id": "OBL-A03-MEMBER-HIDE-REJECTED",
+          "clauseIds": [
+            "clause.source.user.1.8460.8656"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "Member"
+          ],
+          "summary": "Bob's attempt to hide his first reply as a member is rejected.",
+          "constraint": "A member cannot hide a reply.",
+          "sourceQuote": "Bob's request is rejected."
+        },
+        {
+          "id": "OBL-A03-MODERATOR-HIDES-REPLY",
+          "clauseIds": [
+            "clause.source.user.1.8460.8656"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "Moderator"
+          ],
+          "summary": "The preconfigured moderator hides Bob's reply.",
+          "constraint": "An authorized moderator can hide a visible reply.",
+          "sourceQuote": "The preconfigured moderator hides it."
+        },
+        {
+          "id": "OBL-A03-ALL-ROLES-SEE-REMAINING",
+          "clauseIds": [
+            "clause.source.user.1.8460.8656"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "Signed-out user",
+            "Member",
+            "Moderator",
+            "System administrator"
+          ],
+          "summary": "After the moderator hides one reply, all roles see only the remaining two replies.",
+          "constraint": "Hidden replies are not shown to any role when the topic is reopened.",
+          "sourceQuote": "All roles see only the remaining two replies."
+        },
+        {
+          "id": "OBL-A04-ADMIN-GRANTS-BOB-MODERATOR",
+          "clauseIds": [
+            "clause.source.user.1.8657.9068"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "System administrator",
+            "Member"
+          ],
+          "summary": "The administrator opens User Management and grants Bob the moderator role.",
+          "constraint": "A system administrator can grant the moderator role to Bob.",
+          "sourceQuote": "The administrator opens User Management and grants Bob the moderator role."
+        },
+        {
+          "id": "OBL-A04-BOB-HIDES-WITH-EXISTING-SESSION",
+          "clauseIds": [
+            "clause.source.user.1.8657.9068"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "Moderator"
+          ],
+          "summary": "After the grant, Bob hides the second reply using his existing session.",
+          "constraint": "The granted moderator role applies to Bob's existing session without requiring a new sign-in.",
+          "sourceQuote": "Bob hides the second reply using his existing session."
+        },
+        {
+          "id": "OBL-A04-ADMIN-REVOKES-BOB-MODERATOR",
+          "clauseIds": [
+            "clause.source.user.1.8657.9068"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "System administrator",
+            "Moderator"
+          ],
+          "summary": "The administrator revokes Bob's moderator role.",
+          "constraint": "A system administrator can revoke the moderator role from Bob.",
+          "sourceQuote": "The administrator revokes the role."
+        },
+        {
+          "id": "OBL-A04-REVOKED-HIDE-REJECTED",
+          "clauseIds": [
+            "clause.source.user.1.8657.9068"
+          ],
+          "kind": "behavior",
+          "actors": [
+            "Member"
+          ],
+          "summary": "Using the same session, Bob's attempt to hide the third reply after revocation is rejected.",
+          "constraint": "After revocation, Bob no longer has hide authorization even in the existing session.",
+          "sourceQuote": "His attempt after revocation is rejected."
+        },
+        {
+          "id": "OBL-A04-HIDDEN-REMAIN-THIRD-VISIBLE",
+          "clauseIds": [
+            "clause.source.user.1.8657.9068"
+          ],
+          "kind": "invariant",
+          "actors": [
+            "System administrator",
+            "Moderator",
+            "Member"
+          ],
+          "summary": "The two previously hidden replies remain hidden and the third reply stays visible.",
+          "constraint": "Role revocation does not restore hidden replies or hide the third visible reply.",
+          "sourceQuote": "The two hidden replies remain hidden and the third stays visible."
+        }
+      ],
+      "gaps": [
+        {
+          "id": "GAP-WHITESPACE-STORAGE",
+          "question": "Should topic and reply text be stored with leading and trailing whitespace removed, or should the original text be retained while validation ignores that whitespace?",
+          "reason": "F-04 and F-06 require trimming before length validation and preserving readable line breaks, but do not specify whether the trimmed or original text is persisted. A bounded choice can preserve validation while keeping internal line breaks.",
+          "kind": "design-choice",
+          "required": false,
+          "options": [
+            {
+              "id": "store-trimmed",
+              "label": "Store trimmed text",
+              "text": "Persist text after removing leading and trailing whitespace, preserving internal line breaks."
+            },
+            {
+              "id": "store-original",
+              "label": "Store original text",
+              "text": "Persist the original text and use trimmed length only for validation."
+            }
+          ]
+        },
+        {
+          "id": "GAP-ACCOUNT-DISPLAY-NAMES",
+          "question": "What display names should the four preconfigured accounts use?",
+          "reason": "clause.source.user.1.3339.3659 requires User Management to show each account's display name, and clause.source.user.1.6052.6252 names the accounts and roles but not their display_name values. A bounded default using the account labels or usernames preserves the required display behavior.",
+          "kind": "user-fact",
+          "required": false,
+          "options": [
+            {
+              "id": "display.label",
+              "label": "Use account labels",
+              "text": "Seed display names as Alice, Bob, Moderator, and System Administrator."
+            },
+            {
+              "id": "display.username",
+              "label": "Use usernames",
+              "text": "Set each display name equal to its username."
+            },
+            {
+              "id": "display.custom",
+              "label": "Provide exact names",
+              "text": "I will supply the four display names."
+            }
+          ]
+        },
+        {
+          "id": "GAP-DEMO-CREDENTIALS",
+          "question": "What credentials should the preconfigured demo accounts use?",
+          "reason": "clause.source.user.1.6052.6252 says credentials are provided with the local demo environment but does not list them, while sign-in and seeded accounts require password credentials. A bounded external configuration default preserves the authentication rules without changing business authority.",
+          "kind": "user-fact",
+          "required": false,
+          "options": [
+            {
+              "id": "credentials.environment",
+              "label": "Use environment credentials",
+              "text": "Read all demo account credentials from the local demo environment configuration."
+            },
+            {
+              "id": "credentials.demo-defaults",
+              "label": "Use demo defaults",
+              "text": "Seed documented demo-only default passwords for the four accounts."
+            },
+            {
+              "id": "credentials.custom",
+              "label": "Provide exact credentials",
+              "text": "I will supply the exact credentials for the four accounts."
+            }
+          ]
+        }
+      ],
+      "knowledgeQuestions": [],
+      "decisions": [
+        {
+          "text": "Use a standard adaptive salted password hash implementation (for example, bcrypt or Argon2id) and never store plaintext passwords.",
+          "rationale": "F-01 requires passwords to be stored as salted hashes but leaves the hash algorithm as an engineering choice.",
+          "sourceQuote": "Store passwords as salted hashes."
+        },
+        {
+          "text": "Represent reply visibility with a nullable first hidden timestamp; retain the original reply text and author, and exclude hidden replies from role-visible detail responses.",
+          "rationale": "F-07 requires first hide time retention, original text and author retention, and visibility filtering for every role.",
+          "sourceQuote": "Record the first hide time and retain the original text and author in storage."
+        },
+        {
+          "text": "Use the account labels as initial display names for the four seeded accounts unless exact display names are supplied.",
+          "rationale": "clause.source.user.1.3339.3659 and the sign-in display requirement need display names, while the account clause names Alice, Bob, the moderator, and the system administrator without explicit display_name values. This bounded default preserves required display behavior without changing roles or credentials.",
+          "sourceQuote": "The acceptance accounts are Alice (`alice`, member), Bob (`bob`, member), the moderator (`moderator`), and the system administrator (`admin`)."
+        },
+        {
+          "text": "Treat the demo account passwords as externally supplied local environment configuration rather than hard-coded source-defined business rules.",
+          "rationale": "The sign-in and initialization requirements need passwords, and the account clause states that credentials are provided with the local demo environment. Consuming configured credentials preserves the authentication obligations without inventing policy.",
+          "sourceQuote": "Credentials are provided with the local demo environment."
+        }
+      ],
+      "clauseStatuses": [
+        {
+          "clauseId": "clause.source.user.1.18.202",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.320.660",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.661.1053",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.1054.1373",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.1374.1886",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.1887.2432",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.2433.2834",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.2835.3338",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.3339.3659",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.3660.4383",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.4384.4947",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.4948.5346",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.5373.5540",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.6052.6252",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.7077.7323",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.7324.7449",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.6350.6440",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.6441.6637",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.6638.6811",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.6812.7003",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.7450.7693",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.7695.7791",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.7910.8175",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.8176.8459",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.5642.5718",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.5719.5775",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.5776.5856",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.5857.5911",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.5912.5974",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.5975.6050",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.8460.8656",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.8657.9068",
+          "status": "covered"
+        },
+        {
+          "clauseId": "clause.source.user.1.0.16",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.204.236",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.238.293",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.294.319",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.5348.5371",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.5542.5609",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.5610.5641",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.6254.6282",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.6284.6329",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.6330.6349",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.7005.7022",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.7024.7056",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.7057.7076",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.7793.7823",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.7825.7883",
+          "status": "irrelevant"
+        },
+        {
+          "clauseId": "clause.source.user.1.7884.7909",
+          "status": "irrelevant"
+        }
+      ]
+    },
+    "knowledge": {
+      "records": [],
+      "provenance": []
+    },
+    "trace": {
+      "schema": "aisep-coordinator-trace/1",
+      "intent": "intake",
+      "turnHashes": [
+        "db5680ed67c206d6db327a5c58b6d154797470aa53e9d0f0d7acf9e0b89bbb58",
+        "b100bfd0cfe8281984adc80e070f249248144f3a1a42fa8a75316d1b4ce6ed2e",
+        "1b5b43e1fe41be7062a3054dd02b252853fd624a254217ecc0c95e4718e58bae",
+        "be56286a9613c148538694a466eba6a07308567dbae8508850b32dfc45dd3683",
+        "6fb9228149465f7259c26d4adf6ffc5b00a017a61e43714bc205ff245bc28048"
+      ],
+      "terminal": "prepared",
+      "failure": null,
+      "hash": "7040e0f6e4567a7a232febeda0550e929d81d4b7d889944082d9d370704dc8a7"
+    },
+    "approvalGranted": false
+  },
+  "sourceBundleHash": "ef75236754e1dd4b40e4f1321327feac90b1b6c358c0b704a1bc82a896c43e1b",
+  "sourceBundle": {
+    "schema": "aisep-conversation-source-bundle/1",
+    "hash": "ef75236754e1dd4b40e4f1321327feac90b1b6c358c0b704a1bc82a896c43e1b",
+    "profile": null,
+    "userMessages": [
+      {
+        "id": "source.user.1",
+        "text": "Minimal Forum V1\n\nV1 delivers a single-section forum. Signed-in users can start topics and post replies, moderators can hide replies, and the system administrator can grant or revoke the moderator role.\n\n## 1. V1 Functional Requirements\n\n| ID | Feature | Business Rules | Acceptance Criteria |\n| --- | --- | --- | --- |\n| F-01 | Sign in | Users sign in with the username and password of a preconfigured account. Successful sign-in opens the topic list and displays the signed-in user's display name and role. Store passwords as salted hashes. | Valid credentials open the forum. Invalid credentials show a sign-in failure and provide no access to forum data. |\n| F-02 | Sign out and access control | Signing out invalidates the current session. Forum data and actions require sign-in. The server checks the session identity and current role on every protected request. | Opening a forum page before sign-in or after sign-out prompts the user to sign in. The server rejects unauthorized requests, returns no protected data, and writes no business data. |\n| F-03 | Browse topics | The list shows each topic's title, author, and creation time, with newest topics first. Break ties by ID in descending order. Selecting a title opens its detail page. | An empty forum shows a no-topics state. After two topics are published, the newer one appears first and both can be opened. |\n| F-04 | Start a topic | Any signed-in user can start a topic. The title must contain 1–100 characters and the body 1–2,000 characters. Measure length in Unicode code points after trimming leading and trailing whitespace. The server takes the author from the current session and records the creation time. | A valid submission creates a topic and opens its detail page. The server rejects blank or overlong input, and the page shows the error next to the relevant field. The saved author is the signed-in user. |\n| F-05 | View topic details | Show the full title and body, the author, and the creation time. Display visible replies in a flat list, with the content, author, and creation time for each reply. Sort replies by creation time in ascending order, then by ID in ascending order. Render topic titles, bodies, and replies as plain text. | The detail view shows only visible replies to that topic. Show an empty state when there are no visible replies and a not-found message when the topic does not exist. Entered text and line breaks are readable. |\n| F-06 | Post a reply | Any signed-in user can reply to an existing topic. A reply must contain 1–1,000 characters, measured as in F-04. The server records the signed-in user as the author and records the submission time. | Bob replies to Alice's topic and the detail view shows Bob and the reply text. The server rejects blank or overlong replies and requests targeting a topic that does not exist. |\n| F-07 | Hide a reply | Moderators and system administrators can hide any visible reply. Record the first hide time and retain the original text and author in storage. The topic detail page and its data response return only visible replies for every role. | The server rejects attempts by members to hide any reply. After a moderator or system administrator hides a reply, no role can see it after refreshing the topic. Repeating the hide action as an authorized user preserves the original hide time. |\n| F-08 | View accounts and roles | A system administrator can open User Management and see the username, display name, and current role of each preconfigured account. | A system administrator sees all four accounts. Members and moderators are denied when they open User Management directly or request its account list. |\n| F-09 | Grant and revoke the moderator role | Only system administrators can change a member to a moderator or change a moderator back to a member. The system administrator account's role is fixed. After a successful change, the server uses the new role on subsequent requests, including requests from existing sessions. | After an administrator grants Bob the moderator role, Bob can hide a reply without signing in again. After revocation his next hide request is rejected, and previously hidden replies remain hidden. The server rejects role changes by non-administrators and attempts to change a system administrator's role. After a refresh the displayed role and controls reflect the server's current authorization. |\n| F-10 | Page states and submission feedback | Distinguish loading, empty, permission-denied, and failure states. Prevent duplicate submission of the same form while a submission is in progress. Show validation errors next to their fields and retain correctable input in topic and reply forms. Make primary actions keyboard-accessible. | An empty list is distinguishable from a load failure. A user can correct a field error and submit again. A single valid submission creates one record. A request explicitly rejected by the server leaves business data intact. |\n| F-11 | Initialization and persistence | Initialize four preconfigured accounts in a new local data store, with no topics or replies. Persist account roles, topics, replies, and reply visibility in the local business data store. | Existing business data remains readable after page refresh and application restart. Repeated startup uses the existing accounts and data and preserves role changes. |\n\n## 2. Permission Matrix\n\nEach account has one role. Members, moderators, and system administrators can start topics and post replies. The author's identity comes from the topic's author field.\n\n| Action | Signed Out | Member | Moderator | System Administrator |\n| --- | --- | --- | --- | --- |\n| Browse topics and visible replies | Denied | Allowed | Allowed | Allowed |\n| Start a topic | Denied | Allowed | Allowed | Allowed |\n| Reply to a topic that accepts replies | Denied | Allowed | Allowed | Allowed |\n| Hide a reply | Denied | Denied | Allowed | Allowed |\n| View the account list | Denied | Denied | Denied | Allowed |\n| Grant or revoke the moderator role | Denied | Denied | Denied | Allowed |\n\nThe acceptance accounts are Alice (`alice`, member), Bob (`bob`, member), the moderator (`moderator`), and the system administrator (`admin`). Credentials are provided with the local demo environment.\n\n## 3. Pages and Entry Points\n\n| Page | Available To | Content and Actions |\n| --- | --- | --- |\n| Sign In | Signed-out users | Username, password, sign-in action, and failure feedback. |\n| Topic List | All signed-in users | Current account, sign-out action, topic list, and links to topic details. Users start topics on this page. The system administrator can open User Management. |\n| Topic Detail | All signed-in users | Full topic, visible replies, reply form, and a link back to the list. Moderators and system administrators can hide visible replies. |\n| User Management | System administrator | Account list and current roles. Offer Grant Moderator for members and Revoke Moderator for moderators. The system administrator role is read-only. |\n\n## 4. Data Tables\n\n| Table | Fields | Constraints |\n| --- | --- | --- |\n| `users` | `id`, `username`, `display_name`, `password_hash`, `role` | `id` is the primary key. Usernames are unique. Allowed roles are `member`, `moderator`, and `admin`, corresponding to the member, moderator, and system administrator roles. |\n| `topics` | `id`, `author_id`, `title`, `body`, `created_at` | `id` is the primary key. `author_id` references `users.id`. |\n| `replies` | `id`, `topic_id`, `author_id`, `body`, `created_at`, `hidden_at` | `id` is the primary key. `topic_id` references `topics.id` and `author_id` references `users.id`. A null `hidden_at` means visible and a timestamp means hidden. |\n\nAll business fields are required except `hidden_at`. The server records creation and hide times.\n\n## 6. Main Acceptance Sequence\n\n| Case | Action | Expected Result | Related Requirements |\n| --- | --- | --- | --- |\n| A-01 | Alice signs in, signs out, and opens the topic list again. Also try signing in with an incorrect password. | Valid credentials open the forum. Signing out invalidates the previous session. Invalid credentials provide no access to forum data. | F-01, F-02 |\n| A-02 | Alice starts a topic titled “Friday Activity Discussion.” Bob posts three replies from a separate session. Refresh, then restart the application and revisit the topic. | Authors, content, relationships, and order are correct. The records persist. | F-03 through F-06, F-11 |\n| A-03 | Bob tries to hide his first reply. The preconfigured moderator hides it. Reopen the topic as each role. | Bob's request is rejected. All roles see only the remaining two replies. | F-07 |\n| A-04 | The administrator opens User Management and grants Bob the moderator role. Bob hides the second reply using his existing session. The administrator revokes the role. Bob tries to hide the third reply using the same session. | Bob can hide the second reply after the grant. His attempt after revocation is rejected. The two hidden replies remain hidden and the third stays visible. | F-07 through F-09 |"
+      }
+    ],
+    "userMaterials": [],
+    "knowledge": [
+      {
+        "id": "knowledge.template.1",
+        "version": "template-rag/2",
+        "hash": "390e089b11d4a57b7d1e366f0d8657cd433c2878bd646f6bc2f84971345a2edb",
+        "title": "template-norms-rag-runnable_acceptance.md",
+        "applicability": {
+          "source": "template-rag",
+          "requestId": "turn.0405ca11-ff79-4dba-b997-6c66ab0b4dd9",
+          "templatePins": [
+            {
+              "templateId": "runnable_acceptance",
+              "templateVersion": "registered",
+              "sourceHash": "25b8642d4c2272bb2d8412d7a97d84802e993dabea24f0edf653953872e2d1f3",
+              "sourceState": "registered-source",
+              "clauseId": "runnable_acceptance:r2-identity-and-gates-3",
+              "excerptHash": "031317d736c27d370ba22bcf71a521466f07edf0de5e5797d5b968e7a55db41b"
+            },
+            {
+              "templateId": "runnable_acceptance",
+              "templateVersion": "registered",
+              "sourceHash": "25b8642d4c2272bb2d8412d7a97d84802e993dabea24f0edf653953872e2d1f3",
+              "sourceState": "registered-source",
+              "clauseId": "runnable_acceptance:smoke-script-required-sections-and-tactics-11",
+              "excerptHash": "68485ac9d1775c98b0bc95738bc151bc69aff745ccdd53a41a64a5a8afbad01b"
+            }
+          ],
+          "omitted": [
+            {
+              "templateId": "runnable_acceptance",
+              "clauseId": "runnable_acceptance:r1-zero-install-start-2",
+              "reason": "complete-clause-exceeds-budget"
+            },
+            {
+              "templateId": "runnable_acceptance",
+              "clauseId": "runnable_acceptance:r4-main-flow-end-to-end-5",
+              "reason": "complete-clause-exceeds-budget"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "result": {
+    "draftHash": null,
+    "attempts": [],
+    "meta": {
+      "calls": 3,
+      "provider": "deepseek-official",
+      "model": "deepseek-flash",
+      "elapsedMs": 96543
+    },
+    "blockers": [
+      {
+        "code": "SOURCE_BUNDLE_TEXT_TOO_LONG",
+        "message": "Draft stage cannot proceed. design_domain_schema was rejected with native diagnostic SOURCE_BUNDLE_TEXT_TOO_LONG: source source.user.1 is 9068 characters, exceeding the 4000-character per-source limit (path /sources/0/text). Clause extraction is complete (all clauses covered/irrelevant, extractionStatus unparsed=0) and the obligation ledger is fully populated; the only remaining gaps are optional (GAP-WHITESPACE-STORAGE, GAP-ACCOUNT-DISPLAY-NAMES, GAP-DEMO-CREDENTIALS), all cardReady. However, the schema server bundles the full source text and rejects it before planning declarations/DAG. The diagnostic's remedy (split the material into sources of at most 4000 characters) cannot be performed with the available tools: there is no tool to subdivide or re-author the user-provided single source, and reducing coverage by dropping clauses/obligations is explicitly disallowed. Re-dispatching the identical request is prohibited. This is an environment/source-encoding blocker outside coordinator control; the source must be re-ingested as multiple sources of <=4000 characters each before the draft stage can be resumed."
+      }
+    ],
+    "validation": {
+      "ok": false,
+      "diagnostics": [
+        {
+          "code": "SOURCE_BUNDLE_TEXT_TOO_LONG",
+          "message": "Draft stage cannot proceed. design_domain_schema was rejected with native diagnostic SOURCE_BUNDLE_TEXT_TOO_LONG: source source.user.1 is 9068 characters, exceeding the 4000-character per-source limit (path /sources/0/text). Clause extraction is complete (all clauses covered/irrelevant, extractionStatus unparsed=0) and the obligation ledger is fully populated; the only remaining gaps are optional (GAP-WHITESPACE-STORAGE, GAP-ACCOUNT-DISPLAY-NAMES, GAP-DEMO-CREDENTIALS), all cardReady. However, the schema server bundles the full source text and rejects it before planning declarations/DAG. The diagnostic's remedy (split the material into sources of at most 4000 characters) cannot be performed with the available tools: there is no tool to subdivide or re-author the user-provided single source, and reducing coverage by dropping clauses/obligations is explicitly disallowed. Re-dispatching the identical request is prohibited. This is an environment/source-encoding blocker outside coordinator control; the source must be re-ingested as multiple sources of <=4000 characters each before the draft stage can be resumed."
+        }
+      ]
+    },
+    "sourceBundleHash": "ef75236754e1dd4b40e4f1321327feac90b1b6c358c0b704a1bc82a896c43e1b",
+    "sources": [
+      {
+        "id": "source.user.1",
+        "kind": "user_stated"
+      }
+    ],
+    "understanding": {
+      "schema": "aisep-business-understanding/1",
+      "maturity": "intake",
+      "basis": {
+        "projectId": "p_20261211_554712",
+        "requestId": "turn.0405ca11-ff79-4dba-b997-6c66ab0b4dd9",
+        "inputDigest": "e01edb0209aaa5d1f77f85fe05caef22837b423d8ddefd3d941fac7bbd30055d",
+        "sourceBundleHash": "ef75236754e1dd4b40e4f1321327feac90b1b6c358c0b704a1bc82a896c43e1b",
+        "projectionVersion": "business-understanding/1"
+      },
+      "summary": {
+        "text": "Request excerpts: “Minimal Forum V1”; “V1 delivers a single-section forum. Signed-in users can start topics and post replies”; “moderators can hide replies”",
+        "sourceRefs": [
+          {
+            "kind": "user-message",
+            "id": "source.user.1"
+          },
+          {
+            "kind": "source",
+            "id": "knowledge.template.1"
+          }
+        ],
+        "objectRefs": []
+      },
+      "scope": {
+        "included": [],
+        "excluded": [],
+        "provisional": []
+      },
+      "actors": [],
+      "stories": [],
+      "graph": {
+        "nodes": [],
+        "edges": []
+      },
+      "permissions": [],
+      "unresolved": [],
+      "diagnostics": [
+        {
+          "code": "UNDERSTANDING_NO_EXECUTABLE_SPECIFICATION",
+          "message": "No validated executable specification is available. This view summarizes the recorded sources; no model was executed or verified.",
+          "objectRef": {
+            "kind": "intake",
+            "id": "turn.0405ca11-ff79-4dba-b997-6c66ab0b4dd9"
+          }
+        }
+      ]
+    },
+    "retryable": false,
+    "message": "The original wording has been saved. The current draft did not pass validation.",
+    "sourceBundle": {
+      "schema": "aisep-conversation-source-bundle/1",
+      "hash": "ef75236754e1dd4b40e4f1321327feac90b1b6c358c0b704a1bc82a896c43e1b",
+      "profile": null,
+      "userMessages": [
+        {
+          "id": "source.user.1",
+          "text": "Minimal Forum V1\n\nV1 delivers a single-section forum. Signed-in users can start topics and post replies, moderators can hide replies, and the system administrator can grant or revoke the moderator role.\n\n## 1. V1 Functional Requirements\n\n| ID | Feature | Business Rules | Acceptance Criteria |\n| --- | --- | --- | --- |\n| F-01 | Sign in | Users sign in with the username and password of a preconfigured account. Successful sign-in opens the topic list and displays the signed-in user's display name and role. Store passwords as salted hashes. | Valid credentials open the forum. Invalid credentials show a sign-in failure and provide no access to forum data. |\n| F-02 | Sign out and access control | Signing out invalidates the current session. Forum data and actions require sign-in. The server checks the session identity and current role on every protected request. | Opening a forum page before sign-in or after sign-out prompts the user to sign in. The server rejects unauthorized requests, returns no protected data, and writes no business data. |\n| F-03 | Browse topics | The list shows each topic's title, author, and creation time, with newest topics first. Break ties by ID in descending order. Selecting a title opens its detail page. | An empty forum shows a no-topics state. After two topics are published, the newer one appears first and both can be opened. |\n| F-04 | Start a topic | Any signed-in user can start a topic. The title must contain 1–100 characters and the body 1–2,000 characters. Measure length in Unicode code points after trimming leading and trailing whitespace. The server takes the author from the current session and records the creation time. | A valid submission creates a topic and opens its detail page. The server rejects blank or overlong input, and the page shows the error next to the relevant field. The saved author is the signed-in user. |\n| F-05 | View topic details | Show the full title and body, the author, and the creation time. Display visible replies in a flat list, with the content, author, and creation time for each reply. Sort replies by creation time in ascending order, then by ID in ascending order. Render topic titles, bodies, and replies as plain text. | The detail view shows only visible replies to that topic. Show an empty state when there are no visible replies and a not-found message when the topic does not exist. Entered text and line breaks are readable. |\n| F-06 | Post a reply | Any signed-in user can reply to an existing topic. A reply must contain 1–1,000 characters, measured as in F-04. The server records the signed-in user as the author and records the submission time. | Bob replies to Alice's topic and the detail view shows Bob and the reply text. The server rejects blank or overlong replies and requests targeting a topic that does not exist. |\n| F-07 | Hide a reply | Moderators and system administrators can hide any visible reply. Record the first hide time and retain the original text and author in storage. The topic detail page and its data response return only visible replies for every role. | The server rejects attempts by members to hide any reply. After a moderator or system administrator hides a reply, no role can see it after refreshing the topic. Repeating the hide action as an authorized user preserves the original hide time. |\n| F-08 | View accounts and roles | A system administrator can open User Management and see the username, display name, and current role of each preconfigured account. | A system administrator sees all four accounts. Members and moderators are denied when they open User Management directly or request its account list. |\n| F-09 | Grant and revoke the moderator role | Only system administrators can change a member to a moderator or change a moderator back to a member. The system administrator account's role is fixed. After a successful change, the server uses the new role on subsequent requests, including requests from existing sessions. | After an administrator grants Bob the moderator role, Bob can hide a reply without signing in again. After revocation his next hide request is rejected, and previously hidden replies remain hidden. The server rejects role changes by non-administrators and attempts to change a system administrator's role. After a refresh the displayed role and controls reflect the server's current authorization. |\n| F-10 | Page states and submission feedback | Distinguish loading, empty, permission-denied, and failure states. Prevent duplicate submission of the same form while a submission is in progress. Show validation errors next to their fields and retain correctable input in topic and reply forms. Make primary actions keyboard-accessible. | An empty list is distinguishable from a load failure. A user can correct a field error and submit again. A single valid submission creates one record. A request explicitly rejected by the server leaves business data intact. |\n| F-11 | Initialization and persistence | Initialize four preconfigured accounts in a new local data store, with no topics or replies. Persist account roles, topics, replies, and reply visibility in the local business data store. | Existing business data remains readable after page refresh and application restart. Repeated startup uses the existing accounts and data and preserves role changes. |\n\n## 2. Permission Matrix\n\nEach account has one role. Members, moderators, and system administrators can start topics and post replies. The author's identity comes from the topic's author field.\n\n| Action | Signed Out | Member | Moderator | System Administrator |\n| --- | --- | --- | --- | --- |\n| Browse topics and visible replies | Denied | Allowed | Allowed | Allowed |\n| Start a topic | Denied | Allowed | Allowed | Allowed |\n| Reply to a topic that accepts replies | Denied | Allowed | Allowed | Allowed |\n| Hide a reply | Denied | Denied | Allowed | Allowed |\n| View the account list | Denied | Denied | Denied | Allowed |\n| Grant or revoke the moderator role | Denied | Denied | Denied | Allowed |\n\nThe acceptance accounts are Alice (`alice`, member), Bob (`bob`, member), the moderator (`moderator`), and the system administrator (`admin`). Credentials are provided with the local demo environment.\n\n## 3. Pages and Entry Points\n\n| Page | Available To | Content and Actions |\n| --- | --- | --- |\n| Sign In | Signed-out users | Username, password, sign-in action, and failure feedback. |\n| Topic List | All signed-in users | Current account, sign-out action, topic list, and links to topic details. Users start topics on this page. The system administrator can open User Management. |\n| Topic Detail | All signed-in users | Full topic, visible replies, reply form, and a link back to the list. Moderators and system administrators can hide visible replies. |\n| User Management | System administrator | Account list and current roles. Offer Grant Moderator for members and Revoke Moderator for moderators. The system administrator role is read-only. |\n\n## 4. Data Tables\n\n| Table | Fields | Constraints |\n| --- | --- | --- |\n| `users` | `id`, `username`, `display_name`, `password_hash`, `role` | `id` is the primary key. Usernames are unique. Allowed roles are `member`, `moderator`, and `admin`, corresponding to the member, moderator, and system administrator roles. |\n| `topics` | `id`, `author_id`, `title`, `body`, `created_at` | `id` is the primary key. `author_id` references `users.id`. |\n| `replies` | `id`, `topic_id`, `author_id`, `body`, `created_at`, `hidden_at` | `id` is the primary key. `topic_id` references `topics.id` and `author_id` references `users.id`. A null `hidden_at` means visible and a timestamp means hidden. |\n\nAll business fields are required except `hidden_at`. The server records creation and hide times.\n\n## 6. Main Acceptance Sequence\n\n| Case | Action | Expected Result | Related Requirements |\n| --- | --- | --- | --- |\n| A-01 | Alice signs in, signs out, and opens the topic list again. Also try signing in with an incorrect password. | Valid credentials open the forum. Signing out invalidates the previous session. Invalid credentials provide no access to forum data. | F-01, F-02 |\n| A-02 | Alice starts a topic titled “Friday Activity Discussion.” Bob posts three replies from a separate session. Refresh, then restart the application and revisit the topic. | Authors, content, relationships, and order are correct. The records persist. | F-03 through F-06, F-11 |\n| A-03 | Bob tries to hide his first reply. The preconfigured moderator hides it. Reopen the topic as each role. | Bob's request is rejected. All roles see only the remaining two replies. | F-07 |\n| A-04 | The administrator opens User Management and grants Bob the moderator role. Bob hides the second reply using his existing session. The administrator revokes the role. Bob tries to hide the third reply using the same session. | Bob can hide the second reply after the grant. His attempt after revocation is rejected. The two hidden replies remain hidden and the third stays visible. | F-07 through F-09 |"
+        }
+      ],
+      "userMaterials": [],
+      "knowledge": [
+        {
+          "id": "knowledge.template.1",
+          "version": "template-rag/2",
+          "hash": "390e089b11d4a57b7d1e366f0d8657cd433c2878bd646f6bc2f84971345a2edb",
+          "title": "template-norms-rag-runnable_acceptance.md",
+          "applicability": {
+            "source": "template-rag",
+            "requestId": "turn.0405ca11-ff79-4dba-b997-6c66ab0b4dd9",
+            "templatePins": [
+              {
+                "templateId": "runnable_acceptance",
+                "templateVersion": "registered",
+                "sourceHash": "25b8642d4c2272bb2d8412d7a97d84802e993dabea24f0edf653953872e2d1f3",
+                "sourceState": "registered-source",
+                "clauseId": "runnable_acceptance:r2-identity-and-gates-3",
+                "excerptHash": "031317d736c27d370ba22bcf71a521466f07edf0de5e5797d5b968e7a55db41b"
+              },
+              {
+                "templateId": "runnable_acceptance",
+                "templateVersion": "registered",
+                "sourceHash": "25b8642d4c2272bb2d8412d7a97d84802e993dabea24f0edf653953872e2d1f3",
+                "sourceState": "registered-source",
+                "clauseId": "runnable_acceptance:smoke-script-required-sections-and-tactics-11",
+                "excerptHash": "68485ac9d1775c98b0bc95738bc151bc69aff745ccdd53a41a64a5a8afbad01b"
+              }
+            ],
+            "omitted": [
+              {
+                "templateId": "runnable_acceptance",
+                "clauseId": "runnable_acceptance:r1-zero-install-start-2",
+                "reason": "complete-clause-exceeds-budget"
+              },
+              {
+                "templateId": "runnable_acceptance",
+                "clauseId": "runnable_acceptance:r4-main-flow-end-to-end-5",
+                "reason": "complete-clause-exceeds-budget"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "finishedAt": "2026-12-11T06:17:42.950Z",
+  "orchestrationAvailable": true
+}

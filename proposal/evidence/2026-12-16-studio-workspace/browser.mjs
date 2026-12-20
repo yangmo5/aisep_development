@@ -1,0 +1,91 @@
+import {replay,file} from './replay.mjs';
+import {mkdtempSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+const {chromium}=createRequire(import.meta.url)('playwright');
+const {app,use,seed,send,calls}=await replay(mkdtempSync(join(tmpdir(),'aisep-business-')));
+const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+const page=await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN'});
+const url=(id,lang='zh-CN')=>app.baseUrl+'/?lang='+lang+(id?'&project='+id:'');
+const loc=s=>page.locator(s),studio=loc('#studio-prototype'),copy=page.getByTestId('rule-preview'),log=loc('#hci-conversation-log'),composer=loc('#hci-conversation-form textarea[name=message]');
+const shot=async name=>{await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:file(name+'.png')});};
+const errors=[],result={progress:[],checks:[],buildRequests:[]};let proposal;
+page.setDefaultTimeout(12000);
+page.on('pageerror',e=>{console.error('Page error',e.message);errors.push(e.message);});
+page.on('request',r=>{if(r.method()==='POST'&&/\/(?:build|generate|execute|run)(?:\?|$)/.test(r.url()))result.buildRequests.push(r.url());});
+page.on('response',async r=>{if(r.url().includes('conversation?progress='))result.progress.push((await r.json()).steps?.map(s=>s.key));
+ if(r.url().endsWith('/linked-display')&&r.ok()){const p=await r.json();if(p.comparison)proposal=p;}
+ if(r.status()>=400&&!r.url().includes('favicon'))console.error('HTTP',r.status(),r.url().replace(app.baseUrl,''));});
+const record=what=>{result.checks.push(what);console.log(what);};
+const width=async()=>{assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.ok(await page.locator('.lr-app:visible').evaluate(e=>e.scrollWidth<=e.clientWidth+1));};
+const preview=async text=>{await composer.fill(text);await loc('#hci-conversation-form .studio-send').click();await copy.locator('.lr-capacity').first().waitFor();await log.locator('[data-preview] .studio-work-receipt').waitFor();};
+async function add(host,text,ok){
+ await host.locator('button[data-op-id="action.work.add1"]').click();
+ const field=host.locator('.lr-form input').first();await field.fill(String(text));await field.press('Enter');
+ if(ok){await host.locator('.lr-feedback:not(.has-issue)').waitFor();await host.locator('.lr-child').last().waitFor();}
+ else{await host.locator('.lr-feedback.has-issue').waitFor();assert.equal(await field.inputValue(),String(text));assert.match(await host.locator('.lr-feedback').innerText(),/超过上限/);}
+}
+try{
+ await page.route('**/*',r=>r.request().url().startsWith(app.baseUrl)?r.continue():r.abort());
+ const text=use('plain',2400);await page.goto(url());await page.getByTestId('studio-start-input').fill(text);await page.getByTestId('studio-start-submit').click();
+ const live=log.locator('.studio-work-live');await live.waitFor();await page.waitForFunction(()=>document.querySelector('.studio-work-live time')?.textContent==='00:01');await shot('working');
+ await studio.locator('.lr-app').waitFor();await log.locator('.studio-work-receipt').waitFor();assert.ok(result.progress.some(r=>r?.includes('intake')));
+ const project=new URL(page.url()).searchParams.get('project'),api='/api/projects/'+project+'/requirement-space';
+ const trial=async (preview=false)=>send(api+'/trials'+(preview?'?comparison='+proposal.comparison+'&side=new':''));
+ const sizes=async (preview=false)=>{const t=await trial(preview);return Promise.all(['A01','B01'].map(async key=>{
+   const query=new URLSearchParams({table:'query.work.q0',key:JSON.stringify(key),version:t.version,revision:t.revision,...(preview?{comparison:proposal.comparison,side:'new'}:{})});
+   return (await send(api+'/trials?'+query)).related[0].rows.length;}));};
+ await seed('plain',project);const original=await trial();assert.deepEqual(await sizes(),[4,1]);await page.reload();await studio.locator('[data-row-key=B01]').waitFor();
+ record('First message in the browser, elapsed time, phase endpoint, replay receipt and two same-name records');
+ const request='以后每个展柜最多放 2 件，原来的保留。';await preview(request);assert.equal(await composer.inputValue(),'');
+ assert.ok((await copy.locator('[data-row-key=A01]').innerText()).includes('已超出 2'));assert.ok((await copy.locator('[data-row-key=B01]').innerText()).includes('剩余 1'));
+ await log.locator('[data-preview] summary').click();await width();await shot('comparison');
+ await copy.locator('[data-row-key=B01]').click();await copy.locator('.lr-child').waitFor();await add(copy,'青花小杯',true);assert.deepEqual(await sizes(true),[4,2]);
+ const second=await trial(true);await add(copy,'这件不能加入',false);assert.equal((await trial(true)).worldHash,second.worldHash);assert.deepEqual(await sizes(),[4,1]);await shot('rejection');
+ await page.reload();await copy.locator('.lr-form input').waitFor();assert.equal(await copy.locator('.lr-form input').inputValue(),'这件不能加入');assert.deepEqual(await sizes(true),[4,2]);
+ record('Trial record added only to B01 in the copy. Extra write rejected. Draft and previous changes recovered on reload');
+ await page.getByTestId('discard-rule').click();await studio.locator('[data-row-key=A01]').waitFor();assert.equal(await composer.inputValue(),request);assert.equal((await trial()).worldHash,original.worldHash);
+ await preview(request);assert.deepEqual(await sizes(true),[4,1]);await copy.locator('[data-row-key=A01]').click();await add(copy,'不能加第五件',false);
+ await copy.getByRole('button',{name:'取消',exact:true}).click();await copy.getByText('← 返回列表').click();await copy.locator('[data-row-key=B01]').click();await add(copy,'仅副本',true);
+ await page.getByTestId('apply-rule').click();await studio.locator('.lr-capacity').first().waitFor();await log.getByText(/已采用新规则/).waitFor();
+ assert.deepEqual(await sizes(),[4,1]);assert.equal((await trial()).worldHash,original.worldHash);await page.reload();await studio.locator('[data-row-key=B01]').waitFor();await log.getByText(/已采用新规则/).waitFor();await shot('applied');
+ record('Discard retains the current version. Reopened copy is clean. A01 is blocked. Adopting brings back only the reviewed rule');
+ await studio.locator('[data-row-key=B01]').click();await add(studio,'真实试用第二件',true);await add(studio,'真实试用第三件',false);assert.deepEqual(await sizes(),[4,2]);
+ await preview('把上限改成三件。');await page.getByTestId('apply-rule').click();await studio.locator('[data-row-key=B01]').waitFor();await studio.locator('[data-row-key=B01]').click();await add(studio,'第三件',true);assert.deepEqual(await sizes(),[4,3]);
+ assert.deepEqual(calls,['plain']);record('User can change the limit from two to three in context without model calls or a build');
+ await page.setViewportSize({width:1280,height:800});
+ const orchard=await seed('bubble-retest');await page.goto(url(orchard));await studio.locator('.lr-plot').waitFor();await width();await shot('plot');
+ const dot=studio.locator('g[data-x="11"][data-y="3"]');assert.equal(await dot.getAttribute('data-size'),'1');await dot.press('Enter');await add(studio,18,true);await studio.getByText('← 返回列表').click();assert.equal(await dot.getAttribute('data-size'),'2');
+ await studio.locator('.lr-search').fill('北坡');assert.equal(await studio.locator('g[data-x]').count(),1);await page.reload();await studio.locator('.lr-plot').waitFor();assert.equal(await studio.locator('.lr-search').inputValue(),'北坡');await studio.locator('.lr-search').fill('');assert.equal(await dot.getAttribute('data-size'),'2');
+ record('1280 × 800. Area and age bind to the correct axes. A keyboard action opens the selected orchard. One new harvest changes its count from 1 to 2. Filter changes the plot');
+ const school=await seed('classes-retest');await page.goto(url(school));await studio.locator('.lr-group').first().waitFor();assert.equal(await studio.locator('.lr-group').count(),2);await width();await shot('classes');
+ await preview('改成蓝色三列卡片，按课程分组。');assert.equal(await copy.locator('.lr-app').getAttribute('data-accent'),'blue');await shot('new-layout');
+ await page.getByTestId('apply-rule').click();await studio.locator('.lr-app[data-accent=blue]').waitFor();assert.equal(await studio.locator('.lr-group').count(),2);
+ await preview('每个班级最多 2 人，原来的保留。');await page.locator('#studio-language').selectOption('en');await copy.getByText('Apply change').waitFor();assert.equal(await log.getByText('每个班级最多 2 人，原来的保留。',{exact:true}).count(),1);await page.getByTestId('discard-rule').click();
+ record('Model-defined grouping, cards, language switch and draft recovery');
+ const order=await seed('orders');await page.goto(url(order));await studio.locator('[data-row-key=O1]').waitFor();await shot('orders');await studio.locator('[data-row-key=O1]').click();await add(studio,25,true);await add(studio,1,false);
+ const club=await seed('loans');await page.goto(url(club));await studio.locator('[data-row-key=M1]').click();await studio.locator('button[data-op-id="action.work.set1flag1"]').first().click();await studio.locator('.lr-form [type=submit]').click();await studio.getByText('剩余 1').waitFor();await add(studio,'相机 12',true);
+ const tree=await seed('chart');await page.goto(url(tree));await studio.locator('.lr-bar-chart').first().waitFor();assert.equal(await studio.locator('.lr-bar-chart').count(),3);
+ const print=await seed('english-retest');await page.goto(url(print,'en'));await studio.locator('.lr-group').first().waitFor();assert.equal(await studio.locator('.lr-group').count(),2);await width();
+ record('Work orders, returns freeing a slot, linked bar chart and English workshop grouping');
+ const focus=await seed('focus');await page.goto(url(focus));await studio.locator('.lr-app').waitFor();
+ const visual=page.frameLocator('.lr-visual iframe'),spot=visual.locator('#spotName');await spot.waitFor();await studio.locator('.lr-drawing-time').waitFor();assert.match(await studio.locator('.lr-drawing-time').innerText(),/单独生成/);await visual.getByText('作品数 2',{exact:true}).first().waitFor();
+ await visual.locator('#nextBtn').click();await visual.locator('#spotPosition').getByText('2 / 3').waitFor();await shot('custom');await visual.locator('#nextBtn').press('Enter');await visual.locator('#spotPosition').getByText('3 / 3').waitFor();
+ await page.setViewportSize({width:1440,height:900});await visual.locator('#nextBtn').click();await visual.locator('#spotPosition').getByText('1 / 3').waitFor();await visual.locator('#nextBtn').press('Enter');await visual.locator('#spotPosition').getByText('2 / 3').waitFor();
+ await studio.locator('.lr-search').fill('流光');await visual.locator('#spotPosition').getByText('1 / 1').waitFor();assert.equal(await spot.innerText(),'流光小组');assert.equal(await visual.locator('#spotCount').innerText(),'作品数 3');
+ await studio.locator('[data-row-key=L1]').click();await add(studio,'新作',true);await studio.getByText('← 返回列表').click();await visual.locator('#spotCount').getByText('作品数 4').waitFor();await page.reload();await visual.locator('#spotPosition').getByText('1 / 1').waitFor();assert.equal(calls.filter(c=>c==='focus').length,2);
+ record('The model-authored fragment changes groups, reads filtered results, and reloads without another model request');
+ const base=await seed('plain');await page.goto(url(base));await studio.locator('[data-row-key=A01]').waitFor();
+ await preview('每个展柜最多放两件。');const existing=proposal.comparison;
+ await page.getByText('果园采摘登记',{exact:true}).first().click();await studio.locator('.lr-plot').waitFor();assert.equal(await copy.count(),0);
+ await page.goto(url(base));await copy.locator('[data-row-key=A01]').waitFor();assert.equal(proposal.comparison,existing);await page.getByTestId('discard-rule').click();
+ record('Switching projects hides a comparison. Returning resumes it without a new proposal');
+ await page.goto(url(focus));await visual.locator('#spotName').waitFor();use('focus',0,1);
+ await composer.fill('在列表上方加个图表，每次展示一个小组的名称和作品数，点下一组时轮换。');await loc('#hci-conversation-form .studio-send').click();
+ await copy.locator('iframe').waitFor();await copy.frameLocator('iframe').locator('#nextBtn').click();await copy.frameLocator('iframe').locator('#spotPosition').getByText('2 / 3').waitFor();
+ await page.getByTestId('apply-rule').click();await studio.locator('.lr-visual iframe').waitFor();await log.getByText(/新视图已经/).waitFor();await page.reload();await visual.locator('#spotName').waitFor();
+ record('A follow-up chart request has a working isolated preview. Its approved visual is restored without generation');
+ result.calls=calls;assert.equal(calls.length,11);assert.deepEqual(result.buildRequests,[]);assert.deepEqual(errors,[]);writeFileSync(file('browser.json'),JSON.stringify(result,null,2)+'\n');
+}catch(e){console.error((await loc('body').innerText()).slice(0,1450));await shot('debug');throw e;}finally{await browser.close();await app.close();}

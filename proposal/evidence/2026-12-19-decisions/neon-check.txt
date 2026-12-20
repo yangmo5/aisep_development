@@ -1,0 +1,262 @@
+只读审查我附上的当前实现片段，不调用任何工具或访问文件。输出1到3条有复现依据的具体缺陷，如没有也请明确回复未发现。只给简短中文结论、影响和复现条件，不要推理过程。工作表改动有两条路径，1.未来版固定旧行计算公式，2.新增布尔条件时把旧行标记未知值-1000，用户补录后更新，不能二者组合。特别检查普通试算改变与已有记录的继承和复核，还有顺序及时间守卫。
+core/surface-change.mjs
+    rule.weights.every((n,i)=>Number.isSafeInteger(n)&&n>=0&&text.includes(plan.levels[i])&&text.match(/[0-9]+/g)?.includes(String(n)))&&!same(rule.weights,plan.weights??null))return {...plan,...rule};
+  if(plan.kind==='worksheet'){
+    if(rule?.rate)return withRate(plan,rule);
+    if(closed(rule,['formula'])&&closed(rule.formula,['output','expression'],['futureOnly','addFlag'])){
+      const {output,expression,addFlag,futureOnly}=rule.formula;
+      supported(!plan.pendingFlag&&(!plan.formulaHistory||futureOnly===true));
+      supported(futureOnly===undefined||typeof futureOnly==='boolean');
+      supported(!plan.deduct&&!plan.journal&&!plan.rateSchedule&&!plan.increment&&plan.outputs.some(o=>o.key===output&&o.formula!==expression));
+      const changed={...plan,outputs:plan.outputs.map(o=>o.key===output?{...o,formula:expression}:o)};
+      if(futureOnly)changed.formulaHistory=[...plan.formulaHistory??[],plan.outputs.map(o=>o.formula)];
+      if(addFlag!==undefined){
+        supported(!futureOnly&&!plan.notes?.length&&closed(addFlag,['key','label'])&&typeof expression==='string'&&expression.match(/[a-z][a-z0-9_]*/ig)?.includes(addFlag.key));
+        changed.inputs=[...plan.inputs,{...addFlag,whole:true,min:0,max:1}];
+        changed.pendingFlag={key:addFlag.key,previous:plan.outputs.map(o=>o.formula)};
+      }
+      supported(validateSheet(changed)&&!checkStatedAmounts(changed,exampleText,'feedback').some(c=>c.status==='failed'));
+      return changed;
+    }
+    const keys=Object.keys(rule??{}),key=keys[0];
+    const display=keys.length&&closed(rule,[],['sort','copy','clipboard'])&&keys.every(k=>!plan[k]);
+core/worksheet-draft.mjs
+  plan.inputs=plan.inputs.map(f=>Object.fromEntries(Object.entries(f).map(([k,v])=>[k,typeof v==='number'&&!Number.isInteger(v)?String(v):v])));
+  if(plan.band)plan.band={...plan.band,min:String(plan.band.min),max:String(plan.band.max)};
+  const zh=/\p{Script=Han}/u.test(text),names=plan.outputs.map(f=>f.label).join(zh?'、':', ');
+  const {tr,id,list,command,test,finish,add}=interaction(text,{title,...plan},zh?`输入参数后试算${names}，确认后保存原值和方案。`:`Estimate ${names}. Save the original values with each confirmed plan.`);
+  const num=(id,label)=>col(id,label,'integer'),columns=plan.inputs.map(f=>num(f.key,f.label)),name=col('name',tr('方案名称','Plan name'));
+  const notes=(plan.notes??[]).map((label,i)=>col('memo'+i,label));
+  const dates=plan.journal?[num('day',plan.journal.date)]:[];
+  const edition=plan.formulaHistory?.length??plan.rateSchedule?.length,versions=edition?[num('rateEdition',tr('计价版本','Rate edition'))]:[];
+  const extra=plan.pendingFlag?[columns.pop()]:[];
+  list('rows',plan.journal?.item??tr('方案','Estimates'),[name,...dates,...columns,...notes,col('switched',tr('切换','Switched'),'bool'),col('credit',tr('盘点','Stock count'),'bool'),...versions,...extra]);
+  columns.push(...extra);
+  if(plan.journal)list('additions',tr('追加明细','Additions'),[col('parent',tr('归属编号','Parent ID')),...dates,...columns]);
+  function bounds(op){
+    const terms=plan.journal?[between(input(op,'day'),-719162,2932896)]:[];
+    for(const f of plan.inputs)for(const [key,cond] of [['min','gte'],['max','lte']])if(f[key]!==undefined)terms.push(compare(cond,input(op,f.key),int(inputUnits(f[key]))));
+    const parts=[];while(terms.length)parts.push({and:terms.splice(0,12)});return parts;
+  }
+  const defaults={switched:flag(false),credit:flag(false),...(edition?{rateEdition:int(edition)}:{})};
+  add('run',tr('保存试算','Save estimate'),'rows',{defaults,checks:bounds('run'),optional:notes.map(f=>f.id)});
+  const target=op=>at('rows',input(op,'id')),ref=target('edit');
+  const mutable=r=>when({hasKey:r},{not:read(r,'credit')});
+  command('edit',tr('修改方案','Edit estimate'),[id,name,...dates,...columns,...notes],[mutable(ref),{nonBlank:input('edit','name')},...bounds('edit')],
+    [update(ref,Object.fromEntries([name,...dates,...columns,...notes].map(f=>[f.id,input('edit',f.id)])))]);
+  test('run',sample,s=>s.rows.push({...sample,switched:false,credit:false,...(edition?{rateEdition:edition}:{})}));test('run',sample);
+  const revision={...sample,name:'B'};
+  test('edit',revision,s=>Object.assign(s.rows[0],revision));
+  test('edit',{...revision,id:'absent'});
+  if(plan.compare||plan.journal?.remove){
+    const key=input('remove','id');
+    const without=(table,fieldId)=>({fieldId:pathOf(table),expr:{filter:{from:{field:pathOf(table)},as:'row',where:compare('ne',{get:{record:{var:'row'},fieldId}},key)}}});
+requirements/space/worksheet.mjs
+  const editions=[],versions=[];
+  if(plan.formulaHistory||plan.pendingFlag){
+    requireValid(!plan.journal&&!plan.rateSchedule&&!keys.has('rateEdition')&&!plan.deduct);
+    if(plan.pendingFlag){
+      const f=inputs.at(-1);
+      requireValid(!plan.formulaHistory&&closed(plan.pendingFlag,['key','previous'])&&f.key===plan.pendingFlag.key&&f.whole&&f.min===0&&f.max===1);
+    }
+    const history=plan.pendingFlag?[plan.pendingFlag.previous]:plan.formulaHistory;
+    requireValid(Array.isArray(history)&&history.length>0);
+    for(const formulas of history){
+      requireValid(Array.isArray(formulas)&&formulas.length===derived.length);
+      const visible=inputKeys(plan);if(plan.pendingFlag)visible.delete(plan.pendingFlag.key);
+      versions.push(derived.map((f,i)=>{
+        const run=parse(formulas[i],visible);visible.add(f.key);return {...f,formula:formulas[i],run};
+      }));
+    }
+  }else requireValid(plan.pendingFlag===undefined&&plan.formulaHistory===undefined);
+  if(plan.rateSchedule!==undefined){
+    requireValid(plan.journal&&!keys.has('rateEdition')&&Array.isArray(plan.rateSchedule)&&plan.rateSchedule.length>0);
+    let active=derived;
+    for(const rate of plan.rateSchedule){
+      requireValid(closed(rate,['from','output','factor','was','now','dayLabel'])&&label(rate.dayLabel));
+      const {from,output,factor,was,now}=rate;
+      requireValid(/^\d{4}-\d{2}-\d{2}$/.test(from)&&from>='0001-01-01'&&from>(editions.at(-1)?.from??''));
+      const day=Date.parse(from+'T00:00Z')/86400000;
+      requireValid(Number.isInteger(day)&&new Date(day*86400000).toISOString().slice(0,10)===from);
+      requireValid([was,now].every(v=>typeof v==='string'&&/^\d+(?:\.\d{1,3})?$/.test(v)&&inputUnits(v)!==null)&&Number(was)!==Number(now));
+      const i=active.findIndex(f=>f.key===output);
+      const visible=new Set([...inputs,...active.slice(0,i)].map(f=>f.key));
+      requireValid(i>=0&&visible.has(factor));
+      const formula=rateEdit(active[i].formula,rate);
+      active=active.slice();active[i]={...active[i],formula,run:parse(formula,visible)};
+      editions.push({day,from,derived:active});
+    }
+  }
+  return {derived,assertions,editions,versions};
+}
+export function validateSheet(plan){try{compile(plan);return true;}catch{return false;}}
+export function sheetValues(plan,row,built=compile(plan)){
+  const ctx=new Map(),text={},limits=[],precision={};
+  const pending=plan.pendingFlag&&row[plan.pendingFlag.key]===-1000;
+  for(const f of plan.inputs){const v=row[f.key];
+    if(pending&&f.key===plan.pendingFlag.key)continue;
+    requireValid(Number.isSafeInteger(v)&&(!f.whole||v%1000===0)&&v/1000>=(f.min??-Infinity)&&v/1000<=(f.max??Infinity),f.label);
+    ctx.set(f.key,ratio(BigInt(v),1000n));}
+  for(const f of built.assertions)requireValid(f.run(ctx),f.message);
+  let derived=pending?built.versions[0]:built.derived;
+  if(plan.formulaHistory&&row.rateEdition!==undefined){
+    requireValid(Number.isSafeInteger(row.rateEdition)&&row.rateEdition>=0&&row.rateEdition<=built.versions.length);
+    derived=built.versions[row.rateEdition]??built.derived;
+  }
+  if(built.editions.length){
+    // A new unsaved estimate has the latest version. A stored journal entry
+    // always has a server-assigned version, including legacy edition zero.
+    const version=row.rateEdition??built.editions.length;
+    requireValid(Number.isSafeInteger(version)&&version>=0&&version<=built.editions.length&&Number.isInteger(row.day));
+    for(const entry of built.editions.slice(0,version))if(row.day>=entry.day)derived=entry.derived;
+  }
+  for(const f of derived){
+    const trace={},value=f.run(ctx,trace),{limit}=trace;
+    if(f.consumed&&value.n*10n**BigInt(f.digits)%value.d!==0n){
+      precision[f.key]=value.n*1000000000n%value.d===0n?renderNumber(value,9).replace(/0+$/u,''):null;
+    }
+    if(limit)limits.push({key:f.key,...limit});
+    ctx.set(f.key,value);text[f.key]=renderNumber(value,f.digits);
+  }
+  return {ctx,text,limits,precision};
+}
+// Recompute in input units from the original saved values. Never derive the
+// scaled quantities from a rounded display value or a previous slider move.
+export function scaleInputs(plan,row,raw){
+  const built=compile(plan),{basis,targets}=plan.scale,value=inputUnits(raw);
+  requireValid(value>0&&row[basis]>0,'POSITIVE_BASIS');
+  const factor=ratio(BigInt(value),BigInt(row[basis]));
+  const next=Object.fromEntries(plan.inputs.map(f=>{
+    const prior=row[f.key];
+    const v=f.key===basis?value:targets.includes(f.key)?Number(round(mul(ratio(BigInt(prior)),factor)).n):prior;
+core/record-extensions.mjs
+      if(store==='field.interaction.rows'&&next.presentation?.surface?.kind==='worksheet'&&previous.presentation?.surface?.kind==='worksheet'&&
+         !previous.presentation.surface.pendingFlag&&next.presentation.surface.pendingFlag?.key===added[0].id&&added.length===1&&added[0].valueType.kind==='integer'){
+        const key=added[0].id,flag=next.presentation.surface.inputs.at(-1);
+        const introduced=['run','edit'].every(op=>next.actions.find(a=>a.id==='action.interaction.'+op)?.inputFields.some(i=>i.id===op+'.'+key&&i.sourceRefs?.some(id=>id.startsWith('source.evolution.'))));
+        if(introduced&&flag?.key===key&&flag.whole&&flag.min===0&&flag.max===1)
+          extensions.push({store,previousKeys:fields.slice(0,n).map(f=>f.id),defaults:{[key]:-1000},constraints});
+        continue;
+      }
+      if(store==='field.interaction.rows'&&next.presentation?.surface?.kind==='worksheet'&&previous.presentation?.surface?.kind==='worksheet'&&
+         !previous.presentation.surface.rateSchedule&&!previous.presentation.surface.formulaHistory&&(next.presentation.surface.rateSchedule?.length||next.presentation.surface.formulaHistory?.length)&&added.length===1&&added[0].id==='rateEdition'&&added[0].valueType.kind==='integer'){
+        const written=next.actions.find(a=>a.id==='action.interaction.run')?.effects.find(e=>e.fieldId===store)?.value?.right?.items?.[0]?.fields?.rateEdition;
+        if(written?.op==='literal'&&written.value===(next.presentation.surface.rateSchedule??next.presentation.surface.formulaHistory).length)
+          extensions.push({store,previousKeys:fields.slice(0,n).map(f=>f.id),defaults:{rateEdition:0},constraints});
+        continue;
+      }
+      if(store.startsWith('field.work.rows')&&next.id?.startsWith('space.llm.workspace')){
+        const idx=store.slice('field.work.rows'.length),add=next.actions.find(a=>a.id===`action.work.add${idx}`);
+        const insert=add?.effects.find(e=>e.fieldId===store)?.value?.right?.items?.[0]?.fields;
+        if(!insert)continue;
+        const defaults={};
+        for(const f of added){
+core/worksheet-rate.mjs
+export function updateWorksheetEdition(next,before,after,sourceId){
+  const origin=next.sources.find(s=>s.id==='source.user.1')?.text;
+  const materialize=plan=>compileDraft(worksheetDraft(origin,{title:next.title,...plan}).draft).space;
+  const prev=materialize(before),future=materialize(after);
+  valid(prev&&future&&same(prev.trajectories,next.trajectories)&&same(prev.observers,next.observers));
+  const model=next.base.model,tag=object=>{object.sourceRefs=[...new Set([...object.sourceRefs??[],sourceId])];};
+  const rows=m=>m.entities.flatMap(e=>e.fields).find(f=>f.id==='field.interaction.rows');
+  const q=m=>m.queries.find(f=>f.id==='query.interaction.rows');
+  valid(same(rows(model).valueType,rows(prev.base.model).valueType)&&same(q(model).projection,q(prev.base.model).projection));
+  rows(model).valueType=rows(future.base.model).valueType;tag(rows(model));
+  for(const k of ['projection','resultType'])q(model)[k]=q(future.base.model)[k];
+  const labels=next.presentation.queryLabels?.['query.interaction.rows'];
+  const flag=after.pendingFlag?.key;
+  if(labels&&flag)labels[flag]=after.inputs.at(-1).label;
+  else if(labels)labels.rateEdition=/\p{Script=Han}/u.test(origin)?'计价版本':'Rate edition';
+  for(const action of model.actions){
+    const old=prev.base.model.actions.find(a=>a.id===action.id),replacement=future.base.model.actions.find(a=>a.id===action.id);
+    valid(old&&replacement&&same(action.guard,old.guard)&&same(action.effects,old.effects)&&same(action.allowedRoles,replacement.allowedRoles));
+    if(flag&&replacement.inputFields.length===action.inputFields.length+1){
+      const last=replacement.inputFields.at(-1);valid(last.id.endsWith('.'+flag)&&last.valueType.kind==='integer');
+      action.inputFields.push({...last,sourceRefs:[sourceId]});
+    }
+    valid(same(action.inputFields.map(f=>f.id),replacement.inputFields.map(f=>f.id)));
+    if(!same(action.effects,replacement.effects)||!same(action.guard,replacement.guard)||action.id.endsWith('.edit')){
+      action.guard=replacement.guard;action.effects=replacement.effects;tag(action);
+    }
+  }
+  next.observers=future.observers;next.trajectories=future.trajectories;
+}
+core/transaction-draft.mjs
+ const sample={id:'a',name:'A'};
+ test('create',sample,s=>s.rows.push({...sample,status:states[0],count:0,reason:''}));
+ test('advance',{id:'a',target:states.length>2?states[2]:states[0]});
+ for(const target of states.slice(1))test('advance',{id:'a',target},s=>{s.rows[0].status=target;});
+ if(reason)test('reopen',{id:'a',reason:''});
+ test('reopen',{id:'a',reason:'Test'},reopen?s=>Object.assign(s.rows[0],{status:states.at(-2),count:1,reason:'Test'}):undefined);
+ return finish(tr('逐步流转，按规则重开原单','Advance in order and reopen the same record under its policy'));
+}
+core/allocation-draft.mjs
+export function durationStep(text){
+  const m=/(?:按|每|改为|改成|以)\s*(半小时|一刻钟|\d+\s*分钟)(?=\s*(?:预约|一档|为单位|一格|一段|起约|的倍数|一?次|[，。]|$))|(?:时长|时间)\s*(?:必须是|为)?\s*(\d+)\s*分钟的(?:整数)?倍|\b(\d+)[ -]minute (?:steps|increments|slots)\b/iu.exec(text);
+  return m?.[1]==='半小时'?30:m?.[1]==='一刻钟'?15:m?parseInt(m[1]??m[2]??m[3],10):undefined;
+}
+// The occupied interval ends at end + gap. This is distinct from a duration
+// increment and applies whether the earlier or the later slot is entered first.
+export function gapMinutes(text){
+  const m=/(?:空出|空开|留出|间隔|间隙|缓冲|清场)(?:的|时间|至少|为|要|必须|需|有|出|够|留|是|改为|改成|\s)*(?:\d+\s*分钟\s*(?:改成|改为|调整为)\s*)?(\d+)\s*分钟|\b(\d+)[ -]minute (?:gap|buffer|turnaround)\b/iu.exec(text);
+  if(m)return Number(m[1]??m[2]);
+  if(/(?:取消|不再需要|去掉).{0,4}(?:间隔|缓冲)|(?:无需|不用)间隔|no (?:gap|buffer)/iu.test(text))return 0;
+}
+// The trial supplies the number of complete blocks. RDL checks the exact
+// product itself, so a partial block or an inconsistent count cannot pass.
+export function compileAllocation(text,design,{replay=false}={}){
+  const {title,...plan}=design,zh=/\p{Script=Han}/u.test(text),tr=(cn,en)=>zh?cn:en;
+  const grid=plan.kind==='grid',clip=plan.kind==='clip';
+  plan.release??=false;if(clip)plan.union??=false;
+  const columns=[col('id',tr('记录编号','Record ID')),col('group',grid?tr('场次','Session'):clip?tr('音源标识','Source ID'):tr('日期','Date'))];
+  const number=(id,cn,en)=>col(id,tr(cn,en),'integer');
+  const active=[same('group'),{not:get('cancelled')}];
+  const checks=[{not:{hasKey:match(key,{id:value('id')})}}];
+  const sample={id:'r1',group:grid?plan.groups?.[0]:clip?'media-1':'2026-01-01'};
+  if(grid){
+    // A single arrangement needs no session name. Explicit session separation
+    // must come from the design and cannot collapse to this display default.
+    if(plan.swap&&plan.groups===undefined)plan.groups=[tr('默认','Default')];
+    check(Array.isArray(plan.groups)&&plan.groups.length,'Missing position groups');
+    if(plan.groups.length===1){
+      check(!/上下午|上午.*下午|早班.*晚班|多个班|每个班|不同场次|分场次|分开场次|多场次|分组|\b(?:sessions|shifts|groups|morning.*afternoon)\b/iu.test(text),'Missing grid sessions');
+    }
+    sample.group=plan.groups[0];
+    columns.push(number('row','排','Row'),number('column','列','Column'),col('subject',label(plan.subject)));
+    checks.push(groupGuard(plan.groups),between('row',1,plan.rows),between('column',1,plan.columns));
+    active.push(same('row'),same('column'));Object.assign(sample,{row:1,column:1,subject:tr('示例','Example')});
+  }else{
+    if(clip){
+      columns.push(col('subject',label(plan.subject)),number('limit','媒体时长（毫秒）','Duration (ms)'));
+      Object.assign(sample,{subject:tr('示例','Example'),limit:10000});
+      checks.push(compare('lte',value('end'),value('limit')),{not:{some:{from:{field:key},as:'existing',where:{and:[same('group'),{not:same('limit')}]}}}});
+    }else{
+      const resources=plan.secondary?['resource','secondary']:['resource'];
+      for(const id of resources){columns.push(col(id,label(plan[id])));sample[id]=plan[id]+' 1';}
+      const gap=replay?plan.gapMinutes:gapMinutes(text);
+      if(gap!==undefined)plan.gapMinutes=gap;
+      const plusGap=v=>plan.gapMinutes?{add:[v,int(plan.gapMinutes)]}:v;
+      active.push({or:resources.map(same)},compare('lt',get('start'),plusGap(value('end'))),compare('lt',value('start'),plusGap(get('end'))));
+      if(plan.capacity!==undefined){
+        check(Number.isInteger(plan.capacity)&&plan.capacity>0&&plan.capacity<=64,'Invalid resource count');
+        checks.push({or:Array.from({length:plan.capacity},(_,i)=>compare('eq',value('resource'),str(String(i+1))))});sample.resource='1';
+      }
+      checks.push(compare('lte',value('end'),int(1440)));
+      const step=replay?plan.stepMinutes:durationStep(text);
+      if(step!==undefined)plan.stepMinutes=step;
+      if(plan.stepMinutes!==undefined){
+        check(Number.isSafeInteger(plan.stepMinutes)&&plan.stepMinutes>=1&&plan.stepMinutes<=1440,'Invalid time increment');
+        checks.push(compare('eq',{sub:[value('end'),value('start')]},{mul:[value('blocks'),int(plan.stepMinutes)]}));
+        sample.blocks=1;
+      }
+    }
+    columns.push(number('start',clip?'开始（毫秒）':'开始（分钟）',clip?'Start (ms)':'Start (min)'),number('end',clip?'结束（毫秒）':'结束（分钟）',clip?'End (ms)':'End (min)'));
+    checks.push(compare('gte',value('start'),int(0)),compare('lt',value('start'),value('end')));Object.assign(sample,plan.stepMinutes?{start:0,end:plan.stepMinutes}:{start:10,end:50});
+  }
+  for(const f of columns)if(f.type==='text')checks.push({nonBlank:value(f.id)});
+  if(!clip)checks.push({not:{some:{from:{field:key},as:'existing',where:{and:active}}}});
+  const name=tr(clip?'保存片段':'登记占用',clip?'Save segment':'Reserve');
+  const actions=[{id:'action.allocation.reserve',entityId,name,allowedRoles:[role],inputFields:fields('reserve',plan.stepMinutes?[...columns,number('blocks','完整时段数','Whole intervals')]:columns),guard:{and:checks},
+    effects:[insert(key,{...Object.fromEntries(columns.map(f=>[f.id,value(f.id)])),cancelled:bool(false),...(plan.locking?{locked:bool(false)}:{})})]}];
+  if(plan.release)actions.push(releaseAction(zh,plan.locking,plan.swap));
+  if(grid)gridActions(plan,text,actions,{key,role,entityId,tr});

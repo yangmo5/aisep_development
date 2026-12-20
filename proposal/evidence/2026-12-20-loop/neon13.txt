@@ -1,0 +1,409 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+请独立审查本次AISEP通用修改的功能正确性，不是安全扫描。重点：原本工作版在第8个拒绝提示之后截断，申诉第31分钟拒绝但无具体提示。现在只在>8个提示时用已存在的RDL if短路合成一个notice，保留最先失败、不重复执行写入、无提示检查失败不能继续，老声明和8条以内不改变。测试notice1两过、Chrome归档回放15:31拒且准提示，15:30通过。本轮另修复多个身份的查询 actorId 本应像命令一样可含中文、读回不应仅取第一个人，原来试用成功草稿409，改后4项真实项目均200。请审查以上改动，先列可复现高影响缺陷与最小修复，区分确定、风险或缺资料，最多3条，500字内。
+
+server/core/composable-draft.mjs
+// Build lazy short-circuiting conjunction using nested if nodes.
+function lazyAnd(conditions) {
+  if (!conditions.length) return boolLit(true);
+  if (conditions.length === 1) return conditions[0];
+  let acc = conditions[conditions.length - 1];
+  for (let i = conditions.length - 2; i >= 0; i -= 1) {
+    acc = {if: [conditions[i], acc, boolLit(false)]};
+  }
+  return acc;
+}
+
+// Condition that holds iff checks[0..idx-1] all hold and checks[idx] fails.
+function firstFailureCondition(checks, idx) {
+  let acc = {not: checks[idx]};
+  for (let i = idx - 1; i >= 0; i -= 1) {
+    acc = {if: [checks[i], acc, boolLit(false)]};
+  }
+  return acc;
+}
+
+    // Guard clauses: {expr, message?}
+    const guardEntries = [];
+    // Primary keys are stable even when the declaration supplies the key.
+    for (const e of a.effects) {
+      if (e.op === 'insert') {
+        const target = tableMap.get(e.table);
+        const explicit = Object.hasOwn(e.values, 'id');
+        const id = explicit ? compileEffectValue(e.values.id, target.columns.get('id'), exprCtx) : input(op, 'id');
+        if (explicit) guardEntries.push({expr: {nonBlank: id}});
+        guardEntries.push({
+          expr: {not: {hasKey: {from: {field: target.fieldId}, key: {id}}}},
+          message: zh ? '编号已存在，未重复写入。' : 'An entry with this ID already exists.',
+        });
+      }
+    }
+    // 2. nonBlank for required text inputs (skip auto-id!)
+    for (const inp of a.inputs) {
+      if (inp.type === 'date') {
+        const date = input(op, inp.key);
+        const valid = {isDate: date};
+        guardEntries.push({
+          expr: inp.required === false ? {or: [{compare: ['eq', date, strLit('')]}, valid]} : valid,
+          message: zh ? `请填写有效的「${inp.label}」。` : `Enter a valid ${inp.label}.`,
+        });
+      }
+      if (inp.type === 'text' && inp.required !== false) {
+        guardEntries.push({
+          expr: {nonBlank: input(op, inp.key)},
+          message: zh ? `请填写「${inp.label}」。` : `Enter ${inp.label}.`,
+        });
+      }
+    }
+    // A mention in a predicate is not evidence that a target exists.
+    for (const inp of a.inputs.filter(i => i.ref)) {
+      check(inp.type === 'text', 'Reference inputs must be text IDs');
+      const refTable = tableMap.get(inp.ref);
+      if (refTable.audience) {
+        check(allowedRoles.every(id => refTable.readRoles.includes(id)), 'A referenced conditional record must be readable by the acting role');
+        const as = nextVar();
+        guardEntries.push({expr: {some: {from: {field: refTable.fieldId}, as, where: {and: [
+          {compare: ['eq', {get: {record: {var: as}, fieldId: 'id'}}, input(op, inp.key)]},
+          roleAudience(refTable.audience, as),
+        ]}}}, message: zh ? '请重新选择可见的记录。' : 'Select a visible record again.'});
+      }
+      guardEntries.push({
+        expr: {hasKey: {from: {field: refTable.fieldId}, key: {id: input(op, inp.key)}}},
+        message: zh ? `找不到对应的「${refTable.label}」。` : `Referenced ${refTable.label} was not found.`,
+      });
+    }
+    for (const c of a.checks) {
+      const expr = compileRuleExpression(c.when, exprCtx);
+      // Strict calendar arithmetic never invents a date. Guard operands of
+      // direct comparisons only, not alternate branches or scoped lambdas.
+      const dateOperands = node => {
+        if (node?.calendarDay) return [node.calendarDay];
+        const parts = node?.add ?? node?.sub;
+        return parts ? parts.flatMap(dateOperands) : [];
+      };
+      for (const value of expr.compare?.slice(1).flatMap(dateOperands) ?? []) {
+        if (value.input === `${op}.system.today`) continue;
+        if (value.input && !a.inputs.some(i=>i.key===value.input.slice(op.length+1) && i.required===false)) continue;
+        if (!value.input && !value.get?.record?.only) continue;
+        guardEntries.push({expr:{isDate:value},message:zh?'请先补齐有效的起算日期。':'Enter a valid start date first.'});
+      }
+    const guard = guardEntries.length ? lazyAnd(guardEntries.map(g => g.expr)) : null;
+    const allExprs = guardEntries.map(g => g.expr);
+    const notices = [];
+    const packed=guardEntries.filter(g=>g.message).length>8;
+    for (let i = 0; !packed&&i < guardEntries.length; i += 1) {
+      const msg = guardEntries[i].message;
+      if (!msg) continue;
+      notices.push({
+        status: 'denied',
+        condition: firstFailureCondition(allExprs, i),
+        message: msg,
+      });
+    }
+
+    const actionDef = {
+      id: `action.${op}`,
+      name: a.label,
+      entityId: firstTable.entityId,
+      allowedRoles,
+      inputFields: fields(op, inputDefs),
+      ...(guard ? {guard} : {}),
+      ...(packed?{denialMessages:guardEntries.map(g=>g.message??null)}:notices.length?{notices}:{}),
+      effects: compiledEffects,
+server/requirements/space/drafting/denial-messages.mjs
+--- old/server/requirements/space/drafting/denial-messages.mjs
++++ new/server/requirements/space/drafting/denial-messages.mjs
+@@ -0,0 +1,42 @@
++// A composable rule can have more checks than the eight notices a command
++// may emit. Its guards already form a lazy AND. Store only the corresponding
++// fixed labels, and lower their first failure to ONE existing RDL notice.
++// No new expression in a message can be supplied by the model or a client.
++export function guardChecks(guard,count){
++  const checks=[];
++  while(checks.length<count-1){
++    if(guard?.op!=='if'||guard.else?.op!=='literal'||guard.else.value!==false)return;
++    checks.push(guard.condition);guard=guard.then;
++  }
++  if(guard) return [...checks,guard];
++}
++const lit=value=>({op:'literal',valueType:{kind:typeof value==='boolean'?'bool':'text'},value});
++const pick=(condition,yes,no)=>({op:'if',condition:structuredClone(condition),then:yes,else:no});
++export function firstDenial(guard,labels){
++  const checks=guardChecks(guard,labels.length);
++  const last=labels.findLastIndex(Boolean);
++  if(!checks||last<0)throw Error('Missing denial guard or business label');
++  let condition={op:'not',arg:structuredClone(checks[last])},message=lit(labels[last]);
++  for(let i=last-1;i>=0;i--){
++    // A silent failure must stop the chain too. The message expression is
++    // only evaluated when the condition has already selected a named branch.
++    condition=pick(checks[i],condition,lit(Boolean(labels[i])));
++    if(labels[i])message=pick(checks[i],message,lit(labels[i]));
++  }
++  return {status:'denied',condition,message};
++}
++
++// Read an ordered chain of constant alternatives, never condition operands,
++// values computed at runtime or attempted inputs. Legacy literals still work.
++export function denialLabels(action){
++  const result=[];
++  for(const notice of action.notices??[]){
++    if(notice.status!=='denied')continue;
++    const labels=[];let node=notice.message;
++    while(node?.op==='if'&&node.else?.op==='literal'&&typeof node.else.value==='string'){
++      labels.push(node.else.value);node=node.then;
++    }
++    if(node?.op==='literal'&&typeof node.value==='string')result.push(...labels,node.value);
++  }
++  return result;
++}
+
+server/requirements/space/drafting/draft-compiler.mjs
+--- old/server/requirements/space/drafting/draft-compiler.mjs
++++ new/server/requirements/space/drafting/draft-compiler.mjs
+@@ -1,2 +1,3 @@
++import {firstDenial} from './denial-messages.mjs';
+ // space/drafting/draft-compiler.mjs — 把领域草稿确定性展开为完整 `aisep-rdl-space/1`（LLM-CONTRACT §3）。
+ //
+@@ -5,4 +6,5 @@
+ // `compileDraft` 不抛异常：草稿问题返回 `diagnostics`，输出空间仍交给 draft-gate 复核。
+ import {createHash} from 'node:crypto';
++import {roleAudience} from './role-audience.mjs';
+ 
+ import {canonicalHash} from '../../identity.mjs';
+@@ -249,6 +251,6 @@
+     : [];
+ 
+-  const compileAst = (dsl, {fields, inputs, path, objectId, appendRecordTarget = null}) => {
+-    const result = compileExpression(dsl, {fields, inputs, path, objectId, appendRecordTarget});
++  const compileAst = (dsl, options) => {
++    const result = compileExpression(dsl, options);
+     if (result.diagnostics.length) { diagnostics.push(...result.diagnostics); return null; }
+     return result.ast;
+@@ -314,5 +316,5 @@
+       allowedRoles: [...arrayOf(action.allowedRoles)],
+       guard: withInputLimits(guard, inputs),
+-      ...(action.notices?.length ? {notices: action.notices.map((notice, index) => ({status: notice.status,
++      ...(action.denialMessages ? {notices:[firstDenial(guard,action.denialMessages)]} : action.notices?.length ? {notices: action.notices.map((notice, index) => ({status: notice.status,
+         condition: notice.condition === null ? null : compileAst(notice.condition, {fields: astFields, inputs: inputMap,
+           path: `/actions/${action.id}/notices/${index}/condition`, objectId: action.id}),
+@@ -672,5 +674,8 @@
+     // Keep the trusted session identity in the query, including reads outside the editor.
+     const audience = query.audience;
+-    const visibility = audience ? {op:'any',args:[
++    // Old drafts retain their original OR (including a public whenTrue).
++    const visibility = audience?.roleWhen ? compileAst(roleAudience(audience, 'row'), {
++      locals: new Map([['row', elementType]]), objectId: query.id, path: '/audience',
++    }) : audience ? {op:'any',args:[
+       ...(audience.whenTrue?[projectionFields[audience.whenTrue]]:[]),
+       ...audience.actorFields.map(key=>({op:'compare',operator:'eq',left:projectionFields[key],right:{op:'actorId'}})),
+
+server/requirements/space/drafting/draft-schema.mjs
+--- old/server/requirements/space/drafting/draft-schema.mjs
++++ new/server/requirements/space/drafting/draft-schema.mjs
+@@ -1,2 +1,4 @@
++import {guardChecks} from './denial-messages.mjs';
++import {validRoleStates} from './role-audience.mjs';
+ import {validSurface} from '../surface.mjs';
+ // space/drafting/draft-schema.mjs — 真实 LLM 领域草稿的闭合 schema（按 LLM-CONTRACT §2）。
+@@ -260,5 +262,5 @@
+  */
+ export function compileExpression(node, {fields = new Map(), inputs = new Map(), path = '', objectId = '',
+-  add = null, appendRecordTarget = null, deferUnknownInputs = false} = {}) {
++  add = null, appendRecordTarget = null, deferUnknownInputs = false, locals = new Map()} = {}) {
+   const diagnostics = [];
+   const emit = add ?? ((code, id, at, message) => diagnostics.push({code, objectId: id || '', path: at, message, severity: 'error'}));
+@@ -496,5 +498,5 @@
+     return block('DRAFT_EXPRESSION_INVALID', currentPath, `Unregistered expression operator ${key}`);
+   };
+-  const result = walk(node, path, 0);
++  const result = walk(node, path, 0, locals);
+   return {ast: result?.ast ?? null, type: result?.type ?? null, diagnostics};
+ }
+@@ -1416,5 +1418,5 @@
+     draft.actions.forEach((action, index) => {
+       const path = `/actions/${index}`;
+-      if (!closed(action, path, action?.id, ['id', 'entityId', 'inputFields', 'effects'], ['name', 'allowedRoles', 'guard', 'notices'])) return;
++      if (!closed(action, path, action?.id, ['id', 'entityId', 'inputFields', 'effects'], ['name', 'allowedRoles', 'guard', 'notices', 'denialMessages'])) return;
+       safeId(action.id, `${path}/id`, action.id, 'action id');
+       claim(action.id, `${path}/id`, action.id, 'action');
+@@ -1461,4 +1463,12 @@
+           if (compiled.type?.kind !== 'bool') add('DRAFT_TYPE_MISMATCH', action.id, `${path}/guard`, "action.guard must be a bool expression");
+           else guard = compiled.ast;
++        }
++      }
++      if(Object.hasOwn(action,'denialMessages')){
++        const key=`${path}/denialMessages`,labels=action.denialMessages;
++        if(list(labels,key,action.id,'Ordered denial labels',{min:9,max:33})){
++          if(Object.hasOwn(action,'notices')||!guardChecks(guard,labels.length)||labels.filter(Boolean).length<9)
++            add('DRAFT_SCHEMA_INVALID',action.id,key,'Use only ordered labels for the corresponding lazy guard, not additional notices');
++          labels.forEach((text,i)=>{if(text!==null)str(text,`${key}/${i}`,action.id,'Business notice',{max:300});});
+         }
+       }
+@@ -1790,12 +1800,30 @@
+             add('DRAFT_SCHEMA_INVALID',query.id,`${path}/summaryAccess`,'Use distinct group, summary and key columns, a declared reviewer and optional approval flag on an unfiltered shared list.');
+         }
+-        if (Object.hasOwn(query, 'audience') && closed(query.audience, `${path}/audience`, query.id, ['actorFields'], ['wholeRoles','whenTrue'])) {
++        if (Object.hasOwn(query, 'audience') && closed(query.audience, `${path}/audience`, query.id, ['actorFields'], ['wholeRoles','whenTrue','roleWhen'])) {
+           const {actorFields,wholeRoles=[]}=query.audience;
+           if(Object.hasOwn(query.audience,'whenTrue')&&!arrayOf(source?.element).some(field=>field.id===query.audience.whenTrue&&field.type==='bool'))
+             add('DRAFT_REFERENCE_UNKNOWN',query.id,`${path}/audience/whenTrue`,'The audience condition must name a Boolean column on this record.');
+-          if(list(actorFields,`${path}/audience/actorFields`,query.id,'Participant columns',{min:1,max:8})) {
++          if(list(actorFields,`${path}/audience/actorFields`,query.id,'Participant columns',{min:query.audience.roleWhen?0:1,max:8})) {
+             actorFields.forEach((key,i)=>{
+               if(!arrayOf(source?.element).some(field=>field.id===key && field.type==='text'))
+                 add('DRAFT_REFERENCE_UNKNOWN',query.id,`${path}/audience/actorFields/${i}`,'Participant identity requires a declared text column');
++            });
++          }
++          if(Object.hasOwn(query.audience,'roleWhen')){
++            const at=`${path}/audience/roleWhen`,groups=query.audience.roleWhen;
++            const invalid=(where,message)=>add('DRAFT_SCHEMA_INVALID',query.id,where,message);
++            if(Object.hasOwn(query.audience,'whenTrue'))invalid(at,'A public release cannot also be a conditional role inbox.');
++            if(list(groups,at,query.id,'Conditional role inboxes',{min:1,max:6}))groups.forEach((group,i)=>{
++              const loc=`${at}/${i}`;
++              if(!closed(group,loc,query.id,['roles','field','values']))return;
++              const type=arrayOf(source?.element).find(f=>f.id===group.field)?.type;
++              if(arrayOf(actorFields).includes(group.field)||!['text','bool'].includes(type))invalid(loc+'/field','Use an existing text or Boolean status column.');
++              if(list(group.values,loc+'/values',query.id,'Allowed statuses',{min:1,max:8})&&
++                !validRoleStates(type, group.values))
++                invalid(loc+'/values','Statuses must be literal values matching the column type.');
++              if(list(group.roles,loc+'/roles',query.id,'Conditional readers',{min:1,max:8})){
++                for(const id of group.roles)if(!roles.has(id)||!arrayOf(query.allowedRoles).includes(id)||arrayOf(wholeRoles).includes(id))
++                  invalid(loc+'/roles','A conditional reader must be an allowed role without unconditional access.');
++              }
+             });
+           }
+
+server/requirements/scenario-v2.mjs
+--- old/server/requirements/scenario-v2.mjs
++++ new/server/requirements/scenario-v2.mjs
+@@ -47,6 +47,10 @@
+   worldUnchanged:{type:'boolean'},
+ });
+-const commandStep=object({id,kind:enumeration('command'),actionId:id,actorRoles:ids,actorId:{type:'string',minLength:1},input:{type:'object'},expect:commandExpect},['actorId']);
+-const queryStep=object({id,kind:enumeration('query'),queryId:id,actorRoles:ids,actorId:{anyOf:[id,{type:'null'}]},input:{type:'object'},expect:queryExpect});
++// A person is a business value, not a schema object ID. Commands and
++// reads must admit the same non-empty actor (including non-Latin names).
++// Operation, role and scenario identifiers remain subject to ID_PATTERN.
++const person={type:'string',minLength:1};
++const commandStep=object({id,kind:enumeration('command'),actionId:id,actorRoles:ids,actorId:person,input:{type:'object'},expect:commandExpect},['actorId']);
++const queryStep=object({id,kind:enumeration('query'),queryId:id,actorRoles:ids,actorId:{anyOf:[person,{type:'null'}]},input:{type:'object'},expect:queryExpect});
+ export const scenarioV2Schema=object({
+   schema:enumeration(SCENARIO_V2_SCHEMA),
+
+      `Field ${fieldId} has no declared default, so an independent scenario cannot declare a total initial world.`, {objectId: fieldId});
+  }
+  // Replay the released trajectory once (commands only) to learn the concrete state the
+  // query probes will observe; that state - not invented data - binds their inputs.
+  const baseProbe = clone(space);
+  const baseTrajectoryId = `${trajectory.id}.direct-release-base`;
+  baseProbe.trajectories = [...list(baseProbe.trajectories), {...clone(trajectory), id: baseTrajectoryId}];
+  const baseRun = runTrajectory(baseProbe, candidate, baseTrajectoryId, {includeConstraintFailures: true});
+  requireMatchingReplay(trajectory, baseRun);
+  const observedWorld = baseRun.steps.length ? baseRun.steps[baseRun.steps.length - 1].after : initialWorld;
+  const querySteps = [],workspaceRows=new Map();
+  const reads=space.id==='space.llm.workspace'?workspaceReads(initialWorld,trajectory,queries,space,candidate.model):null;
+  for (const query of queries) {
+    const granted = [...new Set(list(query.allowedRoles))].sort();
+    const examples=reads?.get(query.id)??[{input:directQueryInputs({query, world:observedWorld})}];
+    // Step identities are global, so each trajectory's query probes carry its own prefix.
+    const prefix = `step.direct.${slug(trajectory.id)}.${slug(query.id)}`;
+    // A handoff often makes the first participant's view empty while the
+    // second one's becomes populated. Read both with their original roles,
+    // never by substituting a fabricated ID or merging their result sets.
+    const people=new Map();
+    for(const step of baseRun.steps)if(step.status==='allowed'&&step.actorId&&step.actorRoles.length===1&&granted.includes(step.actorRoles[0])){
+      people.set(JSON.stringify([step.actorRoles[0],step.actorId]),step);
+    }
+    const readers=[...people.values()];
+    const probes=examples.flatMap(e=>e.readers?.map(role=>({...e,role}))??[e]);
+    if(space.id==='space.llm.rules'&&query.predicate&&readers.length>1){
+      for(const person of readers.slice(1))probes.push({...examples[0],person});
+    }
+    for(const [i,example] of probes.entries()){
+      const participant=example.person??readers[0];
+      const id=i?`${prefix}.other${i}.allowed`:`${prefix}.allowed`;
+      querySteps.push({id, kind:'query',queryId:query.id,
+        actorRoles:example.role?[example.role]:participant?.actorRoles??granted.slice(0,1),
+        actorId:example.role?`actor.${example.role}.reader`:participant?.actorId??(reads&&granted.length?`actor.${granted[0]}.reader`:null),input:clone(example.input)});
+      if(reads)workspaceRows.set(id,example.rowsFor(querySteps.at(-1)));
+    }
+    const [deniedRoles] = denialRolesFor(candidate, query);
+    if (deniedRoles) querySteps.push({id: `${prefix}.refused`, kind: 'query', queryId: query.id,
+      actorRoles: deniedRoles, actorId: null, input: clone(examples[0].input)});
+  }
+  const expectedExample=expectedExampleSteps(space.presentation?.surface,initialWorld,trajectory,querySteps);
+  // Replay a temporary clone so the extra query observations never enter the stored Space.
+  const probe = clone(space);
+  const trajectoryId = `${trajectory.id}.direct-release`;
+  probe.trajectories = [...list(probe.trajectories), {...clone(trajectory), id: trajectoryId,
+    steps: [...list(trajectory.steps).map(step => clone(step)), ...querySteps.map(step => clone(step))]}];
+  const run = runTrajectory(probe, candidate, trajectoryId, {includeConstraintFailures: true});
+  requireMatchingReplay(trajectory, run);
+function projectNotices(action,status,symbols,state,input,actorRoles,budget=null,actorId=null){
+  const notices=[],diagnostics=[];
+  for(const notice of action.notices??[]){
+    if(notice.status!==status)continue;
+    if(notice.condition){
+      const condition=evaluate(notice.condition,symbols,state,input,actorRoles,evaluateExpressionV2,budget,actorId);
+      if(condition.diagnostics.length)return {notices:[],diagnostics:condition.diagnostics};
+      if(condition.value!==true)continue;
+    }
+    const message=evaluate(notice.message,symbols,state,input,actorRoles,evaluateExpressionV2,budget,actorId);
+    if(message.diagnostics.length)return {notices:[],diagnostics:message.diagnostics};
+    if(typeof message.value!=='string')return {notices:[],diagnostics:[diagnostic('TYPE_MISMATCH','Notice message must produce nonnullable text',action.id)]};
+    if(message.value.length>20000)return {notices:[],diagnostics:[diagnostic('RESOURCE_LIMIT','Notice message exceeds 20000 characters',action.id)]};
+    notices.push(message.value);
+  }
+  return {notices,diagnostics};
+}
+
+// The same deterministic transition engine powers exploration and acceptance replay.
+// Assignments all read the original state; candidate state becomes visible only after invariants pass.
+function transition(model,{entityId,state,actionId,actorRoles,input,budget=null,actor=null,recordRules=null},{includeConstraintFailures=false,previewActorId=null}={}){
+  const before=clone(state),after=clone(state),diagnostics=[],reasonCodes=[];
+  const world=model.schema==='aisep-requirements-model/2',evaluator=world?evaluateExpressionV2:evaluateExpression;
+  const normalizedRules=arrayOf(recordRules),scopeEvidence=[];
+  let scopeTargets=[];
+  const identity=actorIdentityInfo(actor);
+  // Prototype role identities can populate expression values but never authorize record scope.
+  const expressionActorId=identity.id??previewActorId;
+  const result=(status,next=after,violatedConstraintIds=[])=>{
+    let notices=[];
+    // A rejected role has no business identity for this action. Do not run
+    // its duplicate/owner notice expressions with a missing actor.
+    const recordAuthorizationDenied=reasonCodes.includes('ROLE_DENIED')||
+      reasonCodes.includes(RECORD_SCOPE_REASONS.DENIED)||reasonCodes.includes(RECORD_SCOPE_REASONS.UNDECIDABLE);
+    if(world&&status!=='blocked'&&!recordAuthorizationDenied){
+      const projected=projectNotices(action,status,symbols,before,input,actorRoles,budget,expressionActorId);
+      if(projected.diagnostics.length){diagnostics.push(...projected.diagnostics);reasonCodes.push('NOTICE_INVALID');status='blocked';next=clone(before);}
+      else notices=projected.notices;
+    }
+    const response={status,state:next,before,reasonCodes:[...new Set(reasonCodes)],diagnostics,...(world?{notices}:{}),
+{
+  const checks=Array.from({length:11},(_,i)=>({when:`score != ${i}`,message:`分数不能为 ${i}`}));
+  delete checks[7].message;
+  checks.push({when:'score <= 30',message:'分数最多为30分，多了不计入。'});
+  return {title:'赛场记录',summary:'记录比赛得分',tables:[{key:'results',label:'得分',fields:[{key:'title',label:'项目',type:'text'},{key:'score',label:'得分',type:'integer'}]}],
+    actions:[{key:'save',label:'记分',inputs:[{key:'title',label:'项目',type:'text'},{key:'score',label:'得分',type:'integer'}],checks,
+      effects:[{op:'insert',table:'results',values:{title:'title',score:'score'}}]}],
+    examples:[{name:'记下得分',steps:[{action:'save',input:{id:'a',title:'竞速',score:30},expect:'allowed'},{action:'save',input:{id:'b',title:'拔河',score:31},expect:'denied'}]}]};
+}
+test('the first failing business condition still has its own notice past the eighth; silent checks and duplicate keys stop at that check',t=>{
+  const {read,run,space}=mountRulesTrial(t,'比赛得分不能超过30分。',longGuard());
+  const enter=(id,score,title='田径')=>run('save',{id,score,title});const before=read();
+  for(const [score,expected] of [[31,'分数最多为30分，多了不计入。'],[0,'分数不能为 0'],[10,'分数不能为 10'],[7,null]]){
+    const r=enter('a',score);assert.equal(r.last.status,'denied');assert.deepEqual(r.last.notices,expected?[expected]:[]);
+    assert.equal(read().worldHash,before.worldHash);
+  }
+  assert.match(enter('a',31,'').last.notices.join(''),/请填写.*项目/);
+  const result=enter('a',30);assert.equal(result.last.status,'allowed');assert.deepEqual(result.last.notices,[]);
+  assert.match(enter('a',31).last.notices.join(''),/编号已存在/);assert.equal(read().worldHash,result.worldHash);
+  assert.ok(space.base.model.actions[0].notices.length<=8);
+  assert.ok(read().businessRules.some(g=>g.message==='分数最多为30分，多了不计入。'));
+});
+test('packed denial messages cannot introduce expressions, unbound conditions, or extra status notices',()=>{
+  const text='比赛得分不能超过30分。';const {draft}=compileComposableRules(text,longGuard());
+  const fields=draft.actions[0].denialMessages;assert.ok(fields?.length>8);
+  for(const change of [a=>a.denialMessages[2]={input:'score'},a=>a.denialMessages.push('额外'),a=>a.notices=[],a=>a.denialMessages[3]='',a=>a.guard={literal:{type:'bool',value:false}}]){
+    const copy=structuredClone(draft);change(copy.actions[0]);assert.equal(validateDraft(copy,{inputText:text}).valid,false);
+  }
+});

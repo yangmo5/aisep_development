@@ -1,0 +1,1788 @@
+{
+  "tag": "recover-change-V3",
+  "source": "recover-V3",
+  "pid": "p_20261219_fbccdc",
+  "archive": "live",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "key": "V3",
+  "revision": "b212cd406c5e7a638ec20149522ea32755271cbc290ed84b20411d0dd0cb6713",
+  "started": "2026-12-19T21:28:08.143Z",
+  "calls": [
+    {
+      "n": 1,
+      "hash": "6884a82159bedc0babfdd094bc576840fe741e0a3f4002fa832a4e6a488c5db4",
+      "kind": "Revise an existing composable business rules JSON spec according to the use",
+      "tokens": 2896,
+      "content": "{\"rules\":{\"title\":\"战书榜\",\"summary\":\"棋手挂出擂台名与不少于40分钟的新局时（既有战书不受影响）；另一棋手应战即封盘，封盘期仅裁判可见；裁判确认开赛后，战书重新对棋手和裁判公开。\",\"roles\":[\"棋手\",\"裁判\"],\"tables\":[{\"key\":\"challenges\",\"label\":\"战书\",\"fields\":[{\"key\":\"arena\",\"label\":\"擂台名\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"minutes\",\"label\":\"局时（分钟）\",\"type\":\"integer\",\"default\":0},{\"key\":\"status\",\"label\":\"状态\",\"type\":\"text\",\"default\":\"挂榜\"},{\"key\":\"challenger\",\"label\":\"发起棋手\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"opponent\",\"label\":\"应战棋手\",\"type\":\"text\",\"default\":\"\"}],\"read\":[\"棋手\",\"裁判\"],\"visibility\":{\"wholeRoles\":[\"裁判\"],\"roleWhen\":[{\"roles\":[\"棋手\"],\"field\":\"status\",\"values\":[\"挂榜\",\"开赛\"]}]}}],\"actions\":[{\"key\":\"create\",\"label\":\"发战书\",\"roles\":[\"棋手\"],\"inputs\":[{\"key\":\"arena\",\"label\":\"擂台名\",\"type\":\"text\"},{\"key\":\"minutes\",\"label\":\"局时（分钟）\",\"type\":\"integer\"}],\"checks\":[{\"when\":\"nonBlank(arena)\",\"message\":\"请填写擂台名\"},{\"when\":\"minutes >= 40\",\"message\":\"局时不得少于40分钟\"}],\"effects\":[{\"op\":\"insert\",\"table\":\"challenges\",\"values\":{\"arena\":\"arena\",\"minutes\":\"minutes\",\"status\":\"'挂榜'\",\"challenger\":\"actorId\"}}]},{\"key\":\"accept\",\"label\":\"应战并封盘\",\"roles\":[\"棋手\"],\"inputs\":[{\"key\":\"challengeId\",\"label\":\"战书\",\"type\":\"text\",\"ref\":\"challenges\"}],\"checks\":[{\"when\":\"exists(challenges, r => r.id == challengeId && r.status == '挂榜')\",\"message\":\"只能应战仍挂榜的战书\"}],\"effects\":[{\"op\":\"update\",\"table\":\"challenges\",\"where\":\"id == challengeId\",\"set\":{\"status\":\"'封盘'\",\"opponent\":\"actorId\"}}]},{\"key\":\"confirmStart\",\"label\":\"确认开赛\",\"roles\":[\"裁判\"],\"inputs\":[{\"key\":\"challengeId\",\"label\":\"战书\",\"type\":\"text\",\"ref\":\"challenges\"}],\"checks\":[{\"when\":\"exists(challenges, r => r.id == challengeId && r.status == '封盘')\",\"message\":\"只有已封盘的战书才能确认开赛\"}],\"effects\":[{\"op\":\"update\",\"table\":\"challenges\",\"where\":\"id == challengeId\",\"set\":{\"status\":\"'开赛'\"}}]}],\"invariants\":[{\"key\":\"validStatus\",\"label\":\"战书状态只能是挂榜、封盘或开赛\",\"when\":\"every(challenges, r => r.status == '挂榜' || r.status == '封盘' || r.status == '开赛')\"},{\"key\":\"distinctPlayers\",\"label\":\"应战棋手必须是另一位棋手；挂榜时不得已有应战棋手\",\"when\":\"every(challenges, r => r.status == '挂榜' ? r.opponent == '' : (nonBlank(r.opponent) && r.opponent != r.challenger))\"},{\"key\":\"hasChallenger\",\"label\":\"每份战书都必须有发起棋手\",\"when\":\"every(challenges, r => nonBlank(r.challenger))\"}],\"examples\":[{\"name\":\"挂榜、另一棋手应战封盘、裁判确认开赛\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"c1\",\"arena\":\"青松擂台\",\"minutes\":40},\"actor\":\"棋手甲\",\"expect\":\"allowed\"},{\"action\":\"accept\",\"input\":{\"challengeId\":\"c1\"},\"actor\":\"棋手乙\",\"expect\":\"allowed\"},{\"action\":\"confirmStart\",\"input\":{\"challengeId\":\"c1\"},\"actor\":\"裁判\",\"expect\":\"allowed\"}]},{\"name\":\"棋手不能应战自己发出的战书\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"c2\",\"arena\":\"翠竹擂台\",\"minutes\":40},\"actor\":\"棋手甲\",\"expect\":\"allowed\"},{\"action\":\"accept\",\"input\":{\"challengeId\":\"c2\"},\"actor\":\"棋手甲\",\"expect\":\"denied\"}]},{\"name\":\"不足40分钟不能挂榜\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"c3\",\"arena\":\"明月擂台\",\"minutes\":39},\"actor\":\"棋手甲\",\"expect\":\"denied\"}]}]}}",
+      "ms": 4707
+    }
+  ],
+  "liveCalls": 1,
+  "unexpected": 0,
+  "approved": false,
+  "steps": [
+    {
+      "op": "role",
+      "side": "main",
+      "world": "c1fd39c4c9e4a65c7435ddff2169a61b0720a1a15f9c3baa6d31e88e99b5edc4",
+      "revision": 1,
+      "as": "role.r1",
+      "tables": [
+        []
+      ],
+      "rows": []
+    },
+    {
+      "op": "create",
+      "side": "main",
+      "world": "0b2ed8828a39ab00826e8e7929373dad6a1481f6b80c7f7388adba8cb044df66",
+      "revision": 2,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "arena": "同名擂台",
+            "minutes": 30,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ],
+      "input": {
+        "id": "a",
+        "arena": "同名擂台",
+        "minutes": 30
+      },
+      "result": {
+        "id": "change.2",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:28:08.718Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.create",
+        "label": "发战书",
+        "status": "allowed",
+        "before": "c1fd39c4c9e4a65c7435ddff2169a61b0720a1a15f9c3baa6d31e88e99b5edc4",
+        "after": "0b2ed8828a39ab00826e8e7929373dad6a1481f6b80c7f7388adba8cb044df66",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "create",
+      "side": "main",
+      "world": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+      "revision": 3,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "arena": "同名擂台",
+            "minutes": 30,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "b",
+            "arena": "同名擂台",
+            "minutes": 45,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ],
+      "input": {
+        "id": "b",
+        "arena": "同名擂台",
+        "minutes": 45
+      },
+      "result": {
+        "id": "change.3",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:28:08.863Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.create",
+        "label": "发战书",
+        "status": "allowed",
+        "before": "0b2ed8828a39ab00826e8e7929373dad6a1481f6b80c7f7388adba8cb044df66",
+        "after": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "before",
+      "side": "main",
+      "world": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+      "revision": 3,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "arena": "同名擂台",
+            "minutes": 30,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "b",
+            "arena": "同名擂台",
+            "minutes": 45,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ]
+    },
+    {
+      "op": "start",
+      "side": "new",
+      "world": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+      "revision": 4,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "arena": "同名擂台",
+            "minutes": 30,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "b",
+            "arena": "同名擂台",
+            "minutes": 45,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ]
+    },
+    {
+      "op": "old",
+      "side": "old",
+      "world": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+      "revision": 0,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "arena": "同名擂台",
+            "minutes": 30,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "b",
+            "arena": "同名擂台",
+            "minutes": 45,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ]
+    },
+    {
+      "op": "create",
+      "side": "new",
+      "world": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+      "revision": 5,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "arena": "同名擂台",
+            "minutes": 30,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "b",
+            "arena": "同名擂台",
+            "minutes": 45,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ],
+      "input": {
+        "id": "c",
+        "arena": "同名擂台",
+        "minutes": 35
+      },
+      "result": {
+        "id": "change.4",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:28:14.903Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.create",
+        "label": "发战书",
+        "status": "denied",
+        "before": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+        "after": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+        "notices": [
+          "局时不得少于40分钟"
+        ],
+        "reasonCodes": [
+          "GUARD_DENIED"
+        ],
+        "diagnostics": [],
+        "ruleComparison": {
+          "original": "allowed",
+          "preview": "denied"
+        }
+      }
+    },
+    {
+      "op": "create",
+      "side": "new",
+      "world": "995ab84a222d004a70f328298efa8c159d44308d971977470a0ac23c8dc9af93",
+      "revision": 6,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "arena": "同名擂台",
+            "minutes": 30,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "b",
+            "arena": "同名擂台",
+            "minutes": 45,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "d",
+            "arena": "同名擂台",
+            "minutes": 40,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "d",
+          "arena": "同名擂台",
+          "minutes": 40,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ],
+      "input": {
+        "id": "d",
+        "arena": "同名擂台",
+        "minutes": 40
+      },
+      "result": {
+        "id": "change.5",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:28:15.103Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.create",
+        "label": "发战书",
+        "status": "allowed",
+        "before": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+        "after": "995ab84a222d004a70f328298efa8c159d44308d971977470a0ac23c8dc9af93",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "role",
+      "side": "new",
+      "world": "995ab84a222d004a70f328298efa8c159d44308d971977470a0ac23c8dc9af93",
+      "revision": 7,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "arena": "同名擂台",
+            "minutes": 30,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "b",
+            "arena": "同名擂台",
+            "minutes": 45,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "d",
+            "arena": "同名擂台",
+            "minutes": 40,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "d",
+          "arena": "同名擂台",
+          "minutes": 40,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ]
+    },
+    {
+      "op": "accept",
+      "side": "new",
+      "world": "742194c153d47f45c50bf7d6c1ffab9c0c2764f4761a09c96421e504bfdaef7b",
+      "revision": 8,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "b",
+            "arena": "同名擂台",
+            "minutes": 45,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "d",
+            "arena": "同名擂台",
+            "minutes": 40,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "d",
+          "arena": "同名擂台",
+          "minutes": 40,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ],
+      "input": {
+        "challengeId": "a"
+      },
+      "result": {
+        "id": "change.7",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:28:15.443Z",
+        "roleId": "role.r1",
+        "participant": 2,
+        "operationId": "action.rules.accept",
+        "label": "应战并封盘",
+        "status": "allowed",
+        "before": "995ab84a222d004a70f328298efa8c159d44308d971977470a0ac23c8dc9af93",
+        "after": "742194c153d47f45c50bf7d6c1ffab9c0c2764f4761a09c96421e504bfdaef7b",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "role",
+      "side": "new",
+      "world": "742194c153d47f45c50bf7d6c1ffab9c0c2764f4761a09c96421e504bfdaef7b",
+      "revision": 9,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "b",
+            "arena": "同名擂台",
+            "minutes": 45,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "d",
+            "arena": "同名擂台",
+            "minutes": 40,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "d",
+          "arena": "同名擂台",
+          "minutes": 40,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ]
+    },
+    {
+      "op": "role",
+      "side": "new",
+      "world": "742194c153d47f45c50bf7d6c1ffab9c0c2764f4761a09c96421e504bfdaef7b",
+      "revision": 10,
+      "as": "role.r2",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "arena": "同名擂台",
+            "minutes": 30,
+            "status": "封盘",
+            "challenger": "trial.actor.role.r1",
+            "opponent": "trial.person.2.role.r1"
+          },
+          {
+            "id": "b",
+            "arena": "同名擂台",
+            "minutes": 45,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "d",
+            "arena": "同名擂台",
+            "minutes": 40,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "封盘",
+          "challenger": "trial.actor.role.r1",
+          "opponent": "trial.person.2.role.r1"
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "d",
+          "arena": "同名擂台",
+          "minutes": 40,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ]
+    },
+    {
+      "op": "restart",
+      "side": "new",
+      "world": "742194c153d47f45c50bf7d6c1ffab9c0c2764f4761a09c96421e504bfdaef7b",
+      "revision": 10,
+      "as": "role.r2",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "arena": "同名擂台",
+            "minutes": 30,
+            "status": "封盘",
+            "challenger": "trial.actor.role.r1",
+            "opponent": "trial.person.2.role.r1"
+          },
+          {
+            "id": "b",
+            "arena": "同名擂台",
+            "minutes": 45,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "d",
+            "arena": "同名擂台",
+            "minutes": 40,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "封盘",
+          "challenger": "trial.actor.role.r1",
+          "opponent": "trial.person.2.role.r1"
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "d",
+          "arena": "同名擂台",
+          "minutes": 40,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ]
+    },
+    {
+      "op": "return",
+      "side": "main",
+      "world": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+      "revision": 3,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "arena": "同名擂台",
+            "minutes": 30,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          },
+          {
+            "id": "b",
+            "arena": "同名擂台",
+            "minutes": 45,
+            "status": "挂榜",
+            "challenger": "trial.actor.role.r1",
+            "opponent": ""
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ]
+    }
+  ],
+  "text": "改一下局时要求，往后新发战书的局时改成不少于40分钟。",
+  "base": {
+    "working": {
+      "revision": 2,
+      "hash": "5a5d4c3401c4d2685a1e8fad74a0b17e994c141f2ee76382ac318a67a9f156cb",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:27:43.951Z"
+    },
+    "world": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+    "business": {
+      "subjectKey": "ef1814790d2c07b8eb0bd6026bf591102bf12df55b35f9dafd98f36ff6947e30",
+      "status": "unmeasured",
+      "cases": [
+        "0b5d3cf386b60e5eb1b482e0",
+        "69537c9f50ba31561396d565"
+      ],
+      "checks": [
+        {
+          "caseId": "0b5d3cf386b60e5eb1b482e0",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "棋手发战书填擂台名和不少于30分钟的局时"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ef1814790d2c07b8eb0bd6026bf591102bf12df55b35f9dafd98f36ff6947e30"
+        },
+        {
+          "caseId": "69537c9f50ba31561396d565",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "只有裁判能看"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ef1814790d2c07b8eb0bd6026bf591102bf12df55b35f9dafd98f36ff6947e30"
+        }
+      ],
+      "elapsedMs": 0,
+      "basis": [
+        {
+          "id": "0b5d3cf386b60e5eb1b482e0",
+          "sourceId": "source.user.1",
+          "start": 8,
+          "end": 28,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "69537c9f50ba31561396d565",
+          "sourceId": "source.user.1",
+          "start": 73,
+          "end": 79,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "棋手",
+          "text": "发战书、应战并封盘",
+          "key": "role.r1"
+        },
+        {
+          "label": "裁判",
+          "text": "确认开赛",
+          "key": "role.r2"
+        },
+        {
+          "label": "规则",
+          "text": "战书状态只能是挂榜、封盘或开赛",
+          "key": "invariant.rules.validStatus"
+        },
+        {
+          "label": "规则",
+          "text": "应战棋手必须是另一位棋手；挂榜时不得已有应战棋手",
+          "key": "invariant.rules.distinctPlayers"
+        },
+        {
+          "label": "规则",
+          "text": "每份战书都必须有发起棋手",
+          "key": "invariant.rules.hasChallenger"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「棋手发战书填擂台名和不少于30分钟的局时」，另有 1 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "棋手 · 可查看战书",
+        "发战书 · 擂台名、局时（分钟）",
+        "裁判 · 可查看战书",
+        "发战书 · 局时不得少于30分钟",
+        "应战并封盘 · 只能应战仍挂榜的战书",
+        "确认开赛 · 只有已封盘的战书才能确认开赛",
+        "暂未核实：只有裁判能看"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "arena": "同名擂台",
+        "minutes": 30,
+        "status": "挂榜",
+        "challenger": "trial.actor.role.r1",
+        "opponent": ""
+      },
+      {
+        "id": "b",
+        "arena": "同名擂台",
+        "minutes": 45,
+        "status": "挂榜",
+        "challenger": "trial.actor.role.r1",
+        "opponent": ""
+      }
+    ]
+  },
+  "preview": {
+    "receipt": {
+      "candidateId": "linked-display-d02a3851c31ac74d6a3e5d4b",
+      "proposalHash": "988982f995aee4e685185beea4a45fdaf5c210ceb50f9d02bd8f284019d8e8c1"
+    },
+    "rule": {
+      "kind": "composable",
+      "nextRules": {
+        "title": "战书榜",
+        "summary": "棋手挂出擂台名与不少于40分钟的新局时（既有战书不受影响）；另一棋手应战即封盘，封盘期仅裁判可见；裁判确认开赛后，战书重新对棋手和裁判公开。",
+        "roles": [
+          "棋手",
+          "裁判"
+        ],
+        "tables": [
+          {
+            "key": "challenges",
+            "label": "战书",
+            "fields": [
+              {
+                "key": "arena",
+                "label": "擂台名",
+                "type": "text",
+                "default": ""
+              },
+              {
+                "key": "minutes",
+                "label": "局时（分钟）",
+                "type": "integer",
+                "default": 0
+              },
+              {
+                "key": "status",
+                "label": "状态",
+                "type": "text",
+                "default": "挂榜"
+              },
+              {
+                "key": "challenger",
+                "label": "发起棋手",
+                "type": "text",
+                "default": ""
+              },
+              {
+                "key": "opponent",
+                "label": "应战棋手",
+                "type": "text",
+                "default": ""
+              }
+            ],
+            "read": [
+              "棋手",
+              "裁判"
+            ],
+            "visibility": {
+              "wholeRoles": [
+                "裁判"
+              ],
+              "roleWhen": [
+                {
+                  "roles": [
+                    "棋手"
+                  ],
+                  "field": "status",
+                  "values": [
+                    "挂榜",
+                    "开赛"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "actions": [
+          {
+            "key": "create",
+            "label": "发战书",
+            "roles": [
+              "棋手"
+            ],
+            "inputs": [
+              {
+                "key": "arena",
+                "label": "擂台名",
+                "type": "text"
+              },
+              {
+                "key": "minutes",
+                "label": "局时（分钟）",
+                "type": "integer"
+              }
+            ],
+            "checks": [
+              {
+                "when": "nonBlank(arena)",
+                "message": "请填写擂台名"
+              },
+              {
+                "when": "minutes >= 40",
+                "message": "局时不得少于40分钟"
+              }
+            ],
+            "effects": [
+              {
+                "op": "insert",
+                "table": "challenges",
+                "values": {
+                  "arena": "arena",
+                  "minutes": "minutes",
+                  "status": "'挂榜'",
+                  "challenger": "actorId"
+                }
+              }
+            ]
+          },
+          {
+            "key": "accept",
+            "label": "应战并封盘",
+            "roles": [
+              "棋手"
+            ],
+            "inputs": [
+              {
+                "key": "challengeId",
+                "label": "战书",
+                "type": "text",
+                "ref": "challenges"
+              }
+            ],
+            "checks": [
+              {
+                "when": "exists(challenges, r => r.id == challengeId && r.status == '挂榜')",
+                "message": "只能应战仍挂榜的战书"
+              }
+            ],
+            "effects": [
+              {
+                "op": "update",
+                "table": "challenges",
+                "where": "id == challengeId",
+                "set": {
+                  "status": "'封盘'",
+                  "opponent": "actorId"
+                }
+              }
+            ]
+          },
+          {
+            "key": "confirmStart",
+            "label": "确认开赛",
+            "roles": [
+              "裁判"
+            ],
+            "inputs": [
+              {
+                "key": "challengeId",
+                "label": "战书",
+                "type": "text",
+                "ref": "challenges"
+              }
+            ],
+            "checks": [
+              {
+                "when": "exists(challenges, r => r.id == challengeId && r.status == '封盘')",
+                "message": "只有已封盘的战书才能确认开赛"
+              }
+            ],
+            "effects": [
+              {
+                "op": "update",
+                "table": "challenges",
+                "where": "id == challengeId",
+                "set": {
+                  "status": "'开赛'"
+                }
+              }
+            ]
+          }
+        ],
+        "invariants": [
+          {
+            "key": "validStatus",
+            "label": "战书状态只能是挂榜、封盘或开赛",
+            "when": "every(challenges, r => r.status == '挂榜' || r.status == '封盘' || r.status == '开赛')"
+          },
+          {
+            "key": "distinctPlayers",
+            "label": "应战棋手必须是另一位棋手；挂榜时不得已有应战棋手",
+            "when": "every(challenges, r => r.status == '挂榜' ? r.opponent == '' : (nonBlank(r.opponent) && r.opponent != r.challenger))"
+          },
+          {
+            "key": "hasChallenger",
+            "label": "每份战书都必须有发起棋手",
+            "when": "every(challenges, r => nonBlank(r.challenger))"
+          }
+        ],
+        "examples": [
+          {
+            "name": "挂榜、另一棋手应战封盘、裁判确认开赛",
+            "steps": [
+              {
+                "action": "create",
+                "input": {
+                  "id": "c1",
+                  "arena": "青松擂台",
+                  "minutes": 40
+                },
+                "actor": "棋手甲",
+                "expect": "allowed"
+              },
+              {
+                "action": "accept",
+                "input": {
+                  "challengeId": "c1"
+                },
+                "actor": "棋手乙",
+                "expect": "allowed"
+              },
+              {
+                "action": "confirmStart",
+                "input": {
+                  "challengeId": "c1"
+                },
+                "actor": "裁判",
+                "expect": "allowed"
+              }
+            ]
+          },
+          {
+            "name": "棋手不能应战自己发出的战书",
+            "steps": [
+              {
+                "action": "create",
+                "input": {
+                  "id": "c2",
+                  "arena": "翠竹擂台",
+                  "minutes": 40
+                },
+                "actor": "棋手甲",
+                "expect": "allowed"
+              },
+              {
+                "action": "accept",
+                "input": {
+                  "challengeId": "c2"
+                },
+                "actor": "棋手甲",
+                "expect": "denied"
+              }
+            ]
+          },
+          {
+            "name": "不足40分钟不能挂榜",
+            "steps": [
+              {
+                "action": "create",
+                "input": {
+                  "id": "c3",
+                  "arena": "明月擂台",
+                  "minutes": 39
+                },
+                "actor": "棋手甲",
+                "expect": "denied"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "comparison": "preview-77ea1d4e-5e1f-466d-9bac-e29aa7b045cf",
+    "basis": {
+      "worldHash": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+      "roleId": "role.r1",
+      "participant": 1
+    },
+    "working": {
+      "revision": 2,
+      "hash": "ab663edffcd64e6d81110a99bccceb9cbe7d15c722cd87b7cd626c5cea6c46a5",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:28:13.760Z"
+    },
+    "checks": {
+      "status": "passed",
+      "count": 3,
+      "businessStatus": "unmeasured"
+    },
+    "impact": {
+      "edits": [
+        {
+          "kind": "action",
+          "change": "changed",
+          "name": "发战书"
+        }
+      ],
+      "tables": 1,
+      "actions": 3,
+      "invariants": 3
+    },
+    "usage": {
+      "prompt_tokens": 1335,
+      "completion_tokens": 1561,
+      "total_tokens": 2896,
+      "prompt_tokens_details": {
+        "cached_tokens": 128
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 580
+      },
+      "prompt_cache_hit_tokens": 128,
+      "prompt_cache_miss_tokens": 1207
+    }
+  },
+  "start": {
+    "working": {
+      "revision": 2,
+      "hash": "ab663edffcd64e6d81110a99bccceb9cbe7d15c722cd87b7cd626c5cea6c46a5",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:28:13.760Z"
+    },
+    "world": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+    "business": {
+      "subjectKey": "0714a575132878645d2ec2b0c39b236bdac37e79703d3ad198ee959deb7c43ff",
+      "status": "unmeasured",
+      "cases": [
+        "0b5d3cf386b60e5eb1b482e0",
+        "69537c9f50ba31561396d565",
+        "820a109e391e6db779b31a9c",
+        "992e42ebffbd650a2996084c"
+      ],
+      "checks": [
+        {
+          "caseId": "0b5d3cf386b60e5eb1b482e0",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "棋手发战书填擂台名和不少于30分钟的局时"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "0714a575132878645d2ec2b0c39b236bdac37e79703d3ad198ee959deb7c43ff"
+        },
+        {
+          "caseId": "69537c9f50ba31561396d565",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "只有裁判能看"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "0714a575132878645d2ec2b0c39b236bdac37e79703d3ad198ee959deb7c43ff"
+        },
+        {
+          "caseId": "820a109e391e6db779b31a9c",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "改一下局时要求"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "0714a575132878645d2ec2b0c39b236bdac37e79703d3ad198ee959deb7c43ff"
+        },
+        {
+          "caseId": "992e42ebffbd650a2996084c",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "往后新发战书的局时改成不少于40分钟"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "0714a575132878645d2ec2b0c39b236bdac37e79703d3ad198ee959deb7c43ff"
+        }
+      ],
+      "elapsedMs": 1,
+      "basis": [
+        {
+          "id": "0b5d3cf386b60e5eb1b482e0",
+          "sourceId": "source.user.1",
+          "start": 8,
+          "end": 28,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "69537c9f50ba31561396d565",
+          "sourceId": "source.user.1",
+          "start": 73,
+          "end": 79,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "820a109e391e6db779b31a9c",
+          "sourceId": "source.evolution.linked-display-d02a3851c31ac74d6a3e5d4b",
+          "start": 0,
+          "end": 7,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        },
+        {
+          "id": "992e42ebffbd650a2996084c",
+          "sourceId": "source.evolution.linked-display-d02a3851c31ac74d6a3e5d4b",
+          "start": 8,
+          "end": 26,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "棋手",
+          "text": "发战书、应战并封盘",
+          "key": "role.r1"
+        },
+        {
+          "label": "裁判",
+          "text": "确认开赛",
+          "key": "role.r2"
+        },
+        {
+          "label": "规则",
+          "text": "战书状态只能是挂榜、封盘或开赛",
+          "key": "invariant.rules.validStatus"
+        },
+        {
+          "label": "规则",
+          "text": "应战棋手必须是另一位棋手；挂榜时不得已有应战棋手",
+          "key": "invariant.rules.distinctPlayers"
+        },
+        {
+          "label": "规则",
+          "text": "每份战书都必须有发起棋手",
+          "key": "invariant.rules.hasChallenger"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「棋手发战书填擂台名和不少于30分钟的局时」，另有 3 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "棋手 · 可查看战书",
+        "发战书 · 擂台名、局时（分钟）",
+        "裁判 · 可查看战书",
+        "发战书 · 局时不得少于40分钟",
+        "应战并封盘 · 只能应战仍挂榜的战书",
+        "确认开赛 · 只有已封盘的战书才能确认开赛",
+        "暂未核实：只有裁判能看",
+        "暂未核实：改一下局时要求",
+        "暂未核实：往后新发战书的局时改成不少于40分钟"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "arena": "同名擂台",
+        "minutes": 30,
+        "status": "挂榜",
+        "challenger": "trial.actor.role.r1",
+        "opponent": ""
+      },
+      {
+        "id": "b",
+        "arena": "同名擂台",
+        "minutes": 45,
+        "status": "挂榜",
+        "challenger": "trial.actor.role.r1",
+        "opponent": ""
+      }
+    ]
+  },
+  "old": {
+    "working": {
+      "revision": 2,
+      "hash": "5a5d4c3401c4d2685a1e8fad74a0b17e994c141f2ee76382ac318a67a9f156cb",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:27:43.951Z"
+    },
+    "world": "521d633a20e1bf41364421a5aca249336c2bc8352ae951368a7c4385c168dfb9",
+    "business": {
+      "subjectKey": "ef1814790d2c07b8eb0bd6026bf591102bf12df55b35f9dafd98f36ff6947e30",
+      "status": "unmeasured",
+      "cases": [
+        "0b5d3cf386b60e5eb1b482e0",
+        "69537c9f50ba31561396d565"
+      ],
+      "checks": [
+        {
+          "caseId": "0b5d3cf386b60e5eb1b482e0",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "棋手发战书填擂台名和不少于30分钟的局时"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ef1814790d2c07b8eb0bd6026bf591102bf12df55b35f9dafd98f36ff6947e30"
+        },
+        {
+          "caseId": "69537c9f50ba31561396d565",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "只有裁判能看"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "ef1814790d2c07b8eb0bd6026bf591102bf12df55b35f9dafd98f36ff6947e30"
+        }
+      ],
+      "elapsedMs": 0,
+      "basis": [
+        {
+          "id": "0b5d3cf386b60e5eb1b482e0",
+          "sourceId": "source.user.1",
+          "start": 8,
+          "end": 28,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "69537c9f50ba31561396d565",
+          "sourceId": "source.user.1",
+          "start": 73,
+          "end": 79,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "棋手",
+          "text": "发战书、应战并封盘",
+          "key": "role.r1"
+        },
+        {
+          "label": "裁判",
+          "text": "确认开赛",
+          "key": "role.r2"
+        },
+        {
+          "label": "规则",
+          "text": "战书状态只能是挂榜、封盘或开赛",
+          "key": "invariant.rules.validStatus"
+        },
+        {
+          "label": "规则",
+          "text": "应战棋手必须是另一位棋手；挂榜时不得已有应战棋手",
+          "key": "invariant.rules.distinctPlayers"
+        },
+        {
+          "label": "规则",
+          "text": "每份战书都必须有发起棋手",
+          "key": "invariant.rules.hasChallenger"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「棋手发战书填擂台名和不少于30分钟的局时」，另有 1 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "棋手 · 可查看战书",
+        "发战书 · 擂台名、局时（分钟）",
+        "裁判 · 可查看战书",
+        "发战书 · 局时不得少于30分钟",
+        "应战并封盘 · 只能应战仍挂榜的战书",
+        "确认开赛 · 只有已封盘的战书才能确认开赛",
+        "暂未核实：只有裁判能看"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "arena": "同名擂台",
+        "minutes": 30,
+        "status": "挂榜",
+        "challenger": "trial.actor.role.r1",
+        "opponent": ""
+      },
+      {
+        "id": "b",
+        "arena": "同名擂台",
+        "minutes": 45,
+        "status": "挂榜",
+        "challenger": "trial.actor.role.r1",
+        "opponent": ""
+      }
+    ]
+  },
+  "end": {
+    "working": {
+      "revision": 2,
+      "hash": "ab663edffcd64e6d81110a99bccceb9cbe7d15c722cd87b7cd626c5cea6c46a5",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:28:13.760Z"
+    },
+    "world": "742194c153d47f45c50bf7d6c1ffab9c0c2764f4761a09c96421e504bfdaef7b",
+    "business": {
+      "subjectKey": "0714a575132878645d2ec2b0c39b236bdac37e79703d3ad198ee959deb7c43ff",
+      "status": "unmeasured",
+      "cases": [
+        "0b5d3cf386b60e5eb1b482e0",
+        "69537c9f50ba31561396d565",
+        "820a109e391e6db779b31a9c",
+        "992e42ebffbd650a2996084c"
+      ],
+      "checks": [
+        {
+          "caseId": "0b5d3cf386b60e5eb1b482e0",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "棋手发战书填擂台名和不少于30分钟的局时"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "0714a575132878645d2ec2b0c39b236bdac37e79703d3ad198ee959deb7c43ff"
+        },
+        {
+          "caseId": "69537c9f50ba31561396d565",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "quote": "只有裁判能看"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "0714a575132878645d2ec2b0c39b236bdac37e79703d3ad198ee959deb7c43ff"
+        },
+        {
+          "caseId": "820a109e391e6db779b31a9c",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "改一下局时要求"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "0714a575132878645d2ec2b0c39b236bdac37e79703d3ad198ee959deb7c43ff"
+        },
+        {
+          "caseId": "992e42ebffbd650a2996084c",
+          "path": "unverifiedClause",
+          "bound": false,
+          "origin": "feedback",
+          "condition": {
+            "quote": "往后新发战书的局时改成不少于40分钟"
+          },
+          "status": "unmeasured",
+          "reason": "undetermined",
+          "subjectKey": "0714a575132878645d2ec2b0c39b236bdac37e79703d3ad198ee959deb7c43ff"
+        }
+      ],
+      "elapsedMs": 1,
+      "basis": [
+        {
+          "id": "0b5d3cf386b60e5eb1b482e0",
+          "sourceId": "source.user.1",
+          "start": 8,
+          "end": 28,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "69537c9f50ba31561396d565",
+          "sourceId": "source.user.1",
+          "start": 73,
+          "end": 79,
+          "kind": "unverifiedClause",
+          "origin": "user_stated"
+        },
+        {
+          "id": "820a109e391e6db779b31a9c",
+          "sourceId": "source.evolution.linked-display-d02a3851c31ac74d6a3e5d4b",
+          "start": 0,
+          "end": 7,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        },
+        {
+          "id": "992e42ebffbd650a2996084c",
+          "sourceId": "source.evolution.linked-display-d02a3851c31ac74d6a3e5d4b",
+          "start": 8,
+          "end": 26,
+          "kind": "unverifiedClause",
+          "origin": "feedback"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "棋手",
+          "text": "发战书、应战并封盘",
+          "key": "role.r1"
+        },
+        {
+          "label": "裁判",
+          "text": "确认开赛",
+          "key": "role.r2"
+        },
+        {
+          "label": "规则",
+          "text": "战书状态只能是挂榜、封盘或开赛",
+          "key": "invariant.rules.validStatus"
+        },
+        {
+          "label": "规则",
+          "text": "应战棋手必须是另一位棋手；挂榜时不得已有应战棋手",
+          "key": "invariant.rules.distinctPlayers"
+        },
+        {
+          "label": "规则",
+          "text": "每份战书都必须有发起棋手",
+          "key": "invariant.rules.hasChallenger"
+        },
+        {
+          "label": "暂未核实",
+          "text": "「棋手发战书填擂台名和不少于30分钟的局时」，另有 3 条",
+          "key": "rule.unverifiedClause",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "棋手 · 可查看战书",
+        "发战书 · 擂台名、局时（分钟）",
+        "裁判 · 可查看战书",
+        "发战书 · 局时不得少于40分钟",
+        "应战并封盘 · 只能应战仍挂榜的战书",
+        "确认开赛 · 只有已封盘的战书才能确认开赛",
+        "暂未核实：只有裁判能看",
+        "暂未核实：改一下局时要求",
+        "暂未核实：往后新发战书的局时改成不少于40分钟"
+      ]
+    },
+    "role": "role.r2",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "arena": "同名擂台",
+          "minutes": 30,
+          "status": "封盘",
+          "challenger": "trial.actor.role.r1",
+          "opponent": "trial.person.2.role.r1"
+        },
+        {
+          "id": "b",
+          "arena": "同名擂台",
+          "minutes": 45,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        },
+        {
+          "id": "d",
+          "arena": "同名擂台",
+          "minutes": 40,
+          "status": "挂榜",
+          "challenger": "trial.actor.role.r1",
+          "opponent": ""
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "arena": "同名擂台",
+        "minutes": 30,
+        "status": "封盘",
+        "challenger": "trial.actor.role.r1",
+        "opponent": "trial.person.2.role.r1"
+      },
+      {
+        "id": "b",
+        "arena": "同名擂台",
+        "minutes": 45,
+        "status": "挂榜",
+        "challenger": "trial.actor.role.r1",
+        "opponent": ""
+      },
+      {
+        "id": "d",
+        "arena": "同名擂台",
+        "minutes": 40,
+        "status": "挂榜",
+        "challenger": "trial.actor.role.r1",
+        "opponent": ""
+      }
+    ]
+  },
+  "ok": true,
+  "intact": true,
+  "knownTokens": 2896,
+  "finished": "2026-12-19T21:28:16.004Z"
+}

@@ -1,0 +1,447 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第七轮。请审查精简的应用生成审阅，包含实际 UI 改动、测试和原服务契约。普通工作版仅在原文与权限都明确展示、无逐步批准、无需扩大访问范围时，点击后依次授权、重读核对并确认原文、本地起草应用方案。应用方案仍由用户采用。采用后可沿用原授权并开始生成，仅限本机映射明确支持。检查哪些情况可能导致用户原选择丢失、任务被误启动、刷新后无法继续，列举最多三个重点业务缺陷并区分推测与事实。实际案例为有条件审批的学生留言和回复。未提供的依赖不要武断猜测。
+
+--- code\agent-v1\ui\space\requirements-release.js
++++ code\agent-v1\ui\space\requirements-release.js
+@@ -1,4 +1,5 @@
++import {sourceBatch,authorizationMatches,localBuildReady} from './review-scope.js';
+ import {trialCaption} from '../studio/trial-caption.js';
+ import {createReleaseReviewDraft} from './requirements-release-draft.js';
+ 
+ import {printExpression} from './dsl-format.js';
+@@ -102,8 +103,9 @@
+   contractArea.className = 'requirements-contract-input';
+   contractArea.setAttribute('aria-label', 'Independent acceptance JSON');
+   let state, summary, input, proposal, suggestionHash, scenarioDraft, applicationEnvironment, suggestionIssues = [], sourceRecommendations = [];
+   let destroyed = false, pendingAction, queuedRefresh, advancedDetails, refreshGeneration = 0;
++  let separateReview=false;
+   let hostContext = context?.project === project ? context : undefined;
+   function currentHostContext() {
+     const working = hostContext?.working;
+     return working && working.revision === state.working.revision && working.hash === state.working.hash ? hostContext : undefined;
+@@ -146,8 +148,9 @@
+     applicationEnvironment = null;
+   }
+   function changeWorking(working) {
+     if (!draft.setWorking(working)) return false;
++    separateReview=false;
+     resetReview();
+     advancedDetails = null;
+     contractArea.value = draft.get('contract') ?? '';
+     return true;
+@@ -976,8 +979,77 @@
+       if (diagnostics(result)) status.textContent = 'The model proposed no category corrections.';
+     }, 'Checking source categories…'), confirm);
+     work.append(panel);
+   }
++  // Present a small, readable decision for native processes. These are the
++  // same server operations used by the itemized path. No write on opening.
++  function simpleScope(){
++    return sourceBatch({summary,working:state.working,get:draft.get,
++      local:!separateReview&&preparesApplication&&state.processPrototype&&!!input&&!scenarioDraft&&
++        !state.scenarioConditions&&state.suggestion?.evidence?.method==='process-compiler'&&
++        !sourceRecommendations.length&&!suggestionIssues.length,
++      scope:entry=>describeRowScope(entry,state,locale)});
++  }
++  async function submitScope(batch,reviewed){
++    const generation=refreshGeneration,working={...state.working},payload=structuredClone(input);
++    if(reviewed!==summary||!simpleScope())return render();
++    const {access}=reviewed;
++    let recorded=!batch.policies.length;
++    try{
++      if(!recorded){
++        const authorization=await req('confirm-query-access',{...payload,confirmedAccess:true,
++          policyReviewBasisHash:access.basisHash,policyHistoryHash:access.historyHash,policyDecisions:batch.policies},working);
++        if(!diagnostics(authorization))return;
++        recorded=true;
++      }
++      const after=await req('review-summary',payload,working);
++      assertPinned(generation,working);
++      if(!authorizationMatches(reviewed,after)){
++        await loadReleaseReview(generation);
++        status.textContent=tr('原文、关联或权限已变化。请按当前版本重新核对。','The sources, mappings or access changed. Review the current version.');
++        return;
++      }
++      const captured=await req('capture-review',{...payload,sourceReviewBasisHash:after.basisHash,reviewed:batch.sources},working);
++      assertPinned(generation,working);
++      if(!captured.ok){updateSummary(after);render();diagnostics(captured);return;}
++      await loadReleaseReview(generation);
++      assertPinned(generation,working);
++      if(!captured.hash||state.contract?.hash!==captured.hash){
++        status.textContent=tr('范围已更新，请重新核对。','The scope changed. Review it again.');return;
++      }
++      if(applicationEnvironment?.selected===null&&!applicationEnvironment.error)await prepareApplication(null,true);
++    }catch(error){
++      if(error===inactive)throw error;
++      // Never repeat a submission after a lost response. Read back the last
++      // saved decision, then wait for an explicit action from that screen.
++      await loadReleaseReview(generation);
++      const saved=state.contract?tr('审阅已保存。','Review saved. '):recorded&&summary?.access?.entries.every(e=>e.status==='confirmed')?
++        tr('查看授权已保存。','Access saved. '):'';
++      status.textContent=saved+tr('请核对当前进度后继续。','Review the latest progress and continue. ')+(error.message??'');
++    }
++  }
++  function conciseScope(work,batch,reviewed){
++    const area=node('section');area.className='release-scope';area.dataset.testid='compact-scope';
++    area.append(node('h3',tr('这次要实现的需求','Requirements for this release')));
++    renderActiveDecisions(area);
++    const list=node('ol');
++    for(const item of reviewed.sources)list.append(node('li',item.source??item.text));
++    area.append(list,node('h3',tr('谁能看到哪些内容','Who can see what')));
++    for(const entry of reviewed.access.entries){
++      const row=node('section'),people=entry.roleNames.map(caption).join(tr('、',', '));
++      row.append(node('strong',caption(entry.name)),node('span',people),node('p',describeRowScope(entry,state,locale)));
++      area.append(row);
++    }
++    const pending=batch.policies.length;
++    const prompt=pending?tr('将上面的原文全部纳入本次范围，并按所列角色和条件授权查看。','Include all sources above and authorize access under the roles and conditions shown.'):
++      tr('以上查看权限已授权。继续将纳入所有列出的原文。','Access is already authorized. Continue to include all sources shown.');
++    area.append(node('p',prompt+tr(' 如需首次制定方案，将在本机整理。还不会生成应用。',' A first app plan will be prepared locally if needed. This does not start a build.')));
++    const actions=node('footer');
++    actions.append(primaryButton(pending?tr('纳入原文并授权查看','Include sources and authorize access'):tr('纳入原文并继续','Include sources and continue'),
++        ()=>submitScope(batch,reviewed),tr('正在核对并保存…','Checking and saving…')),
++      button(tr('逐项处理','Review individually'),()=>{separateReview=true;render();}));
++    area.append(actions);work.append(area);
++  }
+   function continuityReview(work, review) {
+     const area=node('section');
+     area.className='release-continuation';
+     area.append(node('h3',tr('应用方案已采用','Application plan adopted')),
+@@ -998,15 +1070,28 @@
+         const roles=entry.access==='public'?tr('公开','Public'):entry.roles.map(name=>trialCaption(name,{locale})).join(tr('、',', '));
+         showScope(area,entry,`${trialCaption(entry.name,{locale})} · ${roles}`);
+       }
+     }
+-    const confirm=primaryButton(tr('沿用验收和范围并授权查询','Keep criteria and scope and authorize queries'),async()=>{
+-      const generation=refreshGeneration;
+-      const result=await req('confirm-environment-review',{reviewHash:review.hash,confirmed:true});
+-      if(diagnostics(result))await loadReleaseReview(generation);
+-    },tr('正在回放已确认的业务…','Replaying the reviewed workflow…'));
++    const resume=async build=>{
++      const generation=refreshGeneration,working={...state.working};
++      const result=await req('confirm-environment-review',{reviewHash:review.hash,confirmed:true},working);
++      if(!diagnostics(result))return;
++      await loadReleaseReview(generation);
++      assertPinned(generation,working);
++      if(!build)return;
++      if(!localBuildReady({working,environment:applicationEnvironment,contract:state.contract,captured:result})||fixedRelease()){
++        status.textContent=tr('请核对当前版本和应用方案，再决定是否生成。','Review the current version and plan before building.');return;
++      }
++      await confirmAndAdopt();
++    };
++    const canBuild=onAdopted&&state.processPrototype&&review.queries.every(q=>q.access==='restricted'&&describeRowScope(q,state,locale));
++    if(canBuild){
++      area.append(node('p',tr('沿用上述验收条件、原文和查看权限。已有本机实现时立即生成。需要额外开发时会先停下，部署仍由你决定。','Keep these criteria, sources and access. Build locally if supported. Additional development needs a separate decision. You choose when to deploy.')),
++        primaryButton(tr('沿用授权并生成应用','Renew access and build app'),()=>resume(true),tr('正在核对并准备生成…','Checking and preparing the build…')));
++    }
++    const confirm=(canBuild?button:primaryButton)(tr('沿用验收和范围并授权查询','Keep criteria and scope and authorize queries'),()=>resume(false),tr('正在回放已确认的业务…','Replaying the reviewed workflow…'));
+     confirm.dataset.testid='review-environment-continuation';
+-    area.append(confirm,button(tr('重新逐项审阅','Review each item again'),()=>{state.continuation=null;render();}));
++    area.append(confirm,button(tr('重新逐项审阅','Review each item again'),()=>{state.continuation=null;separateReview=true;render();}));
+     work.append(area);
+   }
+ 
+   function render() {
+@@ -1106,9 +1191,11 @@
+       if (!scenarioDraft) details.append(button(tr('保存编辑后的验收内容','Save acceptance from advanced editor'), () => showSummary(JSON.parse(contractArea.value))));
+       reviewSourceKinds(details);
+       work.append(details);
+     }
+-    if (summary && !state.contract) {
++    const compact=summary&&!state.contract&&simpleScope();
++    if(compact)conciseScope(work,compact,summary);
++    else if (summary && !state.contract) {
+       const review = node('details');
+       review.open = true;
+       review.append(node('summary', tr('审阅来源与权限','Review sources and access')), node('p', tr('请逐项确认原始来源在本次发布中的用途。权限变更需要你的授权。','Choose how each original source participates in this release. Access changes require your authorization.')));
+       renderActiveDecisions(review);
+
+--- code\agent-v1\ui\space\review-scope.js
++++ code\agent-v1\ui\space\review-scope.js
+@@ -0,0 +1,40 @@
++// The concise review is a view of the existing review records. Replacements,
++// user edits, partial interpretations and manual approvals stay itemized.
++const sameWorking=(left,right)=>!!left&&left.revision===right?.revision&&left.hash===right.hash;
++export function sourceBatch({summary,local,working,scope,get}){
++  const access=summary?.access;
++  if(!local||!summary?.ok||!sameWorking(working,summary.working)||!summary.basisHash||
++     !access?.ok||access.blockers?.length||!access.entries?.length||!access.basisHash||!access.historyHash||
++     !summary.sources?.length||!Array.isArray(summary.expectations?.rows)||summary.expectations.rows.some(row=>row.reviewable)||
++     Object.keys(summary.sourceClassifications??{}).length)return null;
++  const policies=[],sources=[];
++  for(const item of summary.sources){
++    const key=`source-disposition:${item.id}`;
++    if(!item.id||!(item.source??item.text)?.trim()||item.unresolved||item.referenceContext||item.referenceTable||
++      item.status!=='pending_review'||item.note||get(key)||get(`${key}:reason`)||!item.plans?.some(plan=>plan.mappings?.length))return null;
++    sources.push({obligationId:item.id,disposition:'confirmed'});
++  }
++  for(const entry of access.entries){
++    const {basis,status}=entry;
++    if(!basis?.operationId||basis.access!=='restricted'||!basis.roleIds?.length||entry.roleNames?.length!==basis.roleIds.length||
++      !scope(entry)||entry.projectionChange||!['confirmed','requires_confirmation'].includes(status))return null;
++    if(status==='requires_confirmation')policies.push({operationId:basis.operationId,decision:'confirm-source-policy',supersedes:entry.prior?.id??null});
++  }
++  return {policies,sources};
++}
++// The server issues fresh history and review hashes when a policy is saved.
++// All business content must survive that write, including hidden mappings.
++function reviewedContent(summary){
++  const {access,basisHash,...rest}=summary;
++  const rules=access.entries.map(({prior,status,additionalFeedback,...rule})=>rule);
++  return JSON.stringify({rest,rules});
++}
++export function authorizationMatches(before,after){
++  return Boolean(after?.ok&&after.basisHash&&after.access?.ok&&!after.access.blockers?.length&&
++    after.access.entries?.every(e=>e.status==='confirmed')&&reviewedContent(before)===reviewedContent(after));
++}
++export function localBuildReady({environment,working,contract,captured}){
++  const mapping=environment?.mapping;
++  return Boolean(sameWorking(working,environment?.working)&&environment.selected&&!environment.update&&
++    mapping?.kind==='supported'&&!mapping.accounts&&!mapping.pending?.length&&captured?.ok&&captured.hash&&captured.hash===contract?.hash);
++}
+
+--- code\agent-v1\tests\review-scope.test.mjs
++++ code\agent-v1\tests\review-scope.test.mjs
+@@ -0,0 +1,33 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {sourceBatch,authorizationMatches,localBuildReady} from '../ui/space/review-scope.js';
++const working={revision:3,hash:'review-v3'};
++const view={ok:true,working,basisHash:'initial',sourceClassifications:{},
++  access:{ok:true,entries:[{name:'留言',roleNames:['学生'],basis:{operationId:'query.board',access:'restricted',roleIds:['student']},status:'requires_confirmation',visibility:{op:'literal',value:true}}],basisHash:'access-1',historyHash:'history-1'},
++  sources:[{id:'word.1',source:'我需要一个班级留言板',status:'pending_review',plans:[{mappings:[{objectId:'query.board'}]}]}],
++  permissions:[{operationId:'query.board'}],capabilityIds:['view'],expectations:{rows:[{reviewable:false}]}};
++const args={summary:view,local:true,working,scope:()=> '全部留言',get:()=>undefined};
++function authorized(){const after=structuredClone(view);after.basisHash='rechecked';after.access.entries[0].status='confirmed';after.access.entries[0].prior={id:'new'};after.access.historyHash='written';after.access.basisHash='new';return after;}
++test('the short review retains every original and the exact query and has a separate path for already authorized sources',()=>{
++ const batch=sourceBatch(args);
++ assert.equal(batch.policies[0].operationId,'query.board');assert.deepEqual(batch.sources,[{obligationId:'word.1',disposition:'confirmed'}]);
++ assert.equal(sourceBatch({...args,summary:authorized()}).policies.length,0);
++ assert.equal(authorizationMatches(view,authorized()),true);
++});
++test('a saved choice, custom access or an unresolved item needs separate review',()=>{
++ for(const extra of [{local:false},{working:{...working,revision:4}},{scope:()=>null},{get:()=> 'deferred'},{get:k=>k.endsWith(':reason')?'等下个版本':undefined}])assert.equal(sourceBatch({...args,...extra}),null);
++ for(const update of [s=>s.access.ok=false,s=>s.access.entries[0].status='requires_replacement',s=>s.access.entries[0].basis.access='public',s=>s.sources[0].unresolved=true,s=>s.sources[0].referenceContext=true,s=>s.sources[0].referenceTable={},s=>s.sources[0].status='deferred',s=>s.sources[0].plans=[],s=>s.expectations.rows[0].reviewable=true,s=>s.access.entries[0].roleNames=[]]){
++    const summary=structuredClone(view);update(summary);assert.equal(sourceBatch({...args,summary}),null,String(update));
++ }
++});
++test('recording authorization may update the history but must not change anything the person reviewed',()=>{
++ for(const update of [s=>s.access.entries[0].status='requires_confirmation',s=>s.sources[0].source='别的需求',s=>s.sources[0].plans[0].mappings[0].objectId='another',s=>s.access.entries[0].roleNames.push('同事'),s=>s.access.entries[0].visibility.value=false,s=>s.access.entries[0].basis.roleIds.push('other'),s=>s.expectations.rows[0].reviewable=true,s=>s.working.hash='v4',s=>s.capabilityIds.push('new'),s=>s.ok=false,s=>s.access.ok=false]){
++   const other=authorized();update(other);assert.equal(authorizationMatches(view,other),false,String(update));
++ }
++});
++test('continuing directly to a build needs a matching locally supported plan and saved contract',()=>{
++ const env={working,selected:{sourceId:'local'},mapping:{kind:'supported'}};
++ const options={environment:env,working,contract:{hash:'A'},captured:{hash:'A',ok:true}};
++ assert.equal(localBuildReady(options),true);
++ for(const extra of [{captured:{hash:'B',ok:true}},{working:{...working,revision:4}},{contract:null},{environment:{...env,update:{}}},{environment:{...env,selected:null}},{environment:{...env,mapping:{kind:'partial'}}},{environment:{...env,mapping:{kind:'supported',accounts:true}}},{environment:{...env,mapping:{kind:'supported',pending:['write']}}}])assert.equal(localBuildReady({...options,...extra}),false);
++});
+
+--- code\experiments\business-understanding\check-upgrade.mjs
++++ code\experiments\business-understanding\check-upgrade.mjs
+@@ -101,9 +101,9 @@
+    assert.equal(await detail.getByText('回到原来的那一条',{exact:true}).count(),n);
+  };
+  await inspect('已通过',1);await inspect('待审核',0);
+ }
+-const throughStudio=process.argv.includes('--studio');
++const throughStudio=process.argv.includes('--studio'),compact=process.argv.includes('--compact'),interrupted=process.argv.includes('--interrupt');
+ // Follow the visible action in an isolated project. Every review choice here
+ // is a simulated decision by this test, never evidence of human approval.
+ async function reviewAndInstall(version){
+  const second=version==='V3',started=Date.now();let number=0;
+@@ -124,23 +124,47 @@
+  }
+  const before=app.store.readProject(here).previewRevision;
+  step('open-'+version);await studio.getByTestId('studio-review-open').click();await see('按原型整理验收条件');await snap('review');
+  await click('按原型整理验收条件','确认验收条件','criteria');
+- await click('确认验收条件','授权查询访问','access');
+- await click('授权查询访问','确认来源');await buttons(studio,'授权查询访问').waitFor({state:'hidden'});
+- await click('将待选原文填为本次范围');
+  const plan=second?'按原型更新应用方案':'按原型整理应用方案';
+- await click('确认来源');
+- await buttons(studio,plan).or(buttons(studio,'确认并生成应用')).waitFor();await snap('sources');
+- if(await buttons(studio,plan).isVisible()){
+-   await click(plan,'采用应用方案','plan');
+-   await click('采用应用方案','沿用验收和范围并授权查询','adopted');
+-   await click('沿用验收和范围并授权查询','确认并生成应用','ready');
++ const authorize='纳入原文并授权查看',startBuild='沿用授权并生成应用';
++ let finalAction='确认并生成应用';
++ await click('确认验收条件',compact?authorize:'逐项处理','access');
++ if(compact){
++   const panel=review.getByTestId('compact-scope');
++   assert.match(await panel.innerText(),/学生、老师/);assert.match(await panel.innerText(),/通过/);
++   assert.ok((await panel.innerText()).includes(input));
++   assert.equal(await buttons(studio,'授权查询访问').isVisible(),false);
++   if(interrupted&&!second){
++     let intercepted=false;
++     await studio.route('**/releases',async route=>{
++       const request=route.request();
++       if(!intercepted&&request.method()==='POST'&&request.postDataJSON().action==='capture-review'){
++         intercepted=true;return route.fulfill({status:503,json:{message:'模拟中断',code:'TEST_PAUSE'}});
++       }
++       return route.continue();
++     });
++     await click(authorize);await see('纳入原文并继续');assert.ok(intercepted);
++     await studio.reload();await studio.getByTestId('studio-review-open').click();await see('纳入原文并继续');
++     assert.equal(app.store.readProject(here).previewRevision,before);
++     await click('纳入原文并继续');record.recovered=true;
++   }else await click(authorize);
++ }else{
++   await click('逐项处理','授权查询访问');
++   await click('授权查询访问','确认来源');await buttons(studio,'授权查询访问').waitFor({state:'hidden'});
++   await click('将待选原文填为本次范围');await click('确认来源');
++ }
++ await (compact?buttons(studio,'采用应用方案'):buttons(studio,plan)).or(buttons(studio,finalAction)).waitFor();await snap('sources');
++ if(!await buttons(studio,finalAction).isVisible()){
++   if(!compact)await click(plan,'采用应用方案','plan');
++   await click('采用应用方案',compact?startBuild:'沿用验收和范围并授权查询','adopted');
++   if(compact)finalAction=startBuild;
++   else await click('沿用验收和范围并授权查询','确认并生成应用','ready');
+  }else{assert.ok(second);record.reusedPlan=true;}
+  assert.equal(app.store.readProject(here).previewRevision,before);
+  assert.equal(await review.isVisible(),true);assert.equal(receipt.replays,1);
+  const generation=studio.waitForResponse(r=>r.url().endsWith('/messages')&&r.request().method()==='POST',{timeout:45000});
+- await click('确认并生成应用');const runId=(await (await generation).json()).runId;
++ await click(finalAction);const runId=(await (await generation).json()).runId;
+  await studio.getByTestId('progress-deploy').waitFor({timeout:140000});await snap('build');
+  const run=app.store.readRun(here,runId),project=app.store.readProject(here);assert.equal(run.status,'completed');assert.equal(run.calls,0);
+  const {input:dev}=readDevelopmentInput(dir);assert.equal(dev.businessVersion.id,version);
+  Object.assign(record,{runId,status:run.status,revision:project.previewRevision,buildHash:project.previewBuildHash,inputHash:dev.inputHash,ms:Date.now()-started,calls:run.calls});
+
+code/agent-v1/ui/space/requirements-release.js
+115:   const active = () => !destroyed && section.parentNode === root && (!mountedInDocument || root.isConnected);
+116:   function current(result) {
+117:     if (!active()) throw inactive;
+118:     return result;
+119:   }
+120:   function assertCurrentRead(generation) {
+121:     current();
+122:     if (generation !== refreshGeneration) throw inactive;
+123:   }
+124:   const sameWorking = (left, right) => left?.revision === right?.revision && left?.hash === right?.hash;
+125:   const replacementPin = selected => selected && typeof selected.sourceId === 'string' && selected.sourceId.trim()
+126:     && typeof selected.sourceHash === 'string' && /^[0-9a-f]{64}$/.test(selected.sourceHash)
+127:     ? {sourceId:selected.sourceId,sourceHash:selected.sourceHash} : null;
+128:   function assertPinned(generation, working) {
+129:     assertCurrentRead(generation);
+130:     if (!sameWorking(state?.working, working)) throw inactive;
+131:   }
+132:   async function req(action, extra, working = state.working) {
+133:     current();
+134:     const generation = refreshGeneration;
+135:     const result = await api(base, {method: 'POST', body: {...extra, action, workingRevision: working.revision, workingHash: working.hash}});
+136:     assertCurrentRead(generation);
+137:     return result;
+138:   }
+139:   const draft = createReleaseReviewDraft(project);
+140:   function resetReview() {
+141:     summary = null;
+142:     input = null;
+143:     proposal = null;
+144:     suggestionHash = null;
+145:     scenarioDraft = null;
+code/agent-v1/ui/space/requirements-release.js
+267:       render();
+268:       throw error;
+269:     }
+270:   }
+271:   async function requireSelectedApplication(generation, working) {
+272:     if (!preparesApplication) return true;
+273:     const environment = await readApplicationEnvironment(generation, working);
+274:     if (environment.selected && !environment.update) return true;
+275:     render();
+276:     status.textContent = tr('请先核对当前版本的应用方案。','Review the application proposal for this version before building.');
+277:     return false;
+278:   }
+279:   async function prepareApplication(replaces = null, fromPrototype = false) {
+280:     const generation = refreshGeneration, working = {...state.working};
+281:     const environment = await readApplicationEnvironment(generation, working);
+282:     if (replaces) {
+283:       const currentPin = replacementPin(environment.selected);
+284:       if (!currentPin || currentPin.sourceId !== replaces.sourceId || currentPin.sourceHash !== replaces.sourceHash) {
+285:         render();
+286:         throw new Error('The selected application environment changed. Review its current source before preparing a replacement.');
+287:       }
+288:     } else if (environment.selected) { render(); return; }
+289:     // The request identity stays attached to this deliberate attempt and is
+290:     // retained by Conversation's existing pending-request/resume path.
+291:     const request = {requestId: `application-environment.${crypto.randomUUID()}`, intent: 'application-environment',
+292:       environmentContract: {expectedWorking: {revision:working.revision,hash:working.hash}, ...(fromPrototype ? {fromPrototype:true} : {}), ...(replaces ? {replaces:{...replaces}} : {})}};
+293:     const accepted = await onPrepareApplication({projectId: project, working, request});
+294:     assertPinned(generation, working);
+295:     status.textContent = accepted === false ? `${replaces ? 'Application replacement' : 'Application preparation'} did not start. Try again.`
+code/agent-v1/ui/space/requirements-release.js
+447:     status.textContent = `Prepared ${data.tasks} development tasks.`;
+448:     if (data.adopted === true) await onAdopted?.({...data, projectId: project, working, release});
+449:   }
+450:   async function confirmAndAdopt() {
+451:     const generation = refreshGeneration, working = {...state.working};
+452:     if (!await requireSelectedApplication(generation, working)) return;
+453:     const result = await req('confirm', {requestId: crypto.randomUUID(), confirmed: true,
+454:       capabilityIds: [...state.contract.capabilityIds], contractHash: state.contract.hash}, working);
+455:     assertPinned(generation, working);
+456:     if (!diagnostics(result)) return;
+457:     await loadReleaseReview(generation);
+458:     assertPinned(generation, working);
+459:     const release = state.versions.find(version => version.confirmation.id === result.confirmation.id && version.hash === result.hash);
+460:     if (!release || !releaseMatchesWorking(release)) {
+461:       throw new Error('The confirmed specification changed. Review the current release before generating.');
+462:     }
+463:     await adoptRelease(release, generation, working);
+464:   }
+465:   async function showSummary(contract = proposal) {
+466:     if (scenarioDraft && !state.scenarioConditions) {
+467:       const saved = current(await req('set-acceptance', {acceptance: proposal.acceptance, reviewedAcceptance: true, suggestionHash, saveScenarioDraft: true}));
+468:       if (!diagnostics(saved)) return;
+code/agent-v1/server/requirements/space/hci/release-workbench.mjs
+262:   const pending = body.confirmed===true && !readApplicableReleaseContract(projectDir,context) &&
+263:     !activeScenarioDraft(projectDir,context.space) && !readLatestReleaseSuggestion(projectDir,context.working) &&
+264:     environmentContinuation(projectDir,context);
+265:   if (!pending || body.reviewHash!==pending.view.hash) {
+266:     throw fail(409,'REQUIREMENTS_CONTINUATION_STALE','Review the current criteria, scope and query access before continuing.');
+267:   }
+268:   const {input,summary,reviewed}=pending, {access}=summary;
+269:   const policies = access.entries.filter(entry=>entry.status!=='confirmed');
+270:   if (policies.length) {
+271:     const result=applyReview(projectDir,{...input, action:'confirm-query-access',confirmedAccess:true,
+272:       policyReviewBasisHash:access.basisHash,policyHistoryHash:access.historyHash,
+273:       policyDecisions:policies.map(entry=>({operationId:entry.basis.operationId,decision:'confirm-source-policy',supersedes:entry.prior.id}))});
+274:     if (!result.ok) return result;
+275:   }
+276:   const current=applyReview(projectDir,{...input,action:'review-summary'});
+277:   if (!current.ok) return current;
+278:   return applyReview(projectDir,{...input,action:'capture-review',sourceReviewBasisHash:current.basisHash,reviewed},{prepareKnowledgeReview});
+279: }
+code/agent-v1/server/requirements/space/hci/release-workbench.mjs
+490:     if (body.action === 'capture-review' && (!access.ok || access.entries.some(entry => entry.status !== 'confirmed'))) {
+491:       return {ok: false, blockers: access.ok ? access.entries.filter(entry => entry.status !== 'confirmed').map(entry => ({
+492:         code: 'RELEASE_QUERY_ACCESS_AUTHORITY_REQUIRED', objectId: entry.basis.operationId,
+493:         message: `${entry.name} requires independent business access authorization for the same working version.`,
+494:       })) : access.blockers};
+495:     }
+496:     const context = {space, working, candidate, handoff};
+497:     const selection = body.action === 'capture-review' ? body.expectationReview : undefined;
+498:     const expectations = reviewExpectations({...context, selection});
+499:     checkScopedTrajectories(context);
+500:     const recordKnowledgeReview = prepareKnowledgeReview?.({space, candidate, handoff, permissionPolicies});
+501:     const basisHash = requirementsReleaseSourceReviewBasis({space, candidate, handoff});
+502:     if (body.action === 'review-summary') {
+503:       const {ledger, reference} = releaseSourceLedger(space, handoff);
+504:       if (!reference.ok) return {ok:false, blockers:reference.diagnostics};
+505:       return {ok: true, working, basisHash, expectations, access, permissions: permissionPolicies, capabilityIds: handoff.capabilityIds, sourceClassifications: handoff.sourceClassifications ?? {},
+506:         sources: (ledger?.obligations ?? []).map(obligation => ({...obligation, source: ledger.clauses.find(clause => clause.id === obligation.clauseId)?.text,
+507:           plans: handoff.specification.semanticPlans?.filter(plan => plan.obligationIds?.includes(obligation.id)) ?? [],
+508:           ...(obligation.referenceTableId ? {referenceTable:{
+509:             ...reference.interpretation.sources.flatMap(source => source.tables).find(table => table.id === obligation.referenceTableId),
+510:             binding:handoff.referenceReview.bindings.find(binding => binding.tableId === obligation.referenceTableId) ?? null,
+511:           }} : {})}))};
+512:     }
+513:     if (body.sourceReviewBasisHash !== undefined || body.reviewed !== undefined) {
+514:       if (body.sourceReviewBasisHash !== basisHash || !Array.isArray(body.reviewed) || !body.reviewed.length) {
+515:         throw fail(409, 'REQUIREMENTS_SOURCE_REVIEW_STALE', "Itemized authorization must match the viewed source and mapping summary.");
+516:       }
+517:       const reviewed = body.reviewed.map(({obligationId, disposition, note}) => ({obligationId, disposition, ...(note ? {note} : {})}));
+518:       handoff.sourceReview = {id: `review.requirements.${canonicalHash({basisHash, reviewed}).slice(0, 24)}`, acceptedBy: 'user',
+519:         acceptedAt: nowIso(), workingRevision: working.revision, workingHash: working.hash, basisHash, reviewed};
+520:     }

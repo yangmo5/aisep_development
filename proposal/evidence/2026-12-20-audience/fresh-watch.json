@@ -1,0 +1,79 @@
+{
+  "id": "watch",
+  "mode": "live",
+  "selected": {
+    "provider": "deepseek-official",
+    "model": "deepseek-flash",
+    "reasoningEffort": "high"
+  },
+  "simulation": true,
+  "approvals": 0,
+  "calls": 1,
+  "extraRequests": 0,
+  "started": "2026-12-20T12:41:32.712Z",
+  "pid": "p_20261220_d340bc",
+  "prompt": "10bbe4402ad412f05b04e9d4a642c6aebd62a2992b249919eb8742db7392e91b",
+  "tokens": 6697,
+  "observed": null,
+  "content": "{\n  \"rules\": {\n    \"title\": \"观鸟社目击记录分享板\",\n    \"summary\": \"社员提交物种和地点，记录提交后为待审核状态；待审核记录只有提交者本人和社长可见。社长审核通过后状态变为已通过，其他社员才能看到；已通过的记录不能再次通过。\",\n    \"roles\": [\"社员\", \"社长\"],\n    \"tables\": [\n      {\n        \"key\": \"sightings\",\n        \"label\": \"目击记录\",\n        \"fields\": [\n          {\"key\": \"species\", \"label\": \"物种\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"location\", \"label\": \"地点\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"status\", \"label\": \"审核状态\", \"type\": \"text\", \"default\": \"待审核\"},\n          {\"key\": \"owner\", \"label\": \"提交人\", \"type\": \"text\", \"default\": \"\"}\n        ],\n        \"read\": [\"社员\", \"社长\"],\n        \"visibility\": {\n          \"authorField\": \"owner\",\n          \"wholeRoles\": [\"社长\"],\n          \"roleWhen\": [\n            {\"roles\": [\"社员\"], \"field\": \"status\", \"values\": [\"已通过\"]}\n          ]\n        }\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"submit\",\n        \"label\": \"提交目击记录\",\n        \"roles\": [\"社员\"],\n        \"inputs\": [\n          {\"key\": \"species\", \"label\": \"物种\", \"type\": \"text\"},\n          {\"key\": \"location\", \"label\": \"地点\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(species)\", \"message\": \"请填写物种\"},\n          {\"when\": \"nonBlank(location)\", \"message\": \"请填写地点\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"sightings\",\n            \"values\": {\n              \"species\": \"species\",\n              \"location\": \"location\",\n              \"status\": \"待审核\",\n              \"owner\": \"actorId\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"approve\",\n        \"label\": \"审核通过\",\n        \"roles\": [\"社长\"],\n        \"inputs\": [\n          {\"key\": \"sightingId\", \"label\": \"目击记录\", \"type\": \"text\", \"ref\": \"sightings\"}\n        ],\n        \"checks\": [\n          {\n            \"when\": \"find(sightings, r => r.id == sightingId).status == '待审核'\",\n            \"message\": \"该记录已审核通过，不能重复通过\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"sightings\",\n            \"where\": \"id == sightingId\",\n            \"set\": {\"status\": \"已通过\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"statusValid\",\n        \"label\": \"记录状态只能是待审核或已通过\",\n        \"when\": \"every(sightings, r => r.status == '待审核' || r.status == '已通过')\"\n      },\n      {\n        \"key\": \"contentFilled\",\n        \"label\": \"每条记录都有物种、地点和提交人\",\n        \"when\": \"every(sightings, r => nonBlank(r.species) && nonBlank(r.location) && nonBlank(r.owner))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"社员提交，社长审核通过\",\n        \"steps\": [\n          {\"actor\": \"小明\", \"role\": \"社员\", \"action\": \"submit\", \"input\": {\"id\": \"s1\", \"species\": \"翠鸟\", \"location\": \"东湖\"}, \"expect\": \"allowed\"},\n          {\"actor\": \"老周\", \"role\": \"社长\", \"action\": \"approve\", \"input\": {\"sightingId\": \"s1\"}, \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"社员不能审核，社长不能重复通过\",\n        \"steps\": [\n          {\"actor\": \"小明\", \"role\": \"社员\", \"action\": \"submit\", \"input\": {\"id\": \"s1\", \"species\": \"白鹭\", \"location\": \"西湖\"}, \"expect\": \"allowed\"},\n          {\"actor\": \"小红\", \"role\": \"社员\", \"action\": \"approve\", \"input\": {\"sightingId\": \"s1\"}, \"expect\": \"denied\"},\n          {\"actor\": \"老周\", \"role\": \"社长\", \"action\": \"approve\", \"input\": {\"sightingId\": \"s1\"}, \"expect\": \"allowed\"},\n          {\"actor\": \"老周\", \"role\": \"社长\", \"action\": \"approve\", \"input\": {\"sightingId\": \"s1\"}, \"expect\": \"denied\"}\n        ]\n      }\n    ]\n  }\n}",
+  "status": "prototype",
+  "audit": {
+    "ok": true,
+    "checked": [
+      "reviewed-visibility"
+    ],
+    "independentVerification": false,
+    "audience": {
+      "kind": "reviewed-visibility",
+      "status": "passed",
+      "query": "query.rules.sightings",
+      "operation": "action.rules.approve",
+      "peerRole": "role.r1",
+      "before": false,
+      "after": true,
+      "ownVisible": true,
+      "otherHidden": true
+    }
+  },
+  "space": "space.llm.rules",
+  "peer": {
+    "status": "passed",
+    "query": "query.rules.sightings",
+    "operation": "action.rules.approve",
+    "peerRole": "role.r1",
+    "before": false,
+    "after": true,
+    "ownVisible": true,
+    "otherHidden": true
+  },
+  "roles": [
+    "社员",
+    "社长"
+  ],
+  "commands": [
+    "提交目击记录",
+    "审核通过"
+  ],
+  "access": [
+    [
+      {
+        "roleId": "role.r1",
+        "all": false,
+        "own": true,
+        "conditions": [
+          {
+            "field": "审核状态",
+            "value": "已通过"
+          }
+        ]
+      },
+      {
+        "roleId": "role.r2",
+        "all": true,
+        "own": true,
+        "conditions": []
+      }
+    ]
+  ],
+  "ms": 13023
+}

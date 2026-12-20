@@ -1,0 +1,162 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第二十五轮代码审查。对照实验 T12，案例 P R L I 各三题，候选版只读快照，出题另开独立会话，无测试答案给生成器。请审查首轮分母、缺用量、程序化问答、试用操作与反馈及匹配条件，聚焦可能造成不公或误记分的错误。评估驱动基于上次对照。不要猜题。
+
+--- code\experiments\business-understanding\score.mjs
++++ code\experiments\business-understanding\score.mjs
+@@ -0,0 +1,44 @@
++// Score only independent first attempts in one experimental condition. Keep
++// the fixed cohort even when the runner was interrupted before a case began.
++import assert from 'node:assert/strict';
++const checks=['firstAction','counterexample','revision'],fields=[...checks,'delivery'];
++const states=['passed','failed','aborted','untested'];
++function select(rows,fixedIds){
++  const ids=new Set(fixedIds),first=new Map();
++  assert.ok(ids.size&&ids.size===fixedIds.length&&fixedIds.every(id=>typeof id==='string'&&id.trim()),'Invalid frozen cohort');
++  for(const row of rows){
++    assert.ok(ids.has(row.id)&&Number.isSafeInteger(row.attempt)&&row.attempt>=1,'Unknown case or invalid attempt');
++    if(row.attempt!==1)continue;
++    assert.ok(!first.has(row.id),'Repeated first attempt for '+row.id);
++    for(const key of fields)assert.ok(row[key]===undefined||states.includes(row[key]),'Invalid '+key+' for '+row.id);
++    first.set(row.id,row);
++  }
++  const selected=[...first.values()];
++  assert.ok(new Set(selected.map(r=>r.condition)).size<=1,'Different conditions must be scored separately');
++  return selected;
++}
++export function score(rows,fixedIds){
++  const first=select(rows,fixedIds);
++  const passed=first.filter(row=>checks.every(field=>row[field]==='passed')).length;
++  return {passed,total:fixedIds.length,missing:fixedIds.length-first.length};
++}
++export function breakdown(rows,fixedIds){
++  const first=select(rows,fixedIds),complete=score(first,fixedIds);
++  const result={complete};
++  for(const field of fields){
++    const totals={passed:0,failed:0,aborted:0,untested:0,missing:complete.missing};
++    for(const row of first)totals[row[field]??'untested']++;
++    result[field]=totals;
++  }
++  const stops=new Map(),cost={knownCalls:0,unknownCalls:0,knownTokens:0,unknownTokens:0};
++  for(const row of first){
++    if(row.stop)stops.set(row.stop,(stops.get(row.stop)??0)+1);
++    for(const [name,label] of [['calls','Calls'],['tokens','Tokens']]){
++      const value=row.usage?.[name];
++      if(value==null){cost['unknown'+label]++;continue;}
++      assert.ok(Number.isSafeInteger(value)&&value>=0,'Invalid '+name+' for '+row.id);
++      cost['known'+label]+=value;
++    }
++  }
++  return {...result,stops:Object.fromEntries(stops),cost};
++}
+
+--- code\test\business-score.test.mjs
++++ code\test\business-score.test.mjs
+@@ -0,0 +1,30 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {score,breakdown} from '../experiments/business-understanding/score.mjs';
++const group=['a','b'];
++const good={id:'a',attempt:1,firstAction:'passed',counterexample:'passed',revision:'passed'};
++test('score keeps the frozen denominator and repairs cannot replace missing or failed first attempts',()=>{
++ assert.deepEqual(score([good,{...good,id:'b',attempt:2}],group),{passed:1,total:2,missing:1});
++ assert.deepEqual(score([{...good,revision:'failed'},{...good,attempt:2}],group),{passed:0,total:2,missing:1});
++ assert.deepEqual(score([],group),{passed:0,total:2,missing:2});
++});
++test('a group must have unique fixed cases and at most one first result each',()=>{
++ for(const [rows,ids] of [[[good,good],group],[[good],['a','a']],[[good],['b']],[[good,{...good,id:'b',condition:'different'}],group],[[],[]]])assert.throws(()=>score(rows,ids));
++});
++test('a revision alone never counts as delivery and an interrupted trial remains in the denominator',()=>{
++ const rows=[{...good,usage:{calls:2,tokens:125},delivery:'untested'},
++  {id:'b',attempt:1,firstAction:'aborted',counterexample:'untested',revision:'untested',stop:'time',usage:{calls:1,tokens:null}}];
++ const data=breakdown(rows,group);
++ assert.deepEqual(data.complete,{passed:1,total:2,missing:0});
++ assert.deepEqual(data.cost,{knownCalls:3,unknownCalls:0,knownTokens:125,unknownTokens:1});
++ assert.deepEqual(data.firstAction,{passed:1,failed:0,aborted:1,untested:0,missing:0});
++ assert.equal(data.delivery.untested,2);assert.equal(data.stops.time,1);
++});
++test('empty, missing, zero-cost and repeated results have distinct meanings',()=>{
++ const stopped=['a','b'].map(id=>({id,attempt:1,stop:'calls',firstAction:'aborted'}));
++ const all=breakdown(stopped,group);assert.equal(all.stops.calls,2);assert.equal(all.cost.unknownTokens,2);assert.equal(all.complete.passed,0);
++ const local=breakdown([{...good,usage:{calls:0,tokens:0}},{...good,attempt:2,usage:{calls:6,tokens:250}}],group);
++ assert.equal(local.cost.unknownTokens,0);assert.equal(local.cost.knownTokens,0);assert.equal(local.firstAction.missing,1);
++ assert.throws(()=>score([{...good,firstAction:'maybe'}],group));
++ assert.throws(()=>score([{...good,attempt:0}],group));
++});
+
+--- proposal\evidence\2026-12-19-heldout\protocol.md
++++ proposal\evidence\2026-12-19-heldout\protocol.md
+@@ -0,0 +1,7 @@
++# 12 题跨领域原型对照的事前口径
++
++2026 年 12 月 19 日。承接[开发方案 T12](../../plans/2026-12-18-aisep-v2-development.md)和[上次方法](../2026-12-16-paired-12/protocol.md)。每个产品使用同一候选版本。锁定运行依赖文件、实验程序和工具版本，出题人只得到排除清单与组别。四组固定 P、R、L、I，每组三道。出题和判据由 Gemini Carbon High 独立产生。独立指一次新会话，不代表真人。先排公开或同构重复，再按顺序取题。原题、首笔、反例、修改后可观测结果在执行前写入 sealed.json 并记录 SHA-256。只给生成端首句及实际问到的最少答案。变更仅在首笔和反例均有依据通过后尝试。这是开发团队内部试验，无法双盲。
++
++每对交替先启动。桌面中文浏览器，初始空数据，无附件、无外部接入。默认语言和用户界面允许用试用身份，不要求正式登录。Studio 走首轮真实聊天，停用无关的命名请求。直接 Harness 从独立空目录开始写单文件，使用本机存储。两侧均 Flash high，真实后端是否相同未知。首轮每侧每题每种信息条件 210 秒、10 次请求或助手消息、32 万已知 token，变更 160 秒、8 次、24 万。取最先到达的限制，已发请求可能越线，记录缺失用量。预算比上次短，不能与上次数字直接合并。每种条件保留首次，不用修复覆盖。每侧最多一轮、四题，按实际问题由实验者从冻结答案中作答。双方得到的额外业务信息不同，则另记双方从相同原句及答案重新开始的匹配组。若没有时间完成匹配组则缺行留分母，不把不同信息的成绩当直接胜负。自然轮单列。
++
++只计独立实操成功、反例通过、业务修改通过三项同时成立。提前中止、缺测和无法继续都在 12 题分母内。未问明且原话无法推出的偏好不能当作失败依据。保存失败阶段，单列页面生成、浏览器操作、模型用量及无法确认之处。可用原产物修复驱动，不能换产品或答案重记首轮。不能由原型得分推出应用交付。目标至少 9/12，且每组 2/3。实测费用、未提供的用量、真人可读性和未执行的因素分析保留未知。
+
+--- proposal\evidence\2026-12-19-heldout\run.mjs
++++ proposal\evidence\2026-12-19-heldout\run.mjs
+@@ -0,0 +1,13 @@
++import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';import {setTimeout as delay} from 'node:timers/promises';import {direct} from './direct.mjs';import {runStudio} from './studio.mjs';
++import {check,put,read,file,now,line,has,hash,sha,order,limits,ids,data} from './base.mjs';
++const name=s=>'runs/'+s+'.json';const fallback='没有其他特别要求，按常见做法处理。';
++const suite=read('sealed.json');assert.equal(hash(file('sealed.json')),fs.readFileSync(file('sealed.sha256'),'utf8').trim());assert.deepEqual(suite.cases.map(c=>c.id),ids);
++export function pair(id){const runs=order(id).map(side=>read(name(id+'n'+side)));const facts=r=>[...new Set(r.rounds.flatMap(g=>g.answers??[]).filter(a=>a!==fallback))].sort();const a=facts(runs[0]),b=facts(runs[1]);const union=[...new Set([...a,...b])];const same=JSON.stringify(a)===JSON.stringify(b);return {same,union,main:id+(same?'n':'m')}}
++async function job(run){if(has(name(run)))return;if(has('start/'+run+'.json'))throw Error('Start already recorded for '+run);const [,id,phase,side]=/^([PRLI][123])([nmcr])([AD])$/.exec(run);const c=suite.cases.find(i=>i.id===id);let prompt=c.first,from;const stage=phase==='r'?'repair':phase==='c'?'change':'initial';if(phase==='m'){const {same,union}=pair(id);assert.ok(!same);prompt+='\n'+union.join('\n')}if(phase==='c'){from=pair(id).main+side;prompt=c.change}if(phase==='r'){const x=read('faults/'+id+side+'.json');from=x.from;assert.ok([pair(id).main+side,id+'c'+side].includes(from));prompt=x.feedback}
++ const lock=check();const r={run,id,side,stage,phase,from,project:from?read(name(from)).project:undefined,at:now(),code:lock,prompt,requests:[],rounds:[],wait:0,limit:limits[stage]};put('start/'+run+'.json',{at:r.at,code:lock,prompt,from,limit:r.limit});const start=Date.now();console.log(now(),run,'start');
++ async function ask(qs,signal){const n=r.rounds.length,key=run+'-'+n;const g={key,at:now(),questions:qs};r.rounds.push(g);const f='answers/'+key+'.json';let answers;const t=Date.now();put('questions/'+key+'.json',g);console.log(key,qs.map(q=>q.text));
++ if(phase==='n'&&!n&&qs.length<=4){while(!has(f)&&Date.now()-t<360000&&!signal?.aborted){await delay(450);r.wait=Date.now()-t}if(has(f)){answers=read(f);assert.equal(answers.length,qs.length);assert.ok(answers.every(a=>typeof a==='string'))}else g.timeout=true}
++ g.answers=qs.map((q,i)=>answers?.[i]||fallback);g.until=now();put('answered/'+key+'.json',g);return g.answers;}
++ try{if(side==='A')await runStudio(r,ask,from?(await import('./change.mjs')).amend:null);else await direct(r,ask)}catch(e){r.runnerError=e.message.slice(0,280)}finally{r.end=now();r.elapsed=Date.now()-start-r.wait;r.known=r.requests.reduce((n,q)=>n+(q.total??0),0);r.missing=r.requests.filter(q=>q.total==null).length;r.afterLock=check();put(name(run),r);line('completed.jsonl',{run,elapsed:r.elapsed,known:r.known,missing:r.missing,requests:r.requests.length,finish:r.finish??r.turns?.at(-1)?.status,error:r.error??r.runnerError,cut:r.cut,html:!!r.html,surface:r.surface});console.log(now(),run,r.known,r.title,r.finish,r.error??r.runnerError)}
++}
++if(process.argv[2]==='--live'){check(true);const jobs=process.argv.slice(3).flatMap(key=>key.length===4?[key]:order(key.slice(0,2)).map(s=>key+s));const batch=async()=>{while(jobs.length){const run=jobs.shift();await job(run)}};const workers=[];for(let i=0;i<Math.min(4,process.argv.slice(3).length*2);i++){workers.push(batch());await delay(400)}await Promise.all(workers)}
+
+--- proposal\evidence\2026-12-19-heldout\studio.mjs
++++ proposal\evidence\2026-12-19-heldout\studio.mjs
+@@ -0,0 +1,28 @@
++import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {startServer} from '../../../tmp/loop19/heldout-product/code/agent-v1/server/index.mjs';
++import {data,studio,launch,put,line,now,file,sha} from './base.mjs';
++export async function open(r,offline=false){const dir=path.join(data,'studio',r.run);if(r.from&&!offline)fs.cpSync(path.join(data,'studio',r.from),dir,{recursive:true,filter:p=>!fs.lstatSync(p).isSymbolicLink()});
++ const {options}=studio(dir);const app=await startServer({...options,enableTitleGeneration:false});const m=app.modelClient;
++ assert.equal(m.defaultSelection.model,'deepseek-flash');assert.equal(m.defaultSelection.reasoningEffort,'high');m.config.maxRetries=0;r.model=m.defaultSelection.model;r.effort=m.defaultSelection.reasoningEffort;
++ const limit=r.limit;const start=Date.now();let pending=0;
++ m.config.fetchImpl=async(url,init)=>{if(offline){r.offlineCall=true;throw Error('Readback cannot request model')}
++ assert.match(url,/^https:\/\/api\.deepseek\.com\/(v1\/)?chat\/completions$/);const body=JSON.parse(init.body),s=body.messages[0]?.content??'';assert.equal(body.model,r.model);assert.equal(body.reasoning_effort,r.effort);
++ const left=limit.ms-(Date.now()-start-r.wait);if(r.requests.length>=limit.calls||r.requests.reduce((n,q)=>n+(q.total??30000),0)>=limit.tokens||left<=0){r.cut=true;throw Error('Experiment cap')}
++ const q={at:now(),model:body.model,effort:body.reasoning_effort,stage:s.includes('AISEP_TASK_REVIEW')?'review':s.includes('"flow"')?'design':'other',promptSha:sha(init.body)};r.requests.push(q);const t=Date.now();pending++;
++ try{const signal=AbortSignal.timeout(Math.max(1,left)),res=await fetch(url,{...init,signal:init.signal?AbortSignal.any([signal,init.signal]):signal,redirect:'error'});q.http=res.status;
++ if(res.ok&&!body.stream){const j=await res.clone().json();q.usage=j.usage;q.input=j.usage?.prompt_tokens;q.output=j.usage?.completion_tokens;q.total=j.usage?.total_tokens;q.returned=j.model;q.answer=j.choices?.[0].message?.content}return res
++ }catch(e){q.error=e.code??e.name;throw e}finally{q.ms=Date.now()-t;pending--;line('live/'+r.run+'.jsonl',{...q,answer:undefined});}};
++ const browser=await launch(),page=await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN'});page.setDefaultTimeout(9000);await page.route('**/*',route=>route.request().url().startsWith(app.baseUrl+'/')?route.continue():route.abort());
++ page.on('pageerror',e=>(r.pageErrors??=[]).push(e.message));const base=()=>'/api/projects/'+r.project+'/requirement-space';
++ const trial=async()=>{const res=await fetch(app.baseUrl+base()+'/trials');return res.ok?res.json():null};
++ async function settle(){await page.waitForTimeout(800);while(pending&&Date.now()-start-r.wait<limit.ms)await page.waitForTimeout(500);await page.waitForTimeout(400)}
++ return {app,page,browser,trial,settle,async close(){await browser.close();await app.close()}}}
++export async function runStudio(r,ask,amend){const {page,app,trial,settle,close}=await open(r);const snap=async label=>{fs.mkdirSync(file('shots'),{recursive:true});await page.screenshot({path:file('shots',r.run+'-'+label+'.png')})};
++ const conversation=async button=>{const resp=page.waitForResponse(v=>v.request().method()==='POST'&&v.url().endsWith('/conversation'),{timeout:r.limit.ms});await button.click();const res=await resp;r.project=res.url().split('/api/projects/')[1].split('/')[0];const t=(await res.json()).turn;const x=t?.result;if(t?.status==='prototype')r.firstReadyMs=Date.now()-Date.parse(r.at)-r.wait;const round={at:now(),http:res.status(),status:t?.status,code:x?.code,readiness:x?.readiness,questions:x?.intake?.questions??x?.questions,keys:Object.keys(x??{})};(r.turns??=[]).push(round);return round};
++ try{if(!r.from){await page.goto(app.baseUrl+'/?lang=zh-CN');await page.getByTestId('studio-start-input').fill(r.prompt);const t=await conversation({click:()=>page.getByTestId('studio-start-input').press('Control+Enter')});
++ if(t.questions?.length&&t.status!=='prototype'){
++ await snap('card');const card=page.getByTestId('studio-intake-card');await card.waitFor();const answers=await ask(t.questions);
++ for(const [i,q] of t.questions.entries()){const option=q.options?.find(o=>(o.text??o.label)===answers[i]);const custom=card.getByText('自己填写',{exact:true}).filter({visible:true});if(option)await card.locator('[data-option-id="'+option.id+'"]:visible').check();else{if(await custom.count())await custom.first().click();await card.locator('textarea:visible').fill(answers[i]);}if(i+1<answers.length)await card.getByRole('button',{name:'下一题'}).click()}
++ await conversation(page.getByTestId('studio-intake-submit'));}
++ }else{await page.goto(app.baseUrl+'/?lang=zh-CN&project='+r.project);await amend({page,app,r,trial,settle,snap,ask})}
++ await settle();if(r.turns?.at(-1)?.status==='prototype')await page.locator('.studio-bp[aria-busy=false]').waitFor({timeout:12000}).catch(()=>{});
++ }catch(e){r.error=e.message.slice(0,320)}finally{try{await settle();r.visible=await page.locator('body').innerText();await snap('end');if(r.project){const t=await trial();if(t&&t.working){put('trials/'+r.run+'.json',t);r.title=t.title;r.surface=t.surface?.plan?.kind;r.commands=t.commands?.map(c=>[c.name,c.inputs?.map(i=>i.name)])}}}finally{await close()}}}
+
+--- proposal\evidence\2026-12-19-heldout\direct.mjs
++++ proposal\evidence\2026-12-19-heldout\direct.mjs
+@@ -0,0 +1,14 @@
++import fs from 'node:fs';import path from 'node:path';import {randomUUID} from 'node:crypto';import {createDeepSeekAdapter} from '../../../tmp/loop19/heldout-product/code/agent-v1/server/harness/deepseek-adapter.mjs';
++import {sdk,rules,follow,hash,line,file,now,data} from './base.mjs';
++export async function direct(r,ask){
++ const w=path.join(data,'direct',r.run),workspaceDir=path.join(w,'work'),homeDir=path.join(w,'home');fs.mkdirSync(homeDir,{recursive:true});
++ if(r.from){fs.cpSync(path.join(data,'direct',r.from,'work'),workspaceDir,{recursive:true,filter:p=>!fs.lstatSync(p).isSymbolicLink()&&!path.basename(p).startsWith('.env')})}else fs.mkdirSync(workspaceDir);
++ const prompt=r.prompt+'\n'+(r.from?follow:rules);const controller=new AbortController(),limit=r.limit;const conf=sdk(limit.ms+300000);const a=createDeepSeekAdapter(conf);const start=Date.now();r.toolCalls=0;r.model=conf.model;r.effort=conf.reasoningEffort;
++ const check=()=>{if(r.requests.length>=limit.calls||r.requests.reduce((n,q)=>n+(q.total??30000),0)>=limit.tokens||Date.now()-start-r.wait>=limit.ms){r.cut=true;controller.abort()}};const timer=setInterval(check,750);
++ try{const result=await a.run({sessionId:randomUUID(),workspaceDir,homeDir,prompt,signal:controller.signal,onEvent(evt){const ev=evt.params?.event;if(ev?.type==='tool/call')r.toolCalls++;if(ev?.type!=='assistant/message')return;
++ const u=ev.data.usage??{},input=u.prompt_tokens??u.input_tokens??u.inputTokens,output=u.completion_tokens??u.output_tokens??u.outputTokens,total=u.total_tokens??u.totalTokens??(Number.isFinite(input+output)?input+output:null);
++ const row={at:now(),input,output,total,usage:u,tools:r.toolCalls,model:ev.data.message?.model??conf.model};r.requests.push(row);line('live/'+r.run+'.jsonl',row);check()},
++ onQuestion:async(q,{signal})=>{const answers=await ask(q.questions.map(i=>({text:i.question,options:i.options?.map(o=>o.label)})),signal);return {answers:q.questions.map((i,j)=>({id:i.id,selected:[],custom:answers[j]}))}}});
++ r.finish=result.finishReason;r.termination=result.terminationConfirmed;r.final=result.finalResponse;
++ }catch(e){r.error=e.code??e.name;r.termination=e.terminationConfirmed}finally{clearInterval(timer);r.files=fs.readdirSync(workspaceDir);const index=path.join(workspaceDir,'index.html');if(fs.existsSync(index)&&fs.lstatSync(index).isFile()){r.html=hash(index);fs.mkdirSync(file('artifacts'),{recursive:true});fs.copyFileSync(index,file('artifacts',r.run+'.html'),fs.constants.COPYFILE_EXCL)}}
++}

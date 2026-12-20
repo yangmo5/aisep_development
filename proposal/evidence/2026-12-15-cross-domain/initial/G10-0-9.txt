@@ -1,0 +1,247 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Offline shared proof review for art director and client",
+    "summary": "An offline tool on one shared computer for the art director and client to mark issues on sample proofs, write revision comments, and confirm proof versions.",
+    "domain": "Product-image proof review",
+    "scope": {
+      "description": "The Product-image proof-review tool runs offline on one shared computer where the art director and client register proof versions and record issue marks, revision comments, and confirmations."
+    },
+    "entities": [
+      {
+        "id": "entity.proofVersion",
+        "name": "Proof versions",
+        "fields": [
+          {
+            "id": "proofVersion.rows",
+            "name": "Registered proof versions",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "proofId",
+                  "name": "Proof identifier",
+                  "type": "text"
+                },
+                {
+                  "id": "versionLabel",
+                  "name": "Version label",
+                  "type": "text"
+                },
+                {
+                  "id": "proofFile",
+                  "name": "Local proof file reference",
+                  "type": "text"
+                },
+                {
+                  "id": "registeredByActorId",
+                  "name": "Registering actor",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.issueMark",
+        "name": "Issue marks",
+        "fields": [
+          {
+            "id": "issueMark.rows",
+            "name": "Recorded issue marks",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "proofId",
+                  "name": "Proof identifier",
+                  "type": "text"
+                },
+                {
+                  "id": "versionLabel",
+                  "name": "Version label",
+                  "type": "text"
+                },
+                {
+                  "id": "region",
+                  "name": "Marked proof region",
+                  "type": "text"
+                },
+                {
+                  "id": "actorId",
+                  "name": "Marking actor",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.revisionComment",
+        "name": "Revision comments",
+        "fields": [
+          {
+            "id": "revisionComment.rows",
+            "name": "Recorded revision comments",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "proofId",
+                  "name": "Proof identifier",
+                  "type": "text"
+                },
+                {
+                  "id": "versionLabel",
+                  "name": "Version label",
+                  "type": "text"
+                },
+                {
+                  "id": "commentText",
+                  "name": "Revision comment",
+                  "type": "text"
+                },
+                {
+                  "id": "actorId",
+                  "name": "Commenting actor",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.versionConfirmation",
+        "name": "Version confirmations",
+        "fields": [
+          {
+            "id": "versionConfirmation.rows",
+            "name": "Recorded version confirmations",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "proofId",
+                  "name": "Proof identifier",
+                  "type": "text"
+                },
+                {
+                  "id": "versionLabel",
+                  "name": "Version label",
+                  "type": "text"
+                },
+                {
+                  "id": "actorId",
+                  "name": "Confirming actor",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.art-director",
+        "name": "Art director"
+      },
+      {
+        "id": "role.client",
+        "name": "Client"
+      }
+    ],
+    "policyFacts": [
+      {
+        "name": "offline-operation",
+        "value": true,
+        "sourceId": "source.user.1"
+      }
+    ],
+    "holes": [],
+    "notes": [
+      "Selection keys: `proofId` and `versionLabel` are stored text columns identifying a proof version; actions and queries compare them exactly without trimming, case folding, or format changes. Registered versions are append-only.",
+      "Attribution: `actorId` in issue marks, revision comments, and confirmations comes from the trusted authenticated execution identity, never from a caller input or provenance text. The art director and client may use the same computer while retaining distinct identities.",
+      "Issue-mark encoding: `region` is text recorded exactly as supplied; no coordinate syntax, normalization, nonblank rule, or length constraint is added.",
+      "Revision-comment encoding: `commentText` is stored exactly as supplied with no added nonblank, format, or length rule.",
+      "Offline boundary: `offline-operation` is true; proof records, marks, comments, confirmations, and local `proofFile` references stay local. No remote effect or online service is part of the workflow.",
+      "Lifecycle and readback: a mark, comment, or confirmation is saved only for an existing `proofId` plus `versionLabel` pair. No aggregate confirmation status is derived, so each participant's confirmation remains visible.",
+      "Role labels are English display metadata only; no caller-supplied role string or categorical alias is persisted, and no stored categorical literal requires alias mapping."
+    ],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "After we finish shooting one set (\"一组\") of product images, the art director (\"美术指导\") and the client (\"客户\") must use one and the same computer (\"同一台电脑\") to circle or mark issues on the sample proofs (\"圈问题\"), write revision comments (\"写修改意见\"), and confirm the version (\"确认版本\"); we want to make a small offline tool (\"离线的小工具\") that operates without network connectivity or an online service.",
+        "objectRefs": [
+          "role.art-director",
+          "role.client",
+          "action.proof.registerVersion",
+          "action.proof.addIssueMark",
+          "action.proof.addRevisionComment",
+          "action.proof.confirmVersion",
+          "query.proof.versions",
+          "query.proof.issueMarks",
+          "query.proof.revisionComments",
+          "query.proof.confirmations",
+          "entity.proofVersion",
+          "entity.issueMark",
+          "entity.revisionComment",
+          "entity.versionConfirmation",
+          "offline-operation"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.proof-review",
+      "actionIds": [
+        "action.proof.registerVersion",
+        "action.proof.addIssueMark",
+        "action.proof.addRevisionComment",
+        "action.proof.confirmVersion"
+      ],
+      "queryIds": [
+        "query.proof.versions",
+        "query.proof.issueMarks",
+        "query.proof.revisionComments",
+        "query.proof.confirmations"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.54"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.proof-review",
+      "invariantIds": [
+        "invariant.proof.linked-version-exists",
+        "invariant.proof.actor-attributed",
+        "invariant.proof.versions-retained"
+      ],
+      "scenarioIds": [
+        "scenario.proof.shared-review-complete",
+        "scenario.proof.confirmation-requires-version",
+        "scenario.proof.version-history-retained"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.54"
+      ]
+    }
+  ]
+}

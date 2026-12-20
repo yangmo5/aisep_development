@@ -1,0 +1,241 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第三十轮。专看选择多份记录参与可视对比、预览草稿、过滤列表、恢复、删除和另一个字段的数量限制。请找出已发生或很容易验证的错误，给出具体反例。
+
+--- code\agent-v1\server\core\collection-draft.mjs
++++ code\agent-v1\server\core\collection-draft.mjs
+@@ -1,2 +1,3 @@
++import {visualRequest} from '../../ui/shared/collection-view.js';
+ import {numberBinding,numberGuard} from './business-number.mjs';
+ // A compact, declarative input to the existing draft compiler. No generated code
+@@ -97,4 +98,17 @@
+   if(Object.keys(examples).length)appearance.examples=examples;
+   if(Object.keys(appearance).length)return appearance;
++}
++
++// A simultaneous display limit applies to the visible comparison only.
++// Remove just that expression from bound parsing. Keep every surrounding
++// field constraint, the original source text and all operation guards.
++function comparisonBounds(text){
++  if(!visualRequest(text)||!/(?:对比|比较|叠加|compare|overlay)/iu.test(text))return {text};
++  const limit=/(?:最多|至多)(?:可|允许)?(?:同时)?(?:勾选|选中|选择|显示|叠加|对比|比较)\s*([1-9]\d?|[一二两三四五六七八九十])\s*(?:条记录|个对象|份数据|[条项套份个种组名款家辆台只座支人])(?=[，。；、,;.!！\s]|$)|\b(?:show|compare|overlay|select)\s+(?:at most|up to)\s+([1-9]\d?)\s+(?:items|rows|entries|options|series|records)(?: at once| simultaneously)?\b/giu;
++  const limits=new Set();
++  const rest=text.replace(limit,(_,zh,en)=>{const n=zh??en;limits.add(Number(n)||'零一二三四五六七八九十'.indexOf(n.replace('两','二')));return '';});
++  if(!limits.size)return {text};
++  const [count]=limits;if(limits.size>1||count<1)invalid();
++  return {text:rest,count};
+ }
+ 
+@@ -152,5 +166,10 @@
+   if(values.conflict)invalid();
+   const result={title:label(plan.title,50),record:label(plan.record,18),fields,states,edit:values.edit??plan.edit,remove:values.remove??plan.remove};
+-  const discardedBounds=applyCollectionBounds(text,fields,plan,units);
++  const bounds=comparisonBounds(text);
++  if(bounds.count){
++    if(plan.calculation||states.length||!fields.some(f=>['integer','money','decimal'].includes(f.kind)))invalid();
++    result.compareLimit=bounds.count;
++  }
++  const discardedBounds=applyCollectionBounds(bounds.text,fields,plan,units);
+   if(discardedBounds.length)result.discardedBounds=discardedBounds;
+   if(wantsBoard(text)) {
+
+--- code\agent-v1\server\core\collection-intake.mjs
++++ code\agent-v1\server\core\collection-intake.mjs
+@@ -73,5 +73,7 @@
+       if(!projectId||!plan||(!meta.interaction&&!visualRequest(text)))return;
+       if(deferWorkspaceView&&meta.display?.visualPlan){meta.deferredView=`${text}\nInteraction design: ${meta.interaction}`;return;}
+-      const view=await makeCollectionView({projectId,basis:draftHash,request:meta.interaction?`${text}\nInteraction design: ${meta.interaction}`:text,plan,modelClient:workflow.modelClient,signal,assertCurrent});
++      const request=plan.compareLimit?`${text}\nThe host handles selection, capacity, search and editing. Only draw the comparison of all returned rows, including a compact legend. Do not repeat native controls.`:
++        meta.interaction?`${text}\nInteraction design: ${meta.interaction}`:text;
++      const view=await makeCollectionView({projectId,basis:draftHash,request,plan,modelClient:workflow.modelClient,signal,assertCurrent});
+       meta.trialView=view;meta.extractionUsage=meta.usage;meta.calls+=view.meta.calls;
+       meta.usage=mergeViewUsage(meta.extractionUsage,view.meta.usage);
+
+--- code\agent-v1\server\core\collection-view.mjs
++++ code\agent-v1\server\core\collection-view.mjs
+@@ -14,4 +14,7 @@
+   const samples={rows:[1,2].map(n=>Object.fromEntries(fields.map(f=>[f.id,f.type==='number'?n*10:f.values?.[n-1]??(f.kind==='date'?`2026-01-0${n}`:`${f.label} ${n}`)])))};
+   const semantics={fields,rows:`Each result is one ${plan.record}. Call await view.query("rows", {}) for the filtered rows. Values are already in display units; use the label and the request for units. Never divide by 100 again. Do not substitute examples for empty data. The native form and table handle all writes, search and storage. Create the requested visual or transient interaction. Buttons, changing selections, paging and local display state are fine. Never maintain a second collection, persist rows, or simulate writes. Use proportional geometry, zero baseline for bars and signed values when applicable. Allow space for labels outside the measured length. Use the latest explicit display request. Never invent extra statistics or rules.`};
++  if(plan.compareLimit){
++    semantics.rows+=` The native comparison picker has ALREADY selected at most ${plan.compareLimit} items. The host also provides the live edit form, list and all controls. Render every returned row immediately with no extra toggles, inputs, buttons, checkboxes or duplicate list. Draw the requested chart and a color legend with recognizable labels. Re-rendering happens on each draft update. Use the same scale across the series. Use a compact white canvas with labels fully inside the view, including long names. Native host handles the empty state.`;
++  }
+   if(plan.roleId)semantics.rows+=' Render only the requested extra interaction above the existing list. Do not repeat the native list, header or controls. Use flexible widths to fit desktop panes between 440 and 900 pixels wide.';
+   return {declaration,samples,semantics};
+
+--- code\agent-v1\server\core\unified-intake.mjs
++++ code\agent-v1\server\core\unified-intake.mjs
+@@ -74,5 +74,5 @@
+ For a per-parent limit use workspace (even when excess must be refused). Set workspace.capacity = {"child":"exact child record name","limit":2} using the stated positive integer only. With a different limit for each parent, replace limit with limitField = exact required integer field label on parent. Count child rows by default. To limit cumulative positive quantities instead, include sum = exact required integer quantity field label on child. For release on return/cancel include excludeFlag = exact child flag label and declare that flag with a one-way set action. Capacity metrics can include used, remaining and full. Ability to reject excess is built in, not a reason to return unsupported. Only one capacity rule. Never use a count for a time span or overlapping dates.
+ 
+-2. A personal flat list, board or simple calculator: return {"collection":{...schema below...}}. If the task needs custom presentation or temporary interactions over this list that are not native effects, include a sibling "interaction":"a concise visual and interaction design, including the controls and response for each gesture". Invent an appropriate design even if it has no conventional chart name. It will be rendered by a separate read-only view, freely using the visible rows. Native inputs and actions perform all persistent changes. No additional state, new data source, external effect or persistent edit may be delegated to the view. Do not add a custom view for ordinary forms, tables or native effects. Filter by one named field is native. Use the exact requested field label, with no interaction for exact filtering.\n`;
++2. A personal flat list, board or simple calculator: return {"collection":{...schema below...}}. If the task needs custom presentation or temporary interactions over this list that are not native effects, include a sibling "interaction":"a concise visual and interaction design, including the controls and response for each gesture". Invent an appropriate design even if it has no conventional chart name. It will be rendered by a separate read-only view, freely using the visible rows. Native inputs and actions perform all persistent changes. For a comparison plot over several selectable saved items, use a collection of named numeric fields. A simultaneous display limit is handled by the native picker, never an input field constraint. No additional state, new data source, external effect or persistent edit may be delegated to the view. Do not add a custom view for ordinary forms, tables or native effects. Filter by one named field is native. Use the exact requested field label, with no interaction for exact filtering.\n`;
+ const allocation=`
+ 3. Native resource operations are available even when a list or read-only view cannot do the task. Prefer the matching operation for these requests. Never turn enforcement into a visual warning. Only for a single operator, no additional access rules. Use exactly one:
+
+--- code\agent-v1\ui\studio\collection-prototype.js
++++ code\agent-v1\ui\studio\collection-prototype.js
+@@ -191,18 +191,19 @@
+   // Multi-field reading tools start with a form, then give the saved work
+   // the page. Keep the new-entry draft separate while editing an older row.
+-  const readable=look.mode==='journal'||look.mode==='catalog';
+-  const ui={adding:false,parked:null,reading:null,showAll:false,paste:null,selected:[],layout:plan.layout??'list',pin:null,draft:{},examples:{},edit:null,removing:null,search:'',filter:'',notice:'',focus:null,...initial};
++  const compare=Number.isSafeInteger(plan.compareLimit)&&plan.compareLimit>0?plan.compareLimit:0;
++  const readable=compare>0||look.mode==='journal'||look.mode==='catalog';
++  const ui={comparing:[],adding:false,parked:null,reading:null,showAll:false,paste:null,selected:[],layout:plan.layout??'list',pin:null,draft:{},examples:{},edit:null,removing:null,search:'',filter:'',notice:'',focus:null,...initial};
+   if(formKey)try {
+     const saved=JSON.parse(sessionStorage.getItem(formKey));sessionStorage.removeItem(formKey);
+-    if(saved?.draft && typeof saved.draft==='object')Object.assign(ui,{adding:!!saved.adding,reading:saved.reading??null,parked:saved.parked??null,showAll:!!saved.showAll,paste:saved.paste??null,draft:saved.draft,examples:saved.examples??{},edit:saved.edit,search:saved.search,filter:saved.filter,selected:Array.isArray(saved.selected)?saved.selected:[],layout:saved.layout??ui.layout,pin:saved.pin??null});
++    if(saved?.draft && typeof saved.draft==='object')Object.assign(ui,{comparing:Array.isArray(saved.comparing)?saved.comparing:[],adding:!!saved.adding,reading:saved.reading??null,parked:saved.parked??null,showAll:!!saved.showAll,paste:saved.paste??null,draft:saved.draft,examples:saved.examples??{},edit:saved.edit,search:saved.search,filter:saved.filter,selected:Array.isArray(saved.selected)?saved.selected:[],layout:saved.layout??ui.layout,pin:saved.pin??null});
+   }catch { /* Storage may be disabled. */ }
+   function snapshot(){
+     const {draft,edit,search,filter,pin,layout}=ui;
+-    return {adding:ui.adding,reading:ui.reading,parked:ui.parked,draft:{...draft},examples:{...ui.examples},edit,search,filter,showAll:ui.showAll,selected:[...ui.selected],pin,layout,paste:ui.paste};
++    return {comparing:[...ui.comparing],adding:ui.adding,reading:ui.reading,parked:ui.parked,draft:{...draft},examples:{...ui.examples},edit,search,filter,showAll:ui.showAll,selected:[...ui.selected],pin,layout,paste:ui.paste};
+   }
+   function preserveForm({keepFilters=true}={}){
+     if(!formKey)return;
+     const saved=snapshot();
+-    if(!keepFilters){saved.showAll=false;saved.search=saved.filter='';saved.selected=[];}
++    if(!keepFilters){saved.comparing=[];saved.showAll=false;saved.search=saved.filter='';saved.selected=[];}
+     sessionStorage.setItem(formKey,JSON.stringify(saved));
+   }
+@@ -223,5 +224,5 @@
+     ui.draft=ui.parked?.draft??{};ui.examples=ui.parked?.examples??{};ui.parked=null;ui.notice='';
+   }
+-  function reset() {ui.parked=null;ui.reading=null;cancelEdit();ui.showAll=false;ui.selected=[];ui.pin=null;ui.removing=null;ui.filter='';ui.search='';}
++  function reset() {ui.comparing=[];ui.parked=null;ui.reading=null;cancelEdit();ui.showAll=false;ui.selected=[];ui.pin=null;ui.removing=null;ui.filter='';ui.search='';}
+   function focusForm(){ui.focus='form';redraw();}
+   function commit(op,values) {
+@@ -531,4 +532,62 @@
+     }
+     const chart=visual&&el('div','cp-visual');
++    const picker=compare&&chart&&el('section','cp-compare');
++    let previewTimer;
++    function compareVisible(filtered){
++      clearTimeout(previewTimer);
++      const inView=new Map(filtered.map(row=>[row.rowId,row]));
++      // Selection is scoped to the current result, never a second list of records.
++      const kept=new Set((rows??[]).map(row=>row.rowId));
++      ui.comparing=[...new Set(ui.comparing)].filter(id=>kept.has(id)).slice(0,compare);
++      const shown=()=>ui.comparing.flatMap(id=>inView.has(id)?[inView.get(id)]:[]);
++      const heading=el('div','cp-compare-title'),meter=el('span'),clear=control(tr('清空选择','Clear selection'),'cp-neutral',()=>{ui.comparing=[];update();});
++      meter.setAttribute('role','status');heading.append(el('strong','',tr('勾选对比','Compare')),meter,clear);
++      const options=el('div','cp-compare-options');options.setAttribute('role','group');options.setAttribute('aria-label',tr('勾选对比','Compare'));
++      const hint=el('p','cp-compare-note');hint.setAttribute('role','status');
++      const controls=[];
++      const names=new Map();for(const r of rows)names.set(r[primary.id],(names.get(r[primary.id])??0)+1);
++      for(const row of filtered){
++        const id=row.rowId,base=display(primary,row[primary.id])||noun;
++        const name=names.get(row[primary.id])>1||!row[primary.id]?`${base} · #${rows.indexOf(row)+1}`:base;
++        const label=el('label','cp-compare-choice'),check=el('input');check.type='checkbox';check.dataset.row=String(id);
++        check.onchange=()=>{
++          if(check.checked&&ui.comparing.length<compare)ui.comparing.push(id);
++          else ui.comparing=ui.comparing.filter(key=>key!==id);
++          update();
++        };
++        controls.push({id,check});label.append(check,el('span','',name));options.append(label);
++      }
++      function draw(){
++        const selected=shown();let message='';
++        const index=selected.findIndex(r=>r.rowId===ui.edit);
++        if(index>=0){
++          try{
++            const draft={...selected[index]};
++            for(const field of fields){const node=inputs.get(field.id).input;
++              draft[field.id]=readCollectionValue(field,field.kind==='bool'?node.checked:node.value,zh);
++              checkField(field,draft[field.id]);}
++            if(fields.some(f=>f.atMost&&draft[f.id]>draft[f.atMost]))throw Error();
++            if(fields.some(f=>draft[f.id]!==selected[index][f.id])){
++              selected[index]=draft;message=tr('图中包含正在编辑的数值，尚未保存。','Previewing unsaved values.');
++            }
++          }catch{message=tr('请补全有效数值，图中暂时保留已保存的记录。','Complete the inputs. Showing saved values for now.');}
++        }else if(ui.edit!==null)message=tr('勾选正在编辑的记录，即可预览变化。','Select the record being edited to preview changes.');
++        if(!selected.length){
++          visual.clear();chart.replaceChildren();
++          if(!message)message=ui.comparing.length?tr('已选记录不在当前筛选结果内。','The chosen entries are hidden by the filter.'):tr(`最多同时对比 ${compare} 条。`,`Compare up to ${compare} entries at once.`);
++        }else void visual.show(chart,selected);
++        hint.textContent=message;hint.hidden=!message;
++      }
++      function update(){
++        for(const {id,check} of controls){check.checked=ui.comparing.includes(id);check.disabled=busy||(!check.checked&&ui.comparing.length>=compare);}
++        clear.disabled=!ui.comparing.length||busy;
++        const off=ui.comparing.length-shown().length;
++        meter.textContent=`${ui.comparing.length} / ${compare}`+(off?tr(` · ${off} 条已筛除`,` · ${off} filtered out`):'');
++        draw();
++      }
++      picker.hidden=!rows.length;picker.replaceChildren(heading,options,hint);
++      form.oninput=()=>{if(!busy&&ui.edit!==null){clearTimeout(previewTimer);previewTimer=setTimeout(()=>{if(chart.isConnected)draw();},100);}};
++      update();
++    }
+     app.append(top);
+     const choices=[];
+@@ -551,4 +610,5 @@
+     }
+     app.append(notice);if(map)app.append(map);
++    if(picker)app.append(picker);
+     if(chart){chart.dataset.testid='collection-visual';app.append(chart);}
+     app.append(list);
+@@ -562,5 +622,6 @@
+       art.toggleAttribute('hidden',hasRows&&look.mode!=='ledger'&&look.mode!=='catalog'&&look.mode!=='journal');
+       for(const {button,value,all} of choices)button.setAttribute('aria-pressed',String(all?!ui.selected.length:ui.selected.includes(value)));
+-      if(chart&&!busy&&rows)void visual.show(chart,filtered);
++      if(picker&&!busy&&rows)compareVisible(filtered);
++      else if(chart&&!busy&&rows)void visual.show(chart,filtered);
+       if(map)plotLocations(map,filtered,plot.fieldIds,primary.id,tr,id=>{
+         const item=[...list.querySelectorAll('.cp-row')].find(r=>r.dataset.key===String(id));
+
+--- code\agent-v1\ui\studio\collection-prototype.css
++++ code\agent-v1\ui\studio\collection-prototype.css
+@@ -281,2 +281,15 @@
+ .cp-app .cp-commands .cp-btn[hidden] {display:none}
+ .cp-app.cp-reading .cp-btn.cp-read:focus-visible {outline:2px solid var(--cp-accent);outline-offset:3px}
++
++.cp-app .cp-compare{padding-block:2px 10px}
++.cp-app .cp-compare-title,.cp-app .cp-compare-choice,.cp-app .cp-compare-options{display:flex;align-items:center;gap:8px}
++.cp-app .cp-compare-title{font-size:14px;margin-bottom:8px}
++.cp-app .cp-compare-title span,.cp-app .cp-compare-note{font-size:12px;color:var(--cp-muted);font-variant-numeric:tabular-nums}
++.cp-app .cp-compare-note:not([hidden]){margin-top:8px}
++.cp-app .cp-compare-title button{margin-left:auto;font-size:12px;padding:4px 10px;min-height:28px}
++.cp-app .cp-compare-options{flex-wrap:wrap;gap:6px;max-height:146px;overflow-y:auto;padding:3px}
++.cp-app .cp-compare-choice{margin:0;border:1px solid var(--cp-line);padding:7px 12px;border-radius:9px;font-size:13px;font-weight:500;color:var(--cp-ink);cursor:pointer;max-width:100%;overflow-wrap:anywhere}
++.cp-app .cp-compare-choice input{accent-color:var(--cp-accent);margin:0;flex:none;width:15px;height:15px}
++.cp-app .cp-compare-choice:has(:checked){border-color:var(--cp-accent);background:var(--cp-tint)}
++.cp-app .cp-compare-choice:has(:disabled){opacity:.54;cursor:default}
++.cp-app .cp-compare-choice:focus-within{outline:2px solid var(--cp-accent);outline-offset:1px}
+
+
+
+--- code\agent-v1\ui\studio\trial-guide.js
++++ code\agent-v1\ui\studio\trial-guide.js
+@@ -222,4 +222,5 @@
+   const actions=trial.commands.map(op=>label(op.name));
+   add(me,join(actions),'manage');
++  if(c.compareLimit)add(tr('勾选对比','Compare'),tr(`最多同时显示 ${c.compareLimit} 条，编辑时可以预览，保存后才更改记录。`,`Show up to ${c.compareLimit} entries at once. Preview edits before saving.`),'comparison');
+   const inputs=c.fields.filter(f=>f.required).map(f=>f.label);
+   if(inputs.length)add(tr('必填','Required'),join(inputs),'required');
+
+
+
+--- code\agent-v1\tests\collection-comparison.test.mjs
++++ code\agent-v1\tests\collection-comparison.test.mjs
+@@ -0,0 +1,21 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {normalizeCollection} from '../server/core/collection-draft.mjs';
++import {collectionViewContract} from '../server/core/collection-view.mjs';
++import {withUnifiedIntake} from '../server/core/unified-intake.mjs';
++const collection={title:'评估',record:'选项',fields:['名称','速度','质量','重量'].map((label,i)=>({label,kind:i?'integer':'text'})),states:[],edit:true,remove:true};
++const chart='调指标时对比雷达图形状，勾选叠加对比但最多同时显示三套。';
++const plot='做一张散点图，允许勾选，最多同时对比2项。';
++for(const [source,limit] of [[chart,3],[plot,2],['Compare items in a chart, show at most 4 items at once.',4]])test('display selection is not a field bound '+limit,()=>{
++ const result=normalizeCollection(collection,source);assert.equal(result.compareLimit,limit);assert.equal(result.fields.some(f=>f.max!==undefined),false);
++ const contract=collectionViewContract({projectId:'a',basis:'v',plan:result,request:source});assert.deepEqual(contract.declaration.commands,{});assert.match(contract.semantics.rows,/selected/i);
++});
++test('numeric field bound and display-only limit can coexist',()=>{
++ const result=normalizeCollection(collection,'重量最多20，'+plot);assert.equal(result.compareLimit,2);assert.equal(result.fields[3].max,20);
++ for(const text of ['最多保存3条记录，画散点图','画雷达图，最多同时显示三套，每天最多提交两条。','做对比图，最多同时对比3项，最多同时对比4项。'])assert.throws(()=>normalizeCollection(collection,text));
++});
++test('preserve the complete original in the RDL and hand visuals only a selection',async()=>{
++ const w=withUnifiedIntake({modelClient:{chat:async()=>({content:JSON.stringify({collection,interaction:'勾选三项对比'})})},prepareIntake:async p=>({fallback:p.shortcut?.reason})},{});
++ const intake=await w.prepareIntake({text:chart});assert.equal(intake.receipt?.kind,'unified',JSON.stringify(intake));
++ const built=await w.draft({text:chart,sourceBundle:{userMessages:[chart]}});assert.equal(built.draft.inputText,chart);assert.equal(built.meta.collection.compareLimit,3);
++});

@@ -1,0 +1,135 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Family vehicle fueling and maintenance logbook",
+    "scope": {
+      "description": "Family Vehicle Logbook is a local desktop model for one family vehicle, covering fueling and maintenance records plus derived cost-per-kilometre and next-maintenance-distance readouts without internet."
+    },
+    "entities": [
+      {
+        "id": "entity.vehicle.logbook",
+        "name": "Family vehicle logbook",
+        "fields": [
+          {
+            "id": "field.vehicle.fuelingRecords",
+            "name": "Fueling records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "fuelOdometerKm",
+                  "name": "Odometer at fueling",
+                  "type": "integer",
+                  "unit": "km"
+                },
+                {
+                  "id": "fuelCost",
+                  "name": "Fueling cost",
+                  "type": "integer",
+                  "unit": "monetary unit"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.vehicle.maintenanceRecords",
+            "name": "Maintenance records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "maintenanceOdometerKm",
+                  "name": "Odometer at maintenance",
+                  "type": "integer",
+                  "unit": "km"
+                },
+                {
+                  "id": "maintenanceCost",
+                  "name": "Maintenance cost",
+                  "type": "integer",
+                  "unit": "monetary unit"
+                },
+                {
+                  "id": "nextMaintenanceIntervalKm",
+                  "name": "Distance to next maintenance",
+                  "type": "integer",
+                  "unit": "km"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "policyFacts": [
+      {
+        "name": "offline-operation-required",
+        "value": true,
+        "sourceId": "source.user.1"
+      }
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "notes": [
+      "Boundary: one singleton family-vehicle logbook stored locally on the computer; all required recording and viewing operations must remain usable without a network connection.",
+      "Fueling and maintenance entries are append-only. No unique-key uniqueness or duplicate rejection is required by the source, so repeated entries are allowed.",
+      "Cost-per-kilometre proposal: sum all recorded fuel and maintenance costs and divide by the odometer span between the minimum and maximum recorded odometers; return unavailable when no positive odometer span exists.",
+      "Remaining-maintenance proposal: the latest maintenance record supplies its next-maintenance interval in km; subtract the maximum recorded odometer from that maintenance odometer plus the interval; return unavailable before any maintenance record exists.",
+      "Proposed minimal inputs are odometer and cost for fueling, and odometer, cost and next-maintenance interval for maintenance. No positivity, range, format or nonempty rule is mandated by the source.",
+      "The integer unit \"monetary unit\" is generic and does not select a particular currency. Cost and distance figures remain unavailable until sufficient recorded data exists."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "On a computer, the vehicle owner records \"加油\" and \"保养\" for \"家里一辆车\", can view at any time \"每公里花多少钱\" and \"下次保养还剩多少公里\", and the required recording and viewing functions work without an internet connection (\"不用联网\").",
+        "objectRefs": [
+          "entity.vehicle.logbook",
+          "action.vehicle.record_fueling",
+          "action.vehicle.record_maintenance",
+          "query.vehicle.cost_per_km",
+          "query.vehicle.maintenance_remaining_km",
+          "query.vehicle.record_readback",
+          "offline-operation-required"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.vehicle.logbook",
+      "actionIds": [
+        "action.vehicle.record_fueling",
+        "action.vehicle.record_maintenance"
+      ],
+      "queryIds": [
+        "query.vehicle.cost_per_km",
+        "query.vehicle.maintenance_remaining_km",
+        "query.vehicle.record_readback"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.47"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.vehicle.logbook",
+      "invariantIds": [],
+      "scenarioIds": [
+        "scenario.vehicle.record_and_view",
+        "scenario.vehicle.empty_metrics"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.47"
+      ]
+    }
+  ]
+}

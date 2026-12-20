@@ -1,0 +1,594 @@
+这是一个可直接运行的小班报名管理HTML原型，满员自动排候补，有人退出时自动按顺序补位，打开浏览器就能上手试用。
+```html
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小班报名管理</title>
+<style>
+  :root{
+    --blue:#3b6ef6;
+    --orange:#f59e0b;
+    --green:#10b981;
+    --ink:#1f2937;
+    --muted:#6b7280;
+    --line:#e5e7eb;
+    --bg:#eef2f9;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0;
+    padding:26px 16px 70px;
+    font-family:system-ui,-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    color:var(--ink);
+    background:
+      radial-gradient(1200px 600px at 8% -10%, #dbe6ff 0%, transparent 55%),
+      radial-gradient(900px 500px at 100% 0%, #e2f7ee 0%, transparent 50%),
+      var(--bg);
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:980px;margin:0 auto;}
+
+  /* ---------- 顶部 ---------- */
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px;flex-wrap:wrap;}
+  .brand{display:flex;align-items:center;gap:14px;min-width:0;}
+  .logo{
+    width:46px;height:46px;flex:none;border-radius:14px;
+    background:linear-gradient(135deg,#4f7cf7,#7c5cf7);
+    color:#fff;display:grid;place-items:center;font-size:20px;font-weight:700;
+    box-shadow:0 8px 20px rgba(79,124,247,.35);
+  }
+  h1{font-size:20px;margin:0 0 4px;letter-spacing:.2px;}
+  .sub{margin:0;font-size:13px;color:var(--muted);}
+
+  /* ---------- 卡片 ---------- */
+  .card{
+    background:#fff;border-radius:18px;padding:20px;
+    box-shadow:0 10px 30px rgba(31,41,55,.06);
+    border:1px solid rgba(229,231,235,.85);
+    margin-bottom:18px;
+  }
+  .config-row{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;}
+  .field{display:flex;flex-direction:column;gap:6px;min-width:0;}
+  .field.grow{flex:1 1 180px;}
+  .field.narrow{width:130px;flex:none;}
+  .field.status{flex:none;}
+  label{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.3px;}
+  input[type=text],input[type=number]{
+    height:42px;padding:0 12px;width:100%;
+    border:1px solid var(--line);border-radius:10px;
+    font-size:14px;font-family:inherit;color:var(--ink);background:#fbfcfe;
+    transition:border-color .15s, box-shadow .15s, background .15s;
+  }
+  input[type=text]::placeholder{color:#b6c0cf;}
+  input:focus{outline:none;border-color:#93b0fb;background:#fff;box-shadow:0 0 0 4px rgba(59,110,246,.12);}
+  input[type=number]{-moz-appearance:textfield;}
+  input[type=number]::-webkit-outer-spin-button,
+  input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
+
+  .badge{
+    display:inline-flex;align-items:center;height:42px;padding:0 16px;
+    border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap;
+  }
+  .badge.open{background:#e7f8f0;color:#0b7a55;}
+  .badge.full{background:#fdeaea;color:#b42318;}
+
+  .progress{height:8px;border-radius:99px;background:#eef1f7;margin-top:16px;overflow:hidden;}
+  .progress-bar{height:100%;width:0;border-radius:99px;transition:width .35s ease, background .35s ease;}
+
+  /* ---------- 统计 ---------- */
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px;}
+  .stat{
+    background:#fff;border-radius:14px;padding:14px 16px;
+    box-shadow:0 6px 18px rgba(31,41,55,.05);
+    border:1px solid rgba(229,231,235,.85);
+  }
+  .stat-num{font-size:26px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums;}
+  .stat-num.green{color:#059669;}
+  .stat-num.orange{color:#d97706;}
+  .stat-label{font-size:12px;color:var(--muted);margin-top:4px;}
+
+  /* ---------- 按钮 ---------- */
+  .btn{
+    border:none;border-radius:10px;font-family:inherit;font-size:14px;font-weight:600;
+    cursor:pointer;transition:transform .12s, box-shadow .15s, background .15s;
+  }
+  .btn.primary{
+    background:linear-gradient(135deg,#5b83f8,#3b6ef6);color:#fff;
+    height:42px;padding:0 26px;box-shadow:0 8px 18px rgba(59,110,246,.3);
+  }
+  .btn.primary:hover{box-shadow:0 10px 24px rgba(59,110,246,.42);}
+  .btn.primary:active{transform:translateY(1px);}
+  .btn.ghost{background:#f3f5fa;color:#475569;}
+  .btn.ghost:hover{background:#e8ecf5;}
+  .btn.sm{height:32px;padding:0 12px;font-size:12.5px;border-radius:9px;}
+  .btn.danger{background:#fef2f2;color:#dc2626;}
+  .btn.danger:hover{background:#fee2e2;}
+
+  /* ---------- 报名表单 ---------- */
+  .form-card form{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;}
+  .hint{margin:14px 0 0;font-size:12.5px;color:#9aa3b2;line-height:1.65;}
+
+  /* ---------- 列表 ---------- */
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;}
+  .card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:10px;}
+  h2{font-size:15px;margin:0;display:flex;align-items:center;gap:8px;}
+  .count{
+    font-size:12px;font-weight:700;color:var(--blue);background:#eef3ff;
+    padding:2px 9px;border-radius:99px;font-variant-numeric:tabular-nums;
+  }
+  .count.orange{color:#b45309;background:#fef3c7;}
+  .tip{font-size:12px;color:#9aa3b2;}
+
+  .list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;max-height:430px;overflow-y:auto;}
+  .list::-webkit-scrollbar{width:6px;}
+  .list::-webkit-scrollbar-thumb{background:#dbe2ee;border-radius:99px;}
+  .row{
+    display:flex;align-items:center;gap:12px;
+    padding:11px 12px;border-radius:12px;
+    background:#f8fafc;border:1px solid #eef2f7;
+    transition:background .15s, border-color .15s;
+  }
+  .row:hover{background:#f1f5fb;border-color:#e2e9f5;}
+  .num{
+    width:26px;height:26px;flex:none;border-radius:8px;display:grid;place-items:center;
+    font-size:12px;font-weight:700;color:#64748b;background:#e8eefb;
+    font-variant-numeric:tabular-nums;
+  }
+  .row.wl .num{background:#fef3c7;color:#b45309;}
+  .info{flex:1;min-width:0;}
+  .name{font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+  .meta{font-size:12px;color:#94a3b8;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .tag{
+    font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;
+    background:#e0f2fe;color:#0369a1;
+  }
+  .tag.wl{background:#fef3c7;color:#b45309;}
+  .empty{
+    padding:28px 12px;text-align:center;color:#9aa3b2;font-size:13px;
+    background:#f8fafc;border:1px dashed #e2e8f0;border-radius:12px;
+  }
+  .row.flash{animation:flash .9s ease;}
+  @keyframes flash{
+    0%{background:#dbeafe;border-color:#93c5fd;transform:scale(1.012);}
+    100%{background:#f8fafc;border-color:#eef2f7;transform:scale(1);}
+  }
+
+  /* ---------- Toast ---------- */
+  .toast-box{
+    position:fixed;top:18px;left:50%;transform:translateX(-50%);
+    display:flex;flex-direction:column;gap:8px;align-items:center;
+    z-index:99;pointer-events:none;width:min(92vw,520px);
+  }
+  .toast{
+    background:#1f2937;color:#fff;padding:11px 18px;border-radius:12px;
+    font-size:13.5px;font-weight:500;line-height:1.5;text-align:center;
+    box-shadow:0 12px 30px rgba(15,23,42,.28);
+    animation:pop .28s ease;
+  }
+  .toast.success{background:#059669;}
+  .toast.warn{background:#d97706;}
+  .toast.out{opacity:0;transform:translateY(-10px);transition:opacity .3s, transform .3s;}
+  @keyframes pop{
+    from{opacity:0;transform:translateY(-12px) scale(.96);}
+    to{opacity:1;transform:none;}
+  }
+
+  @media (max-width:760px){
+    body{padding:18px 12px 60px;}
+    .grid{grid-template-columns:1fr;}
+    .stats{grid-template-columns:repeat(2,1fr);}
+    .field.narrow{width:100%;}
+    .field.status{width:100%;}
+    .badge{width:100%;justify-content:center;}
+  }
+</style>
+</head>
+<body>
+<div class="toast-box" id="toastBox"></div>
+
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <div class="logo">班</div>
+      <div>
+        <h1 id="titleDisplay">周末少儿绘画 · 小班</h1>
+        <p class="sub">名额满后自动进入候补，有人退出立即按顺序补位</p>
+      </div>
+    </div>
+    <button type="button" class="btn ghost sm" id="resetBtn">重置示例数据</button>
+  </div>
+
+  <div class="card">
+    <div class="config-row">
+      <div class="field grow">
+        <label for="className">班级名称</label>
+        <input id="className" type="text" maxlength="24" placeholder="例如：周末少儿绘画 · 小班">
+      </div>
+      <div class="field narrow">
+        <label for="capacity">名额上限</label>
+        <input id="capacity" type="number" min="1" max="99" step="1">
+      </div>
+      <div class="field status">
+        <label>当前状态</label>
+        <span class="badge open" id="statusBadge">—</span>
+      </div>
+    </div>
+    <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="stat-num" id="statEnroll">0</div><div class="stat-label">已报名</div></div>
+    <div class="stat"><div class="stat-num" id="statCap">0</div><div class="stat-label">名额上限</div></div>
+    <div class="stat"><div class="stat-num green" id="statLeft">0</div><div class="stat-label">剩余名额</div></div>
+    <div class="stat"><div class="stat-num orange" id="statWait">0</div><div class="stat-label">候补人数</div></div>
+  </div>
+
+  <div class="card form-card">
+    <form id="enrollForm" autocomplete="off">
+      <div class="field grow">
+        <label for="nameInput">学员姓名</label>
+        <input id="nameInput" type="text" maxlength="16" placeholder="输入姓名后回车即可报名">
+      </div>
+      <div class="field grow">
+        <label for="noteInput">备注（可选）</label>
+        <input id="noteInput" type="text" maxlength="30" placeholder="如：家长联系方式 / 是否插班">
+      </div>
+      <button class="btn primary" type="submit">报名</button>
+    </form>
+    <p class="hint">名额未满时直接报名成功；名额已满时自动进入候补队列。一旦正式名单中有人退出，候补队列第一位会自动补上。</p>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="card-head">
+        <h2>正式名单 <span class="count" id="enrollCount">0/0</span></h2>
+        <span class="tip">点击「退出」可取消报名</span>
+      </div>
+      <ul class="list" id="enrolledList"></ul>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>候补队列 <span class="count orange" id="waitCount">0</span></h2>
+        <span class="tip">按加入时间排序</span>
+      </div>
+      <ul class="list" id="waitlistList"></ul>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  var KEY = 'mini-class-enroll-v1';
+  var $ = function(id){ return document.getElementById(id); };
+  var state = null;
+  var flashIds = [];
+
+  /* ---------- 工具 ---------- */
+  function uid(){
+    return Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4);
+  }
+  function esc(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
+    });
+  }
+  function pad(n){ return n < 10 ? '0' + n : '' + n; }
+  function fmt(t){
+    var d = new Date(t);
+    return (d.getMonth()+1) + '月' + d.getDate() + '日 ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  /* ---------- 存储 ---------- */
+  function save(){
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e){}
+  }
+  function load(){
+    try{
+      var raw = localStorage.getItem(KEY);
+      if(!raw) return null;
+      var s = JSON.parse(raw);
+      if(!s || !Array.isArray(s.enrolled) || !Array.isArray(s.waitlist)) return null;
+      if(typeof s.capacity !== 'number' || !(s.capacity >= 1)) s.capacity = 6;
+      s.capacity = Math.min(99, Math.max(1, Math.round(s.capacity)));
+      if(typeof s.name !== 'string') s.name = '周末少儿绘画 · 小班';
+      s.enrolled = s.enrolled.filter(function(p){ return p && p.id && p.name; });
+      s.waitlist = s.waitlist.filter(function(p){ return p && p.id && p.name; });
+      s.enrolled.forEach(function(p){ p.fromWaitlist = !!p.fromWaitlist; });
+      return s;
+    }catch(e){ return null; }
+  }
+
+  /* ---------- 示例数据 ---------- */
+  function seed(){
+    var now = Date.now();
+    var people = [
+      ['李明', '家长：李女士'],
+      ['王芳', ''],
+      ['张伟', '需准备画具'],
+      ['刘洋', ''],
+      ['陈静', '插班生'],
+      ['赵磊', '']
+    ];
+    var enrolled = people.map(function(p, i){
+      return {
+        id: uid(),
+        name: p[0],
+        note: p[1],
+        time: now - (people.length - i) * 3 * 3600 * 1000,
+        fromWaitlist: false
+      };
+    });
+    var waitlist = [
+      { id: uid(), name: '孙悦', note: '希望下周能安排上', time: now - 40 * 60 * 1000, fromWaitlist: false },
+      { id: uid(), name: '周涛', note: '', time: now - 12 * 60 * 1000, fromWaitlist: false }
+    ];
+    return { name: '周末少儿绘画 · 小班', capacity: 6, enrolled: enrolled, waitlist: waitlist };
+  }
+
+  /* ---------- Toast ---------- */
+  function toast(msg, type){
+    var box = $('toastBox');
+    var div = document.createElement('div');
+    div.className = 'toast' + (type ? ' ' + type : '');
+    div.textContent = msg;
+    box.appendChild(div);
+    setTimeout(function(){
+      div.classList.add('out');
+      setTimeout(function(){ if(div.parentNode) div.parentNode.removeChild(div); }, 320);
+    }, 2800);
+  }
+
+  /* ---------- 渲染 ---------- */
+  function render(){
+    var cap = state.capacity;
+    var en = state.enrolled.length;
+    var wl = state.waitlist.length;
+    var left = Math.max(0, cap - en);
+
+    if (document.activeElement !== $('className')) $('className').value = state.name;
+    if (document.activeElement !== $('capacity')) $('capacity').value = cap;
+    $('titleDisplay').textContent = state.name || '未命名班级';
+
+    $('statEnroll').textContent = en;
+    $('statCap').textContent = cap;
+    $('statLeft').textContent = left;
+    $('statWait').textContent = wl;
+    $('enrollCount').textContent = en + '/' + cap;
+    $('waitCount').textContent = wl;
+
+    var bar = $('progressBar');
+    bar.style.width = (cap > 0 ? Math.min(100, en / cap * 100) : 0) + '%';
+    bar.style.background = en >= cap
+      ? 'linear-gradient(90deg,#fbbf24,#ef4444)'
+      : 'linear-gradient(90deg,#34d399,#3b82f6)';
+
+    var badge = $('statusBadge');
+    if (en >= cap){
+      badge.className = 'badge full';
+      badge.textContent = wl > 0 ? ('已满员 · ' + wl + ' 人候补') : '名额已满';
+    } else {
+      badge.className = 'badge open';
+      badge.textContent = '剩余 ' + left + ' 个名额';
+    }
+
+    // 正式名单
+    if (state.enrolled.length === 0){
+      $('enrolledList').innerHTML = '<li class="empty">还没有人报名，请在上方输入姓名报名</li>';
+    } else {
+      $('enrolledList').innerHTML = state.enrolled.map(function(p, i){
+        var flash = flashIds.indexOf(p.id) >= 0 ? ' flash' : '';
+        return '<li class="row' + flash + '" data-id="' + p.id + '">' +
+          '<span class="num">' + (i + 1) + '</span>' +
+          '<div class="info">' +
+            '<div class="name">' + esc(p.name) + (p.fromWaitlist ? '<span class="tag">候补补位</span>' : '') + '</div>' +
+            '<div class="meta">' + (p.note ? esc(p.note) + ' · ' : '') + fmt(p.time) + ' 报名</div>' +
+          '</div>' +
+          '<button type="button" class="btn ghost sm danger" data-action="withdraw" data-id="' + p.id + '">退出</button>' +
+        '</li>';
+      }).join('');
+    }
+
+    // 候补队列
+    if (state.waitlist.length === 0){
+      $('waitlistList').innerHTML = '<li class="empty">暂无候补，名额满员后新报名会自动排到这里</li>';
+    } else {
+      $('waitlistList').innerHTML = state.waitlist.map(function(p, i){
+        var flash = flashIds.indexOf(p.id) >= 0 ? ' flash' : '';
+        return '<li class="row wl' + flash + '" data-id="' + p.id + '">' +
+          '<span class="num">' + (i + 1) + '</span>' +
+          '<div class="info">' +
+            '<div class="name">' + esc(p.name) + '<span class="tag wl">候补第 ' + (i + 1) + ' 位</span></div>' +
+            '<div class="meta">' + (p.note ? esc(p.note) + ' · ' : '') + fmt(p.time) + ' 加入候补</div>' +
+          '</div>' +
+          '<button type="button" class="btn ghost sm" data-action="unwait" data-id="' + p.id + '">取消</button>' +
+        '</li>';
+      }).join('');
+    }
+
+    flashIds = [];
+  }
+
+  /* ---------- 核心逻辑 ---------- */
+  function enroll(name, note){
+    var item = { id: uid(), name: name, note: note, time: Date.now(), fromWaitlist: false };
+    var msg, type;
+
+    if (state.enrolled.length < state.capacity){
+      state.enrolled.push(item);
+      flashIds.push(item.id);
+      var left = state.capacity - state.enrolled.length;
+      msg = '「' + name + '」报名成功' + (left > 0 ? '，还剩 ' + left + ' 个名额' : '，名额刚好用满');
+      type = 'success';
+    } else {
+      state.waitlist.push(item);
+      flashIds.push(item.id);
+      msg = '名额已满，「' + name + '」进入候补队列，排在第 ' + state.waitlist.length + ' 位';
+      type = 'warn';
+    }
+
+    save();
+    render();
+    toast(msg, type);
+  }
+
+  function withdraw(id){
+    var idx = -1;
+    for (var i = 0; i < state.enrolled.length; i++){
+      if (state.enrolled[i].id === id){ idx = i; break; }
+    }
+    if (idx < 0) return;
+
+    var person = state.enrolled.splice(idx, 1)[0];
+    var promoted = null;
+
+    if (state.waitlist.length > 0){
+      promoted = state.waitlist.shift();
+      promoted.fromWaitlist = true;
+      state.enrolled.push(promoted);
+      flashIds.push(promoted.id);
+    }
+
+    save();
+    render();
+
+    if (promoted){
+      toast('「' + person.name + '」已退出，候补第 1 位「' + promoted.name + '」自动补位成功', 'success');
+    } else {
+      toast('「' + person.name + '」已退出，空出 1 个名额', 'info');
+    }
+  }
+
+  function cancelWait(id){
+    var idx = -1;
+    for (var i = 0; i < state.waitlist.length; i++){
+      if (state.waitlist[i].id === id){ idx = i; break; }
+    }
+    if (idx < 0) return;
+    var person = state.waitlist.splice(idx, 1)[0];
+    save();
+    render();
+    toast('已取消「' + person.name + '」的候补', 'info');
+  }
+
+  function setCapacity(cap){
+    var old = state.capacity;
+    if (cap === old) return;
+    state.capacity = cap;
+
+    if (cap > old){
+      var promoted = [];
+      while (state.enrolled.length < cap && state.waitlist.length > 0){
+        var p = state.waitlist.shift();
+        p.fromWaitlist = true;
+        state.enrolled.push(p);
+        flashIds.push(p.id);
+        promoted.push(p.name);
+      }
+      save();
+      render();
+      if (promoted.length > 0){
+        toast('名额增加到 ' + cap + '，' + promoted.join('、') + ' 已从候补自动补入', 'success');
+      } else {
+        toast('名额已调整为 ' + cap, 'info');
+      }
+    } else {
+      var overflow = state.enrolled.length > cap ? state.enrolled.splice(cap) : [];
+      if (overflow.length > 0){
+        var names = [];
+        overflow.forEach(function(p){
+          p.fromWaitlist = false;
+          flashIds.push(p.id);
+          names.push(p.name);
+        });
+        // 保持原有顺序，插入候补队首
+        Array.prototype.unshift.apply(state.waitlist, overflow);
+        save();
+        render();
+        toast('名额缩减到 ' + cap + '，' + names.join('、') + ' 已转入候补队首', 'warn');
+      } else {
+        save();
+        render();
+        toast('名额已调整为 ' + cap, 'info');
+      }
+    }
+  }
+
+  /* ---------- 事件绑定 ---------- */
+  $('enrollForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    var nameEl = $('nameInput');
+    var noteEl = $('noteInput');
+    var name = nameEl.value.trim();
+    var note = noteEl.value.trim();
+    if (!name){
+      toast('请先输入学员姓名', 'warn');
+      nameEl.focus();
+      return;
+    }
+    enroll(name, note);
+    nameEl.value = '';
+    noteEl.value = '';
+    nameEl.focus();
+  });
+
+  $('enrolledList').addEventListener('click', function(e){
+    var btn = e.target.closest('button[data-action="withdraw"]');
+    if (btn) withdraw(btn.getAttribute('data-id'));
+  });
+
+  $('waitlistList').addEventListener('click', function(e){
+    var btn = e.target.closest('button[data-action="unwait"]');
+    if (btn) cancelWait(btn.getAttribute('data-id'));
+  });
+
+  $('className').addEventListener('input', function(e){
+    state.name = e.target.value;
+    $('titleDisplay').textContent = state.name || '未命名班级';
+    save();
+  });
+
+  $('capacity').addEventListener('change', function(e){
+    var v = parseInt(e.target.value, 10);
+    if (isNaN(v)) v = state.capacity;
+    v = Math.min(99, Math.max(1, v));
+    e.target.value = v;
+    setCapacity(v);
+  });
+
+  $('resetBtn').addEventListener('click', function(){
+    if (!window.confirm('确定要重置为示例数据吗？当前的报名与候补记录会被清空。')) return;
+    state = seed();
+    save();
+    render();
+    toast('已重置为示例数据', 'info');
+  });
+
+  /* ---------- 启动 ---------- */
+  state = load() || seed();
+  render();
+  save();
+})();
+</script>
+</body>
+</html>
+```
+### 玩法与操作说明
+
+这个报名工具把名额和候补用两条队列管得明明白白。
+
+- **报名与候补**：名额未满时，输入姓名直接报名成功并显示剩余名额；名额已满时，自动排入候补队列。每次报名或候补都有顶部提示。
+- **退出与自动补位**：正式名单中点击“退出”，系统立即把候补队列第一位补入正式名单，并弹出补位成功提示；候补中点击“取消”可移出队列。
+- **名额调整**：改名额上限时，增加会自动从候补补入，减少会把多出来的人按顺序转入候补队首。
+- **实时状态**：顶部进度条、统计卡片和状态徽章随操作即时变化，所有数据存在浏览器本地，刷新或关闭页面后不会丢失。
+
+直接打开HTML文件就能使用，默认有示例数据方便体验。
+---
+
+**优化建议：** 如果想把默认的示例学员和候补成员换成真实名单，可以在脚本中搜索“示例数据”那段，按现有格式修改姓名、备注即可，其他逻辑不用动。

@@ -1,0 +1,6 @@
+import {audit} from './audit.mjs';
+const tasks={
+ U3:async({p,root,fill,snap,reload,idle,log})=>{for(const [name,limit,b] of [['深蓝牛仔','30度标准，不可烘干','桶1'],['灰色运动衫','30度标准，可烘干','桶1'],['白色真丝衬衫','只可20度手洗，禁止同红色合洗','桶2'],['红色纯棉T恤','30度标准，禁止同白色合洗','桶2']]){await fill({f1:name,f2:limit,f3:name.startsWith('白')?'手洗':'标准洗',f4:b});await root.getByRole('button',{name:'添加衣物',exact:true}).click();log.actions.push('添加衣物');await p.waitForTimeout(700);await idle();await snap('row'+log.views.length)}await reload();await snap('reopen')},
+ E2:async({fill,click,snap,reload,get})=>{await fill({account:'居民甲新户',lawyer:'李律师',initial:2,balance:2});await click('reg-save');await snap('before');if(await get('reg-log-submit').isVisible()){await click('reg-log-submit');await snap('redeem');await click('reg-log-submit');await snap('again');await click('reg-log-submit');await snap('excess')}await reload();await snap('reopen')},
+ E3:async({fill,click,snap,reload,get})=>{await fill({partName:'绿萝',quantity:5,price:12});await click('job-stock');await fill({customer:'甲单位',asset:'前台',issue:'绿萝一盆'});await click('job-register');await snap('order');await fill({units:1});await click('job-issue');await snap('issue');await reload();await snap('reopen')}
+};await Promise.all(process.argv.slice(2).map(k=>audit(k,tasks[k.slice(0,2)])));

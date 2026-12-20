@@ -1,0 +1,2486 @@
+{
+  "tag": "price3",
+  "source": "restore-P",
+  "pid": "p_20261219_b3a049",
+  "archive": "price1",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "key": "P",
+  "revision": "110a314cb9ef36da91e9b86539d49055b51191b154fef2ad341e7faa2ec91a42",
+  "started": "2026-12-19T19:34:35.029Z",
+  "calls": [
+    {
+      "n": 1,
+      "hash": "23d1905072cce823a78200b1a14f2bf9750755e76525f9f516daf4d3994cf0cb",
+      "kind": "Revise an existing composable business rules JSON spec according to the use",
+      "sourceHash": "23d1905072cce823a78200b1a14f2bf9750755e76525f9f516daf4d3994cf0cb",
+      "content": "{\n  \"rules\": {\n    \"title\": \"共享琴房\",\n    \"summary\": \"可预约琴房时段；到店记录实际开始，离场时按实际使用分钟数每半小时25元、不足半小时按半小时计费并结账；已结账的旧账不追溯调整，之前未结账的离场按新价计费；每次离场后自动留出5分钟清扫且不计费，清扫结束前不可预约；提前离场后，清扫结束起的剩余时段可再次预约。\",\n    \"roles\": [\"使用者\"],\n    \"tables\": [\n      {\n        \"key\": \"bookings\",\n        \"label\": \"预约\",\n        \"fields\": [\n          {\"key\": \"date\", \"label\": \"日期\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"startMin\", \"label\": \"预约开始（当日分钟数，如540=09:00）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"endMin\", \"label\": \"预约结束（当日分钟数）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"已预约\"},\n          {\"key\": \"actualStartMin\", \"label\": \"实际开始（当日分钟数）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"actualEndMin\", \"label\": \"实际离场（当日分钟数）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"cleanUntilMin\", \"label\": \"清扫结束（当日分钟数）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"fee\", \"label\": \"费用（元）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"booker\", \"label\": \"预约人\", \"type\": \"text\", \"default\": \"\"}\n        ],\n        \"read\": [\"使用者\"]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"reserve\",\n        \"label\": \"预约时段\",\n        \"roles\": [\"使用者\"],\n        \"inputs\": [\n          {\"key\": \"date\", \"label\": \"日期\", \"type\": \"text\"},\n          {\"key\": \"startMin\", \"label\": \"预约开始（当日分钟数）\", \"type\": \"integer\"},\n          {\"key\": \"endMin\", \"label\": \"预约结束（当日分钟数）\", \"type\": \"integer\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(date)\", \"message\": \"请填写日期。\"},\n          {\"when\": \"startMin >= 0 && startMin < 1440 && endMin > startMin && endMin <= 1440\", \"message\": \"预约时间需在当天内且结束晚于开始。\"},\n          {\"when\": \"every(bookings, b => b.date != date || (if(b.status == '已结账', b.cleanUntilMin, b.endMin + 5) <= startMin || b.startMin >= endMin + 5))\", \"message\": \"该时段与已有预约或清扫时间冲突。\"}\n        ],\n        \"effects\": [\n          {\"op\": \"insert\", \"table\": \"bookings\", \"values\": {\"date\": \"date\", \"startMin\": \"startMin\", \"endMin\": \"endMin\", \"status\": \"'已预约'\", \"actualStartMin\": 0, \"actualEndMin\": 0, \"cleanUntilMin\": 0, \"fee\": 0, \"booker\": \"actorId\"}}\n        ]\n      },\n      {\n        \"key\": \"start\",\n        \"label\": \"到店开始\",\n        \"roles\": [\"使用者\"],\n        \"inputs\": [\n          {\"key\": \"bookingId\", \"label\": \"预约记录\", \"type\": \"text\", \"ref\": \"bookings\"},\n          {\"key\": \"actualStartMin\", \"label\": \"实际开始（当日分钟数）\", \"type\": \"integer\"}\n        ],\n        \"let\": {\n          \"curStatus\": \"find(bookings, r => r.id == bookingId).status\",\n          \"curBooker\": \"find(bookings, r => r.id == bookingId).booker\",\n          \"plannedStart\": \"find(bookings, r => r.id == bookingId).startMin\",\n          \"plannedEnd\": \"find(bookings, r => r.id == bookingId).endMin\"\n        },\n        \"checks\": [\n          {\"when\": \"curStatus == '已预约'\", \"message\": \"只有已预约的时段可以开始使用。\"},\n          {\"when\": \"curBooker == actorId\", \"message\": \"只能由预约人本人开始使用。\"},\n          {\"when\": \"actualStartMin >= plannedStart && actualStartMin < plannedEnd\", \"message\": \"实际开始需在预约时段内且早于预约结束。\"}\n        ],\n        \"effects\": [\n          {\"op\": \"update\", \"table\": \"bookings\", \"where\": \"id == bookingId\", \"set\": {\"status\": \"'使用中'\", \"actualStartMin\": \"actualStartMin\"}}\n        ]\n      },\n      {\n        \"key\": \"leave\",\n        \"label\": \"离场结账\",\n        \"roles\": [\"使用者\"],\n        \"inputs\": [\n          {\"key\": \"bookingId\", \"label\": \"预约记录\", \"type\": \"text\", \"ref\": \"bookings\"},\n          {\"key\": \"leaveMin\", \"label\": \"实际离场（当日分钟数）\", \"type\": \"integer\"}\n        ],\n        \"let\": {\n          \"curStatus\": \"find(bookings, r => r.id == bookingId).status\",\n          \"curBooker\": \"find(bookings, r => r.id == bookingId).booker\",\n          \"curDate\": \"find(bookings, r => r.id == bookingId).date\",\n          \"curPlannedStart\": \"find(bookings, r => r.id == bookingId).startMin\",\n          \"fee\": \"divCeil(leaveMin - find(bookings, r => r.id == bookingId).actualStartMin, 30) * 25\",\n          \"cleanUntil\": \"leaveMin + 5\"\n        },\n        \"checks\": [\n          {\"when\": \"curStatus == '使用中'\", \"message\": \"只有使用中的预约可以离场结账。\"},\n          {\"when\": \"curBooker == actorId\", \"message\": \"只能由预约人本人结账。\"},\n          {\"when\": \"leaveMin > find(bookings, r => r.id == bookingId).actualStartMin && leaveMin <= 1440\", \"message\": \"离场时间需晚于实际开始且在当天内。\"},\n          {\"when\": \"every(bookings, b => b.id == bookingId || b.date != curDate || (if(b.status == '已结账', b.cleanUntilMin, b.endMin + 5) <= curPlannedStart || b.startMin >= leaveMin + 5))\", \"message\": \"离场后5分钟清扫会与下一预约冲突，不能超时占用。\"}\n        ],\n        \"effects\": [\n          {\"op\": \"update\", \"table\": \"bookings\", \"where\": \"id == bookingId\", \"set\": {\"status\": \"'已结账'\", \"actualEndMin\": \"leaveMin\", \"cleanUntilMin\": \"cleanUntil\", \"fee\": \"fee\"}}\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"feeRule\",\n        \"label\": \"已结账费用为正且离场晚于开始；历史费率不追溯校验\",\n        \"when\": \"every(bookings, b => b.status != '已结账' || (b.fee > 0 && b.actualEndMin > b.actualStartMin))\"\n      },\n      {\n        \"key\": \"cleaningRule\",\n        \"label\": \"离场后立即清扫5分钟且清扫不计费\",\n        \"when\": \"every(bookings, b => b.status != '已结账' || b.cleanUntilMin == b.actualEndMin + 5)\"\n      },\n      {\n        \"key\": \"noOverlap\",\n        \"label\": \"同一琴房的预约、使用与清扫时段不重叠\",\n        \"when\": \"every(bookings, a => every(bookings, b => a.id == b.id || a.date != b.date || if(a.status == '已结账', a.cleanUntilMin, a.endMin + 5) <= b.startMin || if(b.status == '已结账', b.cleanUntilMin, b.endMin + 5) <= a.startMin))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"使用45分钟按2个半小时档计费（新价25元/半小时），提前离场并释放清扫后的剩余时段\",\n        \"steps\": [\n          {\"action\": \"reserve\", \"input\": {\"id\": \"b1\", \"date\": \"2026-05-01\", \"startMin\": 540, \"endMin\": 600}, \"expect\": \"allowed\"},\n          {\"action\": \"start\", \"input\": {\"bookingId\": \"b1\", \"actualStartMin\": 540}, \"expect\": \"allowed\"},\n          {\"action\": \"leave\", \"input\": {\"bookingId\": \"b1\", \"leaveMin\": 585}, \"expect\": \"allowed\"},\n          {\"action\": \"reserve\", \"input\": {\"id\": \"b2\", \"date\": \"2026-05-01\", \"startMin\": 590, \"endMin\": 610}, \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"超时离场会侵占下一预约的5分钟清扫时间，因此拒绝结账\",\n        \"steps\": [\n          {\"action\": \"reserve\", \"input\": {\"id\": \"b1\", \"date\": \"2026-05-01\", \"startMin\": 540, \"endMin\": 600}, \"expect\": \"allowed\"},\n          {\"action\": \"reserve\", \"input\": {\"id\": \"b2\", \"date\": \"2026-05-01\", \"startMin\": 605, \"endMin\": 665}, \"expect\": \"allowed\"},\n          {\"action\": \"start\", \"input\": {\"bookingId\": \"b1\", \"actualStartMin\": 540}, \"expect\": \"allowed\"},\n          {\"action\": \"leave\", \"input\": {\"bookingId\": \"b1\", \"leaveMin\": 620}, \"expect\": \"denied\"}\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 0
+    }
+  ],
+  "liveCalls": 0,
+  "unexpected": 0,
+  "approved": false,
+  "steps": [
+    {
+      "op": "reserve",
+      "side": "main",
+      "world": "3264c475de1d5b34f4cb8de1f0c93cfc87df89049a4268da35e4c5c9ad854585",
+      "revision": 1,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "id": "U-902",
+        "date": "2026-12-20",
+        "startMin": 840,
+        "endMin": 930
+      },
+      "result": {
+        "id": "change.1",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:35.523Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.reserve",
+        "label": "预约时段",
+        "status": "allowed",
+        "before": "ecdf65c88a715290f5dc7026499b97b476874d7c85ea3d18a77c5ee1e89bc7b7",
+        "after": "3264c475de1d5b34f4cb8de1f0c93cfc87df89049a4268da35e4c5c9ad854585",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "start",
+      "side": "main",
+      "world": "416b25e24cdf8eabaa744f6e1dbb33c3f38d7e60f36a02f2d26c5dd36786830f",
+      "revision": 2,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "使用中",
+          "actualStartMin": 840,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "bookingId": "U-902",
+        "actualStartMin": 840
+      },
+      "result": {
+        "id": "change.2",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:36.059Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.start",
+        "label": "到店开始",
+        "status": "allowed",
+        "before": "3264c475de1d5b34f4cb8de1f0c93cfc87df89049a4268da35e4c5c9ad854585",
+        "after": "416b25e24cdf8eabaa744f6e1dbb33c3f38d7e60f36a02f2d26c5dd36786830f",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "leave",
+      "side": "main",
+      "world": "39e9bfaff311220a2d7893e5f925f3a50f0eb298279561915fcfc863ecec03fd",
+      "revision": 3,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "bookingId": "U-902",
+        "leaveMin": 871
+      },
+      "result": {
+        "id": "change.3",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:36.244Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.leave",
+        "label": "离场结账",
+        "status": "allowed",
+        "before": "416b25e24cdf8eabaa744f6e1dbb33c3f38d7e60f36a02f2d26c5dd36786830f",
+        "after": "39e9bfaff311220a2d7893e5f925f3a50f0eb298279561915fcfc863ecec03fd",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "reserve",
+      "side": "main",
+      "world": "5645d8c939393c283855acb835cba5c8736c84cc9d2b63ed08a8299753d3f584",
+      "revision": 4,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "id": "U-907",
+        "date": "2026-12-21",
+        "startMin": 840,
+        "endMin": 930
+      },
+      "result": {
+        "id": "change.4",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:36.420Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.reserve",
+        "label": "预约时段",
+        "status": "allowed",
+        "before": "39e9bfaff311220a2d7893e5f925f3a50f0eb298279561915fcfc863ecec03fd",
+        "after": "5645d8c939393c283855acb835cba5c8736c84cc9d2b63ed08a8299753d3f584",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "start",
+      "side": "main",
+      "world": "2d5498dac1d8b350ea998c278ef0f4ab5d1efcd9294a6d2c37c0c4b569a38697",
+      "revision": 5,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "使用中",
+          "actualStartMin": 840,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "bookingId": "U-907",
+        "actualStartMin": 840
+      },
+      "result": {
+        "id": "change.5",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:36.599Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.start",
+        "label": "到店开始",
+        "status": "allowed",
+        "before": "5645d8c939393c283855acb835cba5c8736c84cc9d2b63ed08a8299753d3f584",
+        "after": "2d5498dac1d8b350ea998c278ef0f4ab5d1efcd9294a6d2c37c0c4b569a38697",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "reserve",
+      "side": "main",
+      "world": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+      "revision": 6,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "使用中",
+          "actualStartMin": 840,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "id": "U-921",
+        "date": "2026-12-22",
+        "startMin": 840,
+        "endMin": 930
+      },
+      "result": {
+        "id": "change.6",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:36.776Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.reserve",
+        "label": "预约时段",
+        "status": "allowed",
+        "before": "2d5498dac1d8b350ea998c278ef0f4ab5d1efcd9294a6d2c37c0c4b569a38697",
+        "after": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "before",
+      "side": "main",
+      "world": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+      "revision": 6,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "使用中",
+          "actualStartMin": 840,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ]
+    },
+    {
+      "op": "start",
+      "side": "new",
+      "world": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+      "revision": 7,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "使用中",
+          "actualStartMin": 840,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ]
+    },
+    {
+      "op": "old",
+      "side": "old",
+      "world": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+      "revision": 0,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "使用中",
+          "actualStartMin": 840,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ]
+    },
+    {
+      "op": "leave",
+      "side": "new",
+      "world": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+      "revision": 8,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "使用中",
+          "actualStartMin": 840,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "bookingId": "U-902",
+        "leaveMin": 872
+      },
+      "result": {
+        "id": "change.7",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:39.175Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.leave",
+        "label": "离场结账",
+        "status": "denied",
+        "before": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+        "after": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+        "notices": [
+          "只有使用中的预约可以离场结账。"
+        ],
+        "reasonCodes": [
+          "GUARD_DENIED"
+        ],
+        "diagnostics": [],
+        "ruleComparison": {
+          "original": "denied",
+          "preview": "denied"
+        }
+      }
+    },
+    {
+      "op": "leave",
+      "side": "new",
+      "world": "c3b11af75fa0df57d9cff90008aeddd25ffd185d1d0eb8cbae4122b389fece5b",
+      "revision": 9,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 50,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "bookingId": "U-907",
+        "leaveMin": 871
+      },
+      "result": {
+        "id": "change.8",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:39.451Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.leave",
+        "label": "离场结账",
+        "status": "allowed",
+        "before": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+        "after": "c3b11af75fa0df57d9cff90008aeddd25ffd185d1d0eb8cbae4122b389fece5b",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": [],
+        "ruleComparison": {
+          "original": "allowed",
+          "preview": "allowed",
+          "value": {
+            "label": "费用（元）",
+            "original": 40,
+            "preview": 50
+          }
+        }
+      }
+    },
+    {
+      "op": "reserve",
+      "side": "new",
+      "world": "c3b11af75fa0df57d9cff90008aeddd25ffd185d1d0eb8cbae4122b389fece5b",
+      "revision": 10,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 50,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "id": "reject",
+        "date": "2026-12-21",
+        "startMin": 875,
+        "endMin": 910
+      },
+      "result": {
+        "id": "change.9",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:39.697Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.reserve",
+        "label": "预约时段",
+        "status": "denied",
+        "before": "c3b11af75fa0df57d9cff90008aeddd25ffd185d1d0eb8cbae4122b389fece5b",
+        "after": "c3b11af75fa0df57d9cff90008aeddd25ffd185d1d0eb8cbae4122b389fece5b",
+        "notices": [
+          "该时段与已有预约或清扫时间冲突。"
+        ],
+        "reasonCodes": [
+          "GUARD_DENIED"
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "reserve",
+      "side": "new",
+      "world": "b4dd9019520af1ba06e00b98714f7230ad01da01689737e147db3440a40003d5",
+      "revision": 11,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 50,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "rebook",
+          "date": "2026-12-21",
+          "startMin": 876,
+          "endMin": 910,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "id": "rebook",
+        "date": "2026-12-21",
+        "startMin": 876,
+        "endMin": 910
+      },
+      "result": {
+        "id": "change.10",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:39.942Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.reserve",
+        "label": "预约时段",
+        "status": "allowed",
+        "before": "c3b11af75fa0df57d9cff90008aeddd25ffd185d1d0eb8cbae4122b389fece5b",
+        "after": "b4dd9019520af1ba06e00b98714f7230ad01da01689737e147db3440a40003d5",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "start",
+      "side": "new",
+      "world": "61601be57af0f56013bb382d08e1322b4a2f94ddf7ab56e5df57bdb44b85cc00",
+      "revision": 12,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 50,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "使用中",
+          "actualStartMin": 840,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "rebook",
+          "date": "2026-12-21",
+          "startMin": 876,
+          "endMin": 910,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "bookingId": "U-921",
+        "actualStartMin": 840
+      },
+      "result": {
+        "id": "change.11",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:40.188Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.start",
+        "label": "到店开始",
+        "status": "allowed",
+        "before": "b4dd9019520af1ba06e00b98714f7230ad01da01689737e147db3440a40003d5",
+        "after": "61601be57af0f56013bb382d08e1322b4a2f94ddf7ab56e5df57bdb44b85cc00",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "leave",
+      "side": "new",
+      "world": "09c31b139fe945432c4c35460bdcbe28d274a98100cb75727937ce76b747380c",
+      "revision": 13,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 50,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 870,
+          "cleanUntilMin": 875,
+          "fee": 25,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "rebook",
+          "date": "2026-12-21",
+          "startMin": 876,
+          "endMin": 910,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "bookingId": "U-921",
+        "leaveMin": 870
+      },
+      "result": {
+        "id": "change.12",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:40.438Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.leave",
+        "label": "离场结账",
+        "status": "allowed",
+        "before": "61601be57af0f56013bb382d08e1322b4a2f94ddf7ab56e5df57bdb44b85cc00",
+        "after": "09c31b139fe945432c4c35460bdcbe28d274a98100cb75727937ce76b747380c",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "reserve",
+      "side": "new",
+      "world": "76f324be8d73d5605a44b194328a3b455c63aca430bda0ad8459ae80dc7ace97",
+      "revision": 14,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 50,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 870,
+          "cleanUntilMin": 875,
+          "fee": 25,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "rebook",
+          "date": "2026-12-21",
+          "startMin": 876,
+          "endMin": 910,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "new",
+          "date": "2026-12-23",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "id": "new",
+        "date": "2026-12-23",
+        "startMin": 840,
+        "endMin": 930
+      },
+      "result": {
+        "id": "change.13",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:40.684Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.reserve",
+        "label": "预约时段",
+        "status": "allowed",
+        "before": "09c31b139fe945432c4c35460bdcbe28d274a98100cb75727937ce76b747380c",
+        "after": "76f324be8d73d5605a44b194328a3b455c63aca430bda0ad8459ae80dc7ace97",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "start",
+      "side": "new",
+      "world": "dc1d408f3164003da7118164359e73016ec8f69e3815c42d6d43336524672022",
+      "revision": 15,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 50,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 870,
+          "cleanUntilMin": 875,
+          "fee": 25,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "rebook",
+          "date": "2026-12-21",
+          "startMin": 876,
+          "endMin": 910,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "new",
+          "date": "2026-12-23",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "使用中",
+          "actualStartMin": 840,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "bookingId": "new",
+        "actualStartMin": 840
+      },
+      "result": {
+        "id": "change.14",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:40.934Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.start",
+        "label": "到店开始",
+        "status": "allowed",
+        "before": "76f324be8d73d5605a44b194328a3b455c63aca430bda0ad8459ae80dc7ace97",
+        "after": "dc1d408f3164003da7118164359e73016ec8f69e3815c42d6d43336524672022",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "leave",
+      "side": "new",
+      "world": "6645e9b999b62c3e5d1b0ce1e91148018d1d6a4885ca6ad54360f16c72205505",
+      "revision": 16,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 50,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 870,
+          "cleanUntilMin": 875,
+          "fee": 25,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "rebook",
+          "date": "2026-12-21",
+          "startMin": 876,
+          "endMin": 910,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "new",
+          "date": "2026-12-23",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 841,
+          "cleanUntilMin": 846,
+          "fee": 25,
+          "booker": "trial.actor.role.r1"
+        }
+      ],
+      "input": {
+        "bookingId": "new",
+        "leaveMin": 841
+      },
+      "result": {
+        "id": "change.15",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T19:34:41.179Z",
+        "roleId": "role.r1",
+        "participant": 1,
+        "operationId": "action.rules.leave",
+        "label": "离场结账",
+        "status": "allowed",
+        "before": "dc1d408f3164003da7118164359e73016ec8f69e3815c42d6d43336524672022",
+        "after": "6645e9b999b62c3e5d1b0ce1e91148018d1d6a4885ca6ad54360f16c72205505",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "restart",
+      "side": "new",
+      "world": "6645e9b999b62c3e5d1b0ce1e91148018d1d6a4885ca6ad54360f16c72205505",
+      "revision": 16,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 50,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 870,
+          "cleanUntilMin": 875,
+          "fee": 25,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "rebook",
+          "date": "2026-12-21",
+          "startMin": 876,
+          "endMin": 910,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "new",
+          "date": "2026-12-23",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 841,
+          "cleanUntilMin": 846,
+          "fee": 25,
+          "booker": "trial.actor.role.r1"
+        }
+      ]
+    },
+    {
+      "op": "return",
+      "side": "main",
+      "world": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+      "revision": 6,
+      "as": "role.r1",
+      "rows": [
+        {
+          "id": "U-902",
+          "date": "2026-12-20",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已结账",
+          "actualStartMin": 840,
+          "actualEndMin": 871,
+          "cleanUntilMin": 876,
+          "fee": 40,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-907",
+          "date": "2026-12-21",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "使用中",
+          "actualStartMin": 840,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        },
+        {
+          "id": "U-921",
+          "date": "2026-12-22",
+          "startMin": 840,
+          "endMin": 930,
+          "status": "已预约",
+          "actualStartMin": 0,
+          "actualEndMin": 0,
+          "cleanUntilMin": 0,
+          "fee": 0,
+          "booker": "trial.actor.role.r1"
+        }
+      ]
+    }
+  ],
+  "text": "每半小时改收25元，已结过的账别动，之前还没结的也按新价。其他不变。",
+  "base": {
+    "working": {
+      "revision": 2,
+      "hash": "f34384c1d1922e89f00703d85746f4aea4f6ebef6d064161c72e627e37ee8133",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T19:15:53.561Z"
+    },
+    "world": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+    "business": {
+      "subjectKey": "6caaea42d6637d5c04fcbee0d6e03e097b6fa9dc3b75ccd045c2a20f5afa1a27",
+      "status": "unmeasured",
+      "cases": [
+        "7b3349ad720532b9d4687054",
+        "cf3c867225f44874b24a1c2f"
+      ],
+      "checks": [
+        {
+          "caseId": "7b3349ad720532b9d4687054",
+          "path": "timeCharge",
+          "subjectKey": "6caaea42d6637d5c04fcbee0d6e03e097b6fa9dc3b75ccd045c2a20f5afa1a27",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "block": 30,
+            "rate": 20
+          },
+          "status": "unmeasured",
+          "reason": "no-receipt"
+        },
+        {
+          "caseId": "cf3c867225f44874b24a1c2f",
+          "path": "releaseWindow",
+          "subjectKey": "6caaea42d6637d5c04fcbee0d6e03e097b6fa9dc3b75ccd045c2a20f5afa1a27",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "gap": 5,
+            "policy": "release",
+            "afterEnd": false
+          },
+          "status": "unmeasured",
+          "reason": "no-receipt"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "使用者",
+          "text": "预约时段、到店开始、离场结账",
+          "key": "role.r1"
+        },
+        {
+          "label": "离场结账",
+          "text": "清扫结束 = 实际离场 + 5",
+          "key": "action.rules.leave.cleanUntilMin"
+        },
+        {
+          "label": "离场结账",
+          "text": "费用（元） = 向上取整((实际离场 − 实际开始) ÷ 30) × 20",
+          "key": "action.rules.leave.fee"
+        },
+        {
+          "label": "规则",
+          "text": "已结账费用按实际使用时长每半小时20元、不足半小时按半小时计",
+          "key": "invariant.rules.feeRule"
+        },
+        {
+          "label": "规则",
+          "text": "离场后立即清扫5分钟且清扫不计费",
+          "key": "invariant.rules.cleaningRule"
+        },
+        {
+          "label": "规则",
+          "text": "同一琴房的预约、使用与清扫时段不重叠",
+          "key": "invariant.rules.noOverlap"
+        },
+        {
+          "label": "暂未核实",
+          "text": "按实际时长计费",
+          "key": "rule.timeCharge",
+          "checkStatus": "unmeasured"
+        },
+        {
+          "label": "暂未核实",
+          "text": "提前离场后的预约",
+          "key": "rule.releaseWindow",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "使用者 · 可查看预约",
+        "预约时段 · 日期、预约开始（当日分钟数）、预约结束（当日分钟数）",
+        "到店开始 · 实际开始（当日分钟数）",
+        "离场结账 · 实际离场（当日分钟数）",
+        "预约时段 · 预约时间需在当天内且结束晚于开始。",
+        "预约时段 · 该时段与已有预约或清扫时间冲突。",
+        "到店开始 · 只有已预约的时段可以开始使用。",
+        "到店开始 · 只能由预约人本人开始使用。",
+        "到店开始 · 实际开始需在预约时段内且早于预约结束。",
+        "离场结账 · 只有使用中的预约可以离场结账。",
+        "离场结账 · 只能由预约人本人结账。",
+        "离场结账 · 离场时间需晚于实际开始且在当天内。",
+        "离场结账 · 离场后5分钟清扫会与下一预约冲突，不能超时占用。"
+      ]
+    },
+    "role": "role.r1",
+    "rows": [
+      {
+        "id": "U-902",
+        "date": "2026-12-20",
+        "startMin": 840,
+        "endMin": 930,
+        "status": "已结账",
+        "actualStartMin": 840,
+        "actualEndMin": 871,
+        "cleanUntilMin": 876,
+        "fee": 40,
+        "booker": "trial.actor.role.r1"
+      },
+      {
+        "id": "U-907",
+        "date": "2026-12-21",
+        "startMin": 840,
+        "endMin": 930,
+        "status": "使用中",
+        "actualStartMin": 840,
+        "actualEndMin": 0,
+        "cleanUntilMin": 0,
+        "fee": 0,
+        "booker": "trial.actor.role.r1"
+      },
+      {
+        "id": "U-921",
+        "date": "2026-12-22",
+        "startMin": 840,
+        "endMin": 930,
+        "status": "已预约",
+        "actualStartMin": 0,
+        "actualEndMin": 0,
+        "cleanUntilMin": 0,
+        "fee": 0,
+        "booker": "trial.actor.role.r1"
+      }
+    ]
+  },
+  "preview": {
+    "receipt": {
+      "candidateId": "linked-display-e641824a8ba2673515285adc",
+      "proposalHash": "1d53353915a08b4cccda977d94581ec863b7c575e9e90d4f91cc0e00c8032081"
+    },
+    "rule": {
+      "kind": "composable",
+      "nextRules": {
+        "title": "共享琴房",
+        "summary": "可预约琴房时段；到店记录实际开始，离场时按实际使用分钟数每半小时25元、不足半小时按半小时计费并结账；已结账的旧账不追溯调整，之前未结账的离场按新价计费；每次离场后自动留出5分钟清扫且不计费，清扫结束前不可预约；提前离场后，清扫结束起的剩余时段可再次预约。",
+        "roles": [
+          "使用者"
+        ],
+        "tables": [
+          {
+            "key": "bookings",
+            "label": "预约",
+            "fields": [
+              {
+                "key": "date",
+                "label": "日期",
+                "type": "text",
+                "default": ""
+              },
+              {
+                "key": "startMin",
+                "label": "预约开始（当日分钟数，如540=09:00）",
+                "type": "integer",
+                "default": 0
+              },
+              {
+                "key": "endMin",
+                "label": "预约结束（当日分钟数）",
+                "type": "integer",
+                "default": 0
+              },
+              {
+                "key": "status",
+                "label": "状态",
+                "type": "text",
+                "default": "已预约"
+              },
+              {
+                "key": "actualStartMin",
+                "label": "实际开始（当日分钟数）",
+                "type": "integer",
+                "default": 0
+              },
+              {
+                "key": "actualEndMin",
+                "label": "实际离场（当日分钟数）",
+                "type": "integer",
+                "default": 0
+              },
+              {
+                "key": "cleanUntilMin",
+                "label": "清扫结束（当日分钟数）",
+                "type": "integer",
+                "default": 0
+              },
+              {
+                "key": "fee",
+                "label": "费用（元）",
+                "type": "integer",
+                "default": 0
+              },
+              {
+                "key": "booker",
+                "label": "预约人",
+                "type": "text",
+                "default": ""
+              }
+            ],
+            "read": [
+              "使用者"
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "key": "reserve",
+            "label": "预约时段",
+            "roles": [
+              "使用者"
+            ],
+            "inputs": [
+              {
+                "key": "date",
+                "label": "日期",
+                "type": "text"
+              },
+              {
+                "key": "startMin",
+                "label": "预约开始（当日分钟数）",
+                "type": "integer"
+              },
+              {
+                "key": "endMin",
+                "label": "预约结束（当日分钟数）",
+                "type": "integer"
+              }
+            ],
+            "checks": [
+              {
+                "when": "nonBlank(date)",
+                "message": "请填写日期。"
+              },
+              {
+                "when": "startMin >= 0 && startMin < 1440 && endMin > startMin && endMin <= 1440",
+                "message": "预约时间需在当天内且结束晚于开始。"
+              },
+              {
+                "when": "every(bookings, b => b.date != date || (if(b.status == '已结账', b.cleanUntilMin, b.endMin + 5) <= startMin || b.startMin >= endMin + 5))",
+                "message": "该时段与已有预约或清扫时间冲突。"
+              }
+            ],
+            "effects": [
+              {
+                "op": "insert",
+                "table": "bookings",
+                "values": {
+                  "date": "date",
+                  "startMin": "startMin",
+                  "endMin": "endMin",
+                  "status": "'已预约'",
+                  "actualStartMin": 0,
+                  "actualEndMin": 0,
+                  "cleanUntilMin": 0,
+                  "fee": 0,
+                  "booker": "actorId"
+                }
+              }
+            ]
+          },
+          {
+            "key": "start",
+            "label": "到店开始",
+            "roles": [
+              "使用者"
+            ],
+            "inputs": [
+              {
+                "key": "bookingId",
+                "label": "预约记录",
+                "type": "text",
+                "ref": "bookings"
+              },
+              {
+                "key": "actualStartMin",
+                "label": "实际开始（当日分钟数）",
+                "type": "integer"
+              }
+            ],
+            "let": {
+              "curStatus": "find(bookings, r => r.id == bookingId).status",
+              "curBooker": "find(bookings, r => r.id == bookingId).booker",
+              "plannedStart": "find(bookings, r => r.id == bookingId).startMin",
+              "plannedEnd": "find(bookings, r => r.id == bookingId).endMin"
+            },
+            "checks": [
+              {
+                "when": "curStatus == '已预约'",
+                "message": "只有已预约的时段可以开始使用。"
+              },
+              {
+                "when": "curBooker == actorId",
+                "message": "只能由预约人本人开始使用。"
+              },
+              {
+                "when": "actualStartMin >= plannedStart && actualStartMin < plannedEnd",
+                "message": "实际开始需在预约时段内且早于预约结束。"
+              }
+            ],
+            "effects": [
+              {
+                "op": "update",
+                "table": "bookings",
+                "where": "id == bookingId",
+                "set": {
+                  "status": "'使用中'",
+                  "actualStartMin": "actualStartMin"
+                }
+              }
+            ]
+          },
+          {
+            "key": "leave",
+            "label": "离场结账",
+            "roles": [
+              "使用者"
+            ],
+            "inputs": [
+              {
+                "key": "bookingId",
+                "label": "预约记录",
+                "type": "text",
+                "ref": "bookings"
+              },
+              {
+                "key": "leaveMin",
+                "label": "实际离场（当日分钟数）",
+                "type": "integer"
+              }
+            ],
+            "let": {
+              "curStatus": "find(bookings, r => r.id == bookingId).status",
+              "curBooker": "find(bookings, r => r.id == bookingId).booker",
+              "curDate": "find(bookings, r => r.id == bookingId).date",
+              "curPlannedStart": "find(bookings, r => r.id == bookingId).startMin",
+              "fee": "divCeil(leaveMin - find(bookings, r => r.id == bookingId).actualStartMin, 30) * 25",
+              "cleanUntil": "leaveMin + 5"
+            },
+            "checks": [
+              {
+                "when": "curStatus == '使用中'",
+                "message": "只有使用中的预约可以离场结账。"
+              },
+              {
+                "when": "curBooker == actorId",
+                "message": "只能由预约人本人结账。"
+              },
+              {
+                "when": "leaveMin > find(bookings, r => r.id == bookingId).actualStartMin && leaveMin <= 1440",
+                "message": "离场时间需晚于实际开始且在当天内。"
+              },
+              {
+                "when": "every(bookings, b => b.id == bookingId || b.date != curDate || (if(b.status == '已结账', b.cleanUntilMin, b.endMin + 5) <= curPlannedStart || b.startMin >= leaveMin + 5))",
+                "message": "离场后5分钟清扫会与下一预约冲突，不能超时占用。"
+              }
+            ],
+            "effects": [
+              {
+                "op": "update",
+                "table": "bookings",
+                "where": "id == bookingId",
+                "set": {
+                  "status": "'已结账'",
+                  "actualEndMin": "leaveMin",
+                  "cleanUntilMin": "cleanUntil",
+                  "fee": "fee"
+                }
+              }
+            ]
+          }
+        ],
+        "invariants": [
+          {
+            "key": "feeRule",
+            "label": "已结账费用为正且离场晚于开始；历史费率不追溯校验",
+            "when": "every(bookings, b => b.status != '已结账' || (b.fee > 0 && b.actualEndMin > b.actualStartMin))"
+          },
+          {
+            "key": "cleaningRule",
+            "label": "离场后立即清扫5分钟且清扫不计费",
+            "when": "every(bookings, b => b.status != '已结账' || b.cleanUntilMin == b.actualEndMin + 5)"
+          },
+          {
+            "key": "noOverlap",
+            "label": "同一琴房的预约、使用与清扫时段不重叠",
+            "when": "every(bookings, a => every(bookings, b => a.id == b.id || a.date != b.date || if(a.status == '已结账', a.cleanUntilMin, a.endMin + 5) <= b.startMin || if(b.status == '已结账', b.cleanUntilMin, b.endMin + 5) <= a.startMin))"
+          }
+        ],
+        "examples": [
+          {
+            "name": "使用45分钟按2个半小时档计费（新价25元/半小时），提前离场并释放清扫后的剩余时段",
+            "steps": [
+              {
+                "action": "reserve",
+                "input": {
+                  "id": "b1",
+                  "date": "2026-05-01",
+                  "startMin": 540,
+                  "endMin": 600
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "start",
+                "input": {
+                  "bookingId": "b1",
+                  "actualStartMin": 540
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "leave",
+                "input": {
+                  "bookingId": "b1",
+                  "leaveMin": 585
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "reserve",
+                "input": {
+                  "id": "b2",
+                  "date": "2026-05-01",
+                  "startMin": 590,
+                  "endMin": 610
+                },
+                "expect": "allowed"
+              }
+            ]
+          },
+          {
+            "name": "超时离场会侵占下一预约的5分钟清扫时间，因此拒绝结账",
+            "steps": [
+              {
+                "action": "reserve",
+                "input": {
+                  "id": "b1",
+                  "date": "2026-05-01",
+                  "startMin": 540,
+                  "endMin": 600
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "reserve",
+                "input": {
+                  "id": "b2",
+                  "date": "2026-05-01",
+                  "startMin": 605,
+                  "endMin": 665
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "start",
+                "input": {
+                  "bookingId": "b1",
+                  "actualStartMin": 540
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "leave",
+                "input": {
+                  "bookingId": "b1",
+                  "leaveMin": 620
+                },
+                "expect": "denied"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "comparison": "preview-566caa83-3c29-4128-904b-a56a73a79a50",
+    "basis": {
+      "worldHash": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+      "roleId": "role.r1",
+      "participant": 1
+    },
+    "working": {
+      "revision": 2,
+      "hash": "877566a3df70b82853df0620f6f36a0af4967dc92edc089fe31214f2c3c068bf",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T19:34:36.996Z"
+    },
+    "checks": {
+      "status": "passed",
+      "count": 2,
+      "businessStatus": "passed"
+    },
+    "impact": {
+      "edits": [
+        {
+          "kind": "action",
+          "change": "changed",
+          "name": "离场结账"
+        },
+        {
+          "kind": "condition",
+          "change": "changed",
+          "name": "已结账费用为正且离场晚于开始；历史费率不追溯校验"
+        }
+      ],
+      "tables": 1,
+      "actions": 3,
+      "invariants": 3
+    },
+    "usage": null
+  },
+  "start": {
+    "working": {
+      "revision": 2,
+      "hash": "877566a3df70b82853df0620f6f36a0af4967dc92edc089fe31214f2c3c068bf",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T19:34:36.996Z"
+    },
+    "world": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+    "business": {
+      "subjectKey": "804d59a516a8de1110c43d1c6581eac2f36b6cf336148d3743b79c7775172e62",
+      "status": "passed",
+      "cases": [
+        "fb0a62a4319e45547108bbfd",
+        "ab99d54801a3d8cca78ab4f1",
+        "cf3c867225f44874b24a1c2f"
+      ],
+      "checks": [
+        {
+          "caseId": "fb0a62a4319e45547108bbfd",
+          "path": "timeCharge",
+          "bound": true,
+          "origin": "feedback",
+          "condition": {
+            "block": 30,
+            "rate": 25
+          },
+          "probes": {
+            "first": 25,
+            "second": 50
+          },
+          "operationId": "action.rules.leave",
+          "status": "passed",
+          "subjectKey": "804d59a516a8de1110c43d1c6581eac2f36b6cf336148d3743b79c7775172e62"
+        },
+        {
+          "caseId": "ab99d54801a3d8cca78ab4f1",
+          "path": "timeChargeHistory",
+          "bound": true,
+          "origin": "feedback",
+          "condition": {
+            "block": 30,
+            "rate": 25,
+            "previous": {
+              "block": 30,
+              "rate": 20
+            },
+            "pending": "updated"
+          },
+          "probes": {
+            "completed": 40,
+            "pending": 50,
+            "waiting": 25
+          },
+          "operationId": "action.rules.leave",
+          "status": "passed",
+          "subjectKey": "804d59a516a8de1110c43d1c6581eac2f36b6cf336148d3743b79c7775172e62"
+        },
+        {
+          "caseId": "cf3c867225f44874b24a1c2f",
+          "path": "releaseWindow",
+          "bound": true,
+          "origin": "user_stated",
+          "condition": {
+            "gap": 5,
+            "policy": "release",
+            "afterEnd": false
+          },
+          "probes": {
+            "before": "denied",
+            "after": "allowed",
+            "available": "allowed"
+          },
+          "operationId": "action.rules.leave",
+          "status": "passed",
+          "subjectKey": "804d59a516a8de1110c43d1c6581eac2f36b6cf336148d3743b79c7775172e62"
+        }
+      ],
+      "elapsedMs": 631,
+      "basis": [
+        {
+          "id": "fb0a62a4319e45547108bbfd",
+          "sourceId": "source.evolution.linked-display-e641824a8ba2673515285adc",
+          "start": 0,
+          "end": 9,
+          "kind": "timeCharge",
+          "origin": "feedback"
+        },
+        {
+          "id": "ab99d54801a3d8cca78ab4f1",
+          "sourceId": "source.evolution.linked-display-e641824a8ba2673515285adc",
+          "start": 10,
+          "end": 17,
+          "kind": "timeChargeHistory",
+          "origin": "feedback",
+          "spans": [
+            {
+              "sourceId": "source.evolution.linked-display-e641824a8ba2673515285adc",
+              "origin": "feedback",
+              "start": 0,
+              "end": 9
+            },
+            {
+              "sourceId": "source.evolution.linked-display-e641824a8ba2673515285adc",
+              "origin": "feedback",
+              "start": 10,
+              "end": 17
+            },
+            {
+              "sourceId": "source.evolution.linked-display-e641824a8ba2673515285adc",
+              "origin": "feedback",
+              "start": 18,
+              "end": 28
+            }
+          ]
+        },
+        {
+          "id": "cf3c867225f44874b24a1c2f",
+          "sourceId": "source.user.1",
+          "start": 73,
+          "end": 93,
+          "kind": "releaseWindow",
+          "origin": "user_stated",
+          "spans": [
+            {
+              "sourceId": "source.user.1",
+              "origin": "user_stated",
+              "start": 73,
+              "end": 93
+            }
+          ]
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "使用者",
+          "text": "预约时段、到店开始、离场结账",
+          "key": "role.r1"
+        },
+        {
+          "label": "离场结账",
+          "text": "清扫结束 = 实际离场 + 5",
+          "key": "action.rules.leave.cleanUntilMin"
+        },
+        {
+          "label": "离场结账",
+          "text": "费用（元） = 向上取整((实际离场 − 实际开始) ÷ 30) × 25",
+          "key": "action.rules.leave.fee"
+        },
+        {
+          "label": "规则",
+          "text": "已结账费用为正且离场晚于开始；历史费率不追溯校验",
+          "key": "invariant.rules.feeRule"
+        },
+        {
+          "label": "规则",
+          "text": "离场后立即清扫5分钟且清扫不计费",
+          "key": "invariant.rules.cleaningRule"
+        },
+        {
+          "label": "规则",
+          "text": "同一琴房的预约、使用与清扫时段不重叠",
+          "key": "invariant.rules.noOverlap"
+        },
+        {
+          "label": "已核对",
+          "text": "30 分钟收 25 元，31 分钟收 50 元。",
+          "key": "rule.timeCharge",
+          "checkStatus": "passed"
+        },
+        {
+          "label": "已核对",
+          "text": "同样用 31 分钟，已结的仍是 40 元，旧的未结单收 50 元。",
+          "key": "rule.timeChargeHistory",
+          "checkStatus": "passed"
+        },
+        {
+          "label": "已核对",
+          "text": "14:31 离场，14:35 不可约，14:36 可约。",
+          "key": "rule.releaseWindow",
+          "checkStatus": "passed"
+        }
+      ],
+      "more": [
+        "使用者 · 可查看预约",
+        "预约时段 · 日期、预约开始（当日分钟数）、预约结束（当日分钟数）",
+        "到店开始 · 实际开始（当日分钟数）",
+        "离场结账 · 实际离场（当日分钟数）",
+        "预约时段 · 预约时间需在当天内且结束晚于开始。",
+        "预约时段 · 该时段与已有预约或清扫时间冲突。",
+        "到店开始 · 只有已预约的时段可以开始使用。",
+        "到店开始 · 只能由预约人本人开始使用。",
+        "到店开始 · 实际开始需在预约时段内且早于预约结束。",
+        "离场结账 · 只有使用中的预约可以离场结账。",
+        "离场结账 · 只能由预约人本人结账。",
+        "离场结账 · 离场时间需晚于实际开始且在当天内。",
+        "离场结账 · 离场后5分钟清扫会与下一预约冲突，不能超时占用。"
+      ]
+    },
+    "role": "role.r1",
+    "rows": [
+      {
+        "id": "U-902",
+        "date": "2026-12-20",
+        "startMin": 840,
+        "endMin": 930,
+        "status": "已结账",
+        "actualStartMin": 840,
+        "actualEndMin": 871,
+        "cleanUntilMin": 876,
+        "fee": 40,
+        "booker": "trial.actor.role.r1"
+      },
+      {
+        "id": "U-907",
+        "date": "2026-12-21",
+        "startMin": 840,
+        "endMin": 930,
+        "status": "使用中",
+        "actualStartMin": 840,
+        "actualEndMin": 0,
+        "cleanUntilMin": 0,
+        "fee": 0,
+        "booker": "trial.actor.role.r1"
+      },
+      {
+        "id": "U-921",
+        "date": "2026-12-22",
+        "startMin": 840,
+        "endMin": 930,
+        "status": "已预约",
+        "actualStartMin": 0,
+        "actualEndMin": 0,
+        "cleanUntilMin": 0,
+        "fee": 0,
+        "booker": "trial.actor.role.r1"
+      }
+    ]
+  },
+  "old": {
+    "working": {
+      "revision": 2,
+      "hash": "f34384c1d1922e89f00703d85746f4aea4f6ebef6d064161c72e627e37ee8133",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T19:15:53.561Z"
+    },
+    "world": "f160fa5dd6c159c0b3a6e0722954a6f9f6302987ac2b2b31032462a9a4893277",
+    "business": {
+      "subjectKey": "6caaea42d6637d5c04fcbee0d6e03e097b6fa9dc3b75ccd045c2a20f5afa1a27",
+      "status": "unmeasured",
+      "cases": [
+        "7b3349ad720532b9d4687054",
+        "cf3c867225f44874b24a1c2f"
+      ],
+      "checks": [
+        {
+          "caseId": "7b3349ad720532b9d4687054",
+          "path": "timeCharge",
+          "subjectKey": "6caaea42d6637d5c04fcbee0d6e03e097b6fa9dc3b75ccd045c2a20f5afa1a27",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "block": 30,
+            "rate": 20
+          },
+          "status": "unmeasured",
+          "reason": "no-receipt"
+        },
+        {
+          "caseId": "cf3c867225f44874b24a1c2f",
+          "path": "releaseWindow",
+          "subjectKey": "6caaea42d6637d5c04fcbee0d6e03e097b6fa9dc3b75ccd045c2a20f5afa1a27",
+          "bound": false,
+          "origin": "user_stated",
+          "condition": {
+            "gap": 5,
+            "policy": "release",
+            "afterEnd": false
+          },
+          "status": "unmeasured",
+          "reason": "no-receipt"
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "使用者",
+          "text": "预约时段、到店开始、离场结账",
+          "key": "role.r1"
+        },
+        {
+          "label": "离场结账",
+          "text": "清扫结束 = 实际离场 + 5",
+          "key": "action.rules.leave.cleanUntilMin"
+        },
+        {
+          "label": "离场结账",
+          "text": "费用（元） = 向上取整((实际离场 − 实际开始) ÷ 30) × 20",
+          "key": "action.rules.leave.fee"
+        },
+        {
+          "label": "规则",
+          "text": "已结账费用按实际使用时长每半小时20元、不足半小时按半小时计",
+          "key": "invariant.rules.feeRule"
+        },
+        {
+          "label": "规则",
+          "text": "离场后立即清扫5分钟且清扫不计费",
+          "key": "invariant.rules.cleaningRule"
+        },
+        {
+          "label": "规则",
+          "text": "同一琴房的预约、使用与清扫时段不重叠",
+          "key": "invariant.rules.noOverlap"
+        },
+        {
+          "label": "暂未核实",
+          "text": "按实际时长计费",
+          "key": "rule.timeCharge",
+          "checkStatus": "unmeasured"
+        },
+        {
+          "label": "暂未核实",
+          "text": "提前离场后的预约",
+          "key": "rule.releaseWindow",
+          "checkStatus": "unmeasured"
+        }
+      ],
+      "more": [
+        "使用者 · 可查看预约",
+        "预约时段 · 日期、预约开始（当日分钟数）、预约结束（当日分钟数）",
+        "到店开始 · 实际开始（当日分钟数）",
+        "离场结账 · 实际离场（当日分钟数）",
+        "预约时段 · 预约时间需在当天内且结束晚于开始。",
+        "预约时段 · 该时段与已有预约或清扫时间冲突。",
+        "到店开始 · 只有已预约的时段可以开始使用。",
+        "到店开始 · 只能由预约人本人开始使用。",
+        "到店开始 · 实际开始需在预约时段内且早于预约结束。",
+        "离场结账 · 只有使用中的预约可以离场结账。",
+        "离场结账 · 只能由预约人本人结账。",
+        "离场结账 · 离场时间需晚于实际开始且在当天内。",
+        "离场结账 · 离场后5分钟清扫会与下一预约冲突，不能超时占用。"
+      ]
+    },
+    "role": "role.r1",
+    "rows": [
+      {
+        "id": "U-902",
+        "date": "2026-12-20",
+        "startMin": 840,
+        "endMin": 930,
+        "status": "已结账",
+        "actualStartMin": 840,
+        "actualEndMin": 871,
+        "cleanUntilMin": 876,
+        "fee": 40,
+        "booker": "trial.actor.role.r1"
+      },
+      {
+        "id": "U-907",
+        "date": "2026-12-21",
+        "startMin": 840,
+        "endMin": 930,
+        "status": "使用中",
+        "actualStartMin": 840,
+        "actualEndMin": 0,
+        "cleanUntilMin": 0,
+        "fee": 0,
+        "booker": "trial.actor.role.r1"
+      },
+      {
+        "id": "U-921",
+        "date": "2026-12-22",
+        "startMin": 840,
+        "endMin": 930,
+        "status": "已预约",
+        "actualStartMin": 0,
+        "actualEndMin": 0,
+        "cleanUntilMin": 0,
+        "fee": 0,
+        "booker": "trial.actor.role.r1"
+      }
+    ]
+  },
+  "end": {
+    "working": {
+      "revision": 2,
+      "hash": "877566a3df70b82853df0620f6f36a0af4967dc92edc089fe31214f2c3c068bf",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T19:34:36.996Z"
+    },
+    "world": "6645e9b999b62c3e5d1b0ce1e91148018d1d6a4885ca6ad54360f16c72205505",
+    "business": {
+      "subjectKey": "804d59a516a8de1110c43d1c6581eac2f36b6cf336148d3743b79c7775172e62",
+      "status": "passed",
+      "cases": [
+        "fb0a62a4319e45547108bbfd",
+        "ab99d54801a3d8cca78ab4f1",
+        "cf3c867225f44874b24a1c2f"
+      ],
+      "checks": [
+        {
+          "caseId": "fb0a62a4319e45547108bbfd",
+          "path": "timeCharge",
+          "bound": true,
+          "origin": "feedback",
+          "condition": {
+            "block": 30,
+            "rate": 25
+          },
+          "probes": {
+            "first": 25,
+            "second": 50
+          },
+          "operationId": "action.rules.leave",
+          "status": "passed",
+          "subjectKey": "804d59a516a8de1110c43d1c6581eac2f36b6cf336148d3743b79c7775172e62"
+        },
+        {
+          "caseId": "ab99d54801a3d8cca78ab4f1",
+          "path": "timeChargeHistory",
+          "bound": true,
+          "origin": "feedback",
+          "condition": {
+            "block": 30,
+            "rate": 25,
+            "previous": {
+              "block": 30,
+              "rate": 20
+            },
+            "pending": "updated"
+          },
+          "probes": {
+            "completed": 40,
+            "pending": 50,
+            "waiting": 25
+          },
+          "operationId": "action.rules.leave",
+          "status": "passed",
+          "subjectKey": "804d59a516a8de1110c43d1c6581eac2f36b6cf336148d3743b79c7775172e62"
+        },
+        {
+          "caseId": "cf3c867225f44874b24a1c2f",
+          "path": "releaseWindow",
+          "bound": true,
+          "origin": "user_stated",
+          "condition": {
+            "gap": 5,
+            "policy": "release",
+            "afterEnd": false
+          },
+          "probes": {
+            "before": "denied",
+            "after": "allowed",
+            "available": "allowed"
+          },
+          "operationId": "action.rules.leave",
+          "status": "passed",
+          "subjectKey": "804d59a516a8de1110c43d1c6581eac2f36b6cf336148d3743b79c7775172e62"
+        }
+      ],
+      "elapsedMs": 631,
+      "basis": [
+        {
+          "id": "fb0a62a4319e45547108bbfd",
+          "sourceId": "source.evolution.linked-display-e641824a8ba2673515285adc",
+          "start": 0,
+          "end": 9,
+          "kind": "timeCharge",
+          "origin": "feedback"
+        },
+        {
+          "id": "ab99d54801a3d8cca78ab4f1",
+          "sourceId": "source.evolution.linked-display-e641824a8ba2673515285adc",
+          "start": 10,
+          "end": 17,
+          "kind": "timeChargeHistory",
+          "origin": "feedback",
+          "spans": [
+            {
+              "sourceId": "source.evolution.linked-display-e641824a8ba2673515285adc",
+              "origin": "feedback",
+              "start": 0,
+              "end": 9
+            },
+            {
+              "sourceId": "source.evolution.linked-display-e641824a8ba2673515285adc",
+              "origin": "feedback",
+              "start": 10,
+              "end": 17
+            },
+            {
+              "sourceId": "source.evolution.linked-display-e641824a8ba2673515285adc",
+              "origin": "feedback",
+              "start": 18,
+              "end": 28
+            }
+          ]
+        },
+        {
+          "id": "cf3c867225f44874b24a1c2f",
+          "sourceId": "source.user.1",
+          "start": 73,
+          "end": 93,
+          "kind": "releaseWindow",
+          "origin": "user_stated",
+          "spans": [
+            {
+              "sourceId": "source.user.1",
+              "origin": "user_stated",
+              "start": 73,
+              "end": 93
+            }
+          ]
+        }
+      ]
+    },
+    "guide": {
+      "rows": [
+        {
+          "label": "使用者",
+          "text": "预约时段、到店开始、离场结账",
+          "key": "role.r1"
+        },
+        {
+          "label": "离场结账",
+          "text": "清扫结束 = 实际离场 + 5",
+          "key": "action.rules.leave.cleanUntilMin"
+        },
+        {
+          "label": "离场结账",
+          "text": "费用（元） = 向上取整((实际离场 − 实际开始) ÷ 30) × 25",
+          "key": "action.rules.leave.fee"
+        },
+        {
+          "label": "规则",
+          "text": "已结账费用为正且离场晚于开始；历史费率不追溯校验",
+          "key": "invariant.rules.feeRule"
+        },
+        {
+          "label": "规则",
+          "text": "离场后立即清扫5分钟且清扫不计费",
+          "key": "invariant.rules.cleaningRule"
+        },
+        {
+          "label": "规则",
+          "text": "同一琴房的预约、使用与清扫时段不重叠",
+          "key": "invariant.rules.noOverlap"
+        },
+        {
+          "label": "已核对",
+          "text": "30 分钟收 25 元，31 分钟收 50 元。",
+          "key": "rule.timeCharge",
+          "checkStatus": "passed"
+        },
+        {
+          "label": "已核对",
+          "text": "同样用 31 分钟，已结的仍是 40 元，旧的未结单收 50 元。",
+          "key": "rule.timeChargeHistory",
+          "checkStatus": "passed"
+        },
+        {
+          "label": "已核对",
+          "text": "14:31 离场，14:35 不可约，14:36 可约。",
+          "key": "rule.releaseWindow",
+          "checkStatus": "passed"
+        }
+      ],
+      "more": [
+        "使用者 · 可查看预约",
+        "预约时段 · 日期、预约开始（当日分钟数）、预约结束（当日分钟数）",
+        "到店开始 · 实际开始（当日分钟数）",
+        "离场结账 · 实际离场（当日分钟数）",
+        "预约时段 · 预约时间需在当天内且结束晚于开始。",
+        "预约时段 · 该时段与已有预约或清扫时间冲突。",
+        "到店开始 · 只有已预约的时段可以开始使用。",
+        "到店开始 · 只能由预约人本人开始使用。",
+        "到店开始 · 实际开始需在预约时段内且早于预约结束。",
+        "离场结账 · 只有使用中的预约可以离场结账。",
+        "离场结账 · 只能由预约人本人结账。",
+        "离场结账 · 离场时间需晚于实际开始且在当天内。",
+        "离场结账 · 离场后5分钟清扫会与下一预约冲突，不能超时占用。"
+      ]
+    },
+    "role": "role.r1",
+    "rows": [
+      {
+        "id": "U-902",
+        "date": "2026-12-20",
+        "startMin": 840,
+        "endMin": 930,
+        "status": "已结账",
+        "actualStartMin": 840,
+        "actualEndMin": 871,
+        "cleanUntilMin": 876,
+        "fee": 40,
+        "booker": "trial.actor.role.r1"
+      },
+      {
+        "id": "U-907",
+        "date": "2026-12-21",
+        "startMin": 840,
+        "endMin": 930,
+        "status": "已结账",
+        "actualStartMin": 840,
+        "actualEndMin": 871,
+        "cleanUntilMin": 876,
+        "fee": 50,
+        "booker": "trial.actor.role.r1"
+      },
+      {
+        "id": "U-921",
+        "date": "2026-12-22",
+        "startMin": 840,
+        "endMin": 930,
+        "status": "已结账",
+        "actualStartMin": 840,
+        "actualEndMin": 870,
+        "cleanUntilMin": 875,
+        "fee": 25,
+        "booker": "trial.actor.role.r1"
+      },
+      {
+        "id": "rebook",
+        "date": "2026-12-21",
+        "startMin": 876,
+        "endMin": 910,
+        "status": "已预约",
+        "actualStartMin": 0,
+        "actualEndMin": 0,
+        "cleanUntilMin": 0,
+        "fee": 0,
+        "booker": "trial.actor.role.r1"
+      },
+      {
+        "id": "new",
+        "date": "2026-12-23",
+        "startMin": 840,
+        "endMin": 930,
+        "status": "已结账",
+        "actualStartMin": 840,
+        "actualEndMin": 841,
+        "cleanUntilMin": 846,
+        "fee": 25,
+        "booker": "trial.actor.role.r1"
+      }
+    ]
+  },
+  "ok": true,
+  "intact": true,
+  "knownTokens": 0,
+  "finished": "2026-12-19T19:34:41.536Z"
+}

@@ -1,0 +1,3 @@
+import fs from 'node:fs';import assert from 'node:assert/strict';import path from 'node:path';
+const [suffix,...sel]=process.argv.slice(2),from={1:['raw','541567'],2:['fresh','f4faa7'],3:['unseen','7ac2c1'],4:['unseen','4a183e']};assert.match(suffix,/^[a-z]+$/);const dest='code/data/studio-engineering-1217'+suffix+'/projects';assert.ok(fs.existsSync(dest));
+for(const pick of sel){const [source,key]=from[pick],id='p_20261216_'+key,target=dest+'/'+id;assert.ok(!fs.existsSync(target));fs.cpSync('code/data/studio-engineering-1217'+source+'/projects/'+id,target,{recursive:true,filter:f=>!fs.lstatSync(f).isSymbolicLink()&&!path.basename(f).startsWith('.env')});console.log(id,source);}

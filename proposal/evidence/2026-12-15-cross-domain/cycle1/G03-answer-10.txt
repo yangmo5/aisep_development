@@ -1,0 +1,101 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "unit.defect.workflow",
+  "declarationsHash": "fc0dba297dae63f5acbed1df0f78f6642e06b5f960d82cd0b31270f14b90a358",
+  "nodes": [
+    {"id":"c1","op":"field","fieldId":"field.defectBoard.records"},
+    {"id":"c2","op":"input","inputFieldId":"input.defect.claim.bugNumber"},
+    {"id":"c3","op":"hasKey","from":"c1","key":{"bugNumber":"c2"}},
+    {"id":"c4","op":"literal","type":"text","value":"registered"},
+    {"id":"c5","op":"readByKey","from":"c1","key":{"bugNumber":"c2"},"fieldId":"status"},
+    {"id":"c6","op":"compare","operator":"eq","left":"c5","right":"c4"},
+    {"id":"c7","op":"literal","type":"bool","value":false},
+    {"id":"c8","op":"if","condition":"c3","then":"c6","else":"c7"},
+    {"id":"c9","op":"literal","type":"text","value":"claimed"},
+    {"id":"c10","op":"actorId"},
+    {"id":"c11","op":"updateByKey","from":"c1","key":{"bugNumber":"c2"},"fields":{"status":"c9","assigneeId":"c10"}},
+
+    {"id":"f1","op":"field","fieldId":"field.defectBoard.records"},
+    {"id":"f2","op":"input","inputFieldId":"input.defect.submitFix.bugNumber"},
+    {"id":"f3","op":"hasKey","from":"f1","key":{"bugNumber":"f2"}},
+    {"id":"f4","op":"readByKey","from":"f1","key":{"bugNumber":"f2"},"fieldId":"status"},
+    {"id":"f5","op":"literal","type":"text","value":"claimed"},
+    {"id":"f6","op":"literal","type":"text","value":"已重开"},
+    {"id":"f7","op":"compare","operator":"eq","left":"f4","right":"f5"},
+    {"id":"f8","op":"compare","operator":"eq","left":"f4","right":"f6"},
+    {"id":"f9","op":"or","args":["f7","f8"]},
+    {"id":"f10","op":"readByKey","from":"f1","key":{"bugNumber":"f2"},"fieldId":"assigneeId"},
+    {"id":"f11","op":"actorId"},
+    {"id":"f12","op":"compare","operator":"eq","left":"f11","right":"f10"},
+    {"id":"f13","op":"and","args":["f9","f12"]},
+    {"id":"f14","op":"literal","type":"bool","value":false},
+    {"id":"f15","op":"if","condition":"f3","then":"f13","else":"f14"},
+    {"id":"f16","op":"literal","type":"text","value":"fixed"},
+    {"id":"f17","op":"updateByKey","from":"f1","key":{"bugNumber":"f2"},"fields":{"status":"f16","fixerId":"f11"}},
+
+    {"id":"r1","op":"field","fieldId":"field.defectBoard.records"},
+    {"id":"r2","op":"input","inputFieldId":"input.defect.retest.bugNumber"},
+    {"id":"r3","op":"hasKey","from":"r1","key":{"bugNumber":"r2"}},
+    {"id":"r4","op":"readByKey","from":"r1","key":{"bugNumber":"r2"},"fieldId":"status"},
+    {"id":"r5","op":"literal","type":"text","value":"fixed"},
+    {"id":"r6","op":"compare","operator":"eq","left":"r4","right":"r5"},
+    {"id":"r7","op":"readByKey","from":"r1","key":{"bugNumber":"r2"},"fieldId":"fixerId"},
+    {"id":"r8","op":"actorId"},
+    {"id":"r9","op":"compare","operator":"ne","left":"r8","right":"r7"},
+    {"id":"r10","op":"readByKey","from":"r1","key":{"bugNumber":"r2"},"fieldId":"assigneeId"},
+    {"id":"r11","op":"compare","operator":"ne","left":"r8","right":"r10"},
+    {"id":"r12","op":"and","args":["r6","r9","r11"]},
+    {"id":"r13","op":"literal","type":"bool","value":false},
+    {"id":"r14","op":"if","condition":"r3","then":"r12","else":"r13"},
+    {"id":"r15","op":"input","inputFieldId":"input.defect.retest.passed"},
+    {"id":"r16","op":"literal","type":"text","value":"closed"},
+    {"id":"r17","op":"literal","type":"text","value":"已重开"},
+    {"id":"r18","op":"if","condition":"r15","then":"r16","else":"r17"},
+    {"id":"r19","op":"updateByKey","from":"r1","key":{"bugNumber":"r2"},"fields":{"status":"r18","retesterId":"r8"}}
+  ],
+  "actions": [
+    {
+      "id": "action.defect.claim",
+      "entityId": "entity.defectBoard",
+      "name": "Claim registered defect",
+      "allowedRoles": ["role.developer"],
+      "inputFields": [
+        {"id":"input.defect.claim.bugNumber","name":"Bug number","type":"integer"}
+      ],
+      "guard": "c8",
+      "effects": [
+        {"fieldId":"field.defectBoard.records","expr":"c11"}
+      ]
+    },
+    {
+      "id": "action.defect.submitFix",
+      "entityId": "entity.defectBoard",
+      "name": "Submit fix for assigned defect",
+      "allowedRoles": ["role.developer"],
+      "inputFields": [
+        {"id":"input.defect.submitFix.bugNumber","name":"Bug number","type":"integer"}
+      ],
+      "guard": "f15",
+      "effects": [
+        {"fieldId":"field.defectBoard.records","expr":"f17"}
+      ]
+    },
+    {
+      "id": "action.defect.retest",
+      "entityId": "entity.defectBoard",
+      "name": "Retest fixed defect",
+      "allowedRoles": ["role.tester"],
+      "inputFields": [
+        {"id":"input.defect.retest.bugNumber","name":"Bug number","type":"integer"},
+        {"id":"input.defect.retest.passed","name":"Retest passed","type":"bool"}
+      ],
+      "guard": "r14",
+      "effects": [
+        {"fieldId":"field.defectBoard.records","expr":"r19"}
+      ]
+    }
+  ],
+  "queries": [],
+  "scenarios": [],
+  "invariants": []
+}

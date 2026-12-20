@@ -1,0 +1,122 @@
+{
+  "tag": "g2-V1",
+  "key": "V1",
+  "dataset": "blind12",
+  "archive": "live",
+  "mode": "intent",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "f7d32a82d2094c0b41c723ca80593537cd94b5848c58668358e0e012a3e0f6bd",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T21:38:40.217Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "演员记脱口秀段子和时长，草稿只自己看，共享同行能看，封箱又只自己看。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/intent-1",
+      "readiness": {
+        "status": "passed",
+        "working": {
+          "revision": 2,
+          "hash": "a1636546e65027db065d694cef4f9f964a0738c58f788adc8d24ab49d43266ea",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T21:39:01.311Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 21196
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "4fbb1883bd060d76e880324f888d0bc0eacbe2b10a54d672bbc650cb855e9d0d",
+      "kind": "Decide whether a valid in-scope transaction forces an unstated policy. Treat the u",
+      "tag": "workflow.v2.1",
+      "tokens": 945,
+      "content": "{\"ready\":true}",
+      "ms": 1813
+    },
+    {
+      "n": 2,
+      "hash": "a1d22973c298132c052fc6c5b2c38da96aa10c9069a9a01d00718f81936ed614",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.2",
+      "tokens": 15586,
+      "content": "{\n  \"rules\": {\n    \"title\": \"脱口秀段子本\",\n    \"summary\": \"演员记录段子和时长；草稿仅自己可见，共享后同行可见，封箱后恢复仅自己可见。\",\n    \"roles\": [\"演员\"],\n    \"tables\": [\n      {\n        \"key\": \"bits\",\n        \"label\": \"段子\",\n        \"fields\": [\n          {\"key\": \"owner\", \"label\": \"演员\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"bit\", \"label\": \"段子\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"minutes\", \"label\": \"时长（分钟）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"草稿\"}\n        ],\n        \"read\": [\"演员\"],\n        \"visibility\": {\n          \"authorField\": \"owner\",\n          \"roleWhen\": [\n            {\"roles\": [\"演员\"], \"field\": \"status\", \"values\": [\"共享\"]}\n          ]\n        }\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"create\",\n        \"label\": \"记一个段子\",\n        \"inputs\": [\n          {\"key\": \"bit\", \"label\": \"段子\", \"type\": \"text\"},\n          {\"key\": \"minutes\", \"label\": \"时长（分钟）\", \"type\": \"integer\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(bit)\", \"message\": \"请填写段子\"},\n          {\"when\": \"minutes > 0\", \"message\": \"时长需大于 0 分钟\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"bits\",\n            \"values\": {\n              \"owner\": \"actorId\",\n              \"bit\": \"bit\",\n              \"minutes\": \"minutes\",\n              \"status\": \"'草稿'\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"share\",\n        \"label\": \"共享给同行\",\n        \"inputs\": [\n          {\"key\": \"bitId\", \"label\": \"段子\", \"type\": \"text\", \"ref\": \"bits\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"find(bits, r => r.id == bitId).owner == actorId\", \"message\": \"只能共享自己的段子\"},\n          {\"when\": \"find(bits, r => r.id == bitId).status == '草稿'\", \"message\": \"只有草稿可以共享\"}\n        ],\n        \"effects\": [\n          {\"op\": \"update\", \"table\": \"bits\", \"where\": \"id == bitId\", \"set\": {\"status\": \"'共享'\"}}\n        ]\n      },\n      {\n        \"key\": \"seal\",\n        \"label\": \"封箱\",\n        \"inputs\": [\n          {\"key\": \"bitId\", \"label\": \"段子\", \"type\": \"text\", \"ref\": \"bits\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"find(bits, r => r.id == bitId).owner == actorId\", \"message\": \"只能封箱自己的段子\"},\n          {\"when\": \"find(bits, r => r.id == bitId).status == '共享'\", \"message\": \"只有共享中的段子可以封箱\"}\n        ],\n        \"effects\": [\n          {\"op\": \"update\", \"table\": \"bits\", \"where\": \"id == bitId\", \"set\": {\"status\": \"'封箱'\"}}\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"validStatus\",\n        \"label\": \"段子状态只能是草稿、共享或封箱\",\n        \"when\": \"every(bits, r => r.status == '草稿' || r.status == '共享' || r.status == '封箱')\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"共享后封箱\",\n        \"steps\": [\n          {\n            \"actor\": \"小周\",\n            \"role\": \"演员\",\n            \"action\": \"create\",\n            \"input\": {\"id\": \"bit1\", \"bit\": \"地铁早高峰\", \"minutes\": 4},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"小周\",\n            \"role\": \"演员\",\n            \"action\": \"share\",\n            \"input\": {\"bitId\": \"bit1\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"小周\",\n            \"role\": \"演员\",\n            \"action\": \"seal\",\n            \"input\": {\"bitId\": \"bit1\"},\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"未共享不能直接封箱且同行不能代操作\",\n        \"steps\": [\n          {\n            \"actor\": \"小周\",\n            \"role\": \"演员\",\n            \"action\": \"create\",\n            \"input\": {\"id\": \"bit2\", \"bit\": \"相亲现场\", \"minutes\": 3},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"老李\",\n            \"role\": \"演员\",\n            \"action\": \"share\",\n            \"input\": {\"bitId\": \"bit2\"},\n            \"expect\": \"denied\"\n          },\n          {\n            \"actor\": \"小周\",\n            \"role\": \"演员\",\n            \"action\": \"seal\",\n            \"input\": {\"bitId\": \"bit2\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 18535
+    }
+  ],
+  "approved": false,
+  "liveCalls": 2,
+  "pid": "p_20261219_2c3cef",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.create",
+      "记一个段子"
+    ],
+    [
+      "action.rules.share",
+      "共享给同行"
+    ],
+    [
+      "action.rules.seal",
+      "封箱"
+    ]
+  ],
+  "roles": [
+    "演员"
+  ],
+  "flow": "passed",
+  "businessCheck": null,
+  "guide": {
+    "rows": [
+      {
+        "label": "演员",
+        "text": "记一个段子、共享给同行、封箱",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "段子状态只能是草稿、共享或封箱",
+        "key": "invariant.rules.validStatus"
+      }
+    ],
+    "more": [
+      "演员 · 可查看段子",
+      "记一个段子 · 段子、时长（分钟）",
+      "记一个段子 · 时长需大于 0 分钟",
+      "共享给同行 · 只能共享自己的段子",
+      "共享给同行 · 只有草稿可以共享",
+      "封箱 · 只能封箱自己的段子",
+      "封箱 · 只有共享中的段子可以封箱",
+      "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+    ]
+  },
+  "ms": 21288,
+  "knownTokens": 16531,
+  "combined": {
+    "ms": 21288,
+    "tokens": 16531,
+    "calls": 2
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "tag": "pu-L1",
+  "key": "L1",
+  "dataset": "pair6",
+  "archive": "live",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "4d69d2dd196db6ef8faff8cd44714c85cf5dfae0b062072a4cbec07deb11dea2",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T22:59:38.360Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "做个有声书补录表，按章记第几句重录和原因，全补完这章才能定稿。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/26",
+      "receipt": {
+        "kind": "unified",
+        "draftHash": "3d137c96563faf42fa7b97ed6f29c5ff8e6662cd226beea4865ed2a0bbe8ea1c",
+        "sourceHash": "3f858d61b1807ff723c433e62487a74876f19f596119449a3f85136f05a24061",
+        "calls": 1
+      },
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "642d513b6b7cf20f6d16708821f0a8723b9fccc0563bb75b86999fb6fc23fdbc",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T22:59:55.504Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 17222
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "330bf9fcde93ea3cb84275e615bb165698634ee3f48831f458a71a44e3630a7e",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "tokens": 15104,
+      "content": "{\"rules\":{\"title\":\"有声书补录表\",\"summary\":\"按章登记需要重录的句号与原因，逐条标记补录完成；只有本章所有补录条目都完成后才能定稿。\",\"roles\":[\"制作人\"],\"tables\":[{\"key\":\"chapters\",\"label\":\"章\",\"fields\":[{\"key\":\"title\",\"label\":\"章节名称\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"status\",\"label\":\"章节状态\",\"type\":\"text\",\"default\":\"补录中\"}],\"read\":[\"制作人\"]},{\"key\":\"retakes\",\"label\":\"补录条目\",\"fields\":[{\"key\":\"chapterId\",\"label\":\"所属章节\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"sentenceNo\",\"label\":\"第几句\",\"type\":\"integer\",\"default\":0},{\"key\":\"reason\",\"label\":\"重录原因\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"status\",\"label\":\"补录状态\",\"type\":\"text\",\"default\":\"待补录\"}],\"read\":[\"制作人\"]}],\"actions\":[{\"key\":\"createChapter\",\"label\":\"新建章节\",\"roles\":[\"制作人\"],\"inputs\":[{\"key\":\"title\",\"label\":\"章节名称\",\"type\":\"text\"}],\"checks\":[{\"when\":\"nonBlank(title)\",\"message\":\"请填写章节名称\"}],\"effects\":[{\"op\":\"insert\",\"table\":\"chapters\",\"values\":{\"title\":\"title\",\"status\":\"补录中\"}}]},{\"key\":\"addRetake\",\"label\":\"登记补录条目\",\"roles\":[\"制作人\"],\"inputs\":[{\"key\":\"chapterId\",\"label\":\"所属章节\",\"type\":\"text\",\"ref\":\"chapters\"},{\"key\":\"sentenceNo\",\"label\":\"第几句\",\"type\":\"integer\"},{\"key\":\"reason\",\"label\":\"重录原因\",\"type\":\"text\"}],\"checks\":[{\"when\":\"exists(chapters, c => c.id == chapterId && c.status == '补录中')\",\"message\":\"只能为补录中的章节登记条目\"},{\"when\":\"sentenceNo > 0\",\"message\":\"句号必须是大于 0 的整数\"},{\"when\":\"nonBlank(reason)\",\"message\":\"请填写重录原因\"}],\"effects\":[{\"op\":\"insert\",\"table\":\"retakes\",\"values\":{\"chapterId\":\"chapterId\",\"sentenceNo\":\"sentenceNo\",\"reason\":\"reason\",\"status\":\"待补录\"}}]},{\"key\":\"markDone\",\"label\":\"标记已补录\",\"roles\":[\"制作人\"],\"inputs\":[{\"key\":\"retakeId\",\"label\":\"补录条目\",\"type\":\"text\",\"ref\":\"retakes\"}],\"checks\":[{\"when\":\"exists(retakes, r => r.id == retakeId && exists(chapters, c => c.id == r.chapterId && c.status == '补录中'))\",\"message\":\"只能处理未定稿章节中的补录条目\"}],\"effects\":[{\"op\":\"update\",\"table\":\"retakes\",\"where\":\"id == retakeId\",\"set\":{\"status\":\"已补录\"}}]},{\"key\":\"finalizeChapter\",\"label\":\"定稿本章\",\"roles\":[\"制作人\"],\"inputs\":[{\"key\":\"chapterId\",\"label\":\"章节\",\"type\":\"text\",\"ref\":\"chapters\"}],\"checks\":[{\"when\":\"exists(chapters, c => c.id == chapterId && c.status == '补录中')\",\"message\":\"该章节不在补录中\"},{\"when\":\"every(retakes, r => r.chapterId != chapterId || r.status == '已补录')\",\"message\":\"本章还有未补录的条目，不能定稿\"}],\"effects\":[{\"op\":\"update\",\"table\":\"chapters\",\"where\":\"id == chapterId\",\"set\":{\"status\":\"已定稿\"}}]}],\"invariants\":[{\"key\":\"finalizedAllDone\",\"label\":\"已定稿章节的补录条目必须全部补录完成\",\"when\":\"every(chapters, c => c.status != '已定稿' || every(retakes, r => r.chapterId != c.id || r.status == '已补录'))\"}],\"examples\":[{\"name\":\"补录完成后定稿\",\"steps\":[{\"action\":\"createChapter\",\"input\":{\"id\":\"c1\",\"title\":\"第一章 出发\"},\"expect\":\"allowed\"},{\"action\":\"addRetake\",\"input\":{\"id\":\"r1\",\"chapterId\":\"c1\",\"sentenceNo\":12,\"reason\":\"叹气声太重\"},\"expect\":\"allowed\"},{\"action\":\"markDone\",\"input\":{\"retakeId\":\"r1\"},\"expect\":\"allowed\"},{\"action\":\"finalizeChapter\",\"input\":{\"chapterId\":\"c1\"},\"expect\":\"allowed\"}]},{\"name\":\"尚有未补录条目时拒绝定稿\",\"steps\":[{\"action\":\"createChapter\",\"input\":{\"id\":\"c1\",\"title\":\"第一章 出发\"},\"expect\":\"allowed\"},{\"action\":\"addRetake\",\"input\":{\"id\":\"r1\",\"chapterId\":\"c1\",\"sentenceNo\":12,\"reason\":\"叹气声太重\"},\"expect\":\"allowed\"},{\"action\":\"finalizeChapter\",\"input\":{\"chapterId\":\"c1\"},\"expect\":\"denied\"}]}]}}",
+      "ms": 16261
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261219_ed5858",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.createChapter",
+      "新建章节"
+    ],
+    [
+      "action.rules.addRetake",
+      "登记补录条目"
+    ],
+    [
+      "action.rules.markDone",
+      "标记已补录"
+    ],
+    [
+      "action.rules.finalizeChapter",
+      "定稿本章"
+    ]
+  ],
+  "roles": [
+    "制作人"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "制作人",
+        "text": "新建章节、登记补录条目、标记已补录、定稿本章",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "已定稿章节的补录条目必须全部补录完成",
+        "key": "invariant.rules.finalizedAllDone"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「全补完这章才能定稿」",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "制作人 · 可查看章、补录条目",
+      "新建章节 · 章节名称",
+      "登记补录条目 · 第几句、重录原因",
+      "登记补录条目 · 只能为补录中的章节登记条目",
+      "登记补录条目 · 句号必须是大于 0 的整数",
+      "标记已补录 · 只能处理未定稿章节中的补录条目",
+      "定稿本章 · 该章节不在补录中",
+      "定稿本章 · 本章还有未补录的条目，不能定稿"
+    ]
+  },
+  "ms": 17309,
+  "knownTokens": 15104,
+  "combined": {
+    "ms": 17309,
+    "tokens": 15104,
+    "calls": 1
+  }
+}

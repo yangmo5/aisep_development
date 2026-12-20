@@ -1,0 +1,62 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+和你讨论过后，真跑了。结果出乎意料。控制同一 DeepSeek Flash high，研发12题，交叉行业，原话是普通中文，题面和应问/口径固定。G0原版12题实际新题上4个分歧全部漏，S1问字段。10原型6实操通过。G1真实unified单调加入新决策词和尾部锚点，6题V2问准但答后修复拦截，其余3个仍没问，S1/V1改对。G2增加独立短判断实发，复用已有expand和回答路径，4个分歧各1问，另外8个全直出，12原型，实操11对，D2日期仍用today()。G0总17次258543token，G2共25次180919token含1次修复，291.6s 含本地HTTP不含用户思考。都是开发回归，不能换默认。打算用完全冻结的第二批新题与G1对照。请独立批判本次结论，如何验证我们没有对这一批过拟合、对知识推荐与验证负担/工程有什么具体建议，不改变业务验收口径。要不要把用户关心的流程验收和入口质量分开计？不要泛泛回答，不是要你再出题。500字内。附G2的真实短prompt和用户原文、实际系统问题及回答，均为模拟业务需求，不展示任何真实用户数据。
+// Experimental front door. No prototype syntax or implementation defaults
+// in this request. A referenced practice can inform an option, not the decision.
+export function intentPrompt(index) {
+  return `Decide whether a valid in-scope transaction forces an unstated policy. Treat the user's request as business data, use their language. Default to a working prototype now: {"ready":true}.
+Honor explicit rules even when unusual. Stay within stated granularity and the existing reference points. Whole quantities are entered directly as whole numbers; never ask how to process fractions that the user did not request. Use the stated transaction as the scope of its amounts unless aggregation is requested. A rejected item does not exist for subsequent actions unless explicitly kept. Do not invent events, fractions, permissions, other actors or exceptions. A peer is another user of the same role. Choose ordinary presentation and fields without asking.
+Use this test BEFORE choosing the default: within one valid case, would you have to choose the order or inclusion of interacting rules, who qualifies within a vaguely defined group, an unresolved criterion for acting on an existing record, or a policy for a concern the user raised but did not settle? If two plausible results differ in money, rights, access or acceptance, neither settled or entailed, do not guess. Ask just about that outcome.
+Only when blocked return {"decisions":[{"source":"short exact quote", "text":"short specific question", "options":["complete suggested policy","different complete choice"], "reason":"one sentence describing a benefit of option one, NOT why you need to ask"}]}. Usually one question, 1–4 only for independent decisions. 2–4 self-contained options, each under 80 characters. Use the same example to compare outcomes where useful. No labels, placeholders or claims of consensus. Custom answers are always supported. Return only the JSON object.
+${index?`Only when an entry directly supports the first option, include its exact "practice" and "basis" in that decision. Available references (practice / basis):\n${index}`:''}`;
+}
+
+// This is a grounding check, not a judgement that a question is necessary.
+// Never accept a prototype or a mixed result from the policy-only request.
+export function intentResult(value, text) {
+  if (!value || Object.keys(value).length!==1) return null;
+  if (value.ready===true) return {expand:true};
+  const {decisions}=value;
+  if (!Array.isArray(decisions)||!decisions.length||decisions.length>4) return null;
+  if (!decisions.every(q=>typeof q?.source==='string'&&q.source.trim()&&text.includes(q.source))) return null;
+  return {decisions};
+}
+
+M1: 球拍穿线先试算再记客人账：首支二十五元，每多一支加十八元，一百封顶。
+{"ready":true} 2165ms
+
+M2: 给兼职算单篇录音听写费，按整分钟先试算，核对好再按人记下一笔：每分钟五元，带方言的一篇加四十元补贴，两百元封顶。
+{"decisions":[{"source":"两百元封顶","text":"方言补贴是否计入两百元封顶？","options":["计入：每分钟费与方言补贴合计不超过200元","不计入：每分钟费封顶200元，方言另加40元"],"reason":"可确保每篇录音听写的总费用严格不超过200元。"}]} 3555ms
+两百块封顶只卡按分钟算的那部分基础费，四十块方言补贴不算在封顶里，得单独往上加，所以带方言的一篇最多能拿两百四。
+
+M3: 油坊帮乡亲来料代榨茶油，按整斤先试算单次加工费，确认榨了再按乡亲名字记一笔：每斤收三元工钱，每次另加八元开机费；店里不搞四舍五入，算出的总价只要带个位零头，不管几块全抹掉，只收整十元。
+{"ready":true} 1416ms
+
+D1: 记棋赛结果和公布时刻，申诉按递交时刻超30分钟不收，收下的记裁定。
+{"ready":true} 2029ms
+
+D2: 码头记游船券，写券号、姓名和到期日。不超期记乘船日登船，超期拒收；每张券可记申请日办一次延期，从原到期日顺延7天。
+{"decisions":[{"source":"超期拒收；每张券可记申请日办一次延期","text":"过期券还能办这一次延期吗？","options":["能：过期券仍可办一次延期，新到期日仍为原到期日+7天","不能：过期券直接拒收，不再受理延期"],"reason":"保留过期券的一次延期机会，可避免因申请时点导致权益直接作废。"}]} 5231ms
+得至少提前3天来申请，比如10号到期的券最晚7号能办，8号起包括已经超期的都不给办延期了。
+
+D3: 报社副刊记读者来稿，含作者、篇名、截稿时刻和收稿时刻，晚于截稿的拒收。社里特殊规定：截稿及之前一律不准撤稿，只在截稿后的2小时内才允许记撤稿时刻办撤稿，超2小时也不准撤。
+{"ready":true} 1264ms
+
+S1: 记一下员工报的年会节目，得先彩排过关才能进正式节目单，没过能重排。
+{"ready":true} 1208ms
+
+S2: 我在展馆服务台记失物招领，捡到东西先登记，来人认领得先记核对结果，核对通过才能办领走；经常有人一次没核对上还想再试。
+{"decisions":[{"source":"一次没核对上还想再试","text":"核对未通过后，同一认领人能否再次核对？","options":["允许重新核对，次数不限，每次记录核对结果","允许再核对一次，再次未通过即终止本次认领","未通过即终止本次认领，不再安排重试"],"reason":"减少因一次核对失误而无法领回的阻挡，同时每次留痕可追溯。"}]} 3711ms
+同一个人对同一件东西最多只给2次核对机会，头一回记岔了允许补试1次，连着2次没核对上这人就不能再试这件了；但换别人来认领这件，或者这个人去认领别的东西都不受影响。
+
+S3: 我管单位月刊收稿，规矩跟常规反着来：新收的稿子不能直接校对，必须先定进具体某期占住版面，占上版后才能办校对，校对通过算定稿；每期最多占2篇，校对没过的仍占着当期名额，作者改完可重复校对。
+{"ready":true} 799ms
+
+V1: 演员记脱口秀段子和时长，草稿只自己看，共享同行能看，封箱又只自己看。
+{"ready":true} 1813ms
+
+V2: 民俗馆记口述线索，采风员填故事名、村名和老人岁数后所有采风员和馆长都能看；另一采风员接手复采后，只留相关人能看。
+{"decisions":[{"source":"只留相关人能看","text":"另一采风员接手复采后，哪些人仍可查看这条线索？","options":["仅接手复采的采风员和馆长可查看","原采风员、接手复采的采风员和馆长可查看","仅接手复采的采风员可查看，馆长不可见"],"reason":"可避免无关采风员看到，同时保留馆长复核入口。"}]} 3625ms
+接手复采后只有接手的那名采风员和馆长两个人能看，连原先登记线索的采风员自己也不能再看了，免得两边串话影响独立访谈。
+
+V3: 棋社做个战书榜，棋手发战书填擂台名和不少于30分钟的局时，挂榜时所有棋手和裁判都能看；另一棋手应战后即封盘，封盘期所有棋手连当事两人自己都看不到，只有裁判能看，裁判确认开赛后棋手和裁判都能看。
+{"ready":true} 6049ms

@@ -1,0 +1,196 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Balcony Planter Soil and Component Calculator with Result History",
+    "summary": "Calculates total soil and peat, coconut coir, and perlite volumes plus ceiling-rounded bag counts for registered cuboid planter boxes, and appends every result to a readback history.",
+    "scope": {
+      "description": "Balcony Planter Soil Calculator computes total soil and peat, coir, and perlite volumes and ceiling-rounded bag counts from registered cuboid planter boxes, and records each result."
+    },
+    "entities": [
+      {
+        "id": "entity.planterBox",
+        "name": "Planter box measurements",
+        "fields": [
+          {
+            "id": "field.planterBox.boxes",
+            "name": "Registered planter boxes",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "lengthCm",
+                  "name": "Length (cm)",
+                  "type": "integer",
+                  "unit": "cm"
+                },
+                {
+                  "id": "widthCm",
+                  "name": "Width (cm)",
+                  "type": "integer",
+                  "unit": "cm"
+                },
+                {
+                  "id": "heightCm",
+                  "name": "Height (cm)",
+                  "type": "integer",
+                  "unit": "cm"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.soilCalculation",
+        "name": "Calculation history",
+        "fields": [
+          {
+            "id": "field.soilCalculation.results",
+            "name": "Saved calculation results",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "totalSoilVolumeCm3",
+                  "name": "Total soil volume (cm^3)",
+                  "type": "integer",
+                  "unit": "cm^3"
+                },
+                {
+                  "id": "peatVolumeCm3",
+                  "name": "Peat volume (cm^3)",
+                  "type": "integer",
+                  "unit": "cm^3"
+                },
+                {
+                  "id": "coirVolumeCm3",
+                  "name": "Coconut coir volume (cm^3)",
+                  "type": "integer",
+                  "unit": "cm^3"
+                },
+                {
+                  "id": "perliteVolumeCm3",
+                  "name": "Perlite volume (cm^3)",
+                  "type": "integer",
+                  "unit": "cm^3"
+                },
+                {
+                  "id": "peatBags",
+                  "name": "Peat bags",
+                  "type": "integer",
+                  "unit": "bag"
+                },
+                {
+                  "id": "coirBags",
+                  "name": "Coconut coir bags",
+                  "type": "integer",
+                  "unit": "bag"
+                },
+                {
+                  "id": "perliteBags",
+                  "name": "Perlite bags",
+                  "type": "integer",
+                  "unit": "bag"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [],
+    "holes": [],
+    "notes": [
+      "Modeling proposal: dimensions use integer centimetres and volumes use integer cubic centimetres because the source specifies no units or precision. Persisted field.planterBox.boxes columns lengthCm/widthCm/heightCm use cm; field.soilCalculation.results volume columns use cm^3 and bag columns use whole bags.",
+      "The peat, coconut coir and perlite volume-part ratios and each component's bag capacity are caller inputs, not source-fixed values. Persisted field.soilCalculation.results records the calculated output for each calculation event.",
+      "First-version rule: field.soilCalculation.results stores theoretical amounts only. No leftover-stock input or persisted field is declared, matching the source's \"首版先不抵扣余料，后面试用再定\" first-version rule.",
+      "Each row of field.soilCalculation.results represents one calculation event. The source requires remembering every result but no selection, update, or duplicate-key rule, so no stable key is declared."
+    ],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The balcony owner wants the system to calculate, for each planting calculation, the total soil required by several rectangular cuboid planter boxes and the separate required amounts of peat, coconut coir, and perlite, and to remember every calculation result for later readback.",
+        "objectRefs": [
+          "action.soilCalculation.record",
+          "query.soilCalculation.history",
+          "invariant.soil.totalVolume"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Mixture proportions are interpreted as parts by volume when deriving the peat, coconut coir, and perlite amounts.",
+        "objectRefs": [
+          "action.soilCalculation.record",
+          "invariant.mix.volumeParts"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Each bag count is rounded upward using ceiling rounding from the theoretical required quantity, so the whole number of bags is sufficient.",
+        "objectRefs": [
+          "action.soilCalculation.record",
+          "invariant.bags.ceil"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "In the first version, theoretical requirements are not reduced by leftover material; any change to this no-deduction rule is deferred until after trial use.",
+        "objectRefs": [
+          "action.soilCalculation.record",
+          "invariant.leftover.notDeducted"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.planter.soil.calculation",
+      "actionIds": [
+        "action.planterBox.register",
+        "action.soilCalculation.record"
+      ],
+      "queryIds": [
+        "query.soilCalculation.history"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.47",
+        "clause.source.user.intakeAnswers.0.8",
+        "clause.source.user.intakeAnswers.8.20",
+        "clause.source.user.intakeAnswers.20.36"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.calculation.rules",
+      "invariantIds": [
+        "invariant.soil.totalVolume",
+        "invariant.mix.volumeParts",
+        "invariant.bags.ceil",
+        "invariant.leftover.notDeducted"
+      ],
+      "scenarioIds": [
+        "scenario.planter.successful.history",
+        "scenario.planter.ceilingBags"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.47",
+        "clause.source.user.intakeAnswers.0.8",
+        "clause.source.user.intakeAnswers.8.20",
+        "clause.source.user.intakeAnswers.20.36"
+      ]
+    }
+  ]
+}

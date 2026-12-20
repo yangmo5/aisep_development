@@ -1,0 +1,11 @@
+import {spawnSync} from 'node:child_process';import {join} from 'node:path';import {dir} from './common.mjs';
+const [version='final',tag=version]=process.argv.slice(2);
+const run=(name,...args)=>{const call=spawnSync(process.execPath,[join(dir,name+'.mjs'),...args],{stdio:'inherit'});if(call.status!==0)process.exitCode=1};
+run('replay',version,tag+'-replay','N1','N2','N3','N4');
+for(const k of ['N1','N2','N3','N4'])run('holdout',tag+'-'+k,tag+'-replay-'+k,version);
+for(const k of ['K1','L2'])run('policies',tag+'-'+k,'answerscope-'+k,version,'intake2');
+run('price',tag+'-M2','retry-M2',version,'freeze');
+for(const k of ['N1','N4','S2','C1'])run('new-answers',tag+'-words-'+k,(k==='C1'?'words-':'answerwords-')+k,version,'wording');
+run('teams',tag+'-teams','repeat-N3',version,'repeat');
+run('pair-run',tag+'-chain-input','N2',version,'repeat-N2','none','holdout','unified');
+run('chain',tag+'-chain',tag+'-chain-input',version);

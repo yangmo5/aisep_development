@@ -1,0 +1,148 @@
+{
+  "rules": {
+    "title": "陶艺烧制申请",
+    "summary": "学员提交作品名与重量，系统计算费用；窑主审核通过后其他学员可见，且不能重复通过。",
+    "roles": ["学员", "窑主"],
+    "tables": [
+      {
+        "key": "applications",
+        "label": "烧制申请",
+        "read": ["学员", "窑主"],
+        "visibility": {
+          "authorField": "owner",
+          "wholeRoles": ["窑主"],
+          "roleWhen": [
+            {
+              "roles": ["学员"],
+              "field": "status",
+              "values": ["已通过"]
+            }
+          ]
+        },
+        "fields": [
+          { "key": "workName", "label": "作品名", "type": "text", "default": "" },
+          { "key": "weight", "label": "重量（克）", "type": "integer", "default": 0 },
+          { "key": "fee", "label": "费用（元）", "type": "integer", "default": 0 },
+          { "key": "status", "label": "状态", "type": "text", "default": "待审" },
+          { "key": "owner", "label": "提交人", "type": "text", "default": "" }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "key": "submit",
+        "label": "提交烧制申请",
+        "roles": ["学员"],
+        "inputs": [
+          { "key": "workName", "label": "作品名", "type": "text" },
+          { "key": "weight", "label": "重量（克）", "type": "integer" }
+        ],
+        "let": {},
+        "checks": [
+          { "when": "nonBlank(workName)", "message": "请填写作品名" },
+          { "when": "weight > 0", "message": "重量需为正整数克" }
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "table": "applications",
+            "values": {
+              "workName": "workName",
+              "weight": "weight",
+              "fee": "12 + weight * 2",
+              "status": "'待审'",
+              "owner": "actorId"
+            }
+          }
+        ]
+      },
+      {
+        "key": "approve",
+        "label": "通过申请",
+        "roles": ["窑主"],
+        "inputs": [
+          { "key": "applicationId", "label": "烧制申请", "type": "text", "ref": "applications" }
+        ],
+        "let": {},
+        "checks": [
+          {
+            "when": "find(applications, r => r.id == applicationId).status == '待审'",
+            "message": "该申请已通过，不能重复通过"
+          }
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "table": "applications",
+            "where": "id == applicationId",
+            "set": {
+              "status": "'已通过'"
+            }
+          }
+        ]
+      }
+    ],
+    "invariants": [],
+    "examples": [
+      {
+        "name": "学员提交，窑主通过",
+        "steps": [
+          {
+            "action": "submit",
+            "actor": "小林",
+            "role": "学员",
+            "input": {
+              "id": "a1",
+              "workName": "青釉茶杯",
+              "weight": 250
+            },
+            "expect": "allowed"
+          },
+          {
+            "action": "approve",
+            "actor": "窑主老周",
+            "role": "窑主",
+            "input": {
+              "applicationId": "a1"
+            },
+            "expect": "allowed"
+          }
+        ]
+      },
+      {
+        "name": "不能重复通过",
+        "steps": [
+          {
+            "action": "submit",
+            "actor": "小陈",
+            "role": "学员",
+            "input": {
+              "id": "a2",
+              "workName": "粗陶花器",
+              "weight": 300
+            },
+            "expect": "allowed"
+          },
+          {
+            "action": "approve",
+            "actor": "窑主老周",
+            "role": "窑主",
+            "input": {
+              "applicationId": "a2"
+            },
+            "expect": "allowed"
+          },
+          {
+            "action": "approve",
+            "actor": "窑主老周",
+            "role": "窑主",
+            "input": {
+              "applicationId": "a2"
+            },
+            "expect": "denied"
+          }
+        ]
+      }
+    ]
+  }
+}

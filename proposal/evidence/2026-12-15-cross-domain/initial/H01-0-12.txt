@@ -1,0 +1,77 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "unit.trial-calculator",
+  "declarationsHash": "ab19f6edbd9e325e596323129817fb7e51204c8aefa44c58836e7b52e023748d",
+  "nodes": [
+    {"id": "n_records", "op": "field", "fieldId": "field.trial.records"},
+    {"id": "n_limit", "op": "field", "fieldId": "field.trial.recordLimit"},
+    {"id": "n_count", "op": "count", "from": "n_records"},
+    {"id": "n_guard", "op": "compare", "operator": "lt", "left": "n_count", "right": "n_limit"},
+
+    {"id": "n_in_length", "op": "input", "inputFieldId": "input.action.trial.calculateAndSave.cartonLength"},
+    {"id": "n_in_width", "op": "input", "inputFieldId": "input.action.trial.calculateAndSave.cartonWidth"},
+    {"id": "n_in_height", "op": "input", "inputFieldId": "input.action.trial.calculateAndSave.cartonHeight"},
+    {"id": "n_in_item_weight", "op": "input", "inputFieldId": "input.action.trial.calculateAndSave.itemWeight"},
+    {"id": "n_in_quantity", "op": "input", "inputFieldId": "input.action.trial.calculateAndSave.packedQuantity"},
+    {"id": "n_in_consumable_cost", "op": "input", "inputFieldId": "input.action.trial.calculateAndSave.consumableCost"},
+
+    {"id": "n_length_width", "op": "mul", "left": "n_in_length", "right": "n_in_width"},
+    {"id": "n_volume", "op": "mul", "left": "n_length_width", "right": "n_in_height"},
+    {"id": "n_density_factor", "op": "literal", "type": "integer", "unit": "g/cm3", "value": 1},
+    {"id": "n_volumetric_weight", "op": "mul", "left": "n_volume", "right": "n_density_factor"},
+
+    {"id": "n_actual_weight", "op": "mul", "left": "n_in_item_weight", "right": "n_in_quantity"},
+    {"id": "n_actual_gt_volumetric", "op": "compare", "operator": "gt", "left": "n_actual_weight", "right": "n_volumetric_weight"},
+    {"id": "n_greater_weight", "op": "if", "condition": "n_actual_gt_volumetric", "then": "n_actual_weight", "else": "n_volumetric_weight"},
+
+    {"id": "n_chargeable_rule", "op": "field", "fieldId": "field.trial.chargeableRule"},
+    {"id": "n_greater_rule_literal", "op": "literal", "type": "text", "value": "greaterOfActualAndVolumetric"},
+    {"id": "n_rule_is_greater", "op": "compare", "operator": "eq", "left": "n_chargeable_rule", "right": "n_greater_rule_literal"},
+    {"id": "n_chargeable_weight", "op": "if", "condition": "n_rule_is_greater", "then": "n_greater_weight", "else": "n_volumetric_weight"},
+
+    {
+      "id": "n_append_trial",
+      "op": "appendRecord",
+      "fields": {
+        "cartonLength": "n_in_length",
+        "cartonWidth": "n_in_width",
+        "cartonHeight": "n_in_height",
+        "itemWeight": "n_in_item_weight",
+        "packedQuantity": "n_in_quantity",
+        "volumetricWeight": "n_volumetric_weight",
+        "chargeableWeight": "n_chargeable_weight",
+        "consumableCost": "n_in_consumable_cost"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "action.trial.calculateAndSave",
+      "entityId": "entity.trialBook",
+      "name": "Calculate and save trial",
+      "allowedRoles": ["role.localUser"],
+      "inputFields": [
+        {"id": "input.action.trial.calculateAndSave.cartonLength", "name": "Carton length", "type": "integer", "unit": "cm"},
+        {"id": "input.action.trial.calculateAndSave.cartonWidth", "name": "Carton width", "type": "integer", "unit": "cm"},
+        {"id": "input.action.trial.calculateAndSave.cartonHeight", "name": "Carton height", "type": "integer", "unit": "cm"},
+        {"id": "input.action.trial.calculateAndSave.itemWeight", "name": "Single-item weight", "type": "integer", "unit": "g"},
+        {"id": "input.action.trial.calculateAndSave.packedQuantity", "name": "Packed quantity", "type": "integer", "unit": "item"},
+        {"id": "input.action.trial.calculateAndSave.consumableCost", "name": "Trial consumable cost", "type": "integer", "unit": "currency-unit"}
+      ],
+      "guard": "n_guard",
+      "effects": [
+        {"fieldId": "field.trial.records", "expr": "n_append_trial"}
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.trial.readback",
+      "sourceFieldId": "field.trial.records",
+      "name": "Read retained trial records",
+      "allowedRoles": ["role.localUser"]
+    }
+  ],
+  "scenarios": [],
+  "invariants": []
+}

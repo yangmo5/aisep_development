@@ -1,0 +1,284 @@
+{
+  "obligations": [
+    {
+      "id": "obl.local-system",
+      "clauseIds": ["clause.source.user.1.0.48"],
+      "kind": "behavior",
+      "actors": ["system"],
+      "summary": "Provide a local system that connects receiving, sorting, and downstream sales.",
+      "constraint": "The system runs locally and links the receiving, sorting, and sales-to-downstream steps.",
+      "sourceQuote": "我们小团队做社区旧衣回收，现在收货、分拣和卖给下游都靠几张纸，想做个本机小系统把这些环节串起来。"
+    },
+    {
+      "id": "obl.user-roles",
+      "clauseIds": ["clause.source.user.intakeAnswers.0.18"],
+      "kind": "permission",
+      "actors": ["collector", "sorter", "administrator/finance"],
+      "summary": "Collectors, sorters, and the administrator/finance role are the system users.",
+      "constraint": "The system is used by the collector, sorter, and administrator/finance roles.",
+      "sourceQuote": "由收运员、分拣员和管理员兼财务来用。"
+    },
+    {
+      "id": "obl.weight-kg",
+      "clauseIds": ["clause.source.user.intakeAnswers.18.50"],
+      "kind": "invariant",
+      "actors": ["system"],
+      "summary": "Stock quantities are measured in kilograms.",
+      "constraint": "All weight-based inventory quantities use kilograms.",
+      "sourceQuote": "按千克算"
+    },
+    {
+      "id": "obl.grade-catalog",
+      "clauseIds": ["clause.source.user.intakeAnswers.18.50"],
+      "kind": "invariant",
+      "actors": ["system"],
+      "summary": "Inventory distinguishes Grade A ready-to-wear, Grade B fabric, and Grade C miscellaneous material.",
+      "constraint": "The grade set includes Grade A ready-to-wear, Grade B fabric, and Grade C miscellaneous material.",
+      "sourceQuote": "A级成衣、B级布料、C级杂料"
+    },
+    {
+      "id": "obl.empty-initial-stock",
+      "clauseIds": ["clause.source.user.intakeAnswers.18.50"],
+      "kind": "invariant",
+      "actors": ["system"],
+      "summary": "The system starts with empty stock.",
+      "constraint": "All grade stock balances start at zero.",
+      "sourceQuote": "从空库开始"
+    },
+    {
+      "id": "obl.sale-price-entry",
+      "clauseIds": ["clause.source.user.intakeAnswers.18.50"],
+      "kind": "behavior",
+      "actors": ["system"],
+      "summary": "Capture a unit price when a sale is made.",
+      "constraint": "The sale unit price is entered at sale time and used for the later receivable calculation.",
+      "sourceQuote": "卖时填单价。"
+    },
+    {
+      "id": "obl.no-fixed-production",
+      "clauseIds": ["clause.source.user.intakeAnswers.50.59"],
+      "kind": "invariant",
+      "actors": ["system"],
+      "summary": "Sorting is not fixed-consumption production.",
+      "constraint": "Do not impose a fixed input-to-output consumption ratio or fixed yield for sorting.",
+      "sourceQuote": "不是固定用量生产。"
+    },
+    {
+      "id": "obl.inbound-net-weight",
+      "clauseIds": ["clause.source.user.intakeAnswers.60.79"],
+      "kind": "behavior",
+      "actors": ["collector", "system"],
+      "summary": "Calculate inbound net weight as gross weight minus tare weight.",
+      "constraint": "Net weight equals gross weight minus tare weight on inbound weighing.",
+      "sourceQuote": "入站称毛重减皮重得净重"
+    },
+    {
+      "id": "obl.cancel-before-stock-in",
+      "clauseIds": ["clause.source.user.intakeAnswers.60.79"],
+      "kind": "permission",
+      "actors": ["collector", "system"],
+      "summary": "An inbound receipt can be cancelled before stock-in.",
+      "constraint": "Cancellation of an inbound receipt is allowed before stock-in.",
+      "sourceQuote": "入库前可取消。"
+    },
+    {
+      "id": "obl.sort-adds-grade-stock",
+      "clauseIds": ["clause.source.user.intakeAnswers.79.103"],
+      "kind": "behavior",
+      "actors": ["sorter", "system"],
+      "summary": "Sorting a batch adds each resulting grade to inventory.",
+      "constraint": "After batch sorting, add the recorded Grade A, Grade B, and Grade C outputs to their corresponding grade stock.",
+      "sourceQuote": "按批分拣后增加各级库存"
+    },
+    {
+      "id": "obl.no-over-sorting",
+      "clauseIds": ["clause.source.user.intakeAnswers.79.103"],
+      "kind": "invariant",
+      "actors": ["system"],
+      "summary": "Sorting cannot allocate more weight than is available from the batch.",
+      "constraint": "Total sorted grade weight cannot exceed the quantity available from the source batch.",
+      "sourceQuote": "不能分超"
+    },
+    {
+      "id": "obl.loss-limit",
+      "clauseIds": ["clause.source.user.intakeAnswers.79.103"],
+      "kind": "invariant",
+      "actors": ["system"],
+      "summary": "Sorting loss must not exceed 5%.",
+      "constraint": "Enforce a maximum sorting loss of 5%.",
+      "sourceQuote": "损耗最多5%。"
+    },
+    {
+      "id": "obl.deduct-on-outbound-order",
+      "clauseIds": ["clause.source.user.intakeAnswers.103.119"],
+      "kind": "behavior",
+      "actors": ["system"],
+      "summary": "Deduct inventory only when a sales outbound order is issued.",
+      "constraint": "Only issuance of the sales outbound order reduces sellable grade stock.",
+      "sourceQuote": "开销售出库单才扣库存"
+    },
+    {
+      "id": "obl.no-overselling",
+      "clauseIds": ["clause.source.user.intakeAnswers.103.119"],
+      "kind": "invariant",
+      "actors": ["system"],
+      "summary": "Sales outbound orders cannot oversell inventory.",
+      "constraint": "Reject an outbound order that would consume more stock than is available; stock cannot go negative.",
+      "sourceQuote": "不能超卖。"
+    },
+    {
+      "id": "obl.receivable-after-outbound",
+      "clauseIds": ["clause.source.user.intakeAnswers.120.143"],
+      "kind": "behavior",
+      "actors": ["system"],
+      "summary": "After outbound, create a receivable equal to weight multiplied by unit price.",
+      "constraint": "The receivable amount equals the outbound weight multiplied by the sale unit price.",
+      "sourceQuote": "出库后按重量乘单价产生应收"
+    },
+    {
+      "id": "obl.single-full-payment",
+      "clauseIds": ["clause.source.user.intakeAnswers.120.143"],
+      "kind": "behavior",
+      "actors": ["administrator/finance", "system"],
+      "summary": "Finance collects the full receivable in one payment.",
+      "constraint": "Require one full payment for the receivable; do not allow installments or partial settlement.",
+      "sourceQuote": "财务一次全额收清。"
+    }
+  ],
+  "gaps": [
+    {
+      "id": "gap.sales-role",
+      "question": "Which role may issue sales outbound orders and enter the sale unit price?",
+      "reason": "The source names the three user roles and requires a unit price when selling, but does not assign authority to create sales outbound orders or enter that price.",
+      "kind": "design-choice",
+      "required": false,
+      "options": [
+        {
+          "id": "admin_finance_only",
+          "label": "Administrator/finance only",
+          "text": "Only the administrator/finance role can price and issue sales outbound orders."
+        },
+        {
+          "id": "all_roles",
+          "label": "Any of the three roles",
+          "text": "Collectors, sorters, and administrator/finance can each price and issue sales outbound orders."
+        },
+        {
+          "id": "receiving_and_sorting",
+          "label": "Collectors or sorters",
+          "text": "Collectors and sorters can price and issue sales outbound orders; administrator/finance cannot."
+        }
+      ]
+    },
+    {
+      "id": "gap.loss-basis",
+      "question": "Should the 5% sorting-loss limit be measured against the inbound batch net weight or the total sorted grade output?",
+      "reason": "The source sets a maximum 5% sorting loss but does not define the base weight used to calculate that percentage.",
+      "kind": "design-choice",
+      "required": false,
+      "options": [
+        {
+          "id": "inbound_net_weight",
+          "label": "Batch net weight",
+          "text": "Loss is inbound net weight minus total sorted grade weight, divided by inbound net weight."
+        },
+        {
+          "id": "sorted_output_weight",
+          "label": "Sorted grade output",
+          "text": "Loss is inbound net weight minus total sorted grade weight, divided by total sorted grade weight."
+        }
+      ]
+    },
+    {
+      "id": "gap.inbound-cancel-role",
+      "question": "Which role may cancel an inbound entry before stock-in?",
+      "reason": "The source permits cancellation before stock-in but does not assign that action to a role.",
+      "kind": "design-choice",
+      "required": false,
+      "options": [
+        {
+          "id": "collector_only",
+          "label": "Collector only",
+          "text": "Only the collector handling inbound receiving can cancel before stock-in."
+        },
+        {
+          "id": "collector_or_admin_finance",
+          "label": "Collector or administrator/finance",
+          "text": "Collectors and administrator/finance can cancel before stock-in; sorters cannot."
+        },
+        {
+          "id": "any_three_roles",
+          "label": "Any of the three roles",
+          "text": "Collectors, sorters, and administrator/finance can cancel before stock-in."
+        }
+      ]
+    },
+    {
+      "id": "gap.sales-order-cancellation",
+      "question": "May an issued sales outbound order be cancelled or reversed after stock has been deducted?",
+      "reason": "The source sets stock deduction at issuance of the sales outbound order and prohibits overselling, but gives no rule for reversing an issued order or restoring stock and the receivable.",
+      "kind": "design-choice",
+      "required": false,
+      "options": [
+        {
+          "id": "no_reversal",
+          "label": "Issued orders are final",
+          "text": "Once a sales outbound order is issued, it cannot be cancelled or reversed."
+        },
+        {
+          "id": "reverse_and_restore",
+          "label": "Cancel restores stock and receivable",
+          "text": "Cancelling the outbound order restores the deducted stock and voids its receivable."
+        },
+        {
+          "id": "separate_return_adjustment",
+          "label": "Separate return adjustment",
+          "text": "Issued orders stay final; a separate return can restore stock and adjust the receivable."
+        }
+      ]
+    }
+  ],
+  "knowledgeQuestions": [],
+  "decisions": [
+    {
+      "text": "Use kilograms as the stock unit, keep separate stock balances for Grade A ready-to-wear, Grade B fabric, and Grade C miscellaneous material, and start all balances at zero.",
+      "rationale": "The supplied answer fixes the unit of measure, the three grade classes, and the empty initial stock state.",
+      "sourceQuote": "按千克算，A级成衣、B级布料、C级杂料，从空库开始"
+    },
+    {
+      "text": "Calculate inbound net weight from gross weight minus tare weight and allow an inbound receipt to be cancelled before stock-in.",
+      "rationale": "The answer defines both the inbound weight calculation and the pre-stock-in cancellation allowance.",
+      "sourceQuote": "入站称毛重减皮重得净重，入库前可取消。"
+    },
+    {
+      "text": "Do not model sorting as fixed-yield production with fixed consumption.",
+      "rationale": "The answer explicitly excludes fixed-consumption production.",
+      "sourceQuote": "不是固定用量生产。"
+    },
+    {
+      "text": "After each batch is sorted, add the recorded grade outputs to inventory, block over-sorting, and enforce the 5% maximum loss limit.",
+      "rationale": "The answer specifies batch sorting, grade stock increases, an over-sorting prohibition, and a maximum loss threshold.",
+      "sourceQuote": "按批分拣后增加各级库存，不能分超，损耗最多5%。"
+    },
+    {
+      "text": "Deduct grade stock only when a sales outbound order is issued and reject orders that would oversell available stock.",
+      "rationale": "The answer fixes the stock-deduction trigger and prohibits overselling.",
+      "sourceQuote": "开销售出库单才扣库存，不能超卖。"
+    },
+    {
+      "text": "After outbound, calculate the receivable as outbound weight multiplied by the sale unit price and require finance to collect the full amount in one payment.",
+      "rationale": "The answer defines the receivable formula and a single full-payment settlement rule.",
+      "sourceQuote": "出库后按重量乘单价产生应收，财务一次全额收清。"
+    }
+  ],
+  "clauseStatuses": [
+    {"clauseId": "clause.source.user.1.0.48", "status": "covered"},
+    {"clauseId": "clause.source.user.intakeAnswers.0.18", "status": "covered"},
+    {"clauseId": "clause.source.user.intakeAnswers.18.50", "status": "covered"},
+    {"clauseId": "clause.source.user.intakeAnswers.50.59", "status": "covered"},
+    {"clauseId": "clause.source.user.intakeAnswers.60.79", "status": "covered"},
+    {"clauseId": "clause.source.user.intakeAnswers.79.103", "status": "covered"},
+    {"clauseId": "clause.source.user.intakeAnswers.103.119", "status": "covered"},
+    {"clauseId": "clause.source.user.intakeAnswers.120.143", "status": "covered"}
+  ]
+}

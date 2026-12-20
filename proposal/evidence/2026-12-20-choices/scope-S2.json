@@ -1,0 +1,130 @@
+{
+  "tag": "scope-S2",
+  "key": "S2",
+  "dataset": "development",
+  "archive": "live",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "a8d352d11dad0305e57bad18e9d3cf5875cc1af3ce184473dbdfbb5ae727c8bf",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T04:02:37.092Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "我在展馆服务台记失物招领，捡到东西先登记，来人认领得先记核对结果，核对通过才能办领走；经常有人一次没核对上还想再试。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/28",
+      "receipt": {
+        "kind": "unified",
+        "draftHash": "921c0e995e3052e0e42eab5198bee1f9d5089ac0ce86b0de878a1a8b409888c8",
+        "sourceHash": "e8e9ef2daf1044947ede4bfea23e8a9fc8cf3b0aaef69fa42ac222d72e56c493",
+        "calls": 1
+      },
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "eaa8dea5b2ff0ea35f6acb878225a79627997ce70030ad19d73669d3c1e7b7af",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-20T04:03:17.298Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 40284
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "0f0026b10d93d1bfea5c59b7ce3a88946fecc7115013956f2795078fd7f80aeb",
+      "kind": "Act as the person responsible for the business outcome before selecting any implem",
+      "tag": "workflow.v2.1",
+      "tokens": 16228,
+      "content": "{\n  \"rules\": {\n    \"title\": \"展馆失物招领\",\n    \"summary\": \"登记捡到的物品；每次有人认领时记录核对结果，未通过可再次核对；只有存在通过的核对记录后才能办理领走。\",\n    \"roles\": [\"服务台人员\"],\n    \"tables\": [\n      {\n        \"key\": \"items\",\n        \"label\": \"失物\",\n        \"read\": [\"服务台人员\"],\n        \"fields\": [\n          {\"key\": \"name\", \"label\": \"物品名称\", \"type\": \"text\"},\n          {\"key\": \"feature\", \"label\": \"特征描述\", \"type\": \"text\"},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"待认领\"}\n        ]\n      },\n      {\n        \"key\": \"verifications\",\n        \"label\": \"核对记录\",\n        \"read\": [\"服务台人员\"],\n        \"fields\": [\n          {\"key\": \"itemId\", \"label\": \"失物\", \"type\": \"text\"},\n          {\"key\": \"claimant\", \"label\": \"认领人\", \"type\": \"text\"},\n          {\"key\": \"passed\", \"label\": \"核对通过\", \"type\": \"bool\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"register\",\n        \"label\": \"登记失物\",\n        \"roles\": [\"服务台人员\"],\n        \"inputs\": [\n          {\"key\": \"name\", \"label\": \"物品名称\", \"type\": \"text\"},\n          {\"key\": \"feature\", \"label\": \"特征描述\", \"type\": \"text\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(name)\", \"message\": \"请填写物品名称\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"items\",\n            \"values\": {\n              \"name\": \"name\",\n              \"feature\": \"feature\",\n              \"status\": \"'待认领'\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"verify\",\n        \"label\": \"记录核对结果\",\n        \"roles\": [\"服务台人员\"],\n        \"inputs\": [\n          {\"key\": \"itemId\", \"label\": \"失物\", \"type\": \"text\", \"ref\": \"items\"},\n          {\"key\": \"claimant\", \"label\": \"认领人\", \"type\": \"text\"},\n          {\"key\": \"passed\", \"label\": \"核对通过\", \"type\": \"bool\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(claimant)\", \"message\": \"请填写认领人\"},\n          {\"when\": \"exists(items, i => i.id == itemId && i.status == '待认领')\", \"message\": \"只能为仍待认领的失物记录核对结果\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"verifications\",\n            \"values\": {\n              \"itemId\": \"itemId\",\n              \"claimant\": \"claimant\",\n              \"passed\": \"passed\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"pickup\",\n        \"label\": \"办理领走\",\n        \"roles\": [\"服务台人员\"],\n        \"inputs\": [\n          {\"key\": \"itemId\", \"label\": \"失物\", \"type\": \"text\", \"ref\": \"items\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"exists(items, i => i.id == itemId && i.status == '待认领')\", \"message\": \"该失物已领走或不存在\"},\n          {\"when\": \"exists(verifications, v => v.itemId == itemId && v.passed == true)\", \"message\": \"尚无通过的核对记录，不能办理领走\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"items\",\n            \"where\": \"id == itemId\",\n            \"set\": {\"status\": \"'已领走'\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"picked_needs_pass\",\n        \"label\": \"已领走的失物必须有通过的核对记录\",\n        \"when\": \"every(items, i => i.status != '已领走' || exists(verifications, v => v.itemId == i.id && v.passed == true))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"核对未通过后重试并领走\",\n        \"steps\": [\n          {\n            \"action\": \"register\",\n            \"actor\": \"小林\",\n            \"role\": \"服务台人员\",\n            \"input\": {\"id\": \"found1\", \"name\": \"黑色折叠伞\", \"feature\": \"伞柄有蓝色贴纸\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"verify\",\n            \"actor\": \"小林\",\n            \"role\": \"服务台人员\",\n            \"input\": {\"itemId\": \"found1\", \"claimant\": \"王女士\", \"passed\": false},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"pickup\",\n            \"actor\": \"小林\",\n            \"role\": \"服务台人员\",\n            \"input\": {\"itemId\": \"found1\"},\n            \"expect\": \"denied\"\n          },\n          {\n            \"action\": \"verify\",\n            \"actor\": \"小林\",\n            \"role\": \"服务台人员\",\n            \"input\": {\"itemId\": \"found1\", \"claimant\": \"王女士\", \"passed\": true},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"pickup\",\n            \"actor\": \"小林\",\n            \"role\": \"服务台人员\",\n            \"input\": {\"itemId\": \"found1\"},\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"未核对直接领走被拒\",\n        \"steps\": [\n          {\n            \"action\": \"register\",\n            \"actor\": \"小林\",\n            \"role\": \"服务台人员\",\n            \"input\": {\"id\": \"found2\", \"name\": \"灰色水杯\", \"feature\": \"杯盖有划痕\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"pickup\",\n            \"actor\": \"小林\",\n            \"role\": \"服务台人员\",\n            \"input\": {\"itemId\": \"found2\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 39214
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_84ab0e",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.register",
+      "登记失物"
+    ],
+    [
+      "action.rules.verify",
+      "记录核对结果"
+    ],
+    [
+      "action.rules.pickup",
+      "办理领走"
+    ]
+  ],
+  "roles": [
+    "服务台人员"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "服务台人员",
+        "text": "登记失物、记录核对结果、办理领走",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "已领走的失物必须有通过的核对记录",
+        "key": "invariant.rules.picked_needs_pass"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「核对通过才能办领走」",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "服务台人员 · 可查看失物、核对记录",
+      "登记失物 · 物品名称、特征描述",
+      "记录核对结果 · 认领人、核对通过",
+      "记录核对结果 · 只能为仍待认领的失物记录核对结果",
+      "办理领走 · 该失物已领走或不存在",
+      "办理领走 · 尚无通过的核对记录，不能办理领走"
+    ]
+  },
+  "ms": 40372,
+  "knownTokens": 16228,
+  "combined": {
+    "ms": 40372,
+    "tokens": 16228,
+    "calls": 1
+  }
+}

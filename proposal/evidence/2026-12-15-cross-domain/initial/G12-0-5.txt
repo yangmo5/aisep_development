@@ -1,0 +1,192 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Four-room B&B local front-desk workflow",
+    "scope": {
+      "description": "A small local front-desk system for a four-room bed-and-breakfast that connects room booking, check-in, added consumption, checkout payment, and housekeeping room status."
+    },
+    "entities": [
+      {
+        "id": "entity.stay",
+        "name": "Booking and stay register",
+        "fields": [
+          {
+            "id": "field.stay.rows",
+            "name": "Booking and stay records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "bookingId",
+                  "type": "integer",
+                  "name": "Auto-assigned booking key"
+                },
+                {
+                  "id": "guestName",
+                  "type": "text",
+                  "name": "Guest name"
+                },
+                {
+                  "id": "roomNumber",
+                  "type": "integer",
+                  "name": "Room number"
+                },
+                {
+                  "id": "checkedIn",
+                  "type": "bool",
+                  "name": "Checked in"
+                },
+                {
+                  "id": "checkedOut",
+                  "type": "bool",
+                  "name": "Checked out"
+                },
+                {
+                  "id": "paymentAmount",
+                  "type": "integer",
+                  "unit": "currency-unit",
+                  "name": "Checkout payment amount"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.consumption",
+        "name": "Guest consumption charges",
+        "fields": [
+          {
+            "id": "field.consumption.rows",
+            "name": "Consumption charge records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "bookingId",
+                  "type": "integer",
+                  "name": "Linked booking key"
+                },
+                {
+                  "id": "amount",
+                  "type": "integer",
+                  "unit": "currency-unit",
+                  "name": "Consumption amount"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.housekeeping",
+        "name": "Housekeeping room-status tasks",
+        "fields": [
+          {
+            "id": "field.housekeeping.rows",
+            "name": "Housekeeping task records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "bookingId",
+                  "type": "integer",
+                  "name": "Linked booking key"
+                },
+                {
+                  "id": "roomNumber",
+                  "type": "integer",
+                  "name": "Room number"
+                },
+                {
+                  "id": "cleaned",
+                  "type": "bool",
+                  "name": "Room cleaning completed"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.frontdesk",
+        "name": "Front-desk staff"
+      }
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "A person helping at the front desk of a four-room bed-and-breakfast wants a small local system (\"本地小系统\") for room booking, check-in, added consumption, checkout payment, and housekeeping room status, all linked into one front-desk workflow.",
+        "objectRefs": [
+          "entity.stay",
+          "entity.consumption",
+          "entity.housekeeping",
+          "role.frontdesk",
+          "action.frontdesk.book-room",
+          "action.frontdesk.check-in",
+          "action.frontdesk.add-consumption",
+          "action.frontdesk.checkout-pay",
+          "action.frontdesk.mark-room-cleaned",
+          "query.frontdesk.stays",
+          "query.frontdesk.charges",
+          "query.frontdesk.housekeeping"
+        ]
+      }
+    ],
+    "notes": [
+      "Proposed scope and keying: the local front-desk system serves a four-room property, so booking creation accepts room numbers 1 through 4. Booking keys are auto-assigned as the current booking count plus one; booking creation does not require a caller-supplied booking identifier.",
+      "Proposed storage boundary: booking, consumption, and housekeeping data are local persistent list records initialized to []. The boundary covers staff-operated local recording and readback, not remote booking, payment-gateway processing, or external synchronization.",
+      "Proposed encoding: check-in and checkout states use the Boolean stored fields checkedIn and checkedOut rather than categorical text. Housekeeping completion uses cleaned. guestName is free text not subject to a nonblank rule. Integer consumption amount and paymentAmount use unit currency-unit."
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.frontdesk-workflow",
+      "actionIds": [
+        "action.frontdesk.book-room",
+        "action.frontdesk.check-in",
+        "action.frontdesk.add-consumption",
+        "action.frontdesk.checkout-pay",
+        "action.frontdesk.mark-room-cleaned"
+      ],
+      "queryIds": [
+        "query.frontdesk.stays",
+        "query.frontdesk.charges",
+        "query.frontdesk.housekeeping"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.48"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.frontdesk-workflow",
+      "invariantIds": [
+        "invariant.frontdesk.room-range",
+        "invariant.frontdesk.integrated-links"
+      ],
+      "scenarioIds": [
+        "scenario.frontdesk.full-stay-all-allowed",
+        "scenario.frontdesk.room-out-of-scope-denied",
+        "scenario.frontdesk.unauthorized-role-denied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.48"
+      ]
+    }
+  ]
+}

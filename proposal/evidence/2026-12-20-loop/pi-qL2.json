@@ -1,0 +1,130 @@
+{
+  "tag": "pi-qL2",
+  "key": "L2",
+  "dataset": "pair6",
+  "archive": "continue:pi-L2",
+  "mode": "intent",
+  "from": "pi-L2",
+  "spent": {
+    "ms": 2992,
+    "tokens": 1269,
+    "calls": 1
+  },
+  "revision": "4d69d2dd196db6ef8faff8cd44714c85cf5dfae0b062072a4cbec07deb11dea2",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T23:06:10.362Z",
+  "turns": [
+    {
+      "body": {
+        "intent": "confirm-intake",
+        "requestId": "reply.test",
+        "intakeRequestId": "first.test",
+        "intakeHash": "4449b38f62ff7b2906d9102070de0971b56ef1ed01fc0aec3f78de5232b256a8",
+        "answers": [
+          {
+            "questionId": "decision-1-a04359f49090",
+            "text": "当母本和当父本合一块儿算朵数。我是整朵剪下父本去蹭母本防串粉，蹭完就扔，所以一盆花不管当母本还是当父本，加起来到了它开的朵数就算用满，后面不管当父还是当母都不能再选了。"
+          }
+        ]
+      },
+      "status": "prototype",
+      "requestId": "reply.test",
+      "prompt": "unified/decisions-9",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "0b8a91dccccf01187f80e730b6b1282860bceb0509c9d3adbf9328901fc48b3e",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T23:06:33.672Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 23382
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "acac03e978ab2ea6b1c53e418bac7c62a324c7799548ff3501bca8ce826aadb2",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, ",
+      "tag": "workflow.v2.1",
+      "tokens": 8960,
+      "content": "{\n  \"rules\": {\n    \"title\": \"朱顶红授粉记录\",\n    \"summary\": \"记录每盆花的名称和开花朵数；每次授粉选择两盆不同的花，一盆作母本、一盆作父本。母本和父本各计用掉 1 朵，即一次授粉共消耗两盆各 1 朵；同一盆花无论当母本还是父本，累计使用达到开花朵数后，就不能再被选为母本或父本。\",\n    \"roles\": [\"种植者\"],\n    \"tables\": [\n      {\n        \"key\": \"pots\",\n        \"label\": \"盆花\",\n        \"read\": [\"种植者\"],\n        \"fields\": [\n          {\"key\": \"name\", \"label\": \"名称\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"blooms\", \"label\": \"开花朵数\", \"type\": \"integer\", \"default\": 0}\n        ]\n      },\n      {\n        \"key\": \"pollinations\",\n        \"label\": \"授粉记录\",\n        \"read\": [\"种植者\"],\n        \"fields\": [\n          {\"key\": \"motherId\", \"label\": \"母本盆花\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"fatherId\", \"label\": \"父本盆花\", \"type\": \"text\", \"default\": \"\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createPot\",\n        \"label\": \"记录盆花\",\n        \"roles\": [\"种植者\"],\n        \"inputs\": [\n          {\"key\": \"name\", \"label\": \"名称\", \"type\": \"text\"},\n          {\"key\": \"blooms\", \"label\": \"开花朵数\", \"type\": \"integer\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(name)\", \"message\": \"请填写盆花名称。\"},\n          {\"when\": \"blooms >= 0\", \"message\": \"开花朵数不能为负数。\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"pots\",\n            \"values\": {\"name\": \"name\", \"blooms\": \"blooms\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"pollinate\",\n        \"label\": \"记录授粉\",\n        \"roles\": [\"种植者\"],\n        \"inputs\": [\n          {\"key\": \"motherId\", \"label\": \"母本盆花\", \"type\": \"text\", \"ref\": \"pots\"},\n          {\"key\": \"fatherId\", \"label\": \"父本盆花\", \"type\": \"text\", \"ref\": \"pots\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"pollinations\",\n            \"values\": {\"motherId\": \"motherId\", \"fatherId\": \"fatherId\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"distinctParents\",\n        \"label\": \"母本和父本必须是两盆不同的花\",\n        \"when\": \"every(pollinations, r => r.motherId != r.fatherId)\"\n      },\n      {\n        \"key\": \"combinedCapacity\",\n        \"label\": \"每盆花累计用作母本或父本的次数不能超过它的开花朵数\",\n        \"when\": \"every(pots, p => count(pollinations, r => r.motherId == p.id || r.fatherId == p.id) <= p.blooms)\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"母本和父本各计一朵，两盆都可用满\",\n        \"steps\": [\n          {\n            \"action\": \"createPot\",\n            \"actor\": \"园丁甲\",\n            \"role\": \"种植者\",\n            \"input\": {\"id\": \"p1\", \"name\": \"红狮\", \"blooms\": 2},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createPot\",\n            \"actor\": \"园丁甲\",\n            \"role\": \"种植者\",\n            \"input\": {\"id\": \"p2\", \"name\": \"白鸽\", \"blooms\": 2},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"pollinate\",\n            \"actor\": \"园丁甲\",\n            \"role\": \"种植者\",\n            \"input\": {\"motherId\": \"p1\", \"fatherId\": \"p2\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"pollinate\",\n            \"actor\": \"园丁甲\",\n            \"role\": \"种植者\",\n            \"input\": {\"motherId\": \"p2\", \"fatherId\": \"p1\"},\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"用满后不能再改当父本或母本\",\n        \"steps\": [\n          {\n            \"action\": \"createPot\",\n            \"actor\": \"园丁乙\",\n            \"role\": \"种植者\",\n            \"input\": {\"id\": \"a1\", \"name\": \"单朵红\", \"blooms\": 1},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createPot\",\n            \"actor\": \"园丁乙\",\n            \"role\": \"种植者\",\n            \"input\": {\"id\": \"a2\", \"name\": \"条纹白\", \"blooms\": 2},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createPot\",\n            \"actor\": \"园丁乙\",\n            \"role\": \"种植者\",\n            \"input\": {\"id\": \"a3\", \"name\": \"小粉\", \"blooms\": 1},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"pollinate\",\n            \"actor\": \"园丁乙\",\n            \"role\": \"种植者\",\n            \"input\": {\"motherId\": \"a1\", \"fatherId\": \"a2\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"pollinate\",\n            \"actor\": \"园丁乙\",\n            \"role\": \"种植者\",\n            \"input\": {\"motherId\": \"a3\", \"fatherId\": \"a1\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 22513
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "intent",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261219_36f10c",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.createPot",
+      "记录盆花"
+    ],
+    [
+      "action.rules.pollinate",
+      "记录授粉"
+    ]
+  ],
+  "roles": [
+    "种植者"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "种植者",
+        "text": "记录盆花、记录授粉",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "母本和父本必须是两盆不同的花",
+        "key": "invariant.rules.distinctParents"
+      },
+      {
+        "label": "规则",
+        "text": "每盆花累计用作母本或父本的次数不能超过它的开花朵数",
+        "key": "invariant.rules.combinedCapacity"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「就别让我再选它授粉了」，另有 1 条",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "种植者 · 可查看盆花、授粉记录",
+      "记录盆花 · 名称、开花朵数",
+      "记录授粉 · 母本盆花、父本盆花",
+      "记录盆花 · 开花朵数不能为负数。",
+      "暂未核实：后面不管当父还是当母都不能再选了"
+    ]
+  },
+  "ms": 23438,
+  "knownTokens": 8960,
+  "combined": {
+    "ms": 26430,
+    "tokens": 10229,
+    "calls": 2
+  }
+}

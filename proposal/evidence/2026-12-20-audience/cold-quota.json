@@ -1,0 +1,38 @@
+{
+  "id": "quota",
+  "mode": "live",
+  "selected": {
+    "provider": "deepseek-official",
+    "model": "deepseek-flash",
+    "reasoningEffort": "high"
+  },
+  "simulation": true,
+  "approvals": 0,
+  "calls": 1,
+  "extraRequests": 0,
+  "started": "2026-12-20T13:09:19.930Z",
+  "pid": "p_20261220_09441d",
+  "prompt": "615aca5ac1db26bc1ffc8d50f61998d96341a1db41195c70d531515d255597d8",
+  "tokens": 8390,
+  "observed": null,
+  "content": "{\n  \"rules\": {\n    \"title\": \"合唱团活动名额登记本\",\n    \"summary\": \"组织者创建活动并填写正整数名额；每次为一个小组登记正整数人数，登记人数不能超过该活动当前剩余名额；每次登记后活动剩余名额相应减少并可随时查看。\",\n    \"roles\": [\"组织者\"],\n    \"tables\": [\n      {\n        \"key\": \"activities\",\n        \"label\": \"活动\",\n        \"read\": [\"组织者\"],\n        \"fields\": [\n          {\"key\": \"name\", \"label\": \"活动名称\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"capacity\", \"label\": \"名额\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"remaining\", \"label\": \"剩余名额\", \"type\": \"integer\", \"default\": 0}\n        ]\n      },\n      {\n        \"key\": \"registrations\",\n        \"label\": \"登记记录\",\n        \"read\": [\"组织者\"],\n        \"fields\": [\n          {\"key\": \"activity\", \"label\": \"所属活动编号\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"group\", \"label\": \"小组名称\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"headcount\", \"label\": \"登记人数\", \"type\": \"integer\", \"default\": 0}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createActivity\",\n        \"label\": \"创建活动\",\n        \"roles\": [\"组织者\"],\n        \"inputs\": [\n          {\"key\": \"name\", \"label\": \"活动名称\", \"type\": \"text\"},\n          {\"key\": \"capacity\", \"label\": \"名额\", \"type\": \"integer\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(name)\", \"message\": \"活动名称不能为空\"},\n          {\"when\": \"capacity > 0\", \"message\": \"名额必须是正整数\"}\n        ],\n        \"effects\": [\n          {\"op\": \"insert\", \"table\": \"activities\", \"values\": {\"name\": \"name\", \"capacity\": \"capacity\", \"remaining\": \"capacity\"}}\n        ]\n      },\n      {\n        \"key\": \"register\",\n        \"label\": \"为小组登记\",\n        \"roles\": [\"组织者\"],\n        \"inputs\": [\n          {\"key\": \"activityId\", \"label\": \"活动\", \"type\": \"text\", \"ref\": \"activities\"},\n          {\"key\": \"group\", \"label\": \"小组名称\", \"type\": \"text\"},\n          {\"key\": \"headcount\", \"label\": \"登记人数\", \"type\": \"integer\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(group)\", \"message\": \"小组名称不能为空\"},\n          {\"when\": \"headcount > 0\", \"message\": \"登记人数必须是正整数\"},\n          {\"when\": \"find(activities, r => r.id == activityId).remaining >= headcount\", \"message\": \"登记人数不能超过该活动的剩余名额\"}\n        ],\n        \"effects\": [\n          {\"op\": \"insert\", \"table\": \"registrations\", \"values\": {\"activity\": \"activityId\", \"group\": \"group\", \"headcount\": \"headcount\"}},\n          {\"op\": \"update\", \"table\": \"activities\", \"where\": \"id == activityId\", \"set\": {\"remaining\": \"find(activities, r => r.id == activityId).remaining - headcount\"}}\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\"key\": \"capacityPositive\", \"label\": \"每场活动的名额必须是正整数\", \"when\": \"every(activities, a => a.capacity > 0)\"},\n      {\"key\": \"headcountPositive\", \"label\": \"每次登记的人数必须是正整数\", \"when\": \"every(registrations, r => r.headcount > 0)\"},\n      {\"key\": \"remainingNotNegative\", \"label\": \"任何一场活动累计登记人数都不得超过名额，剩余名额不得为负\", \"when\": \"every(activities, a => a.remaining >= 0)\"}\n    ],\n    \"examples\": [\n      {\n        \"name\": \"分组登记直到名额刚好用尽\",\n        \"steps\": [\n          {\"action\": \"createActivity\", \"actor\": \"林悦\", \"role\": \"组织者\", \"input\": {\"id\": \"act1\", \"name\": \"秋季音乐会\", \"capacity\": 30}, \"expect\": \"allowed\"},\n          {\"action\": \"register\", \"actor\": \"陈默\", \"role\": \"组织者\", \"input\": {\"id\": \"reg1\", \"activityId\": \"act1\", \"group\": \"女高音组\", \"headcount\": 12}, \"expect\": \"allowed\"},\n          {\"action\": \"register\", \"actor\": \"陈默\", \"role\": \"组织者\", \"input\": {\"id\": \"reg2\", \"activityId\": \"act1\", \"group\": \"男低音组\", \"headcount\": 18}, \"expect\": \"allowed\"},\n          {\"action\": \"register\", \"actor\": \"林悦\", \"role\": \"组织者\", \"input\": {\"id\": \"reg3\", \"activityId\": \"act1\", \"group\": \"童声组\", \"headcount\": 1}, \"expect\": \"denied\"}\n        ]\n      },\n      {\n        \"name\": \"名额与登记人数必须为正整数且不超剩余名额\",\n        \"steps\": [\n          {\"action\": \"createActivity\", \"actor\": \"林悦\", \"role\": \"组织者\", \"input\": {\"id\": \"act2\", \"name\": \"冬季汇演\", \"capacity\": 0}, \"expect\": \"denied\"},\n          {\"action\": \"createActivity\", \"actor\": \"林悦\", \"role\": \"组织者\", \"input\": {\"id\": \"act3\", \"name\": \"春季汇演\", \"capacity\": 10}, \"expect\": \"allowed\"},\n          {\"action\": \"register\", \"actor\": \"陈默\", \"role\": \"组织者\", \"input\": {\"id\": \"reg4\", \"activityId\": \"act3\", \"group\": \"女高音组\", \"headcount\": 0}, \"expect\": \"denied\"},\n          {\"action\": \"register\", \"actor\": \"陈默\", \"role\": \"组织者\", \"input\": {\"id\": \"reg5\", \"activityId\": \"act3\", \"group\": \"女高音组\", \"headcount\": 11}, \"expect\": \"denied\"}\n        ]\n      }\n    ]\n  }\n}",
+  "status": "prototype",
+  "audit": {
+    "ok": true,
+    "checked": [],
+    "independentVerification": false
+  },
+  "space": "space.llm.rules",
+  "roles": [
+    "组织者"
+  ],
+  "commands": [
+    "创建活动",
+    "为小组登记"
+  ],
+  "access": [
+    null,
+    null
+  ],
+  "ms": 36630
+}

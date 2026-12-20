@@ -1,0 +1,18 @@
+{
+  "content": "{\"rules\":{\"title\":\"打印订单\",\"summary\":\"店员新建订单，按待印、印好、取走的顺序推进；确认取走时录入正整数实际页数，系统按每页 3 元自动算出应收金额；此前已取走的订单保持每页 2 元原价。\",\"roles\":[\"店员\"],\"tables\":[{\"key\":\"orders\",\"label\":\"订单\",\"fields\":[{\"key\":\"content\",\"label\":\"打印内容\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"status\",\"label\":\"状态\",\"type\":\"text\",\"default\":\"待印\"},{\"key\":\"pages\",\"label\":\"实际打印页数\",\"type\":\"integer\",\"default\":0},{\"key\":\"charge\",\"label\":\"应收金额\",\"type\":\"integer\",\"default\":0}],\"read\":[\"店员\"]}],\"actions\":[{\"key\":\"create\",\"label\":\"新建订单\",\"roles\":[\"店员\"],\"inputs\":[{\"key\":\"content\",\"label\":\"打印内容\",\"type\":\"text\"}],\"checks\":[{\"when\":\"nonBlank(content)\",\"message\":\"请填写打印内容\"}],\"effects\":[{\"op\":\"insert\",\"table\":\"orders\",\"values\":{\"content\":\"content\",\"status\":\"'待印'\",\"pages\":\"0\",\"charge\":\"0\"}}]},{\"key\":\"markPrinted\",\"label\":\"标记印好\",\"roles\":[\"店员\"],\"inputs\":[{\"key\":\"orderId\",\"label\":\"订单\",\"type\":\"text\",\"ref\":\"orders\"}],\"checks\":[{\"when\":\"find(orders, r => r.id == orderId).status == '待印'\",\"message\":\"只有待印订单可以标记为印好\"}],\"effects\":[{\"op\":\"update\",\"table\":\"orders\",\"where\":\"id == orderId\",\"set\":{\"status\":\"'印好'\"}}]},{\"key\":\"pickup\",\"label\":\"确认取走\",\"roles\":[\"店员\"],\"inputs\":[{\"key\":\"orderId\",\"label\":\"订单\",\"type\":\"text\",\"ref\":\"orders\"},{\"key\":\"actualPages\",\"label\":\"实际打印页数\",\"type\":\"integer\"}],\"checks\":[{\"when\":\"find(orders, r => r.id == orderId).status == '印好'\",\"message\":\"只有已印好的订单可以确认取走\"},{\"when\":\"actualPages > 0\",\"message\":\"实际打印页数必须是正整数\"}],\"effects\":[{\"op\":\"update\",\"table\":\"orders\",\"where\":\"id == orderId\",\"set\":{\"status\":\"'取走'\",\"pages\":\"actualPages\",\"charge\":\"actualPages * 3\"}}]}],\"invariants\":[{\"key\":\"validStatus\",\"label\":\"订单状态只能是待印、印好或取走\",\"when\":\"every(orders, r => r.status == '待印' || r.status == '印好' || r.status == '取走')\"},{\"key\":\"chargeRule\",\"label\":\"取走订单按实际页数每页 3 元计费（历史已取走订单保持每页 2 元），未取走订单不计费\",\"when\":\"every(orders, r => (r.status == '取走' && r.pages > 0 && (r.charge == r.pages * 3 || r.charge == r.pages * 2)) || ((r.status == '待印' || r.status == '印好') && r.pages == 0 && r.charge == 0))\"}],\"examples\":[{\"name\":\"完整流程：建单、印好、取走并按每页 3 元计费\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"o1\",\"content\":\"论文装订稿 3 份\"},\"expect\":\"allowed\"},{\"action\":\"markPrinted\",\"input\":{\"orderId\":\"o1\"},\"expect\":\"allowed\"},{\"action\":\"pickup\",\"input\":{\"orderId\":\"o1\",\"actualPages\":12},\"expect\":\"allowed\"}]},{\"name\":\"未印好不能取走，页数为零也不能取走\",\"steps\":[{\"action\":\"create\",\"input\":{\"id\":\"o2\",\"content\":\"海报 20 张\"},\"expect\":\"allowed\"},{\"action\":\"pickup\",\"input\":{\"orderId\":\"o2\",\"actualPages\":8},\"expect\":\"denied\"},{\"action\":\"markPrinted\",\"input\":{\"orderId\":\"o2\"},\"expect\":\"allowed\"},{\"action\":\"pickup\",\"input\":{\"orderId\":\"o2\",\"actualPages\":0},\"expect\":\"denied\"}]}]}}",
+  "usage": {
+    "prompt_tokens": 1149,
+    "completion_tokens": 2417,
+    "total_tokens": 3566,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 1509
+    },
+    "prompt_cache_hit_tokens": 0,
+    "prompt_cache_miss_tokens": 1149
+  },
+  "ms": 8375,
+  "model": "deepseek-flash"
+}

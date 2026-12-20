@@ -1,0 +1,91 @@
+{
+  "rules": {
+    "title": "种子交换站库存登记",
+    "summary": "登记每种子的名称与初始袋数，初始至少一袋；每次领取正整数袋且不超过剩余袋数，领完后记录仍保留。",
+    "roles": ["站长"],
+    "tables": [
+      {
+        "key": "seeds",
+        "label": "种子",
+        "fields": [
+          {"key": "name", "label": "名称", "type": "text", "default": ""},
+          {"key": "initialBags", "label": "初始袋数", "type": "integer", "default": 0},
+          {"key": "remainingBags", "label": "剩余袋数", "type": "integer", "default": 0}
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "key": "createSeed",
+        "label": "登记种子",
+        "roles": ["站长"],
+        "inputs": [
+          {"key": "name", "label": "名称", "type": "text"},
+          {"key": "initialBags", "label": "初始袋数", "type": "integer"}
+        ],
+        "let": {},
+        "checks": [
+          {"when": "nonBlank(name)", "message": "请填写种子名称。"},
+          {"when": "initialBags >= 1", "message": "初始袋数至少为 1 袋。"}
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "table": "seeds",
+            "values": {
+              "name": "name",
+              "initialBags": "initialBags",
+              "remainingBags": "initialBags"
+            }
+          }
+        ]
+      },
+      {
+        "key": "pickup",
+        "label": "领取种子",
+        "roles": ["站长"],
+        "inputs": [
+          {"key": "seedId", "label": "种子", "type": "text", "ref": "seeds"},
+          {"key": "bags", "label": "领取袋数", "type": "integer"}
+        ],
+        "let": {},
+        "checks": [
+          {"when": "exists(seeds, r => r.id == seedId)", "message": "请选择已登记的种子。"},
+          {"when": "bags >= 1", "message": "每次领取必须为正整数袋。"},
+          {"when": "bags <= find(seeds, r => r.id == seedId).remainingBags", "message": "领取袋数不能超过剩余袋数。"}
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "table": "seeds",
+            "where": "id == seedId",
+            "set": {
+              "remainingBags": "find(seeds, r => r.id == seedId).remainingBags - bags"
+            }
+          }
+        ]
+      }
+    ],
+    "invariants": [
+      {"key": "seedName", "label": "种子名称不能为空", "when": "every(seeds, r => nonBlank(r.name))"},
+      {"key": "initialAtLeastOne", "label": "初始袋数至少为一袋", "when": "every(seeds, r => r.initialBags >= 1)"},
+      {"key": "remainingValid", "label": "剩余袋数不低于零且不超过初始袋数", "when": "every(seeds, r => r.remainingBags >= 0 && r.remainingBags <= r.initialBags)"}
+    ],
+    "examples": [
+      {
+        "name": "领至零后仍保留记录并拒绝超领",
+        "steps": [
+          {"action": "createSeed", "actor": "阿禾", "role": "站长", "input": {"id": "seed1", "name": "番茄", "initialBags": 3}, "expect": "allowed"},
+          {"action": "pickup", "actor": "阿禾", "role": "站长", "input": {"seedId": "seed1", "bags": 3}, "expect": "allowed"},
+          {"action": "pickup", "actor": "阿禾", "role": "站长", "input": {"seedId": "seed1", "bags": 1}, "expect": "denied"}
+        ]
+      },
+      {
+        "name": "拒绝零袋初始登记",
+        "steps": [
+          {"action": "createSeed", "actor": "阿禾", "role": "站长", "input": {"id": "seed2", "name": "生菜", "initialBags": 0}, "expect": "denied"}
+        ]
+      }
+    ]
+  }
+}

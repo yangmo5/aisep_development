@@ -1,0 +1,10 @@
+import fs from 'node:fs';import path from 'node:path';import {pathToFileURL} from 'node:url';import assert from 'node:assert/strict';
+const [suffix='j',tag='print-business-j',output='print-repeat-j']=process.argv.slice(2);
+const prior=JSON.parse(fs.readFileSync(path.join(import.meta.dirname,tag,'result.json')));assert.ok(prior.ok);
+const {runCommand}=await import(pathToFileURL(path.resolve('code/data/studio-engineering-1217'+suffix,'projects',prior.project,'revisions',prior.revision,'rdl/generated/business-service.mjs')));
+const world=structuredClone(prior.final),action='action.printTask.start',key=world['field.printTask.records'][0].taskKey;
+const input={['input.'+action+'.taskKey']:key};
+if('retryCount' in world['field.printTask.records'][0])Object.assign(input,{['input.'+action+'.available']:120,['input.'+action+'.required']:100});
+const result=runCommand(action,{actorRoles:['role.printer'],actorId:'synthetic',world,input});
+const check={origin:tag,source:prior.revision,action,key,input,mode:'generated service, isolated in-memory copy',status:result.status,unchanged:JSON.stringify(result.state)===JSON.stringify(world),codes:result.reasonCodes,at:new Date().toISOString()};
+fs.writeFileSync(path.join(import.meta.dirname,output+'.json'),JSON.stringify(check,null,2),{flag:'wx'});console.log(check);assert.equal(result.status,'denied');assert.ok(check.unchanged);

@@ -1,0 +1,430 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第十五轮 T11 原型，同一关联工作版上允许用户说“只有作者能删除自己的留言”。仅针对明确的顶层对象，本轮不为回复、例外或多级操作推断授权。复用现有单件写入、作者 ID、软删除保留及隐藏主子内容、审核和他人不可见。实际试用中按身份查看和操作，projectLinkedRecords 在有 context 时直接返回 null，不涉及 persona。已在隔离测试给两种物品和三种加规则顺序，试过先发再删、审批、两个同名、拒绝和子查询。请检查这份变更的确定性缺陷，给出可复现的业务案例，尤其留意理解、操作、跨规则协作、身份及历史资料。正式应用安排在下一轮。
+
+--- code\agent-v1\server\core\workspace-change.mjs
++++ code\agent-v1\server\core\workspace-change.mjs
+@@ -1,6 +1,6 @@
+-import {existingReview,childAccess,protectChildAction,preparePublication,restrictPublication,publishDirectly,publicationRule,scheduleReviews} from './publication-change.mjs';
+-import {explicitInteractionLimit} from '../../ui/shared/workspace-rules.js';
++import {removalAction,preserveRemoval,existingReview,childAccess,protectChildAction,preparePublication,restrictPublication,publishDirectly,publicationRule,scheduleReviews} from './publication-change.mjs';
++import {removalRequest,explicitInteractionLimit} from '../../ui/shared/workspace-rules.js';
+ import {deriveClaims,interactionTarget,namedInteraction} from '../requirements/space/hci/business-claims.mjs';
+ import {canonicalHash} from '../requirements/identity.mjs';
+ import {splitInputClauses} from '../requirements/space/drafting/draft-schema.mjs';
+ import {appendSource,validateStructuralEvolutionSpace} from '../requirements/space/hci/structural-evolution.mjs';
+@@ -70,10 +70,20 @@
+   const target=claim&&interactionTarget(model,claim);
+   valid(target);
+   return {kind:'rules',queryId:'query.work.q0',rules:[{op:'setChildRules',queryId:target.id.replace('action.work.add','query.work.q'),uniquePerAuthor:true}]};
+ }
++function removalRule(space,text){
++  const request=removalRequest(text);if(!request)return null;
++  const model=space.base.model,root=model.queries.find(q=>q.id==='query.work.q0');
++  const writers=model.actions.find(a=>a.id==='action.work.add0')?.allowedRoles;
++  valid(root&&writers?.length&&!removalAction(model)&&[root.name.toLowerCase(),root.name.toLowerCase()+'s'].includes(request.item.toLowerCase()));
++  const {zh}=request;
++  return {kind:'rules',queryId:root.id,removal:{item:root.name},rules:[{op:'addFlag',queryId:root.id,
++    label:zh?'已删除':'Deleted',set:zh?'删除'+root.name:'Delete '+root.name,ownerOnly:true,roles:[...writers]}]};
++}
+ export async function inferWorkspaceRules({space,text,modelClient,signal}){
+   valid(space.id==='space.llm.workspace');
++  const removal=removalRule(space,text);if(removal)return {rule:removal,usage:null};
+   const publication=publicationRule(text,space);
+   if(publication)return {rule:publication,usage:null};
+   const limit=limitChange(space,text);
+   if(limit)return {rule:limit,usage:null};
+@@ -143,8 +153,9 @@
+ }
+ 
+ export function proposeWorkspaceEvolution(base,{text,rule,candidateId}){
+   valid(base.id==='space.llm.workspace'&&rule?.kind==='rules'&&Array.isArray(rule.rules)&&rule.rules.length>=1);
++  if(rule.removal)valid(same(removalRule(base,text),rule));
+   const priorReview=existingReview(base);
+   const next=structuredClone(base),model=next.base.model,sourceId=`source.evolution.${candidateId}`;
+   const zh=/\p{Script=Han}/u.test(text),changes=[],modifiedTrajectoryIds=[],addedTrajectoryIds=[],affectedActions=new Set(),affectedQueries=new Set();
+   const revise=(kind,before,value)=>{
+@@ -495,8 +506,9 @@
+     valid(false);
+   }
+ 
+   if(rule.publication?.type==='review')restrictPublication(model,rule.publication,revise);
++  preserveRemoval(model,revise,rule.removal?guardRules.get(0).newFlags[0].colId:null);
+ 
+   // Update existing trajectories (author + new flag column defaults + actorId on steps)
+   const actorA='actor.a',actorB='actor.b';
+   const rowCols=idx=>model.entities.find(e=>e.id===`entity.work.r${idx}`)?.fields[0]?.valueType?.elementType?.fields??[];
+@@ -648,6 +660,6 @@
+   const meaning=`Apply updated workspace rules (${rule.rules.map(r=>r.op).join(', ')}) while preserving existing records.`;
+   appendSource(next,{text,interpretations:splitInputClauses(text).map(()=>({kind:'behavior',objectRefs:refs,text:meaning}))},candidateId);
+   const result=validateStructuralEvolutionSpace(next,{baselineSpace:base,modifiedTrajectoryIds,addedTrajectoryIds});
+   check(result.valid&&!result.warnings?.length,'EVOLUTION_VALIDATION_FAILED','The updated rules did not pass verification.',{diagnostics:result.diagnostics});
+-  return {space:next,changes,impact:{kind:'rules',summary:rule.rules.map(r=>r.op),storedRowsChanged:false,permissionsChanged:Boolean(rule.publication)}};
++  return {space:next,changes,impact:{kind:'rules',summary:rule.rules.map(r=>r.op),storedRowsChanged:false,permissionsChanged:Boolean(rule.publication||rule.removal)}};
+ }
+
+--- code\agent-v1\server\core\publication-change.mjs
++++ code\agent-v1\server\core\publication-change.mjs
+@@ -1,4 +1,5 @@
++import {authorUpdate,required} from '../requirements/space/hci/record-target.mjs';
+ import {publicationDecision} from '../../ui/shared/publication.js';
+ import {assertEvolution} from '../requirements/space/hci/evolution-candidate-store.mjs';
+ 
+ const requireMatch=ok=>assertEvolution(ok,'EVOLUTION_REQUEST_INVALID','This publication policy needs the full requirements workflow.');
+@@ -27,9 +28,9 @@
+ // trial author. No existing participant is promoted into the new reviewer role.
+ export function preparePublication(model,policy,revise){
+   const author=model.roles[0],root=model.queries.find(q=>q.id==='query.work.q0');
+   requireMatch(model.roles.length===1&&root.allowedRoles.includes(author.id)&&model.queries.every(q=>/^query\.work\.q\d+$/u.test(q.id)));
+-  requireMatch(!model.actions.some(a=>a.id.startsWith('action.work.set0')));
++  requireMatch(!model.actions.some(a=>a.id.startsWith('action.work.set0')&&a.id!==removalAction(model)));
+   const before=structuredClone(author);author.name=policy.author;revise('role',before,author);
+   const reviewer={id:'role.r2',name:policy.reviewer,sourceRefs:[]};
+   requireMatch(author.id!==reviewer.id);
+   model.roles.push(reviewer);revise('role',null,reviewer);
+@@ -92,8 +93,13 @@
+   requireMatch(row?.[id]?.op==='literal'&&row[id].value===false);
+   const before=structuredClone(action);action.allowedRoles.push(role.id);
+   if(policy.type==='direct')row[id]=hasRole(role.id);
+   revise('action',before,action);
++  // The previous decision applies to every author, including newly admitted writers.
++  const remove=model.actions.find(a=>a.id===removalAction(model));
++  if(remove&&!remove.allowedRoles.includes(role.id)){
++    const old=structuredClone(remove);remove.allowedRoles.push(role.id);revise('action',old,remove);
++  }
+ }
+ 
+ // An earlier cross-author reply used to be a valid example. Keep the reply
+ // and the original author; insert the prerequisite review into that example.
+@@ -119,4 +125,46 @@
+     steps.push(step);
+   }
+   scenario.steps=steps;
+ }
++
++// The deletion flag is an ordinary, checked write. Its effects on reads
++// and further commands are part of the same executable model.
++function removedColumn(model){
++  const root=model.queries.find(q=>q.source.id===source);
++  const candidates=required(root?.visibility).filter(t=>t.op==='not'&&t.arg?.op==='get'&&t.arg.record?.op==='variable'&&
++    t.arg.record.name===root.rowVariable&&/^flag\d+$/u.test(t.arg.fieldId)).map(t=>t.arg.fieldId);
++  if(candidates.length!==1)return null;
++  const [column]=candidates,action=model.actions.find(a=>a.id==='action.work.set0'+column);
++  const value=authorUpdate(action,source)?.fields[column];
++  if(value?.op!=='literal'||value.value!==true||model.actions.some(a=>a.id==='action.work.reset0'+column))return null;
++  return column;
++}
++export function removalAction(model){
++  const column=removedColumn(model);return column?'action.work.set0'+column:null;
++}
++export function preserveRemoval(model,revise,newFlag){
++  const root=model.queries.find(q=>q.source.id===source),column=newFlag??removedColumn(model);
++  if(!column)return;
++  const live=name=>({op:'not',arg:get(name,column)});
++  const active=key=>({op:'some',as:'parent',collection:{op:'field',id:source},predicate:all(eq(get('parent','id'),key),live('parent'))});
++  if(newFlag)for(const q of model.queries){
++    const before=structuredClone(q);requireMatch(q===root||q.projection.fields.parentId);
++    q.visibility=all(q.visibility,q===root?live(q.rowVariable):active(get(q.rowVariable,'parentId')));
++    revise('query',before,q);
++  }
++  for(const action of model.actions){
++    if(action.id==='action.work.add0')continue;
++    const before=structuredClone(action);
++    if(action.entityId!=='entity.work.r0'){
++      if(newFlag)protectChildAction(action,active);
++      else continue; // Later child operations already use childAccess(root).
++    }else{
++      const input=action.inputFields.find(f=>f.id.endsWith('.id'));requireMatch(input);
++      const condition=active({op:'field',id:input.id});
++      const terms=action.guard.op==='all'?action.guard.args:[action.guard];
++      if(terms.some(t=>JSON.stringify(t)===JSON.stringify(condition)))continue;
++      action.guard=all(...terms,condition);
++    }
++    revise('action',before,action);
++  }
++}
+
+--- code\agent-v1\server\requirements\space\hci\business-claims.mjs
++++ code\agent-v1\server\requirements\space\hci\business-claims.mjs
+@@ -1,6 +1,6 @@
+ import {canonicalHash} from '../../identity.mjs';
+-import {explicitInteractionLimit,personInteraction,matchesInteractionUnit,hasCalendarLimit,unrepresentedRepetition} from '../../../../ui/shared/workspace-rules.js';
++import {removalRequest,explicitInteractionLimit,personInteraction,matchesInteractionUnit,hasCalendarLimit,unrepresentedRepetition} from '../../../../ui/shared/workspace-rules.js';
+ import {publicationDecision,publicationQuestion} from '../../../../ui/shared/publication.js';
+ import {compileWorkspaceExpr,forbidSelfParentExpr,uniquePerAuthorExpr,flagActionConfig} from '../../../core/workspace-rules.mjs';
+ import {wantsUniqueNumber,numberGuard} from '../../../core/business-number.mjs';
+ import {required} from './record-target.mjs';
+@@ -57,8 +57,9 @@
+       if(!partialLimit&&scoped)add('duplicate',clause,{...negative,...scoped,scope:'parent'});
+       else if(!partialLimit&&interaction&&!hasCalendarLimit(clause)&&!/每次|每轮|每场|不再|取消限制|不限|多次/u.test(clause)&&
+          /(?:每人|每位|每个用户|同一人).{0,26}(?:一次|1次|一票)|\bonce per (?:person|user)\b/iu.test(clause))add('duplicate',clause,{...negative,scope:limitScope(clause)});
+       if(/(?:只有|仅限|仅|只允许)(?:发起人|作者|本人|创建者|提交人).{0,12}(?:关闭|结束|结单|完成|撤回|取消)|\bonly (?:the )?(?:author|creator|owner)\b.{0,15}\b(?:close|finish|end)\b/iu.test(clause))add('owner',clause,negative);
++      if(removalRequest(clause))add('owner',clause,{...negative,removal:true});
+       if(wantsUniqueNumber(clause))add('uniqueNumber',clause);
+       const min=clause.match(/^起送(?:额|金额|门槛|价)?(?:调到|设为|调为|改为|改到|为)?\s*(\d{1,8})\s*元?$/u);
+       if(min)add('minimum',clause,{limit:Number(min[1]),description:`起送金额至少 ${min[1]} 元`});
+       if(/雨天.{0,5}免运费/u.test(clause))add('waiver',clause);
+@@ -124,8 +125,9 @@
+   const field=one(action?.inputFields??[]);
+   return field?.valueType.kind==='integer'&&/^(?:订单|商品)?(?:金额|总额)[（(]元[）)]$/u.test(field.name)?{action,field}:null;
+ }
+ export function matchesOwnerAction(claim,action){
++  if(claim.removal)return /删除|\b(?:delete|remove)\b/iu.test(action.name);
+   const verb=claim.quote.match(/关闭|结束|撤回|取消|结单|完成|\b(?:finish|close|end)\b/iu)?.[0];
+   return !!verb&&action.name.toLowerCase().includes(verb.toLowerCase());
+ }
+ function guardBinding(model,c){
+@@ -142,9 +144,9 @@
+       return !!key&&matches(model,a,numberGuard(a.effects[0].fieldId,op,key.id.split('.').at(-1),op==='edit'?'rowId':null));
+     });
+   }
+   if(c.kind==='owner'){
+-    const a=one(actions.filter(a=>/^action\.work\.set0flag\d+$/u.test(a.id)));if(!a||!matchesOwnerAction(c,a))return false;
++    const a=one(actions.filter(a=>/^action\.work\.set0flag\d+$/u.test(a.id)&&matchesOwnerAction(c,a)));if(!a)return false;
+     const id=a.id.slice('action.work.set0'.length);
+     const guard=flagActionConfig({index:0,source:'field.work.rows0',column:{id},on:'toggle',allowed:a.allowedRoles,ownerOnly:true,initial:false})[0].action.guard.and.at(-1);
+     return matches(model,a,guard);
+   }
+
+--- code\agent-v1\server\requirements\space\hci\business-checks.mjs
++++ code\agent-v1\server\requirements\space\hci\business-checks.mjs
+@@ -26,8 +26,13 @@
+     if(receipt.checks.some(c=>c.subjectKey!==subjectKey||!['passed','failed','unmeasured'].includes(c.status)))return null;
+     for(const c of receipt.checks)if(c.status==='passed'&&c.path==='duplicate'){
+       if(!c.operationId||!['parent','workspace'].includes(c.scope)||!c.probes||!same(c.probes,
+         {first:'allowed',same:'denied',another:c.scope==='workspace'?'denied':'allowed',otherPerson:'allowed'}))return null;
++    }
++    for(const c of receipt.checks)if(c.status==='passed'&&c.path==='owner'){
++      const need=expected?.checks.find(row=>row.caseId===c.caseId)?.removalChildren;
++      if(need!==undefined&&(!c.operationId||!c.removal||!same(c.removal,
++        {other:'denied',self:'allowed',otherRow:'retained',children:need})))return null;
+     }
+     if(!Array.isArray(receipt.basis)||!receipt.basis.length)return null;
+     if(!Array.isArray(receipt.cases)||receipt.cases.length!==receipt.checks.length||new Set(receipt.cases).size!==receipt.cases.length)return null;
+     if(expected&&(!same(expected.publication??null,receipt.publication??null)||!same(expected.cases,receipt.cases)||
+@@ -112,9 +117,10 @@
+       }
+       if(!r.context)for(const q of lists)read(q,details.length?'linkedDetail':'detail');
+     }
+   }
+-  for(const {claim:c,bound} of cases)if(!['hiddenBefore','visibleAfter','direct','reviewedPost','immediate'].includes(c.kind))add(c.id,c.kind,{bound,origin:c.origin});
++  for(const {claim:c,bound} of cases)if(!['hiddenBefore','visibleAfter','direct','reviewedPost','immediate'].includes(c.kind))add(c.id,c.kind,{bound,origin:c.origin,
++    ...(c.removal?{removalChildren:(r.candidate.queryModule?.queries??[]).filter(q=>q.source.id!=='field.work.rows0').length}:{})});
+   return {subjectKey,status:'unmeasured',cases:checks.map(c=>c.caseId),checks,...(publication?{publication}:{})};
+ }
+ function rehearsal(r,policy,publication,execute,record){
+   const {source,add,review,flag,author,peer,reviewer,inbox,lists,details,children}=routes(r,policy);
+@@ -257,17 +263,52 @@
+     verify(same(sim.state[add.effects[0].fieldId].map(row=>row[key]),[code(1),code(2)]),'number');return;
+   }
+   if(!['self','duplicate','owner'].includes(claim.kind))issue('binding');
+   const add=model.actions.find(a=>a.id==='action.work.add0');
+-  const act=claim.kind==='owner'?one(model.actions.filter(a=>/^action\.work\.set0flag\d+$/u.test(a.id))):interactionTarget(model,claim);
++  const act=claim.kind==='owner'?one(model.actions.filter(a=>/^action\.work\.set0flag\d+$/u.test(a.id)&&matchesOwnerAction(claim,a))):interactionTarget(model,claim);
+   if(!act)issue('missing-action');
+   if(!add||claim.kind==='owner'&&!matchesOwnerAction(claim,act))issue('binding');
+   rowEvidence.operationId=act.id;
+-  const sameRole=one(add.allowedRoles.filter(id=>act.allowedRoles.includes(id)));
++  const common=add.allowedRoles.filter(id=>act.allowedRoles.includes(id));
++  const sameRole=claim.removal?common[0]:one(common);
+   const writer=sameRole??one(add.allowedRoles),role=sameRole??one(act.allowedRoles);
+   if(!writer||!role||(!sameRole&&claim.kind!=='duplicate'))issue('binding');
+   const author=at(writer),other=at(role,sameRole?2:1);
+   sim.write(author,add,{id:'A'});
++  if(claim.kind==='owner'&&claim.removal){
++    const {queries}=r.candidate.queryModule,source='field.work.rows0';
++    const list=one(queries.filter(q=>q.source?.id===source&&!q.inputFields.length));if(!list)issue('binding');
++    const ids=(person)=>sim.read(person,list).map(row=>row.id).sort();
++    // Use two equal labels. Approve both when necessary, so a pending-only
++    // filter cannot pass an assertion about removing a published record.
++    sim.write(author,add,{id:'B'});
++    if(!ids(other).includes('A')){
++      const review=one(model.actions.filter(a=>/^action\.work\.set0flag\d+$/u.test(a.id)&&/审核|批准|approve/i.test(a.name)));
++      if(!review)issue('binding');
++      for(const id of ['A','B'])sim.write(at(review.allowedRoles[0]),review,{id});
++    }
++    verify(same(ids(other),['A','B'])&&same(ids(author),['A','B']),'control');
++    const related=[];
++    for(const child of queries.filter(q=>q.source.id!==source)){
++      const write=one(model.actions.filter(a=>a.effects[0]?.fieldId===child.source.id&&a.inputFields.some(f=>f.id.endsWith('.parentId'))));
++      if(!write||child.inputFields.length!==1)issue('child-binding');
++      const who=permitsTrialRole(write,[other.roleId])?other:at(write.allowedRoles[0]);
++      const read=()=>sim.read(who,child,{[child.inputFields[0].id]:'A'});
++      sim.write(who,write,{id:'detail',parentId:'A'});verify(read().length===1,'control');
++      related.push({who,write,read,rows:structuredClone(sim.state[child.source.id]),store:child.source.id});
++    }
++    const prior=structuredClone(sim.state[source]);
++    sim.write(other,act,{id:'A'},'denied');sim.write(author,act,{id:'A'});
++    const key=act.id.split('set0')[1];prior.find(row=>row.id==='A')[key]=true;
++    verify(same(sim.state[source],prior),'wrong-target');
++    verify([author,other].every(person=>same(ids(person),['B'])),'removed-visible');
++    sim.write(author,act,{id:'A'},'denied');
++    for(const {who,write,read,rows,store} of related){
++      verify(same(sim.state[store],rows)&&read().length===0,'child-visibility');
++      sim.write(who,write,{id:'late',parentId:'A'},'denied');
++    }
++    rowEvidence.removal={other:'denied',self:'allowed',otherRow:'retained',children:related.length};return;
++  }
+   if(claim.kind==='owner'){
+     sim.write(other,act,{id:'A'},'denied');sim.write(author,act,{id:'A'});
+     verify(sim.state['field.work.rows0'].find(row=>row.id==='A')?.[act.id.split('set0')[1]]===true,'wrong-target');return;
+   }
+@@ -327,9 +368,9 @@
+ // read path never creates a new trial, runs a model or writes a receipt.
+ export function checkBusinessRules(r,execute=trialOperation,{directory,save=false,readOnly=false}={}){
+   const claims=deriveClaims({messages:r.space.sources});
+   if(!claims.some(c=>c.decision==='specified'))return null;
+-  const subjectKey=canonicalHash(['business-checks/4',r.space.revision,r.record.version,r.specIdentity?.implementationHash??null,
++  const subjectKey=canonicalHash([claims.some(c=>c.removal)?'business-checks/removal-1':'business-checks/4',r.space.revision,r.record.version,r.specIdentity?.implementationHash??null,
+     r.candidate.model,r.candidate.queryModule??null,r.participants,r.context?.hash??r.context??null,claims,r.initial]);
+   const local=canonicalHash([directory??null,subjectKey]);
+   const bindings=bindClaims({claims,candidate:r.candidate}),cases=planBusinessChecks({claims,bindings});
+   const expected=expectedChecks(r,cases,subjectKey);
+
+--- code\agent-v1\server\requirements\space\hci\record-target.mjs
++++ code\agent-v1\server\requirements\space\hci\record-target.mjs
+@@ -65,4 +65,19 @@
+     }
+   }
+   return false;
+ }
++
++// Match the authenticated writer against the very same record that a
++// single-key command updates. Names and optional branches are not evidence.
++export function authorUpdate(action,source){
++  const write=single(action?.effects??[]);
++  if(write?.fieldId!==source||write.value?.op!=='map'||!fromField(write.value.collection,source))return null;
++  const {as,value:branch}=write.value;
++  if(branch?.op!=='if'||branch.then?.op!=='record'||branch.else?.op!=='variable'||branch.else.name!==as)return null;
++  const id=matchInputs(branch.condition,as,['id'],action)?.[0];
++  const fields=branch.then.fields;
++  if(!id||!['id','author'].every(key=>direct(fields[key],as)&&fields[key].fieldId===key))return null;
++  const owns=required(action.guard).some(t=>equality(t)&&t.right?.op==='actorId'&&t.left?.op==='get'&&
++    t.left.fieldId==='author'&&t.left.record?.op==='only'&&keyInputs(t.left.record.collection,source,['id'],action)?.[0]===id);
++  return owns?{id,fields}:null;
++}
+
+--- code\agent-v1\server\requirements\space\hci\linked-records.mjs
++++ code\agent-v1\server\requirements\space\hci\linked-records.mjs
+@@ -28,9 +28,10 @@
+     const get=test.op==='get'?test:test.op==='not'?test.arg:test.left;
+     if(get?.op!=='get'||get.record.op!=='only'||keyInputs(get.record.collection,source,[field],action)?.[0]!==inputId)continue;
+     const column=storedColumn(query,get.fieldId);
+     if(!column||secret({id:get.fieldId})||secret({id:column}))continue;
+-    if(direct)conditions.push({column,operator:'eq',value:test.op==='get'});
++    if(test.op==='compare'&&test.operator==='eq'&&test.right?.op==='actorId')conditions.push({column,operator:'owner'});
++    else if(direct)conditions.push({column,operator:'eq',value:test.op==='get'});
+     else if(test.op==='compare' && ['eq','ne','gt','gte','lt','lte'].includes(test.operator) && test.right?.op==='literal'
+       && ['string','number','boolean'].includes(typeof test.right.value))conditions.push({column,operator:test.operator,value:test.right.value});
+   }
+   return {actionId:action.id,inputId,changes,...(conditions.length?{conditions}:{})};
+@@ -145,9 +146,10 @@
+   return {queryId,columns,key,parent,actorColumn,ordered,autoKey:plan.create.some(c=>c.auto),...(filter?{filter}:{}),
+     ...(parent&&!plan.hierarchy&&!filter&&plan.links.some(l=>l.child)?{childActions:plan.links.filter(l=>l.child).map(l=>l.actionId)}:{}),
+     ...(plan.scoped?{scoped:true}:{}),...(plan.hierarchy?{hierarchy:plan.hierarchy}:{}),
+     create:plan.create.filter(allowed),links:plan.links.filter(allowed).map(({related,conditions,...link})=>{
+-      const visible=conditions?.filter(c=>columns.includes(c.column));
++      const visible=conditions?.filter(c=>columns.includes(c.column)).map(c=>c.operator==='owner'?
++        {column:c.column,operator:'eq',value:previewIdentity(record.roleId,record.participant)}:c);
+       return {...link,...(related?{related:true}:{}),...(visible?.length?{conditions:visible}:{})};
+     })};
+ }
+ function loadRows(resolved,plan,input,parentValue){
+
+--- code\agent-v1\ui\shared\linked-display.js
++++ code\agent-v1\ui\shared\linked-display.js
+@@ -1,8 +1,8 @@
+ import {publicationDecision} from './publication.js';
+ import {flowDisplayChange} from './flow-display.js';
+ import {viewChange,visualRequest} from './collection-view.js';
+-import {explicitInteractionLimit,capacityRequest,quantityEvidence,designRequest} from './workspace-rules.js';
++import {removalRequest,explicitInteractionLimit,capacityRequest,quantityEvidence,designRequest} from './workspace-rules.js';
+ // A named count must identify the parent query and exactly one related list.
+ // A different entity or a qualifier such as "approved" needs full analysis.
+ export function namedCount(text,data){
+   const count=text.trim().match(/^(?:请)?(?:在|给)?(.+?)(?:列表|清单|每行)(?:中|里|上)?(?:显示|展示|列出)(?:各自的|对应的|关联的|相关的)?(.+?)(?:的)?(?:数量|总数|条数|个数)[。.！!]?$/u);
+@@ -47,8 +47,14 @@
+   const [table]=tables;
+   if(table.parent||table.hierarchy)return null;
+   const policy=publicationDecision(text,data.businessCheck?.publication);
+   if(table.queryId==='query.work.q0'&&policy&&(policy.type==='review'||policy.type==='immediate'||['direct','reviewedPost'].includes(policy.type)&&data.businessCheck?.publication))return 'rules';
++  const removal=removalRequest(text);
++  if(removal&&table.queryId==='query.work.q0'){
++    const noun=data.queries?.find(q=>q.id===table.queryId)?.name?.toLowerCase();
++    return noun&&[noun,noun+'s'].includes(removal.item.toLowerCase())?'rules':null;
++  }
++  if(/删除|\b(?:delete|remove)\b/iu.test(text))return null;
+   if(table.queryId==='query.work.q0'&&explicitInteractionLimit(text))return 'rules';
+   const relation=table.queryId==='query.work.q0'?relatedEntryRequest(text,data):undefined;
+   if(relation!==undefined)return relation?'rules':null;
+   if(capacityRequest(text,data))return 'capacity';
+
+--- code\agent-v1\ui\shared\workspace-rules.js
++++ code\agent-v1\ui\shared\workspace-rules.js
+@@ -122,4 +122,15 @@
+   const m=text.trim().match(/^(?:请)?(?:改成|改为|调整为|现在)?(?:每人|每位(?:成员|用户|同学|学生)|每个用户|同一人)(?:(?:在)?(?:整场|全场|整个)(?:评选|活动|比赛)?(?:中)?(?:总共|合计|总计)?|总共|合计|总计|(?:对|给|在)每(?:一)?[个件条份项张本场篇]([\p{Script=Han}]{1,8})?)(?:只能|最多|仅能)(?:投一票|(?:投票|投|点赞|评价|评分|表决|打分|报名|推荐|回复|评论)(?:一|1)次)[。.!！]?$/u);
+   if(!m||/每天|每日|每轮|每周|每月|每年|小时|每场|除了|除外|取消|撤销|不能|禁止|不得|不再|只能.*只能/u.test(text))return null;
+   return {parent:m[1]??null};
+ }
++
++// A single, explicit authorship decision. Match the object against the
++// working model before applying this to a parent, never infer child rights.
++export function removalRequest(text){
++  const raw=String(text??'').trim().replace(/[。.!！]$/u,'').trim();
++  const request=raw.match(/^(?:请)?(?:(?:只有|仅限|只允许|仅允许)(?:原)?(?:作者|本人|创建者|发布者|发帖人|创建人|提交人)(?:才)?(?:能|可以|可)?删除(?:(?:他|她)?自己(?:创建|发布|提交|写|发)?的)?|(?:用户|成员|每个人|所有人|每人|大家)?只(?:能|可以|可)删除自己(?:创建|发布|提交|写|发)?的)([\p{Script=Han}A-Za-z0-9]{1,18})$/u);
++  if(request)return {item:request[1],zh:true};
++  const en=raw.match(/^(?:only (?:the )?(?:original )?(?:author|creator|owner) (?:may|can) (?:delete|remove) (?:their (?:own )?|an? |the )?|(?:members|users|people) (?:may|can) only (?:delete|remove) their own )([a-z][a-z -]{0,40})$/iu);
++  if(en)return {item:en[1],zh:false};
++  return null;
++}
+
+--- code\agent-v1\ui\studio\linked-records.js
++++ code\agent-v1\ui\studio\linked-records.js
+@@ -368,9 +368,9 @@
+         });
+       });
+       return panel;
+     }
+-    const approval=data.businessCheck?.publication&&one(columns.filter(c=>c.type==='bool'))?.name==='已通过'&&columns.find(c=>c.type==='bool');
++    const approval=data.businessCheck?.publication&&one(columns.filter(c=>c.type==='bool'&&c.name==='已通过'));
+     const reviewState=passed=>el('span','lr-review '+(passed?'lr-passed':'lr-pending'),
+       passed?tr('已通过','Approved'):tr('待审核','Pending review'));
+     function renderRecord(row,child=false){
+       const content=el('article','lr-detail'+(child?' lr-child':''));
+
+--- code\agent-v1\ui\studio\trial-guide.js
++++ code\agent-v1\ui\studio\trial-guide.js
+@@ -396,9 +396,11 @@
+     const mismatch=c.reason==='scope'?c.scope==='workspace'?tr('换一条记录仍能再次提交','A second entry was also accepted'):tr('换一条记录也被拒绝了','A different entry was also blocked'):
+       c.reason==='other-person'?tr('另一位用户也被拒绝了','A different user was also blocked'):
+       c.reason==='repeat'?tr('同一条记录可以重复提交','The same entry was accepted twice'):
+       c.reason==='missing-action'?tr('没有找到对应操作','No matching action'):'';
+-    const title=zh&&c.description?c.description:caption;
++    const title=c.removal?tr('仅作者能删除，原记录保留。','Only the author can delete an entry. The data is retained.'):zh&&c.description?c.description:caption;
++    if(c.removal&&c.status==='passed')more.push(c.removal.children?tr('同名记录不受影响，关联内容不再可见，也不能继续添加。','Matching entries remain intact. Related records are hidden and cannot be added to.'):
++      tr('同名的另一条记录不受影响。','The other matching entry remains intact.'));
+     add(state,mismatch?`${title} · ${mismatch}`:title,`rule.${c.path}`);
+     if(c.probes?.otherPerson&&c.status==='passed')more.push(tr(`试过同一人重复提交、换一条记录和换一位用户。换记录后${c.scope==='workspace'?'仍被拒绝':'可以提交'}，另一位用户可以提交。`,
+       `Repeated submission was blocked. A different entry was ${c.scope==='workspace'?'blocked':'accepted'} and a different user could submit.`));
+   }
+
+code/agent-v1/server/requirements/space/hci/record-target.mjs
+1: const fromField=(node,id)=>node?.op==='field' && node.id===id;
+2: const equality=node=>node?.op==='compare' && node.operator==='eq';
+3: const direct=(node,name)=>node?.op==='get' && node.record?.op==='variable' && node.record.name===name;
+4: const single=items=>items.length===1 ? items[0] : null;
+5: // Only mandatory conjuncts qualify. Conditions inside an OR, a negative branch
+6: // or an alternative path must not turn into a shortcut for the entire action.
+7: export function required(node) {
+8:   if(node?.op==='all')return node.args.flatMap(required);
+9:   if(node?.op==='if' && node.else?.op==='literal' && node.else.value===false)
+10:     return [...required(node.condition),...required(node.then)];
+11:   return node?[node]:[];
+12: }
+13: // Provide a picker only when every visible business key is tested directly
+code/agent-v1/ui/studio/workspace-preview.js
+48:   if(data.rule.removal){
+49:     const item=data.rule.removal.item;
+50:     return {message:tr(`只有作者能删除自己的${item}。删除后，${item}和关联内容会一起隐藏，原记录保留。可以切换身份，试试同名的两条记录。`,
+51:       `Only the author can delete their own ${item}. The entry and its related records disappear from view. The data is retained. Try switching users with two matching entries.`),
+52:       lines:[tr('副本里的删除不会带回原型。','Deletions in this copy stay here.')]};
+53:   }

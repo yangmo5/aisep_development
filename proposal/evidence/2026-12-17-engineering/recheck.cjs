@@ -1,0 +1,10 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{chromium}=require('playwright');
+const [tag,port]=process.argv.slice(2);assert.match(tag,/^[a-z0-9-]+$/);const dir=path.join(__dirname,tag);fs.mkdirSync(dir);
+const host='http://127.0.0.1:'+port,project='p_20261216_9c0f43',result={project,posts:[],errors:[],humanApproval:false,start:new Date().toISOString()};
+(async()=>{const b=await chromium.launch({channel:'chrome',headless:true});const p=await b.newPage({viewport:{width:1280,height:800}});p.setDefaultTimeout(11500);
+ p.on('request',r=>{if(r.method()==='POST')result.posts.push(new URL(r.url()).pathname)});p.on('pageerror',err=>result.errors.push(err.message.slice(0,120)));
+ const shot=k=>p.screenshot({path:path.join(dir,k+'.png')});
+ try{await p.goto(host+'/?lang=zh-CN&project='+project);await p.locator('.project-summary').waitFor();await p.waitForLoadState('networkidle');const button=p.locator('#studio-review-open');
+ await shot('start');result.button=await button.innerText();result.visible=await button.isVisible();if(result.visible)await button.click();else await p.goto(host+'/?lang=zh-CN&project='+project+'&review=scope');await p.waitForLoadState('networkidle');
+ const tip=p.getByTestId('review-recheck');await tip.waitFor();result.tip=await tip.innerText();await shot('review');assert.match(result.tip,/验证程序已更新/);assert.equal(result.button,'重新核对');assert.equal(result.visible,true);assert.equal(await p.getByRole('button',{name:'确认并生成应用'}).count(),0);assert.deepEqual(result.posts,[]);assert.deepEqual(result.errors,[]);result.ok=true;
+ }catch(e){result.error=e.message.slice(0,220);result.text=(await p.locator('body').innerText()).slice(-560);await shot('error');process.exitCode=1}finally{result.end=new Date().toISOString();fs.writeFileSync(path.join(dir,'result.json'),JSON.stringify(result,null,2));console.log(result);await b.close()}})();

@@ -1,0 +1,124 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Shoe repair intake, repair progress, pickup payment, and daily reconciliation",
+    "scope": {
+      "description": "The shoe repair shop job-tracking workspace covers repair intake, repair progress, pickup payment recording, and daily reconciliation."
+    },
+    "notes": [
+      "The source defines no repair-stage vocabulary; field `repairProgress` stores the staff-entered free-text progress description. No enumerated status or nonblank rule is inferred.",
+      "Proposal: `pickupAmount` is an integer stored in CNY fen, and staff input uses the same unit. The source \"取件收了多少钱\" does not state a currency or rounding precision.",
+      "Proposal: each order receives a stable positive integer `orderId` at intake; `pickupDate` is a YYYY-MM-DD text date used by the daily reconciliation query.",
+      "Daily reconciliation is proposed as filtering orders with `pickupRecorded` true by the requested `pickupDate`; the source does not define another reconciliation scope."
+    ],
+    "entities": [
+      {
+        "id": "entity.repairOrders",
+        "name": "Repair order register",
+        "fields": [
+          {
+            "id": "field.repairOrders.rows",
+            "name": "Repair orders",
+            "type": "list",
+            "default": [],
+            "sourceIds": [
+              "source.user.1"
+            ],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderId",
+                  "type": "integer",
+                  "name": "Stable order identifier"
+                },
+                {
+                  "id": "itemDescription",
+                  "type": "text",
+                  "name": "Item submitted for repair"
+                },
+                {
+                  "id": "repairProgress",
+                  "type": "text",
+                  "name": "Current repair progress"
+                },
+                {
+                  "id": "pickupRecorded",
+                  "type": "bool",
+                  "name": "Pickup payment recorded"
+                },
+                {
+                  "id": "pickupAmount",
+                  "type": "integer",
+                  "unit": "CNY fen",
+                  "name": "Amount collected at pickup"
+                },
+                {
+                  "id": "pickupDate",
+                  "type": "text",
+                  "name": "Pickup business date"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.shopStaff",
+        "name": "Shoe repair shop staff"
+      }
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The shoe repair shop requests computer-based recording of accepted repair orders (\"记接单\"), the current repair progress for each order (\"维修到哪一步\"), the amount collected when an item is picked up (\"取件收了多少钱\"), and daily reconciliation (\"每天能对账\").",
+        "objectRefs": [
+          "entity.repairOrders",
+          "action.repairOrder.intake",
+          "action.repairOrder.updateProgress",
+          "action.repairOrder.recordPickupPayment",
+          "query.reconciliation.daily"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.repairOperations",
+      "actionIds": [
+        "action.repairOrder.intake",
+        "action.repairOrder.updateProgress",
+        "action.repairOrder.recordPickupPayment"
+      ],
+      "queryIds": [
+        "query.repairOrders.list",
+        "query.reconciliation.daily"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.38"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.repairWorkflow",
+      "invariantIds": [],
+      "scenarioIds": [
+        "scenario.repairWorkflow.defaultSuccess",
+        "scenario.repairWorkflow.nonStaffDenied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.38"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,143 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "property.unit.workflow",
+  "declarationsHash": "47b0852591dccdaa0843c4c6d1e0c445b2411efec75342a4ed7ca2d955c02a0b",
+  "nodes": [
+    {"id":"n1","op":"field","fieldId":"field.segment.rows"},
+    {"id":"n2","op":"var","name":"segment"},
+    {"id":"n3","op":"get","record":"n2","fieldId":"reviewed"},
+    {"id":"n4","op":"get","record":"n2","fieldId":"reviewedBy"},
+    {"id":"n5","op":"nonBlank","arg":"n4"},
+    {"id":"n6","op":"get","record":"n2","fieldId":"transcribedBy"},
+    {"id":"n7","op":"compare","operator":"ne","left":"n4","right":"n6"},
+    {"id":"n8","op":"and","args":["n5","n7"]},
+    {"id":"n9","op":"literal","type":"bool","value":true},
+    {"id":"n10","op":"if","condition":"n3","then":"n8","else":"n9"},
+    {"id":"n11","op":"every","from":"n1","as":"segment","where":"n10"},
+    {"id":"n12","op":"field","fieldId":"field.segment.rows"},
+    {"id":"n13","op":"field","fieldId":"field.history.rows"},
+    {"id":"n14","op":"var","name":"segment"},
+    {"id":"n15","op":"get","record":"n14","fieldId":"segmentKey"},
+    {"id":"n16","op":"get","record":"n14","fieldId":"currentRevision"},
+    {"id":"n17","op":"var","name":"history"},
+    {"id":"n18","op":"get","record":"n17","fieldId":"segmentKey"},
+    {"id":"n19","op":"compare","operator":"eq","left":"n18","right":"n15"},
+    {"id":"n20","op":"get","record":"n17","fieldId":"revision"},
+    {"id":"n21","op":"compare","operator":"eq","left":"n20","right":"n16"},
+    {"id":"n22","op":"and","args":["n19","n21"]},
+    {"id":"n23","op":"some","from":"n13","as":"history","where":"n22"},
+    {"id":"n24","op":"every","from":"n12","as":"segment","where":"n23"}
+  ],
+  "actions": [],
+  "queries": [],
+  "scenarios": [
+    {
+      "id": "scenario.segment.workflow.success",
+      "name": "Successful claim, transcription, and independent peer review",
+      "steps": [
+        {
+          "id": "step.workflow.success.claim",
+          "actionId": "action.segment.claim",
+          "input": {"input.action.segment.claim.segmentKey": "segment-001"},
+          "actorId": "participant-alpha",
+          "expect": {"status": "allowed"}
+        },
+        {
+          "id": "step.workflow.success.transcribe",
+          "actionId": "action.transcription.save",
+          "input": {
+            "input.action.transcription.save.segmentKey": "segment-001",
+            "input.action.transcription.save.transcription": "Oral history transcript."
+          },
+          "actorId": "participant-alpha",
+          "expect": {"status": "allowed"}
+        },
+        {
+          "id": "step.workflow.success.review",
+          "actionId": "action.review.complete",
+          "input": {"input.action.review.complete.segmentKey": "segment-001"},
+          "actorId": "participant-beta",
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.segment.rows": [
+                {
+                  "segmentKey": "segment-001",
+                  "claimedBy": "participant-alpha",
+                  "transcribedBy": "participant-alpha",
+                  "transcription": "Oral history transcript.",
+                  "currentRevision": 1,
+                  "transcriptionComplete": true,
+                  "reviewed": true,
+                  "reviewedBy": "participant-beta"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.review.self-denied",
+      "name": "Self-review by the transcriber is denied",
+      "steps": [
+        {
+          "id": "step.self-review.claim",
+          "actionId": "action.segment.claim",
+          "input": {"input.action.segment.claim.segmentKey": "segment-self"},
+          "actorId": "participant-alpha",
+          "expect": {"status": "allowed"}
+        },
+        {
+          "id": "step.self-review.transcribe",
+          "actionId": "action.transcription.save",
+          "input": {
+            "input.action.transcription.save.segmentKey": "segment-self",
+            "input.action.transcription.save.transcription": "Transcript awaiting independent review."
+          },
+          "actorId": "participant-alpha",
+          "expect": {"status": "allowed"}
+        },
+        {
+          "id": "step.self-review.review",
+          "actionId": "action.review.complete",
+          "input": {"input.action.review.complete.segmentKey": "segment-self"},
+          "actorId": "participant-alpha",
+          "expect": {"status": "denied", "worldUnchanged": true}
+        }
+      ]
+    },
+    {
+      "id": "scenario.workflow.nonparticipant-denied",
+      "name": "Person without project-participant role cannot claim a segment",
+      "steps": [
+        {
+          "id": "step.nonparticipant.claim",
+          "actionId": "action.segment.claim",
+          "input": {"input.action.segment.claim.segmentKey": "segment-outsider"},
+          "actorId": "actor-outsider",
+          "actorRoles": [],
+          "expect": {"status": "denied", "worldUnchanged": true}
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "invariant.peer-review.independent",
+      "condition": "n11",
+      "text": "When a segment is marked reviewed, the recorded reviewer must be nonblank and distinct from the latest transcriber.",
+      "kind": "business-policy",
+      "violationPolicy": "reject",
+      "sourceIds": ["source.user.1"]
+    },
+    {
+      "id": "invariant.modification-history.retained",
+      "condition": "n24",
+      "text": "Every saved segment must retain at least one modification-history record for its segment key at its current transcription revision.",
+      "kind": "conservation",
+      "violationPolicy": "reject",
+      "sourceIds": ["source.user.1"]
+    }
+  ]
+}

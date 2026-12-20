@@ -1,0 +1,1206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AISEP · Multi-Agent 协同与上下文演化全景视图（原型）</title>
+  <style>
+    :root {
+      --bg-workspace: #f8fafc;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --border-light: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent-blue: #2563eb;
+      --accent-blue-soft: #eff6ff;
+      --accent-blue-border: #bfdbfe;
+      --status-green: #16a34a;
+      --status-green-soft: #f0fdf4;
+      --status-amber: #d97706;
+      --status-amber-soft: #fffbeb;
+      --status-purple: #7c3aed;
+      --status-purple-soft: #f5f3ff;
+      --status-red: #dc2626;
+      --status-red-soft: #fef2f2;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+      --radius-md: 8px;
+      --radius-lg: 12px;
+      --font-sans: "InterVariable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg-workspace);
+      color: var(--text-primary);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* Header */
+    .topbar {
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-light);
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-logo {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: var(--accent-blue);
+      color: #fff;
+      font-weight: 700;
+      font-size: 13px;
+      display: grid;
+      place-items: center;
+      letter-spacing: -0.5px;
+    }
+    .brand-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .badge-proto {
+      font-size: 12px;
+      font-weight: 500;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-blue-soft);
+      color: var(--accent-blue);
+      border: 1px solid var(--accent-blue-border);
+    }
+
+    .controls-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    select.scenario-select {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 10px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      cursor: pointer;
+    }
+    .replay-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-subtle);
+      padding: 4px 8px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-light);
+    }
+    button.btn {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button.btn:hover:not(:disabled) {
+      background: var(--bg-subtle);
+      border-color: #94a3b8;
+    }
+    button.btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    button.btn-primary {
+      background: var(--accent-blue);
+      color: #fff;
+      border-color: var(--accent-blue);
+    }
+    button.btn-primary:hover:not(:disabled) {
+      background: #1d4ed8;
+      border-color: #1d4ed8;
+    }
+    .step-counter {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      min-width: 78px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    input.scrubber {
+      width: 130px;
+      accent-color: var(--accent-blue);
+      cursor: pointer;
+    }
+
+    /* Prompt & KPI Strip */
+    .prompt-strip {
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-light);
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-shrink: 0;
+    }
+    .prompt-box {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex: 1;
+      min-width: 0;
+    }
+    .prompt-label {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+    .prompt-text {
+      font-size: 14px;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .kpi-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .kpi-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius-md);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-light);
+      font-size: 13px;
+    }
+    .kpi-pill .k-label { color: var(--text-muted); }
+    .kpi-pill .k-val { font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+    .kpi-pill.warn { background: var(--status-amber-soft); border-color: #fde68a; }
+    .kpi-pill.warn .k-val { color: var(--status-amber); }
+    .kpi-pill.ok { background: var(--status-green-soft); border-color: #bbf7d0; }
+    .kpi-pill.ok .k-val { color: var(--status-green); }
+
+    /* Main Layout */
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 370px;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .left-stage {
+      display: grid;
+      grid-template-rows: 1.05fr 0.95fr;
+      min-height: 0;
+      overflow: hidden;
+      border-right: 1px solid var(--border-light);
+    }
+
+    .panel {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--bg-workspace);
+    }
+    .panel + .panel {
+      border-top: 1px solid var(--border-light);
+    }
+    .panel-header {
+      padding: 8px 16px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-light);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    /* Topology Canvas */
+    .topology-wrap {
+      flex: 1;
+      position: relative;
+      overflow: auto;
+      padding: 20px;
+      background:
+        radial-gradient(#cbd5e1 1px, transparent 1px);
+      background-size: 20px 20px;
+      background-color: var(--bg-workspace);
+    }
+    .topology-stage {
+      position: relative;
+      min-width: 780px;
+      min-height: 310px;
+      margin: 0 auto;
+    }
+    svg.edge-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      overflow: visible;
+    }
+    .edge-path {
+      fill: none;
+      stroke: #94a3b8;
+      stroke-width: 1.75;
+      transition: stroke 0.25s, stroke-width 0.25s;
+    }
+    .edge-path.active {
+      stroke: var(--accent-blue);
+      stroke-width: 2.25;
+      stroke-dasharray: 6 4;
+      animation: flowDash 1s linear infinite;
+    }
+    .edge-path.done {
+      stroke: #64748b;
+    }
+    @keyframes flowDash {
+      to { stroke-dashoffset: -20; }
+    }
+    .edge-label {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-light);
+      border-radius: 999px;
+      padding: 1px 7px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      box-shadow: var(--shadow-sm);
+      pointer-events: none;
+    }
+
+    .agent-node {
+      position: absolute;
+      width: 196px;
+      background: var(--bg-surface);
+      border: 1.5px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 10px 12px;
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+      transition: transform 0.15s, box-shadow 0.15s, border-color 0.2s;
+      transform: translate(-50%, 0);
+    }
+    .agent-node:hover {
+      box-shadow: var(--shadow-md);
+      border-color: var(--accent-blue);
+    }
+    .agent-node.selected {
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+    }
+    .agent-node.running {
+      border-color: var(--accent-blue);
+    }
+    .agent-node.completed {
+      border-color: #86efac;
+    }
+    .agent-node.compacted {
+      border-color: #c4b5fd;
+    }
+    .node-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+    .node-depth {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+    }
+    .node-status {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .status-running { background: var(--accent-blue-soft); color: var(--accent-blue); }
+    .status-completed { background: var(--status-green-soft); color: var(--status-green); }
+    .status-waiting { background: var(--status-amber-soft); color: var(--status-amber); }
+    .node-role {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .node-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Timeline & Context Pressure */
+    .timeline-wrap {
+      flex: 1;
+      overflow: auto;
+      padding: 12px 16px;
+      background: var(--bg-surface);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .swimlane-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .lane-row {
+      display: grid;
+      grid-template-columns: 190px 1fr;
+      align-items: center;
+      gap: 12px;
+      min-height: 28px;
+    }
+    .lane-label {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer;
+    }
+    .lane-label:hover { color: var(--accent-blue); }
+    .lane-track {
+      position: relative;
+      height: 24px;
+      background: var(--bg-subtle);
+      border-radius: 6px;
+      border: 1px solid var(--border-light);
+      overflow: hidden;
+    }
+    .lane-bar {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      border-radius: 4px;
+      background: var(--accent-blue);
+      opacity: 0.88;
+      display: flex;
+      align-items: center;
+      padding: 0 6px;
+      font-size: 11px;
+      color: #fff;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      transition: width 0.2s;
+    }
+    .lane-bar.specialist { background: #0ea5e9; }
+    .lane-bar.auditor { background: #16a34a; }
+    .lane-marker {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      width: 18px;
+      border-radius: 4px;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      transform: translateX(-50%);
+      z-index: 2;
+      box-shadow: var(--shadow-sm);
+    }
+    .marker-compact { background: var(--status-purple); color: #fff; }
+    .marker-restore { background: var(--status-amber); color: #fff; }
+    .marker-verify { background: var(--status-green); color: #fff; }
+
+    .pressure-box {
+      border-top: 1px dashed var(--border-strong);
+      padding-top: 10px;
+      display: grid;
+      grid-template-columns: 190px 1fr;
+      align-items: center;
+      gap: 12px;
+    }
+    .pressure-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .pressure-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .sparkline-wrap {
+      height: 68px;
+      background: var(--bg-workspace);
+      border: 1px solid var(--border-light);
+      border-radius: 6px;
+      position: relative;
+      overflow: hidden;
+    }
+    svg.sparkline {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Right Inspector Drawer */
+    .inspector {
+      background: var(--bg-surface);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .inspector-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .card {
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      background: var(--bg-workspace);
+    }
+    .card-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .event-headline {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 6px;
+    }
+    .reason-text {
+      font-size: 13px;
+      color: var(--text-secondary);
+      background: var(--bg-surface);
+      border-left: 3px solid var(--accent-blue);
+      padding: 8px 10px;
+      border-radius: 4px;
+    }
+    .note-item {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-light);
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-bottom: 6px;
+      font-size: 12.5px;
+    }
+    .note-item.archived {
+      background: var(--status-purple-soft);
+      border-color: #ddd6fe;
+      opacity: 0.9;
+    }
+    .note-head {
+      display: flex;
+      justify-content: space-between;
+      font-weight: 600;
+      font-size: 12px;
+      margin-bottom: 3px;
+      color: var(--text-primary);
+    }
+    .tag {
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-weight: 500;
+    }
+    .tag-active { background: var(--accent-blue-soft); color: var(--accent-blue); }
+    .tag-archived { background: var(--status-purple); color: #fff; }
+
+    .meter-bar {
+      height: 8px;
+      background: var(--border-light);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 6px 0;
+    }
+    .meter-fill {
+      height: 100%;
+      background: var(--accent-blue);
+      transition: width 0.25s, background 0.25s;
+    }
+    .meter-fill.elevated { background: var(--status-amber); }
+    .meter-fill.critical { background: var(--status-red); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">AI</div>
+      <span class="brand-title">AISEP · Multi-Agent 协同与上下文演化全景视图</span>
+      <span class="badge-proto">UI Prototype · 汇报演示版</span>
+    </div>
+
+    <div class="controls-group">
+      <select id="scenarioSelect" class="scenario-select" aria-label="选择演示场景">
+        <option value="complex">复杂场景：跨仓调拨与多级审批（多层树状 · 并行 · 压缩/恢复）</option>
+        <option value="simple">简单场景：单一库存提交校验（复杂度评估直做 · 0委派）</option>
+      </select>
+
+      <div class="replay-bar">
+        <button id="btnReset" class="btn" title="回到起点">⏮ 重置</button>
+        <button id="btnPrev" class="btn" title="上一步">◀</button>
+        <button id="btnPlay" class="btn btn-primary">▶ 播放协同过程</button>
+        <button id="btnNext" class="btn" title="下一步">▶</button>
+        <input id="scrubber" class="scrubber" type="range" min="1" max="1" value="1" />
+        <span id="stepCounter" class="step-counter">Step 1 / 1</span>
+        <button id="btnSpeed" class="btn" title="切换回放倍速">1x</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="prompt-strip">
+    <div class="prompt-box">
+      <span class="prompt-label">输入 Prompt</span>
+      <span id="promptText" class="prompt-text"></span>
+    </div>
+    <div class="kpi-row">
+      <div class="kpi-pill"><span class="k-label">Agent 层级/总数</span><span id="kpiAgents" class="k-val">-</span></div>
+      <div class="kpi-pill"><span class="k-label">并行峰值</span><span id="kpiParallel" class="k-val">-</span></div>
+      <div class="kpi-pill"><span class="k-label">模型调用</span><span id="kpiCalls" class="k-val">-</span></div>
+      <div id="kpiContextPill" class="kpi-pill"><span class="k-label">主协调器上下文</span><span id="kpiContext" class="k-val">-</span></div>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <div class="left-stage">
+      <!-- 1. 协同拓扑树 -->
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">动态多 Agent 协同拓扑（Hierarchical DAG）</div>
+          <div class="legend">
+            <span class="legend-item"><span class="dot" style="background:var(--accent-blue)"></span>执行中 / 活跃</span>
+            <span class="legend-item"><span class="dot" style="background:var(--status-amber)"></span>等待子任务</span>
+            <span class="legend-item"><span class="dot" style="background:var(--status-green)"></span>已完成</span>
+            <span class="legend-item"><span class="dot" style="background:var(--status-purple)"></span>触发过上下文压缩</span>
+          </div>
+        </div>
+        <div class="topology-wrap">
+          <div id="topologyStage" class="topology-stage">
+            <svg id="edgeLayer" class="edge-layer"></svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 时序泳道与上下文水位 -->
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">执行时序泳道与上下文水位演化（Timeline & Context Pressure）</div>
+          <div class="legend">
+            <span class="legend-item"><span class="dot" style="background:var(--status-purple)"></span>C 主动压缩</span>
+            <span class="legend-item"><span class="dot" style="background:var(--status-amber)"></span>R 精准恢复</span>
+            <span class="legend-item"><span class="dot" style="background:var(--status-green)"></span>V 门禁验证</span>
+          </div>
+        </div>
+        <div class="timeline-wrap">
+          <div id="swimlaneGrid" class="swimlane-grid"></div>
+          <div class="pressure-box">
+            <div>
+              <div class="pressure-title">主协调器上下文占用率</div>
+              <div class="pressure-sub">软阈值 75% · 防止单会话爆炸</div>
+            </div>
+            <div class="sparkline-wrap">
+              <svg id="sparkline" class="sparkline" viewBox="0 0 600 68" preserveAspectRatio="none"></svg>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 3. 右侧详情检查器 -->
+    <aside class="inspector">
+      <div class="panel-header">
+        <div class="panel-title">决策与记忆检查器（Inspector）</div>
+        <span id="inspectorFocus" style="font-size:12px;color:var(--text-muted);">当前步详情</span>
+      </div>
+      <div id="inspectorBody" class="inspector-body"></div>
+    </aside>
+  </main>
+
+  <script>
+    const SCENARIOS = {
+      complex: {
+        prompt: '请为 ERP 定义跨仓调拨流程：来源仓可用库存不足时禁止提交；调拨数量≥100件须仓库主管审批，低于100件自动审批；获批后两仓同步过账且同一调拨单不得重复过账；同时接入独立语义审阅与形式化验证。',
+        totalSteps: 12,
+        agents: [
+          { id: 'a0', parent: null, depth: 0, role: 'Coordinator', kind: 'coordinator', x: 50, y: 12 },
+          { id: 'a1', parent: 'a0', depth: 1, role: 'Extractor-Batch', kind: 'specialist', x: 18, y: 118, edgeLabel: '条款抽取 · note-0' },
+          { id: 'a2', parent: 'a0', depth: 1, role: 'Domain-Lead', kind: 'coordinator', x: 50, y: 118, edgeLabel: '并行拆解领域建模' },
+          { id: 'a3', parent: 'a0', depth: 1, role: 'Semantic-Auditor', kind: 'auditor', x: 82, y: 118, edgeLabel: '独立语义审阅' },
+          { id: 'a4', parent: 'a2', depth: 2, role: 'Unit-Inventory', kind: 'specialist', x: 30, y: 226, edgeLabel: '库存与过账单元' },
+          { id: 'a5', parent: 'a2', depth: 2, role: 'Unit-Approval', kind: 'specialist', x: 50, y: 226, edgeLabel: '审批阈值单元' },
+          { id: 'a6', parent: 'a2', depth: 2, role: 'Property-Synth', kind: 'specialist', x: 70, y: 226, edgeLabel: '不变量与场景合成' },
+        ],
+        steps: [
+          {
+            step: 1, timeLabel: '0.4s', calls: 1, parallel: 1, contextPct: 18,
+            focusAgent: 'a0',
+            headline: 'Step 1 · 复杂度评估与初始化',
+            reason: '检测到需求包含库存校验、审批阈值、双仓过账与幂等性 4 个耦合职责，复杂度为「高」，决定采用多级委派而非单 Agent 直做。',
+            activeNotes: [{ id: 'note-1', role: 'Coordinator', text: '复杂度=高：拆分为条款抽取 → 领域子协调器（3个并行建模单元）→ 独立审阅。', chars: 480 }],
+            archivedNotes: [],
+            agentStates: { a0: { status: 'running', calls: 1, span: [0, 8] } },
+            markers: [],
+          },
+          {
+            step: 2, timeLabel: '1.6s', calls: 3, parallel: 1, contextPct: 32,
+            focusAgent: 'a1',
+            headline: 'Step 2 · 委派 Extractor-Batch 抽取业务条款',
+            reason: '先由专职 Extractor 提取精确原文摘录（quote）与 5 条业务义务，避免主协调器上下文被原始长文本解析噪声污染。',
+            activeNotes: [
+              { id: 'note-1', role: 'Coordinator', text: '复杂度=高：拆分为条款抽取 → 领域子协调器 → 独立审阅。', chars: 480 },
+              { id: 'note-2', role: 'Extractor-Batch', text: '已抽取 5 条核心义务（INV-01/02/03, APR-01/02）及逐字原文摘录，无遗漏缺口。', chars: 1850 },
+            ],
+            archivedNotes: [],
+            agentStates: {
+              a0: { status: 'waiting', calls: 1, span: [0, 16] },
+              a1: { status: 'completed', calls: 2, span: [8, 24] },
+            },
+            markers: [],
+          },
+          {
+            step: 3, timeLabel: '2.5s', calls: 4, parallel: 1, contextPct: 44,
+            focusAgent: 'a0',
+            headline: 'Step 3 · 委派 Domain-Lead 并移交 note-2',
+            reason: '条款抽取已完成，Coordinator 仅将 note-2 移交给 1 层子协调器 Domain-Lead，由其先生成共享领域 Schema。',
+            activeNotes: [
+              { id: 'note-1', role: 'Coordinator', text: '复杂度=高：拆分为条款抽取 → 领域子协调器 → 独立审阅。', chars: 480 },
+              { id: 'note-2', role: 'Extractor-Batch', text: '已抽取 5 条核心义务（INV-01/02/03, APR-01/02）及逐字原文摘录。', chars: 1850 },
+            ],
+            archivedNotes: [],
+            agentStates: {
+              a0: { status: 'waiting', calls: 2, span: [0, 28] },
+              a1: { status: 'completed', calls: 2, span: [8, 24] },
+              a2: { status: 'running', calls: 1, span: [26, 36] },
+            },
+            markers: [],
+          },
+          {
+            step: 4, timeLabel: '4.1s', calls: 8, parallel: 3, contextPct: 54,
+            focusAgent: 'a2',
+            headline: 'Step 4 · 第 2 层并行扇出：3 个建模单元同时执行',
+            reason: 'Domain-Lead 完成共享 Schema 后，判断库存、审批与属性合成相互独立，在同一轮并发派发 Unit-Inventory、Unit-Approval 与 Property-Synth（并行度=3）。',
+            activeNotes: [
+              { id: 'note-1', role: 'Coordinator', text: '复杂度=高：拆分为条款抽取 → 领域子协调器 → 独立审阅。', chars: 480 },
+              { id: 'note-2', role: 'Extractor-Batch', text: '已抽取 5 条核心义务及逐字原文摘录。', chars: 1850 },
+            ],
+            archivedNotes: [],
+            agentStates: {
+              a0: { status: 'waiting', calls: 2, span: [0, 56] },
+              a1: { status: 'completed', calls: 2, span: [8, 24] },
+              a2: { status: 'waiting', calls: 2, span: [26, 56] },
+              a4: { status: 'running', calls: 2, span: [36, 54] },
+              a5: { status: 'running', calls: 1, span: [36, 50] },
+              a6: { status: 'running', calls: 1, span: [38, 55] },
+            },
+            markers: [],
+          },
+          {
+            step: 5, timeLabel: '6.3s', calls: 11, parallel: 3, contextPct: 79,
+            focusAgent: 'a0',
+            headline: 'Step 5 · 子任务汇总返回，主上下文触及 75% 软阈值',
+            reason: 'Domain-Lead 回收 3 个第 2 层单元结果并向上汇报，主 Coordinator 活跃上下文升至 79%（Elevated），触发主动上下文管理提示。',
+            activeNotes: [
+              { id: 'note-1', role: 'Coordinator', text: '任务规划与阶段状态。', chars: 480 },
+              { id: 'note-2', role: 'Extractor-Batch', text: '5 条核心义务完整原文与边界条件。', chars: 1850 },
+              { id: 'note-3', role: 'Domain-Lead', text: '完整 RDL 领域声明、库存过账命令、审批阈值规则与 6 个 Given/When/Then 场景源码。', chars: 4200 },
+            ],
+            archivedNotes: [],
+            agentStates: {
+              a0: { status: 'running', calls: 3, span: [0, 64] },
+              a1: { status: 'completed', calls: 2, span: [8, 24] },
+              a2: { status: 'completed', calls: 3, span: [26, 58] },
+              a4: { status: 'completed', calls: 2, span: [36, 54] },
+              a5: { status: 'completed', calls: 2, span: [36, 50] },
+              a6: { status: 'completed', calls: 2, span: [38, 56] },
+            },
+            markers: [],
+          },
+          {
+            step: 6, timeLabel: '7.0s', calls: 12, parallel: 1, contextPct: 36,
+            focusAgent: 'a0',
+            headline: 'Step 6 · 模型自主调用 compact_context 折叠历史',
+            reason: '建模阶段已闭环且上下文达 79%，模型主动将 note-2、note-3 归档为结构化锚定摘要 note-4（保留 ID 索引与核心规则），水位由 79% 降至 36%。',
+            activeNotes: [
+              { id: 'note-1', role: 'Coordinator', text: '任务规划与阶段状态。', chars: 480 },
+              { id: 'note-4', role: 'summary', text: '【锚定摘要】5 条义务已入模(INV-01~03, APR-01~02)；RDL 单元均通过结构校验；原详细摘录归档于 note-2, note-3。', chars: 620 },
+            ],
+            archivedNotes: [
+              { id: 'note-2', role: 'Extractor-Batch', chars: 1850 },
+              { id: 'note-3', role: 'Domain-Lead', chars: 4200 },
+            ],
+            agentStates: {
+              a0: { status: 'running', compacted: true, calls: 4, span: [0, 70] },
+              a1: { status: 'completed', calls: 2, span: [8, 24] },
+              a2: { status: 'completed', calls: 3, span: [26, 58] },
+              a4: { status: 'completed', calls: 2, span: [36, 54] },
+              a5: { status: 'completed', calls: 2, span: [36, 50] },
+              a6: { status: 'completed', calls: 2, span: [38, 56] },
+            },
+            markers: [{ agentId: 'a0', pos: 68, kind: 'compact', label: 'C', title: 'compact_context: 79% → 36%' }],
+          },
+          {
+            step: 7, timeLabel: '8.2s', calls: 13, parallel: 1, contextPct: 48,
+            focusAgent: 'a0',
+            headline: 'Step 7 · 进入核对阶段，按 ID 精准 restore_context',
+            reason: '准备进行独立语义审阅与原文一致性核对，调用 restore_context(["note-2"]) 仅恢复逐字原文摘录，保持 Domain-Lead 冗长中间稿继续归档。',
+            activeNotes: [
+              { id: 'note-1', role: 'Coordinator', text: '任务规划与阶段状态。', chars: 480 },
+              { id: 'note-4', role: 'summary', text: '【锚定摘要】5 条义务已入模；原详细摘录归档于 note-2, note-3。', chars: 620 },
+              { id: 'note-2', role: 'Extractor-Batch', text: '（已逐字恢复）5 条核心义务及原文摘录。', chars: 1850 },
+            ],
+            archivedNotes: [
+              { id: 'note-3', role: 'Domain-Lead', chars: 4200 },
+            ],
+            agentStates: {
+              a0: { status: 'running', compacted: true, calls: 5, span: [0, 76] },
+              a1: { status: 'completed', calls: 2, span: [8, 24] },
+              a2: { status: 'completed', calls: 3, span: [26, 58] },
+              a4: { status: 'completed', calls: 2, span: [36, 54] },
+              a5: { status: 'completed', calls: 2, span: [36, 50] },
+              a6: { status: 'completed', calls: 2, span: [38, 56] },
+            },
+            markers: [
+              { agentId: 'a0', pos: 68, kind: 'compact', label: 'C', title: 'compact_context' },
+              { agentId: 'a0', pos: 75, kind: 'restore', label: 'R', title: 'restore_context(note-2)' },
+            ],
+          },
+          {
+            step: 8, timeLabel: '9.8s', calls: 15, parallel: 1, contextPct: 52,
+            focusAgent: 'a3',
+            headline: 'Step 8 · 委派 Semantic-Auditor 执行独立语义审阅',
+            reason: '将恢复后的精确原文 note-2 交接给独立审阅者 Semantic-Auditor，比对 RDL 行为是否忠实于用户原话。',
+            activeNotes: [
+              { id: 'note-1', role: 'Coordinator', text: '任务规划与阶段状态。', chars: 480 },
+              { id: 'note-4', role: 'summary', text: '【锚定摘要】5 条义务已入模。', chars: 620 },
+              { id: 'note-2', role: 'Extractor-Batch', text: '5 条核心义务及逐字原文摘录。', chars: 1850 },
+              { id: 'note-5', role: 'Semantic-Auditor', text: '审阅通过：所有 5 条规则、权限边界与重复过账保护均与原文一致，无幻觉扩展。', chars: 540 },
+            ],
+            archivedNotes: [{ id: 'note-3', role: 'Domain-Lead', chars: 4200 }],
+            agentStates: {
+              a0: { status: 'waiting', compacted: true, calls: 5, span: [0, 88] },
+              a1: { status: 'completed', calls: 2, span: [8, 24] },
+              a2: { status: 'completed', calls: 3, span: [26, 58] },
+              a3: { status: 'completed', calls: 2, span: [76, 90] },
+              a4: { status: 'completed', calls: 2, span: [36, 54] },
+              a5: { status: 'completed', calls: 2, span: [36, 50] },
+              a6: { status: 'completed', calls: 2, span: [38, 56] },
+            },
+            markers: [
+              { agentId: 'a0', pos: 68, kind: 'compact', label: 'C' },
+              { agentId: 'a0', pos: 75, kind: 'restore', label: 'R' },
+            ],
+          },
+          {
+            step: 9, timeLabel: '11.4s', calls: 16, parallel: 1, contextPct: 54,
+            focusAgent: 'a0',
+            headline: 'Step 9 · 原生形式化校验 & 提交候选版本',
+            reason: 'run_formal_verifier 与 audit_semantic_grounding 均通过，调用 submit_verified_candidate 输出最终 RDL、Understanding 与可交互原型。',
+            activeNotes: [
+              { id: 'note-4', role: 'summary', text: '【锚定摘要】5 条义务已入模。', chars: 620 },
+              { id: 'note-5', role: 'Semantic-Auditor', text: '审阅通过，已签发正式验证回执。', chars: 540 },
+            ],
+            archivedNotes: [
+              { id: 'note-2', role: 'Extractor-Batch', chars: 1850 },
+              { id: 'note-3', role: 'Domain-Lead', chars: 4200 },
+            ],
+            agentStates: {
+              a0: { status: 'completed', compacted: true, calls: 6, span: [0, 96] },
+              a1: { status: 'completed', calls: 2, span: [8, 24] },
+              a2: { status: 'completed', calls: 3, span: [26, 58] },
+              a3: { status: 'completed', calls: 2, span: [76, 90] },
+              a4: { status: 'completed', calls: 2, span: [36, 54] },
+              a5: { status: 'completed', calls: 2, span: [36, 50] },
+              a6: { status: 'completed', calls: 2, span: [38, 56] },
+            },
+            markers: [
+              { agentId: 'a0', pos: 68, kind: 'compact', label: 'C' },
+              { agentId: 'a0', pos: 75, kind: 'restore', label: 'R' },
+              { agentId: 'a0', pos: 95, kind: 'verify', label: 'V', title: 'Formal Verifier & Candidate Submitted' },
+            ],
+          },
+        ],
+      },
+      simple: {
+        prompt: '请给 ERP 的仓库调拨增加一项提交校验：来源仓库的可用库存不足时，系统禁止提交调拨申请。',
+        agents: [
+          { id: 'a0', parent: null, depth: 0, role: 'Coordinator', kind: 'coordinator', x: 50, y: 24 },
+        ],
+        steps: [
+          {
+            step: 1, timeLabel: '0.3s', calls: 1, parallel: 1, contextPct: 12,
+            focusAgent: 'a0',
+            headline: 'Step 1 · 复杂度评估：单一规则（低复杂度）',
+            reason: '需求仅涉及单一提交前置条件校验，职责单一且条件完整，复杂度为「低」——决定不进行多余的多 Agent 委派，直接由 Coordinator 快速处理。',
+            activeNotes: [{ id: 'note-1', role: 'Coordinator', text: '单一职责：INV-01 提交校验，直接生成候选。', chars: 210 }],
+            archivedNotes: [],
+            agentStates: { a0: { status: 'running', calls: 1, span: [0, 35] } },
+            markers: [],
+          },
+          {
+            step: 2, timeLabel: '1.1s', calls: 2, parallel: 1, contextPct: 19,
+            focusAgent: 'a0',
+            headline: 'Step 2 · 直接完成建模、校验并提交候选',
+            reason: '跳过委派开销，2 次调用即完成 RDL 建模与原生形式化校验，提交 verified candidate。',
+            activeNotes: [{ id: 'note-1', role: 'Coordinator', text: 'INV-01 校验通过并已提交候选。', chars: 320 }],
+            archivedNotes: [],
+            agentStates: { a0: { status: 'completed', calls: 2, span: [0, 88] } },
+            markers: [{ agentId: 'a0', pos: 86, kind: 'verify', label: 'V' }],
+          },
+        ],
+      },
+    };
+
+    let currentScenarioKey = 'complex';
+    let currentStepIdx = 0;
+    let selectedAgentId = null;
+    let playTimer = null;
+    const speeds = [1, 2, 4];
+    let speedIdx = 0;
+
+    const el = id => document.getElementById(id);
+
+    function currentScenario() { return SCENARIOS[currentScenarioKey]; }
+    function currentSnapshot() { return currentScenario().steps[currentStepIdx]; }
+
+    function renderAll() {
+      const sc = currentScenario();
+      const snap = currentSnapshot();
+      el('promptText').textContent = sc.prompt;
+      el('promptText').title = sc.prompt;
+
+      const visibleAgents = sc.agents.filter(a => snap.agentStates[a.id]);
+      const maxDepth = visibleAgents.reduce((m, a) => Math.max(m, a.depth), 0);
+      el('kpiAgents').textContent = `${maxDepth + 1} 层 · ${visibleAgents.length} 个`;
+      el('kpiParallel').textContent = `${snap.parallel} 并发`;
+      el('kpiCalls').textContent = `${snap.calls} 次 (${snap.timeLabel})`;
+      el('kpiContext').textContent = `${snap.contextPct}%`;
+
+      const ctxPill = el('kpiContextPill');
+      ctxPill.className = 'kpi-pill' + (snap.contextPct >= 75 ? ' warn' : snap.contextPct <= 40 ? ' ok' : '');
+
+      el('scrubber').max = sc.steps.length;
+      el('scrubber').value = currentStepIdx + 1;
+      el('stepCounter').textContent = `Step ${currentStepIdx + 1} / ${sc.steps.length}`;
+      el('btnPrev').disabled = currentStepIdx === 0;
+      el('btnNext').disabled = currentStepIdx === sc.steps.length - 1;
+
+      renderTopology(sc, snap);
+      renderTimeline(sc, snap);
+      renderInspector(sc, snap);
+    }
+
+    function renderTopology(sc, snap) {
+      const stage = el('topologyStage');
+      const svg = el('edgeLayer');
+      stage.querySelectorAll('.agent-node, .edge-label').forEach(n => n.remove());
+      svg.innerHTML = '';
+
+      const stageW = stage.clientWidth || 780;
+      const nodeMap = new Map();
+      for (const agent of sc.agents) {
+        const st = snap.agentStates[agent.id];
+        if (!st) continue;
+        const pxX = (agent.x / 100) * stageW;
+        nodeMap.set(agent.id, { agent, st, pxX, pxY: agent.y });
+      }
+
+      // Draw edges
+      for (const { agent, st, pxX, pxY } of nodeMap.values()) {
+        if (!agent.parent || !nodeMap.has(agent.parent)) continue;
+        const parent = nodeMap.get(agent.parent);
+        const x1 = parent.pxX;
+        const y1 = parent.pxY + 76;
+        const x2 = pxX;
+        const y2 = pxY;
+        const midY = (y1 + y2) / 2;
+
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`);
+        path.setAttribute('class', `edge-path ${st.status === 'running' ? 'active' : 'done'}`);
+        svg.appendChild(path);
+
+        if (agent.edgeLabel) {
+          const lbl = document.createElement('div');
+          lbl.className = 'edge-label';
+          lbl.style.left = `${(x1 + x2) / 2}px`;
+          lbl.style.top = `${midY}px`;
+          lbl.textContent = agent.edgeLabel;
+          stage.appendChild(lbl);
+        }
+      }
+
+      // Draw nodes
+      const statusText = { running: '执行中', waiting: '等待子任务', completed: '已完成' };
+      const focusId = selectedAgentId && nodeMap.has(selectedAgentId) ? selectedAgentId : snap.focusAgent;
+
+      for (const { agent, st, pxX, pxY } of nodeMap.values()) {
+        const node = document.createElement('div');
+        node.className = `agent-node ${st.status} ${st.compacted ? 'compacted' : ''} ${agent.id === focusId ? 'selected' : ''}`;
+        node.style.left = `${pxX}px`;
+        node.style.top = `${pxY}px`;
+        node.onclick = () => { selectedAgentId = agent.id; renderAll(); };
+        node.innerHTML = `
+          <div class="node-top">
+            <span class="node-depth">Depth ${agent.depth}</span>
+            <span class="node-status status-${st.status}">${statusText[st.status] || st.status}</span>
+          </div>
+          <div class="node-role">${agent.role}</div>
+          <div class="node-meta">
+            <span>调用 ${st.calls} 次</span>
+            <span>${st.compacted ? '已压缩上下文' : agent.kind}</span>
+          </div>
+        `;
+        stage.appendChild(node);
+      }
+    }
+
+    function renderTimeline(sc, snap) {
+      const grid = el('swimlaneGrid');
+      grid.innerHTML = '';
+
+      for (const agent of sc.agents) {
+        const st = snap.agentStates[agent.id];
+        if (!st) continue;
+        const row = document.createElement('div');
+        row.className = 'lane-row';
+
+        const label = document.createElement('div');
+        label.className = 'lane-label';
+        label.style.paddingLeft = `${agent.depth * 14}px`;
+        label.textContent = `${agent.depth > 0 ? '↳ ' : ''}${agent.role}`;
+        label.onclick = () => { selectedAgentId = agent.id; renderAll(); };
+
+        const track = document.createElement('div');
+        track.className = 'lane-track';
+
+        const [start, end] = st.span;
+        const bar = document.createElement('div');
+        bar.className = `lane-bar ${agent.kind}`;
+        bar.style.left = `${start}%`;
+        bar.style.width = `${Math.max(4, end - start)}%`;
+        bar.textContent = st.status === 'running' ? 'Running…' : `${st.calls} calls`;
+        track.appendChild(bar);
+
+        for (const m of snap.markers.filter(x => x.agentId === agent.id)) {
+          const mk = document.createElement('div');
+          mk.className = `lane-marker marker-${m.kind}`;
+          mk.style.left = `${m.pos}%`;
+          mk.textContent = m.label;
+          mk.title = m.title || m.kind;
+          track.appendChild(mk);
+        }
+
+        row.appendChild(label);
+        row.appendChild(track);
+        grid.appendChild(row);
+      }
+
+      // Context sparkline
+      const svg = el('sparkline');
+      const stepsSoFar = sc.steps.slice(0, currentStepIdx + 1);
+      const total = sc.steps.length;
+      const w = 600, h = 68;
+      const threshY = h - (75 / 100) * (h - 10) - 5;
+
+      let pts = stepsSoFar.map((s, i) => {
+        const x = total === 1 ? w * 0.9 : (i / (total - 1)) * (w - 24) + 12;
+        const y = h - (s.contextPct / 100) * (h - 12) - 6;
+        return [x, y, s.contextPct];
+      });
+      const poly = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+      const area = pts.length ? `M ${pts[0][0]},${h} L ${pts.map(([x, y]) => `${x},${y}`).join(' L ')} L ${pts.at(-1)[0]},${h} Z` : '';
+
+      svg.innerHTML = `
+        <line x1="0" y1="${threshY}" x2="${w}" y2="${threshY}" stroke="#f59e0b" stroke-width="1" stroke-dasharray="4 3" />
+        <text x="6" y="${threshY - 3}" fill="#d97706" font-size="10">75% 压缩软阈值</text>
+        ${area ? `<path d="${area}" fill="rgba(37, 99, 235, 0.10)" />` : ''}
+        ${pts.length > 1 ? `<polyline fill="none" stroke="#2563eb" stroke-width="2.2" points="${poly}" />` : ''}
+        ${pts.map(([x, y, pct]) => `<circle cx="${x}" cy="${y}" r="3.5" fill="${pct >= 75 ? '#d97706' : '#2563eb'}" />`).join('')}
+      `;
+    }
+
+    function renderInspector(sc, snap) {
+      const body = el('inspectorBody');
+      const focusAgent = sc.agents.find(a => a.id === (selectedAgentId || snap.focusAgent)) || sc.agents[0];
+      el('inspectorFocus').textContent = `焦点：${focusAgent.role}`;
+
+      const ctxClass = snap.contextPct >= 85 ? 'critical' : snap.contextPct >= 75 ? 'elevated' : '';
+      body.innerHTML = `
+        <div class="card">
+          <div class="card-title"><span>当前执行动作</span><span>${snap.timeLabel}</span></div>
+          <div class="event-headline">${snap.headline}</div>
+          <div class="reason-text">${snap.reason}</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>主协调器上下文水位</span><span>${snap.contextPct}% / 100%</span></div>
+          <div class="meter-bar">
+            <div class="meter-fill ${ctxClass}" style="width:${snap.contextPct}%"></div>
+          </div>
+          <div style="font-size:12px;color:var(--text-muted)">
+            活跃笔记 ${snap.activeNotes.length} 条 · 已归档 ${snap.archivedNotes.length} 条（可随时按 ID 无损恢复）
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>活跃工作笔记（Active Notes）</span><span>${snap.activeNotes.length}</span></div>
+          ${snap.activeNotes.map(n => `
+            <div class="note-item">
+              <div class="note-head">
+                <span>${n.id} · ${n.role}</span>
+                <span class="tag tag-active">${n.chars} chars</span>
+              </div>
+              <div style="color:var(--text-secondary)">${n.text}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        ${snap.archivedNotes.length ? `
+          <div class="card">
+            <div class="card-title"><span>已折叠归档（Archived · 可恢复）</span><span>${snap.archivedNotes.length}</span></div>
+            ${snap.archivedNotes.map(n => `
+              <div class="note-item archived">
+                <div class="note-head">
+                  <span>${n.id} · ${n.role}</span>
+                  <span class="tag tag-archived">Archived (${n.chars} chars)</span>
+                </div>
+                <div style="color:var(--text-secondary)">已通过锚定摘要保留关键结论；需要逐字核对时可调用 restore_context(["${n.id}"]) 恢复。</div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      `;
+    }
+
+    function stopPlay() {
+      if (playTimer) { clearInterval(playTimer); playTimer = null; }
+      el('btnPlay').textContent = '▶ 播放协同过程';
+    }
+
+    function togglePlay() {
+      if (playTimer) { stopPlay(); return; }
+      if (currentStepIdx >= currentScenario().steps.length - 1) currentStepIdx = 0;
+      el('btnPlay').textContent = '⏸ 暂停回放';
+      const delay = Math.round(1300 / speeds[speedIdx]);
+      playTimer = setInterval(() => {
+        if (currentStepIdx < currentScenario().steps.length - 1) {
+          currentStepIdx++;
+          renderAll();
+        } else {
+          stopPlay();
+        }
+      }, delay);
+    }
+
+    el('scenarioSelect').onchange = e => {
+      stopPlay();
+      currentScenarioKey = e.target.value;
+      currentStepIdx = 0;
+      selectedAgentId = null;
+      renderAll();
+    };
+    el('btnReset').onclick = () => { stopPlay(); currentStepIdx = 0; renderAll(); };
+    el('btnPrev').onclick = () => { stopPlay(); if (currentStepIdx > 0) { currentStepIdx--; renderAll(); } };
+    el('btnNext').onclick = () => { stopPlay(); if (currentStepIdx < currentScenario().steps.length - 1) { currentStepIdx++; renderAll(); } };
+    el('btnPlay').onclick = togglePlay;
+    el('scrubber').oninput = e => { stopPlay(); currentStepIdx = Number(e.target.value) - 1; renderAll(); };
+    el('btnSpeed').onclick = () => {
+      speedIdx = (speedIdx + 1) % speeds.length;
+      el('btnSpeed').textContent = `${speeds[speedIdx]}x`;
+      if (playTimer) { stopPlay(); togglePlay(); }
+    };
+    window.onresize = () => renderAll();
+
+    renderAll();
+  </script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+ // Two independent orders attempt the same station at the same working revision.
+ for(const [id,who,phone,driver] of [[D,'王先生','13600001234','小赵'],[E,'刘先生','13600004321','小白']]){await book(id,{customer:who,phone});await assign(id,driver);}
+ await role('carrier');await collect(D);await collect(E);await role('owner');
+ for(const [id,asset] of [[D,'A-05'],[E,'A-06']]){await choose(id);await slot(id,asset,'14:00','17:00');await save('store');}
+ await choose(D);await work('炉 3','17:00','18:00');
+ const other=await p.context().newPage();other.setDefaultTimeout(22000);await other.goto(p.url());const w=actions(other,()=>{throw Error('unexpected')});await w.root.waitFor();await w.choose(E);await w.work('炉 3','17:00','18:00');
+ const compete=page=>page.waitForResponse(res=>res.url()===api&&res.request().method()==='POST');
+ const [one,two]=await Promise.all([compete(p),compete(other),click('plan'),w.click('plan')]);assert.deepEqual([one.status(),two.status()].sort(),[200,409]);await other.close();await reload();
+ const active=last.surface.stations.filter(x=>!x.void&&x.asset==='炉 3');assert.equal(active.length,1);const winner=active[0].order,loser=winner===D?E:D;await choose(loser);await work('炉 4','17:00','18:00');await save('plan');take('4b. Two browser windows racing to reserve the same station. One active lease only. Loser can reschedule.',{winner,loser});
+ await role('operator',D);await verify(D);await role('manager',D);await verify(D);await role('operator',D);await save('begin');await finish('G-004','待交接架 B-4');await role('owner',A);const before=last.worldHash;
+ if(live){
+   for(const cancel of [true,false])await feedback(suffix,async m=>{
+     const apply=find('surface-apply');await apply.waitFor({timeout:130000});assert.equal((await state()).worldHash,before);await shot(cancel?'before-cancel':'preview');
+     if(cancel){await loc('dialog.studio-list-review').getByText('取消',{exact:true}).click();await apply.waitFor({state:'hidden'});const after=await state();assert.equal(after.worldHash,before);assert.equal(after.surface.plan.suffixSearch,false);assert.equal(after.working.hash,last.working.hash);m.cancelled=true;return;}
+     await apply.click();await apply.waitFor({state:'hidden',timeout:100000});await ready();await root.waitFor();last=await state();assert.equal(last.worldHash,before);assert.equal(last.surface.plan.suffixSearch,true);
+   },cancel?'preview':'feedback');
+   await click('tab-ready');await f('suffix').fill('1234');await f('suffix').press('Enter');assert.equal(await f('list').locator('button').count(),2);assert.equal(await f('select-'+A).count(),1);assert.equal(await f('select-'+D).count(),1);await shot('both');await role('carrier');assert.equal(last.surface.contacts,undefined);assert.equal(await f('suffix').count(),0);await role('owner',A);take('Change. Cancelled and reapplied search, same suffix returns both pending records for the desk, no contact access for driver.');
+ }
+ await choose(A);await fill({returnOrder:A,returnName:'李女士',returnLabel:'G-001',returnTail:'1234',returnWeight:'0.80',signature:'李女士'});const neighbor=last.surface.rows.find(x=>x.id===D);await save('handover');assert.equal(last.surface.rows[0].status,'done');assert.deepEqual(last.surface.rows.find(x=>x.id===D),neighbor);assert.equal(last.surface.receipts[0].actor,'trial.actor.role.owner');await reload();await choose(A);assert.equal(await f('alert').count(),0);assert.equal(last.surface.receipts[0].order,undefined);assert.equal(last.surface.receipts[0].id,A);await shot('receipt');
+ if(live){await click('tab-ready');await f('suffix').fill('1234');await click('search');assert.equal(await f('list').locator('button').count(),1);assert.equal(await f('select-'+D).count(),1);}
+ take('5. Signed handover after correction. Missing signature, shipping tracking or a matching suffix refused. The other record and payment remain.');
+ const hash=last.worldHash;await find('studio-review-open').click();await find('prototype-flow').waitFor();await shot('review');await p.reload();await p.goto(p.url().split('&review')[0]);await ready();await root.waitFor();assert.equal((await state()).worldHash,hash);take('Review visited without model or build. Refresh restored stored rows.');

@@ -1,0 +1,111 @@
+{
+  "tag": "blind-M1",
+  "key": "M1",
+  "dataset": "blind12",
+  "archive": "live",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "78ce40459c75b4660e470f37eedbc90fccb579bee1a98cfed5f0798c199a74f3",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T20:59:07.002Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "球拍穿线先试算再记客人账：首支二十五元，每多一支加十八元，一百封顶。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/23",
+      "readiness": {
+        "status": "passed",
+        "working": {
+          "revision": 2,
+          "hash": "d2feccf9a1b060397abcb3768d71955095b8a533e79145308c49fa0d5c456029",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T20:59:25.348Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 18329
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "cc8503f9307cb6efab83e4a56c46b8a07970bcc298cf3cd7c2aabdcaf9157083",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "tokens": 14920,
+      "content": "{\n  \"rules\": {\n    \"title\": \"球拍穿线试算记账\",\n    \"summary\": \"先按球拍支数试算穿线费，再把试算结果记到客人账上\",\n    \"roles\": [\"店员\"],\n    \"tables\": [\n      {\n        \"key\": \"quotes\",\n        \"label\": \"试算单\",\n        \"fields\": [\n          {\"key\": \"rackets\", \"label\": \"球拍数\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"total\", \"label\": \"试算金额\", \"type\": \"integer\", \"default\": 0}\n        ]\n      },\n      {\n        \"key\": \"ledger\",\n        \"label\": \"客人账\",\n        \"fields\": [\n          {\"key\": \"customer\", \"label\": \"客人\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"rackets\", \"label\": \"球拍数\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"amount\", \"label\": \"金额\", \"type\": \"integer\", \"default\": 0}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"quote\",\n        \"label\": \"试算\",\n        \"inputs\": [\n          {\"key\": \"rackets\", \"label\": \"球拍数\", \"type\": \"integer\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"rackets >= 1\", \"message\": \"球拍数至少为1支\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"quotes\",\n            \"values\": {\n              \"rackets\": \"rackets\",\n              \"total\": \"min(25 + (rackets - 1) * 18, 100)\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"record\",\n        \"label\": \"记客人账\",\n        \"inputs\": [\n          {\"key\": \"quoteId\", \"label\": \"试算单\", \"type\": \"text\", \"ref\": \"quotes\"},\n          {\"key\": \"customer\", \"label\": \"客人\", \"type\": \"text\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(customer)\", \"message\": \"请填写客人\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"ledger\",\n            \"values\": {\n              \"customer\": \"customer\",\n              \"rackets\": \"find(quotes, r => r.id == quoteId).rackets\",\n              \"amount\": \"find(quotes, r => r.id == quoteId).total\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"quoteTotals\",\n        \"label\": \"试算金额按首支25元、每多一支加18元、100元封顶计算\",\n        \"when\": \"every(quotes, r => r.rackets >= 1 && r.total == min(25 + (r.rackets - 1) * 18, 100))\"\n      },\n      {\n        \"key\": \"ledgerTotals\",\n        \"label\": \"客人账金额按同样规则计算\",\n        \"when\": \"every(ledger, r => r.rackets >= 1 && r.amount == min(25 + (r.rackets - 1) * 18, 100))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"六支球拍试算后按100元封顶记账\",\n        \"steps\": [\n          {\"action\": \"quote\", \"input\": {\"id\": \"q6\", \"rackets\": 6}, \"expect\": \"allowed\"},\n          {\"action\": \"record\", \"input\": {\"id\": \"l6\", \"quoteId\": \"q6\", \"customer\": \"陈先生\"}, \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"零支球拍不能试算\",\n        \"steps\": [\n          {\"action\": \"quote\", \"input\": {\"id\": \"q0\", \"rackets\": 0}, \"expect\": \"denied\"}\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 17635
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "pid": "p_20261219_5f2475",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.quote",
+      "试算"
+    ],
+    [
+      "action.rules.record",
+      "记客人账"
+    ]
+  ],
+  "roles": [
+    "店员"
+  ],
+  "flow": "passed",
+  "businessCheck": null,
+  "guide": {
+    "rows": [
+      {
+        "label": "店员",
+        "text": "试算、记客人账",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "试算金额按首支25元、每多一支加18元、100元封顶计算",
+        "key": "invariant.rules.quoteTotals"
+      },
+      {
+        "label": "规则",
+        "text": "客人账金额按同样规则计算",
+        "key": "invariant.rules.ledgerTotals"
+      }
+    ],
+    "more": [
+      "店员 · 可查看试算单、客人账",
+      "试算 · 球拍数",
+      "记客人账 · 试算单、客人",
+      "试算 · 球拍数至少为1支",
+      "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+    ]
+  },
+  "ms": 18381,
+  "knownTokens": 14920,
+  "combined": {
+    "ms": 18381,
+    "tokens": 14920,
+    "calls": 1
+  }
+}

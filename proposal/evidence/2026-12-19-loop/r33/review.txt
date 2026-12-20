@@ -1,0 +1,229 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第三十三轮，检查桌面试用中两项同屏比较、数值和图表切换、手动选择和空选后刷新、重复渲染、键盘与首屏，重点是哪些行为会影响用户当前任务。请给出具体触发条件。
+
+--- code\agent-v1\ui\studio\collection-prototype.js
++++ code\agent-v1\ui\studio\collection-prototype.js
+@@ -143,7 +143,13 @@
+   const path=(d,stroke,parent,width=2)=>add('path',{d,fill:'none',stroke,'stroke-width':width,'stroke-linecap':'round','stroke-linejoin':'round'},parent);
+   const group=transform=>add('g',{transform});
+   add('ellipse',{cx:92,cy:73,rx:74,ry:5,fill:accent,opacity:.1});
+-  if(mode==='ledger'){
++  if(mode==='compare'){
++    rect(29,8,118,62,9,white);
++    for(const [i,h] of [19,38,28,46].entries()){
++      rect(45+i*23,60-h,8,h,3,accent);rect(55+i*23,60-(43-h/2),8,43-h/2,3,gold);
++    }
++    path('M40 61h96',ink,svg,2);
++  }else if(mode==='ledger'){
+     const receipt=group('rotate(-10 90 44)');
+     rect(46,16,80,55,8,accent,receipt);rect(73,6,44,56,3,white,receipt);
+     for(let i=0;i<3;i++)path(`M80 ${15+6*i}h${i===2?14:26}`,soft,receipt,2.5);
+@@ -197,6 +203,18 @@
+     const saved=JSON.parse(sessionStorage.getItem(formKey));sessionStorage.removeItem(formKey);
+     if(saved?.draft && typeof saved.draft==='object')Object.assign(ui,{comparing:Array.isArray(saved.comparing)?saved.comparing:[],adding:!!saved.adding,reading:saved.reading??null,parked:saved.parked??null,showAll:!!saved.showAll,paste:saved.paste??null,draft:saved.draft,examples:saved.examples??{},edit:saved.edit,search:saved.search,filter:saved.filter,selected:Array.isArray(saved.selected)?saved.selected:[],layout:saved.layout??ui.layout,pin:saved.pin??null});
+   }catch { /* Storage may be disabled. */ }
++  // Remember only stable IDs, scoped to this tab, project and working version.
++  // An explicitly empty selection means the user chose to see no chart.
++  const selectionKey=compare&&formKey?formKey+':comparison':null;
++  let choseComparison=ui.comparing.length>0,showNumbers=false;
++  if(selectionKey)try{
++    const ids=JSON.parse(sessionStorage.getItem(selectionKey));
++    if(Array.isArray(ids)){ui.comparing=ids;choseComparison=true;}
++  }catch{ /* The current tab can still compare items without storage. */ }
++  function rememberComparison(){
++    choseComparison=true;
++    if(selectionKey)try{sessionStorage.setItem(selectionKey,JSON.stringify(ui.comparing));}catch{}
++  }
+   function snapshot(){
+     const {draft,edit,search,filter,pin,layout}=ui;
+     return {comparing:[...ui.comparing],adding:ui.adding,reading:ui.reading,parked:ui.parked,draft:{...draft},examples:{...ui.examples},edit,search,filter,showAll:ui.showAll,selected:[...ui.selected],pin,layout,paste:ui.paste};
+@@ -223,7 +241,9 @@
+     ui.paste=null;ui.edit=null;ui.adding=false;
+     ui.draft=ui.parked?.draft??{};ui.examples=ui.parked?.examples??{};ui.parked=null;ui.notice='';
+   }
+-  function reset() {ui.comparing=[];ui.parked=null;ui.reading=null;cancelEdit();ui.showAll=false;ui.selected=[];ui.pin=null;ui.removing=null;ui.filter='';ui.search='';}
++  function reset() {
++    if(selectionKey)try{sessionStorage.removeItem(selectionKey);}catch{}
++    choseComparison=false;showNumbers=false;ui.comparing=[];ui.parked=null;ui.reading=null;cancelEdit();ui.showAll=false;ui.selected=[];ui.pin=null;ui.removing=null;ui.filter='';ui.search='';}
+   function focusForm(){ui.focus='form';redraw();}
+   function commit(op,values) {
+     const input=Object.fromEntries(Object.entries(values).map(([key,value])=>[op+'.'+key,value]));
+@@ -340,7 +360,7 @@
+     const headingText=el('div','cp-title');headingText.append(el(standalone?'h1':'h2','',title));
+     const caption=el('p');headingText.append(caption);
+     const stat=el('div','cp-stat');heading.append(badge,headingText,stat);
+-    const art=collectionDrawing(look.mode);heading.append(art);app.append(heading);
++    const art=collectionDrawing(compare?'compare':look.mode);heading.append(art);app.append(heading);
+     const dirty=()=>Object.values(ui.draft).some(value=>String(value??'').trim())||Object.keys(ui.examples).length>0;
+     let addEntry;
+     if(browsing){
+@@ -540,10 +560,18 @@
+       const inView=new Map(filtered.map(row=>[row.rowId,row]));
+       // Selection is scoped to the current result, never a second list of records.
+       const kept=new Set((rows??[]).map(row=>row.rowId));
++      const previousCount=ui.comparing.length;
+       ui.comparing=[...new Set(ui.comparing)].filter(id=>kept.has(id)).slice(0,compare);
++      if(previousCount!==ui.comparing.length&&choseComparison)rememberComparison();
++      if(!choseComparison&&filtered.length>=2&&filtered.length===kept.size){
++        ui.comparing=filtered.slice(0,Math.min(2,compare)).map(row=>row.rowId);
++        choseComparison=true;
++      }
+       const shown=()=>ui.comparing.flatMap(id=>inView.has(id)?[inView.get(id)]:[]);
+-      const heading=el('div','cp-compare-title'),meter=el('span'),clear=control(tr('清空选择','Clear selection'),'cp-neutral',()=>{ui.comparing=[];update();});
+-      meter.setAttribute('role','status');heading.append(el('strong','',tr('勾选对比','Compare')),meter,clear);
++      const heading=el('div','cp-compare-title'),meter=el('span'),clear=control(tr('清空选择','Clear selection'),'cp-neutral',()=>{ui.comparing=[];rememberComparison();update();options.querySelector('input:enabled')?.focus();});
++      const modeButton=control('','cp-neutral cp-compare-mode',()=>{showNumbers=!showNumbers;draw();});
++      modeButton.dataset.testid='comparison-mode';modeButton.hidden=true;
++      meter.setAttribute('role','status');heading.append(el('strong','',tr('勾选对比','Compare')),meter,modeButton,clear);
+       const options=el('div','cp-compare-options');options.setAttribute('role','group');options.setAttribute('aria-label',tr('勾选对比','Compare'));
+       const hint=el('p','cp-compare-note');hint.setAttribute('role','status');
+       const controls=[];
+@@ -560,7 +588,7 @@
+         check.onchange=()=>{
+           if(check.checked&&ui.comparing.length<compare)ui.comparing.push(id);
+           else ui.comparing=ui.comparing.filter(key=>key!==id);
+-          update();
++          rememberComparison();update();
+           if(!inView.has(id)){label.remove();(options.querySelector('input:enabled')??clear).focus();}
+         };
+         controls.push({id,check});label.append(check,el('span','',name));options.append(label);
+@@ -584,9 +612,14 @@
+         }else if(ui.edit!==null&&!inView.has(ui.edit))message=tr('正在编辑的记录不在当前筛选结果内。','The filter hides the record being edited.');
+         else if(ui.edit!==null)message=tr('勾选正在编辑的记录，即可预览变化。','Select the record being edited to preview changes.');
+         if(!selected.length){
++          modeButton.hidden=true;
+           void visual.show(chart,[]);
+           if(!message)message=ui.comparing.length?tr('已选记录不在当前筛选结果内。','The chosen entries are hidden by the filter.'):tr(`最多同时对比 ${compare} 条。`,`Compare up to ${compare} entries at once.`);
+-        }else void visual.show(chart,selected);
++        }else{
++          const label=showNumbers?tr('查看图表','Show chart'):tr('查看数值','Show values');
++          modeButton.textContent=label;modeButton.setAttribute('aria-label',label);
++          void visual.show(chart,selected,{numbers:showNumbers,onReady:()=>{modeButton.hidden=false;}});
++        }
+         if(!message&&ui.comparing.length===compare)message=tr(`最多同时对比 ${compare} 条，取消一项可换选。`,`Up to ${compare} at a time. Deselect one to change the comparison.`);
+         hint.textContent=message;hint.hidden=!message;
+       }
+@@ -631,7 +664,7 @@
+       app.classList.toggle('cp-blank',!hasRows);
+       lookup.hidden=!hasRows&&!ui.search;
+       top.hidden=!hasRows&&!board&&!ui.search&&!ui.filter&&!hide&&!csv&&!srt;
+-      art.toggleAttribute('hidden',hasRows&&look.mode!=='ledger'&&look.mode!=='catalog'&&look.mode!=='journal');
++      art.toggleAttribute('hidden',hasRows&&!compare&&look.mode!=='ledger'&&look.mode!=='catalog'&&look.mode!=='journal');
+       for(const {button,value,all} of choices)button.setAttribute('aria-pressed',String(all?!ui.selected.length:ui.selected.includes(value)));
+       if(picker&&!busy&&rows)compareVisible(filtered);
+       else if(chart&&!busy&&rows)void visual.show(chart,filtered);
+
+--- code\agent-v1\ui\studio\collection-visual.js
++++ code\agent-v1\ui\studio\collection-visual.js
+@@ -7,8 +7,10 @@
+ // They use exactly the current projection, including the unsaved preview.
+ function comparisonValues(container,plan,visible,tr,status){
+   const node=(tag,text)=>{const el=document.createElement(tag);if(text!=null)el.textContent=text;return el;};
+-  const note=node('p',status);note.setAttribute('role','status');note.className='cp-chart-status';
+-  container.replaceChildren(note);
++  container.replaceChildren();
++  if(status){
++    const note=node('p',status);note.setAttribute('role','status');note.className='cp-chart-status';container.append(note);
++  }
+   if(!plan.compareLimit||!visible.length)return;
+   const columns=displayColumns(plan),rows=displayRows(columns,visible),name=columns.find(c=>c.kind==='text');
+   const fields=columns.filter(c=>['integer','money','decimal'].includes(c.kind));
+@@ -18,7 +20,9 @@
+   for(const [i,row] of rows.entries())header.append(node('th',name&&row[name.id]||`#${i+1}`));
+   for(const f of fields){
+     const line=body.insertRow(),h=node('th',f.label);h.scope='row';line.append(h);
+-    for(const row of rows)line.append(node('td',f.kind==='money'?row[f.id].toFixed(2):row[f.id]));
++    for(const row of rows){
++      const value=row[f.id];line.append(node('td',Number.isFinite(value)?f.kind==='money'?value.toFixed(2):value:'—'));
++    }
+   }
+   wrap.append(table);container.append(wrap);
+ }
+@@ -36,7 +40,7 @@
+     }finally{nextRead=Date.now()+1500;}
+   }
+   function clear(){++sequence;clearTimeout(poll);resize?.disconnect();resize=null;active?.destroy();active=null;}
+-  async function show(container,visible){
++  async function show(container,visible,options={}){
+     clear();const epoch=sequence;
+     const current=()=>epoch===sequence && isCurrent() && container.isConnected;
+     const unavailable=()=>comparisonValues(container,plan,visible,tr,trialView?.disconnected
+@@ -53,13 +57,16 @@
+         if(!current())return;
+         reading??=refresh(basis).finally(()=>{reading=null;});
+         await reading;
+-        if(current())void show(container,visible);
++        if(current())void show(container,visible,options);
+       },Math.max(0,nextRead-Date.now()));
+       return false;
+     }
+     if(!trialView?.ok||trialView.declaration?.scope?.projectId!==project){unavailable();return false;}
+     container.replaceChildren();
+     if(plan.compareLimit&&!visible.length)return false;
++    if(plan.compareLimit&&options.numbers){
++      comparisonValues(container,plan,visible,tr);options.onReady?.();return true;
++    }
+     const {declaration,fragment}=trialView;
+     const getContext=()=>current()?{version:declaration.version,projectId:project,actorId:'personal',roleId:plan.roleId??'role.owner'}:null;
+     const handle=mountPrototypeView({container,declaration,fragment,getContext,title:tr('记录视图','Record visualization'),
+@@ -87,7 +94,7 @@
+       Object.assign(frame.style,{width:'660px',maxWidth:'none',margin:'0 auto',transformOrigin:'left top',
+         transform:`scale(${scale})`,marginBottom:`${(scale-1)*Number(frame.height)}px`});
+     };
+-    resize=new ResizeObserver(fit);resize.observe(container);fit();
++    resize=new ResizeObserver(fit);resize.observe(container);fit();options.onReady?.();
+     return true;
+   }
+   return {show,clear};
+
+--- code\agent-v1\ui\studio\collection-prototype.css
++++ code\agent-v1\ui\studio\collection-prototype.css
+@@ -287,6 +287,10 @@
+ .cp-app .cp-compare-title span,.cp-app .cp-compare-note{font-size:12px;color:var(--cp-muted);font-variant-numeric:tabular-nums}
+ .cp-app .cp-compare-note:not([hidden]){margin-top:8px}
+ .cp-app .cp-compare-title button{margin-left:auto;font-size:12px;padding:4px 10px;min-height:28px}
++.cp-app .cp-compare-title .cp-compare-mode:not([hidden]) + button{margin-left:0}
++.cp-app .cp-compare-title .cp-compare-mode[hidden]{display:none}
++.cp-app .cp-compare-title .cp-compare-mode{color:var(--cp-accent);background:var(--cp-tint)}
++.cp-app .cp-compare-title{flex-wrap:wrap}
+ .cp-app .cp-compare-options{flex-wrap:wrap;gap:6px;max-height:146px;overflow-y:auto;padding:3px}
+ .cp-app .cp-compare-choice{margin:0;border:1px solid var(--cp-line);padding:7px 12px;border-radius:9px;font-size:13px;font-weight:500;color:var(--cp-ink);cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+ .cp-app .cp-compare-choice input{accent-color:var(--cp-accent);margin:0;flex:none;width:15px;height:15px}
+
+--- code\experiments\business-understanding\check-comparison.mjs
++++ code\experiments\business-understanding\check-comparison.mjs
+@@ -35,19 +35,33 @@
+   const by=name=>picker.getByRole('checkbox',{name,exact:true});const button=(el,name)=>el.getByRole('button',{name,exact:true});const row=name=>rows.filter({hasText:name});
+   run.understanding=await panel.innerText();assert.match(run.understanding,new RegExp('最多同时显示 '+cap));
+   const chart=main.getByTestId('collection-visual');const body=chart.frameLocator('iframe').locator('body');
++  assert.equal(await picker.locator('input:checked').count(),2,'show two saved items before the first click');
++  for(const name of names.slice(0,2))assert.equal(await by(name).isChecked(),true);
++  await body.getByText(names[0],{exact:false}).first().waitFor();await photo('first');
++  const toggle=main.getByTestId('comparison-mode');await toggle.focus();await page.keyboard.press('Enter');
++  const values=chart.getByRole('table');await values.waitFor();assert.equal(await values.locator('thead th').count(),3);
++  assert.match(await values.innerText(),new RegExp(names[1]));await photo('values');
++  assert.equal(await toggle.evaluate(el=>el===document.activeElement),true);await page.keyboard.press('Space');await body.getByText(names[0],{exact:false}).first().waitFor();
++  await button(picker,'清空选择').click();assert.equal(await picker.locator('input:checked').count(),0);
++  assert.equal(await chart.locator('iframe').count(),0);await page.reload();await rows.nth(3).waitFor();
++  assert.equal(await picker.locator('input:checked').count(),0);assert.equal(run.writes,4);
++  run.checks.push('automatic two-item comparison, keyboard values, empty selection on reload');
+   for(const name of names.slice(0,cap))await by(name).check();assert.ok(await by(names[cap]).isDisabled());assert.equal(await rows.count(),4);
+   await chart.scrollIntoViewIfNeeded();await page.waitForTimeout(550);await photo('selected');run.chart=await body.innerText();
+   for(const name of names.slice(0,cap))assert.ok(run.chart.includes(name),run.chart);assert.ok(!run.chart.includes(names[cap]));
+   run.checks.push('four valid saved rows including one outside selection');
+   const old=await body.innerHTML();await button(row(names[0]),'编辑').click();await field(1).fill('9');await page.waitForTimeout(640);await chart.scrollIntoViewIfNeeded();await photo('edit');
+   const edit=await body.innerHTML();assert.notEqual(old,edit);assert.equal(run.writes,4);assert.match(await picker.innerText(),/尚未保存/);
++  await toggle.click();await values.waitFor();assert.equal(await values.locator('tbody tr').first().locator('td').first().innerText(),'9');
++  await toggle.click();await body.getByText(names[0],{exact:false}).first().waitFor();
+   await button(form,'取消').click();await page.waitForTimeout(410);assert.equal(await body.innerHTML(),old);assert.equal(run.writes,4);
+   run.checks.push('live change and cancel with no command');
+   await button(row(names[0]),'编辑').click();await field(1).fill('9');await commit(submit);await page.waitForTimeout(390);assert.equal(await body.innerHTML(),edit);
+   await by(names[0]).uncheck();await by(names[cap]).check();await page.waitForTimeout(370);assert.ok(!(await body.innerText()).includes(names[0]));
+   const search=main.locator('input[type=search]');await search.fill(names[cap]);await page.waitForTimeout(440);assert.ok(!(await body.innerText()).includes(names[1]));const hidden=picker.getByRole('checkbox',{name:new RegExp(names[1])});await hidden.click();assert.equal(await hidden.count(),0);await search.fill('');assert.ok(await by(names[0]).isEnabled());await by(names[1]).check();await button(row(names[1]),'编辑').click();await search.fill(names[cap]);assert.match(await picker.innerText(),/筛选/);await search.fill('');await button(form,'取消').click();
+   run.checks.push('save, select another, filter');await button(row(names[1]),'删除').click();await commit(button(row(names[1]),'确认删除'));await page.waitForTimeout(380);assert.equal(await rows.count(),3);assert.ok(await by(names[0]).isEnabled());assert.ok(!(await body.innerText()).includes(names[1]));
+-  await page.reload();await checks.nth(2).waitFor();assert.equal(await rows.count(),3);await button(row(names[0]),'编辑').click();assert.equal(await field(1).inputValue(),'9');run.checks.push('selection slot released after delete, change survived reload');
++  await page.reload();await checks.nth(2).waitFor();assert.equal(await rows.count(),3);
++  assert.equal(await picker.locator('input:checked').count(),cap-1);assert.equal(await by(names[cap]).isChecked(),true);await button(row(names[0]),'编辑').click();assert.equal(await field(1).inputValue(),'9');run.checks.push('selection slot released after delete, change survived reload');
+   assert.equal(run.replays,2);assert.equal(run.writes,6);assert.deepEqual(run.errors,[]);run.passed=true;
+  }catch(error){run.failure=error.message.slice(0,320);run.location=error.stack.split('\n').find(s=>s.includes('.mjs:'));await photo('failure');fs.writeFileSync(path.join(out,source+'-'+width+'.txt'),(await page.locator('body').innerText()).slice(-1600));}
+  finally{save();console.log(width,source,run.passed,run.failure,run.location);await page.close();}

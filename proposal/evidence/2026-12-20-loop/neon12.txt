@@ -1,0 +1,330 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+AISEP桌面版，审查以下代码功能正确性，不是安全审查。原型有可撤销操作（例同一条锁定后解锁，置顶后取消置顶），模型有时缺少反向操作成功例，导致用户点“按原型整理验收条件”连草稿都拿不到。以下仅主动本地起草补系统往返例，在原有用户审阅中标系统建议，不用真人或试用数据、不得冒充用户要求，不得替真人确认，原覆盖不降低。临时轨迹冻结锁之前全状态作为解锁后预期，查询行只是回放一致性不是独立预期。现有两组正反测试过，T调班工作版原缺解锁例。请挑高影响最多3个可重复反例（含旧流程影响），清楚区分新/已有问题和未提供材料；给最小修复和测试建议，500字内。
+// A missing example is not permission to copy the observed output into an
+// expected result. For a reversible one-record flag, freeze the state BEFORE
+// the known action and check that the inverse restores it exactly. No saved
+// trial data or user approval is read or written by this compiler.
+import {canonicalHash} from '../../identity.mjs';
+import {planLinkedRecords} from './linked-records.mjs';
+import {storedColumn} from './relation-bindings.mjs';
+import {runTrajectory} from '../projectors.mjs';
+import {requireMatchingReplay} from './expectation-evidence.mjs';
+
+const one=items=>items.length===1?items[0]:undefined;
+const same=(a,b)=>canonicalHash(a)===canonicalHash(b);
+function flagOf(candidate,action,tables){
+  const input=one(action.inputFields),effect=one(action.effects);
+  if(!input||!effect||input.valueType.kind!=='text')return;
+  const table=one(tables.filter(t=>t.source===effect.fieldId&&t.links.some(l=>
+    l.actionId===action.id&&l.inputId===input.id&&!l.child&&!l.related&&!l.emptyOnly)));
+  const update=effect.value;
+  if(!table||table.filter||update.op!=='map'||update.value.then?.op!=='record')return;
+  const changed=Object.entries(update.value.then.fields).filter(([id,v])=>!(v.op==='get'&&
+    v.record.op==='variable'&&v.record.name===update.as&&v.fieldId===id));
+  const [field,written]=one(changed)??[];
+  const query=candidate.queryModule.queries.find(q=>q.id===table.queryId);
+  if(written?.op!=='literal'||typeof written.value!=='boolean'||!storedColumn(query,field))return;
+  const key=query.projection.fields[table.key]?.fieldId,column=storedColumn(query,field);
+  if(!key||!column||!query.allowedRoles.length||query.inputFields?.length||
+    update.value.else?.op!=='variable'||update.value.else.name!==update.as)return;
+  return {store:table.source,key,column,viewKey:table.key,field,value:written.value,input:input.id,action,query};
+}
+// Opposite literal writes alone (e.g. approve and reject) are not evidence
+// of an inverse. Accept only explicitly named undo operations on a flag the
+// requester actually mentioned. This remains a review proposal, not consent.
+function namedInverse(space,first,back){
+  const norm=t=>String(t??'').normalize('NFKC').replace(/\s/gu,'').toLowerCase();
+  const label=norm(space.presentation?.queryLabels?.[back.query.id]?.[back.column]).replace(/^已/u,'');
+  const a=norm(first.action.name),b=norm(back.action.name);
+  if(label.length<2||!a.includes(label)||!first.value||back.value)return false;
+  if(!space.sources.some(s=>['user_stated','user_answer','feedback'].includes(s.kind)&&s.confirmed!==false&&
+    s.role!=='assistant'&&norm(s.text).includes(label)))return false;
+  return ['撤销','取消','解除','撤回','undo','un'].some(verb=>b===verb+a||b===verb+label)||
+    label==='锁定'&&a.startsWith(label)&&b==='解锁'+a.slice(label.length);
+}
+function prefix(trajectory,i,run,first,back){
+  const steps=trajectory.steps.slice(0,i+1),anchor=steps.at(-1),op=back.action;
+  const actor=one(anchor.actorRoles??[]),id=anchor.input?.[first.input];
+  if(!actor||!anchor.actorId||typeof id!=='string'||!id.trim()||!op.allowedRoles.includes(actor)||
+    !back.query.allowedRoles.includes(actor)||steps.some(s=>s.kind!=='action'||!s.input||s.expect?.status!=='allowed'))return;
+  const {before,after}=run.steps[i],{store,field,value}=back;
+  if(!Array.isArray(before[store])||before[store].length<2)return;
+  const expected=structuredClone(before),selected=one(expected[store].filter(row=>row[back.key]===id));
+  if(!selected||selected[field]!==value)return;
+  selected[field]=first.value;
+  if(!same(expected,after))return;
+  const key=canonicalHash([trajectory.id,anchor.id,op.id]).slice(0,16);
+  const label=/\p{Script=Han}/u.test(first.action.name+op.name)?`系统补例 · ${first.action.name}后${op.name}，恢复原记录`:
+    `System example · ${first.action.name}, then ${op.name}: restore the original record`;
+  const inverse={id:`step.return.${key}.undo`,label:op.name,kind:'action',entityId:op.entityId,actionId:op.id,
+    input:{[back.input]:id},actorRoles:[actor],actorId:anchor.actorId,expect:{status:'allowed',state:structuredClone(before)}};
+  const redo={...structuredClone(anchor),id:`step.return.${key}.redo`,expect:{status:'allowed',state:expected}};
+  const read=suffix=>({kind:'query',queryId:back.query.id,id:`step.return.${key}.${suffix}`,actorId:anchor.actorId,actorRoles:[actor],input:{},expect:{status:'allowed',worldUnchanged:true}});
+  return {...structuredClone(trajectory),id:'scenario.return.'+key,name:label,
+    steps:[...steps.map((s,n)=>({...structuredClone(s),id:`step.return.${key}.p${n}`})),read('after'),inverse,read('restored'),redo,read('repeated')]};
+}
+export function reversibleExamples(space,candidate,scenarios){
+  if(space.id!=='space.llm.rules')return [];
+  const covered=new Set(scenarios.flatMap(s=>s.steps.filter(step=>step.kind==='command'&&step.expect?.status==='allowed').map(s=>s.actionId)));
+  if(candidate.model.actions.every(a=>covered.has(a.id)))return [];
+  const tables=planLinkedRecords(candidate,space),result=[],runs=new Map();
+  const flags=candidate.model.actions.map(a=>flagOf(candidate,a,tables)).filter(Boolean);
+  let attempts=0;
+  next:for(const back of flags.filter(f=>!covered.has(f.action.id))){
+    const first=one(flags.filter(f=>f.store===back.store&&f.field===back.field&&f.value!==back.value&&covered.has(f.action.id)));
+    if(!first||first.query.id!==back.query.id||first.key!==back.key||!namedInverse(space,first,back))continue;
+    for(const trajectory of space.trajectories){
+      for(const [index,step] of trajectory.steps.entries()){
+        if(step.actionId!==first.action.id||step.expect?.status!=='allowed')continue;
+        if(++attempts>12)return result;
+        try{
+          if(!runs.has(trajectory.id))runs.set(trajectory.id,runTrajectory(space,candidate,trajectory.id,{includeConstraintFailures:true}));
+          const run=runs.get(trajectory.id);
+          requireMatchingReplay(trajectory,run);
+          if(run.steps?.[index]?.status!=='allowed')continue;
+          const sample=prefix(trajectory,index,run,first,back);
+          if(!sample)continue;
+          const replay=runTrajectory({...space,trajectories:[...space.trajectories,sample]},candidate,sample.id,{includeConstraintFailures:true});
+          requireMatchingReplay(sample,replay);
+          const views=replay.steps.filter(s=>s.kind==='query');
+          if(views.length!==3||!views.every((s,i)=>{
+            if(s.status!=='allowed'||!Array.isArray(s.rows)||s.rows.length<2)return false;
+            const selected=one(s.rows.filter(r=>r[back.viewKey]===step.input[first.input]));
+            return selected?.[back.column]===(i===1?back.value:first.value);
+          }))continue;
+          result.push({sample,action:back.action});continue next;
+        }catch{
+          // A proposed chain may be unavailable under this guard. No fallback
+          // if none work: the unmodified coverage check still refuses the draft.
+        }
+      }
+    }
+  }
+  return result;
+}
+
+测试
+// Future tests for the review seam. Staged outside the frozen snapshot.
+import {suggestProcessReview as draftReviewOnly} from '../server/requirements/space/hci/direct-release-compiler.mjs';
+import {readReleaseSuggestion as getCompiledReview} from '../server/requirements/space/hci/release-workbench.mjs';
+function localDraft(read,dir){
+  const {working}=read(),result=draftReviewOnly(dir,{workingRevision:working.revision,workingHash:working.hash});
+  return {suggestion:getCompiledReview(dir,result.suggestion.hash)};
+}
+test('local criteria omit generated keys and use the same booking boundaries as the trial',t=>{
+  const initial=makePracticeRoomRules(),{dir,read}=mountRulesTrial(t,practiceRoomText,initial);
+  recordInstalledTurn(dir,'acceptance-draft',initial);
+  const before=read();const {suggestion}=localDraft(read,dir);
+  const text=suggestion.contract.acceptance.map(e=>e.text).join('\n');
+  assert.doesNotMatch(text,/填写编号|当日分钟数|bookingId/);
+  assert.match(text,/30.*20/);assert.match(text,/5\s*分钟/);
+  assert.equal(read().worldHash,before.worldHash);assert.equal(suggestion.model.calls,0);
+});
+function toggles(){
+  return {title:'帖子置顶',summary:'编辑在列表内置顶和取消置顶',tables:[{key:'notices',label:'帖子',fields:[{key:'title',label:'标题',type:'text'},{key:'pinned',label:'置顶',type:'bool'}]}],
+    actions:[{key:'post',label:'发帖',inputs:[{key:'title',label:'标题',type:'text'}],effects:[{op:'insert',table:'notices',values:{title:'title',pinned:false}}]},
+      ...['pin','unpin'].map((key,i)=>({key,label:i?'取消置顶':'置顶',inputs:[{key:'target',label:'帖子',type:'text',ref:'notices'}],effects:[{op:'update',table:'notices',where:'id == target',set:{pinned:i===0}}]}))],
+    examples:[{name:'发布并置顶',steps:[{action:'post',input:{id:'a',title:'读书'},expect:'allowed'}, {action:'post',input:{id:'b',title:'读书'},expect:'allowed'},{action:'pin',input:{target:'b'},expect:'allowed'}]}]};
+}
+test('review can propose a reversible example on the same key; no preview or approval is silently stored',t=>{
+  const initial=toggles(),{dir,read}=mountRulesTrial(t,'团队帖子可以发帖、置顶。',initial);
+  recordInstalledTurn(dir,'review-draft',initial);
+  const before=read(),scenarios=readSpaceRecord(dir).space.trajectories;
+  const {suggestion}=localDraft(read,dir);
+  assert.deepEqual(readSpaceRecord(dir).space.trajectories,scenarios);assert.equal(read().worldHash,before.worldHash);
+  assert.equal(suggestion.model.calls,0);
+  const generated=suggestion.contract.specification.scenarios.filter(s=>s.name.includes('系统补例'));
+  assert.equal(generated.length,1);const steps=generated[0].steps;
+  const undo=steps.find(s=>s.actionId==='action.rules.unpin');assert.equal(undo.actorId,steps[2].actorId);
+  assert.deepEqual(undo.expect.state,steps[1].expect.state);assert.equal(undo.input['rules.unpin.target'],'b');
+  assert.ok(steps.filter(s=>s.kind==='query'&&s.expect.rows?.length===2).length>=3);
+  assert.match(suggestion.contract.acceptance.find(c=>c.id.endsWith('unpin')).text,/补例|请核对/);
+});
+test('unrelated opposite flags, inaccessible inverses and no-control setups still stop release drafting',t=>{
+  for(const change of [r=>{r.actions[2].label='驳回'},r=>{r.actions[2].checks=[{when:"target == 'unknown'",message:'无效'}]},
+    r=>{r.examples[0].steps.shift()},r=>{r.actions[2].effects[0].set.title="'另一标题'"}]){
+    const initial=toggles();change(initial);
+    const {dir,read}=mountRulesTrial(t,'团队帖子可以发帖、置顶。',initial);recordInstalledTurn(dir,'draft-control',initial);
+    const before=read();assert.throws(()=>localDraft(read,dir),e=>e.diagnostics?.some(d=>d.code==='RELEASE_SCENARIO_COVERAGE_REQUIRED'));
+    assert.equal(read().working.hash,before.working.hash);
+  }
+});
+
+export function buildDirectReleaseScenarios({space, candidate, trajectory, queries = [], acceptanceOf}) {
+  const fields = fieldIdsOf(candidate);
+  const initial = buildInitialState(space, candidate, trajectory);
+  const defaults = candidateDefaults(space, candidate);
+  const initialWorld = {};
+  for (const fieldId of fields) {
+    if (Object.hasOwn(initial, fieldId)) { initialWorld[fieldId] = clone(initial[fieldId]); continue; }
+    if (Object.hasOwn(defaults, fieldId)) { initialWorld[fieldId] = clone(defaults[fieldId]); continue; }
+    throw fail('DIRECT_RELEASE_INITIAL_STATE_REQUIRED',
+      `Field ${fieldId} has no declared default, so an independent scenario cannot declare a total initial world.`, {objectId: fieldId});
+  }
+  // Replay the released trajectory once (commands only) to learn the concrete state the
+  // query probes will observe; that state - not invented data - binds their inputs.
+  const baseProbe = clone(space);
+  const baseTrajectoryId = `${trajectory.id}.direct-release-base`;
+  baseProbe.trajectories = [...list(baseProbe.trajectories), {...clone(trajectory), id: baseTrajectoryId}];
+  const baseRun = runTrajectory(baseProbe, candidate, baseTrajectoryId, {includeConstraintFailures: true});
+  requireMatchingReplay(trajectory, baseRun);
+  const observedWorld = baseRun.steps.length ? baseRun.steps[baseRun.steps.length - 1].after : initialWorld;
+  const querySteps = [],workspaceRows=new Map();
+  const reads=space.id==='space.llm.workspace'?workspaceReads(initialWorld,trajectory,queries,space,candidate.model):null;
+  for (const query of queries) {
+    const granted = [...new Set(list(query.allowedRoles))].sort();
+    const examples=reads?.get(query.id)??[{input:directQueryInputs({query, world:observedWorld})}];
+    // Step identities are global, so each trajectory's query probes carry its own prefix.
+    const prefix = `step.direct.${slug(trajectory.id)}.${slug(query.id)}`;
+    const participant = baseRun.steps.find(s => s.status==='allowed' && s.actorId && s.actorRoles.length===1 && granted.includes(s.actorRoles[0]));
+    const probes=examples.flatMap(e=>e.readers?.map(role=>({...e,role}))??[e]);
+    for(const [i,example] of probes.entries()){
+      const id=i?`${prefix}.other${i}.allowed`:`${prefix}.allowed`;
+      querySteps.push({id, kind:'query',queryId:query.id,
+        actorRoles:example.role?[example.role]:participant?.actorRoles??granted.slice(0,1),
+        actorId:example.role?`actor.${example.role}.reader`:participant?.actorId??(reads&&granted.length?`actor.${granted[0]}.reader`:null),input:clone(example.input)});
+      if(reads)workspaceRows.set(id,example.rowsFor(querySteps.at(-1)));
+    }
+    const [deniedRoles] = denialRolesFor(candidate, query);
+    if (deniedRoles) querySteps.push({id: `${prefix}.refused`, kind: 'query', queryId: query.id,
+      actorRoles: deniedRoles, actorId: null, input: clone(examples[0].input)});
+  }
+  const expectedExample=expectedExampleSteps(space.presentation?.surface,initialWorld,trajectory,querySteps);
+  // Replay a temporary clone so the extra query observations never enter the stored Space.
+  const probe = clone(space);
+  const trajectoryId = `${trajectory.id}.direct-release`;
+  probe.trajectories = [...list(probe.trajectories), {...clone(trajectory), id: trajectoryId,
+    steps: [...list(trajectory.steps).map(step => clone(step)), ...querySteps.map(step => clone(step))]}];
+  const run = runTrajectory(probe, candidate, trajectoryId, {includeConstraintFailures: true});
+  requireMatchingReplay(trajectory, run);
+  const declared = new Map(trajectory.steps.map(step => [step.id, step.expect]));
+  const steps = run.steps.map(step => {
+    const expected = declared.get(step.id);
+    const base = {id: `scenario-${slug(step.id)}`, kind: step.kind === 'query' ? 'query' : 'command',
+      ...(step.kind === 'query' ? {queryId: step.queryId} : {actionId: step.actionId}),
+      actorRoles: [...list(step.actorRoles)], ...(Object.hasOwn(step, 'actorId') ? {actorId: step.actorId} : {}),
+      input: clone(step.input)};
+    if(expectedExample)return {...base,expect:expectedExample(step)};
+    if(reads&&step.kind==='query')return {...base,expect:checkedWorkspaceRead(step,workspaceRows.get(step.id))};
+    if (step.kind === 'query') {
+      return {...base, expect: {status: expected?.status ?? step.status, rows: step.status === 'allowed' ? clone(step.rows) : null,
+        reasonCodes: [...list(step.reasonCodes)], worldUnchanged: true}};
+    }
+    const state = expected?.worldUnchanged ? clone(step.before) : {...clone(step.after), ...clone(expected?.state ?? {})};
+    return {...base, expect: {status: expected?.status ?? step.status, state, reasonCodes: [...list(step.reasonCodes)]}};
+  });
+  const acceptanceIds = [...new Set([...list(candidate.model.actions).map(action => acceptanceOf.get(action.id)),
+    ...queries.map(query => acceptanceOf.get(query.id))].filter(Boolean))];
+  const sourceRefs = [...new Set(list(space.sources).filter(source => !['transcript_archive','environment'].includes(source.kind)).map(source => source.id))];
+  return [{schema: 'aisep-rdl-scenario/2', id: `scenario.direct.${slug(trajectory.id)}`,
+    name: trajectory.name ?? trajectory.id,
+    sourceRefs, acceptanceIds, initialWorld, steps}];
+}
+
+/** Deterministic query-access declarations resolved through the native policy basis. */
+
+  const scenarios = trajectories.flatMap(trajectory =>
+    buildDirectReleaseScenarios({space, candidate, trajectory, queries, acceptanceOf}));
+  scenarios.push(...reviewReadback(space,candidate,acceptanceOf));
+  // This is an editable proposal only. The direct release path must not
+  // fill gaps, nor may a generated example be installed in the working model.
+  if(allowDraftExamples)for(const {sample,action} of reversibleExamples(space,candidate,scenarios)){
+    const entry=acceptance.find(a=>a.id===acceptanceOf.get(action.id));
+    const refs=list(action.sourceRefs).filter(id=>sources.has(id));
+    if(!entry||!refs.length||list(candidate.model.acceptance).some(a=>a.id===entry.id))continue;
+    const [example]=buildDirectReleaseScenarios({space,candidate,trajectory:sample,acceptanceOf});
+    example.sourceRefs=refs;
+    example.acceptanceIds=[...new Set(example.steps.map(s=>acceptanceOf.get(s.actionId??s.queryId)).filter(Boolean))];
+    scenarios.push(example);
+    entry.text=(/\p{Script=Han}/u.test(action.name)?'系统补例，请核对是否需要这项操作。':'System example. Check whether this operation is needed.')+'\n'+entry.text;
+  }
+  const suggestion = {
+    acceptance,
+    capabilityIds: operations.map(({operation}) => capabilityIdFor(operation.id)).sort(),
+    capabilityBindings: Object.fromEntries(operations.map(({operation}) => [capabilityIdFor(operation.id), [operation.id]])),
+    permissionAcceptance: directPermissionAcceptance({space, candidate, operations, obligations, acceptanceOf, obligationForQuery}),
+    specification: {semanticPlans, scenarios, presentationBindings, qualityMeasurements: [], provenance},
+  };
+  return {suggestion, operations, obligations, clauses, acceptanceOf, trajectory: trajectories[0], presentationEffects};
+}
+
+/**
+ * Later system-validation contracts are derived from the native coverage
+ * diagnostics plus the exact reviewed source mapping; they stay pending work and
+ * never claim an executed result.
+ */
+function deriveFutureValidation({space, suggestion, blockers}) {
+  const contracts = [];
+  const obligations = new Map(list(space.sourceLedger?.obligations).map(obligation => [obligation.id, obligation]));
+  const nonTranscript = new Set(list(space.sources).filter(source => source.kind !== 'transcript_archive').map(source => source.id));
+  for (const blocker of list(blockers)) {
+    if (blocker?.code !== 'RELEASE_FUTURE_VALIDATION_COVERAGE_REQUIRED' || !blocker.objectId || !blocker.kind) continue;
+    if (contracts.some(contract => contract.kind === blocker.kind)) continue;
+    const plan = list(suggestion.specification.semanticPlans).find(item => list(item.obligationIds).includes(blocker.objectId));
+    const mapping = plan?.mappings?.[0] ?? null;
+    const obligation = obligations.get(blocker.objectId);
+    const sourceIds = list(obligation?.basis).filter(id => nonTranscript.has(id));
+    if (!mapping || !sourceIds.length) continue;
+    contracts.push({id: `future.direct.${slug(blocker.kind)}.${slug(blocker.objectId)}`, kind: blocker.kind,
+      targetIds: [mapping.objectId], sourceIds, sourceObligationIds: [blocker.objectId],
+      environment: `Fixed local verification environment for ${blocker.clauseId ?? blocker.objectId}`,
+      method: `Replay the confirmed release scenario for ${blocker.clauseId ?? blocker.objectId} and record the observed result`,
+      criterion: 'The declared source obligation holds in the verification environment; the result stays pending until it is executed'});
+  }
+  return contracts;
+}
+
+/** Compile and fully validate the deterministic review packet for one working version. */
+export function compileDirectReleaseContract(projectDir) {
+  return compileReviewFor({...readCurrent(projectDir),projectDir});
+}
+
+function compileReviewFor(current) {
+  const {suggestion, operations, presentationEffects} = buildSuggestion(current);
+  let prepared = prepareRequirementsReviewSuggestion({space: current.space, candidate: current.candidate, suggestion});
+  if (!prepared.ok) {
+    // The native coverage diagnostic names the exact source obligations that still
+    // owe a later system-validation contract; derive those from the reviewed mapping.
+    const future = deriveFutureValidation({space: current.space, suggestion, blockers: prepared.diagnostics});
+    if (future.length) prepared = prepareRequirementsReviewSuggestion({space: current.space, candidate: current.candidate,
+      suggestion: {...suggestion, futureValidation: future}});
+  }
+  if (!prepared.ok) {
+    throw fail('DIRECT_RELEASE_REVIEW_BLOCKED', 'The deterministic review packet failed the native preflight.',
+      {status: 409, diagnostics: prepared.diagnostics, blockers: prepared.diagnostics, working: current.working});
+  }
+  return {working: current.working, candidate: current.candidate, space: current.space, operations,
+    ...(presentationEffects.length ? {presentationEffects} : {}), suggestion, contract: prepared.contract, reviewRequired: prepared.reviewRequired};
+}
+
+// Studio owns rechecking its working trial. Keep the independent delivery
+// reader free of prototype dependencies and never recheck just for browsing.
+export function actStudioReleaseReview(projectDir,body,options){
+  const result=actReleaseReview(projectDir,body,options);
+  if(result.ok&&result.working&&result.working.revision!==body.workingRevision)refreshBusinessEvidence(projectDir);
+  return result;
+}
+
+// Studio can explicitly request a proposal without authorizing any review step.
+export function suggestProcessReview(projectDir, body) {
+  return withReplayValidationScope(()=>prepareProcessReview(projectDir,body));
+}
+function prepareProcessReview(projectDir,body){
+  const current = requireDirectReleaseWork(projectDir, body);
+  const review = readReleaseReview(projectDir);
+  if (!review.processPrototype) throw fail('PROCESS_REVIEW_UNAVAILABLE', 'Use full review for this specification.', {status:409});
+  if (review.contract || review.suggestion) throw fail('PROCESS_REVIEW_EXISTS', 'Review the existing draft or reload its current version.', {status:409});
+  for (const trajectory of list(current.space.trajectories)) {
+    if (trajectory.steps.some(step => step.expect)) requireMatchingReplay(trajectory,
+      runTrajectory(current.space, current.candidate, trajectory.id, {includeConstraintFailures: true}));
+  }
+  const projection = projectedCapabilities(current);
+  // Validate unsupported drafts in memory before adding structural declarations to older projects.
+  if (projection.added.length) compileReviewFor({...materializedProjection(projection.space, projection.added),projectDir,allowDraftExamples:true});
+  const projected = projection.added.length ? projectOperationCapabilities(projectDir, current.working) : current;
+  const {contract, working} = compileReviewFor({...projected,projectDir,allowDraftExamples:true});
+  const suggestion = recordReleaseSuggestion(projectDir, working, contract, {provider:'local', model:'process-compiler', calls:0},
+    {method:'process-compiler', basedOn:workingCell(current.working), addedCapabilities:projection.added});
+  return {ok:true, working, suggestion};
+}
+

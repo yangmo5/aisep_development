@@ -1,0 +1,137 @@
+{
+  "tag": "pi-K1",
+  "key": "K1",
+  "dataset": "pair6",
+  "archive": "live",
+  "mode": "intent",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "4d69d2dd196db6ef8faff8cd44714c85cf5dfae0b062072a4cbec07deb11dea2",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T23:02:38.965Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "我写小说记伏笔：先录伏笔名和卷号，再定死是主线揭秘还是正文留白；定好后有的最多配一篇番外名。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/intent-1",
+      "receipt": {
+        "kind": "unified",
+        "draftHash": "125596c202fb9e056e879b118961323e23bcd9a05041db7ae3d4b3a4b7b0b75a",
+        "sourceHash": "a9bc41acaa34fb0dad2eb5c5397e18ad6d76bc9c0dc7482e0855352669a9ff34",
+        "calls": 2
+      },
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "546c2abfd9b2970eb8c6deb9e7619d1de0ae3c94394e886ccc802e44b505f1a3",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T23:02:58.983Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 20059
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "6e0d2dd2db3ac1a623a0d02314254bc6afc59a1b41449e9cb300de2fe246f8e8",
+      "kind": "Decide whether a valid in-scope transaction forces an unstated policy. Treat the u",
+      "tag": "workflow.v2.1",
+      "tokens": 934,
+      "content": "{\"ready\":true}",
+      "ms": 1905
+    },
+    {
+      "n": 2,
+      "hash": "0f994cdb8607e6be63f18688ee13461f5a27711f3a75f8d8326b419d794d1847",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.2",
+      "tokens": 15302,
+      "content": "{\n  \"rules\": {\n    \"title\": \"小说伏笔台账\",\n    \"summary\": \"先登记伏笔名和卷号，再一次性定为主线揭秘或正文留白；定稿后最多登记一篇番外名，且不可再改定稿去向。\",\n    \"roles\": [\"作者\"],\n    \"tables\": [\n      {\n        \"key\": \"foreshadowings\",\n        \"label\": \"伏笔\",\n        \"read\": [\"作者\"],\n        \"fields\": [\n          {\"key\": \"title\", \"label\": \"伏笔名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"volume\", \"label\": \"卷号\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"decision\", \"label\": \"定稿去向\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"extraName\", \"label\": \"番外名\", \"type\": \"text\", \"default\": \"\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"create\",\n        \"label\": \"登记伏笔\",\n        \"roles\": [\"作者\"],\n        \"inputs\": [\n          {\"key\": \"title\", \"label\": \"伏笔名\", \"type\": \"text\"},\n          {\"key\": \"volume\", \"label\": \"卷号\", \"type\": \"integer\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(title)\", \"message\": \"请填写伏笔名\"},\n          {\"when\": \"volume > 0\", \"message\": \"卷号必须是正整数\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"foreshadowings\",\n            \"values\": {\"title\": \"title\", \"volume\": \"volume\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"finalize\",\n        \"label\": \"定稿去向\",\n        \"roles\": [\"作者\"],\n        \"inputs\": [\n          {\"key\": \"foreshadowingId\", \"label\": \"伏笔\", \"type\": \"text\", \"ref\": \"foreshadowings\"},\n          {\"key\": \"decision\", \"label\": \"定稿去向（主线揭秘/正文留白）\", \"type\": \"text\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\n            \"when\": \"find(foreshadowings, r => r.id == foreshadowingId).decision == ''\",\n            \"message\": \"这条伏笔已经定稿，去向不可再改\"\n          },\n          {\n            \"when\": \"decision == '主线揭秘' || decision == '正文留白'\",\n            \"message\": \"定稿去向只能选择主线揭秘或正文留白\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"foreshadowings\",\n            \"where\": \"id == foreshadowingId\",\n            \"set\": {\"decision\": \"decision\"}\n          }\n        ]\n      },\n      {\n        \"key\": \"addExtra\",\n        \"label\": \"配番外名\",\n        \"roles\": [\"作者\"],\n        \"inputs\": [\n          {\"key\": \"foreshadowingId\", \"label\": \"伏笔\", \"type\": \"text\", \"ref\": \"foreshadowings\"},\n          {\"key\": \"extraTitle\", \"label\": \"番外名\", \"type\": \"text\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\n            \"when\": \"find(foreshadowings, r => r.id == foreshadowingId).decision != ''\",\n            \"message\": \"先定稿去向，才能配番外名\"\n          },\n          {\n            \"when\": \"find(foreshadowings, r => r.id == foreshadowingId).extraName == ''\",\n            \"message\": \"这条伏笔已经配过一篇番外，最多只能配一篇\"\n          },\n          {\"when\": \"nonBlank(extraTitle)\", \"message\": \"请填写番外名\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"foreshadowings\",\n            \"where\": \"id == foreshadowingId\",\n            \"set\": {\"extraName\": \"extraTitle\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [],\n    \"examples\": [\n      {\n        \"name\": \"主线揭秘并配一篇番外\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"input\": {\"id\": \"f1\", \"title\": \"铜钥匙的齿痕\", \"volume\": 2},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"finalize\",\n            \"input\": {\"foreshadowingId\": \"f1\", \"decision\": \"主线揭秘\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"addExtra\",\n            \"input\": {\"foreshadowingId\": \"f1\", \"extraTitle\": \"铜钥匙前传\"},\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"同一伏笔第二次配番外被拒\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"input\": {\"id\": \"f2\", \"title\": \"无名信的落款\", \"volume\": 3},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"finalize\",\n            \"input\": {\"foreshadowingId\": \"f2\", \"decision\": \"正文留白\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"addExtra\",\n            \"input\": {\"foreshadowingId\": \"f2\", \"extraTitle\": \"落款之后\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"addExtra\",\n            \"input\": {\"foreshadowingId\": \"f2\", \"extraTitle\": \"另一篇番外\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 17341
+    }
+  ],
+  "approved": false,
+  "liveCalls": 2,
+  "config": {
+    "intake": "intent",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261219_61c3d9",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.create",
+      "登记伏笔"
+    ],
+    [
+      "action.rules.finalize",
+      "定稿去向"
+    ],
+    [
+      "action.rules.addExtra",
+      "配番外名"
+    ]
+  ],
+  "roles": [
+    "作者"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "作者",
+        "text": "登记伏笔、定稿去向、配番外名",
+        "key": "role.r1"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「定好后有的最多配一篇番外名」",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "作者 · 可查看伏笔",
+      "登记伏笔 · 伏笔名、卷号",
+      "定稿去向 · 定稿去向（主线揭秘/正文留白）",
+      "配番外名 · 番外名",
+      "登记伏笔 · 卷号必须是正整数",
+      "定稿去向 · 这条伏笔已经定稿，去向不可再改",
+      "定稿去向 · 定稿去向只能选择主线揭秘或正文留白",
+      "配番外名 · 先定稿去向，才能配番外名",
+      "配番外名 · 这条伏笔已经配过一篇番外，最多只能配一篇"
+    ]
+  },
+  "ms": 20124,
+  "knownTokens": 16236,
+  "combined": {
+    "ms": 20124,
+    "tokens": 16236,
+    "calls": 2
+  }
+}

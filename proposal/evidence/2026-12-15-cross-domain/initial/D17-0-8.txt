@@ -1,0 +1,515 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "unit.giftPacking",
+  "declarationsHash": "b16875d3f304403f09effd8056166a4ed2064217210494c558739716f6c6dc53",
+  "nodes": [
+    {
+      "id": "n.orders",
+      "op": "field",
+      "fieldId": "field.packingOrder.rows"
+    },
+    {
+      "id": "n.materials",
+      "op": "field",
+      "fieldId": "field.packingMaterial.rows"
+    },
+    {
+      "id": "n.false",
+      "op": "literal",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "id": "n.true",
+      "op": "literal",
+      "type": "bool",
+      "value": true
+    },
+    {
+      "id": "n.ensure.order",
+      "op": "input",
+      "inputFieldId": "input.action.packingOrder.ensure.orderRef"
+    },
+    {
+      "id": "n.ensure.order.nonblank",
+      "op": "nonBlank",
+      "arg": "n.ensure.order"
+    },
+    {
+      "id": "n.ensure.order.exists",
+      "op": "hasKey",
+      "from": "n.orders",
+      "key": {
+        "orderRef": "n.ensure.order"
+      }
+    },
+    {
+      "id": "n.ensure.order.notExists",
+      "op": "not",
+      "arg": "n.ensure.order.exists"
+    },
+    {
+      "id": "n.ensure.guard",
+      "op": "and",
+      "args": [
+        "n.ensure.order.nonblank",
+        "n.ensure.order.notExists"
+      ]
+    },
+    {
+      "id": "n.ensure.append",
+      "op": "appendRecord",
+      "fields": {
+        "orderRef": "n.ensure.order",
+        "properlyPacked": "n.false"
+      }
+    },
+    {
+      "id": "n.require.order",
+      "op": "input",
+      "inputFieldId": "input.action.material.require.orderRef"
+    },
+    {
+      "id": "n.require.material",
+      "op": "input",
+      "inputFieldId": "input.action.material.require.material"
+    },
+    {
+      "id": "n.require.order.nonblank",
+      "op": "nonBlank",
+      "arg": "n.require.order"
+    },
+    {
+      "id": "n.require.material.nonblank",
+      "op": "nonBlank",
+      "arg": "n.require.material"
+    },
+    {
+      "id": "n.require.order.exists",
+      "op": "hasKey",
+      "from": "n.orders",
+      "key": {
+        "orderRef": "n.require.order"
+      }
+    },
+    {
+      "id": "n.require.guard",
+      "op": "and",
+      "args": [
+        "n.require.order.nonblank",
+        "n.require.material.nonblank",
+        "n.require.order.exists"
+      ]
+    },
+    {
+      "id": "n.require.order.update",
+      "op": "updateByKey",
+      "from": "n.orders",
+      "key": {
+        "orderRef": "n.require.order"
+      },
+      "fields": {
+        "properlyPacked": "n.false"
+      }
+    },
+    {
+      "id": "n.require.material.append",
+      "op": "appendRecord",
+      "fields": {
+        "materialOrderRef": "n.require.order",
+        "material": "n.require.material",
+        "packed": "n.false"
+      }
+    },
+    {
+      "id": "n.mark.order",
+      "op": "input",
+      "inputFieldId": "input.action.material.markPacked.orderRef"
+    },
+    {
+      "id": "n.mark.material",
+      "op": "input",
+      "inputFieldId": "input.action.material.markPacked.material"
+    },
+    {
+      "id": "n.mark.order.nonblank",
+      "op": "nonBlank",
+      "arg": "n.mark.order"
+    },
+    {
+      "id": "n.mark.material.nonblank",
+      "op": "nonBlank",
+      "arg": "n.mark.material"
+    },
+    {
+      "id": "n.mark.order.exists",
+      "op": "hasKey",
+      "from": "n.orders",
+      "key": {
+        "orderRef": "n.mark.order"
+      }
+    },
+    {
+      "id": "n.mark.some.row",
+      "op": "var",
+      "name": "row"
+    },
+    {
+      "id": "n.mark.some.getOrder",
+      "op": "get",
+      "record": "n.mark.some.row",
+      "fieldId": "materialOrderRef"
+    },
+    {
+      "id": "n.mark.some.eqOrder",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.mark.some.getOrder",
+      "right": "n.mark.order"
+    },
+    {
+      "id": "n.mark.some.getMaterial",
+      "op": "get",
+      "record": "n.mark.some.row",
+      "fieldId": "material"
+    },
+    {
+      "id": "n.mark.some.eqMaterial",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.mark.some.getMaterial",
+      "right": "n.mark.material"
+    },
+    {
+      "id": "n.mark.some.matches",
+      "op": "and",
+      "args": [
+        "n.mark.some.eqOrder",
+        "n.mark.some.eqMaterial"
+      ]
+    },
+    {
+      "id": "n.mark.some.exists",
+      "op": "some",
+      "from": "n.materials",
+      "as": "row",
+      "where": "n.mark.some.matches"
+    },
+    {
+      "id": "n.mark.guard",
+      "op": "and",
+      "args": [
+        "n.mark.order.nonblank",
+        "n.mark.material.nonblank",
+        "n.mark.order.exists",
+        "n.mark.some.exists"
+      ]
+    },
+    {
+      "id": "n.mark.map.row",
+      "op": "var",
+      "name": "row"
+    },
+    {
+      "id": "n.mark.map.getOrder",
+      "op": "get",
+      "record": "n.mark.map.row",
+      "fieldId": "materialOrderRef"
+    },
+    {
+      "id": "n.mark.map.eqOrder",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.mark.map.getOrder",
+      "right": "n.mark.order"
+    },
+    {
+      "id": "n.mark.map.getMaterial",
+      "op": "get",
+      "record": "n.mark.map.row",
+      "fieldId": "material"
+    },
+    {
+      "id": "n.mark.map.eqMaterial",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.mark.map.getMaterial",
+      "right": "n.mark.material"
+    },
+    {
+      "id": "n.mark.map.matches",
+      "op": "and",
+      "args": [
+        "n.mark.map.eqOrder",
+        "n.mark.map.eqMaterial"
+      ]
+    },
+    {
+      "id": "n.mark.map.update",
+      "op": "update",
+      "record": "n.mark.map.row",
+      "fields": {
+        "packed": "n.true"
+      }
+    },
+    {
+      "id": "n.mark.map.if",
+      "op": "if",
+      "condition": "n.mark.map.matches",
+      "then": "n.mark.map.update",
+      "else": "n.mark.map.row"
+    },
+    {
+      "id": "n.mark.map",
+      "op": "map",
+      "from": "n.materials",
+      "as": "row",
+      "value": "n.mark.map.if"
+    },
+    {
+      "id": "n.complete.order",
+      "op": "input",
+      "inputFieldId": "input.action.packingOrder.complete.orderRef"
+    },
+    {
+      "id": "n.complete.order.nonblank",
+      "op": "nonBlank",
+      "arg": "n.complete.order"
+    },
+    {
+      "id": "n.complete.order.exists",
+      "op": "hasKey",
+      "from": "n.orders",
+      "key": {
+        "orderRef": "n.complete.order"
+      }
+    },
+    {
+      "id": "n.complete.some.row",
+      "op": "var",
+      "name": "row"
+    },
+    {
+      "id": "n.complete.some.getOrder",
+      "op": "get",
+      "record": "n.complete.some.row",
+      "fieldId": "materialOrderRef"
+    },
+    {
+      "id": "n.complete.some.eqOrder",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.complete.some.getOrder",
+      "right": "n.complete.order"
+    },
+    {
+      "id": "n.complete.some.exists",
+      "op": "some",
+      "from": "n.materials",
+      "as": "row",
+      "where": "n.complete.some.eqOrder"
+    },
+    {
+      "id": "n.complete.filter.row",
+      "op": "var",
+      "name": "row"
+    },
+    {
+      "id": "n.complete.filter.getOrder",
+      "op": "get",
+      "record": "n.complete.filter.row",
+      "fieldId": "materialOrderRef"
+    },
+    {
+      "id": "n.complete.filter.eqOrder",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.complete.filter.getOrder",
+      "right": "n.complete.order"
+    },
+    {
+      "id": "n.complete.filter",
+      "op": "filter",
+      "from": "n.materials",
+      "as": "row",
+      "where": "n.complete.filter.eqOrder"
+    },
+    {
+      "id": "n.complete.every.row",
+      "op": "var",
+      "name": "row"
+    },
+    {
+      "id": "n.complete.every.getPacked",
+      "op": "get",
+      "record": "n.complete.every.row",
+      "fieldId": "packed"
+    },
+    {
+      "id": "n.complete.every.all",
+      "op": "every",
+      "from": "n.complete.filter",
+      "as": "row",
+      "where": "n.complete.every.getPacked"
+    },
+    {
+      "id": "n.complete.guard",
+      "op": "and",
+      "args": [
+        "n.complete.order.nonblank",
+        "n.complete.order.exists",
+        "n.complete.some.exists",
+        "n.complete.every.all"
+      ]
+    },
+    {
+      "id": "n.complete.update",
+      "op": "updateByKey",
+      "from": "n.orders",
+      "key": {
+        "orderRef": "n.complete.order"
+      },
+      "fields": {
+        "properlyPacked": "n.true"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "action.packingOrder.ensure",
+      "entityId": "entity.packingOrder",
+      "name": "Create packing order record",
+      "allowedRoles": [
+        "role.warehouse"
+      ],
+      "inputFields": [
+        {
+          "id": "input.action.packingOrder.ensure.orderRef",
+          "name": "Order reference",
+          "type": "text"
+        }
+      ],
+      "guard": "n.ensure.guard",
+      "effects": [
+        {
+          "fieldId": "field.packingOrder.rows",
+          "expr": "n.ensure.append"
+        }
+      ]
+    },
+    {
+      "id": "action.material.require",
+      "entityId": "entity.packingMaterial",
+      "name": "Register required material",
+      "allowedRoles": [
+        "role.warehouse"
+      ],
+      "inputFields": [
+        {
+          "id": "input.action.material.require.orderRef",
+          "name": "Order reference",
+          "type": "text"
+        },
+        {
+          "id": "input.action.material.require.material",
+          "name": "Material",
+          "type": "text"
+        }
+      ],
+      "guard": "n.require.guard",
+      "effects": [
+        {
+          "fieldId": "field.packingOrder.rows",
+          "expr": "n.require.order.update"
+        },
+        {
+          "fieldId": "field.packingMaterial.rows",
+          "expr": "n.require.material.append"
+        }
+      ]
+    },
+    {
+      "id": "action.material.markPacked",
+      "entityId": "entity.packingMaterial",
+      "name": "Mark material as packed",
+      "allowedRoles": [
+        "role.warehouse"
+      ],
+      "inputFields": [
+        {
+          "id": "input.action.material.markPacked.orderRef",
+          "name": "Order reference",
+          "type": "text"
+        },
+        {
+          "id": "input.action.material.markPacked.material",
+          "name": "Material",
+          "type": "text"
+        }
+      ],
+      "guard": "n.mark.guard",
+      "effects": [
+        {
+          "fieldId": "field.packingMaterial.rows",
+          "expr": "n.mark.map"
+        }
+      ]
+    },
+    {
+      "id": "action.packingOrder.complete",
+      "entityId": "entity.packingOrder",
+      "name": "Complete gift box when all materials are packed",
+      "allowedRoles": [
+        "role.warehouse"
+      ],
+      "inputFields": [
+        {
+          "id": "input.action.packingOrder.complete.orderRef",
+          "name": "Order reference",
+          "type": "text"
+        }
+      ],
+      "guard": "n.complete.guard",
+      "effects": [
+        {
+          "fieldId": "field.packingOrder.rows",
+          "expr": "n.complete.update"
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.packingOrder.report",
+      "name": "Packing order report",
+      "sourceFieldId": "field.packingOrder.rows",
+      "allowedRoles": [
+        "role.warehouse"
+      ],
+      "orderByFieldId": "orderRef",
+      "businessKey": {
+        "scope": "packingOrder",
+        "columns": [
+          "orderRef"
+        ]
+      }
+    },
+    {
+      "id": "query.packingMaterial.byOrder",
+      "name": "Required materials by order",
+      "sourceFieldId": "field.packingMaterial.rows",
+      "allowedRoles": [
+        "role.warehouse"
+      ],
+      "orderByFieldId": "material",
+      "filters": [
+        {
+          "fieldId": "materialOrderRef",
+          "inputFieldId": "input.query.packingMaterial.byOrder.orderRef"
+        }
+      ]
+    }
+  ],
+  "scenarios": [],
+  "invariants": []
+}

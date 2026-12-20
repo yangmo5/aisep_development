@@ -1,0 +1,111 @@
+{
+  "tag": "blind-M2",
+  "key": "M2",
+  "dataset": "blind12",
+  "archive": "live",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "78ce40459c75b4660e470f37eedbc90fccb579bee1a98cfed5f0798c199a74f3",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T21:00:53.786Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "给兼职算单篇录音听写费，按整分钟先试算，核对好再按人记下一笔：每分钟五元，带方言的一篇加四十元补贴，两百元封顶。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/23",
+      "readiness": {
+        "status": "passed",
+        "working": {
+          "revision": 2,
+          "hash": "10b3bf4ff7159167c1b4269b38d8853e5afe6a301168bb192234a9f83a58cbc4",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T21:01:40.525Z"
+        },
+        "count": 1,
+        "passed": 1
+      },
+      "ms": 46754
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "1aab89440ea734ab9658def910f00e01cbbb1c5bb907797702d6819f548a9b2b",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "tokens": 22032,
+      "content": "{\n  \"rules\": {\n    \"title\": \"录音听写费试算与记账\",\n    \"summary\": \"按整分钟试算单篇录音听写费，核对后按兼职姓名正式记一笔；每分钟5元，带方言一篇加40元补贴，单笔封顶200元。\",\n    \"roles\": [\"计费员\"],\n    \"tables\": [\n      {\n        \"key\": \"trials\",\n        \"label\": \"试算单\",\n        \"read\": [\"计费员\"],\n        \"fields\": [\n          {\"key\": \"name\", \"label\": \"兼职姓名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"minutes\", \"label\": \"整分钟数\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\", \"default\": false},\n          {\"key\": \"fee\", \"label\": \"试算费用（元）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"status\", \"label\": \"核对状态\", \"type\": \"text\", \"default\": \"待核对\"}\n        ]\n      },\n      {\n        \"key\": \"ledger\",\n        \"label\": \"入账明细\",\n        \"read\": [\"计费员\"],\n        \"fields\": [\n          {\"key\": \"name\", \"label\": \"兼职姓名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"minutes\", \"label\": \"整分钟数\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\", \"default\": false},\n          {\"key\": \"fee\", \"label\": \"入账费用（元）\", \"type\": \"integer\", \"default\": 0}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"trial\",\n        \"label\": \"试算\",\n        \"roles\": [\"计费员\"],\n        \"inputs\": [\n          {\"key\": \"name\", \"label\": \"兼职姓名\", \"type\": \"text\"},\n          {\"key\": \"minutes\", \"label\": \"整分钟数\", \"type\": \"integer\"},\n          {\"key\": \"dialect\", \"label\": \"带方言\", \"type\": \"bool\"}\n        ],\n        \"let\": {\n          \"feeAmount\": \"min(200, minutes * 5 + if(dialect, 40, 0))\"\n        },\n        \"checks\": [\n          {\"when\": \"nonBlank(name)\", \"message\": \"请填写兼职姓名\"},\n          {\"when\": \"minutes > 0\", \"message\": \"整分钟数必须大于0\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"trials\",\n            \"values\": {\n              \"name\": \"name\",\n              \"minutes\": \"minutes\",\n              \"dialect\": \"dialect\",\n              \"fee\": \"feeAmount\",\n              \"status\": \"待核对\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"post\",\n        \"label\": \"确认记账\",\n        \"roles\": [\"计费员\"],\n        \"inputs\": [\n          {\"key\": \"trialId\", \"label\": \"试算单\", \"type\": \"text\", \"ref\": \"trials\"}\n        ],\n        \"let\": {\n          \"recName\": \"find(trials, r => r.id == trialId).name\",\n          \"recMinutes\": \"find(trials, r => r.id == trialId).minutes\",\n          \"recDialect\": \"find(trials, r => r.id == trialId).dialect\",\n          \"recFee\": \"find(trials, r => r.id == trialId).fee\"\n        },\n        \"checks\": [\n          {\n            \"when\": \"find(trials, r => r.id == trialId).status == '待核对'\",\n            \"message\": \"该试算单已记账，不能重复记账\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"ledger\",\n            \"values\": {\n              \"name\": \"recName\",\n              \"minutes\": \"recMinutes\",\n              \"dialect\": \"recDialect\",\n              \"fee\": \"recFee\"\n            }\n          },\n          {\n            \"op\": \"update\",\n            \"table\": \"trials\",\n            \"where\": \"id == trialId\",\n            \"set\": {\"status\": \"已记账\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"fee_cap\",\n        \"label\": \"每笔试算与入账费用均不超过200元\",\n        \"when\": \"every(trials, r => r.fee <= 200) && every(ledger, r => r.fee <= 200)\"\n      },\n      {\n        \"key\": \"fee_rule\",\n        \"label\": \"费用按每分钟5元加方言40元补贴计算，最高200元\",\n        \"when\": \"every(trials, r => r.fee == min(200, r.minutes * 5 + if(r.dialect, 40, 0))) && every(ledger, r => r.fee == min(200, r.minutes * 5 + if(r.dialect, 40, 0)))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"方言单封顶并防止重复记账\",\n        \"steps\": [\n          {\n            \"action\": \"trial\",\n            \"input\": {\"id\": \"t1\", \"name\": \"小林\", \"minutes\": 38, \"dialect\": true},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"post\",\n            \"input\": {\"trialId\": \"t1\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"post\",\n            \"input\": {\"trialId\": \"t1\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 45960
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "pid": "p_20261219_23d061",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.trial",
+      "试算"
+    ],
+    [
+      "action.rules.post",
+      "确认记账"
+    ]
+  ],
+  "roles": [
+    "计费员"
+  ],
+  "flow": "passed",
+  "businessCheck": null,
+  "guide": {
+    "rows": [
+      {
+        "label": "计费员",
+        "text": "试算、确认记账",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "每笔试算与入账费用均不超过200元",
+        "key": "invariant.rules.fee_cap"
+      },
+      {
+        "label": "规则",
+        "text": "费用按每分钟5元加方言40元补贴计算，最高200元",
+        "key": "invariant.rules.fee_rule"
+      }
+    ],
+    "more": [
+      "计费员 · 可查看试算单、入账明细",
+      "试算 · 兼职姓名、整分钟数、带方言",
+      "试算 · 整分钟数必须大于0",
+      "确认记账 · 该试算单已记账，不能重复记账",
+      "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+    ]
+  },
+  "ms": 46817,
+  "knownTokens": 22032,
+  "combined": {
+    "ms": 46817,
+    "tokens": 22032,
+    "calls": 1
+  }
+}

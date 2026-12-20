@@ -1,0 +1,239 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+请做功能性代码审查，不是安全扫描，务实挑出有复现步骤的缺陷，最多4条。目标：用户试用有记录的原型后改一条规则，平台提供未采用的隔离副本。不要代用户采用。一次试填在同一份操作前数据上用原规则评估一次，如已不满足原规则则不宣称可比。只比较相同用户在两个版本都可以读到的业务值。预览刷新不重新请求模型。先前只写入 new 的数据，没有旧侧，现 forkWorkingTrial 会补 old 副本。未经修改的原版试用不参与新写入。上一版身份隔离：view() 对 record.last 和 record.history 按 role + participant 过滤，记录变换后 last 清空，目标通过 URL 参数比较 id及side，next.outcomeBaseline.load()读取冻结旧版声明返回一份不带试用数据的旧实例；carryTrial(current,prior) 用当前world验证旧版所有字段约束和不变量并保留相同参与人。两个版本均运行同一 trialOperation 语义，传入 actor role/number/calendar，按表 visibility 授权查询。测试 HTTP 真实改口：半小时20→25，旧已结仍40，旧未结实际31分钟从原版40变50，清扫5分钟仍在。调班删不能连晚，保留每周两晚和锁定，旧副本与主记录一致。已验证未授权角色对照用例在别的测试，帮助看是否有业务值错报、过度断言、里程/单位错、状态污染、用户文字说明误导。与功能范围无关的不提。这里只附差异和相关引用。
+只评代码有直接证据的最关键两点，不展开推测。最多450中文字。
+--- old/server/requirements/space/hci/preview-comparison.mjs
++++ new/server/requirements/space/hci/preview-comparison.mjs
+@@ -0,0 +1,67 @@
++// Compare the operation just attempted, not example trajectories. Both runs
++// use the SAME pre-action snapshot, participant and server-owned date. The
++// original is read-only. If a previous step made this snapshot impossible
++// under the original rules, there is no fair comparison for the next step.
++import {canonicalHash} from '../../identity.mjs';
++import {permitsTrialRole,trialOperation} from './trial-flow.mjs';
++
++const same=(left,right)=>canonicalHash(left)===canonicalHash(right);
++const command=({id,name,inputFields,allowedRoles})=>({id,name,allowedRoles,
++  inputs:inputFields.map(({sourceRefs,...field})=>field)});
++const readContract=r=>({roles:r.roles,people:r.participants,labels:r.space.presentation?.queryLabels??{},
++  queries:(r.candidate.queryModule?.queries??[]).map(({sourceRefs,...query})=>query)});
++
++// Only compare numbers returned by the two public trial queries to this same
++// actor. Never use world contents, free text, a row index or a display name.
++function changedNumber(original,current,acting,left,right){
++  let value;
++  for(const query of current.candidate.queryModule.queries){
++    if(query.inputFields.length||!permitsTrialRole(query,acting.actorRoles))continue;
++    const fields=query.resultType.elementType.fields.filter(f=>f.valueType.kind==='integer' && f.id!=='id');
++    if(!fields.length)continue;
++    const read=(r,state)=>trialOperation(r,{...acting,query:true,state,input:{},
++      declaration:r.candidate.queryModule.queries.find(q=>q.id===query.id)});
++    const a=read(original,left),b=read(current,right);
++    if(a.status!=='allowed'||b.status!=='allowed')continue;
++    const index=new Map(a.rows.map(row=>[row.id,row]));
++    if(index.size!==a.rows.length||new Set(b.rows.map(row=>row.id)).size!==b.rows.length)return;
++    for(const row of b.rows){
++      if(typeof row.id!=='string'||!row.id||!index.has(row.id))continue;
++      const match=index.get(row.id);
++      for(const {id} of fields){
++        if(match[id]===row[id])continue;
++        const label=current.space.presentation.queryLabels?.[query.id]?.[id];
++        if(value||!label||!Number.isSafeInteger(row[id])||!Number.isSafeInteger(match[id]))return;
++        value={label,original:match[id],preview:row[id]};
++      }
++    }
++  }
++  return value;
++}
++
++export function compareTrialAction(current,acting,action,input,result,carry){
++  if(current.space.id!=='space.llm.rules'||current.context||!current.outcomeBaseline||
++    !['allowed','denied'].includes(result.status)||!permitsTrialRole(action,acting.actorRoles))return;
++  try{
++    const prior=current.outcomeBaseline.load();
++    if(!prior||prior.context||!same(readContract(prior),readContract(current)))return;
++    const previous=prior.candidate.model.actions.find(a=>a.id===action.id);
++    if(!previous||!same(command(previous),command(action)))return;
++    const {world}=carry(current,prior);
++    if(!same(world,current.record.world))return;
++    const original=trialOperation(prior,{...acting,declaration:previous,state:structuredClone(world),input});
++    if(!['allowed','denied'].includes(original.status))return;
++    const comparison={original:original.status,preview:result.status};
++    if(original.status==='allowed'&&result.status==='allowed'){
++      if(same(original.state,result.state))return;
++      const value=changedNumber(prior,current,acting,original.state,result.state);
++      if(!value)return;
++      comparison.value=value;
++    }
++    return comparison;
++  }catch{
++    // Optional observation only: incompatible previous state must neither
++    // overwrite nor veto the outcome of the user's actual preview command.
++    return;
++  }
++}
+--- old/server/requirements/space/hci/prototype-trials.mjs
++++ new/server/requirements/space/hci/prototype-trials.mjs
+@@ -26,4 +26,5 @@
+ import {effectiveRegister} from '../register-business.mjs';
+ import {flowPeople} from '../flow.mjs';
++import {compareTrialAction} from './preview-comparison.mjs';
+ import {previewIdentity,planTrialPeople,permitsTrialRole,trialOperation,checkTrialFlows} from './trial-flow.mjs';
+ import {buildCandidates} from '../materialize.mjs';
+@@ -357,4 +358,13 @@
+   if(display)next.comparisonDisplay=display;
+   savePrototypeComparison(projectDir,id,old.space,nextSpace,display);
++  if(rules){
++    // The old side is a separate trial too. Start from the same work in
++    // progress, not the empty specification or another person's form state.
++    const {roleId,participant,world,version}=old.record;
++    writeJsonAtomic(trialFile(projectDir,old.space,id,'old'),{
++      schema,version,roleId,...(participant?{participant}:{}),world,
++      revision:0,history:[],submissions:{},inputs:{},last:null,
++    });
++  }
+   writeJsonAtomic(next.file,next.record);
+   const business=checkBusinessRules(next,trialOperation,{directory:projectDir,save:true});
+@@ -595,4 +605,5 @@
+   return {schema, version: record.version, revision: record.revision, title: space.title, scope: space.scope.description,
+     presentation: {id: presentation.id, version: presentation.version, hash: presentation.hash},
++    ...(space.id==='space.llm.collection'?{collectionEpoch:record.collectionEpoch??0}:{}),
+     ...(candidate.model.actions.some(clockInput)?{businessDate:localBusinessDate()}:{}),
+     working: workingIdentity(space), assignment: candidate.assignment, candidateId: candidate.id,
+@@ -762,4 +773,7 @@
+     if(resolved.space.presentation.approvalThreshold)record.createdIn=rows.map(row=>({queryId:plan.query.id,key:row[plan.idColumn],revision:resolved.space.revision}));
+   } else if (body.kind === 'reset') {
++    // Authoritative row IDs start again at one. Do not resolve an old
++    // reference to a replacement entry, even if every visible field matches.
++    if(resolved.space.id==='space.llm.collection')record.collectionEpoch=(record.collectionEpoch??0)+1;
+     delete record.examples;
+     delete record.createdIn;
+@@ -781,5 +795,5 @@
+     let bindingReceipt = null;
+     const before = canonicalHash(record.world);
+-    let result, declaration, practiceCheck, recordRef;
++    let result, declaration, practiceCheck, recordRef, ruleComparison;
+     if (body.kind === 'command') {
+       const surface=resolved.space.presentation?.surface;
+@@ -906,4 +920,7 @@
+           key:input[plan.create.inputId],revision:resolved.space.revision});
+       }
++      if(target?.comparison && target.side==='new'){
++        ruleComparison=compareTrialAction(resolved,acting,declaration,input,result,carryTrial);
++      }
+       record.world = result.state;
+     } else {
+@@ -927,5 +944,5 @@
+     if (!context) record.inputRoles = {...record.inputRoles, [declaration.id]: roleId};
+     record.inputOwners = {...(record.inputOwners ?? {}), [declaration.id]: persona?.personaId ?? null};
+-    record.last = {...entry, ...(body.kind === 'query' && result.status === 'allowed' ? {rows: result.rows} : {})};
++    record.last = {...entry, ...(ruleComparison?{ruleComparison}:{}), ...(body.kind === 'query' && result.status === 'allowed' ? {rows: result.rows} : {})};
+     record.history.push(entry);
+     record.submissionOwners = {...(record.submissionOwners ?? {}), [body.requestId]: {...(multi?{roleId,participant:record.participant}:{}),personaId: persona?.personaId ?? null, contextHash: context?.hash ?? null}};
+--- old/server/core/composable-change.mjs
++++ new/server/core/composable-change.mjs
+@@ -135,4 +135,5 @@
+     changes,
+     impact: {
++      edits: ruleEdits(baseSpace.base.model,next.base.model),
+       tables: normalized.tables.length,
+       actions: normalized.actions.length,
+@@ -141,2 +142,25 @@
+   };
+ }
++
++// Compact observable edits, keyed by compiled identities rather than array
++// position or the generated summary. Not an assertion of behavioral coverage.
++export function ruleEdits(before,after){
++  const edits=[];
++  function compare(kind,oldRows,newRows){
++    const left=new Map(oldRows.map(x=>[x.id,x])), right=new Map(newRows.map(x=>[x.id,x]));
++    for(const id of new Set([...left.keys(),...right.keys()])){
++      const a=left.get(id),b=right.get(id),item=b??a;
++      const shape=({sourceRefs,...value})=>value;
++      if(a&&b&&canonicalHash(shape(a))===canonicalHash(shape(b)))continue;
++      const name=kind==='condition'?item.text:item.name;
++      const access=kind!=='condition'&&a&&b&&(
++        canonicalHash(a.allowedRoles??[])!==canonicalHash(b.allowedRoles??[])||
++        canonicalHash(a.visibility??null)!==canonicalHash(b.visibility??null));
++      edits.push({kind,change:a?b?'changed':'removed':'added',name,...(access?{access:true}:{})});
++    }
++  }
++  compare('action',before.actions,after.actions);
++  compare('condition',before.constraints,after.constraints);
++  compare('query',before.queries,after.queries);
++  return edits;
++}
+--- old/ui/studio/workspace-preview.js
++++ new/ui/studio/workspace-preview.js
+@@ -1,2 +1,3 @@
++import {comparisonText,previewChangeText} from './preview-impact.js';
+ import {isWorkingCopyChange} from '../shared/linked-display.js';
+ // The comparison points at an isolated trial. The accepted version only ever
+@@ -14,9 +15,5 @@
+ function describe(data,tr,text,trial){
+   const {impact:i,rule:{limit},checks}=data;
+-  if(data.rule.kind==='composable'){
+-    if(checks.businessStatus==='failed')return {message:tr('副本里有操作和你的要求不符，原版没变。','A preview result differs from your request. The original is unchanged.'),lines:[]};
+-    if(checks.businessStatus==='unmeasured')return {message:tr('副本中还有要求暂未核实，原版没变。','Some requirements in the preview remain unchecked. The original is unchanged.'),lines:[]};
+-    return {message:data.rule.nextRules.summary,lines:[tr(`已在副本里回放 ${checks.count} 个示例。`,`Replayed ${checks.count} examples in the copy.`)]};
+-  }
++  if(data.rule.kind==='composable')return previewChangeText(data,tr);
+   if(data.rule.kind==='activity'){
+     const msg=tr(data.rule.summary?.zh||`已准备好「${data.rule.plan?.title?.zh||'活动配置'}」的修改预览。`,data.rule.summary?.en||`Preview updated for ${data.rule.plan?.title?.en||'activity tracker'}.`);
+@@ -139,5 +136,6 @@
+     let viewReady=!visual,viewFailed=false,stale=false,lastBuild;
+     const retry=button(tr('重试同步','Retry sync'),()=>reload?.(),{testId:'retry-preview-sync'});
+-    const normal=note.lastChild.textContent;
++    const originalNote=note.lastChild.textContent;
++    let normal=originalNote;
+     function syncBuild(){
+       const active=building();
+@@ -173,4 +171,8 @@
+       onTrialChanged:trial=>{
+         if(!valid())return;
++        if(data.rule.kind==='composable'){
++          normal=comparisonText(trial.last?.ruleComparison,tr)||originalNote;
++          if(!stale&&!busy&&!building())note.lastChild.textContent=normal;
++        }
+         identity.rulePreview.trial=trial;update();
+         if(ready)return;
+--- old/ui/studio/preview-impact.js
++++ new/ui/studio/preview-impact.js
+@@ -0,0 +1,37 @@
++// A declaration describes what was edited. A comparison describes ONE real
++// input the user just tried. Neither substitutes for independent checks.
++export function comparisonText(pair,tr){
++  if(!pair)return '';
++  const {original,preview,value}=pair;
++  if(original==='allowed'&&preview==='allowed'&&value){
++    const amount=`${value.original} → ${value.preview}`;
++    return tr(`同一笔 · ${value.label}：${amount}`,`Same entry · ${value.label}: ${amount}`);
++  }
++  if(original==='denied'&&preview==='allowed')return tr('这一步原来不能办，现在可以。','Previously blocked, now allowed.');
++  if(original==='allowed'&&preview==='denied')return tr('这一步原来可以办，现在被拦下了。','Previously allowed, now blocked.');
++  if(original==='denied'&&preview==='denied')return tr('这一步原版和副本都拦下了。','Blocked in both versions.');
++  return '';
++}
++
++function describeEdit(edit,tr){
++  const name=edit.name;
++  if(edit.access)return tr(`「${name}」的权限有变化。`,`Access to “${name}” changed.`);
++  if(edit.kind==='condition'){
++    if(edit.change==='removed')return tr(`副本里去掉了「${name}」这条检查。`,`Removed this check in the preview: “${name}”.`);
++    return tr(`副本里的规则：${name}。`,`Preview rule: ${name}.`);
++  }
++  if(edit.change==='added')return tr(`副本里新增了「${name}」。`,`Added “${name}” to the preview.`);
++  if(edit.change==='removed')return tr(`副本里移除了「${name}」。`,`Removed “${name}” from the preview.`);
++  return tr(`我在副本里改了「${name}」。`,`I changed “${name}” in the preview.`);
++}
++
++export function previewChangeText({impact,checks},tr){
++  const edits=impact?.edits??[];
++  const main=edits.find(e=>e.access)??edits.find(e=>e.change==='removed')??edits[0];
++  const failed=checks.businessStatus==='failed';
++  const intro=main?describeEdit(main,tr):tr('副本已打开，原版没变。','The preview is open. The original is unchanged.');
++  const lines=edits.filter(e=>e!==main).map(edit=>describeEdit(edit,tr));
++  if(failed)lines.unshift(intro);
++  if(checks.businessStatus==='unmeasured')lines.push(tr('还有要求暂未核实。','Some requirements are still unchecked.'));
++  return {message:failed?tr('副本里有操作和你的要求不符，原版没变。','A preview result differs from your request. The original is unchanged.'):intro,lines};
++}

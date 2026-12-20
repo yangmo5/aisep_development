@@ -1,0 +1,242 @@
+请只做代码审查。不要讨论架构、设计方案或审阅计划。不读取其他文件，不调用工具，不执行或修改任何内容。仅审查下面已有代码的改动，关注普通用户实际操作能复现的逻辑错误、过期状态、误操作、草稿和显示错误。用中文按严重度列出最多四条，写明文件、触发步骤、实际与预期。找不到确定问题就说没有，不要猜测。现有服务独立校验保存，同一日期任一资源相同则须留出间隔，时长为步长整数倍，时间输入为 HTML time。选择元素仅添加引用，不能执行操作，历史版只读。
+--- old/worksheet-view.js
++++ new/worksheet-view.js
+@@ -120,6 +120,10 @@
+         const figure=group('amount',tag(el('strong','',value),index+'-'+k));if(unit)figure.append(el('span','',unit));
+         if(/^(cm²|cm2|平方厘米|mm²|mm2|平方毫米)$/.test(unit))figure.append(el('span','ws-meta',`≈ ${(Number(value)/(/^(cm|平方厘)/.test(unit)?10000:1e6)).toFixed(2)} m²`));
+         const result=group('result',el('span','ws-label',name),figure);
++        const live=index==='live';
++        if(live)result.dataset.trialRule='worksheet.output.'+k;
++        result.dataset.referenceKey=(live?'live.':'saved.')+k;
++        result.setAttribute('aria-label',[live?'':entry.row.name,name,value,unit].filter(Boolean).join(' '));
+         if(k===featured)result.classList.add('ws-featured');
+         if(entry.precision&&Object.hasOwn(entry.precision,k)){
+           const source=entry.precision[k];
+@@ -153,8 +157,18 @@
+       preview.replaceChildren();preview.dataset.state='pending';
+       for(const field of editors.values())field.removeAttribute('aria-invalid');
+       if(!extending&&!current&&plan.inputs.some(f=>f.initial===undefined&&!String(fields[f.key]??'').trim())){
+-        const missing=plan.inputs.filter(f=>f.initial===undefined&&!String(fields[f.key]??'').trim()).map(f=>f.label).join(tr('、',', '));
+-        preview.append(el('span','ws-muted',tr(`填写${missing}后可预览结果。`,`Enter ${missing} to preview the result.`)));
++        const pending=group('results');
++        for(const f of plan.outputs){
++          const item=group('result',el('span','ws-label',f.label),group('amount',el('strong','','—'),el('span','',f.unit??'')));
++          item.dataset.trialRule='worksheet.output.'+f.key;
++          if(f.key===featured)item.classList.add('ws-featured');
++          pending.append(item);
++        }
++        preview.append(pending);
++        if(plan.inputs.length>1){
++          const missing=plan.inputs.filter(f=>f.initial===undefined&&!String(fields[f.key]??'').trim()).map(f=>f.label).join(tr('、',', '));
++          preview.append(el('span','ws-muted',tr(`待填 · ${missing}`,`Required · ${missing}`)));
++        }
+       }else try{const entry=compute(data());preview.dataset.state='ready';preview.append(breakdown(entry,'live'));}
+       catch(e){preview.dataset.state='invalid';preview.append(el('span','ws-muted',explain(e)));}
+       preview.setAttribute('role','status');
+@@ -180,10 +194,10 @@
+         return write('credit',values,()=>keep(Object.fromEntries(plan.deduct.map((_,i)=>['balance'+(i+1),'0']))),tr('盘点已保存，确认新方案时扣减。','Balances saved. Confirm a new plan to consume stock.'));
+       }));stock.append(balances,controls);root.append(stock);
+     }
+-    const form=group('form');
++    const form=group('form');form.dataset.trialRule='worksheet.inputs';
+     const name=extending?null:control('name',plan.journal?tr(plan.journal.item+'名称',plan.journal.item+' name'):tr('方案名称','Plan name'),'', 'text');
+     if(name&&!plain)form.append(name);
+-    if(plain)nameInput.placeholder=tr('选填，方便稍后查找','Optional name');
++    if(plain)nameInput.placeholder=tr('选填','Optional');
+     if(plan.journal)form.append(control('day',labelFor(current),today(),'date'));
+     if(plan.band){const b=plan.band;info.append(el('p','',`${byKey(b.value).label} · ${b.labels[1]} ${b.min}–${b.max} ${byKey(b.value).unit??''} `+tr('（含两端，按未舍入值判断）','(inclusive, before rounding)')));}
+ 
+@@ -198,7 +212,8 @@
+     },true);
+     const cancel=act('cancel',current||extending?tr('取消修改','Cancel edit'):tr('清空输入','Clear inputs'),()=>{clear();invalid=notice='';redraw();});
+     if(plain){
+-      const heading=group('title',el('span','ws-eyebrow',current?tr('修改方案','Edit estimate'):tr('实时试算','Live calculation')),el('h2','',appTitle||tr('试算','Estimate')));
++      const heading=group('title',el('h2','',appTitle||tr('试算','Estimate')));
++      if(current)heading.append(el('span','ws-eyebrow',tr('修改方案','Edit estimate')));
+       const line=group('top',heading,info);
+       const actions=group('actions',name,save,cancel,status);
+       const card=group('calculator',line,form,preview,actions);
+@@ -293,12 +308,15 @@
+         });head.append(group('scale',label,apply));
+       }
+       const meta=el('details','ws-inputs');meta.append(el('summary','',tr('查看输入','View inputs')),el('p','',plan.inputs.map(f=>`${f.label} ${cell(f,row[f.key])} ${unit(f)}`).join(' · ')));
++      const card=group('entry',head);card.dataset.id=row.id;
++      head.firstChild.dataset.referenceKey='estimate.name';
+       if(plan.increment){
+         const lines=[row,...e.events],quantities=r=>plan.inputs.map(f=>`${f.label} ${r[f.key]/1000} ${f.unit??''}`).join(' · ');
+         tag(meta,'history'+i);meta.replaceChildren(el('summary','',tr(`明细 · ${lines.length} 笔`,`History · ${lines.length}`)));
+         for(const [j,line] of lines.entries())meta.append(el('p','',`${dayText(line.day)} · ${j?plan.increment:tr('首笔','Initial')} · ${quantities(line)}`));
+-        root.append(group('entry',head,tag(el('p','ws-meta',quantities(e.combined)),'combined'+i),breakdown(e,i),meta));
+-      }else root.append(group('entry',head,breakdown(e,i),meta));
++        card.append(tag(el('p','ws-meta',quantities(e.combined)),'combined'+i));
++      }
++      card.append(breakdown(e,i),meta);root.append(card);
+     });
+     update();return root;
+   }
+--- old/review-view.js
++++ new/review-view.js
+@@ -25,18 +25,20 @@
+     if(issue||notice?.key===key){const msg=el('div',issue||notice?.failed?'pr-error':'pr-success',issue||notice.text);msg.setAttribute('role','status');root.append(msg);}
+     if(plan.kind==='sharedDraft'){
+       const {sharing,teamEdit,confirm}=plan,privateDraft=sharing==='submit';
+-      const title=editor('title',plan.item),body=editor('body',tr('内容','Content'),'',true);
+-      const note=privateDraft?tr('只有你能看到自己的草稿。提交后其他成员可以查看，内容会锁定。','Only you see your drafts. Submission shares and locks the content.'):
+-        teamEdit?tr('保存后所有成员都能查看和修改。','Everyone can read and edit saved drafts.'):tr('成员能看见已保存的内容，只有作者可以修改。','All members see saved content. Only its author can edit it.');
+-      root.append(el('h2','pr-title',plan.item),el('p','pr-muted',note));
+-      root.append(box('actions',title.field,body.field,act('draft',tr('保存草稿','Save draft'),()=>{
++      root.classList.add('pr-writing');
++      const title=editor('title',tr('标题','Title')),body=editor('body',tr('内容','Content'),'',true);
++      const visibility=privateDraft?tr('仅自己可见','Private'):teamEdit?tr('成员可见、可编辑','Shared · Members can edit'):tr('成员可见，仅作者可编辑','Shared · Only the author can edit');
++      const save=act('draft',tr('保存草稿','Save draft'),()=>{
+         const name=title.node.value.trim(),text=body.node.value.trim();
+         if(!name||!text)return fail(tr('请填好名称和内容。','Enter a name and content.'));
+         return run('create',{id:crypto.randomUUID(),name,body:text},{title:'',body:''},tr('已保存。','Saved.'));
+-      },true)));
++      },true);
++      const paper=box('paper',el('h2','pr-title',plan.item),title.field,body.field,box('actions',el('span','pr-muted',visibility),save));
++      paper.dataset.trialRule='draft.editor';root.append(paper);
+       for(const r of [...rows].reverse()){
+         const mine=r.author===surface.me,editing=draft.edit===r.id&&!r.submitted&&(mine||teamEdit);
+-        const card=box('entry',el('strong','pr-copy',r.name),el('span','pr-index',mine?tr('我','Me'):tr('其他成员','Peer')));
++        const heading=el('strong','pr-copy',r.name);heading.dataset.referenceKey='draft.title';
++        const card=box('entry',heading,el('span','pr-index',mine?tr('我','Me'):tr('其他成员','Peer')));card.dataset.id=r.id;
+         const local='content-'+r.id;
+         if(editing){
+           const control=editor(local,tr('内容','Content'),r.body,true);
+@@ -45,11 +47,16 @@
+             return run('edit',{id:r.id,body:value},{edit:null,[local]:null},tr('已保存。','Saved.'));
+           },true),act('cancel-'+r.id,tr('取消','Cancel'),()=>{patch({edit:null,[local]:null});redraw();}));
+         }else{
+-          card.append(el('p','pr-copy',r.body));
++          const copy=el('p','pr-copy',r.body);copy.dataset.referenceKey='draft.body';
++          copy.setAttribute('aria-label',`${r.name} · ${tr('内容','Content')}`);card.append(copy);
+           if(!r.submitted&&(mine||teamEdit))card.append(act('edit-'+r.id,tr('修改','Edit'),()=>{patch({edit:r.id});redraw();}));
+           if(privateDraft){
+-            card.append(el('span','pr-muted',r.active?tr('已生效','Active'):r.submitted?tr('待确认','Pending confirmation'):tr('仅自己可见','Private')));
+-            if(!r.submitted&&mine)card.append(act('submit-'+r.id,tr('提交','Submit'),()=>run('submit',{id:r.id},{},confirm?tr('已提交，等待其他成员确认。','Waiting for peer confirmation.'):tr('提交后已生效。','Submitted and active.')),true));
++            const state=el('span','pr-state',r.active?tr('已生效','Active'):r.submitted?tr('待确认','Pending confirmation'):tr('仅自己可见','Private'));
++            state.dataset.state=r.active?'active':r.submitted?'pending':'private';state.dataset.referenceKey='draft.state';card.append(state);
++            if(!r.submitted&&mine){
++              card.append(el('span','pr-muted',tr('提交后共享并锁定','Shared and locked on submission')),
++                act('submit-'+r.id,confirm?tr('提交确认','Submit for review'):tr('提交并生效','Submit and activate'),()=>run('submit',{id:r.id},{},confirm?tr('已提交，等待其他成员确认。','Waiting for peer confirmation.'):tr('已生效。','Active.')),true));
++            }
+             if(r.submitted&&!r.active&&!mine)card.append(act('confirm-'+r.id,tr('确认生效','Confirm'),()=>run('confirm',{id:r.id},{},tr('已确认。','Confirmed.')),true));
+           }
+         }
+--- old/business-prototype.js
++++ new/business-prototype.js
+@@ -392,17 +392,17 @@
+     };
+     const pageId='surface.'+prototypeLocatorToken(data.surface?.plan.kind||root.lastElementChild?.className||'view');
+     const items=new Map();
+-    for(const node of root.querySelectorAll('button,input,select,textarea,summary,a[href],[role="button"],h2,h3,[data-record],[data-row-key]')){
++    for(const node of root.querySelectorAll('button,input,select,textarea,summary,a[href],[role="button"],h2,h3,[data-record],[data-row-key],[data-reference-key]')){
+       if(node.closest('.studio-bp-host,[hidden],[inert]')||node.disabled||node.type==='hidden'||node.dataset.prototypeElement)continue;
+       const parent=node.closest('[data-prototype-element]');
+-      if(parent && parent.dataset.prototypeElement!==root.querySelector('.lr-app')?.dataset.prototypeElement)continue;
++      if(parent && !parent.dataset.prototypeElement.startsWith('surface.page.') && parent.dataset.prototypeElement!==root.querySelector('.lr-app')?.dataset.prototypeElement)continue;
+       const field=node.matches('input,select,textarea');
+       const caption=(node.getAttribute('aria-label')||(field?(node.labels?.[0]?.firstChild?.textContent||node.placeholder||node.name):node.textContent)||node.title||'').trim().replace(/\s+/gu,' ').slice(0,95);
+       if(!caption)continue;
+       const row=node.closest('[data-record],[data-row-key],[data-id]');
+       const key=row?.dataset.record??row?.dataset.rowKey??row?.dataset.id;
+       const op=operationFor(node);
+-      const id='surface.'+prototypeLocatorToken(JSON.stringify([pageId,key,op?.id,node.tagName,node.name||node.dataset.testid||node.id||caption]));
++      const id='surface.'+prototypeLocatorToken(JSON.stringify([pageId,key,op?.id,node.tagName,node.dataset.referenceKey||node.name||node.dataset.testid||node.id||caption]));
+       items.set(id,items.has(id)?null:{node,caption,op,kind:field?'field':node.matches('button,summary,a')?'action':'text'});
+     }
+     for(const [id,item] of items)if(item)selectable(item.node,id,item.caption,item.op,item.kind,pageId);
+@@ -1589,6 +1589,16 @@
+   return {
+     focusOperation,
+     focusElement,
++    locateRule(target){
++      if(!alive||detailed||state.busy||state.pendingIdentity||!stateMatches(state.data)||noAccess(state.data))return false;
++      const match=[...root.querySelectorAll('[data-trial-rule]')].filter(n=>n.dataset.trialRule===target&&n.getClientRects().length);
++      if(match.length!==1)return false;
++      const [node]=match;
++      node.scrollIntoView({block:'nearest',inline:'nearest'});
++      node.animate([{outline:'3px solid #008977',outlineOffset:'3px'},{outline:'3px solid transparent',outlineOffset:'3px'}],
++        {duration:1700,easing:matchMedia('(prefers-reduced-motion: reduce)').matches?'steps(1,end)':'ease-in'});
++      return true;
++    },
+     loadScenarios,
+     hasCollection:()=>Boolean(state.data && collectionAvailable(state.data)),
+     recordFlow:()=>boardView.summary(state.data),
+--- old/project-summary.js
++++ new/project-summary.js
+@@ -3,7 +3,7 @@
+ 
+ // There is a single live section, outside the chronological message list. The
+ // owner is the exact active trial, including a side-by-side candidate or a fork.
+-export function mountProjectSummary({log,el,tr,readVersion}) {
++export function mountProjectSummary({log,el,tr,readVersion,locate}) {
+   const host=el('section',{class:'project-summary','data-testid':'project-understanding','aria-labelledby':'summary-title'});
+   const title=el('strong',{id:'summary-title'});
+   const toggle=el('button',{type:'button','aria-controls':'summary-detail'});
+@@ -91,7 +91,12 @@
+     host.dataset.preview=String(Boolean(preview));host.dataset.version=working.hash;
+     const suffix=versions.length?' '+versions.at(-1).id:'';
+     title.textContent=preview?tr(`项目理解 · 试用副本${suffix?`（基于${suffix}）`:''}`,`Project understanding · Preview${suffix?` from${suffix}`:''}`):tr(`项目理解${suffix}`,`Project understanding${suffix}`);
+-    const row=({label,text,key},changed=false)=>el('div',{class:changed?'summary-change':''},el('dt',{text:label}),el('dd',{text}));
++    function row({label,text,target},changed=false){
++      const jump=target&&locate&&!preview;
++      const textNode=jump?el('button',{type:'button',class:'summary-locate',text,
++        title:tr('在原型中查看','Show in prototype'),on:{click:()=>locate(project,working,target)}}):text;
++      return el('div',{class:changed?'summary-change':''},el('dt',{text:label}),el('dd',{},textNode));
++    }
+     const limit=4,changed=r=>baseline&&!baseline.some(old=>old.label===r.label&&old.key===r.key&&old.text===r.text);
+     const extra=el('dl');main.replaceChildren();detail.replaceChildren(extra);
+     info.rows.forEach((r,i)=>{const hot=changed(r);(i<limit||hot||r.key==='publication.result'||r.key.startsWith('rule.')?main:extra).append(row(r,hot));});
+--- old/trial-guide.js
++++ new/trial-guide.js
+@@ -220,7 +220,7 @@
+  const unique=items=>[...new Set(items.filter(Boolean))];
+  const join=items=>unique(items).join(tr('、',', '));
+  const rows=[],more=[];
+- const add=(who,what,key)=>{if(who&&what)rows.push({label:who,text:what,key:key??String(rows.length)});};
++ const add=(who,what,key,target)=>{if(who&&what)rows.push({label:who,text:what,key:key??String(rows.length),...(target?{target}:{})});};
+  const p=trial.surface?.plan, guide=trialGuide(trial,working,t.locale);
+  const me=tr('我','I'), rules=tr('规则','Rule');
+  if(trial.activity) {
+@@ -260,7 +260,7 @@
+   }
+   more.push(...c.fields.filter(f=>!f.required).map(f=>`${f.label} · ${tr('选填','Optional')}`));
+  }else if(p?.kind==='sharedDraft'){
+-  add(p.writer,p.sharing==='save'?tr('保存后所有成员可见。','Visible to everyone after saving.'):tr('提交前仅自己可见，提交后共享并锁定内容。','Private until submission. Then shared and locked.'),'write');
++  add(p.writer,p.sharing==='save'?tr('保存后所有成员可见。','Visible to everyone after saving.'):tr('提交前仅自己可见，提交后共享并锁定内容。','Private until submission. Then shared and locked.'),'write','draft.editor');
+   if(p.sharing==='submit')add(p.item,p.confirm?tr('另一位成员确认后生效。','Effective after another member confirms.'):tr('新提交的立即生效，旧版待确认状态保留。','New submissions take effect immediately. Existing pending versions keep their status.'),'confirm');
+   else add(p.item,p.teamEdit?tr('所有成员都能修改。','All members can edit.'):tr('只有作者能修改。','Only authors can edit.'),'teamEdit');
+  }else if(p?.kind==='sequenceFlow'){
+@@ -277,8 +277,10 @@
+   add(p.editor,p.early?tr('可以随时查看已交的批注。','Read each comment as soon as it arrives.'):tr('交齐后可以查看双方的批注。','Read comments only when both submit.'),'review');
+  }else if(p?.kind==='interval'){
+   if(p.capacity)add(tr('数量','Resources'),String(p.capacity),'capacity');
+-  add(p.resource,p.gapMinutes?tr(`同一天使用同一资源，两次预约至少间隔 ${p.gapMinutes} 分钟。`,`Allow at least ${p.gapMinutes} minutes between bookings for the same resource.`):tr('同一天不能重复占用，可首尾相接。','No overlaps on the same day. Adjacent bookings are allowed.'),'reserve');
+-  if(p.stepMinutes)add(tr('时长','Duration'),tr(`${p.stepMinutes} 分钟的倍数`,`Multiples of ${p.stepMinutes} minutes`),'step');
++  const subject=p.secondary?tr(`${p.resource}或${p.secondary}`,`${p.resource} or ${p.secondary}`):p.resource;
++  const when=p.secondary?tr('同一天任一项相同，','If either matches on the same day, '):tr('同一天，','For the same resource on the same day, ');
++  add(subject,when+(p.gapMinutes?tr(`两次预约至少间隔 ${p.gapMinutes} 分钟。`,`leave at least ${p.gapMinutes} minutes between bookings.`):tr('预约不能重叠，可首尾相接。','bookings may touch but cannot overlap.')),'reserve','interval.agenda');
++  if(p.stepMinutes)add(tr('时长','Duration'),tr(`${p.stepMinutes} 分钟的倍数`,`Multiples of ${p.stepMinutes} minutes`),'step','interval.times');
+   if(p.release)add(me,tr('可以取消预约，释放资源。','Cancel a booking to release its resources.'),'release');
+  }else if(p?.kind==='grid'){
+   add(p.resource,tr(`${p.rows} 行 × ${p.columns} 列`,`${p.rows} rows × ${p.columns} columns`),'grid');
+@@ -332,7 +334,7 @@
+     const status=c.status==='passed'?tr('已试算','Checked'):c.status==='failed'?tr('结果不符','Mismatch'):tr('未核实','Unchecked');
+     add(status,c.quote,'amount-example-'+i);
+   }
+-  add(me,tr(`填写${join(p.inputs.map(x=>x.label))}`,`Enter ${join(p.inputs.map(x=>x.label))}`),'inputs');
++  add(me,tr(`填写${join(p.inputs.map(x=>x.label))}`,`Enter ${join(p.inputs.map(x=>x.label))}`),'inputs','worksheet.inputs');
+   const field=k=>[...p.inputs,...p.outputs].find(f=>f.key===k)?.label;
+   if(p.copy||p.compare)add(tr('复制','Copy'),tr('用一份已保存的方案继续试算，原方案不变。','Use a saved estimate as a starting point without changing the original.'),'copy');
+   if(p.clipboard)add(tr('复制参数','Copy inputs'),tr('把当前参数复制到剪贴板，不新增方案。','Copy current inputs to the clipboard without saving.'),'clipboard');
+@@ -346,7 +348,7 @@
+   const short=name=>name.replace(/[（(][^（）()]{8,}[）)]$/u,'');
+   const compact={...p,outputs:p.outputs.map(o=>({...o,label:short(o.label)}))};
+   const plan=new Set(compact.outputs.map(o=>o.label)).size===p.outputs.length?compact:p;
+-  for(const o of plan.outputs)add(o.label,(p.rateSchedule?.some(r=>r.output===o.key)?tr('原价 · ','Base · '):'')+worksheetFormula(plan,o.formula,tr)+(o.unit?' · '+o.unit:''),o.key);
++  for(const o of plan.outputs)add(o.label,(p.rateSchedule?.some(r=>r.output===o.key)?tr('原价 · ','Base · '):'')+worksheetFormula(plan,o.formula,tr)+(o.unit?' · '+o.unit:''),o.key,'worksheet.output.'+o.key);
+   if(p.formulaHistory)add(tr('保存的记录','Saved records'),tr('沿用各自保存时的算法，新记录按当前方式计算。','Saved entries retain their calculation. New entries use the current rule.'),'versions');
+   if(p.pendingFlag)add(tr('已有记录','Existing entries'),tr(`补充「${p.inputs.at(-1).label}」后重新计算，补充前保留原结果。`,`Previous results stay until ${p.inputs.at(-1).label} is supplied.`),'pending');
+   if(p.rateSchedule){

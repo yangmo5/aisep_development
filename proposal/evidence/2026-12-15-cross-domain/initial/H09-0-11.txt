@@ -1,0 +1,129 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "property.inventory.retrieval",
+  "declarationsHash": "e96d8800459c552c698cedf842c6f9b5b8339364cf60b71b1c5c9fa179db3f04",
+  "nodes": [
+    {"id": "n1", "op": "field", "fieldId": "field.storageBox.rows"},
+    {"id": "n2", "op": "var", "name": "boxRow"},
+    {"id": "n3", "op": "get", "record": "n2", "fieldId": "boxLabel"},
+    {"id": "n4", "op": "get", "record": "n2", "fieldId": "location"},
+    {"id": "n5", "op": "get", "record": "n2", "fieldId": "boxNote"},
+    {"id": "n6", "op": "textLength", "arg": "n3"},
+    {"id": "n7", "op": "textLength", "arg": "n4"},
+    {"id": "n8", "op": "textLength", "arg": "n5"},
+    {"id": "n9", "op": "literal", "type": "integer", "unit": "1", "value": 0},
+    {"id": "n10", "op": "compare", "operator": "gte", "left": "n6", "right": "n9"},
+    {"id": "n11", "op": "compare", "operator": "gte", "left": "n7", "right": "n9"},
+    {"id": "n12", "op": "compare", "operator": "gte", "left": "n8", "right": "n9"},
+    {"id": "n13", "op": "and", "args": ["n10", "n11", "n12"]},
+    {"id": "n14", "op": "every", "from": "n1", "as": "boxRow", "where": "n13"},
+    {"id": "n15", "op": "field", "fieldId": "field.clothingItem.rows"},
+    {"id": "n16", "op": "var", "name": "clothingRow"},
+    {"id": "n17", "op": "get", "record": "n16", "fieldId": "boxLabel"},
+    {"id": "n18", "op": "get", "record": "n16", "fieldId": "description"},
+    {"id": "n19", "op": "get", "record": "n16", "fieldId": "clothingNote"},
+    {"id": "n20", "op": "textLength", "arg": "n17"},
+    {"id": "n21", "op": "textLength", "arg": "n18"},
+    {"id": "n22", "op": "textLength", "arg": "n19"},
+    {"id": "n23", "op": "compare", "operator": "gte", "left": "n20", "right": "n9"},
+    {"id": "n24", "op": "compare", "operator": "gte", "left": "n21", "right": "n9"},
+    {"id": "n25", "op": "compare", "operator": "gte", "left": "n22", "right": "n9"},
+    {"id": "n26", "op": "and", "args": ["n23", "n24", "n25"]},
+    {"id": "n27", "op": "every", "from": "n15", "as": "clothingRow", "where": "n26"},
+    {"id": "n28", "op": "and", "args": ["n14", "n27"]}
+  ],
+  "actions": [],
+  "queries": [],
+  "scenarios": [
+    {
+      "id": "scenario.household.record-and-retrieve",
+      "name": "Household records a box and clothing item",
+      "steps": [
+        {
+          "id": "step.household.box.record",
+          "actionId": "action.box.record",
+          "actorId": "household.member.1",
+          "actorRoles": ["role.household"],
+          "input": {
+            "input.action.box.record.boxLabel": "Winter-2026",
+            "input.action.box.record.location": "Attic shelf A",
+            "input.action.box.record.boxNote": "Sweaters and coats"
+          },
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.storageBox.rows": [
+                {
+                  "boxLabel": "Winter-2026",
+                  "location": "Attic shelf A",
+                  "boxNote": "Sweaters and coats"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "step.household.clothing.record",
+          "actionId": "action.clothing.record",
+          "actorId": "household.member.1",
+          "actorRoles": ["role.household"],
+          "input": {
+            "input.action.clothing.record.boxLabel": "Winter-2026",
+            "input.action.clothing.record.description": "Wool coat",
+            "input.action.clothing.record.clothingNote": "Dry-cleaned"
+          },
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.storageBox.rows": [
+                {
+                  "boxLabel": "Winter-2026",
+                  "location": "Attic shelf A",
+                  "boxNote": "Sweaters and coats"
+                }
+              ],
+              "field.clothingItem.rows": [
+                {
+                  "boxLabel": "Winter-2026",
+                  "description": "Wool coat",
+                  "clothingNote": "Dry-cleaned"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.nonhousehold.denied",
+      "name": "Caller without household role is denied",
+      "steps": [
+        {
+          "id": "step.nonhousehold.box.denied",
+          "actionId": "action.box.record",
+          "actorId": "visitor.actor.1",
+          "actorRoles": [],
+          "input": {
+            "input.action.box.record.boxLabel": "Summer-2026",
+            "input.action.box.record.location": "Basement shelf",
+            "input.action.box.record.boxNote": "Light clothing"
+          },
+          "expect": {
+            "status": "denied",
+            "worldUnchanged": true
+          }
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "invariant.records.preserved-and-readable",
+      "condition": "n28",
+      "text": "Saved box and clothing rows remain accessible with all three stored text fields readable; blank values are permitted.",
+      "kind": "conservation",
+      "violationPolicy": "reject",
+      "sourceIds": ["source.user.1"]
+    }
+  ]
+}

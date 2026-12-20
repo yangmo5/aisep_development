@@ -1,0 +1,103 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "property.unit.training.desk-signs",
+  "declarationsHash": "3c882ecfc8d70283d80f970ba607679d733b1f8e9240155832d357d4da47e7da",
+  "nodes": [
+    {"id": "n0", "op": "field", "fieldId": "field.training.deskSigns.layoutGenerated"},
+    {"id": "n1", "op": "field", "fieldId": "field.training.deskSigns.signs"},
+    {"id": "n2", "op": "count", "from": "n1"},
+    {"id": "n3", "op": "field", "fieldId": "field.training.deskSigns.attendees"},
+    {"id": "n4", "op": "count", "from": "n3"},
+    {"id": "n5", "op": "compare", "operator": "eq", "left": "n2", "right": "n4"},
+    {"id": "n6", "op": "literal", "type": "bool", "value": true},
+    {"id": "n7", "op": "if", "condition": "n0", "then": "n5", "else": "n6"}
+  ],
+  "actions": [],
+  "queries": [],
+  "scenarios": [
+    {
+      "id": "scenario.deskSigns.batchGenerated",
+      "name": "Batch-generate desk signs from the recorded roster",
+      "steps": [
+        {
+          "id": "step.deskSigns.recordWangFang",
+          "actionId": "action.roster.recordAttendee",
+          "input": {"input.attendeeName": "Wang Fang"},
+          "actorId": "organizer-success-1",
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.training.deskSigns.attendees": [{"attendeeName": "Wang Fang"}],
+              "field.training.deskSigns.signs": [],
+              "field.training.deskSigns.layoutGenerated": false
+            }
+          }
+        },
+        {
+          "id": "step.deskSigns.recordLiLei",
+          "actionId": "action.roster.recordAttendee",
+          "input": {"input.attendeeName": "Li Lei"},
+          "actorId": "organizer-success-1",
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.training.deskSigns.attendees": [
+                {"attendeeName": "Wang Fang"},
+                {"attendeeName": "Li Lei"}
+              ],
+              "field.training.deskSigns.signs": [],
+              "field.training.deskSigns.layoutGenerated": false
+            }
+          }
+        },
+        {
+          "id": "step.deskSigns.generateFromRoster",
+          "actionId": "action.deskSigns.generateBatch",
+          "input": {},
+          "actorId": "layout-service-success-1",
+          "expect": {
+            "status": "allowed",
+            "state": {
+              "field.training.deskSigns.attendees": [
+                {"attendeeName": "Wang Fang"},
+                {"attendeeName": "Li Lei"}
+              ],
+              "field.training.deskSigns.signs": [
+                {"attendeeName": "Wang Fang"},
+                {"attendeeName": "Li Lei"}
+              ],
+              "field.training.deskSigns.layoutGenerated": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "scenario.deskSigns.organizerCannotGenerate",
+      "name": "Training organizer cannot run batch generation",
+      "steps": [
+        {
+          "id": "step.deskSigns.organizerAttemptsGeneration",
+          "actionId": "action.deskSigns.generateBatch",
+          "input": {},
+          "actorId": "organizer-denied-1",
+          "actorRoles": ["role.trainingOrganizer"],
+          "expect": {
+            "status": "denied",
+            "worldUnchanged": true
+          }
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "invariant.deskSigns.generatedCountMatchesRoster",
+      "condition": "n7",
+      "text": "When desk-sign layout is marked generated, the number of generated signs equals the number of roster entries.",
+      "kind": "business-policy",
+      "violationPolicy": "reject",
+      "sourceIds": ["source.user.1"]
+    }
+  ]
+}

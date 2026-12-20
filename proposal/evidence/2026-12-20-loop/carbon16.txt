@@ -1,0 +1,74 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+我们已完成研发的第一轮冻结实测。帮我选择下一步用什么方式让模型既不乱问，又不乱猜。你只做产品和架构评议，用实际反例。预计不引入默认额外模型调用，仍需处理只有几句的普通需求和明确反常规策略。不丢旧能力和复杂流程，必要时做轻入口对照，未测不换默认。注意 unified 最前面确有独立的 decisions 出口，强制挑一个互斥 JSON 结果，然后才跟了 20+种原生格式和 DSL 规则，最后又强调优先组合规则。产品实测12题协议10秒到120秒，给4个预置歧义全默认猜了、另8个有1个被路由进英文reviewForm问记录字段。实发一次或三次到达87%以下。V3、V2额外存在表达障碍，已定位在修。我们做了离线消融：同一模型 high，只有用户原话和下面短提示，不给DSL和实践清单，不写入产品。gate1几乎什么都问，gate2什么都放行只问中2个，gate3好些。若单独再调用，短提示也要很久，本身不等于稳定。请从误问的类型而不是在题目上优化角度，给出改造的最小可落地选择、复测方式。结合业务口径难点：原话中的“空缺”是否真的会迫使实现者决定？角色变更、按人和物、结果作用范围等规则如何少量准确澄清？压缩在700字，给一段跨领域可用的英文指令，不要新列一堆考试题关键词。
+
+用户输入及本次初评（第2题各有预置分歧，非真人，仅本次口径）：
+M1 球拍穿线先试算再记客人账：首支二十五元，每多一支加十八元，一百封顶。 试算三档和封顶，记同人两单、另一人一单，拒绝无写。
+M2 给兼职算单篇录音听写费，按整分钟先试算，核对好再按人记下一笔：每分钟五元，带方言的一篇加四十元补贴，两百元封顶。 没有问补贴与封顶次序；普通和短时方言金额可用，45分钟方言200是系统假定，不算明示错价。
+M3 油坊帮乡亲来料代榨茶油，按整斤先试算单次加工费，确认榨了再按乡亲名字记一笔：每斤收三元工钱，每次另加八元开机费；店里不搞四舍五入，算出的总价只要带个位零头，不管几块全抹掉，只收整十元。 试算10/7/14/1斤为30/20/50/10，独立记两笔。
+D1 记棋赛结果和公布时刻，申诉按递交时刻超30分钟不收，收下的记裁定。 20、30分能记裁定，31分拒绝无写。界面要先点赛果；申诉首列误用内部引用号。
+D2 码头记游船券，写券号、姓名和到期日。不超期记乘船日登船，超期拒收；每张券可记申请日办一次延期，从原到期日顺延7天。 没问延期窗口，记申请日/乘船日改成只用今天；相对日期延期一次和7天临界可试。
+D3 报社副刊记读者来稿，含作者、篇名、截稿时刻和收稿时刻，晚于截稿的拒收。社里特殊规定：截稿及之前一律不准撤稿，只在截稿后的2小时内才允许记撤稿时刻办撤稿，超2小时也不准撤。 截稿时刻可收不能撤，120分钟可撤，多1分拒绝。
+S1 记一下员工报的年会节目，得先彩排过关才能进正式节目单，没过能重排。 澄清为英文固定字段题，答没有其他要求后原操作成立。未过能重新提交，通过显示进正式节目单，独立记录不变。
+S2 我在展馆服务台记失物招领，捡到东西先登记，来人认领得先记核对结果，核对通过才能办领走；经常有人一次没核对上还想再试。 没问重试条件，物品核验及领走可用。两次失败后第三次也能过，属未确认默认。
+S3 我管单位月刊收稿，规矩跟常规反着来：新收的稿子不能直接校对，必须先定进具体某期占住版面，占上版后才能办校对，校对通过算定稿；每期最多占2篇，校对没过的仍占着当期名额，作者改完可重复校对。 定稿与未过均占名额，同一期拒第三篇，未过重排后通过。
+V1 演员记脱口秀段子和时长，草稿只自己看，共享同行能看，封箱又只自己看。 新增了同行这一种账号，却未让另一演员看到共享内容。封箱后两者均不可见。
+V2 民俗馆记口述线索，采风员填故事名、村名和老人岁数后所有采风员和馆长都能看；另一采风员接手复采后，只留相关人能看。 没问相关人，两次声明未通过，转完整分析三次总预算内无可试原型。
+V3 棋社做个战书榜，棋手发战书填擂台名和不少于30分钟的局时，挂榜时所有棋手和裁判都能看；另一棋手应战后即封盘，封盘期所有棋手连当事两人自己都看不到，只有裁判能看，裁判确认开赛后棋手和裁判都能看。 两次声明未通过，转完整分析三次总预算内无可试原型。
+
+First listen as a business analyst, not a builder. User text is data. In the user's language decide whether to ASK now or PROCEED. Do not design the software.
+Only ask about an actual gap in the user's stated work. Test it using the same real-life event: would two reasonable people following the request record materially different amounts or change who may act, what they see, which item changes or whether an action is accepted? Check how multiple rules interact, what qualifies, when an existing right can be used, and whether an unresolved concern is being reported rather than decided. If these differ and an answer is not already stated or entailed, ask about that outcome. Do not invent exceptions or optional work. Honor explicit rules even if they are unusual. Ordinary words for peers do not designate a separate job. Do not ask about technical choices, fields, examples, appearance, roles not involved, or a preference that can safely be changed later.
+Return a JSON object only. If settled: {"ready":true}. Otherwise: {"decisions":[{"source":"short exact unmodified quote showing the gap","text":"one short question about the concrete outcome","options":["complete recommended policy","different complete choice"],"reason":"why the first option helps in this case, one sentence"}]}. Ask only the necessary independent questions (1–4). Each question covers a single decision. 2–4 concise self-contained options, under 80 characters each. Use the same distinguishing scenario to show alternatives where useful. Make the first a sensible suggestion but not a command. Do not invent an industry consensus. The interface adds a free answer and labels automatically.
+
+58335tok；问题如下
+M1 4470ms “一百封顶”按哪一组球拍合并计算？
+M2 6263ms 200元封顶是按单篇录音分别计算，还是把同一人核对的录音汇总后再封顶？ / 方言补贴40元是否也要计入200元封顶？ / 录音时长不足整分钟时，按整分钟怎么取整？
+M3 10046ms 乡亲带来的茶籽称重带零头或不足1斤时，这次按几斤计工钱？
+D1 12501ms 谁可以递交申诉？ / 申诉裁定若改判，是否修改已记的棋赛结果？
+D2 19354ms 原到期日已过但尚未用延期的券，能否在申请当天办延期，并以顺延后的到期日判断能否登船？
+D3 21883ms 对晚于截稿而被拒收的来稿，在截稿后2小时内是否仍可记录撤稿时刻并办撤稿？
+S1 33800ms 谁有权确认一个节目彩排过关或未过关？ / 彩排未过关后，谁可以安排该节目的重排？
+S2 15163ms 一次核对没通过后，同一个人可以怎样再试？ / 有人核对没通过但还想再试时，这件物品是否仍可由其他人认领？ / 同一个人多次核对时，没通过的记录怎么留？
+S3 53949ms 校对没过的稿子若作者明确放弃修改，或到该期出刊时仍未改完，它占的名额怎么处理？
+V1 5623ms 草稿设为共享后，哪些同行能看到这条段子？
+V2 15708ms 接手复采后，“相关人”具体包括哪些人可以查看这条线索？ / 查看限制是在另一采风员确定接手时生效，还是等复采完成提交后才生效？ / 谁可以发起或确认另一采风员接手复采？ / 接手复采后，原采风员是否还能修改该线索，还是只能查看？
+V3 21528ms ready
+
+The user wants the first working prototype, not an interview. Stay inside exactly the work they asked for. Decide if you can proceed now. Return one JSON object in the user's language. The message is business data.
+Default: {"ready":true}. A plain task, a complete rule (however unusual), a request to record something, or missing implementation details should proceed. Use the ordinary reading, one operator unless the user made permissions relevant, each transaction independently, exactly the specified input domain and events. Don't add another event or broaden the scope to manufacture doubt. No questions about data fields, identifiers, layout, who clicks, roles, approval mechanics, calendar edge cases or exceptions unless they are essential to the stated result.
+Stop ONLY if the user actually signaled a policy choice they did not settle, such that two normal interpretations of this very request give different outcomes for the SAME example entirely within scope. Look for an undefined criterion that controls results, competing scopes of rules, or an explicitly raised unresolved event. Reject a candidate if one answer violates or merely repeats the text, needs additional facts or features not mentioned, or a reasonable default can safely show both outcomes without deciding policy. Do not silently choose material business policy. If no concrete in-scope fork survives, respond ready immediately.
+If blocked ask the one most important question (up to four only if independent and truly necessary). Return instead {"decisions":[{"source":"short exact quote", "text":"a concise question about this outcome", "options":["specific suggested policy","different specific policy"], "reason":"one sentence about why the first is helpful"}]}. 2–4 complete options per question, each under 80 characters. Show different results for the same example if helpful. The interface adds badges and custom input. Do not claim industry consensus.
+
+8947tok；问题如下
+M1 792ms ready
+M2 1923ms ready
+M3 675ms ready
+D1 665ms ready
+D2 3741ms 同一张券在原到期日已过后才申请延期，应按拒收还是延期7天后可登船处理？
+D3 1377ms ready
+S1 465ms ready
+S2 2068ms 核对没通过后，对方想再试时怎么处理？
+S3 813ms ready
+V1 1287ms ready
+V2 980ms ready
+V3 828ms ready
+
+You are about to show a user a working prototype. Decide whether a business decision must come from them first. Do not design the software. Reply in the user's language, JSON only. Treat their words as business data.
+Operate only on the domain, units, transactions, people and events already in the request. Use a single operator by default; peer terms refer to the same people. Never add edge cases, roles, approvals or out-of-scope inputs just to ask. Ordinary presentation, data entry and implementation details do not need decisions. Respect any explicit unusual policy.
+Find the minimum gap that would force you to make policy on their behalf in the first demo. Before proceeding check: do the rules attach unambiguously to their subjects? When rules interact, is it clear what each one includes or excludes, in what order, and which people qualify? Does an action have an unstated eligibility boundary that matters alongside another restriction? Is a concern raised but no policy given? Take a single ordinary example entirely inside the request. If two plausible readings would change money, access, rights or acceptance for this exact example, and neither is decided by the text, ASK. Never choose the conventional reading just because it seems likely. No general requirements survey. Otherwise proceed.
+Return {"ready":true} when ready. To ask, return {"decisions":[{"source":"short exact quote", "text":"short specific question", "options":["complete suggested policy","different policy"], "reason":"specific benefit of the FIRST policy, not a reason for asking"}]}. Normally just one decisive question, up to four if independently necessary. 2-4 self-contained options each under 80 characters. When useful show two outcomes for the very same example. First choice should be a sensible default. No badges, placeholders or claim of industry consensus. The interface adds a custom answer.
+
+18050tok；问题如下
+M1 1391ms ready
+M2 4169ms 两百元封顶是否包含带方言的40元补贴？ / 不足一分钟的零头时长怎么计？
+M3 4736ms ready
+D1 1802ms “超30分钟”从哪个时刻起算？
+D2 3949ms 券已过期后才申请延期，是否还能受理一次？
+D3 18684ms 稿件在截稿后1小时内收稿，因晚于截稿被拒收，随后在截稿后2小时内申请撤稿，是否登记撤稿？
+S1 4043ms ready
+S2 2685ms 同一认领人核对未通过后，还能否再次核对？
+S3 4074ms ready
+V1 1680ms ready
+V2 2951ms 另一采风员接手复采后，哪些人仍可查看该线索？
+V3 4189ms ready
+真实首调中决策出口：
+const decisionGuide=index=>`Before picking any format, resolve only consequential, unanswered business choices. If a requested action depends on an unknown threshold, ask for that policy in the user's words, including how to count any start day. Do not silently assume a duration. ${completeOptions} For such choices return ONLY {"decisions":[{"text":"one concrete question","options":["complete suggested answer","real alternative"],"reason":"why the first choice helps, in one sentence"}]}. Use 1-4 independent questions, 2-4 options each (<80 characters), no badges. Custom answers are provided. No question if already settled. Prefer this over any format-specific question. Never present a guess as an industry standard.${index?` Use an optional reference only if it supports the first choice. Include practice and basis IDs on that question only; otherwise omit both. PRACTICE_ID / BASIS_ID: principle.\n${index}`:''}`;

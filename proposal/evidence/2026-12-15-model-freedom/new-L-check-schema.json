@@ -1,0 +1,515 @@
+{
+  "case": "L",
+  "locked": "fc28ab9d5e993d93365855c790fa441021d62ca4785391638ee57be7a2fa0d91",
+  "original": "给书展登记展位和每个展位的参展作品，点展位只看这个展位的作品。",
+  "acceptance": "建东厅、西厅，东厅登记春和夏，西厅登记秋。点击分别只见对应作品，刷新一致。变更后各为 2 和 1，明细不串。",
+  "new": {
+    "arm": "new",
+    "id": "p_20261215_a6d833",
+    "schema": "aisep-rdl-space/1",
+    "revision": 2,
+    "project": "code/data/studio-freedom-new-L/projects/p_20261215_a6d833/dsl/requirement-space/space.json",
+    "sha256": "f222fcefb722108ebf49071ecea0446edc3cfd80506cae0a60fe37bee7c4f717",
+    "sources": {
+      "linked": {
+        "path": "code/agent-v1/server/requirements/space/hci/linked-records.mjs",
+        "sha256": "e98ab828f2c0db5cc511f808cd298d13586acff04e2ec91b7ac7e6532642c06d"
+      },
+      "bindings": {
+        "path": "code/agent-v1/server/requirements/space/hci/relation-bindings.mjs",
+        "sha256": "b5ac580150cced6558d83fa9d00dc8d226bcebdc7f288d4fb61acc5b6fca4386"
+      },
+      "detail": {
+        "path": "code/agent-v1/ui/studio/linked-records.js",
+        "sha256": "7456f9e058327a4c0efe2abb008684fd174add7805b8b1897a10586f57c8dcf8"
+      },
+      "grid": {
+        "path": "code/agent-v1/ui/studio/business-prototype.js",
+        "sha256": "e768f06f60d84f4c3cebd57a110cf58d17ebfcb1cdedb4205761b6cf8572e932"
+      }
+    },
+    "tables": [
+      {
+        "id": "field.booth.rows",
+        "fields": [
+          {
+            "id": "boothId",
+            "type": "integer"
+          }
+        ]
+      },
+      {
+        "id": "field.work.rows",
+        "fields": [
+          {
+            "id": "boothId",
+            "type": "integer"
+          },
+          {
+            "id": "workTitle",
+            "type": "text"
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "action.registerBooth",
+        "inputFields": [],
+        "allowedRoles": [
+          "role.organizer"
+        ],
+        "guard": null,
+        "writes": [
+          {
+            "field": "field.booth.rows",
+            "values": {
+              "boothId": {
+                "op": "arithmetic",
+                "operator": "add",
+                "left": {
+                  "op": "count",
+                  "collection": {
+                    "op": "field",
+                    "id": "field.booth.rows"
+                  }
+                },
+                "right": {
+                  "op": "literal",
+                  "valueType": {
+                    "kind": "integer",
+                    "unit": "1"
+                  },
+                  "value": 1
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "action.registerWork",
+        "inputFields": [
+          {
+            "id": "input.action.registerWork.boothId",
+            "type": "integer"
+          },
+          {
+            "id": "input.action.registerWork.workTitle",
+            "type": "text"
+          }
+        ],
+        "allowedRoles": [
+          "role.organizer"
+        ],
+        "guard": {
+          "op": "some",
+          "collection": {
+            "op": "field",
+            "id": "field.booth.rows"
+          },
+          "as": "keyedRow",
+          "predicate": {
+            "op": "compare",
+            "operator": "eq",
+            "left": {
+              "op": "get",
+              "record": {
+                "op": "variable",
+                "name": "keyedRow"
+              },
+              "fieldId": "boothId"
+            },
+            "right": {
+              "op": "field",
+              "id": "input.action.registerWork.boothId"
+            }
+          }
+        },
+        "writes": [
+          {
+            "field": "field.work.rows",
+            "values": {
+              "boothId": {
+                "op": "field",
+                "id": "input.action.registerWork.boothId"
+              },
+              "workTitle": {
+                "op": "field",
+                "id": "input.action.registerWork.workTitle"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "query.listBooths",
+        "inputFields": [],
+        "source": "field.booth.rows",
+        "businessKey": null,
+        "projected": [
+          "boothId"
+        ],
+        "predicate": {
+          "op": "literal",
+          "valueType": {
+            "kind": "bool"
+          },
+          "value": true
+        },
+        "allowedRoles": []
+      },
+      {
+        "id": "query.boothWorks",
+        "inputFields": [
+          {
+            "id": "input.query.boothWorks.boothId",
+            "type": "integer"
+          }
+        ],
+        "source": "field.work.rows",
+        "businessKey": null,
+        "projected": [
+          "boothId",
+          "workTitle"
+        ],
+        "predicate": {
+          "op": "compare",
+          "operator": "eq",
+          "left": {
+            "op": "get",
+            "record": {
+              "op": "variable",
+              "name": "row"
+            },
+            "fieldId": "boothId"
+          },
+          "right": {
+            "op": "field",
+            "id": "input.query.boothWorks.boothId"
+          }
+        },
+        "allowedRoles": []
+      }
+    ],
+    "baseAcceptanceCount": 0,
+    "trajectories": [
+      {
+        "id": "scenario.bookfair.organizerRegistersAndFilters",
+        "steps": [
+          {
+            "kind": "action",
+            "action": "action.registerBooth",
+            "expect": "allowed"
+          },
+          {
+            "kind": "action",
+            "action": "action.registerWork",
+            "expect": "allowed"
+          },
+          {
+            "kind": "action",
+            "action": "action.registerBooth",
+            "expect": "allowed"
+          },
+          {
+            "kind": "action",
+            "action": "action.registerWork",
+            "expect": "allowed"
+          }
+        ]
+      },
+      {
+        "id": "scenario.bookfair.nonOrganizerDenied",
+        "steps": [
+          {
+            "kind": "action",
+            "action": "action.registerBooth",
+            "expect": "denied"
+          }
+        ]
+      }
+    ],
+    "plannerReplay": [],
+    "plannerInput": "Read-only r2 base.model + queryModule.queries from base.model.queries and original trajectories. No holes or fragments.",
+    "explanation": "展位只有自增整数，登记动作无输入。两个查询均未声明 businessKey。无键分支只尝试同表层级，此处作品来自另一张表，关联计划为空。"
+  },
+  "old": {
+    "arm": "old",
+    "id": "p_20261215_4b8770",
+    "schema": "aisep-rdl-space/1",
+    "revision": 2,
+    "project": "code/data/studio-freedom-old-L/projects/p_20261215_4b8770/dsl/requirement-space/space.json",
+    "sha256": "8720d4f57350441015c9c3e4cc691b13a1b125d3ca953067809b613768b6a2f9",
+    "sources": {
+      "linked": {
+        "path": "code/agent-v1/server/requirements/space/hci/linked-records.mjs",
+        "sha256": "e98ab828f2c0db5cc511f808cd298d13586acff04e2ec91b7ac7e6532642c06d"
+      },
+      "bindings": {
+        "path": "code/agent-v1/server/requirements/space/hci/relation-bindings.mjs",
+        "sha256": "b5ac580150cced6558d83fa9d00dc8d226bcebdc7f288d4fb61acc5b6fca4386"
+      },
+      "detail": {
+        "path": "code/agent-v1/ui/studio/linked-records.js",
+        "sha256": "7456f9e058327a4c0efe2abb008684fd174add7805b8b1897a10586f57c8dcf8"
+      },
+      "grid": {
+        "path": "code/agent-v1/ui/studio/business-prototype.js",
+        "sha256": "c4d92cddda77c13819a72201c49ae0c0dba4e0fabfbf36d692978935b181c602"
+      }
+    },
+    "tables": [
+      {
+        "id": "field.booth.entries",
+        "fields": [
+          {
+            "id": "boothId",
+            "type": "integer"
+          },
+          {
+            "id": "boothName",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "id": "field.work.entries",
+        "fields": [
+          {
+            "id": "boothId",
+            "type": "integer"
+          },
+          {
+            "id": "workTitle",
+            "type": "text"
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "action.booth.register",
+        "inputFields": [
+          {
+            "id": "input.action.booth.register.boothName",
+            "type": "text"
+          }
+        ],
+        "allowedRoles": [],
+        "guard": null,
+        "writes": [
+          {
+            "field": "field.booth.entries",
+            "values": {
+              "boothId": {
+                "op": "arithmetic",
+                "operator": "add",
+                "left": {
+                  "op": "count",
+                  "collection": {
+                    "op": "field",
+                    "id": "field.booth.entries"
+                  }
+                },
+                "right": {
+                  "op": "literal",
+                  "valueType": {
+                    "kind": "integer",
+                    "unit": "1"
+                  },
+                  "value": 1
+                }
+              },
+              "boothName": {
+                "op": "field",
+                "id": "input.action.booth.register.boothName"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "action.work.register",
+        "inputFields": [
+          {
+            "id": "input.action.work.register.boothId",
+            "type": "integer"
+          },
+          {
+            "id": "input.action.work.register.workTitle",
+            "type": "text"
+          }
+        ],
+        "allowedRoles": [],
+        "guard": {
+          "op": "some",
+          "collection": {
+            "op": "field",
+            "id": "field.booth.entries"
+          },
+          "as": "booth",
+          "predicate": {
+            "op": "compare",
+            "operator": "eq",
+            "left": {
+              "op": "get",
+              "record": {
+                "op": "variable",
+                "name": "booth"
+              },
+              "fieldId": "boothId"
+            },
+            "right": {
+              "op": "field",
+              "id": "input.action.work.register.boothId"
+            }
+          }
+        },
+        "writes": [
+          {
+            "field": "field.work.entries",
+            "values": {
+              "boothId": {
+                "op": "field",
+                "id": "input.action.work.register.boothId"
+              },
+              "workTitle": {
+                "op": "field",
+                "id": "input.action.work.register.workTitle"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "query.booth.list",
+        "inputFields": [],
+        "source": "field.booth.entries",
+        "businessKey": {
+          "scope": "booth",
+          "columns": [
+            "boothId"
+          ]
+        },
+        "projected": [
+          "boothId",
+          "boothName"
+        ],
+        "predicate": {
+          "op": "literal",
+          "valueType": {
+            "kind": "bool"
+          },
+          "value": true
+        },
+        "allowedRoles": []
+      },
+      {
+        "id": "query.booth.works",
+        "inputFields": [
+          {
+            "id": "input.query.booth.works.boothId",
+            "type": "integer"
+          }
+        ],
+        "source": "field.work.entries",
+        "businessKey": null,
+        "projected": [
+          "boothId",
+          "workTitle"
+        ],
+        "predicate": {
+          "op": "compare",
+          "operator": "eq",
+          "left": {
+            "op": "get",
+            "record": {
+              "op": "variable",
+              "name": "row"
+            },
+            "fieldId": "boothId"
+          },
+          "right": {
+            "op": "field",
+            "id": "input.query.booth.works.boothId"
+          }
+        },
+        "allowedRoles": []
+      }
+    ],
+    "baseAcceptanceCount": 0,
+    "trajectories": [
+      {
+        "id": "scenario.booth.register-and-filter-works",
+        "steps": [
+          {
+            "kind": "action",
+            "action": "action.booth.register",
+            "expect": "allowed"
+          },
+          {
+            "kind": "action",
+            "action": "action.booth.register",
+            "expect": "allowed"
+          },
+          {
+            "kind": "action",
+            "action": "action.work.register",
+            "expect": "allowed"
+          },
+          {
+            "kind": "action",
+            "action": "action.work.register",
+            "expect": "allowed"
+          }
+        ]
+      },
+      {
+        "id": "scenario.work.unregistered-booth-rejected",
+        "steps": [
+          {
+            "kind": "action",
+            "action": "action.work.register",
+            "expect": "denied"
+          }
+        ]
+      }
+    ],
+    "plannerReplay": [
+      {
+        "queryId": "query.booth.list",
+        "key": "boothId",
+        "create": [],
+        "links": [
+          {
+            "actionId": "action.work.register",
+            "inputId": "input.action.work.register.boothId",
+            "related": {
+              "store": "field.work.entries",
+              "column": "boothId"
+            }
+          }
+        ],
+        "parent": null,
+        "actorColumn": null,
+        "ordered": true,
+        "source": "field.booth.entries",
+        "related": []
+      }
+    ],
+    "plannerInput": "Read-only r2 base.model + queryModule.queries from base.model.queries and original trajectories. No holes or fragments.",
+    "explanation": "展位查询声明了 boothId 键。登记作品的动作绑定到展位，但无键作品查询带一个 boothId 参数，不能进入只接受无参数查询的 scopedRelations，related 为空。"
+  },
+  "references": [
+    "linked-records.mjs:21-28,70-76,112-128",
+    "relation-bindings.mjs:49-57,70-82",
+    "linked-records.js:35-43,207-223",
+    "business-prototype.js:1008-1015"
+  ],
+  "limits": "结构回放用来解释浏览器结果。两版各两条轨迹共五个动作，没有查询步骤。不能以动作通过代替点击验收。"
+}

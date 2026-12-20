@@ -1,0 +1,294 @@
+{
+  "schema": "aisep-rdl-space-draft/1",
+  "title": "图书借还与逾期处理",
+  "summary": "读者可以借书、归还，并在逾期时由馆员标记；是否严格执行借阅上限与是否允许逾期归还是待确认的业务决策。",
+  "domain": "library",
+  "inputText": "读者可以按书名搜索图书；每本书最多同时借 3 本；没有库存时读者不能借书。借出的书在归还前不能再次借出。逾期归还应该怎么处理我们还没定。",
+  "clauses": [
+    {"text": "读者可以按书名搜索图书；", "kind": "behavior", "targetStage": "interaction", "interpretation": "读者可以按书名搜索图书"},
+    {"text": "每本书最多同时借 3 本；", "kind": "policy", "targetStage": "behavior", "interpretation": "每本书最多同时借 3 本"},
+    {"text": "没有库存时读者不能借书。", "kind": "policy", "targetStage": "behavior", "interpretation": "没有库存时不能借书"},
+    {"text": "借出的书在归还前不能再次借出。", "kind": "exception", "targetStage": "behavior", "interpretation": "借出的书归还前不能再次借出"},
+    {"text": "逾期归还应该怎么处理我们还没定。", "kind": "scope", "targetStage": "interaction", "interpretation": "逾期归还的处理方式尚未确定"}
+  ],
+  "sources": [
+    {
+      "id": "source.user.1",
+      "kind": "user_stated",
+      "text": "读者可以按书名搜索图书；每本书最多同时借 3 本；没有库存时读者不能借书。借出的书在归还前不能再次借出。逾期归还应该怎么处理我们还没定。"
+    }
+  ],
+  "scope": {
+    "description": "单馆、单册库存、借书与归还；不包含预约、罚款、跨馆调拨。",
+    "deliveryCapabilities": ["借书", "归还", "逾期标记", "借阅历史查询", "馆员归档"]
+  },
+  "entities": [
+    {
+      "id": "entity.book",
+      "name": "图书",
+      "fields": [
+        {"id": "field.book.stock", "name": "可借库存", "type": "integer", "unit": "item", "default": 5, "minimum": 0},
+        {"id": "field.book.borrowed", "name": "已借出数量", "type": "integer", "unit": "item", "default": 0, "minimum": 0},
+        {"id": "field.book.overdue", "name": "逾期标记", "type": "bool", "default": false},
+        {"id": "field.book.overLimit", "name": "超限标记", "type": "bool", "default": false},
+        {"id": "field.book.archived", "name": "已归档", "type": "bool", "default": false},
+        {
+          "id": "field.book.history",
+          "name": "借阅历史",
+          "type": "list",
+          "element": {"fields": [
+            {"id": "action", "type": "text"},
+            {"id": "quantity", "type": "integer", "unit": "item"}
+          ]},
+          "default": []
+        }
+      ]
+    }
+  ],
+  "roles": [
+    {"id": "role.reader", "name": "读者"},
+    {"id": "role.librarian", "name": "馆员"}
+  ],
+  "policyFacts": [
+    {"name": "max-simultaneous-borrow", "value": 3, "sourceId": "source.user.1"},
+    {"name": "allow-borrow-without-stock", "value": false, "sourceId": "source.user.1"}
+  ],
+  "capabilities": [
+    {"id": "capability.book.borrow", "kind": "commitment.accept", "targetId": "entity.book"},
+    {"id": "capability.book.return", "kind": "commitment.accept", "targetId": "entity.book"},
+    {"id": "capability.book.stock", "kind": "resource.consume", "targetId": "entity.book"}
+  ],
+  "actions": [
+    {
+      "id": "action.book.borrow",
+      "name": "借书",
+      "entityId": "entity.book",
+      "inputFields": [
+        {"id": "borrow.quantity", "name": "借阅数量", "type": "integer", "unit": "item", "minimum": 1}
+      ],
+      "allowedRoles": ["role.reader"],
+      "guard": {
+        "and": [
+          {"compare": ["gt", {"input": "borrow.quantity"}, {"literal": {"type": "integer", "unit": "item", "value": 0}}]},
+          {"compare": ["lte", {"input": "borrow.quantity"}, {"field": "field.book.stock"}]}
+        ]
+      },
+      "effects": [
+        {"fieldId": "field.book.stock", "expr": {"sub": [{"field": "field.book.stock"}, {"input": "borrow.quantity"}]}},
+        {"fieldId": "field.book.borrowed", "expr": {"add": [{"field": "field.book.borrowed"}, {"input": "borrow.quantity"}]}},
+        {"fieldId": "field.book.history", "expr": {"appendRecord": {
+          "action": {"literal": {"type": "text", "value": "borrowed"}},
+          "quantity": {"input": "borrow.quantity"}
+        }}}
+      ]
+    },
+    {
+      "id": "action.book.return",
+      "name": "归还",
+      "entityId": "entity.book",
+      "inputFields": [
+        {"id": "return.quantity", "name": "归还数量", "type": "integer", "unit": "item", "minimum": 1}
+      ],
+      "allowedRoles": ["role.reader"],
+      "guard": {
+        "and": [
+          {"compare": ["gt", {"input": "return.quantity"}, {"literal": {"type": "integer", "unit": "item", "value": 0}}]},
+          {"compare": ["lte", {"input": "return.quantity"}, {"field": "field.book.borrowed"}]}
+        ]
+      },
+      "effects": [
+        {"fieldId": "field.book.stock", "expr": {"add": [{"field": "field.book.stock"}, {"input": "return.quantity"}]}},
+        {"fieldId": "field.book.borrowed", "expr": {"sub": [{"field": "field.book.borrowed"}, {"input": "return.quantity"}]}},
+        {"fieldId": "field.book.history", "expr": {"appendRecord": {
+          "action": {"literal": {"type": "text", "value": "returned"}},
+          "quantity": {"input": "return.quantity"}
+        }}}
+      ]
+    },
+    {
+      "id": "action.book.markOverdue",
+      "name": "标记逾期",
+      "entityId": "entity.book",
+      "inputFields": [],
+      "allowedRoles": ["role.librarian"],
+      "guard": null,
+      "effects": [
+        {"fieldId": "field.book.overdue", "expr": {"literal": {"type": "bool", "value": true}}}
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "constraint.stock.nonnegative",
+      "text": "可借库存不能为负",
+      "condition": {"compare": ["gte", {"field": "field.book.stock"}, {"literal": {"type": "integer", "unit": "item", "value": 0}}]}
+    },
+    {
+      "id": "constraint.borrowed.nonnegative",
+      "text": "已借出数量不能为负",
+      "condition": {"compare": ["gte", {"field": "field.book.borrowed"}, {"literal": {"type": "integer", "unit": "item", "value": 0}}]}
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.book.history",
+      "name": "借阅历史查询",
+      "sourceFieldId": "field.book.history",
+      "allowedRoles": ["role.reader", "role.librarian"],
+      "orderByFieldId": "action"
+    }
+  ],
+  "holes": [
+    {
+      "id": "hole.borrowLimit",
+      "kind": "fragment",
+      "title": "每本书的借阅上限如何执行？",
+      "question": "每本书最多同时借 3 本：超过上限时应当拒绝借阅，还是允许但记录超限标记？",
+      "sourceIds": ["source.user.1"],
+      "targetStage": "behavior",
+      "options": [
+        {
+          "id": "option.limit.enforce",
+          "label": "严格执行上限",
+          "consequence": "超过 3 本的借阅被拒绝，库存与借出数量不变。",
+          "overlay": {
+            "actions": [
+              {
+                "id": "action.book.borrow",
+                "guard": {"compare": ["lte", {"add": [{"field": "field.book.borrowed"}, {"input": "borrow.quantity"}]}, {"literal": {"type": "integer", "unit": "item", "value": 3}}]}
+              }
+            ]
+          }
+        },
+        {
+          "id": "option.limit.record",
+          "label": "允许借阅并记录超限",
+          "consequence": "超过 3 本仍可借阅，但系统把超限标记为真，后续可由馆员处理。",
+          "overlay": {
+            "actions": [
+              {
+                "id": "action.book.borrow",
+                "effects": [
+                  {
+                    "fieldId": "field.book.overLimit",
+                    "expr": {
+                      "compare": [
+                        "gt",
+                        {"add": [{"field": "field.book.borrowed"}, {"input": "borrow.quantity"}]},
+                        {"literal": {"type": "integer", "unit": "item", "value": 3}}
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "hole.overduePolicy",
+      "kind": "fragment",
+      "title": "逾期归还如何处理？",
+      "question": "图书逾期后，读者还能自助归还吗？逾期标记应当保留还是清除？谁负责归档逾期图书？",
+      "sourceIds": ["source.user.1"],
+      "targetStage": "behavior",
+      "options": [
+        {
+          "id": "option.overdue.strict",
+          "label": "逾期不能自助归还，由馆员归档",
+          "consequence": "逾期图书的自助归还被拒绝，读者需要找馆员处理；馆员可以归档逾期图书。",
+          "overlay": {
+            "actions": [
+              {
+                "id": "action.book.return",
+                "guard": {"compare": ["eq", {"field": "field.book.overdue"}, {"literal": {"type": "bool", "value": false}}]}
+              },
+              {
+                "id": "action.book.archive",
+                "name": "馆员归档逾期图书",
+                "entityId": "entity.book",
+                "inputFields": [],
+                "allowedRoles": ["role.librarian"],
+                "guard": {"field": "field.book.overdue"},
+                "effects": [
+                  {"fieldId": "field.book.archived", "expr": {"literal": {"type": "bool", "value": true}}}
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "option.overdue.lenient",
+          "label": "允许归还并清除逾期标记",
+          "consequence": "逾期图书仍可自助归还，归还成功后逾期标记被清除。",
+          "overlay": {
+            "actions": [
+              {
+                "id": "action.book.return",
+                "effects": [
+                  {"fieldId": "field.book.overdue", "expr": {"literal": {"type": "bool", "value": false}}}
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "knowledge": [
+    {
+      "module": "module.marker.readback",
+      "factField": "field.book.overdue",
+      "audience": "audience.readers"
+    },
+    {
+      "module": "module.resource.commitment",
+      "holeId": "hole.borrowLimit",
+      "commitmentCapabilityId": "capability.book.borrow",
+      "resourceCapabilityId": "capability.book.stock"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "scenario.main",
+      "name": "借书两次、标记逾期、归还",
+      "initial": {
+        "field.book.stock": 5,
+        "field.book.borrowed": 0,
+        "field.book.overdue": false,
+        "field.book.overLimit": false,
+        "field.book.archived": false,
+        "field.book.history": []
+      },
+      "steps": [
+        {"id": "step.borrow.first", "label": "借 2 本", "actionId": "action.book.borrow", "input": {"borrow.quantity": 2}},
+        {"id": "step.borrow.second", "label": "再借 2 本", "actionId": "action.book.borrow", "input": {"borrow.quantity": 2}},
+        {"id": "step.mark.overdue", "label": "馆员标记逾期", "actionId": "action.book.markOverdue", "input": {}},
+        {"id": "step.return.one", "label": "归还 1 本", "actionId": "action.book.return", "input": {"return.quantity": 1}}
+      ]
+    },
+    {
+      "id": "scenario.limit",
+      "name": "连续借入触发上限",
+      "initial": {
+        "field.book.stock": 5,
+        "field.book.borrowed": 0,
+        "field.book.overdue": false,
+        "field.book.overLimit": false,
+        "field.book.archived": false,
+        "field.book.history": []
+      },
+      "steps": [
+        {"id": "step.limit.borrow-a", "label": "借 3 本", "actionId": "action.book.borrow", "input": {"borrow.quantity": 3}},
+        {"id": "step.limit.borrow-b", "label": "再借 2 本", "actionId": "action.book.borrow", "input": {"borrow.quantity": 2}},
+        {"id": "step.limit.return", "label": "归还 3 本", "actionId": "action.book.return", "input": {"return.quantity": 3}}
+      ]
+    }
+  ],
+  "notes": [
+    "该草稿用于 P0-2 编译器与确定性门禁测试：两个洞分别影响借阅上限与逾期归还行为，并在共享场景上产生不同结果。",
+    "借阅历史以 list(record) 承载，动作通过 appendRecord 追加记录，查询模块由草稿 queries 自动生成。",
+    "逾期严格选项新增了完整 action.book.archive（馆员归档），用于验证 overlay 新增 action 的合并。"
+  ]
+}

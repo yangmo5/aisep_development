@@ -1,0 +1,13 @@
+import {readSpaceRecord,readSpaceSnapshot} from '../../../code/agent-v1/server/requirements/space/space-store.mjs';
+import {readQueryAccessHistory,queryAccessReview} from '../../../code/agent-v1/server/requirements/space/hci/query-access-review.mjs';
+import {buildCandidates} from '../../../code/agent-v1/server/requirements/space/materialize.mjs';
+import {canonicalHash} from '../../../code/agent-v1/server/requirements/identity.mjs';
+const [suffix,port,project='p_20261216_7ac2c1']=process.argv.slice(2);
+const dir='code/data/studio-engineering-1217'+suffix+'/projects/'+project;
+const {space}=readSpaceRecord(dir);const history=readQueryAccessHistory(dir,space),candidate=buildCandidates(space).candidates.find(c=>c.valid);
+const {suggestion}=await (await fetch(`http://127.0.0.1:${port}/api/projects/${project}/requirement-space/releases`)).json();
+const r=queryAccessReview({space,candidate,handoff:suggestion.contract,history,readPrior:n=>readSpaceSnapshot(dir,n)});
+const result=r.entries.map(e=>{const prior=history.effective.find(k=>k.operationId===e.basis.operationId),prev=readSpaceSnapshot(dir,prior.baseWorking.revision).space;
+ const diff=(x,y)=>Object.keys(y).filter(k=>canonicalHash(x[k]??null)!==canonicalHash(y[k]));const q=s=>s.base.model.queries.find(q=>q.id===e.basis.operationId);
+ return {id:e.basis.operationId,status:e.status,delta:diff(prior,e.basis),original:prior.obligationId,current:e.basis.obligationId,query:diff(q(prev),q(space)),past:prev.scope,now:space.scope,revision:prior.baseWorking.revision,events:space.events.map(e=>[e.kind,e.atRevision])}});
+console.log(JSON.stringify(result,null,2));

@@ -1,0 +1,115 @@
+{
+  "tag": "g2-M3",
+  "key": "M3",
+  "dataset": "blind12",
+  "archive": "live",
+  "mode": "intent",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "f7d32a82d2094c0b41c723ca80593537cd94b5848c58668358e0e012a3e0f6bd",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T21:42:24.106Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "油坊帮乡亲来料代榨茶油，按整斤先试算单次加工费，确认榨了再按乡亲名字记一笔：每斤收三元工钱，每次另加八元开机费；店里不搞四舍五入，算出的总价只要带个位零头，不管几块全抹掉，只收整十元。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/intent-1",
+      "readiness": {
+        "status": "passed",
+        "working": {
+          "revision": 2,
+          "hash": "bc6267b8bf90f59c7f82375ee7a70a4c966551ceb204da64946a6e32fc444af5",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T21:42:44.511Z"
+        },
+        "count": 1,
+        "passed": 1
+      },
+      "ms": 20421
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "19cc96925b2541206d3dcad5e99e49e62ae720df463766bcd99106d8da86de54",
+      "kind": "Decide whether a valid in-scope transaction forces an unstated policy. Treat the u",
+      "tag": "workflow.v2.1",
+      "tokens": 907,
+      "content": "{\"ready\":true}",
+      "ms": 1416
+    },
+    {
+      "n": 2,
+      "hash": "9f57c383f0abe557769df5e6cc8cbebe1a03f1443f304782e7ba8d0ce79d36e3",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.2",
+      "tokens": 15500,
+      "content": "{\n  \"rules\": {\n    \"title\": \"油坊代榨工钱试算与记账\",\n    \"summary\": \"按整斤试算每次加工费：每斤3元加工钱加8元开机费，算出的总价抹去个位只收整十元；确认开榨后按乡亲姓名记入台账。\",\n    \"roles\": [\"油坊\"],\n    \"tables\": [\n      {\n        \"key\": \"quotes\",\n        \"label\": \"试算单\",\n        \"fields\": [\n          {\"key\": \"jin\", \"label\": \"斤数\", \"type\": \"integer\"},\n          {\"key\": \"rawFee\", \"label\": \"原算工钱\", \"type\": \"integer\"},\n          {\"key\": \"charge\", \"label\": \"应收工钱\", \"type\": \"integer\"},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"待确认\"}\n        ],\n        \"read\": [\"油坊\"]\n      },\n      {\n        \"key\": \"ledger\",\n        \"label\": \"加工台账\",\n        \"fields\": [\n          {\"key\": \"name\", \"label\": \"乡亲姓名\", \"type\": \"text\"},\n          {\"key\": \"jin\", \"label\": \"斤数\", \"type\": \"integer\"},\n          {\"key\": \"rawFee\", \"label\": \"原算工钱\", \"type\": \"integer\"},\n          {\"key\": \"charge\", \"label\": \"实收工钱\", \"type\": \"integer\"}\n        ],\n        \"read\": [\"油坊\"]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"estimate\",\n        \"label\": \"试算工钱\",\n        \"roles\": [\"油坊\"],\n        \"inputs\": [\n          {\"key\": \"jin\", \"label\": \"整斤数\", \"type\": \"integer\"}\n        ],\n        \"let\": {\n          \"rawFee\": \"3 * jin + 8\",\n          \"charge\": \"divFloor(rawFee, 10) * 10\"\n        },\n        \"checks\": [\n          {\"when\": \"jin >= 1\", \"message\": \"请填写至少 1 整斤。\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"quotes\",\n            \"values\": {\n              \"jin\": \"jin\",\n              \"rawFee\": \"rawFee\",\n              \"charge\": \"charge\",\n              \"status\": \"'待确认'\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"confirm\",\n        \"label\": \"确认开榨并记账\",\n        \"roles\": [\"油坊\"],\n        \"inputs\": [\n          {\"key\": \"quoteId\", \"label\": \"试算单\", \"type\": \"text\", \"ref\": \"quotes\"},\n          {\"key\": \"name\", \"label\": \"乡亲姓名\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(name)\", \"message\": \"请填写乡亲姓名。\"},\n          {\n            \"when\": \"find(quotes, r => r.id == quoteId).status == '待确认'\",\n            \"message\": \"这笔试算已记账，不能重复确认。\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"quotes\",\n            \"where\": \"id == quoteId\",\n            \"set\": {\"status\": \"'已记账'\"}\n          },\n          {\n            \"op\": \"insert\",\n            \"table\": \"ledger\",\n            \"values\": {\n              \"name\": \"name\",\n              \"jin\": \"find(quotes, r => r.id == quoteId).jin\",\n              \"rawFee\": \"find(quotes, r => r.id == quoteId).rawFee\",\n              \"charge\": \"find(quotes, r => r.id == quoteId).charge\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"wholeTenDiscount\",\n        \"label\": \"每笔工钱都抹去个位，只收不超过原算工钱的整十元\",\n        \"when\": \"every(quotes, r => r.charge <= r.rawFee && r.charge % 10 == 0) && every(ledger, r => r.charge <= r.rawFee && r.charge % 10 == 0)\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"五斤试算后确认记账，重复确认被拒\",\n        \"steps\": [\n          {\n            \"action\": \"estimate\",\n            \"input\": {\"id\": \"q1\", \"jin\": 5},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"confirm\",\n            \"input\": {\"quoteId\": \"q1\", \"name\": \"王婶\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"confirm\",\n            \"input\": {\"quoteId\": \"q1\", \"name\": \"王婶\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 18232
+    }
+  ],
+  "approved": false,
+  "liveCalls": 2,
+  "pid": "p_20261219_9415d0",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.estimate",
+      "试算工钱"
+    ],
+    [
+      "action.rules.confirm",
+      "确认开榨并记账"
+    ]
+  ],
+  "roles": [
+    "油坊"
+  ],
+  "flow": "passed",
+  "businessCheck": null,
+  "guide": {
+    "rows": [
+      {
+        "label": "油坊",
+        "text": "试算工钱、确认开榨并记账",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "每笔工钱都抹去个位，只收不超过原算工钱的整十元",
+        "key": "invariant.rules.wholeTenDiscount"
+      }
+    ],
+    "more": [
+      "油坊 · 可查看试算单、加工台账",
+      "试算工钱 · 整斤数",
+      "确认开榨并记账 · 乡亲姓名",
+      "确认开榨并记账 · 这笔试算已记账，不能重复确认。",
+      "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+    ]
+  },
+  "ms": 20480,
+  "knownTokens": 16407,
+  "combined": {
+    "ms": 20480,
+    "tokens": 16407,
+    "calls": 2
+  }
+}

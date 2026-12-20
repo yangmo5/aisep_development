@@ -1,0 +1,301 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "unit.repairOperations",
+  "declarationsHash": "f05e3ac0ee07b470130c1d66437473c561e7decd2c2b3b03089fb60998922b29",
+  "nodes": [
+    {
+      "id": "n.intake.rows",
+      "op": "field",
+      "fieldId": "field.repairOrders.rows"
+    },
+    {
+      "id": "n.intake.orderId",
+      "op": "input",
+      "inputFieldId": "input.action.repairOrder.intake.orderId"
+    },
+    {
+      "id": "n.intake.itemDescription",
+      "op": "input",
+      "inputFieldId": "input.action.repairOrder.intake.itemDescription"
+    },
+    {
+      "id": "n.intake.hasExisting",
+      "op": "hasKey",
+      "from": "n.intake.rows",
+      "key": {
+        "orderId": "n.intake.orderId"
+      }
+    },
+    {
+      "id": "n.intake.notExisting",
+      "op": "not",
+      "arg": "n.intake.hasExisting"
+    },
+    {
+      "id": "n.intake.zero",
+      "op": "literal",
+      "type": "integer",
+      "value": 0
+    },
+    {
+      "id": "n.intake.positive",
+      "op": "compare",
+      "operator": "gt",
+      "left": "n.intake.orderId",
+      "right": "n.intake.zero"
+    },
+    {
+      "id": "n.intake.guard",
+      "op": "and",
+      "args": [
+        "n.intake.notExisting",
+        "n.intake.positive"
+      ]
+    },
+    {
+      "id": "n.intake.emptyText",
+      "op": "literal",
+      "type": "text",
+      "value": ""
+    },
+    {
+      "id": "n.intake.false",
+      "op": "literal",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "id": "n.intake.zeroAmount",
+      "op": "literal",
+      "type": "integer",
+      "unit": "CNY fen",
+      "value": 0
+    },
+    {
+      "id": "n.intake.append",
+      "op": "appendRecord",
+      "fields": {
+        "orderId": "n.intake.orderId",
+        "itemDescription": "n.intake.itemDescription",
+        "repairProgress": "n.intake.emptyText",
+        "pickupRecorded": "n.intake.false",
+        "pickupAmount": "n.intake.zeroAmount",
+        "pickupDate": "n.intake.emptyText"
+      }
+    },
+    {
+      "id": "n.update.rows",
+      "op": "field",
+      "fieldId": "field.repairOrders.rows"
+    },
+    {
+      "id": "n.update.orderId",
+      "op": "input",
+      "inputFieldId": "input.action.repairOrder.updateProgress.orderId"
+    },
+    {
+      "id": "n.update.hasExisting",
+      "op": "hasKey",
+      "from": "n.update.rows",
+      "key": {
+        "orderId": "n.update.orderId"
+      }
+    },
+    {
+      "id": "n.update.repairProgress",
+      "op": "input",
+      "inputFieldId": "input.action.repairOrder.updateProgress.repairProgress"
+    },
+    {
+      "id": "n.update.set",
+      "op": "updateByKey",
+      "from": "n.update.rows",
+      "key": {
+        "orderId": "n.update.orderId"
+      },
+      "fields": {
+        "repairProgress": "n.update.repairProgress"
+      }
+    },
+    {
+      "id": "n.pickup.rows",
+      "op": "field",
+      "fieldId": "field.repairOrders.rows"
+    },
+    {
+      "id": "n.pickup.orderId",
+      "op": "input",
+      "inputFieldId": "input.action.repairOrder.recordPickupPayment.orderId"
+    },
+    {
+      "id": "n.pickup.amount",
+      "op": "input",
+      "inputFieldId": "input.action.repairOrder.recordPickupPayment.pickupAmount"
+    },
+    {
+      "id": "n.pickup.date",
+      "op": "input",
+      "inputFieldId": "input.action.repairOrder.recordPickupPayment.pickupDate"
+    },
+    {
+      "id": "n.pickup.hasExisting",
+      "op": "hasKey",
+      "from": "n.pickup.rows",
+      "key": {
+        "orderId": "n.pickup.orderId"
+      }
+    },
+    {
+      "id": "n.pickup.true",
+      "op": "literal",
+      "type": "bool",
+      "value": true
+    },
+    {
+      "id": "n.pickup.set",
+      "op": "updateByKey",
+      "from": "n.pickup.rows",
+      "key": {
+        "orderId": "n.pickup.orderId"
+      },
+      "fields": {
+        "pickupRecorded": "n.pickup.true",
+        "pickupAmount": "n.pickup.amount",
+        "pickupDate": "n.pickup.date"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "action.repairOrder.intake",
+      "name": "Record repair order intake",
+      "entityId": "entity.repairOrders",
+      "allowedRoles": [
+        "role.shopStaff"
+      ],
+      "inputFields": [
+        {
+          "id": "input.action.repairOrder.intake.orderId",
+          "name": "Order identifier",
+          "type": "integer"
+        },
+        {
+          "id": "input.action.repairOrder.intake.itemDescription",
+          "name": "Item description",
+          "type": "text"
+        }
+      ],
+      "guard": "n.intake.guard",
+      "effects": [
+        {
+          "fieldId": "field.repairOrders.rows",
+          "expr": "n.intake.append"
+        }
+      ]
+    },
+    {
+      "id": "action.repairOrder.updateProgress",
+      "name": "Update repair progress",
+      "entityId": "entity.repairOrders",
+      "allowedRoles": [
+        "role.shopStaff"
+      ],
+      "inputFields": [
+        {
+          "id": "input.action.repairOrder.updateProgress.orderId",
+          "name": "Order identifier",
+          "type": "integer"
+        },
+        {
+          "id": "input.action.repairOrder.updateProgress.repairProgress",
+          "name": "Repair progress",
+          "type": "text"
+        }
+      ],
+      "guard": "n.update.hasExisting",
+      "effects": [
+        {
+          "fieldId": "field.repairOrders.rows",
+          "expr": "n.update.set"
+        }
+      ]
+    },
+    {
+      "id": "action.repairOrder.recordPickupPayment",
+      "name": "Record pickup payment",
+      "entityId": "entity.repairOrders",
+      "allowedRoles": [
+        "role.shopStaff"
+      ],
+      "inputFields": [
+        {
+          "id": "input.action.repairOrder.recordPickupPayment.orderId",
+          "name": "Order identifier",
+          "type": "integer"
+        },
+        {
+          "id": "input.action.repairOrder.recordPickupPayment.pickupAmount",
+          "name": "Amount collected at pickup",
+          "type": "integer",
+          "unit": "CNY fen"
+        },
+        {
+          "id": "input.action.repairOrder.recordPickupPayment.pickupDate",
+          "name": "Pickup business date",
+          "type": "text"
+        }
+      ],
+      "guard": "n.pickup.hasExisting",
+      "effects": [
+        {
+          "fieldId": "field.repairOrders.rows",
+          "expr": "n.pickup.set"
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.repairOrders.list",
+      "name": "List repair orders",
+      "sourceFieldId": "field.repairOrders.rows",
+      "allowedRoles": [
+        "role.shopStaff"
+      ],
+      "orderByFieldId": "orderId",
+      "businessKey": {
+        "scope": "repairOrder",
+        "columns": [
+          "orderId"
+        ]
+      }
+    },
+    {
+      "id": "query.reconciliation.daily",
+      "name": "Daily pickup reconciliation",
+      "sourceFieldId": "field.repairOrders.rows",
+      "allowedRoles": [
+        "role.shopStaff"
+      ],
+      "orderByFieldId": "orderId",
+      "businessKey": {
+        "scope": "repairOrder",
+        "columns": [
+          "orderId"
+        ]
+      },
+      "filters": [
+        {
+          "fieldId": "pickupRecorded",
+          "equals": true
+        },
+        {
+          "fieldId": "pickupDate",
+          "inputFieldId": "input.query.reconciliation.daily.pickupDate"
+        }
+      ]
+    }
+  ],
+  "scenarios": [],
+  "invariants": []
+}

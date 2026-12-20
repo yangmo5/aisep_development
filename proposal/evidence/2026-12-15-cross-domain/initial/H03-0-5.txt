@@ -1,0 +1,198 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Local oral-history segment transcription and peer review",
+    "summary": "A locally hosted workspace where community oral-history participants separately claim segments, transcribe and revise them, peer-review one another's work, and retain attributable modification records without email file exchange.",
+    "domain": "oral-history-workflow",
+    "scope": {
+      "description": "The project is a local community oral-history workspace covering segment claim, transcription, peer review, and modification history without email file exchange."
+    },
+    "entities": [
+      {
+        "id": "entity.segmentRegistry",
+        "name": "Claimed segment register",
+        "fields": [
+          {
+            "id": "field.segment.rows",
+            "name": "Claimed segment records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "segmentKey",
+                  "name": "Segment key",
+                  "type": "text"
+                },
+                {
+                  "id": "claimedBy",
+                  "name": "Claimed by participant identity",
+                  "type": "text"
+                },
+                {
+                  "id": "transcribedBy",
+                  "name": "Latest transcriber identity",
+                  "type": "text"
+                },
+                {
+                  "id": "transcription",
+                  "name": "Current transcription",
+                  "type": "text"
+                },
+                {
+                  "id": "currentRevision",
+                  "name": "Current transcription revision",
+                  "type": "integer"
+                },
+                {
+                  "id": "transcriptionComplete",
+                  "name": "Transcription complete",
+                  "type": "bool"
+                },
+                {
+                  "id": "reviewed",
+                  "name": "Peer review complete",
+                  "type": "bool"
+                },
+                {
+                  "id": "reviewedBy",
+                  "name": "Reviewer identity",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.modificationHistory",
+        "name": "Modification history",
+        "fields": [
+          {
+            "id": "field.history.rows",
+            "name": "Attributable modification records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "segmentKey",
+                  "name": "Segment key",
+                  "type": "text"
+                },
+                {
+                  "id": "revision",
+                  "name": "Transcription revision",
+                  "type": "integer"
+                },
+                {
+                  "id": "eventType",
+                  "name": "Recorded workflow event type",
+                  "type": "text"
+                },
+                {
+                  "id": "actorId",
+                  "name": "Authenticated actor identity",
+                  "type": "text"
+                },
+                {
+                  "id": "previousTranscription",
+                  "name": "Previous transcription value",
+                  "type": "text"
+                },
+                {
+                  "id": "newTranscription",
+                  "name": "New transcription value",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.participant",
+        "name": "Project participant"
+      }
+    ],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "holes": [],
+    "notes": [
+      "Persisted container field field.history.rows, element eventType, stores exact categorical literals \"claim\", \"transcription\", and \"review\". These values are derived from the allowed workflow action, not supplied by a caller; no accepted input alias maps to them. Preserve exact lowercase text.",
+      "Persisted container field field.segment.rows, element segmentKey, is the stable text business key used to select a claimed segment for transcription, review, and history readback. Preserve accepted key text exactly; dependent actions look up the stored record by this key.",
+      "Local boundary note: planned actions and queries cover the oral-history workflow without any email attachment input, email delivery effect, or external file-transfer mechanism. This is a workflow scope boundary, not an integration claim.",
+      "Persisted boolean columns transcriptionComplete and reviewed use true for completed transcription and completed peer review respectively; false is pending. No separate status text literal is stored."
+    ],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "A community oral-history team requests a small locally hosted application in which several participants can separately claim segments and enter transcriptions, review one another's work, and retain modification records, without sending files back and forth by email.",
+        "objectRefs": [
+          "role.participant",
+          "action.segment.claim",
+          "action.transcription.save",
+          "action.review.complete",
+          "query.segment.registry",
+          "query.modification.history",
+          "invariant.peer-review.independent",
+          "invariant.modification-history.retained"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.segment-claim",
+      "actionIds": [
+        "action.segment.claim"
+      ],
+      "queryIds": [
+        "query.segment.registry"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.55"
+      ]
+    },
+    {
+      "id": "unit.transcription-review",
+      "actionIds": [
+        "action.transcription.save",
+        "action.review.complete"
+      ],
+      "queryIds": [
+        "query.modification.history"
+      ],
+      "dependsOn": [
+        "unit.segment-claim"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.55"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.workflow",
+      "invariantIds": [
+        "invariant.peer-review.independent",
+        "invariant.modification-history.retained"
+      ],
+      "scenarioIds": [
+        "scenario.segment.workflow.success",
+        "scenario.review.self-denied",
+        "scenario.workflow.nonparticipant-denied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.55"
+      ]
+    }
+  ]
+}

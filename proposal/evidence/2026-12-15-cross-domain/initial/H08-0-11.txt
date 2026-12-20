@@ -1,0 +1,305 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Integrated same-city moving order, dispatch, carton, and final-payment system",
+    "summary": "Links the moving team's order intake, vehicle dispatch, carton collection, recorded payments, and final-payment calculation through a shared order reference; carton chargeability remains unresolved and intake is restricted to same-city moves using the observed class \"同城\".",
+    "scope": {
+      "description": "A small integrated system for our four-person, two-vehicle same-city moving team to link order intake, vehicle dispatch, carton collection, recorded payments, and final-payment calculation."
+    },
+    "entities": [
+      {
+        "id": "entity.order",
+        "name": "Moving orders",
+        "fields": [
+          {
+            "id": "orders",
+            "name": "Recorded moving orders",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderNumber",
+                  "name": "Order reference",
+                  "type": "text"
+                },
+                {
+                  "id": "serviceScope",
+                  "name": "Observed service class",
+                  "type": "text"
+                },
+                {
+                  "id": "agreedTotal",
+                  "name": "Agreed order total",
+                  "type": "integer"
+                },
+                {
+                  "id": "balanceCalculated",
+                  "name": "Final balance calculated",
+                  "type": "bool"
+                },
+                {
+                  "id": "balanceDue",
+                  "name": "Calculated final balance due",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.dispatch",
+        "name": "Vehicle dispatches",
+        "fields": [
+          {
+            "id": "dispatches",
+            "name": "Recorded vehicle dispatches",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderNumber",
+                  "name": "Linked order reference",
+                  "type": "text"
+                },
+                {
+                  "id": "vehicleNo",
+                  "name": "Vehicle identifier (1 or 2)",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.carton",
+        "name": "Carton collections",
+        "fields": [
+          {
+            "id": "cartons",
+            "name": "Recorded carton collections",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderNumber",
+                  "name": "Linked order reference",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.payment",
+        "name": "Recorded customer payments",
+        "fields": [
+          {
+            "id": "payments",
+            "name": "Recorded payments against orders",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderNumber",
+                  "name": "Linked order reference",
+                  "type": "text"
+                },
+                {
+                  "id": "paymentAmount",
+                  "name": "Recorded payment amount",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.movingTeam",
+        "name": "Four-person moving team"
+      }
+    ],
+    "holes": [
+      {
+        "id": "hole.carton.charge-treatment",
+        "kind": "fragment",
+        "title": "Carton charge treatment",
+        "question": "Should carton collection create a customer charge used in final-payment calculation, or be recorded only as a physical carton quantity?",
+        "options": [
+          {
+            "id": "option.carton.count-only",
+            "label": "Record carton quantity only",
+            "consequence": "Carton collection is recorded as a physical count and contributes no customer charge to final-payment calculation.",
+            "overlay": {
+              "entities": [
+                {
+                  "id": "entity.carton",
+                  "fields": [
+                    {
+                      "id": "cartons",
+                      "name": "Recorded carton collections",
+                      "type": "list",
+                      "default": [],
+                      "element": {
+                        "fields": [
+                          {
+                            "id": "orderNumber",
+                            "name": "Linked order reference",
+                            "type": "text"
+                          },
+                          {
+                            "id": "cartonCount",
+                            "name": "Collected carton count",
+                            "type": "integer"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "option.carton.charge",
+            "label": "Record a carton charge",
+            "consequence": "Carton collection is recorded with a monetary charge that can be included in final-payment calculation, assuming cartons may create a customer charge.",
+            "overlay": {
+              "entities": [
+                {
+                  "id": "entity.carton",
+                  "fields": [
+                    {
+                      "id": "cartons",
+                      "name": "Recorded carton collections",
+                      "type": "list",
+                      "default": [],
+                      "element": {
+                        "fields": [
+                          {
+                            "id": "orderNumber",
+                            "name": "Linked order reference",
+                            "type": "text"
+                          },
+                          {
+                            "id": "cartonCharge",
+                            "name": "Carton customer charge",
+                            "type": "integer"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "sourceIds": [
+          "source.user.1"
+        ],
+        "targetStage": "behavior",
+        "defaultOptionId": "option.carton.count-only",
+        "defaultOptionBasis": {
+          "kind": "model_assumption",
+          "sourceRefs": [
+            "source.user.1"
+          ],
+          "rationale": "The source requires recording carton collection without saying whether it creates a customer charge, so the trial model records only a physical count and leaves customer billing unresolved."
+        }
+      }
+    ],
+    "notes": [
+      "Monetary fields `agreedTotal`, `paymentAmount`, `balanceDue`, and, if the alternative carton-charge overlay is selected, `cartonCharge` use dimensionless integer units because the source specifies no currency or minor-unit rule; calculations must retain this same unit.",
+      "`orders.balanceCalculated` is a bool: true means the final balance has been calculated; false means pending. `balanceDue` is meaningful only when true.",
+      "The `role.movingTeam` actor represents the four-person team (4 people). Each dispatch's `dispatches.vehicleNo` identifies one of the two distinct vehicles (2 vehicles) using integer values 1 or 2; it is an identifier, not a quantity, and no third vehicle is planned.",
+      "The default carton overlay adds `cartons.cartonCount` and keeps cartons outside financial calculation. `cartons.cartonCharge` is an unresolved alternative, not an assumed charge.",
+      "`dispatches.orderNumber`, `cartons.orderNumber`, and `payments.orderNumber` must match an existing `orders.orderNumber`. No duplicate-order-number denial is imposed because the source states no uniqueness rule.",
+      "`orders.orderNumber` is a proposed record key for linking records; accepted text is preserved exactly, with no trimming, case conversion, unsourced nonblank rule, or unsourced uniqueness denial.",
+      "The order classification stored in `orders.serviceScope` uses the exact source literal \"同城\", supplied as intake input `serviceScope` observed by the moving-team role; only \"同城\" is accepted. No input aliases are declared. This role-bound check is a reasoned proposal.",
+      "The stated aim \"少漏账\" is qualitative and has no numeric threshold; no measured acceptance quality is declared."
+    ],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The team has four people (4 people) and two vehicles (2 vehicles) and performs same-city moving (\"同城搬家\"). Today \"接单\" (order intake), \"派车\" (vehicle dispatch), \"领纸箱\" (carton collection), and \"算尾款\" (final-payment calculation) are recorded separately; the team wants them connected into one small system to reduce missed account entries (\"少漏账\"). The proposed system records each incoming moving order, records dispatch of one of the team's two distinct vehicles to an existing order, records carton collection without assuming whether that event creates a customer charge, records customer payments, and calculates the remaining payment due for the linked order from its recorded agreed total and recorded payments. Related order, dispatch, carton, and payment records share a traceable order reference. Proposed intake is limited to the observed service class \"同城\" and rejects other classes. The \"少漏账\" aim is qualitative and supplies no numeric acceptance threshold.",
+        "objectRefs": [
+          "entity.order",
+          "entity.dispatch",
+          "entity.carton",
+          "entity.payment",
+          "action.order.record",
+          "action.dispatch.record",
+          "action.carton.record",
+          "action.payment.record",
+          "action.finalPayment.calculate",
+          "query.order.book",
+          "query.balance.unsettled",
+          "invariant.orderlink.integrity",
+          "scenario.workflow.defaultSuccess",
+          "scenario.workflow.vehicleOutsideScopeDenied",
+          "scenario.workflow.nonSameCityDenied",
+          "hole.carton.charge-treatment"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.moving-operations",
+      "actionIds": [
+        "action.order.record",
+        "action.dispatch.record",
+        "action.carton.record",
+        "action.payment.record",
+        "action.finalPayment.calculate"
+      ],
+      "queryIds": [
+        "query.order.book",
+        "query.dispatch.readback",
+        "query.carton.readback",
+        "query.payment.readback",
+        "query.balance.unsettled"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.46"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.moving-acceptance",
+      "invariantIds": [
+        "invariant.orderlink.integrity",
+        "invariant.dispatch.vehicleScope",
+        "invariant.balance.basis"
+      ],
+      "scenarioIds": [
+        "scenario.workflow.defaultSuccess",
+        "scenario.workflow.outsideRoleDenied",
+        "scenario.workflow.unknownOrderDenied",
+        "scenario.workflow.vehicleOutsideScopeDenied",
+        "scenario.workflow.nonSameCityDenied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.46"
+      ]
+    }
+  ]
+}

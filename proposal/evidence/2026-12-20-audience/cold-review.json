@@ -1,0 +1,23 @@
+{
+  "id": "review",
+  "mode": "live",
+  "selected": {
+    "provider": "deepseek-official",
+    "model": "deepseek-flash",
+    "reasoningEffort": "high"
+  },
+  "simulation": true,
+  "approvals": 0,
+  "calls": 1,
+  "extraRequests": 1,
+  "started": "2026-12-20T13:09:02.423Z",
+  "pid": "p_20261220_99b006",
+  "answer": "访客提交的留言仅管理员可见，管理员审核后才公开",
+  "prompt": "5855286873fc4419f30f47b5467a3e83f686d5218a4682670fe4d6902e43baab",
+  "tokens": 5029,
+  "observed": null,
+  "content": "{\n  \"rules\": {\n    \"title\": \"轻量留言板：访客留言、管理员审核后公开\",\n    \"summary\": \"访客提交留言，留言提交后默认处于「待审核」，仅提交该留言的访客本人和管理员可见；管理员审核通过后把留言标为「已公开」，此时所有访客才能看到。访客不能审核留言，已公开的留言不能再次审核。\",\n    \"roles\": [\"访客\", \"管理员\"],\n    \"tables\": [\n      {\n        \"key\": \"messages\",\n        \"label\": \"留言\",\n        \"read\": [\"访客\", \"管理员\"],\n        \"fields\": [\n          {\"key\": \"authorName\", \"label\": \"留言人昵称\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"content\", \"label\": \"留言内容\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"待审核\"},\n          {\"key\": \"owner\", \"label\": \"提交者\", \"type\": \"text\", \"default\": \"\"}\n        ],\n        \"visibility\": {\n          \"authorField\": \"owner\",\n          \"wholeRoles\": [\"管理员\"],\n          \"roleWhen\": [\n            {\"roles\": [\"访客\"], \"field\": \"status\", \"values\": [\"已公开\"]}\n          ]\n        }\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"submitMessage\",\n        \"label\": \"提交留言\",\n        \"roles\": [\"访客\", \"管理员\"],\n        \"inputs\": [\n          {\"key\": \"authorName\", \"label\": \"留言人昵称\", \"type\": \"text\"},\n          {\"key\": \"content\", \"label\": \"留言内容\", \"type\": \"text\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(content)\", \"message\": \"留言内容不能为空\"},\n          {\"when\": \"textLength(content) <= 500\", \"message\": \"留言内容不能超过 500 字\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"messages\",\n            \"values\": {\n              \"authorName\": \"authorName\",\n              \"content\": \"content\",\n              \"status\": \"待审核\",\n              \"owner\": \"actorId\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"publishMessage\",\n        \"label\": \"公开留言\",\n        \"roles\": [\"管理员\"],\n        \"inputs\": [\n          {\"key\": \"messageId\", \"label\": \"待审核的留言\", \"type\": \"text\", \"ref\": \"messages\"}\n        ],\n        \"checks\": [\n          {\"when\": \"exists(messages, r => r.id == messageId)\", \"message\": \"留言不存在\"},\n          {\"when\": \"find(messages, r => r.id == messageId).status == '待审核'\", \"message\": \"只有待审核的留言才能公开\"}\n        ],\n        \"effects\": [\n          {\"op\": \"update\", \"table\": \"messages\", \"where\": \"id == messageId\", \"set\": {\"status\": \"已公开\"}}\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\"key\": \"invStatusValid\", \"label\": \"留言状态只有「待审核」和「已公开」两种\", \"when\": \"every(messages, r => r.status == '待审核' || r.status == '已公开')\"},\n      {\"key\": \"invContentNotBlank\", \"label\": \"每条留言都有内容\", \"when\": \"every(messages, r => nonBlank(r.content))\"}\n    ],\n    \"examples\": [\n      {\n        \"name\": \"访客留言后由管理员公开\",\n        \"steps\": [\n          {\"actor\": \"访客小王\", \"role\": \"访客\", \"action\": \"submitMessage\", \"input\": {\"id\": \"m1\", \"authorName\": \"小王\", \"content\": \"这个留言板很好用\"}, \"expect\": \"allowed\"},\n          {\"actor\": \"管理员李姐\", \"role\": \"管理员\", \"action\": \"publishMessage\", \"input\": {\"messageId\": \"m1\"}, \"expect\": \"allowed\"}\n        ]\n      },\n      {\n        \"name\": \"访客不能审核，已公开的留言不能重复公开\",\n        \"steps\": [\n          {\"actor\": \"访客小张\", \"role\": \"访客\", \"action\": \"submitMessage\", \"input\": {\"id\": \"m2\", \"authorName\": \"小张\", \"content\": \"想预约参观\"}, \"expect\": \"allowed\"},\n          {\"actor\": \"访客小张\", \"role\": \"访客\", \"action\": \"publishMessage\", \"input\": {\"messageId\": \"m2\"}, \"expect\": \"denied\"},\n          {\"actor\": \"管理员李姐\", \"role\": \"管理员\", \"action\": \"publishMessage\", \"input\": {\"messageId\": \"m2\"}, \"expect\": \"allowed\"},\n          {\"actor\": \"管理员李姐\", \"role\": \"管理员\", \"action\": \"publishMessage\", \"input\": {\"messageId\": \"m2\"}, \"expect\": \"denied\"}\n        ]\n      }\n    ]\n  }\n}",
+  "status": "blocked",
+  "failure": "WORKFLOW_MODEL_REQUEST_FAILED",
+  "ms": 11986
+}

@@ -1,0 +1,22 @@
+const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const [id,port='4377']=process.argv.slice(2);assert.ok(/^437[6-9]$/.test(port)&&/^[a-z-]+$/.test(id));
+const r={posts:[],errors:[]};
+(async()=>{const b=await chromium.launch({executablePath:process.env.CHROME_PATH});const p=await b.newPage({viewport:{width:1280,height:800}});p.setDefaultTimeout(4000);
+const proto=p.getByTestId('studio-prototype'),pick=proto.locator('.studio-bp-select-element'),chip=p.locator('.studio-element-reference-label:visible');
+p.on('request',q=>{if(q.method()==='POST')r.posts.push(q.url().split('/').at(-1))});p.on('pageerror',e=>r.errors.push(e.message));
+try{
+ await p.goto('http://127.0.0.1:'+port+'/?lang=zh-CN&project=p_20261219_d9f3b0');await proto.locator('.ax-agenda').waitFor();
+ const date=proto.locator('input[name=group]'),original=await date.inputValue();await date.fill('2026-12-31');
+ const tomorrow=proto.locator('[data-day="2027-01-01"]');await tomorrow.waitFor();await tomorrow.focus();await p.keyboard.press('Enter');assert.equal(await date.inputValue(),'2027-01-01');
+ assert.equal(await proto.locator('.ax-week button:focus').getAttribute('data-day'),'2027-01-01');r.year=true;
+ await date.fill(original);const second=proto.locator('.ax-slot').nth(1);await second.waitFor();
+ await pick.click();assert.equal(await second.evaluate(n=>n.tabIndex),0,'keyboard selection must reach the exact record');
+ await second.focus();await p.keyboard.press('Enter');r.selected=await chip.innerText();assert.match(r.selected,/14:35/);assert.equal(await second.evaluate(n=>n.tabIndex),-1);
+ await p.goto('http://127.0.0.1:'+port+'/?lang=zh-CN&project=p_20261219_39c665');const price=proto.locator('input[name=price]');await price.fill('10');
+ const result=proto.locator('.ws-preview .ws-featured');await pick.click();await result.click();assert.match(await chip.innerText(),/8\.00/);
+ const locate=chip.locator('..').locator('button').first();await locate.click();assert.equal(await result.getAttribute('data-feedback-located'),'true');
+ await price.fill('100');await locate.click();assert.equal(await result.getAttribute('data-feedback-located'),null,'do not point at 70 when the selected value was 8');
+ await pick.click();await result.click();assert.match(await chip.innerText(),/70\.00/);r.reselected=await chip.innerText();
+ await price.fill('0');assert.equal(await price.getAttribute('aria-invalid'),'true');assert.equal(await result.count(),0);
+ assert.deepEqual(r.posts,[]);assert.deepEqual(r.errors,[]);r.ok=true;
+}catch(e){r.error=e.message.slice(0,400);process.exitCode=1;}finally{await b.close();console.log(r);fs.writeFileSync(path.join(__dirname,id+'.json'),JSON.stringify(r,null,2),{flag:'wx'});}})();

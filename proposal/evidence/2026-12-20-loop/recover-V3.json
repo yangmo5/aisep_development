@@ -1,0 +1,135 @@
+{
+  "tag": "recover-V3",
+  "key": "V3",
+  "dataset": "blind12",
+  "archive": "blind-V3",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "b212cd406c5e7a638ec20149522ea32755271cbc290ed84b20411d0dd0cb6713",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T21:27:43.201Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "棋社做个战书榜，棋手发战书填擂台名和不少于30分钟的局时，挂榜时所有棋手和裁判都能看；另一棋手应战后即封盘，封盘期所有棋手连当事两人自己都看不到，只有裁判能看，裁判确认开赛后棋手和裁判都能看。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/23",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "5a5d4c3401c4d2685a1e8fad74a0b17e994c141f2ee76382ac318a67a9f156cb",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T21:27:43.951Z"
+        },
+        "count": 3,
+        "passed": 3
+      },
+      "ms": 828
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "6094e300a40779be53d0c4a40bf2072bd3e171aae7fde1964eda903152d704dc",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "sourceHash": "6094e300a40779be53d0c4a40bf2072bd3e171aae7fde1964eda903152d704dc",
+      "content": "{\n  \"rules\": {\n    \"title\": \"战书榜\",\n    \"summary\": \"棋手挂出擂台名与不少于30分钟的局时；另一棋手应战即封盘，封盘期仅裁判可见；裁判确认开赛后，战书重新对棋手和裁判公开。\",\n    \"roles\": [\"棋手\", \"裁判\"],\n    \"tables\": [\n      {\n        \"key\": \"challenges\",\n        \"label\": \"战书\",\n        \"fields\": [\n          {\"key\": \"arena\", \"label\": \"擂台名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"minutes\", \"label\": \"局时（分钟）\", \"type\": \"integer\", \"default\": 0},\n          {\"key\": \"status\", \"label\": \"状态\", \"type\": \"text\", \"default\": \"挂榜\"},\n          {\"key\": \"challenger\", \"label\": \"发起棋手\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"opponent\", \"label\": \"应战棋手\", \"type\": \"text\", \"default\": \"\"}\n        ],\n        \"read\": [\"棋手\", \"裁判\"],\n        \"visibility\": {\n          \"wholeRoles\": [\"裁判\"],\n          \"roleWhen\": [\n            {\"roles\": [\"棋手\"], \"field\": \"status\", \"values\": [\"挂榜\", \"开赛\"]}\n          ]\n        }\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"create\",\n        \"label\": \"发战书\",\n        \"roles\": [\"棋手\"],\n        \"inputs\": [\n          {\"key\": \"arena\", \"label\": \"擂台名\", \"type\": \"text\"},\n          {\"key\": \"minutes\", \"label\": \"局时（分钟）\", \"type\": \"integer\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(arena)\", \"message\": \"请填写擂台名\"},\n          {\"when\": \"minutes >= 30\", \"message\": \"局时不得少于30分钟\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"challenges\",\n            \"values\": {\n              \"arena\": \"arena\",\n              \"minutes\": \"minutes\",\n              \"status\": \"'挂榜'\",\n              \"challenger\": \"actorId\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"accept\",\n        \"label\": \"应战并封盘\",\n        \"roles\": [\"棋手\"],\n        \"inputs\": [\n          {\"key\": \"challengeId\", \"label\": \"战书\", \"type\": \"text\", \"ref\": \"challenges\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\n            \"when\": \"exists(challenges, r => r.id == challengeId && r.status == '挂榜')\",\n            \"message\": \"只能应战仍挂榜的战书\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"challenges\",\n            \"where\": \"id == challengeId\",\n            \"set\": {\n              \"status\": \"'封盘'\",\n              \"opponent\": \"actorId\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"confirmStart\",\n        \"label\": \"确认开赛\",\n        \"roles\": [\"裁判\"],\n        \"inputs\": [\n          {\"key\": \"challengeId\", \"label\": \"战书\", \"type\": \"text\", \"ref\": \"challenges\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\n            \"when\": \"exists(challenges, r => r.id == challengeId && r.status == '封盘')\",\n            \"message\": \"只有已封盘的战书才能确认开赛\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"challenges\",\n            \"where\": \"id == challengeId\",\n            \"set\": {\"status\": \"'开赛'\"}\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"validStatus\",\n        \"label\": \"战书状态只能是挂榜、封盘或开赛\",\n        \"when\": \"every(challenges, r => r.status == '挂榜' || r.status == '封盘' || r.status == '开赛')\"\n      },\n      {\n        \"key\": \"distinctPlayers\",\n        \"label\": \"应战棋手必须是另一位棋手；挂榜时不得已有应战棋手\",\n        \"when\": \"every(challenges, r => r.status == '挂榜' ? r.opponent == '' : (nonBlank(r.opponent) && r.opponent != r.challenger))\"\n      },\n      {\n        \"key\": \"hasChallenger\",\n        \"label\": \"每份战书都必须有发起棋手\",\n        \"when\": \"every(challenges, r => nonBlank(r.challenger))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"挂榜、另一棋手应战封盘、裁判确认开赛\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"actor\": \"棋手甲\",\n            \"input\": {\"id\": \"c1\", \"arena\": \"青松擂台\", \"minutes\": 30},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"accept\",\n            \"actor\": \"棋手乙\",\n            \"input\": {\"challengeId\": \"c1\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"confirmStart\",\n            \"actor\": \"裁判\",\n            \"input\": {\"challengeId\": \"c1\"},\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"棋手不能应战自己发出的战书\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"actor\": \"棋手甲\",\n            \"input\": {\"id\": \"c2\", \"arena\": \"翠竹擂台\", \"minutes\": 40},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"accept\",\n            \"actor\": \"棋手甲\",\n            \"input\": {\"challengeId\": \"c2\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      },\n      {\n        \"name\": \"不足30分钟不能挂榜\",\n        \"steps\": [\n          {\n            \"action\": \"create\",\n            \"actor\": \"棋手甲\",\n            \"input\": {\"id\": \"c3\", \"arena\": \"明月擂台\", \"minutes\": 20},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 1
+    }
+  ],
+  "approved": false,
+  "liveCalls": 0,
+  "pid": "p_20261219_fbccdc",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.create",
+      "发战书"
+    ],
+    [
+      "action.rules.accept",
+      "应战并封盘"
+    ],
+    [
+      "action.rules.confirmStart",
+      "确认开赛"
+    ]
+  ],
+  "roles": [
+    "棋手",
+    "裁判"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "棋手",
+        "text": "发战书、应战并封盘",
+        "key": "role.r1"
+      },
+      {
+        "label": "裁判",
+        "text": "确认开赛",
+        "key": "role.r2"
+      },
+      {
+        "label": "规则",
+        "text": "战书状态只能是挂榜、封盘或开赛",
+        "key": "invariant.rules.validStatus"
+      },
+      {
+        "label": "规则",
+        "text": "应战棋手必须是另一位棋手；挂榜时不得已有应战棋手",
+        "key": "invariant.rules.distinctPlayers"
+      },
+      {
+        "label": "规则",
+        "text": "每份战书都必须有发起棋手",
+        "key": "invariant.rules.hasChallenger"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「棋手发战书填擂台名和不少于30分钟的局时」，另有 1 条",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "棋手 · 可查看战书",
+      "发战书 · 擂台名、局时（分钟）",
+      "裁判 · 可查看战书",
+      "发战书 · 局时不得少于30分钟",
+      "应战并封盘 · 只能应战仍挂榜的战书",
+      "确认开赛 · 只有已封盘的战书才能确认开赛",
+      "暂未核实：只有裁判能看"
+    ]
+  },
+  "ms": 916,
+  "knownTokens": 0,
+  "combined": {
+    "ms": 916,
+    "tokens": 0,
+    "calls": 0
+  }
+}

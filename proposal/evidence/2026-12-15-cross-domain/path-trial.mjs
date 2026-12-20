@@ -1,0 +1,15 @@
+import {launch}from'./kit.mjs';import{trial}from'./browser.mjs';import assert from'node:assert/strict';
+const [tag,mode]=process.argv.slice(2),browser=await launch(),live=mode==='--live';
+try{await trial({tag,key:'X06',browser,arm:'xengine',source:'answer',live,timeout:10000,width:1280,height:800},async({p,find,submit,ready,state,step,shot,feedback,c})=>{
+ const f=k=>find('path-'+k),root=f('view'),field=k=>root.locator(`[name=${k}]`),fill=(k,v)=>field(k).fill(String(v));await root.waitFor();await fill('name','春日绣样');await submit(()=>f('create').click());const canvas=f('drawing');await canvas.waitFor();
+ const xy=async(x,y)=>{const b=await canvas.boundingBox();return [b.x+Math.max(.2,b.width*x/300),b.y+Math.max(.2,b.height*y/300)]};
+ const point=(x,y)=>submit(async()=>p.mouse.click(...await xy(x,y)));
+ const length=async v=>{await f('total').getByText(v+' mm',{exact:true}).or(f('total').filter({hasText:v+' mm'})).first().waitFor();assert.equal(await f('total').innerText(),v+' mm')};
+ await point(0,0);await point(30,0);await point(30,40);await length('70.0');await shot('start');step('Three mouse clicks, two red segments, 70.0 mm',(await state()).surface.points);
+ await p.mouse.move(...await xy(30,40));await p.mouse.down();await p.mouse.move(...await xy(30,50),{steps:3});await length('80.0');await submit(()=>p.mouse.up());await p.reload();await ready();await length('80.0');const saved=await state();assert.deepEqual(saved.surface.points.map(q=>[q.x,q.y]),[[0,0],[30,0],[30,50]]);step('Drag recalculated during move. Release and reload retained coordinates and 80.0.');
+ await p.mouse.click(...await xy(30,50));await f('notice').filter({hasText:'重合'}).waitFor();await fill('x',-5);await fill('y',10);await f('add').click();assert.equal((await state()).worldHash,saved.worldHash);await shot('denied');step('Overlapping and negative coordinates do not add points');
+ if(!live)return;
+ await feedback(c.feedback,async()=>{const apply=find('surface-apply');await apply.waitFor({timeout:41000});await shot('change');assert.equal((await state()).worldHash,saved.worldHash);await apply.click();await apply.waitFor({state:'hidden'});await ready();});await length('80.0');assert.match(await f('over').innerText(),/0 段/);assert.equal((await state()).worldHash,saved.worldHash);
+ await f('color1').click();await length('80.0');const box=await canvas.boundingBox();await point(30,130);assert.equal((await canvas.boundingBox()).y,box.y,'switching tools must not move the canvas');await length('160.0');await p.reload();await ready();await length('160.0');assert.match(await f('over').innerText(),/1 段/);const text=await f('summary').innerText();assert.equal((text.match(/80\.0 mm/g)??[]).length,2);assert.equal((await state()).surface.points.length,4);await shot('colors');step('Strictly over 50. Red two segments 80.0, blue one 80.0. Total 160.0; one warning after reopen.',text);
+ await submit(()=>f('undo').click());await length('80.0');await point(30,130);await length('160.0');step('Undo last, redraw and remeasure.');
+});}finally{await browser.close()}

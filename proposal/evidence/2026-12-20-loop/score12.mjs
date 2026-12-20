@@ -1,0 +1,12 @@
+// Frozen protocol, case-specific manual judgements. Error captures retained.
+import {verify} from './verify.mjs';import {load,save} from './common.mjs';import assert from 'node:assert/strict';
+const version=verify('candidate10'),inputs=load('blind12');assert.equal(inputs.revision,version);
+const outcome={M1:[1,'试算三档和封顶，记同人两单、另一人一单，拒绝无写。'],D1:[1,'20、30分能记裁定，31分拒绝无写。界面要先点赛果；申诉首列误用内部引用号。'],S1:[1,'澄清为英文固定字段题，答没有其他要求后原操作成立。未过能重新提交，通过显示进正式节目单，独立记录不变。'],V1:[0,'新增了同行这一种账号，却未让另一演员看到共享内容。封箱后两者均不可见。'],M2:[0,'没有问补贴与封顶次序；普通和短时方言金额可用，45分钟方言200是系统假定，不算明示错价。'],D2:[0,'没问延期窗口，记申请日/乘船日改成只用今天；相对日期延期一次和7天临界可试。'],S2:[0,'没问重试条件，物品核验及领走可用。两次失败后第三次也能过，属未确认默认。'],V2:[0,'没问相关人，两次声明未通过，转完整分析三次总预算内无可试原型。'],M3:[1,'试算10/7/14/1斤为30/20/50/10，独立记两笔。'],D3:[1,'截稿时刻可收不能撤，120分钟可撤，多1分拒绝。'],S3:[1,'定稿与未过均占名额，同一期拒第三篇，未过重排后通过。'],V3:[0,'两次声明未通过，转完整分析三次总预算内无可试原型。']};
+const results=[];
+for(const {key,first} of inputs.items){const prefix='blind-'+key,row=load(prefix);assert.equal(row.revision,version);assert.equal(row.turns[0].body.text,first);const selected=key==='S1'?'blind-qS1':prefix;const r=load(selected);const [ok,note]=outcome[key];const prototype=r.turns.at(-1).status==='prototype',entry={key,first,source:selected,prototype,pass:Boolean(ok),note,cost:r.combined};
+ if(prototype){const n=key==='S1'?'trial3-S1':'trial-'+key;const t=load(n);assert.equal(t.calls,0);assert.equal(t.ok,key!=='V1');entry.http=n;entry.httpSteps=t.steps.length;
+ const ui=['blind-ui1','blind-ui2','blind-ui3'].find(name=>load(name+'/receipt')[0].reports.some(x=>x.ok&&x.key===key&&x.persisted));assert(ui);entry.ui=ui;const reviews=['review-12a','review-12b','review-12c'].find(name=>load(name+'/receipt').every(set=>set.ok&&set.posts.length===0&&set.steps.some(x=>x.key===key&&x.ok)));assert(reviews);entry.desktop=reviews;
+ if(key.endsWith('3')){const c=load('blind-change-'+key);assert(c.ok&&c.intact&&c.liveCalls===1&&!c.approved);entry.preview={calls:c.liveCalls,tokens:c.knownTokens,ms:c.calls[0].ms,steps:c.steps.length,passed:true}}}
+ results.push(entry);
+}
+const total=f=>results.reduce((n,x)=>n+(f(x)||0),0),score={version,time:new Date().toISOString(),results,pass:total(x=>Number(x.pass)),prototype:total(x=>Number(x.prototype)),calls:total(x=>x.cost.calls),tokens:total(x=>x.cost.tokens),previewTokens:total(x=>x.preview?.tokens),httpSteps:total(x=>x.httpSteps),mandatoryQuestionsHit:0,eligible:false};console.log({...score,results:undefined});save('blind-score',score);

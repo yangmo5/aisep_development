@@ -1,0 +1,114 @@
+{
+  "tag": "notice-D1",
+  "key": "D1",
+  "dataset": "blind12",
+  "archive": "blind-D1",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "e21e14483011aa34c87ff91f4b8ff783a87a43a0339de68e57b06c5dcfb592f8",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T22:24:41.989Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "记棋赛结果和公布时刻，申诉按递交时刻超30分钟不收，收下的记裁定。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/25",
+      "readiness": {
+        "status": "passed",
+        "working": {
+          "revision": 2,
+          "hash": "19150fec8df7f647c7178fb3645bc6a22e8e7bfbfdf26b15b3b573c7390a52eb",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T22:24:42.732Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 779
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "f79a9a59fa888920d7af1225460a6949692f87d26b0488033318b481827362c7",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "sourceHash": "9045beff652950132802455121adc0e0bb04a8caf65f49e3a75847b43afd15e7",
+      "content": "{\n  \"rules\": {\n    \"title\": \"棋赛申诉登记\",\n    \"summary\": \"登记棋赛结果及公布时刻；仅在公布后30分钟内受理申诉并记录裁定，超时拒收。\",\n    \"roles\": [\"记录员\"],\n    \"tables\": [\n      {\n        \"key\": \"results\",\n        \"label\": \"棋赛结果\",\n        \"read\": [\"记录员\"],\n        \"fields\": [\n          {\"key\": \"matchName\", \"label\": \"赛事或对局名称\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"result\", \"label\": \"赛果\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"announcedDate\", \"label\": \"公布日期\", \"type\": \"date\"},\n          {\"key\": \"announcedMinute\", \"label\": \"公布时间\", \"type\": \"integer\", \"unit\": \"HH:mm\"}\n        ]\n      },\n      {\n        \"key\": \"appeals\",\n        \"label\": \"已受理申诉\",\n        \"read\": [\"记录员\"],\n        \"fields\": [\n          {\"key\": \"resultId\", \"label\": \"对应赛果\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"appellant\", \"label\": \"申诉方\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"submitDate\", \"label\": \"递交日期\", \"type\": \"date\"},\n          {\"key\": \"submitMinute\", \"label\": \"递交时间\", \"type\": \"integer\", \"unit\": \"HH:mm\"},\n          {\"key\": \"reason\", \"label\": \"申诉理由\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"ruling\", \"label\": \"裁定\", \"type\": \"text\", \"default\": \"\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createResult\",\n        \"label\": \"登记赛果与公布时刻\",\n        \"roles\": [\"记录员\"],\n        \"inputs\": [\n          {\"key\": \"matchName\", \"label\": \"赛事或对局名称\", \"type\": \"text\"},\n          {\"key\": \"result\", \"label\": \"赛果\", \"type\": \"text\"},\n          {\"key\": \"announcedDate\", \"label\": \"公布日期\", \"type\": \"date\"},\n          {\"key\": \"announcedMinute\", \"label\": \"公布时间\", \"type\": \"integer\", \"unit\": \"HH:mm\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(matchName)\", \"message\": \"请填写赛事或对局名称\"},\n          {\"when\": \"nonBlank(result)\", \"message\": \"请填写赛果\"},\n          {\"when\": \"announcedMinute >= 0 && announcedMinute <= 1439\", \"message\": \"公布时间须为当日有效时刻\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"results\",\n            \"values\": {\n              \"matchName\": \"matchName\",\n              \"result\": \"result\",\n              \"announcedDate\": \"announcedDate\",\n              \"announcedMinute\": \"announcedMinute\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"acceptAppeal\",\n        \"label\": \"受理申诉并记裁定\",\n        \"roles\": [\"记录员\"],\n        \"inputs\": [\n          {\"key\": \"resultId\", \"label\": \"对应赛果\", \"type\": \"text\", \"ref\": \"results\"},\n          {\"key\": \"appellant\", \"label\": \"申诉方\", \"type\": \"text\"},\n          {\"key\": \"submitDate\", \"label\": \"递交日期\", \"type\": \"date\"},\n          {\"key\": \"submitMinute\", \"label\": \"递交时间\", \"type\": \"integer\", \"unit\": \"HH:mm\"},\n          {\"key\": \"reason\", \"label\": \"申诉理由\", \"type\": \"text\"},\n          {\"key\": \"ruling\", \"label\": \"裁定\", \"type\": \"text\"}\n        ],\n        \"let\": {},\n        \"checks\": [\n          {\"when\": \"nonBlank(appellant)\", \"message\": \"请填写申诉方\"},\n          {\"when\": \"nonBlank(reason)\", \"message\": \"请填写申诉理由\"},\n          {\"when\": \"nonBlank(ruling)\", \"message\": \"请填写裁定\"},\n          {\"when\": \"submitMinute >= 0 && submitMinute <= 1439\", \"message\": \"递交时间须为当日有效时刻\"},\n          {\"when\": \"exists(results, r => r.id == resultId)\", \"message\": \"未找到对应赛果\"},\n          {\n            \"when\": \"some(results, r => r.id == resultId && daysBetween(r.announcedDate, submitDate) * 1440 + submitMinute - r.announcedMinute >= 0 && daysBetween(r.announcedDate, submitDate) * 1440 + submitMinute - r.announcedMinute <= 30)\",\n            \"message\": \"仅受理公布时刻起30分钟内递交的申诉，超时或早于公布时刻均不收\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"appeals\",\n            \"values\": {\n              \"resultId\": \"resultId\",\n              \"appellant\": \"appellant\",\n              \"submitDate\": \"submitDate\",\n              \"submitMinute\": \"submitMinute\",\n              \"reason\": \"reason\",\n              \"ruling\": \"ruling\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"accepted_have_ruling\",\n        \"label\": \"收下的申诉均须记录裁定\",\n        \"when\": \"every(appeals, a => nonBlank(a.ruling))\"\n      },\n      {\n        \"key\": \"appeals_link_result\",\n        \"label\": \"每条申诉须对应已登记赛果\",\n        \"when\": \"every(appeals, a => exists(results, r => r.id == a.resultId))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"公布后30分钟整受理并记裁定\",\n        \"steps\": [\n          {\n            \"action\": \"createResult\",\n            \"input\": {\n              \"id\": \"r1\",\n              \"matchName\": \"城市棋王赛决赛\",\n              \"result\": \"白方胜\",\n              \"announcedDate\": \"2025-05-10\",\n              \"announcedMinute\": 600\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"acceptAppeal\",\n            \"input\": {\n              \"id\": \"a1\",\n              \"resultId\": \"r1\",\n              \"appellant\": \"黑方选手\",\n              \"submitDate\": \"2025-05-10\",\n              \"submitMinute\": 630,\n              \"reason\": \"对用时判定有异议\",\n              \"ruling\": \"维持原判\"\n            },\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"公布后31分钟拒收\",\n        \"steps\": [\n          {\n            \"action\": \"createResult\",\n            \"input\": {\n              \"id\": \"r2\",\n              \"matchName\": \"区级选拔赛\",\n              \"result\": \"和棋\",\n              \"announcedDate\": \"2025-06-01\",\n              \"announcedMinute\": 570\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"acceptAppeal\",\n            \"input\": {\n              \"id\": \"a2\",\n              \"resultId\": \"r2\",\n              \"appellant\": \"红方选手\",\n              \"submitDate\": \"2025-06-01\",\n              \"submitMinute\": 601,\n              \"reason\": \"对和棋判定有异议\",\n              \"ruling\": \"改判红方胜\"\n            },\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 1
+    }
+  ],
+  "approved": false,
+  "liveCalls": 0,
+  "pid": "p_20261219_76b267",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.createResult",
+      "登记赛果与公布时刻"
+    ],
+    [
+      "action.rules.acceptAppeal",
+      "受理申诉并记裁定"
+    ]
+  ],
+  "roles": [
+    "记录员"
+  ],
+  "flow": "passed",
+  "businessCheck": null,
+  "guide": {
+    "rows": [
+      {
+        "label": "记录员",
+        "text": "登记赛果与公布时刻、受理申诉并记裁定",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "收下的申诉均须记录裁定",
+        "key": "invariant.rules.accepted_have_ruling"
+      },
+      {
+        "label": "规则",
+        "text": "每条申诉须对应已登记赛果",
+        "key": "invariant.rules.appeals_link_result"
+      }
+    ],
+    "more": [
+      "记录员 · 可查看棋赛结果、已受理申诉",
+      "登记赛果与公布时刻 · 赛事或对局名称、赛果、公布日期、公布时间（HH:mm）",
+      "受理申诉并记裁定 · 申诉方、递交日期、递交时间（HH:mm）、申诉理由、裁定",
+      "登记赛果与公布时刻 · 公布时间须为当日有效时刻",
+      "受理申诉并记裁定 · 递交时间须为当日有效时刻",
+      "受理申诉并记裁定 · 未找到对应赛果",
+      "受理申诉并记裁定 · 仅受理公布时刻起30分钟内递交的申诉，超时或早于公布时刻均不收",
+      "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+    ]
+  },
+  "ms": 849,
+  "knownTokens": 0,
+  "combined": {
+    "ms": 849,
+    "tokens": 0,
+    "calls": 0
+  }
+}

@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';import {join} from 'node:path';import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
+import {load,temp,config,save} from './common.mjs';import {verify} from './verify.mjs';import {startServer} from '../../../code/agent-v1/server/index.mjs';import {readSpaceRecord} from '../../../code/agent-v1/server/requirements/space/space-store.mjs';
+const [tag='process-replay19']=process.argv.slice(2);assert.match(tag,/^[\w-]+$/);assert.equal(verify('candidate18'),load('candidate18').revision);
+const src=load('pu-K3'),first=src.calls[0];assert.equal(src.turns[0].body.text,load('pair6').items.find(x=>x.key==='K3').first);const dataRoot=join(temp,'checks',tag);assert(!existsSync(dataRoot));mkdirSync(dataRoot,{recursive:true});let calls=0;
+const app=await startServer({...config.options,port:0,dataRoot,enableTitleGeneration:false,modelClient:{defaultSelection:{provider:'deepseek-official',model:'deepseek-flash',reasoningEffort:'high'},async chat(messages){calls++;assert.equal(calls,1,'archived candidate should compile without repair call');assert.equal(messages.at(-1).content,src.turns[0].body.text);return {content:first.content,usage:{total_tokens:first.tokens}}}}});
+const row={tag,source:src.tag,sourceRevision:src.revision,archivedFirstCall:first.hash,archivedPrompt:first.kind,calls:0,liveCalls:0,adopted:false,approved:false,started:new Date().toISOString()};
+try{
+ const req=async(path,body)=>{const res=await fetch(app.baseUrl+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const data=await res.json();assert(res.ok,res.status+' '+JSON.stringify(data).slice(0,300));return data};
+ const project=(await req('/api/projects',{title:'黑白暗房胶卷试验'})).project;row.pid=project.id;
+ const turn=await req(`/api/projects/${project.id}/requirement-space/conversation`,{requestId:'archived-process-regression',intent:'requirements',quickPrototype:true,text:src.turns[0].body.text});
+ row.status=turn.turn.status;row.error=turn.turn.error?.code;row.prompt=turn.turn.result?.meta?.promptVersion;row.readiness=turn.turn.result?.readiness;row.workflow=turn.turn.workflowAnalysis;row.turn=turn.turn.result?.meta;
+ assert.equal(row.status,'prototype',JSON.stringify(turn.turn).slice(0,800));assert.equal(calls,1);
+ const space=readSpaceRecord(app.store.projectDir(project.id)).space;assert(space);row.space=space.id;row.revision=space.revision;row.actions=space.base.model.actions.map(a=>[a.id,a.name]);row.rules=space.base.model.actions.flatMap(a=>(a.guard?.all??[]).map(g=>g?.value?.[0]?.some?.where?.compare??null)).filter(Boolean);
+ const t=await req(`/api/projects/${project.id}/requirement-space/trials`);row.trial={businessCheck:t.businessCheck?.status,flowCheck:t.flowCheck?.status,working:t.working.hash,world:t.worldHash,roles:t.roles?.map(r=>r.name),commands:t.commands?.map(a=>[a.id,a.name,a.inputs.map(i=>[i.id,i.name])])};assert.equal(t.working.hash,space.hash);assert.equal(calls,1);row.calls=calls;row.ok=true;
+}catch(e){row.error=String(e.message).slice(0,500);row.calls=calls;row.ok=false;throw e}finally{row.finished=new Date().toISOString();save(tag,row);await app.close();console.log(tag,row.ok,row.status,row.calls,row.error??'')}
+

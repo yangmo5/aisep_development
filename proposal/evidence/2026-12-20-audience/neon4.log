@@ -1,0 +1,11 @@
+**Issue:** When an existing operation changes (`old && shape(old) !== shape(op)`), the `else` branch replaces `op.sourceRefs` with `[sourceId]`, erasing `old.sourceRefs` from both the operation and its projected capability `basis`.
+
+**Counterexample:**
+1. Source `s1` creates action `op1` (`sourceRefs: ['s1']`), projected to capability `cap1` (`basis: ['s1']`).
+2. Source `s2` adds a guard to `op1` (same stable ID `op1`).
+3. `reconcileOperations(base, next, 's2')` hits `else`, setting `op1.sourceRefs = ['s2']` and rebuilding `cap1` with `basis: ['s2']`, losing `'s1'` even though `s1` still defines the unchanged operation core.
+
+**Minimal fix:** Preserve `old.sourceRefs` on edits:
+```js
+op.sourceRefs = old ? [...new Set([...old.sourceRefs, sourceId])] : [sourceId];
+```

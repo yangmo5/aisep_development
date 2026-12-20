@@ -1,0 +1,283 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+请做代码正确性审查（非安全扫描），检查未接入平台的隔离实验。用户点击生成应用只读，另点按原型整理验收条件才本地起草，不代确认不调用模型。案例每人每周最多两次夜班、锁定班次不能互换，模型生成了锁定和解锁但给了“锁定后拒绝调换”的示例，漏了解锁成功示例，导致无法起草验收。希望由平台通用补一个可撤销布尔动作的试验场景：锁定前的全状态为解锁的期望，再重新锁定一次。不依据试用数据，不降原来的规格门槛，原场景逐条保留，目标是补一个待用户核对的草稿，不算独立验证用户意图。已在隔离目录接到 buildDirectReleaseScenarios 验证该例，错键、空键、改动其他行都被原生校验拒绝。希望找出最有价值的2-3条问题，尤其会不会捏造业务、误补或错误影响旧场景。无足够证据应保留未能起草的原有提示。不求覆盖复杂场景。450中文字以内，给出反例。
+// A missing example is not permission to copy the observed output into an
+// expected result. For a reversible one-record flag, freeze the state BEFORE
+// the known action and check that the inverse restores it exactly. No saved
+// trial data or user approval is read or written by this compiler.
+import {canonicalHash} from '../../identity.mjs';
+import {planLinkedRecords} from './linked-records.mjs';
+import {storedColumn} from './relation-bindings.mjs';
+import {runTrajectory} from '../projectors.mjs';
+
+const one=items=>items.length===1?items[0]:undefined;
+const same=(a,b)=>canonicalHash(a)===canonicalHash(b);
+function flagOf(candidate,action,tables){
+  const input=one(action.inputFields),effect=one(action.effects);
+  if(!input||!effect||input.valueType.kind!=='text')return;
+  const table=one(tables.filter(t=>t.source===effect.fieldId&&t.links.some(l=>
+    l.actionId===action.id&&l.inputId===input.id&&!l.child&&!l.related&&!l.emptyOnly)));
+  const update=effect.value;
+  if(!table||table.filter||update.op!=='map'||update.value.then?.op!=='record')return;
+  const changed=Object.entries(update.value.then.fields).filter(([id,v])=>!(v.op==='get'&&
+    v.record.op==='variable'&&v.record.name===update.as&&v.fieldId===id));
+  const [field,written]=one(changed)??[];
+  const query=candidate.queryModule.queries.find(q=>q.id===table.queryId);
+  if(written?.op!=='literal'||typeof written.value!=='boolean'||!storedColumn(query,field))return;
+  return {store:table.source,field,value:written.value,input:input.id,action,query};
+}
+function prefix(trajectory,i,run,first,back){
+  const steps=trajectory.steps.slice(0,i+1),anchor=steps.at(-1),op=back.action;
+  const actor=one(anchor.actorRoles??[]),id=anchor.input?.[first.input];
+  if(!actor||!anchor.actorId||typeof id!=='string'||!op.allowedRoles.includes(actor)||
+    !back.query.allowedRoles.includes(actor)||steps.some(s=>s.kind!=='action'||!s.input||s.expect?.status!=='allowed'))return;
+  const {before,after}=run.steps[i],{store,field,value}=back;
+  if(!Array.isArray(before[store]))return;
+  const expected=structuredClone(before),selected=one(expected[store].filter(row=>row.id===id));
+  if(!selected||selected[field]!==value)return;
+  selected[field]=first.value;
+  if(!same(expected,after))return;
+  const key=canonicalHash([trajectory.id,anchor.id,op.id]).slice(0,16);
+  const label=/\p{Script=Han}/u.test(first.action.name+op.name)?`系统补例 · ${first.action.name}后${op.name}，恢复原记录`:
+    `System example · ${first.action.name}, then ${op.name}: restore the original record`;
+  const inverse={id:`step.return.${key}.undo`,label:op.name,kind:'action',entityId:op.entityId,actionId:op.id,
+    input:{[back.input]:id},actorRoles:[actor],actorId:anchor.actorId,expect:{status:'allowed',state:structuredClone(before)}};
+  const redo={...structuredClone(anchor),id:`step.return.${key}.redo`,expect:{status:'allowed',state:expected}};
+  return {...structuredClone(trajectory),id:'scenario.return.'+key,name:label,
+    steps:[...steps.map((s,n)=>({...structuredClone(s),id:`step.return.${key}.p${n}`})),inverse,redo]};
+}
+export function reversibleExamples(space,candidate,scenarios){
+  if(space.id!=='space.llm.rules')return [];
+  const covered=new Set(scenarios.flatMap(s=>s.steps.filter(step=>step.kind==='command'&&step.expect?.status==='allowed').map(s=>s.actionId)));
+  if(candidate.model.actions.every(a=>covered.has(a.id)))return [];
+  const tables=planLinkedRecords(candidate,space),result=[],runs=new Map();
+  const flags=candidate.model.actions.map(a=>flagOf(candidate,a,tables)).filter(Boolean);
+  for(const back of flags.filter(f=>!covered.has(f.action.id))){
+    const first=one(flags.filter(f=>f.store===back.store&&f.field===back.field&&f.value!==back.value&&covered.has(f.action.id)));
+    if(!first)continue;
+    for(const trajectory of space.trajectories){
+      const index=trajectory.steps.findIndex(s=>s.actionId===first.action.id&&s.expect?.status==='allowed');
+      if(index<0)continue;
+      if(!runs.has(trajectory.id))runs.set(trajectory.id,runTrajectory(space,candidate,trajectory.id,{includeConstraintFailures:true}));
+      const run=runs.get(trajectory.id);
+      if(run.steps?.[index]?.status!=='allowed')continue;
+      const sample=prefix(trajectory,index,run,first,back);
+      if(!sample)continue;
+      result.push(sample);break;
+    }
+  }
+  return result;
+}
+
+direct-release-compiler.mjs
+/** Preserve declared constraints. Derived state and query probes only check replay consistency. */
+export function buildDirectReleaseScenarios({space, candidate, trajectory, queries = [], acceptanceOf}) {
+  const fields = fieldIdsOf(candidate);
+  const initial = buildInitialState(space, candidate, trajectory);
+  const defaults = candidateDefaults(space, candidate);
+  const initialWorld = {};
+  for (const fieldId of fields) {
+    if (Object.hasOwn(initial, fieldId)) { initialWorld[fieldId] = clone(initial[fieldId]); continue; }
+    if (Object.hasOwn(defaults, fieldId)) { initialWorld[fieldId] = clone(defaults[fieldId]); continue; }
+    throw fail('DIRECT_RELEASE_INITIAL_STATE_REQUIRED',
+      `Field ${fieldId} has no declared default, so an independent scenario cannot declare a total initial world.`, {objectId: fieldId});
+  }
+  // Replay the released trajectory once (commands only) to learn the concrete state the
+  // query probes will observe; that state - not invented data - binds their inputs.
+  const baseProbe = clone(space);
+  const baseTrajectoryId = `${trajectory.id}.direct-release-base`;
+  baseProbe.trajectories = [...list(baseProbe.trajectories), {...clone(trajectory), id: baseTrajectoryId}];
+  const baseRun = runTrajectory(baseProbe, candidate, baseTrajectoryId, {includeConstraintFailures: true});
+  requireMatchingReplay(trajectory, baseRun);
+  const observedWorld = baseRun.steps.length ? baseRun.steps[baseRun.steps.length - 1].after : initialWorld;
+  const querySteps = [],workspaceRows=new Map();
+  const reads=space.id==='space.llm.workspace'?workspaceReads(initialWorld,trajectory,queries,space,candidate.model):null;
+  for (const query of queries) {
+    const granted = [...new Set(list(query.allowedRoles))].sort();
+    const examples=reads?.get(query.id)??[{input:directQueryInputs({query, world:observedWorld})}];
+    // Step identities are global, so each trajectory's query probes carry its own prefix.
+    const prefix = `step.direct.${slug(trajectory.id)}.${slug(query.id)}`;
+    const participant = baseRun.steps.find(s => s.status==='allowed' && s.actorId && s.actorRoles.length===1 && granted.includes(s.actorRoles[0]));
+    const probes=examples.flatMap(e=>e.readers?.map(role=>({...e,role}))??[e]);
+    for(const [i,example] of probes.entries()){
+      const id=i?`${prefix}.other${i}.allowed`:`${prefix}.allowed`;
+      querySteps.push({id, kind:'query',queryId:query.id,
+        actorRoles:example.role?[example.role]:participant?.actorRoles??granted.slice(0,1),
+        actorId:example.role?`actor.${example.role}.reader`:participant?.actorId??(reads&&granted.length?`actor.${granted[0]}.reader`:null),input:clone(example.input)});
+      if(reads)workspaceRows.set(id,example.rowsFor(querySteps.at(-1)));
+    }
+    const [deniedRoles] = denialRolesFor(candidate, query);
+    if (deniedRoles) querySteps.push({id: `${prefix}.refused`, kind: 'query', queryId: query.id,
+      actorRoles: deniedRoles, actorId: null, input: clone(examples[0].input)});
+  }
+  const expectedExample=expectedExampleSteps(space.presentation?.surface,initialWorld,trajectory,querySteps);
+  // Replay a temporary clone so the extra query observations never enter the stored Space.
+  const probe = clone(space);
+  const trajectoryId = `${trajectory.id}.direct-release`;
+  probe.trajectories = [...list(probe.trajectories), {...clone(trajectory), id: trajectoryId,
+    steps: [...list(trajectory.steps).map(step => clone(step)), ...querySteps.map(step => clone(step))]}];
+  const run = runTrajectory(probe, candidate, trajectoryId, {includeConstraintFailures: true});
+  requireMatchingReplay(trajectory, run);
+  const declared = new Map(trajectory.steps.map(step => [step.id, step.expect]));
+  const steps = run.steps.map(step => {
+    const expected = declared.get(step.id);
+    const base = {id: `scenario-${slug(step.id)}`, kind: step.kind === 'query' ? 'query' : 'command',
+      ...(step.kind === 'query' ? {queryId: step.queryId} : {actionId: step.actionId}),
+      actorRoles: [...list(step.actorRoles)], ...(Object.hasOwn(step, 'actorId') ? {actorId: step.actorId} : {}),
+      input: clone(step.input)};
+    if(expectedExample)return {...base,expect:expectedExample(step)};
+    if(reads&&step.kind==='query')return {...base,expect:checkedWorkspaceRead(step,workspaceRows.get(step.id))};
+    if (step.kind === 'query') {
+      return {...base, expect: {status: expected?.status ?? step.status, rows: step.status === 'allowed' ? clone(step.rows) : null,
+        reasonCodes: [...list(step.reasonCodes)], worldUnchanged: true}};
+    }
+    const state = expected?.worldUnchanged ? clone(step.before) : {...clone(step.after), ...clone(expected?.state ?? {})};
+    return {...base, expect: {status: expected?.status ?? step.status, state, reasonCodes: [...list(step.reasonCodes)]}};
+  });
+  const acceptanceIds = [...new Set([...list(candidate.model.actions).map(action => acceptanceOf.get(action.id)),
+    ...queries.map(query => acceptanceOf.get(query.id))].filter(Boolean))];
+  const sourceRefs = [...new Set(list(space.sources).filter(source => !['transcript_archive','environment'].includes(source.kind)).map(source => source.id))];
+  return [{schema: 'aisep-rdl-scenario/2', id: `scenario.direct.${slug(trajectory.id)}`,
+    name: trajectory.name ?? trajectory.id,
+    sourceRefs, acceptanceIds, initialWorld, steps}];
+}
+
+linked-records.mjs
+
+const one=items=>items.length===1?items[0]:null;
+const secret=field=>/credential|password|secret|passcode|密码|口令/iu.test(`${field.id} ${field.name??''}`);
+function updateLink(action,source,field,inputId,query){
+  const update=action.effects.find(e=>e.fieldId===source)?.value;
+  if(update?.op!=='map'|| update.collection.op!=='field'||update.collection.id!==source)return;
+  const branch=update.value;
+  if(branch.op!=='if'||branch.then.op!=='record'||branch.else.op!=='variable'||branch.else.name!==update.as||
+    matchInputs(branch.condition,update.as,[field],action)?.[0]!==inputId)return;
+  const keep=branch.then.fields[field];
+  if(keep?.op!=='get'||keep.fieldId!==field||keep.record.op!=='variable'||keep.record.name!==update.as)return;
+  const changes=Object.entries(branch.then.fields).flatMap(([id,e])=>e.op==='field'&&action.inputFields.some(f=>f.id===e.id)
+    ?[{inputId:e.id,column:storedColumn(query,id)}]:[]).filter(pair=>pair.column);
+  // A native single-flag update has no remaining work if that exact value
+  // is already set. Do not hide actions that also write anything else.
+  const conditions=[];
+  if(action.effects.length===1&&action.inputFields.length===1&&/^action\.work\.(?:set|reset)\d+flag\d+$/u.test(action.id)){
+    const changed=Object.entries(branch.then.fields).filter(([key,v])=>!(v.op==='get'&&v.fieldId===key&&v.record?.op==='variable'&&v.record.name===update.as));
+    const [id,v]=one(changed)??[],column=id&&storedColumn(query,id);
+    if(column&&v?.op==='literal'&&typeof v.value==='boolean')conditions.push({column,operator:'ne',value:v.value});
+  }
+  // Only mandatory comparisons against this exact key can rule out a row.
+  // Unknown expressions still go to the native guard at submission.
+  for(const test of required(action.guard)){
+    const direct=test.op==='get'||test.op==='not';
+    const get=test.op==='get'?test:test.op==='not'?test.arg:test.left;
+    if(get?.op!=='get'||get.record.op!=='only'||keyInputs(get.record.collection,source,[field],action)?.[0]!==inputId)continue;
+    const column=storedColumn(query,get.fieldId);
+    if(!column||secret({id:get.fieldId})||secret({id:column}))continue;
+    if(test.op==='compare'&&test.operator==='eq'&&test.right?.op==='actorId')conditions.push({column,operator:'owner'});
+    else if(direct)conditions.push({column,operator:'eq',value:test.op==='get'});
+    else if(test.op==='compare' && ['eq','ne','gt','gte','lt','lte'].includes(test.operator) && test.right?.op==='literal'
+      && ['string','number','boolean'].includes(typeof test.right.value))conditions.push({column,operator:test.operator,value:test.right.value});
+  }
+  return {actionId:action.id,inputId,changes,...(conditions.length?{conditions}:{})};
+}
+export function planLinkedRecords(candidate,space){
+  const plans=[];
+  for(const query of candidate.queryModule?.queries??[]){
+    if(!query.businessKey){
+      const hierarchy=hierarchyPlan(candidate,space,query);
+      if(hierarchy)plans.push(hierarchy);
+      continue;
+    }
+    const key=one(query.businessKey.columns);
+    if(!key || query.inputFields.length>1 || query.source.op!=='field' || query.projection.op!=='record' ||
+      query.window?.offsetInputId || query.window?.limitInputId)continue;
+    const source=query.source.id,expr=query.projection.fields[key];
+    if(expr?.op!=='get'||expr.record.op!=='variable'||expr.record.name!==query.rowVariable)continue;
+    const field=expr.fieldId,links=[],create=[],parents=new Set(),actors=new Set();
+    for(const action of candidate.model.actions){
+      const added=appendedRecord(action,source);
+      const insert=added && insertion(source,[field],action);
+      if(added)for(const [id,v] of Object.entries(added))if(v.op==='actorId')actors.add(storedColumn(query,id));
+      if(insert){
+        const unique=required(action.guard).find(n=>n.op==='not' && n.arg?.op==='some' && keyInputs(n.arg,source,[field],action)?.[0]===insert.inputId);
+        const input=action.inputFields.find(f=>f.id===insert.inputId);
+        const constraints=required(action.guard).filter(n=>n!==unique && JSON.stringify(n).includes(JSON.stringify(insert.inputId)));
+        const eligible=Boolean(unique) && input?.valueType.kind==='text' && /(?:^id$|[_\-.]id$|Id$|ID$)/u.test(field);
+        const incidental=eligible && incidentalRecordKey({model:candidate.model,action,key:field,input,added,constraints});
+        create.push({...insert,auto:eligible&&(!constraints.length||incidental),...(incidental?{incidental:true}:{})});
+      }
+      const inputId=lookupFor(query,action)?.[0].inputId;
+      if(!inputId || inputId===insert?.inputId)continue;
+      if(added){
+        const linked=one(Object.entries(added).filter(([,e])=>e.op==='field' && e.id===inputId));
+        const column=linked && storedColumn(query,linked[0]);
+        if(!column || column===key)continue;
+        links.push({actionId:action.id,inputId,child:true});parents.add(column);
+      }else{
+        const link=updateLink(action,source,field,inputId,query);
+        if(link)links.push(link);
+        else if(emptyParentRemoval(action,query,candidate.queryModule.queries))links.push({actionId:action.id,inputId,emptyOnly:true});
+        else if(!action.effects.some(e=>e.fieldId===source)){
+          const written=action.effects.flatMap(e=>Object.entries(appendedRecord(action,e.fieldId)??{})
+            .filter(([,f])=>f.op==='field'&&f.id===inputId).map(([column])=>({store:e.fieldId,column})));
+          if(written.length===1)links.push({actionId:action.id,inputId,related:written[0]});
+        }
+      }
+    }
+    const filter=one(query.inputFields)?.id;
+    const condition=filter && one(required(query.predicate).filter(n=>n.op==='compare'&&n.operator==='eq' &&
+      n.left.op==='get' && n.left.record.op==='variable' && n.left.record.name===query.rowVariable &&
+      n.right.op==='field' && n.right.id===filter));
+    const parent=condition?storedColumn(query,condition.left.fieldId):one([...parents]);
+    plans.push({queryId:query.id,key,create,links,parent,actorColumn:one([...actors]),ordered:Boolean(query.orderBy?.length),
+      source,filter,filterField:condition?.left.fieldId});
+  }
+  return plans.filter(p=>!p.filter).map(plan=>{
+    const related=plans.filter(child=>child.filter && child.parent && child.filterField && plan.links.some(link=>
+      link.related?.store===child.source && link.related.column===child.filterField &&
+      child.create.some(c=>c.actionId===link.actionId && c.inputId!==link.inputId)));
+    const scoped=scopedRelations(candidate,plan);
+    return {...plan,links:[...plan.links,...scoped.links],related:[...related,...scoped.related]};
+  });
+}
+expectation-evidence.mjs
+}
+
+export function requireMatchingReplay(trajectory, replay, scope = null) {
+  if (replay.error) throw fail('DIRECT_RELEASE_TRAJECTORY_FAILED', 'The native trajectory replay failed.', {error:replay.error});
+  if (replay.expectations.status === 'not_applicable') return;
+  for (const check of replay.expectations.checks) {
+    const declared = trajectory.steps.find(step => step.id === check.stepId);
+    if (!declared || (scope && !scope.has(operation(declared)))) continue;
+    const actual = replay.steps.find(step => step.id === check.stepId);
+    const expectedRoles = Array.isArray(declared.actorRoles) ? declared.actorRoles : null;
+    const wrongRole = expectedRoles && !same(roles(expectedRoles), roles(list(actual?.actorRoles)));
+    if (check.passed && !wrongRole) continue;
+    const reasons = ['matchedState','matchedRow','matchedNotices','unchanged'].filter(name => check[name] === false);
+    if (wrongRole) reasons.push('ROLE_MISMATCH');
+    if (check.expected.status !== check.actualStatus) reasons.push('STATUS_MISMATCH');
+    throw fail('DIRECT_RELEASE_EXPECTATION_CONFLICT', 'Replay contradicts a declared expectation.', {
+      trajectoryId:trajectory.id, stepId:check.stepId, expectedStatus:check.expected.status, observedStatus:check.actualStatus,
+      actorRoles:actual?.actorRoles ?? [], expectedRoles, unchanged:check.unchanged, reasons,
+      changedFields:actual ? observeStep(actual).changedFields : null});
+  }
+}
+
+export function checkScopedTrajectories({space, candidate, handoff}) {
+  const scope = new Set(list(handoff.specification.scenarios).flatMap(scenario => list(scenario.steps).map(operation)));
+  for (const trajectory of list(space.trajectories)) {
+    if (!trajectory.steps.some(step => step.expect && scope.has(operation(step)))) continue;
+    requireMatchingReplay(trajectory, runTrajectory(space, candidate, trajectory.id, {includeConstraintFailures:true}), scope);
+  }
+}
+
+function sourcesFor(space, specification, scenario, step) {
+  const ids = new Set();
+  for (const plan of list(specification.semanticPlans)) {
+    if (list(plan.mappings).some(mapping => mapping.objectId === operation(step) &&
+      list(mapping.acceptanceIds).some(id => list(scenario.acceptanceIds).includes(id)) &&
+      (!list(mapping.observationIds).length || mapping.observationIds.includes(step.id) || mapping.observationIds.includes(operation(step))))) {
+      for (const id of list(plan.obligationIds)) ids.add(id);
+    }
+  }
+  const ledger = space.sourceLedger;
+  return [...ids].flatMap(obligationId => {
+    const obligation = ledger?.obligations.find(item => item.id === obligationId);

@@ -1,0 +1,72 @@
+{
+  "tag": "repeat-N2",
+  "key": "N2",
+  "dataset": "holdout",
+  "archive": "live",
+  "mode": "unified",
+  "from": null,
+  "spent": {
+    "ms": 0,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "0c4e13dbdd19da25791cdc4008b52b4103fdf8d2635e1841c610a1f4c15879b9",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T04:38:23.783Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "做个本场乐队歌单，往末尾加歌名、主唱和快歌或慢歌，可删歌，但不许两首慢歌挨着。"
+      },
+      "status": "blocked",
+      "requestId": "first.test",
+      "code": "WORKFLOW_DEADLINE_EXCEEDED",
+      "ms": 180015
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "0d87cc55dd10e8c85e9f924e3fb92cced64d8c6c7df1ada38018800adc856904",
+      "kind": "Act as the person responsible for the business outcome before selecting any implem",
+      "tag": "workflow.v2.1",
+      "tokens": 30574,
+      "content": "{\n  \"rules\": {\n    \"title\": \"本场乐队歌单\",\n    \"summary\": \"在歌单末尾追加歌曲，记录歌名、主唱和快慢，可删除歌曲，并始终禁止两首慢歌相邻。\",\n    \"roles\": [\"乐队成员\"],\n    \"tables\": [\n      {\n        \"key\": \"songs\",\n        \"label\": \"歌曲\",\n        \"fields\": [\n          { \"key\": \"songName\", \"label\": \"歌名\", \"type\": \"text\", \"default\": \"\" },\n          { \"key\": \"singer\", \"label\": \"主唱\", \"type\": \"text\", \"default\": \"\" },\n          { \"key\": \"speed\", \"label\": \"快歌或慢歌\", \"type\": \"text\", \"default\": \"\" },\n          { \"key\": \"prev\", \"label\": \"上一首\", \"type\": \"text\", \"default\": \"\" }\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"append\",\n        \"label\": \"往末尾加歌\",\n        \"roles\": [\"乐队成员\"],\n        \"inputs\": [\n          { \"key\": \"songName\", \"label\": \"歌名\", \"type\": \"text\" },\n          { \"key\": \"singer\", \"label\": \"主唱\", \"type\": \"text\" },\n          { \"key\": \"speed\", \"label\": \"快歌或慢歌\", \"type\": \"text\" }\n        ],\n        \"checks\": [\n          { \"when\": \"nonBlank(songName)\", \"message\": \"歌名不能为空\" },\n          { \"when\": \"nonBlank(singer)\", \"message\": \"主唱不能为空\" },\n          { \"when\": \"speed == '快歌' || speed == '慢歌'\", \"message\": \"快歌或慢歌只能填快歌或慢歌\" }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"songs\",\n            \"values\": {\n              \"songName\": \"songName\",\n              \"singer\": \"singer\",\n              \"speed\": \"speed\",\n              \"prev\": \"if(count(songs) == 0, '', find(songs, r => !exists(songs, s => s.prev == r.id)).id)\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"deleteSong\",\n        \"label\": \"删歌\",\n        \"roles\": [\"乐队成员\"],\n        \"inputs\": [\n          { \"key\": \"songId\", \"label\": \"要删的歌曲\", \"type\": \"text\", \"ref\": \"songs\" }\n        ],\n        \"checks\": [\n          { \"when\": \"exists(songs, r => r.id == songId)\", \"message\": \"请选择一首存在的歌曲\" }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"songs\",\n            \"where\": \"prev == songId || (id == songId && !exists(songs, s => s.prev == songId))\",\n            \"set\": {\n              \"prev\": \"if(prev == songId, find(songs, r => r.id == songId).prev, prev)\"\n            }\n          },\n          {\n            \"op\": \"delete\",\n            \"table\": \"songs\",\n            \"where\": \"id == songId\"\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"noAdjacentSlow\",\n        \"label\": \"不能有两首慢歌相邻\",\n        \"when\": \"every(songs, r => !(r.speed == '慢歌' && exists(songs, s => s.id == r.prev && s.speed == '慢歌')))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"完整流程\",\n        \"steps\": [\n          {\n            \"action\": \"append\",\n            \"actor\": \"阿青\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s1\", \"songName\": \"开场\", \"singer\": \"阿青\", \"speed\": \"快歌\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"append\",\n            \"actor\": \"小北\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s2\", \"songName\": \"月光\", \"singer\": \"小北\", \"speed\": \"慢歌\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"append\",\n            \"actor\": \"阿青\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s3\", \"songName\": \"心跳\", \"singer\": \"阿青\", \"speed\": \"快歌\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"deleteSong\",\n            \"actor\": \"小北\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"songId\": \"s2\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"append\",\n            \"actor\": \"阿青\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s4\", \"songName\": \"终场\", \"singer\": \"小北\", \"speed\": \"慢歌\" },\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"删除夹在两首慢歌之间的快歌\",\n        \"steps\": [\n          {\n            \"action\": \"append\",\n            \"actor\": \"阿青\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s1\", \"songName\": \"月光\", \"singer\": \"小北\", \"speed\": \"慢歌\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"append\",\n            \"actor\": \"小北\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s2\", \"songName\": \"心跳\", \"singer\": \"阿青\", \"speed\": \"快歌\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"append\",\n            \"actor\": \"阿青\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"id\": \"s3\", \"songName\": \"晚风\", \"singer\": \"小北\", \"speed\": \"慢歌\" },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"deleteSong\",\n            \"actor\": \"小北\",\n            \"role\": \"乐队成员\",\n            \"input\": { \"songId\": \"s2\" },\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 127021
+    },
+    {
+      "n": 2,
+      "hash": "436cf5086dbdb558752961199b288885e600c8c55c4ae9ac02e9309585aff2ab",
+      "kind": "Repair one invalid project declaration, not the request. Treat every supplied fiel",
+      "tag": "workflow.v2.2",
+      "error": "bad-response",
+      "ms": 52878
+    }
+  ],
+  "approved": false,
+  "liveCalls": 2,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_fbf0a9",
+  "ms": 180017,
+  "knownTokens": 30574,
+  "combined": {
+    "ms": 180017,
+    "tokens": 30574,
+    "calls": 2
+  }
+}

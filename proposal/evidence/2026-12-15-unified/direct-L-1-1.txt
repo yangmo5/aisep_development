@@ -1,0 +1,905 @@
+这是更新后的完整 HTML 文件，展位列表中每个展位卡片都会显示各自的参展作品数量。
+```html
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>书展展位与参展作品登记</title>
+<style>
+  :root{
+    --bg:#f4f1ea;
+    --panel:#fffdf8;
+    --ink:#22303a;
+    --muted:#6b7a83;
+    --line:#e6e0d4;
+    --brand:#2f6b5e;
+    --brand-dark:#22524a;
+    --accent:#c08a2e;
+    --danger:#b5442f;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:var(--bg);
+    color:var(--ink);
+    min-height:100vh;
+    padding-bottom:40px;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{
+    display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;
+    padding:16px 24px;
+    background:linear-gradient(135deg,#2f6b5e,#1f4a42);
+    color:#fff;
+    box-shadow:0 2px 16px rgba(0,0,0,.14);
+    position:sticky;top:0;z-index:30;
+  }
+  .brand{display:flex;align-items:center;gap:12px;min-width:0;}
+  .logo{
+    width:42px;height:42px;border-radius:12px;flex:none;
+    background:rgba(255,255,255,.16);
+    display:grid;place-items:center;font-size:20px;font-weight:700;
+  }
+  .brand h1{font-size:18px;margin:0;letter-spacing:.5px;}
+  .brand .sub{margin:3px 0 0;font-size:12px;opacity:.78;}
+  .role-box{display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:12px;}
+  .role-box .role-row{display:flex;align-items:center;gap:8px;}
+  .role-box label{opacity:.8;font-size:12px;white-space:nowrap;}
+  .role-box select{
+    background:rgba(255,255,255,.16);
+    color:#fff;
+    border:1px solid rgba(255,255,255,.4);
+    border-radius:10px;
+    padding:7px 10px;
+    font-size:13px;
+    font-family:inherit;
+    cursor:pointer;
+    outline:none;
+  }
+  .role-box select option{color:#22303a;background:#fff;}
+  .role-desc{opacity:.78;font-size:11px;}
+
+  /* ---------- 主体 ---------- */
+  main{
+    display:grid;
+    grid-template-columns:360px 1fr;
+    gap:18px;
+    padding:18px 24px;
+    max-width:1380px;
+    margin:0 auto;
+    align-items:start;
+  }
+  @media (max-width:900px){
+    main{grid-template-columns:1fr;padding:14px;gap:14px;}
+    .topbar{padding:14px;}
+  }
+
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:16px;
+    padding:14px;
+    box-shadow:0 1px 3px rgba(34,48,58,.05);
+  }
+  .panel-head{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;
+  }
+  .panel-head h2{font-size:15px;margin:0;display:flex;align-items:center;gap:8px;}
+  .count{
+    background:#efe9dc;color:var(--muted);border-radius:999px;
+    padding:1px 9px;font-size:12px;font-weight:600;
+  }
+
+  /* ---------- 按钮 ---------- */
+  .btn{
+    border:none;border-radius:10px;padding:8px 14px;font-size:13px;
+    cursor:pointer;font-family:inherit;transition:.15s;white-space:nowrap;
+  }
+  .btn.primary{background:var(--brand);color:#fff;}
+  .btn.primary:hover:not(:disabled){background:var(--brand-dark);}
+  .btn.ghost{background:#efe9dc;color:#3c4a53;}
+  .btn.ghost:hover:not(:disabled){background:#e4dcca;}
+  .btn:disabled{opacity:.42;cursor:not-allowed;}
+
+  .mini{
+    font-size:11px;padding:3px 9px;border-radius:7px;border:1px solid #e0d9cb;
+    background:#fff;color:#4a5a63;cursor:pointer;font-family:inherit;transition:.15s;
+  }
+  .mini:hover:not(:disabled){background:#f3efe4;}
+  .mini:disabled{opacity:.4;cursor:not-allowed;}
+  .mini.danger:hover:not(:disabled){color:var(--danger);border-color:#e8c4bb;background:#fdf1ee;}
+
+  /* ---------- 展位列表 ---------- */
+  .booth-list{
+    display:flex;flex-direction:column;gap:10px;
+    max-height:calc(100vh - 250px);overflow-y:auto;padding-right:4px;
+  }
+  @media (max-width:900px){ .booth-list{max-height:none;} }
+  .booth-list::-webkit-scrollbar{width:6px;}
+  .booth-list::-webkit-scrollbar-thumb{background:#ddd6c6;border-radius:6px;}
+
+  .booth-card{
+    border:1px solid var(--line);border-radius:12px;padding:11px 12px;
+    cursor:pointer;background:#fff;transition:.15s;
+  }
+  .booth-card:hover{border-color:#bfd4cd;box-shadow:0 2px 10px rgba(47,107,94,.10);}
+  .booth-card.active{border-color:var(--brand);background:#f0f7f4;box-shadow:0 0 0 2px rgba(47,107,94,.14);}
+  .booth-card.all{background:#fbf8f0;}
+  .booth-card.all.active{background:#f0f7f4;}
+  .booth-main{display:flex;align-items:center;gap:8px;}
+  .booth-code{
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:12px;font-weight:700;color:var(--brand);background:#e7f1ed;
+    padding:2px 7px;border-radius:6px;white-space:nowrap;flex:none;
+  }
+  .booth-name{font-size:14px;font-weight:600;word-break:break-all;flex:1;min-width:0;}
+  .work-count{
+    margin-left:auto;flex:none;
+    font-size:11px;font-weight:600;line-height:1.6;
+    color:var(--brand);background:#e7f1ed;
+    border-radius:999px;padding:2px 9px;white-space:nowrap;
+  }
+  .work-count.zero{color:#98a2a8;background:#f0ece2;}
+  .booth-meta{font-size:12px;color:var(--muted);margin-top:6px;}
+  .booth-note{font-size:12px;color:#98a2a8;margin-top:4px;white-space:pre-wrap;word-break:break-all;}
+  .booth-foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:8px;}
+  .badge{font-size:11px;color:#8a6a1f;background:#f8efd9;border-radius:999px;padding:2px 9px;white-space:nowrap;}
+  .booth-actions{display:flex;gap:6px;}
+  .booth-foot .booth-actions{margin-left:auto;}
+
+  /* ---------- 筛选条 ---------- */
+  .filter-bar{
+    display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;
+    font-size:12px;color:var(--muted);
+  }
+  .filter-chip{
+    background:#e7f1ed;color:var(--brand);border-radius:999px;
+    padding:4px 11px;font-weight:600;font-size:12px;
+  }
+
+  /* ---------- 作品列表 ---------- */
+  .work-list{display:flex;flex-direction:column;gap:10px;}
+  .work-card{
+    border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff;
+    transition:.15s;
+  }
+  .work-card:hover{border-color:#d8d2c4;box-shadow:0 2px 10px rgba(34,48,58,.06);}
+  .work-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;}
+  .work-title{font-size:14px;font-weight:600;word-break:break-all;}
+  .cat{
+    font-size:11px;color:var(--brand);background:#e7f1ed;border-radius:999px;
+    padding:2px 9px;white-space:nowrap;
+  }
+  .work-meta{font-size:12px;color:var(--muted);margin-top:6px;word-break:break-all;}
+  .work-foot{
+    display:flex;align-items:center;justify-content:space-between;
+    margin-top:9px;gap:8px;flex-wrap:wrap;
+  }
+  .booth-tag{
+    font-size:11px;color:#5c6a72;background:#f4f1ea;border:1px solid var(--line);
+    border-radius:999px;padding:2px 9px;cursor:pointer;transition:.15s;
+  }
+  .booth-tag:hover{background:#e7f1ed;color:var(--brand);border-color:#bfd4cd;}
+
+  .empty{
+    text-align:center;color:#9aa5ac;font-size:13px;line-height:1.8;
+    padding:28px 14px;border:1px dashed #e0d9cb;border-radius:12px;background:#fcfaf4;
+  }
+  .empty.small{padding:16px 12px;font-size:12px;margin-top:8px;}
+
+  /* ---------- 弹窗 ---------- */
+  .modal-backdrop{
+    position:fixed;inset:0;background:rgba(20,30,36,.45);
+    display:none;align-items:center;justify-content:center;padding:20px;z-index:60;
+    backdrop-filter:blur(2px);
+  }
+  .modal-backdrop.show{display:flex;}
+  .modal{
+    background:var(--panel);border-radius:18px;width:min(470px,100%);
+    max-height:90vh;overflow:auto;box-shadow:0 24px 60px rgba(0,0,0,.28);
+    animation:pop .16s ease-out;
+  }
+  @keyframes pop{from{transform:translateY(10px) scale(.98);opacity:0;}to{transform:none;opacity:1;}}
+  .modal-head{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:16px 18px 8px;
+  }
+  .modal-head h3{margin:0;font-size:16px;}
+  .icon-btn{
+    border:none;background:transparent;font-size:15px;color:#8a949b;
+    cursor:pointer;padding:5px 9px;border-radius:8px;font-family:inherit;
+  }
+  .icon-btn:hover{background:#f0ece2;}
+  .modal-body{padding:6px 18px 18px;display:flex;flex-direction:column;gap:12px;}
+  .field{display:flex;flex-direction:column;gap:5px;}
+  .field-label{font-size:12px;color:#5c6a72;font-weight:600;}
+  .field-label em{color:var(--danger);font-style:normal;}
+  .field input,.field select,.field textarea{
+    font-family:inherit;font-size:13px;padding:9px 11px;border-radius:10px;
+    border:1px solid #ded7c8;background:#fff;color:var(--ink);width:100%;
+    transition:.15s;resize:vertical;
+  }
+  .field input:focus,.field select:focus,.field textarea:focus{
+    outline:none;border-color:var(--brand);box-shadow:0 0 0 3px rgba(47,107,94,.12);
+  }
+  .field input.invalid,.field select.invalid,.field textarea.invalid{
+    border-color:var(--danger);box-shadow:0 0 0 3px rgba(181,68,47,.10);
+  }
+  .field-err{font-size:11px;color:var(--danger);min-height:0;line-height:1.2;}
+  .modal-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px;}
+
+  /* ---------- 提示 ---------- */
+  .toast{
+    position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);
+    background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;
+    font-size:13px;opacity:0;pointer-events:none;transition:.22s;z-index:90;
+    box-shadow:0 8px 24px rgba(0,0,0,.22);
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0);}
+  .toast.err{background:var(--danger);}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">书</div>
+    <div>
+      <h1>书展展位登记台</h1>
+      <p class="sub">登记展位 · 录入每个展位的参展作品 · 点击展位只看它的作品</p>
+    </div>
+  </div>
+  <div class="role-box">
+    <div class="role-row">
+      <label for="roleSelect">模拟角色</label>
+      <select id="roleSelect"></select>
+    </div>
+    <div class="role-desc" id="roleDesc"></div>
+  </div>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="panel-head">
+      <h2>展位 <span class="count" id="boothCount">0</span></h2>
+      <button class="btn primary" id="addBoothBtn" type="button">＋ 登记展位</button>
+    </div>
+    <div class="booth-list" id="boothList"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>参展作品 <span class="count" id="workCount">0</span></h2>
+      <button class="btn primary" id="addWorkBtn" type="button">＋ 登记作品</button>
+    </div>
+    <div class="filter-bar" id="filterBar"></div>
+    <div class="work-list" id="workList"></div>
+  </section>
+</main>
+
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal" id="modal" role="dialog" aria-modal="true"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ===================== 常量 ===================== */
+  const KEY = 'bookfair_registry_v1';
+  const CATEGORIES = ['文学', '艺术', '少儿', '科技', '教育', '生活', '古籍', '其他'];
+  const ROLES = {
+    admin:  { label: '管理员', desc: '可新增、编辑、删除展位与作品' },
+    staff:  { label: '登记员', desc: '可新增与编辑，不可删除' },
+    viewer: { label: '访客',   desc: '仅可浏览查看' }
+  };
+
+  /* ===================== 状态 ===================== */
+  let state = { booths: [], works: [], role: 'admin' };
+  let selectedBoothId = null;
+
+  const $ = function (id) { return document.getElementById(id); };
+
+  /* ===================== 工具 ===================== */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function uid(p) {
+    return p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  let toastTimer = null;
+  function toast(msg, type) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.className = 'toast show' + (type === 'err' ? ' err' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2200);
+  }
+
+  /* ===================== 权限 ===================== */
+  const can = {
+    create: function () { return state.role === 'admin' || state.role === 'staff'; },
+    edit:   function () { return state.role === 'admin' || state.role === 'staff'; },
+    del:    function () { return state.role === 'admin'; }
+  };
+
+  /* ===================== 存储 ===================== */
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (Array.isArray(d.booths)) state.booths = d.booths;
+      if (Array.isArray(d.works)) state.works = d.works;
+      if (ROLES[d.role]) state.role = d.role;
+      if (d.selectedBoothId && state.booths.some(function (b) { return b.id === d.selectedBoothId; })) {
+        selectedBoothId = d.selectedBoothId;
+      }
+    } catch (e) {
+      console.warn('读取本地数据失败', e);
+    }
+  }
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        booths: state.booths,
+        works: state.works,
+        role: state.role,
+        selectedBoothId: selectedBoothId
+      }));
+    } catch (e) {
+      console.warn('保存本地数据失败', e);
+    }
+  }
+
+  /* ===================== 渲染：角色 ===================== */
+  function initRoleSelect() {
+    const sel = $('roleSelect');
+    sel.innerHTML = Object.keys(ROLES).map(function (k) {
+      return '<option value="' + k + '">' + esc(ROLES[k].label) + '</option>';
+    }).join('');
+    sel.value = state.role;
+    sel.addEventListener('change', function () {
+      state.role = sel.value;
+      save();
+      render();
+      toast('已切换角色：' + ROLES[state.role].label);
+    });
+  }
+
+  function renderRole() {
+    const sel = $('roleSelect');
+    if (sel.value !== state.role) sel.value = state.role;
+    $('roleDesc').textContent = ROLES[state.role].desc;
+    $('addBoothBtn').disabled = !can.create();
+    $('addWorkBtn').disabled = !can.create();
+  }
+
+  /* ===================== 渲染：展位 ===================== */
+  function renderBooths() {
+    const list = $('boothList');
+    $('boothCount').textContent = state.booths.length;
+
+    let html = '<div class="booth-card all' + (selectedBoothId === null ? ' active' : '') + '" data-all="1">' +
+      '<div class="booth-main">' +
+        '<span class="booth-code">全部</span>' +
+        '<span class="booth-name">查看所有展位的作品</span>' +
+        '<span class="work-count' + (state.works.length ? '' : ' zero') + '" title="全部展位共 ' + state.works.length + ' 件作品">' +
+          state.works.length + ' 件作品' +
+        '</span>' +
+      '</div>' +
+      '</div>';
+
+    if (state.booths.length === 0) {
+      html += '<div class="empty small">还没有登记展位<br>点击右上角「登记展位」开始</div>';
+    }
+
+    state.booths.forEach(function (b) {
+      const count = state.works.filter(function (w) { return w.boothId === b.id; }).length;
+      html += '<div class="booth-card' + (selectedBoothId === b.id ? ' active' : '') + '" data-id="' + esc(b.id) + '">' +
+        '<div class="booth-main">' +
+          '<span class="booth-code">' + esc(b.code) + '</span>' +
+          '<span class="booth-name">' + esc(b.name) + '</span>' +
+          '<span class="work-count' + (count ? '' : ' zero') + '" title="该展位共 ' + count + ' 件作品">' +
+            count + ' 件作品' +
+          '</span>' +
+        '</div>' +
+        '<div class="booth-meta">' +
+          (b.area ? esc(b.area) : '未填展区') +
+          (b.owner ? ' · 负责人 ' + esc(b.owner) : '') +
+        '</div>' +
+        (b.note ? '<div class="booth-note">' + esc(b.note) + '</div>' : '') +
+        '<div class="booth-foot">' +
+          '<span class="booth-actions">' +
+            '<button type="button" class="mini" data-act="edit" data-id="' + esc(b.id) + '"' +
+              (can.edit() ? '' : ' disabled title="当前角色无编辑权限"') + '>编辑</button>' +
+            '<button type="button" class="mini danger" data-act="del" data-id="' + esc(b.id) + '"' +
+              (can.del() ? '' : ' disabled title="当前角色无删除权限"') + '>删除</button>' +
+          '</span>' +
+        '</div>' +
+      '</div>';
+    });
+
+    list.innerHTML = html;
+  }
+
+  /* ===================== 渲染：筛选条 ===================== */
+  function renderFilter() {
+    const bar = $('filterBar');
+    const sel = selectedBoothId
+      ? state.booths.find(function (b) { return b.id === selectedBoothId; })
+      : null;
+
+    if (sel) {
+      bar.innerHTML =
+        '<span class="filter-chip">只看展位 ' + esc(sel.code) + ' ' + esc(sel.name) + '</span>' +
+        '<button type="button" class="mini" data-clear>查看全部展位</button>';
+    } else {
+      bar.innerHTML =
+        '<span class="filter-chip">全部展位</span>' +
+        '<span>点击左侧展位，可只看该展位的作品</span>';
+    }
+  }
+
+  /* ===================== 渲染：作品 ===================== */
+  function visibleWorks() {
+    if (!selectedBoothId) return state.works.slice();
+    return state.works.filter(function (w) { return w.boothId === selectedBoothId; });
+  }
+
+  function renderWorks() {
+    const list = $('workList');
+    const works = visibleWorks().slice().reverse();
+    const sel = selectedBoothId
+      ? state.booths.find(function (b) { return b.id === selectedBoothId; })
+      : null;
+
+    $('workCount').textContent = works.length;
+
+    if (works.length === 0) {
+      if (state.booths.length === 0) {
+        list.innerHTML = '<div class="empty">还没有展位与作品<br>先在左侧点击「登记展位」，再为展位添加参展作品</div>';
+      } else if (sel) {
+        list.innerHTML = '<div class="empty">展位「' + esc(sel.code) + ' ' + esc(sel.name) + '」还没有参展作品<br>点击右上角「登记作品」添加</div>';
+      } else {
+        list.innerHTML = '<div class="empty">还没有登记参展作品<br>点击右上角「登记作品」开始</div>';
+      }
+      return;
+    }
+
+    list.innerHTML = works.map(function (w) {
+      const b = state.booths.find(function (x) { return x.id === w.boothId; });
+      const boothLabel = b ? (b.code + ' ' + b.name) : '（展位已删除）';
+
+      const parts = [];
+      if (w.author) parts.push('作者：' + esc(w.author));
+      if (w.isbn) parts.push('ISBN：' + esc(w.isbn));
+      if (w.copies !== null && w.copies !== undefined && w.copies !== '') {
+        parts.push('册数：' + esc(w.copies) + ' 册');
+      }
+
+      return '<div class="work-card">' +
+        '<div class="work-head">' +
+          '<span class="work-title">' + esc(w.title) + '</span>' +
+          '<span class="cat">' + esc(w.category || '未分类') + '</span>' +
+        '</div>' +
+        (parts.length ? '<div class="work-meta">' + parts.join(' · ') + '</div>' : '') +
+        '<div class="work-foot">' +
+          '<span class="booth-tag" data-jump="' + esc(w.boothId) + '">展位 ' + esc(boothLabel) + '</span>' +
+          '<span class="booth-actions">' +
+            '<button type="button" class="mini" data-wact="edit" data-id="' + esc(w.id) + '"' +
+              (can.edit() ? '' : ' disabled title="当前角色无编辑权限"') + '>编辑</button>' +
+            '<button type="button" class="mini danger" data-wact="del" data-id="' + esc(w.id) + '"' +
+              (can.del() ? '' : ' disabled title="当前角色无删除权限"') + '>删除</button>' +
+          '</span>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  /* ===================== 总渲染 ===================== */
+  function render() {
+    renderRole();
+    renderBooths();
+    renderFilter();
+    renderWorks();
+  }
+
+  /* ===================== 弹窗表单 ===================== */
+  function fieldHtml(f, value) {
+    const val = (value === undefined || value === null) ? '' : value;
+    let control;
+
+    if (f.type === 'textarea') {
+      control = '<textarea name="' + f.key + '" rows="2" placeholder="' + esc(f.placeholder || '') + '">' +
+        esc(val) + '</textarea>';
+    } else if (f.type === 'select') {
+      control = '<select name="' + f.key + '">' + (f.options || []).map(function (o) {
+        const selected = String(o.value) === String(val) ? ' selected' : '';
+        return '<option value="' + esc(o.value) + '"' + selected + '>' + esc(o.label) + '</option>';
+      }).join('') + '</select>';
+    } else {
+      const extras = [];
+      if (f.min !== undefined && f.min !== null) extras.push('min="' + f.min + '"');
+      if (f.maxlength !== undefined && f.maxlength !== null) extras.push('maxlength="' + f.maxlength + '"');
+      control = '<input type="' + (f.type || 'text') + '" name="' + f.key + '" value="' + esc(val) +
+        '" placeholder="' + esc(f.placeholder || '') + '" ' + extras.join(' ') + '>';
+    }
+
+    return '<label class="field">' +
+      '<span class="field-label">' + esc(f.label) + (f.required ? ' <em>*</em>' : '') + '</span>' +
+      control +
+      '<span class="field-err" data-err="' + f.key + '"></span>' +
+      '</label>';
+  }
+
+  function closeModal() {
+    $('modalBackdrop').classList.remove('show');
+    $('modal').innerHTML = '';
+  }
+
+  function openForm(opts) {
+    const modal = $('modal');
+    const fields = opts.fields || [];
+    const values = opts.values || {};
+
+    modal.innerHTML =
+      '<div class="modal-head">' +
+        '<h3>' + esc(opts.title) + '</h3>' +
+        '<button type="button" class="icon-btn" data-close aria-label="关闭">✕</button>' +
+      '</div>' +
+      '<form class="modal-body" id="modalForm" novalidate>' +
+        fields.map(function (f) { return fieldHtml(f, values[f.key]); }).join('') +
+        '<div class="modal-foot">' +
+          '<button type="button" class="btn ghost" data-close>取消</button>' +
+          '<button type="submit" class="btn primary">' + esc(opts.submitText || '保存') + '</button>' +
+        '</div>' +
+      '</form>';
+
+    $('modalBackdrop').classList.add('show');
+
+    const form = $('modalForm');
+    modal.querySelectorAll('[data-close]').forEach(function (btn) {
+      btn.addEventListener('click', closeModal);
+    });
+
+    const first = form.querySelector('input, select, textarea');
+    if (first) setTimeout(function () { first.focus(); }, 30);
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+
+      const data = {};
+      const errors = {};
+
+      fields.forEach(function (f) {
+        const el = form.querySelector('[name="' + f.key + '"]');
+        const errEl = form.querySelector('[data-err="' + f.key + '"]');
+        if (errEl) errEl.textContent = '';
+        if (el) el.classList.remove('invalid');
+
+        let raw = el ? (el.value || '').trim() : '';
+        let v;
+
+        if (f.type === 'number') {
+          if (raw === '') {
+            v = null;
+          } else {
+            v = Number(raw);
+            if (!isFinite(v) || v < 0) errors[f.key] = '请输入不小于 0 的数字';
+          }
+        } else {
+          v = raw;
+        }
+
+        if (f.required && (v === null || v === '')) {
+          errors[f.key] = '此项必填';
+        }
+        data[f.key] = v;
+      });
+
+      if (Object.keys(errors).length === 0 && opts.onSubmit) {
+        const res = opts.onSubmit(data);
+        if (res && Object.keys(res).length) {
+          Object.keys(res).forEach(function (k) { errors[k] = res[k]; });
+        }
+      }
+
+      const keys = Object.keys(errors);
+      if (keys.length) {
+        keys.forEach(function (k) {
+          const errEl = form.querySelector('[data-err="' + k + '"]');
+          if (errEl) errEl.textContent = errors[k];
+          const el = form.querySelector('[name="' + k + '"]');
+          if (el) el.classList.add('invalid');
+        });
+        const el = form.querySelector('[name="' + keys[0] + '"]');
+        if (el) el.focus();
+        return;
+      }
+
+      closeModal();
+    });
+  }
+
+  /* ===================== 表单字段定义 ===================== */
+  function boothFields() {
+    return [
+      { key: 'code',  label: '展位号',   type: 'text', required: true, placeholder: '如 A-01', maxlength: 20 },
+      { key: 'name',  label: '展位名称', type: 'text', required: true, placeholder: '如 晨读图书', maxlength: 40 },
+      { key: 'area',  label: '所属展区', type: 'text', placeholder: '如 A区 / 文学馆', maxlength: 30 },
+      { key: 'owner', label: '负责人',   type: 'text', placeholder: '如 张三', maxlength: 30 },
+      { key: 'note',  label: '备注',     type: 'textarea', placeholder: '选填' }
+    ];
+  }
+
+  function workFields() {
+    return [
+      {
+        key: 'boothId', label: '所属展位', type: 'select', required: true,
+        options: state.booths.map(function (b) {
+          return { value: b.id, label: b.code + ' ' + b.name };
+        })
+      },
+      { key: 'title',    label: '作品名称',   type: 'text', required: true, placeholder: '如 小王子', maxlength: 60 },
+      { key: 'author',   label: '作者 / 编者', type: 'text', required: true, placeholder: '如 圣埃克苏佩里', maxlength: 40 },
+      {
+        key: 'category', label: '作品分类', type: 'select',
+        options: CATEGORIES.map(function (c) { return { value: c, label: c }; })
+      },
+      { key: 'isbn',     label: 'ISBN / 书号', type: 'text', placeholder: '选填', maxlength: 30 },
+      { key: 'copies',   label: '参展册数',    type: 'number', placeholder: '选填，如 30', min: 0 }
+    ];
+  }
+
+  /* ===================== 展位操作 ===================== */
+  function addBooth() {
+    if (!can.create()) { toast('当前角色无新增权限', 'err'); return; }
+    openForm({
+      title: '登记展位',
+      fields: boothFields(),
+      submitText: '登记',
+      onSubmit: function (data) {
+        const dup = state.booths.some(function (b) {
+          return String(b.code).toLowerCase() === String(data.code).toLowerCase();
+        });
+        if (dup) return { code: '展位号已存在' };
+        state.booths.push({
+          id: uid('b'),
+          code: data.code,
+          name: data.name,
+          area: data.area,
+          owner: data.owner,
+          note: data.note
+        });
+        save();
+        render();
+        toast('展位已登记');
+        return null;
+      }
+    });
+  }
+
+  function editBooth(id) {
+    const b = state.booths.find(function (x) { return x.id === id; });
+    if (!b) return;
+    if (!can.edit()) { toast('当前角色无编辑权限', 'err'); return; }
+
+    openForm({
+      title: '编辑展位',
+      fields: boothFields(),
+      values: b,
+      submitText: '保存修改',
+      onSubmit: function (data) {
+        const dup = state.booths.some(function (x) {
+          return x.id !== id && String(x.code).toLowerCase() === String(data.code).toLowerCase();
+        });
+        if (dup) return { code: '展位号已存在' };
+        b.code = data.code;
+        b.name = data.name;
+        b.area = data.area;
+        b.owner = data.owner;
+        b.note = data.note;
+        save();
+        render();
+        toast('展位已更新');
+        return null;
+      }
+    });
+  }
+
+  function deleteBooth(id) {
+    if (!can.del()) { toast('当前角色无删除权限', 'err'); return; }
+    const b = state.booths.find(function (x) { return x.id === id; });
+    if (!b) return;
+    const cnt = state.works.filter(function (w) { return w.boothId === id; }).length;
+
+    const msg = cnt > 0
+      ? '删除展位「' + b.code + ' ' + b.name + '」将同时删除该展位的 ' + cnt + ' 件作品，确定继续？'
+      : '确定删除展位「' + b.code + ' ' + b.name + '」？';
+    if (!window.confirm(msg)) return;
+
+    state.booths = state.booths.filter(function (x) { return x.id !== id; });
+    state.works = state.works.filter(function (w) { return w.boothId !== id; });
+    if (selectedBoothId === id) selectedBoothId = null;
+
+    save();
+    render();
+    toast('展位已删除');
+  }
+
+  /* ===================== 作品操作 ===================== */
+  function addWork() {
+    if (!can.create()) { toast('当前角色无新增权限', 'err'); return; }
+    if (state.booths.length === 0) { toast('请先登记至少一个展位', 'err'); return; }
+
+    const values = {
+      boothId: selectedBoothId || state.booths[0].id,
+      category: '文学'
+    };
+
+    openForm({
+      title: '登记参展作品',
+      fields: workFields(),
+      values: values,
+      submitText: '登记',
+      onSubmit: function (data) {
+        if (!state.booths.some(function (b) { return b.id === data.boothId; })) {
+          return { boothId: '请选择有效的展位' };
+        }
+        state.works.push({
+          id: uid('w'),
+          boothId: data.boothId,
+          title: data.title,
+          author: data.author,
+          category: data.category,
+          isbn: data.isbn,
+          copies: data.copies
+        });
+        save();
+        render();
+        toast('作品已登记');
+        return null;
+      }
+    });
+  }
+
+  function editWork(id) {
+    const w = state.works.find(function (x) { return x.id === id; });
+    if (!w) return;
+    if (!can.edit()) { toast('当前角色无编辑权限', 'err'); return; }
+
+    openForm({
+      title: '编辑参展作品',
+      fields: workFields(),
+      values: w,
+      submitText: '保存修改',
+      onSubmit: function (data) {
+        if (!state.booths.some(function (b) { return b.id === data.boothId; })) {
+          return { boothId: '请选择有效的展位' };
+        }
+        w.boothId = data.boothId;
+        w.title = data.title;
+        w.author = data.author;
+        w.category = data.category;
+        w.isbn = data.isbn;
+        w.copies = data.copies;
+        save();
+        render();
+        toast('作品已更新');
+        return null;
+      }
+    });
+  }
+
+  function deleteWork(id) {
+    if (!can.del()) { toast('当前角色无删除权限', 'err'); return; }
+    const w = state.works.find(function (x) { return x.id === id; });
+    if (!w) return;
+    if (!window.confirm('确定删除作品「' + w.title + '」？')) return;
+
+    state.works = state.works.filter(function (x) { return x.id !== id; });
+    save();
+    render();
+    toast('作品已删除');
+  }
+
+  /* ===================== 事件绑定 ===================== */
+  function bindEvents() {
+    $('addBoothBtn').addEventListener('click', addBooth);
+    $('addWorkBtn').addEventListener('click', addWork);
+
+    // 展位列表（左侧）
+    $('boothList').addEventListener('click', function (e) {
+      const actBtn = e.target.closest('[data-act]');
+      if (actBtn) {
+        if (actBtn.disabled) return;
+        const id = actBtn.dataset.id;
+        if (actBtn.dataset.act === 'edit') editBooth(id);
+        else deleteBooth(id);
+        return;
+      }
+
+      const allCard = e.target.closest('[data-all]');
+      if (allCard) {
+        selectedBoothId = null;
+        save();
+        render();
+        return;
+      }
+
+      const card = e.target.closest('.booth-card[data-id]');
+      if (card) {
+        const id = card.dataset.id;
+        selectedBoothId = (selectedBoothId === id) ? null : id;
+        save();
+        render();
+      }
+    });
+
+    // 筛选条
+    $('filterBar').addEventListener('click', function (e) {
+      if (e.target.closest('[data-clear]')) {
+        selectedBoothId = null;
+        save();
+        render();
+      }
+    });
+
+    // 作品列表
+    $('workList').addEventListener('click', function (e) {
+      const jump = e.target.closest('[data-jump]');
+      if (jump) {
+        const bid = jump.dataset.jump;
+        if (state.booths.some(function (b) { return b.id === bid; })) {
+          selectedBoothId = bid;
+          save();
+          render();
+        }
+        return;
+      }
+
+      const btn = e.target.closest('[data-wact]');
+      if (!btn || btn.disabled) return;
+      const id = btn.dataset.id;
+      if (btn.dataset.wact === 'edit') editWork(id);
+      else deleteWork(id);
+    });
+
+    // 弹窗遮罩
+    $('modalBackdrop').addEventListener('mousedown', function (e) {
+      if (e.target === $('modalBackdrop')) closeModal();
+    });
+
+    // Esc 关闭弹窗
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeModal();
+    });
+  }
+
+  /* ===================== 启动 ===================== */
+  load();
+  initRoleSelect();
+  bindEvents();
+  render();
+
+})();
+</script>
+</body>
+</html>
+```
+### 展位卡片与作品计数
+
+展位列表现在会在每个展位名称右侧显示作品数量，选中“全部”时显示所有展位的作品总数，没有作品的展位则以灰色计数区分。点击展位卡片依然可以只看该展位的作品，作品数量会随新增或删除作品实时更新。左侧展位、右侧作品、顶部角色切换和本地保存逻辑均与之前一致。
+---
+
+**优化建议：** 如果您希望把“件作品”改成“册”或“本”等更贴切的书展量词，可以在渲染展位卡片时替换对应的文字内容。

@@ -1,0 +1,418 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+审查工作版 AISEP 在“隔离副本分人试办后向普通人汇报实际结果”的正确性、泛化和可读性，不做安全审计。要求原句：小区装修备案：业主张伟提交后，物业甲、乙能看到并处理，处理结果业主能看到；提交前只有业主自己看草稿，其他业主始终看不到，同名另一份互不影响。已经在 HTTP 独立试办 27 步通过，包括换人、服务器重启、同名对照。现在新工作版的自动核对结果也绿了，成本147ms，使用试用服务无模型。已知限制：仅针对单张主表且原话明确的中文阶段规则，不推导能否重复办，计划再做结构观察模式兜其他口语；不声称所有输入都通过。下面是核心新增实现。新合同 roleWhen 编译为作者本人 OR (请求角色 ∧ 状态)，action.roles 独立限制；只用用户原话定期望，使用真实查询读回。请找最值得先解决的产品行为问题，尤其有没有应当红/未知却显示绿的假证据、过度规则、试用人/界面和服务脱节，请举可复现实例及最小修法（最多5条，尽量精炼，不改代码）。如果证据不足不要直接下结论。
+// Only verbatim user clauses go in. No generated role, example or expression
+// is available here. Each part of a handoff has to be stated separately.
+import {fact} from './source-conditions.mjs';
+
+const ownerOnly = /^(?:[^：:]*[：:])?([\p{Script=Han}]{1,8})(?:之|以)?前(?:只有|仅限|只允许)([\p{Script=Han}]{1,12}?)(?:自己|本人)(?:才能|可以|能|可)?(?:查看|看到|看见|看|读到)草稿$/u;
+const hidden = /^(?:其他|其它|别的)([\p{Script=Han}]{1,12}?)(?:始终|一直|永远|全程)(?:都)?(?:看不到|看不见|不能查看|不可见|不能看)$/u;
+const allowed = /^([\p{Script=Han}、]{1,32}?)(?:都)?(?:可以|可|能)(?:查看|看到|看见|看|读到)(?:并且|并|和)([\p{Script=Han}]{1,8})$/u;
+const single = items => items.length === 1 ? items[0] : null;
+const uncertain = /(?:暂时|例外|除外|改为|改成|撤回|取消|撤销|不再|无需|改前|原先|改后|或是|或者|不含|改之前|暂不|不需要|未确认|另有)/u;
+const sameName = /^同名(?:的)?另(?:一)?[条份笔件单](?:互不影响|不受影响|保持不变|不变)$/u;
+const suffixes = '甲乙丙丁';
+function readerNames(text) {
+  const names = text.split(/、|和|与|及/u);
+  if (names.length > 4 || names.some(name => !name || /只有|其他|不|除|仅|必须|所有|部分|指定|[或非]/u.test(name))) return;
+  const prefix = names[0].slice(0, -1);
+  if (prefix && names[0].endsWith('甲')) {
+    for (let i = 1; i < names.length; i++) if (names[i] === suffixes[i]) names[i] = prefix + names[i];
+  }
+  return names.every(name => name.length <= 12) && new Set(names).size === names.length ? names : null;
+}
+
+export function stageAccessFacts(sources) {
+  const parts = sources.flatMap(s => s.parts);
+  const match = pattern => single(parts.map(p => ({p, m: pattern.exec(p.text)})).filter(x => x.m));
+  const before = match(ownerOnly), peer = match(hidden);
+  if (!before || !peer || before.m[2] !== peer.m[1]) return [];
+  const [, release, author] = before.m;
+  const boundaries = [`${release}后`, `${release}以后`, `${release}之后`];
+  const sites = [];
+  for (const [i, p] of parts.entries()) {
+    const boundary = boundaries.find(word => p.text.includes(word));
+    if (!boundary) continue;
+    const [prefix, tail, ...extra] = p.text.split(boundary);
+    if (extra.length || /[未不无否]|禁止|直到/u.test(prefix)) continue;
+    const next = tail ? p : parts[i + 1];
+    if (next?.id !== p.id) continue;
+    if (!tail) {
+      const original = sources.find(s => s.source.id === p.id).source.text;
+      if (!/^[,，\s]+$/u.test(original.slice(p.start + p.text.length, next.start))) continue;
+    }
+    const m = allowed.exec(tail || next.text);
+    if (m) sites.push({p, next, readers: readerNames(m[1]), handle: m[2]});
+  }
+  const site = single(sites);
+  if (!site?.readers || site.readers.includes(author)) return [];
+  const {readers, handle} = site;
+  const result = handle + '结果';
+  const sees = ['能看到', '能看见', '可以看到', '可以查看', '可查看', '能查看', '可见'];
+  const outcome = single(parts.filter(p => sees.some(verb => p.text === result + author + verb || p.text === author + verb + result)));
+  if (!outcome) return [];
+  const control = single(parts.filter(p => sameName.test(p.text)));
+  const basis = [...new Set([before.p, peer.p, site.p, site.next, outcome, control].filter(Boolean))];
+  const ambiguous = sources.some(s => s.withdrawn || uncertain.test(s.text)) ||
+    parts.some(p => p.conditional || p.grouped || (!basis.includes(p) && /见|看|读|草稿|提交|办理|权限|同名|处理|除外/u.test(p.text)));
+  // A recognized structure is never a blanket waiver of an extra condition.
+  if (!ambiguous) for (const p of basis) p.used = true;
+  return [fact(before.p, 'stageAccess', {author, release, readers, handle, result, sameName: Boolean(control)}, ambiguous, basis)];
+}
+
+export function expectedStageProbes(c) {
+  return {draft: 'own-only', released: c.readers.length, peer: 'own-only', untouched: 'retained',
+    handled: c.readers.length, ownerResult: c.readers.length, ...(c.sameName ? {names: 'same'} : {})};
+}
+
+// Independent trial: compare authorized reads, not the rule that generated
+// them. One submitted row, a matching draft and a peer's positive control.
+// Every handler starts from the same saved state; no assumption about repeats.
+import {canonicalHash} from '../../identity.mjs';
+import {readerSlots} from './reader-slots.mjs';
+
+const stop = (reason, status = 'unmeasured') => { throw Object.assign(Error(reason), {reason, status}); };
+const one = values => values.length === 1 ? values[0] : stop('binding');
+const check = (test, reason) => { if (!test) stop(reason, 'failed'); };
+const same = (a, b) => canonicalHash(a) === canonicalHash(b);
+const supports = (op, person) => !op.allowedRoles.length || op.allowedRoles.includes(person.roleId);
+const sortIds = rows => rows.map(r => r.id).sort();
+const byId = (rows, id) => one(rows.filter(r => r.id === id));
+const numberField = /编号|编码|单号|批号|号码|单据号|\b(?:number|code|id)\b/iu;
+const matches = (name, verb) => name.startsWith(verb) || name.endsWith(verb);
+
+export function stageAccessProbe(r, claim, tables, world, row) {
+  const c = claim.condition;
+  if (r.candidate.queryModule?.queries.length !== 1 || tables.length !== 1) stop('binding');
+  const {store, query, columns, updates, creates} = tables[0];
+  if (query.inputFields.length || !Array.isArray(r.initial[store]) || r.initial[store].length) stop('initial');
+  const author = {roleId: one(r.roles.filter(role => role.name === c.author)).id, number: 1};
+  const peer = {...author, number: 2};
+  const readers = readerSlots(c.readers, r.roles);
+  if (!readers || readers.some(person => person.roleId === author.roleId)) stop('participant');
+  const create = one(creates.filter(op => supports(op.action, author)));
+  const send = one(updates.filter(op => supports(op.action, author) && matches(op.action.name, c.release)));
+  const handlers = readers.map(p => one(updates.filter(op => supports(op.action, p) && matches(op.action.name, c.handle))));
+  const result = one(columns.filter(f => f.name === c.result || f.name === '结果' || f.name === c.handle + '意见'));
+  if (result.valueType.kind !== 'text' || send.fields.length || handlers.some(op => op.fields.length !== 1 ||
+      op.fields[0].valueType.kind !== 'text') || !create.fields.length || create.fields.some(f => f.valueType.kind !== 'text')) stop('binding');
+  const name = c.sameName ? one(columns.filter(f => /(?:名称|姓名|名字|名|标题|title|name)$/iu.test(f.name))) : null;
+  const target = 'A-308', sibling = 'A-309', control = 'B-210', shared = '同名试件';
+  const sim = world(r);
+  const probes = row.probes;
+  row.bound = true;
+  row.operationId = send.action.id;
+  function run(session, person, op, id, extra, expected = 'allowed') {
+    const before = structuredClone(session.state);
+    const status = session.command(person, op.action, {[op.id]: id, ...extra});
+    if (op === create && status !== 'allowed') stop('setup');
+    check(status === expected, expected === 'denied' ? 'early-action' : 'unexpected-denial');
+    if (status === 'denied') return;
+    const others = state => ({...state, [store]: state[store].filter(record => record.id !== id)});
+    check(same(others(before), others(session.state)), 'wrong-target');
+    check(session.state[store].filter(x => x.id === id).length === 1 && !same(before, session.state), 'no-change');
+  }
+  function view(session, person, ids, reason) {
+    const rows = session.read(person, query);
+    check(same(sortIds(rows), [...ids].sort()), reason);
+    for (const record of rows) {
+      const saved = byId(session.state[store], record.id);
+      for (const [key, expr] of Object.entries(query.projection.fields)) {
+        if (expr.op === 'get' && expr.record.name === query.rowVariable) check(saved[expr.fieldId] === record[key], 'readback');
+      }
+    }
+    return rows;
+  }
+  row.at = 'draft';
+  for (const [person, id] of [[author, target], [author, sibling], [peer, control]]) {
+    const fill = Object.fromEntries(create.fields.map(f => [f.id, numberField.test(f.name) ? 'N-' + id : shared]));
+    run(sim, person, create, id, fill);
+  }
+  const ownerView = session => view(session, author, [target, sibling], 'author-read');
+  const peerView = session => view(session, peer, [control], 'peer-read');
+  const initial = ownerView(sim), draft = byId(initial, sibling), controlView = peerView(sim);
+  if (name) {
+    if (!initial.every(item => item[name.id] === shared)) stop('setup');
+    probes.names = 'same';
+  }
+  const controls = session => {
+    check(same(peerView(session), controlView), 'peer-read');
+    const rows = ownerView(session);
+    check(same(byId(rows, sibling), draft), 'wrong-target');
+    return byId(rows, target);
+  };
+  for (const [i, person] of readers.entries()) {
+    row.reader = i;
+    view(sim, person, [], 'draft-read');
+    const op = handlers[i];
+    run(sim, person, op, sibling, {[op.fields[0].id]: '预先结果'}, 'denied');
+  }
+  delete row.reader;
+  probes.draft = 'own-only';
+  row.at = 'release';
+  run(sim, author, send, target, {});
+  const sent = controls(sim);
+  check(!same(sent, byId(initial, target)), 'no-change');
+  probes.released = 0;
+  for (const [i, person] of readers.entries()) {
+    row.reader = i;
+    view(sim, person, [target], 'release-read');
+    probes.released++;
+  }
+  row.at = 'result';
+  probes.handled = probes.ownerResult = 0;
+  for (const [i, person] of readers.entries()) {
+    row.reader = i;
+    const branch = world({...r, initial: sim.state}), op = handlers[i], message = `实测意见 ${i + 1}`;
+    run(branch, person, op, target, {[op.fields[0].id]: message});
+    probes.handled++;
+    check(controls(branch)[result.id] === message, 'owner-result');
+    probes.ownerResult++;
+  }
+  delete row.reader;
+  probes.peer = 'own-only';
+  probes.untouched = 'retained';
+}
+
+import {assertedSources} from './source-conditions.mjs';
+import {stageAccessFacts} from './source-stage-access.mjs';
+
+// Resolve named people without collapsing them into a role. “评委甲、乙”
+// can be compiled as two roles or two participants of one role, not a mix.
+export function readerSlots(names, roles) {
+  const matches = name => roles.filter(role => role.name === name);
+  const exact = names.map(matches);
+  if (exact.every(group => group.length === 1)) return exact.map(([role]) => ({roleId: role.id, number: 1}));
+  const stem = names[0].slice(0, -1);
+  if (exact.some(group => group.length) || !stem || names.length < 2 ||
+      !names.every((name, i) => name === stem + '甲乙丙丁'[i])) return;
+  const common = matches(stem);
+  if (common.length === 1) return names.map((_, i) => ({roleId: common[0].id, number: i + 1}));
+}
+
+// The caller preserves any extra actors used in examples or actual identity
+// writes. An automatically generated “can read this row” guard alone is not
+// a reason to turn two individually named handlers into four people.
+export function handoffPeople(space, roles) {
+  const counts = new Map();
+  if (space.id !== 'space.llm.rules') return counts;
+  const [claim] = stageAccessFacts(assertedSources(space.sources ?? []));
+  if (!claim || claim.uncertain) return counts;
+  const {author, readers} = claim.condition;
+  const owner = roles.find(role => role.name === author);
+  if (owner) counts.set(owner.id, 2);
+  for (const person of readerSlots(readers, roles) ?? []) {
+    counts.set(person.roleId, Math.max(counts.get(person.roleId) ?? 0, person.number));
+  }
+  return counts;
+}
+
+    return receipt;
+  }catch{return null;}
+}
+function acting(r,p){
+  if(!r.context)return p;
+  const choices=r.context.personas.filter(person=>person.roleIds?.length===1&&person.roleIds[0]===p.roleId&&person.actor?.id);
+  const chosen=choices[p.number-1];
+  if(!chosen||choices.some(other=>other!==chosen&&other.actor.id===chosen.actor.id))return null;
+  return {...p,actor:chosen.actor,actorRoles:chosen.roleIds};
+}
+const at=(roleId,number=1)=>({roleId,number});
+const hasPerson=(r,p)=>p.roleId&&r.roles.some(x=>x.id===p.roleId)&&
+  (r.context?Boolean(acting(r,p)):p.number===1&&!r.participants.length||r.participants.some(x=>x.roleId===p.roleId&&x.number===p.number));
+const issue=(reason,status='unmeasured')=>{throw Object.assign(Error(reason),{reason,status});};
+const verify=(ok,reason,status='failed')=>{if(!ok)issue(reason,status);};
+const fields=(action,values)=>Object.fromEntries(action.inputFields.map(f=>{
+  const key=f.id.split('.').at(-1);
+  return [f.id,values[key]??(f.valueType.kind==='integer'?1:'Sample')];
+}));
+
+// Execute only server-resolved declarations against a private world. A denial
+// that changes the world fails even if the nominal status was expected.
+function isolated(resolved,execute){
+  let state=structuredClone(resolved.initial);
+  function perform(person,declaration,input,query,expected='allowed',calendar){
+    if(!hasPerson(resolved,person))issue('participant');
+    if(!declaration)issue('operation');
+    const before=canonicalHash(state);
+    const result=execute(resolved,{query,declaration,state,input,...(calendar?{calendar}:{}),...acting(resolved,person)});
+    state=result.state??state;
+    if(query||result.status==='denied')verify(canonicalHash(state)===before,'unexpected-write');
+    if(!['allowed','denied'].includes(result.status))issue('execution');
+    if(expected===null)return result.status;
+    verify(result.status===expected,expected==='denied'?'unexpected-permission':'unexpected-denial');
+    if(query&&!Array.isArray(result.rows))issue('read');
+    if(!query&&expected==='allowed')verify(canonicalHash(state)!==before,'no-change');
+    return result.rows;
+  }
+  return {get state(){return state;},read:(p,q,input={})=>perform(p,q,input,true),
+    command:(p,a,input,calendar)=>perform(p,a,input,false,null,calendar),
+    write:(p,a,values,status)=>perform(p,a,fields(a,values),false,status)};
+}
+function routes(r,c){
+  const {model,queryModule}=r.candidate;
+  const add=model.actions.find(a=>a.id==='action.work.add0');
+  const reviewer=one(r.roles.filter(role=>role.name===c.reviewer))?.id;
+
+function operationTables({candidate,space}){
+  const tables=planLinkedRecords(candidate,space).filter(t=>t.key==='id'&&t.create.length);
+  const action=id=>candidate.model.actions.find(a=>a.id===id);
+  return tables.map(t=>{
+    const query=candidate.queryModule.queries.find(q=>q.id===t.queryId);
+    const columns=query.resultType.elementType.fields.map(f=>({...f,name:space.presentation.queryLabels?.[query.id]?.[f.id]??f.id}));
+    // Keep a command even when its update is malformed. If the target can
+    // be selected, actually exercise it and catch writes to the wrong row.
+    const updates=candidate.model.actions.flatMap(a=>{
+      const keys=new Set(required(a.guard).filter(n=>n.op==='some')
+        .map(n=>keyInputs(n,t.source,['id'],a)?.[0]).filter(Boolean));
+      const id=keys.size===1?[...keys][0]:null;
+      return id&&a.effects.some(e=>e.fieldId===t.source)?[{id,action:a,fields:clientInputs(a).filter(f=>f.id!==id)}]:[];
+    });
+    const creates=t.create.map(x=>({id:x.inputId,action:action(x.actionId),fields:clientInputs(action(x.actionId)).filter(f=>f.id!==x.inputId)}));
+    return {store:t.source,query,columns,updates,creates};
+  });
+}
+
+function tableFor(r,claim){
+  const c=claim.condition,options=operationTables(r);
+  const table=one(options.filter(t=>c.action?t.updates.some(u=>clean(u.action.name)===clean(c.action)):
+    c.samples?[...t.creates,...t.updates].some(u=>u.fields.some(f=>unitName(f.name,c.unit))):
+      t.creates.some(u=>u.fields.some(f=>isDate(f.name)))&&t.updates.some(u=>/离场|离开|结算|结账|check.?out/iu.test(u.action.name))));
+  table.create=one(table.creates);
+}
+export function planTrialPeople(space,candidate){
+  const plans=(space.trajectories??[]).filter(t=>Object.entries(t.applicableAssignment??{}).every(([k,v])=>
+    Object.hasOwn(candidate.assignment,k)&&canonicalHash(candidate.assignment[k])===canonicalHash(v))).map(t=>scenarioPlan(t,candidate));
+  const participants=[],namedPeople=handoffPeople(space,candidate.model.roles);
+  const comparisonRoles=new Set(space.id==='space.llm.workspace'?deriveClaims({messages:space.sources})
+    .filter(c=>c.kind==='duplicate').flatMap(c=>interactionTarget(candidate.model,c)?.allowedRoles??[]):[]);
+  for(const role of candidate.model.roles){
+    const numbers=plans.flatMap(p=>p.steps.filter(s=>s.roleId===role.id && s.step.actorId).map(s=>s.number));
+    const explicit=namedPeople.get(role.id);
+    const actorBound=candidate.model.actions.some(a=>a.allowedRoles.includes(role.id)&&hasActor(explicit===1?a.effects:a));
+    const roster=space.presentation?.surface?.kind==='roster'&&role.id==='role.member';
+    const calendar=space.presentation?.surface?.kind==='schedule'&&role.id==='role.member'?space.presentation.surface.session:null;
+    const plan=space.presentation?.surface;
+    const people=plan?.kind==='flow'&&plan.roles.find((r,i)=>flowRole(i)===role.id)?.people;
+    const count=plan?.kind==='sharedDraft'&&role.id==='role.owner'?plan.people:people?people.length:Math.max(explicit??1,...numbers,calendar?calendar.max+1:roster?32:actorBound?(comparisonRoles.has(role.id)?3:2):1);
+    for(let number=1;number<=count;number++)participants.push({roleId:role.id,number});
+  }
+  return {plans,participants:participants.some(p=>p.number>1)?participants:[]};
+}
+
+export function runOutcome(r,claim,world,row){
+  row.condition=claim.condition;
+  if(claim.uncertain)stop('undetermined');
+  row.probes={};
+  switch(claim.kind){
+    case 'stageAccess':stageAccessProbe(r,claim,operationTables(r),world,row);break;
+    case 'calendarBoundary':case 'quantityBoundary':boundary(r,claim,world,row);break;
+    case 'calendarHistory':history(r,claim,world,row);break;
+    case 'quantityRange':case 'singleCompletion':case 'unitRate':checkQuantity(r,claim,world,row);break;
+    case 'releaseWindow':case 'timeCharge':reservation(r,claim,world,row);break;
+    default:stop('binding');
+  }
+  const target=expectedOutcomes(claim.kind,claim.condition);
+  for(const [at,value] of Object.entries(target))if(row.probes[at]!==value){row.at=at;stop('amount','failed');}
+  delete row.at;
+}
+--- old/ui/studio/trial-guide.js
++++ new/ui/studio/trial-guide.js
+@@ -525,0 +526,22 @@
++    if(c.path==='stageAccess'){
++      const policy=c.condition, readers=join(policy.readers.map(label)), author=label(policy.author);
++      const reader=policy.readers[c.reader]?label(policy.readers[c.reader]):readers;
++      if(c.status==='passed'){
++        add(tr('实测','Tested'),tr(`草稿仅本人可见。${policy.release}后${readers}都能${policy.handle}，本人能看到结果。`,
++          `Only the author saw the draft. After submission, ${readers} could act and the author saw the result.`),'rule.stageAccess',null,'passed');
++        more.push(tr(`另一位${author}始终只看到自己的记录。${policy.sameName?'同名的另一份草稿未改变。':''}`,
++          `Another ${author} saw only their own record.${policy.sameName?' The other draft with the same name was unchanged.':''}`));
++      }else if(c.status==='failed'){
++        const mismatch={
++          'draft-read':tr(`${reader}提前看到了草稿。`,`${reader} saw a draft before submission.`),
++          'early-action':tr(`${reader}可以提前${policy.handle}草稿。`,`${reader} could act on an unsubmitted draft.`),
++          'peer-read':tr(`另一位${author}看到的记录不符合要求。`,`Another ${author} saw the wrong records.`),
++          'author-read':tr('本人看到的记录不符合要求。','The author saw the wrong records.'),
++          'release-read':tr(`${policy.release}后${reader}看到的记录不对。`,`${reader} saw the wrong records after submission.`),
++          'owner-result':tr(`本人没有看到${reader}填写的结果。`,`The author did not see the result entered by ${reader}.`),
++          'wrong-target':tr('同时改动了另一份记录。','Another record changed too.'),
++        }[c.reason];
++        add(tr('发现偏差','Mismatch'),mismatch||tr('提交、办理或查看结果时与预期不符。','The handoff or readback did not work as expected.'),'rule.stageAccess',null,'failed');
++      }else add(tr('暂未核实','Unchecked'),tr(`草稿和${policy.release}后的可见范围`,`Who can see drafts and submissions`),'rule.stageAccess',null,'unmeasured');
++      continue;
++    }
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {compileComposableRules} from '../server/core/composable-draft.mjs';
+import {compileDraft} from '../server/requirements/space/drafting/draft-compiler.mjs';
+import {buildCandidates} from '../server/requirements/space/materialize.mjs';
+import {buildInitialState,candidateSpecification} from '../server/requirements/space/projectors.mjs';
+import {chooseWorkingCandidate} from '../server/requirements/space/hci/projection.mjs';
+import {planTrialPeople,trialOperation} from '../server/requirements/space/hci/trial-flow.mjs';
+import {checkBusinessRules} from '../server/requirements/space/hci/business-checks.mjs';
+import {outcomeClaims} from '../server/requirements/space/hci/outcome-claims.mjs';
+import {projectUnderstanding} from '../ui/studio/trial-guide.js';
+import {createTempDir,removeTempDir} from './helpers.mjs';
+import {createSpaceRecord} from '../server/requirements/space/space-store.mjs';
+import {readPrototypeTrial} from '../server/requirements/space/hci/prototype-trials.mjs';
+
+const request='参展报名：作者小何送审后，评委甲、乙能看到并评阅，评阅结果作者能看到；送审前只有作者自己看草稿，其他作者始终看不到，同名另一份互不影响。';
+const readClaim=(text,more=[])=>outcomeClaims([{id:'source.user.1',text,kind:'user_stated'},...more]).find(c=>c.kind==='stageAccess');
+function plan(readers=['评委甲','评委乙']){
+ const roles=['作者',...readers];
+ return {title:'参展报名',summary:'作者自行投稿',roles,
+  tables:[{key:'works',label:'作品',read:roles,fields:[{key:'title',type:'text',label:'作品名'},{key:'creator',type:'text',label:'作者'},
+    {key:'sent',type:'bool',label:'已送审',default:false},{key:'opinion',type:'text',label:'评阅结果',default:''}],
+   visibility:{authorField:'creator',roleWhen:[{roles:readers,field:'sent',values:[true]}]}}],
+  actions:[{key:'create',label:'存草稿',roles:['作者'],inputs:[{key:'title',type:'text',label:'作品名'}],effects:[{op:'insert',table:'works',values:{title:'title',creator:'actorId'}}]},
+   {key:'advance',label:'送审作品',roles:['作者'],inputs:[{key:'which',type:'text',label:'作品',ref:'works'}],effects:[{op:'update',table:'works',where:'id == which',set:{sent:true}}]},
+   {key:'review',label:'评阅',roles:readers,inputs:[{key:'which',type:'text',label:'作品',ref:'works'},{key:'opinion',type:'text',label:'评阅结果'}],effects:[{op:'update',table:'works',where:'id == which',set:{opinion:'opinion'}}]}],
+  examples:[{name:'只存一个草稿',steps:[{action:'create',input:{id:'e1',title:'示例'},expect:'allowed'}]}]};
+}
+function resolve(spec=plan(),text=request){
+ const {draft}=compileComposableRules(text,spec);const {space,diagnostics}=compileDraft(draft);assert.deepEqual(diagnostics,[]);
+ const candidate=chooseWorkingCandidate(buildCandidates(space),space),{specification,specIdentity}=candidateSpecification(candidate);
+ return {space,candidate,specification,specIdentity,roles:candidate.model.roles,...planTrialPeople(space,candidate),initial:buildInitialState(space,candidate,space.trajectories[0]),record:{version:'test',revision:0}};
+}
+
+test('the user states the read boundaries, not the generated role list or the sample',()=>{
+ const c=readClaim(request);assert.ok(c);assert.equal(c.condition.author,'作者');assert.deepEqual(c.condition.readers,['评委甲','评委乙']);
+ assert.equal(c.condition.release,'送审');assert.equal(c.condition.handle,'评阅');assert.equal(c.condition.result,'评阅结果');
+ assert.ok(c.spans.length>=4);for(const span of c.spans)assert.ok(request.slice(span.start,span.end).length);
+ const alt=readClaim('确认前只有供应商本人可以查看草稿，其他供应商一直看不到。确认后采购和法务都能查看并批注，供应商可以查看批注结果。');
+ assert.ok(alt);assert.deepEqual(alt.condition.readers,['采购','法务']);assert.equal(alt.condition.release,'确认');
+ for(const text of [request.replace('其他作者始终看不到，',''),request.replace('送审前','交付前'),request.replace('送审前','如果送审前'),request.replace('其他作者始终','其他作者暂时'),request.replace('能看到并评阅','看不到并评阅'),request+'但老作品例外。']){
+  const claim=readClaim(text);assert.ok(!claim||claim.uncertain,text);
+ }
+ for(const role of ['assistant','user']){const claim=readClaim(request,[{id:'changed',kind:'feedback',role,text:'现在改为送审前也可见。'}]);assert.equal(!!claim&&!claim.uncertain,role==='assistant')}
+});
+
+test('two named roles and two people of a single role both handle the same submitted row in forked rehearsals',()=>{
+ for(const roles of [['评委甲','评委乙'],['评委']]){
+  const r=resolve(plan(roles)),before=structuredClone(r.initial),handlers=new Set();
+  assert.equal(r.participants.length,4,'two author identities and two actual readers');
+  const report=checkBusinessRules(r,(resolved,packet)=>{if(packet.declaration.id==='action.rules.review')handlers.add(`${packet.roleId}:${packet.number}`);return trialOperation(resolved,packet)});
+  assert.equal(report.status,'passed',JSON.stringify(report.checks));assert.equal(handlers.size,2);assert.deepEqual(before,r.initial);
+  const check=report.checks.find(c=>c.path==='stageAccess');assert.equal(check.probes.ownerResult,2);assert.equal(check.probes.peer,'own-only');
+ }
+});
+
+test('a working happy path cannot stand in for the other reader, the peer or the owner result',()=>{
+ for(const [kind,modify] of [
+  ['draft',s=>s.tables[0].visibility={authorField:'creator',wholeRoles:['评委甲','评委乙']}],
+  ['peer',s=>s.tables[0].visibility={authorField:'creator',whenTrue:'sent'}],
+  ['missing-reader',s=>s.tables[0].visibility.roleWhen[0].roles=['评委甲']],
+  ['wrong-result',s=>s.actions[2].effects[0].set.opinion="'默认结果'"],
+  ['wrong-target',s=>s.actions[1].effects[0].where='title == which'],
+ ]){const s=plan();modify(s);const report=checkBusinessRules(resolve(s));assert.equal(report.status,'failed',kind+': '+JSON.stringify(report.checks));}
+ const r=resolve();assert.equal(checkBusinessRules({...r,participants:r.participants.filter(p=>p.number===1)}).status,'unmeasured');
+ const unavailable=checkBusinessRules(r,()=>{throw Error('execution interrupted')});assert.equal(unavailable.status,'unmeasured');
+});
+
+test('saved independent readback reaches Studio, with no trial rows and no extra calls on refresh',t=>{
+ const dir=createTempDir('stage-release-');t.after(()=>removeTempDir(dir));createSpaceRecord(dir,resolve().space);
+ const a=readPrototypeTrial(dir),b=readPrototypeTrial(dir);assert.equal(a.businessCheck.status,'passed',JSON.stringify(a.businessCheck.checks));
+ assert.deepEqual(a.businessCheck,b.businessCheck);assert.equal(b.revision,0);assert.deepEqual(b.linkedRecords.tables[0].rows,[]);
+ for(const locale of ['zh-CN','en']){const guide=projectUnderstanding(b,b.working,{locale});const row=guide.rows.find(c=>c.key==='rule.stageAccess');
+  assert.ok(row);assert.match(row.text,locale==='zh-CN'?/草稿/:/draft/i);assert.doesNotMatch(row.text,/trial\.|role\.r|\.rules\./)}
+});

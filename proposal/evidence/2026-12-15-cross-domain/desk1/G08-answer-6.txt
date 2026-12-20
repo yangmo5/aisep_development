@@ -1,0 +1,336 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Dry-cleaning shop workflow: intake, progress, settlement, daily report",
+    "scope": {
+      "description": "A single-computer dry-cleaning shop application connecting clothing intake, per-garment laundry progress, whole-order pickup settlement, and daily manager reporting."
+    },
+    "entities": [
+      {
+        "id": "entity.order",
+        "name": "Orders",
+        "fields": [
+          {
+            "id": "field.order.rows",
+            "name": "Saved orders",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderSequence",
+                  "type": "integer",
+                  "name": "Order sequence number"
+                },
+                {
+                  "id": "customerName",
+                  "type": "text",
+                  "name": "Customer name or form of address"
+                },
+                {
+                  "id": "depositYuan",
+                  "type": "integer",
+                  "unit": "yuan",
+                  "name": "Whole-order deposit"
+                },
+                {
+                  "id": "totalPriceYuan",
+                  "type": "integer",
+                  "unit": "yuan",
+                  "name": "Order total price"
+                },
+                {
+                  "id": "completed",
+                  "type": "bool",
+                  "name": "Completed by settlement at pickup"
+                },
+                {
+                  "id": "completedDay",
+                  "type": "text",
+                  "name": "Pickup business day"
+                },
+                {
+                  "id": "depositAppliedYuan",
+                  "type": "integer",
+                  "unit": "yuan",
+                  "name": "Deposit amount applied once"
+                },
+                {
+                  "id": "actualReceiptYuan",
+                  "type": "integer",
+                  "unit": "yuan",
+                  "name": "Actual pickup receipt"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.item",
+        "name": "Garment items",
+        "fields": [
+          {
+            "id": "field.item.rows",
+            "name": "Saved garment items",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderSequence",
+                  "type": "integer",
+                  "name": "Owning order sequence number"
+                },
+                {
+                  "id": "itemSequence",
+                  "type": "integer",
+                  "name": "Item sequence within order"
+                },
+                {
+                  "id": "garmentName",
+                  "type": "text",
+                  "name": "Garment name"
+                },
+                {
+                  "id": "serviceItem",
+                  "type": "text",
+                  "name": "Service item"
+                },
+                {
+                  "id": "priceYuan",
+                  "type": "integer",
+                  "unit": "yuan",
+                  "name": "Garment-line price"
+                },
+                {
+                  "id": "stage",
+                  "type": "text",
+                  "name": "Laundry stage"
+                },
+                {
+                  "id": "returnReason",
+                  "type": "text",
+                  "name": "Optional quality-return reason"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.intake",
+        "name": "Intake clerk"
+      },
+      {
+        "id": "role.cleaner",
+        "name": "Cleaning worker"
+      },
+      {
+        "id": "role.cashier",
+        "name": "Cashier"
+      },
+      {
+        "id": "role.manager",
+        "name": "Store manager"
+      }
+    ],
+    "notes": [
+      "Item stage literals are exactly \"待洗\", \"洗涤中\", \"质检中\", and \"待取\"; each is stored verbatim in field.item.rows column stage. No target-stage input is accepted: each transition action sets its one source-defined stage.",
+      "The source order-number literal \"LA-0001\" is represented by integer field.order.rows column orderSequence starting at 1. Its display label uses the literal prefix \"LA-\" plus the sequence zero-padded to four digits, so sequence 1 renders as \"LA-0001\"; the integer is the persisted runtime value.",
+      "field.order.rows column completed is true only after whole-order pickup settlement and false while pending; there is no cancellation state. Column completedDay stores the pickup business day as text for the manager report. Planned input input.settle.completedDay supplies it because the DSL has no clock.",
+      "field.item.rows column returnReason stores the reason text exactly as supplied when a quality problem returns an item to \"待洗\"; an empty reason is allowed. field.order.rows column depositYuan records the whole-order deposit; settlement stores the applied amount, capped by totalPriceYuan, in depositAppliedYuan and the remainder in actualReceiptYuan.",
+      "Money columns priceYuan, depositYuan, totalPriceYuan, depositAppliedYuan, and actualReceiptYuan use integer yuan units. Garment-line price input must be a non-negative integer yuan; deposit input is non-negative integer yuan; the deposit offset cannot exceed totalPriceYuan."
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "goal",
+        "targetStage": "system",
+        "interpretation": "The dry-cleaning shop wants one computer application that connects clothing intake, laundry progress tracking, and pickup payment so that paper notes are no longer lost.",
+        "objectRefs": [
+          "goal.main",
+          "action.order.create",
+          "action.item.startWash",
+          "action.order.settle",
+          "query.manager.dailyReport"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The intake clerk records the customer's name or form of address and a deposit for the entire order.",
+        "objectRefs": [
+          "role.intake",
+          "action.order.create",
+          "field.order.rows"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "For each garment item, the intake clerk records the garment name, service item, and a price that is a non-negative integer number of yuan.",
+        "objectRefs": [
+          "role.intake",
+          "action.order.addItem",
+          "field.item.rows",
+          "invariant.item.price_nonnegative"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Order numbers begin at \"LA-0001\" and increase consecutively.",
+        "objectRefs": [
+          "action.order.create",
+          "field.order.rows",
+          "invariant.order.sequence_consecutive"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The cleaning worker advances each garment item individually through \"待洗\", \"洗涤中\", \"质检中\", and \"待取\" in that order.",
+        "objectRefs": [
+          "role.cleaner",
+          "action.item.startWash",
+          "action.item.toInspection",
+          "action.item.markReady",
+          "field.item.rows",
+          "invariant.item.stage_valid"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "When quality inspection finds a problem, the cleaning worker may record a reason and return only that garment item from \"质检中\" to \"待洗\"; the reason is optional.",
+        "objectRefs": [
+          "role.cleaner",
+          "action.item.returnToPending",
+          "field.item.rows"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "The cashier may settle the whole order in one transaction only after every item in that order is \"待取\"; the whole-order deposit is applied once, and the deposit offset cannot exceed the order total.",
+        "objectRefs": [
+          "role.cashier",
+          "action.order.settle",
+          "field.order.rows",
+          "field.item.rows",
+          "invariant.order.settlement_ready",
+          "invariant.order.deposit_once_capped"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "No payment method is distinguished, and the first version does not provide order cancellation.",
+        "objectRefs": [
+          "entity.order",
+          "action.order.create",
+          "action.order.settle"
+        ]
+      },
+      {
+        "kind": "interaction_request",
+        "targetStage": "interaction",
+        "interpretation": "The store manager views the completed orders for the current day and the total actual receipts from that day's pickups; the daily view does not require locking the day.",
+        "objectRefs": [
+          "role.manager",
+          "query.manager.dailyReport",
+          "field.order.rows"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.intake",
+      "actionIds": [
+        "action.order.create",
+        "action.order.addItem"
+      ],
+      "queryIds": [],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.14",
+        "clause.source.user.intakeAnswers.14.36",
+        "clause.source.user.intakeAnswers.36.51"
+      ]
+    },
+    {
+      "id": "unit.progress",
+      "actionIds": [
+        "action.item.startWash",
+        "action.item.toInspection",
+        "action.item.markReady",
+        "action.item.returnToPending"
+      ],
+      "queryIds": [],
+      "dependsOn": [
+        "unit.intake"
+      ],
+      "clauseIds": [
+        "clause.source.user.intakeAnswers.52.72",
+        "clause.source.user.intakeAnswers.72.92"
+      ]
+    },
+    {
+      "id": "unit.payment",
+      "actionIds": [
+        "action.order.settle"
+      ],
+      "queryIds": [
+        "query.manager.dailyReport"
+      ],
+      "dependsOn": [
+        "unit.intake",
+        "unit.progress"
+      ],
+      "clauseIds": [
+        "clause.source.user.intakeAnswers.93.125",
+        "clause.source.user.intakeAnswers.125.139",
+        "clause.source.user.intakeAnswers.140.162"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.workflow",
+      "invariantIds": [
+        "invariant.order.sequence_consecutive",
+        "invariant.item.price_nonnegative",
+        "invariant.item.stage_valid",
+        "invariant.order.settlement_ready",
+        "invariant.order.deposit_once_capped"
+      ],
+      "scenarioIds": [
+        "scenario.workflow.full_success",
+        "scenario.settlement.blocked_until_all_ready",
+        "scenario.intake.negative_price_denied",
+        "scenario.role.out_of_scope_denied"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.14",
+        "clause.source.user.intakeAnswers.14.36",
+        "clause.source.user.intakeAnswers.36.51",
+        "clause.source.user.intakeAnswers.52.72",
+        "clause.source.user.intakeAnswers.72.92",
+        "clause.source.user.intakeAnswers.93.125",
+        "clause.source.user.intakeAnswers.125.139",
+        "clause.source.user.intakeAnswers.140.162"
+      ]
+    }
+  ]
+}

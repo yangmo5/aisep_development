@@ -1,0 +1,91 @@
+{
+  "rules": {
+    "title": "织布用线估算本",
+    "summary": "每次记录一个花样名、正整数的幅数和每幅米数，系统按“幅数 × 每幅米数 + 3 米”计算并保存用线总米数，每次估算形成一条记录。",
+    "roles": ["使用者"],
+    "tables": [
+      {
+        "key": "estimates",
+        "label": "估算记录",
+        "read": ["使用者"],
+        "fields": [
+          {"key": "patternName", "label": "花样名", "type": "text", "default": ""},
+          {"key": "widths", "label": "幅数", "type": "integer", "default": 0},
+          {"key": "metersPerWidth", "label": "每幅米数", "type": "integer", "default": 0},
+          {"key": "totalMeters", "label": "用线总米数", "type": "integer", "default": 0}
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "key": "createEstimate",
+        "label": "记录估算",
+        "roles": ["使用者"],
+        "inputs": [
+          {"key": "patternName", "label": "花样名", "type": "text"},
+          {"key": "widths", "label": "幅数", "type": "integer"},
+          {"key": "metersPerWidth", "label": "每幅米数", "type": "integer"}
+        ],
+        "let": {
+          "totalMeters": "widths * metersPerWidth + 3"
+        },
+        "checks": [
+          {"when": "nonBlank(patternName)", "message": "花样名不能为空"},
+          {"when": "widths > 0", "message": "幅数必须为正整数"},
+          {"when": "metersPerWidth > 0", "message": "每幅米数必须为正整数"}
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "table": "estimates",
+            "values": {
+              "patternName": "patternName",
+              "widths": "widths",
+              "metersPerWidth": "metersPerWidth",
+              "totalMeters": "totalMeters"
+            }
+          }
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "key": "totalFormula",
+        "label": "每条记录的用线总米数等于幅数乘每幅米数再加3米",
+        "when": "every(estimates, r => r.totalMeters == r.widths * r.metersPerWidth + 3)"
+      }
+    ],
+    "examples": [
+      {
+        "name": "记录一次有效估算",
+        "steps": [
+          {
+            "action": "createEstimate",
+            "input": {
+              "id": "est1",
+              "patternName": "蓝格桌布",
+              "widths": 2,
+              "metersPerWidth": 5
+            },
+            "expect": "allowed"
+          }
+        ]
+      },
+      {
+        "name": "拒绝零幅数",
+        "steps": [
+          {
+            "action": "createEstimate",
+            "input": {
+              "id": "est2",
+              "patternName": "围巾",
+              "widths": 0,
+              "metersPerWidth": 5
+            },
+            "expect": "denied"
+          }
+        ]
+      }
+    ]
+  }
+}

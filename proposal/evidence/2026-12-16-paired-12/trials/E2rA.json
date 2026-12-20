@@ -1,0 +1,555 @@
+{
+  "schema": "aisep-prototype-trial-session/1",
+  "version": "e6927e9793d6b8a5e7acee5b439a7afeea5509a4b6fd4b21973b4b13bdfaf430",
+  "revision": 3,
+  "title": "咨询券核销登记",
+  "scope": "逐条管理核销记录，待结算 → 已结算。",
+  "presentation": {
+    "id": "aisep.erp.workbench",
+    "version": "2026.11.18.2",
+    "hash": "5db274c1e27890f944ae60a8d05c83259169c7c2742de8e2fe0741d9383e6d43"
+  },
+  "working": {
+    "revision": 2,
+    "hash": "40cc56104693e744e42186e1ff3b6942163369006ef0f29afcf4b88ba17fac00",
+    "spaceId": "space.llm.interaction",
+    "updatedAt": "2026-12-16T12:22:14.508Z"
+  },
+  "assignment": {},
+  "candidateId": "cand_48dbda86c9a1",
+  "mode": "role",
+  "flowCheck": {
+    "status": "passed",
+    "scenarios": [
+      {
+        "id": "scenario.register.updates",
+        "name": "单件更新，冲突不写入",
+        "steps": [
+          {
+            "id": "step.register.r1",
+            "operationId": "action.interaction.create",
+            "roleId": "role.r1",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          },
+          {
+            "id": "step.register.r2",
+            "operationId": "action.interaction.create",
+            "roleId": "role.r1",
+            "number": 1,
+            "expected": "denied",
+            "status": "denied",
+            "changed": false
+          }
+        ],
+        "status": "passed",
+        "seeded": false
+      },
+      {
+        "id": "trial.register.readback",
+        "independent": true,
+        "name": "保存后读回字段和修改结果",
+        "steps": [
+          {
+            "id": "trial.read.s1",
+            "stage": "createRow",
+            "operationId": "action.interaction.create",
+            "roleId": "role.r1",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          },
+          {
+            "id": "trial.read.s2",
+            "stage": "savedRow",
+            "operationId": "query.interaction.rows",
+            "roleId": "role.r1",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": false,
+            "observedRows": 1,
+            "expectedRows": 1,
+            "comparedColumns": [
+              "id",
+              "resident",
+              "lawyer",
+              "date",
+              "qty",
+              "balance",
+              "stage",
+              "archived"
+            ],
+            "matchesExpected": true
+          },
+          {
+            "id": "trial.read.s3",
+            "stage": "setThreshold",
+            "operationId": "action.interaction.threshold1",
+            "roleId": "role.r1",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": true
+          },
+          {
+            "id": "trial.read.s4",
+            "stage": "thresholdIntact",
+            "operationId": "query.interaction.rows",
+            "roleId": "role.r1",
+            "number": 1,
+            "expected": "allowed",
+            "status": "allowed",
+            "changed": false,
+            "observedRows": 1,
+            "expectedRows": 1,
+            "comparedColumns": [
+              "id",
+              "resident",
+              "lawyer",
+              "date",
+              "qty",
+              "balance",
+              "stage",
+              "archived"
+            ],
+            "matchesExpected": true
+          }
+        ],
+        "status": "passed"
+      }
+    ],
+    "business": [
+      {
+        "path": "calculation.formula",
+        "label": "本次补贴",
+        "status": "unverified",
+        "actual": "本次核销券数 × 50"
+      },
+      {
+        "path": "signals.0.comparison",
+        "label": "券余额已用完，再次核销前需先续券",
+        "status": "unverified",
+        "actual": "核销后居民券余额 ≤ 0"
+      }
+    ]
+  },
+  "roleId": "role.r1",
+  "roles": [
+    {
+      "id": "role.r1",
+      "name": "法律援助站工作人员"
+    }
+  ],
+  "commands": [
+    {
+      "id": "action.interaction.create",
+      "name": "新增核销记录",
+      "allowedRoles": [
+        "role.r1"
+      ],
+      "inputs": [
+        {
+          "id": "create.id",
+          "name": "编号",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "create.resident",
+          "name": "居民姓名/咨询券账户",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "create.lawyer",
+          "name": "咨询律师",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false,
+          "textLimits": {
+            "min": 1
+          }
+        },
+        {
+          "id": "create.date",
+          "name": "核销日期",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "1"
+          },
+          "unit": "1",
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "create.qty",
+          "name": "本次核销券数",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "1"
+          },
+          "unit": "1",
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "create.balance",
+          "name": "核销后居民券余额",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "1"
+          },
+          "unit": "1",
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    },
+    {
+      "id": "action.interaction.threshold1",
+      "name": "修改阈值 · 券余额已用完，再次核销前需先续券",
+      "allowedRoles": [
+        "role.r1"
+      ],
+      "inputs": [
+        {
+          "id": "threshold1.value",
+          "name": "券余额已用完，再次核销前需先续券",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "1"
+          },
+          "unit": "1",
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.interaction.rows",
+      "name": "核销记录",
+      "allowedRoles": [
+        "role.r1"
+      ],
+      "inputs": [],
+      "columns": [
+        {
+          "id": "id",
+          "name": "编号",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "resident",
+          "name": "居民姓名/咨询券账户",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "lawyer",
+          "name": "咨询律师",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "date",
+          "name": "核销日期",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "1"
+          },
+          "unit": "1",
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "qty",
+          "name": "本次核销券数",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "1"
+          },
+          "unit": "1",
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "balance",
+          "name": "核销后居民券余额",
+          "type": "integer",
+          "valueType": {
+            "kind": "integer",
+            "unit": "1"
+          },
+          "unit": "1",
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "stage",
+          "name": "状态",
+          "type": "text",
+          "valueType": {
+            "kind": "text"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        },
+        {
+          "id": "archived",
+          "name": "已归档",
+          "type": "bool",
+          "valueType": {
+            "kind": "bool"
+          },
+          "unit": null,
+          "nullable": false,
+          "nonEmpty": false
+        }
+      ]
+    }
+  ],
+  "surface": {
+    "plan": {
+      "kind": "register",
+      "item": "核销记录",
+      "fields": [
+        {
+          "key": "resident",
+          "type": "text",
+          "label": "居民姓名/咨询券账户"
+        },
+        {
+          "key": "lawyer",
+          "type": "text",
+          "label": "咨询律师"
+        },
+        {
+          "key": "date",
+          "type": "date",
+          "label": "核销日期",
+          "pastOnly": true
+        },
+        {
+          "key": "qty",
+          "type": "integer",
+          "label": "本次核销券数",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "key": "balance",
+          "type": "integer",
+          "label": "核销后居民券余额",
+          "min": 0
+        }
+      ],
+      "roles": [
+        "法律援助站工作人员"
+      ],
+      "create": [
+        "法律援助站工作人员"
+      ],
+      "move": [],
+      "stages": [
+        "待结算",
+        "已结算"
+      ],
+      "layout": "list",
+      "calculation": {
+        "formula": "qty * 50",
+        "label": "本次补贴",
+        "unit": "元",
+        "digits": 2
+      },
+      "signals": [
+        {
+          "field": "balance",
+          "comparison": "lte",
+          "value": 0,
+          "adjustable": true,
+          "label": "券余额已用完，再次核销前需先续券"
+        }
+      ],
+      "filterBy": "lawyer",
+      "totals": true,
+      "search": [
+        "resident"
+      ]
+    },
+    "rows": [
+      {
+        "id": "85a76ccc-c1a4-412e-b60e-96830268f595",
+        "resident": "居民甲新户",
+        "lawyer": "李律师",
+        "date": 20802,
+        "qty": 1,
+        "balance": 1,
+        "stage": "待结算",
+        "archived": false
+      },
+      {
+        "id": "cdfb6174-c5ef-4e85-8f95-8587b30dd0bf",
+        "resident": "居民甲新户",
+        "lawyer": "李律师",
+        "date": 20802,
+        "qty": 1,
+        "balance": 0,
+        "stage": "待结算",
+        "archived": false
+      },
+      {
+        "id": "e29b118d-290a-498d-99ee-0a782ce8b1ab",
+        "resident": "居民甲新户",
+        "lawyer": "李律师",
+        "date": 20802,
+        "qty": 1,
+        "balance": 0,
+        "stage": "待结算",
+        "archived": false
+      }
+    ],
+    "limits": [
+      0
+    ]
+  },
+  "enums": [],
+  "inputs": {
+    "action.interaction.create": {
+      "create.id": "e29b118d-290a-498d-99ee-0a782ce8b1ab",
+      "create.resident": "居民甲新户",
+      "create.lawyer": "李律师",
+      "create.date": 20802,
+      "create.qty": 1,
+      "create.balance": 0
+    }
+  },
+  "history": [
+    {
+      "id": "4fa3c738-3d21-43a9-8baa-25eb5ed99e1e",
+      "kind": "command",
+      "workingRevision": 2,
+      "at": "2026-12-16T12:23:44.499Z",
+      "roleId": "role.r1",
+      "operationId": "action.interaction.create",
+      "label": "新增核销记录",
+      "status": "allowed",
+      "before": "f9cf3a57fb49a34f30b26596ae6097b2cd1dad0626801175f8e3b0944ed59d0b",
+      "after": "a14b84979be239fa30dd27217c34f5468d51894a7855ceb48d5add00c6ac59f3",
+      "notices": [],
+      "reasonCodes": [],
+      "diagnostics": []
+    },
+    {
+      "id": "96b0d9b6-3ced-45f6-882a-7da5767762fa",
+      "kind": "command",
+      "workingRevision": 2,
+      "at": "2026-12-16T12:23:46.135Z",
+      "roleId": "role.r1",
+      "operationId": "action.interaction.create",
+      "label": "新增核销记录",
+      "status": "allowed",
+      "before": "a14b84979be239fa30dd27217c34f5468d51894a7855ceb48d5add00c6ac59f3",
+      "after": "439ffe659d0eb25480295f8698a1aeade14a8fe65e4857ea751303ddd3796b8e",
+      "notices": [],
+      "reasonCodes": [],
+      "diagnostics": []
+    },
+    {
+      "id": "693f6961-145c-4f08-8e58-f3635507922f",
+      "kind": "command",
+      "workingRevision": 2,
+      "at": "2026-12-16T12:23:48.528Z",
+      "roleId": "role.r1",
+      "operationId": "action.interaction.create",
+      "label": "新增核销记录",
+      "status": "allowed",
+      "before": "439ffe659d0eb25480295f8698a1aeade14a8fe65e4857ea751303ddd3796b8e",
+      "after": "180525d996e4e41282fef6d8c5364e7cc9e60c3e5e88f3b9651efcd71800fffa",
+      "notices": [],
+      "reasonCodes": [],
+      "diagnostics": []
+    }
+  ],
+  "last": {
+    "id": "693f6961-145c-4f08-8e58-f3635507922f",
+    "kind": "command",
+    "workingRevision": 2,
+    "at": "2026-12-16T12:23:48.528Z",
+    "roleId": "role.r1",
+    "operationId": "action.interaction.create",
+    "label": "新增核销记录",
+    "status": "allowed",
+    "before": "439ffe659d0eb25480295f8698a1aeade14a8fe65e4857ea751303ddd3796b8e",
+    "after": "180525d996e4e41282fef6d8c5364e7cc9e60c3e5e88f3b9651efcd71800fffa",
+    "notices": [],
+    "reasonCodes": [],
+    "diagnostics": []
+  },
+  "provisional": [],
+  "facts": [
+    {
+      "id": "field.interaction.threshold1",
+      "name": "券余额已用完，再次核销前需先续券",
+      "type": "integer",
+      "valueType": {
+        "kind": "integer",
+        "unit": "1"
+      },
+      "unit": "1",
+      "nullable": false,
+      "nonEmpty": false,
+      "value": 0,
+      "entityName": "咨询券核销登记"
+    }
+  ],
+  "worldHash": "180525d996e4e41282fef6d8c5364e7cc9e60c3e5e88f3b9651efcd71800fffa"
+}

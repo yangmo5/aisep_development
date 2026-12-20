@@ -1,0 +1,361 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "unit.defect-resolution",
+  "declarationsHash": "a1d463257e92705ade0c0effbddf3834cde74be5aabf16eb51b32e2e30567721",
+  "nodes": [
+    {
+      "id": "n.field.defects",
+      "op": "field",
+      "fieldId": "field.defectBoard.defects"
+    },
+    {
+      "id": "n.actorId",
+      "op": "actorId"
+    },
+    {
+      "id": "n.actorNonBlank",
+      "op": "nonBlank",
+      "arg": "n.actorId"
+    },
+    {
+      "id": "n.lit.false",
+      "op": "literal",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "id": "n.lit.status.registered",
+      "op": "literal",
+      "type": "text",
+      "value": "registered"
+    },
+    {
+      "id": "n.lit.status.claimed",
+      "op": "literal",
+      "type": "text",
+      "value": "claimed"
+    },
+    {
+      "id": "n.lit.status.pending_retest",
+      "op": "literal",
+      "type": "text",
+      "value": "pending_retest"
+    },
+    {
+      "id": "n.lit.status.reopened",
+      "op": "literal",
+      "type": "text",
+      "value": "已重开"
+    },
+    {
+      "id": "n.lit.status.closed",
+      "op": "literal",
+      "type": "text",
+      "value": "closed"
+    },
+    {
+      "id": "n.claim.in.defectNumber",
+      "op": "input",
+      "inputFieldId": "input.action.defect.claim.defectNumber"
+    },
+    {
+      "id": "n.claim.hasKey",
+      "op": "hasKey",
+      "from": "n.field.defects",
+      "key": {
+        "defectNumber": "n.claim.in.defectNumber"
+      }
+    },
+    {
+      "id": "n.claim.readStatus",
+      "op": "readByKey",
+      "from": "n.field.defects",
+      "key": {
+        "defectNumber": "n.claim.in.defectNumber"
+      },
+      "fieldId": "status"
+    },
+    {
+      "id": "n.claim.statusIsRegistered",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.claim.readStatus",
+      "right": "n.lit.status.registered"
+    },
+    {
+      "id": "n.claim.precondition",
+      "op": "and",
+      "args": [
+        "n.claim.statusIsRegistered",
+        "n.actorNonBlank"
+      ]
+    },
+    {
+      "id": "n.claim.guard",
+      "op": "if",
+      "condition": "n.claim.hasKey",
+      "then": "n.claim.precondition",
+      "else": "n.lit.false"
+    },
+    {
+      "id": "n.claim.update",
+      "op": "updateByKey",
+      "from": "n.field.defects",
+      "key": {
+        "defectNumber": "n.claim.in.defectNumber"
+      },
+      "fields": {
+        "assignee": "n.actorId",
+        "status": "n.lit.status.claimed"
+      }
+    },
+    {
+      "id": "n.fix.in.defectNumber",
+      "op": "input",
+      "inputFieldId": "input.action.defect.fix.defectNumber"
+    },
+    {
+      "id": "n.fix.hasKey",
+      "op": "hasKey",
+      "from": "n.field.defects",
+      "key": {
+        "defectNumber": "n.fix.in.defectNumber"
+      }
+    },
+    {
+      "id": "n.fix.readStatus",
+      "op": "readByKey",
+      "from": "n.field.defects",
+      "key": {
+        "defectNumber": "n.fix.in.defectNumber"
+      },
+      "fieldId": "status"
+    },
+    {
+      "id": "n.fix.readAssignee",
+      "op": "readByKey",
+      "from": "n.field.defects",
+      "key": {
+        "defectNumber": "n.fix.in.defectNumber"
+      },
+      "fieldId": "assignee"
+    },
+    {
+      "id": "n.fix.statusIsClaimed",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.fix.readStatus",
+      "right": "n.lit.status.claimed"
+    },
+    {
+      "id": "n.fix.statusIsReopened",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.fix.readStatus",
+      "right": "n.lit.status.reopened"
+    },
+    {
+      "id": "n.fix.statusClaimedOrReopened",
+      "op": "or",
+      "args": [
+        "n.fix.statusIsClaimed",
+        "n.fix.statusIsReopened"
+      ]
+    },
+    {
+      "id": "n.fix.actorIsAssignee",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.actorId",
+      "right": "n.fix.readAssignee"
+    },
+    {
+      "id": "n.fix.precondition",
+      "op": "and",
+      "args": [
+        "n.fix.statusClaimedOrReopened",
+        "n.fix.actorIsAssignee",
+        "n.actorNonBlank"
+      ]
+    },
+    {
+      "id": "n.fix.guard",
+      "op": "if",
+      "condition": "n.fix.hasKey",
+      "then": "n.fix.precondition",
+      "else": "n.lit.false"
+    },
+    {
+      "id": "n.fix.update",
+      "op": "updateByKey",
+      "from": "n.field.defects",
+      "key": {
+        "defectNumber": "n.fix.in.defectNumber"
+      },
+      "fields": {
+        "status": "n.lit.status.pending_retest"
+      }
+    },
+    {
+      "id": "n.retest.in.defectNumber",
+      "op": "input",
+      "inputFieldId": "input.action.defect.retest.defectNumber"
+    },
+    {
+      "id": "n.retest.in.passed",
+      "op": "input",
+      "inputFieldId": "input.action.defect.retest.passed"
+    },
+    {
+      "id": "n.retest.hasKey",
+      "op": "hasKey",
+      "from": "n.field.defects",
+      "key": {
+        "defectNumber": "n.retest.in.defectNumber"
+      }
+    },
+    {
+      "id": "n.retest.readStatus",
+      "op": "readByKey",
+      "from": "n.field.defects",
+      "key": {
+        "defectNumber": "n.retest.in.defectNumber"
+      },
+      "fieldId": "status"
+    },
+    {
+      "id": "n.retest.readAssignee",
+      "op": "readByKey",
+      "from": "n.field.defects",
+      "key": {
+        "defectNumber": "n.retest.in.defectNumber"
+      },
+      "fieldId": "assignee"
+    },
+    {
+      "id": "n.retest.statusIsPendingRetest",
+      "op": "compare",
+      "operator": "eq",
+      "left": "n.retest.readStatus",
+      "right": "n.lit.status.pending_retest"
+    },
+    {
+      "id": "n.retest.actorNotAssignee",
+      "op": "compare",
+      "operator": "ne",
+      "left": "n.actorId",
+      "right": "n.retest.readAssignee"
+    },
+    {
+      "id": "n.retest.precondition",
+      "op": "and",
+      "args": [
+        "n.retest.statusIsPendingRetest",
+        "n.retest.actorNotAssignee",
+        "n.actorNonBlank"
+      ]
+    },
+    {
+      "id": "n.retest.guard",
+      "op": "if",
+      "condition": "n.retest.hasKey",
+      "then": "n.retest.precondition",
+      "else": "n.lit.false"
+    },
+    {
+      "id": "n.retest.resultStatus",
+      "op": "if",
+      "condition": "n.retest.in.passed",
+      "then": "n.lit.status.closed",
+      "else": "n.lit.status.reopened"
+    },
+    {
+      "id": "n.retest.update",
+      "op": "updateByKey",
+      "from": "n.field.defects",
+      "key": {
+        "defectNumber": "n.retest.in.defectNumber"
+      },
+      "fields": {
+        "status": "n.retest.resultStatus",
+        "retester": "n.actorId",
+        "retestPassed": "n.retest.in.passed"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "action.defect.claim",
+      "name": "Claim defect",
+      "entityId": "entity.defectBoard",
+      "allowedRoles": [],
+      "inputFields": [
+        {
+          "id": "input.action.defect.claim.defectNumber",
+          "name": "Defect number",
+          "type": "integer",
+          "minimum": 1
+        }
+      ],
+      "guard": "n.claim.guard",
+      "effects": [
+        {
+          "fieldId": "field.defectBoard.defects",
+          "expr": "n.claim.update"
+        }
+      ]
+    },
+    {
+      "id": "action.defect.fix",
+      "name": "Repair defect",
+      "entityId": "entity.defectBoard",
+      "allowedRoles": [],
+      "inputFields": [
+        {
+          "id": "input.action.defect.fix.defectNumber",
+          "name": "Defect number",
+          "type": "integer",
+          "minimum": 1
+        }
+      ],
+      "guard": "n.fix.guard",
+      "effects": [
+        {
+          "fieldId": "field.defectBoard.defects",
+          "expr": "n.fix.update"
+        }
+      ]
+    },
+    {
+      "id": "action.defect.retest",
+      "name": "Retest repaired defect",
+      "entityId": "entity.defectBoard",
+      "allowedRoles": [
+        "role.tester"
+      ],
+      "inputFields": [
+        {
+          "id": "input.action.defect.retest.defectNumber",
+          "name": "Defect number",
+          "type": "integer",
+          "minimum": 1
+        },
+        {
+          "id": "input.action.defect.retest.passed",
+          "name": "Retest passed",
+          "type": "bool"
+        }
+      ],
+      "guard": "n.retest.guard",
+      "effects": [
+        {
+          "fieldId": "field.defectBoard.defects",
+          "expr": "n.retest.update"
+        }
+      ]
+    }
+  ],
+  "queries": [],
+  "scenarios": [],
+  "invariants": []
+}

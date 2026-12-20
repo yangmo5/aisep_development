@@ -1,0 +1,138 @@
+{
+  "tag": "answerscope-L2",
+  "key": "L2",
+  "dataset": "development",
+  "archive": "continue:scope-L2",
+  "mode": "unified",
+  "from": "scope-L2",
+  "spent": {
+    "ms": 10249,
+    "tokens": 11837,
+    "calls": 1
+  },
+  "revision": "a8d352d11dad0305e57bad18e9d3cf5875cc1af3ce184473dbdfbb5ae727c8bf",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-20T04:03:46.333Z",
+  "turns": [
+    {
+      "body": {
+        "intent": "confirm-intake",
+        "requestId": "reply.test",
+        "intakeRequestId": "first.test",
+        "intakeHash": "0b012f469f3f8070c0e235d8535c12488d92081bf2cd3e27a68cd72265e05a85",
+        "answers": [
+          {
+            "questionId": "decision-1-f48ba7bf59dd",
+            "text": "当母本和当父本合一块儿算朵数。我是整朵剪下父本去蹭母本防串粉，蹭完就扔，所以一盆花不管当母本还是当父本，加起来到了它开的朵数就算用满，后面不管当父还是当母都不能再选了。"
+          }
+        ]
+      },
+      "status": "prototype",
+      "requestId": "reply.test",
+      "prompt": "unified/decisions-11",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "238ff7fd4907460f595866135e11ee9096f636c446c87d23f9537343b161e22b",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-20T04:04:17.967Z"
+        },
+        "count": 1,
+        "passed": 1
+      },
+      "ms": 31786
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "1fd416c5b45ef3216533c238cb86add6719ebc486b33f639de915d08769c1fb5",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, ",
+      "tag": "workflow.v2.1",
+      "tokens": 7117,
+      "content": "{\n  \"rules\": {\n    \"title\": \"朱顶红授粉记录\",\n    \"summary\": \"记录每盆花名和开花数；每次授粉选择两盆不同的花，分别作为母本和父本，并同时消耗两盆各1朵。母本与父本的已用朵数合并计算，达到该盆开花数后即用满，之后不能再被选作母本或父本。\",\n    \"roles\": [\"花友\"],\n    \"tables\": [\n      {\n        \"key\": \"pots\",\n        \"label\": \"花盆\",\n        \"read\": [\"花友\"],\n        \"fields\": [\n          {\"key\": \"name\", \"label\": \"花名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"flowers\", \"label\": \"开花数\", \"type\": \"integer\", \"default\": 0}\n        ]\n      },\n      {\n        \"key\": \"pollinations\",\n        \"label\": \"授粉记录\",\n        \"read\": [\"花友\"],\n        \"fields\": [\n          {\"key\": \"motherId\", \"label\": \"母本\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"fatherId\", \"label\": \"父本\", \"type\": \"text\", \"default\": \"\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createPot\",\n        \"label\": \"记录花盆\",\n        \"roles\": [\"花友\"],\n        \"inputs\": [\n          {\"key\": \"name\", \"label\": \"花名\", \"type\": \"text\"},\n          {\"key\": \"flowers\", \"label\": \"开花数\", \"type\": \"integer\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(name)\", \"message\": \"请填写花名\"},\n          {\"when\": \"flowers >= 0\", \"message\": \"开花数不能为负数\"}\n        ],\n        \"effects\": [\n          {\"op\": \"insert\", \"table\": \"pots\", \"values\": {\"name\": \"name\", \"flowers\": \"flowers\"}}\n        ]\n      },\n      {\n        \"key\": \"pollinate\",\n        \"label\": \"记录授粉\",\n        \"roles\": [\"花友\"],\n        \"inputs\": [\n          {\"key\": \"motherId\", \"label\": \"母本\", \"type\": \"text\", \"ref\": \"pots\"},\n          {\"key\": \"fatherId\", \"label\": \"父本\", \"type\": \"text\", \"ref\": \"pots\"}\n        ],\n        \"let\": {\n          \"motherUsed\": \"count(pollinations, r => r.motherId == motherId) + count(pollinations, r => r.fatherId == motherId)\",\n          \"fatherUsed\": \"count(pollinations, r => r.motherId == fatherId) + count(pollinations, r => r.fatherId == fatherId)\"\n        },\n        \"checks\": [\n          {\"when\": \"motherId != fatherId\", \"message\": \"母本和父本必须是两盆不同的花\"},\n          {\"when\": \"motherUsed < find(pots, p => p.id == motherId).flowers\", \"message\": \"母本的花朵数已用满，不能再选\"},\n          {\"when\": \"fatherUsed < find(pots, p => p.id == fatherId).flowers\", \"message\": \"父本的花朵数已用满，不能再选\"}\n        ],\n        \"effects\": [\n          {\"op\": \"insert\", \"table\": \"pollinations\", \"values\": {\"motherId\": \"motherId\", \"fatherId\": \"fatherId\"}}\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"differentParents\",\n        \"label\": \"每次授粉的两盆必须不同\",\n        \"when\": \"every(pollinations, r => r.motherId != r.fatherId)\"\n      },\n      {\n        \"key\": \"usedWithinFlowers\",\n        \"label\": \"每盆作为母本和父本的合计使用朵数不超过开花数\",\n        \"when\": \"every(pots, p => count(pollinations, r => r.motherId == p.id) + count(pollinations, r => r.fatherId == p.id) <= p.flowers)\"\n      },\n      {\n        \"key\": \"validParents\",\n        \"label\": \"授粉记录必须引用存在的花盆\",\n        \"when\": \"every(pollinations, r => exists(pots, p => p.id == r.motherId) && exists(pots, p => p.id == r.fatherId))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"合并计算母本和父本的用量，用满后拒绝再选\",\n        \"steps\": [\n          {\n            \"action\": \"createPot\",\n            \"actor\": \"花友甲\",\n            \"role\": \"花友\",\n            \"input\": {\"id\": \"potA\", \"name\": \"阿弗雷\", \"flowers\": 1},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createPot\",\n            \"actor\": \"花友甲\",\n            \"role\": \"花友\",\n            \"input\": {\"id\": \"potB\", \"name\": \"舞后\", \"flowers\": 2},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"createPot\",\n            \"actor\": \"花友甲\",\n            \"role\": \"花友\",\n            \"input\": {\"id\": \"potC\", \"name\": \"双梦\", \"flowers\": 1},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"pollinate\",\n            \"actor\": \"花友甲\",\n            \"role\": \"花友\",\n            \"input\": {\"motherId\": \"potA\", \"fatherId\": \"potB\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"pollinate\",\n            \"actor\": \"花友甲\",\n            \"role\": \"花友\",\n            \"input\": {\"motherId\": \"potB\", \"fatherId\": \"potC\"},\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"pollinate\",\n            \"actor\": \"花友甲\",\n            \"role\": \"花友\",\n            \"input\": {\"motherId\": \"potC\", \"fatherId\": \"potB\"},\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 30462
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "unified",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261220_d9fd20",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.createPot",
+      "记录花盆"
+    ],
+    [
+      "action.rules.pollinate",
+      "记录授粉"
+    ]
+  ],
+  "roles": [
+    "花友"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "花友",
+        "text": "记录花盆、记录授粉",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "每次授粉的两盆必须不同",
+        "key": "invariant.rules.differentParents"
+      },
+      {
+        "label": "规则",
+        "text": "每盆作为母本和父本的合计使用朵数不超过开花数",
+        "key": "invariant.rules.usedWithinFlowers"
+      },
+      {
+        "label": "规则",
+        "text": "授粉记录必须引用存在的花盆",
+        "key": "invariant.rules.validParents"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「就别让我再选它授粉了」，另有 1 条",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "花友 · 可查看花盆、授粉记录",
+      "记录花盆 · 花名、开花数",
+      "记录授粉 · 母本、父本",
+      "记录花盆 · 开花数不能为负数",
+      "记录授粉 · 母本和父本必须是两盆不同的花",
+      "记录授粉 · 母本的花朵数已用满，不能再选",
+      "记录授粉 · 父本的花朵数已用满，不能再选",
+      "暂未核实：后面不管当父还是当母都不能再选了"
+    ]
+  },
+  "ms": 31889,
+  "knownTokens": 7117,
+  "combined": {
+    "ms": 42138,
+    "tokens": 18954,
+    "calls": 2
+  }
+}

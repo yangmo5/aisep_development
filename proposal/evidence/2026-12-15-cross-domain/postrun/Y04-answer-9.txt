@@ -1,0 +1,345 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "unit.inbound",
+  "declarationsHash": "6ebce142ccde9a969de50ea6cce2ad08c5f28de112688affbb54707d4da901f1",
+  "nodes": [
+    {
+      "id": "n.receive.receiptId",
+      "op": "input",
+      "inputFieldId": "input.action.inbound.receiveWeigh.receiptId"
+    },
+    {
+      "id": "n.receive.receiptIdNonBlank",
+      "op": "nonBlank",
+      "arg": "n.receive.receiptId"
+    },
+    {
+      "id": "n.receive.collection",
+      "op": "field",
+      "fieldId": "field.ops.receipts"
+    },
+    {
+      "id": "n.receive.hasKey",
+      "op": "hasKey",
+      "from": "n.receive.collection",
+      "key": {
+        "receiptId": "n.receive.receiptId"
+      }
+    },
+    {
+      "id": "n.receive.notDuplicate",
+      "op": "not",
+      "arg": "n.receive.hasKey"
+    },
+    {
+      "id": "n.receive.grossWeightKg",
+      "op": "input",
+      "inputFieldId": "input.action.inbound.receiveWeigh.grossWeightKg"
+    },
+    {
+      "id": "n.receive.tareWeightKg",
+      "op": "input",
+      "inputFieldId": "input.action.inbound.receiveWeigh.tareWeightKg"
+    },
+    {
+      "id": "n.receive.netWeightKg",
+      "op": "sub",
+      "left": "n.receive.grossWeightKg",
+      "right": "n.receive.tareWeightKg"
+    },
+    {
+      "id": "n.receive.zeroKg",
+      "op": "literal",
+      "type": "integer",
+      "unit": "kg",
+      "value": 0
+    },
+    {
+      "id": "n.receive.nonNegativeNet",
+      "op": "compare",
+      "operator": "gte",
+      "left": "n.receive.netWeightKg",
+      "right": "n.receive.zeroKg"
+    },
+    {
+      "id": "n.receive.guard",
+      "op": "and",
+      "args": [
+        "n.receive.receiptIdNonBlank",
+        "n.receive.notDuplicate",
+        "n.receive.nonNegativeNet"
+      ]
+    },
+    {
+      "id": "n.receive.append",
+      "op": "appendRecord",
+      "fields": {
+        "receiptId": "n.receive.receiptId",
+        "grossWeightKg": "n.receive.grossWeightKg",
+        "tareWeightKg": "n.receive.tareWeightKg",
+        "netWeightKg": "n.receive.netWeightKg",
+        "stockedIn": "n.literal.false",
+        "cancelled": "n.literal.false",
+        "sorted": "n.literal.false"
+      }
+    },
+    {
+      "id": "n.literal.false",
+      "op": "literal",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "id": "n.literal.true",
+      "op": "literal",
+      "type": "bool",
+      "value": true
+    },
+    {
+      "id": "n.stockIn.receiptId",
+      "op": "input",
+      "inputFieldId": "input.action.inbound.stockIn.receiptId"
+    },
+    {
+      "id": "n.stockIn.collection",
+      "op": "field",
+      "fieldId": "field.ops.receipts"
+    },
+    {
+      "id": "n.stockIn.hasKey",
+      "op": "hasKey",
+      "from": "n.stockIn.collection",
+      "key": {
+        "receiptId": "n.stockIn.receiptId"
+      }
+    },
+    {
+      "id": "n.stockIn.readStockedIn",
+      "op": "readByKey",
+      "from": "n.stockIn.collection",
+      "key": {
+        "receiptId": "n.stockIn.receiptId"
+      },
+      "fieldId": "stockedIn"
+    },
+    {
+      "id": "n.stockIn.readCancelled",
+      "op": "readByKey",
+      "from": "n.stockIn.collection",
+      "key": {
+        "receiptId": "n.stockIn.receiptId"
+      },
+      "fieldId": "cancelled"
+    },
+    {
+      "id": "n.stockIn.notStockedIn",
+      "op": "not",
+      "arg": "n.stockIn.readStockedIn"
+    },
+    {
+      "id": "n.stockIn.notCancelled",
+      "op": "not",
+      "arg": "n.stockIn.readCancelled"
+    },
+    {
+      "id": "n.stockIn.stateAllowed",
+      "op": "and",
+      "args": [
+        "n.stockIn.notStockedIn",
+        "n.stockIn.notCancelled"
+      ]
+    },
+    {
+      "id": "n.stockIn.guard",
+      "op": "if",
+      "condition": "n.stockIn.hasKey",
+      "then": "n.stockIn.stateAllowed",
+      "else": "n.literal.false"
+    },
+    {
+      "id": "n.stockIn.update",
+      "op": "updateByKey",
+      "from": "n.stockIn.collection",
+      "key": {
+        "receiptId": "n.stockIn.receiptId"
+      },
+      "fields": {
+        "stockedIn": "n.literal.true"
+      }
+    },
+    {
+      "id": "n.cancel.receiptId",
+      "op": "input",
+      "inputFieldId": "input.action.inbound.cancelBeforeStockIn.receiptId"
+    },
+    {
+      "id": "n.cancel.collection",
+      "op": "field",
+      "fieldId": "field.ops.receipts"
+    },
+    {
+      "id": "n.cancel.hasKey",
+      "op": "hasKey",
+      "from": "n.cancel.collection",
+      "key": {
+        "receiptId": "n.cancel.receiptId"
+      }
+    },
+    {
+      "id": "n.cancel.readStockedIn",
+      "op": "readByKey",
+      "from": "n.cancel.collection",
+      "key": {
+        "receiptId": "n.cancel.receiptId"
+      },
+      "fieldId": "stockedIn"
+    },
+    {
+      "id": "n.cancel.readCancelled",
+      "op": "readByKey",
+      "from": "n.cancel.collection",
+      "key": {
+        "receiptId": "n.cancel.receiptId"
+      },
+      "fieldId": "cancelled"
+    },
+    {
+      "id": "n.cancel.notStockedIn",
+      "op": "not",
+      "arg": "n.cancel.readStockedIn"
+    },
+    {
+      "id": "n.cancel.notCancelled",
+      "op": "not",
+      "arg": "n.cancel.readCancelled"
+    },
+    {
+      "id": "n.cancel.stateAllowed",
+      "op": "and",
+      "args": [
+        "n.cancel.notStockedIn",
+        "n.cancel.notCancelled"
+      ]
+    },
+    {
+      "id": "n.cancel.guard",
+      "op": "if",
+      "condition": "n.cancel.hasKey",
+      "then": "n.cancel.stateAllowed",
+      "else": "n.literal.false"
+    },
+    {
+      "id": "n.cancel.update",
+      "op": "updateByKey",
+      "from": "n.cancel.collection",
+      "key": {
+        "receiptId": "n.cancel.receiptId"
+      },
+      "fields": {
+        "cancelled": "n.literal.true"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "action.inbound.receiveWeigh",
+      "name": "Receive and weigh inbound batch",
+      "entityId": "entity.recyclingOperations",
+      "allowedRoles": [
+        "role.collector"
+      ],
+      "inputFields": [
+        {
+          "id": "input.action.inbound.receiveWeigh.receiptId",
+          "name": "Inbound receipt identifier",
+          "type": "text"
+        },
+        {
+          "id": "input.action.inbound.receiveWeigh.grossWeightKg",
+          "name": "Gross weight in kilograms",
+          "type": "integer",
+          "unit": "kg",
+          "minimum": 0
+        },
+        {
+          "id": "input.action.inbound.receiveWeigh.tareWeightKg",
+          "name": "Tare weight in kilograms",
+          "type": "integer",
+          "unit": "kg",
+          "minimum": 0
+        }
+      ],
+      "guard": "n.receive.guard",
+      "effects": [
+        {
+          "fieldId": "field.ops.receipts",
+          "expr": "n.receive.append"
+        }
+      ]
+    },
+    {
+      "id": "action.inbound.stockIn",
+      "name": "Stock in weighed inbound batch",
+      "entityId": "entity.recyclingOperations",
+      "allowedRoles": [
+        "role.collector"
+      ],
+      "inputFields": [
+        {
+          "id": "input.action.inbound.stockIn.receiptId",
+          "name": "Inbound receipt identifier",
+          "type": "text"
+        }
+      ],
+      "guard": "n.stockIn.guard",
+      "effects": [
+        {
+          "fieldId": "field.ops.receipts",
+          "expr": "n.stockIn.update"
+        }
+      ]
+    },
+    {
+      "id": "action.inbound.cancelBeforeStockIn",
+      "name": "Cancel inbound receipt before stock-in",
+      "entityId": "entity.recyclingOperations",
+      "allowedRoles": [
+        "role.collector"
+      ],
+      "inputFields": [
+        {
+          "id": "input.action.inbound.cancelBeforeStockIn.receiptId",
+          "name": "Inbound receipt identifier",
+          "type": "text"
+        }
+      ],
+      "guard": "n.cancel.guard",
+      "effects": [
+        {
+          "fieldId": "field.ops.receipts",
+          "expr": "n.cancel.update"
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.inbound.receiptList",
+      "name": "Inbound receipt list",
+      "sourceFieldId": "field.ops.receipts",
+      "allowedRoles": [
+        "role.collector",
+        "role.sorter",
+        "role.adminFinance"
+      ],
+      "businessKey": {
+        "scope": "inboundReceipt",
+        "columns": [
+          "receiptId"
+        ]
+      }
+    }
+  ],
+  "scenarios": [],
+  "invariants": []
+}

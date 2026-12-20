@@ -1,0 +1,124 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Batch-generate cuttable training desk-name cards",
+    "scope": {
+      "description": "Training desk-sign preparation batch-converts a training roster into cuttable desk-name cards; its boundary excludes class scheduling, manual card design and individual typesetting."
+    },
+    "entities": [
+      {
+        "id": "entity.training.deskSigns",
+        "name": "Training desk-sign preparation workspace",
+        "fields": [
+          {
+            "id": "field.training.deskSigns.attendees",
+            "name": "Training roster entries",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "attendeeName",
+                  "name": "Attendee name",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.training.deskSigns.signs",
+            "name": "Generated desk signs",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "attendeeName",
+                  "name": "Desk-sign attendee name",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.training.deskSigns.layoutGenerated",
+            "name": "Desk-sign layout completed",
+            "type": "bool",
+            "default": false
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.trainingOrganizer",
+        "name": "Training organizer"
+      },
+      {
+        "id": "role.layoutService",
+        "name": "Desk-sign layout service"
+      }
+    ],
+    "notes": [
+      "`field.training.deskSigns.layoutGenerated` is true only when `field.training.deskSigns.signs` has been batch-generated from the current `field.training.deskSigns.attendees`; it starts false and returns to false when a roster entry is added.",
+      "Each row in `field.training.deskSigns.signs` represents one separately separable desk-name card. Paper size, grid geometry, margins and cut marks are rendering choices and add no business input.",
+      "Input `input.attendeeName` is stored verbatim as `attendeeName` in `field.training.deskSigns.attendees`, then copied verbatim into `field.training.deskSigns.signs`; duplicate names remain distinct roster rows.",
+      "The organizer records roster entries and the layout service performs batch generation; this models the \"别让我挨个排版\" boundary without claiming live authentication.",
+      "Class-start timing is modeled as completion of batch generation before class use; the source provides no class timestamp, calendar input or measurable cut dimension, so none is invented."
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Before the training class begins (\"培训班开课前\"), the system must turn the roster into desk-name cards that can be separated by cutting (\"能裁开的桌签\"), using batch layout rather than requiring the organizer to typeset each card separately (\"别让我挨个排版。\").",
+        "objectRefs": [
+          "entity.training.deskSigns",
+          "field.training.deskSigns.attendees",
+          "field.training.deskSigns.signs",
+          "field.training.deskSigns.layoutGenerated",
+          "role.trainingOrganizer",
+          "role.layoutService",
+          "action.roster.recordAttendee",
+          "action.deskSigns.generateBatch"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.training.desk-signs",
+      "actionIds": [
+        "action.roster.recordAttendee",
+        "action.deskSigns.generateBatch"
+      ],
+      "queryIds": [
+        "query.deskSigns.readback"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.27"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.training.desk-signs",
+      "invariantIds": [
+        "invariant.deskSigns.generatedCountMatchesRoster"
+      ],
+      "scenarioIds": [
+        "scenario.deskSigns.batchGenerated",
+        "scenario.deskSigns.organizerCannotGenerate"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.27"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,401 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第2轮，新版沿用旧数据库，修复发布后的核对和刷新竞态。请用 Neon 审查本次代码变更，按风险给最重要的3个可复现的业务失败和最小修复。原目标是对本地、没有外部IO、同库结构的原生一层主从表，在副本预演失败时保持运行版，核对状态、关系、归属，停写后保留备份。独立恢复副本，不自动覆盖旧数据。关注旧版错停、静默改变、作者缺失与可恢复性。请区分确有代码证据和假设，已有路径要结合上下文。
+
+--- code\agent-v1\server\core\application-upgrade-backup.mjs
++++ code\agent-v1\server\core\application-upgrade-backup.mjs
+@@ -22,22 +22,86 @@
+   try{await backup(db,filename);}finally{db.close();}
+   observeApplicationSchemaDatabase(filename,expected);
+ }
+ 
++// This observation applies only to the native one-level workspace. Do not infer
++// application semantics from unrelated tables or use displayed names as keys.
++export function decideUpgrade({hasOldData,sourceChanged,ambiguousOwner,brokenLinks,rehearsed,restored}={}){
++  if(typeof hasOldData!=='boolean'||typeof sourceChanged!=='boolean')return 'inspect-originals';
++  if(sourceChanged)return 'refresh-copy';
++  if(!hasOldData)return 'fresh-install-check';
++  if(ambiguousOwner!==false||brokenLinks!==false)return 'inspect-originals';
++  if(rehearsed!==true||restored!==true)return 'rehearse-and-restore';
++  return 'ready-for-existing-review';
++}
++const failures={
++  DEPLOYMENT_OWNER_UNRESOLVED:'An existing record has no matching author account.',
++  DEPLOYMENT_LINK_UNRESOLVED:'Existing records have missing or duplicate keys or invalid links.',
++  DEPLOYMENT_SOURCE_UPDATED:'The installed data changed. Retry with a new copy.',
++  DEPLOYMENT_REHEARSAL_CHANGED_DATA:'The candidate changed existing accounts or records on the rehearsal copy.'
++};
++export function upgradeIssue(code){return Object.hasOwn(failures,code)?{code,message:failures[code]}:null;}
++function reject(code){throw Object.assign(new Error(failures[code]),{code});}
++const key=value=>typeof value==='string'&&value.trim().length>0;
++export function observeWorkspace(database){
++  const db=new DatabaseSync(database,{readOnly:true,allowExtension:false});
++  try{
++    db.exec('BEGIN');
++    const tables=db.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").all().map(t=>t.name);
++    if(!tables.includes('entity_work_r0'))return null;
++    const accounts=new Set(),parents=new Set(),hash=createHash('sha256');let records=0,links=0;
++    const add=value=>hash.update(JSON.stringify(value)+'\n');
++    if(tables.includes('aisep_auth_users')){
++      for(const row of db.prepare('SELECT user_id, username, role_ids_json, disabled FROM aisep_auth_users ORDER BY user_id').iterate()){
++        if(!key(row.user_id)||accounts.has(row.user_id))reject('DEPLOYMENT_OWNER_UNRESOLVED');
++        accounts.add(row.user_id);add(['account',row]);
++      }
++    }
++    for(const table of tables){
++      const n=/^entity_work_r(0|[1-9]\d*)$/u.exec(table)?.[1];if(n===undefined)continue;
++      const root=n==='0',ids=root?parents:new Set();
++      for(const row of db.prepare(`SELECT row_id,field_work_rows${n} AS items FROM ${table} ORDER BY row_id`).iterate()){
++        let items;try{items=JSON.parse(row.items);}catch{reject('DEPLOYMENT_LINK_UNRESOLVED');}
++        if(!Array.isArray(items))reject('DEPLOYMENT_LINK_UNRESOLVED');
++        add([table,row.row_id,items]);
++        for(const item of items){
++          if(!key(item?.id)||ids.has(item.id))reject('DEPLOYMENT_LINK_UNRESOLVED');
++          if(Object.hasOwn(item,'author')&&!accounts.has(item.author))reject('DEPLOYMENT_OWNER_UNRESOLVED');
++          if(!root){if(!parents.has(item.parentId))reject('DEPLOYMENT_LINK_UNRESOLVED');links++;}
++          ids.add(item.id);records++;
++        }
++      }
++    }
++    return {accounts:accounts.size,records,links,hasOldData:Boolean(accounts.size||records),digest:hash.digest('hex')};
++  }finally{db.close();}
++}
++
+ // The rehearsal never becomes the deployed database. The running app can still
+ // commit changes, so take a fresh final backup after the actual writer stops.
+ export async function rehearseUpgrade({database,schemaSql,directory},start){
+   const expected=expectedApplicationSchema(schemaSql);
+   fs.mkdirSync(directory,{recursive:true});
+   const parent=fs.realpathSync(directory),work=fs.mkdtempSync(path.join(parent,'preview-'));
+   const copy=path.join(work,path.basename(database));
+   try{
+-    await copyCommitted(database,copy,expected);
++    const original=path.join(work,'source');fs.mkdirSync(original);
++    const snapshot=path.join(original,path.basename(database));
++    await copyCommitted(database,snapshot,expected);
++    const workspace=observeWorkspace(snapshot);
++    // Exercise the actual recovery path before the new binary opens this copy.
++    await restoreUpgradeCopy({schema:'aisep-upgrade-backup/1',path:snapshot,bytes:fs.statSync(snapshot).size,sha256:await digest(snapshot)},copy);
++    fs.rmSync(original,{recursive:true});
+     await start(work);
+     observeApplicationSchemaDatabase(copy,expected);
+     const db=new DatabaseSync(copy,{readOnly:true,allowExtension:false});
+     try{if(db.prepare('PRAGMA integrity_check').get().integrity_check!=='ok')throw Error('Upgrade trial failed SQLite integrity checks.');}
+     finally{db.close();}
++    if(!workspace)return {workspace:null};
++    if(observeWorkspace(copy)?.digest!==workspace.digest)reject('DEPLOYMENT_REHEARSAL_CHANGED_DATA');
++    const sourceChanged=observeWorkspace(database)?.digest!==workspace.digest;
++    const action=decideUpgrade({hasOldData:workspace.hasOldData,sourceChanged,ambiguousOwner:false,brokenLinks:false,rehearsed:true,restored:true});
++    if(action==='refresh-copy')reject('DEPLOYMENT_SOURCE_UPDATED');
++    return {workspace,action,restoredCopy:true};
+   }finally{
+     if(fs.realpathSync(work)!==work||path.dirname(work)!==parent)throw Error('The upgrade trial directory changed.');
+     fs.rmSync(work,{recursive:true,maxRetries:3});
+   }
+
+--- code\agent-v1\server\core\project-generated-application-deployment.mjs
++++ code\agent-v1\server\core\project-generated-application-deployment.mjs
+@@ -11,9 +11,9 @@
+ import {applicationModelEligibility} from './application-model-runtime.mjs';
+ import {readSpaceRecord} from '../requirements/space/space-store.mjs';
+ import {workingIdentity} from '../requirements/space/hci/governance.mjs';
+ import {desktopArchive,desktopInstall} from './desktop-application-package.mjs';
+-import {createUpgradeBackup,rehearseUpgrade} from './application-upgrade-backup.mjs';
++import {createUpgradeBackup,rehearseUpgrade,upgradeIssue,observeWorkspace} from './application-upgrade-backup.mjs';
+ 
+ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+ const hash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/u.test(value);
+ const equal=(left,right)=>canonicalHash(left)===canonicalHash(right);
+@@ -23,9 +23,9 @@
+ const exists=file=>fs.existsSync(file);
+ const rehearsalFailure={code:'DEPLOYMENT_UPGRADE_PRECHECK_FAILED',message:'The new application could not start on a copy of the existing data. The running version was not replaced.'};
+ // A rehearsal warning belongs to the exact build and surviving process only.
+ export function failedUpgradeReason(previous,key){
+- return previous&&previous.key!==key&&previous.failedRehearsal===key?{...rehearsalFailure}:null;
++ return previous&&previous.key!==key&&previous.failedRehearsal===key?(upgradeIssue(previous.failedRehearsalCode)??{...rehearsalFailure}):null;
+ }
+ const receiptIdentity=auth=>({profileHash:auth.profileHash,packageManifestHash:auth.packageManifestHash,
+  releaseHash:auth.releaseHash,baselineId:auth.baselineId,specHash:auth.specHash,workingHash:auth.workingHash,bindingHash:auth.bindingHash,
+  certificateHash:auth.certificateHash,authorizationHash:canonicalHash(auth)});
+@@ -431,9 +431,9 @@
+   const claim=claims.get(operationId);if(!claim)return;
+   requireThat(claim.file===claimFile(snapshot)&&equal(read(claim.file),claim.value),'DEPLOYMENT_PROCESS_CLAIM_INVALID','The exclusive project process claim changed.');
+   fs.unlinkSync(claim.file);claims.delete(operationId);
+  }
+- async function continuation(snapshot,state,operationId){
++ async function continuation(snapshot,state,operationId,trial){
+   if(readInitialization(snapshot))return;
+   if(!state){
+    const retained=path.join(snapshot.directory,'deployment-application-initializations');
+    requireThat(!exists(retained)||fs.readdirSync(inspect(retained,{directory:true})).length===0,
+@@ -452,8 +452,13 @@
+    'DEPLOYMENT_CONTINUATION_INVALID','The adopted database must remain inside retained external application data.');
+   inspect(databaseFile,{database:true});
+   const backup=await createUpgradeBackup({database:databaseFile,schemaSql:database.schemaSql,operationId,
+    directory:directory(path.join(snapshot.directory,'deployment-application-backups')),from:previous.revision,to:snapshot.revision});
++  // A stopped predecessor (including a Studio restart) has no running precheck.
++  // Repeat it on the final data if a writer committed during shutdown.
++  if(!trial||trial.workspace&&observeWorkspace(backup.path)?.digest!==trial.workspace.digest){
++   await preflight(snapshot,{snapshot:previous},operationId,{stopped:true});
++  }
+   snapshot.dataDirectory=dataFor(previous);
+   const value={schema:'aisep-generated-application-project-initialization/1',projectId:snapshot.project.id,packageKey:snapshot.key,identity:snapshot.identity,
+    dataDirectory:dataFor(snapshot),operationId,status:'ready',startedAt:new Date().toISOString(),completedAt:new Date().toISOString(),businessAcceptance:false,
+    continuation:{schema:'aisep-generated-application-storage-continuation/1',storageHash:canonicalHash(database),successor:snapshot.acceptedPublication,predecessor:proof,backup}};
+@@ -499,38 +504,40 @@
+     'APPLICATION_AUTHORIZATION_INVALID','The launch must retain the exact current certificate, package and storage identity.');
+    return structuredClone(fresh.processOptions.authorization);
+   }};
+  }
+- async function preflight(snapshot,previous,operationId){
++ async function preflight(snapshot,previous,operationId,{stopped=false}={}){
+   const database=storage(snapshot.profile);
+   // A local app without external IO can be started against an isolated SQLite
+   // snapshot. A rehearsal may not initialize accounts or call external adapters.
+   if(snapshot.profile.contract.ioBindings?.some(item=>item.kind!=='identity-session'))return;
+   const file=path.resolve(dataFor(previous.snapshot),database.file);
+   requireThat(path.dirname(file)===dataFor(previous.snapshot),'DEPLOYMENT_CONTINUATION_INVALID','Expected a project-local SQLite database.');
+   inspect(file,{database:true});
+   const root=directory(path.join(snapshot.directory,'deployment-application-preflight'));
+-  const report={from:previous.snapshot.revision,to:snapshot.revision,operationId,startedAt:new Date().toISOString()};
++  const report={stopped,from:previous.snapshot.revision,to:snapshot.revision,operationId,startedAt:new Date().toISOString()};
+   try{
+-   await rehearseUpgrade({database:file,schemaSql:database.schemaSql,directory:root},async work=>{
++   const trial=await rehearseUpgrade({database:file,schemaSql:database.schemaSql,directory:root},async work=>{
+     const options=applicationOptions(snapshot,work,()=>null);
+     const candidate=await launchGeneratedApplication(options);
+     try{await candidate.health();}
+     finally{
+      const stopped=await candidate.close();
+      requireThat(stopped.terminationConfirmed&&stopped.treeTerminationConfirmed,'DEPLOYMENT_HEALTH_FAILED','The rehearsal process did not stop.');
+     }
+    });
+-   await current(snapshot);retained(previous);
+-   atomic(path.join(root,operationId+'.json'),{...report,status:'passed',finishedAt:new Date().toISOString()});
++   await current(snapshot);if(!stopped)retained(previous);
++   atomic(path.join(root,operationId+'.json'),{...report,...trial,status:'passed',finishedAt:new Date().toISOString()});
++   return trial;
+   }catch(error){
+-   atomic(path.join(root,operationId+'.json'),{...report,status:'failed',finishedAt:new Date().toISOString(),reason:reason(error)});
+-   previous.failedRehearsal=snapshot.key;
+-   throw fault(rehearsalFailure.code,rehearsalFailure.message);
++   const issue=upgradeIssue(error.code)??rehearsalFailure;
++   atomic(path.join(root,operationId+'.json'),{...report,status:'failed',finishedAt:new Date().toISOString(),reason:issue});
++   if(!stopped){previous.failedRehearsal=snapshot.key;previous.failedRehearsalCode=issue.code;}
++   throw fault(issue.code,issue.message);
+   }
+  }
+  async function perform(projectId,expected){
+-  let snapshot,entry,operationStarted=false,usingExisting=false,closingPredecessor=false;const operationId=randomUUID(),startedAt=new Date().toISOString();
++  let snapshot,entry,trial,operationStarted=false,usingExisting=false,closingPredecessor=false;const operationId=randomUUID(),startedAt=new Date().toISOString();
+   // Repeated current()/healthy() guards inside one transaction share one expensive
+   // freshness result; any changed byte changes the fingerprint and forces a re-run.
+   try{
+    idle(projectId);snapshot=await capture(projectId);idle(projectId);
+@@ -543,13 +550,13 @@
+     requireThat(acceptedPredecessor(snapshot.acceptedAncestors,saved(previous.snapshot)),
+       'DEPLOYMENT_CONTINUATION_REQUIRED','Verify the current installation before upgrading it.');
+     requireThat(equal(storage(snapshot.profile),storage(previous.snapshot.profile)),
+       'DEPLOYMENT_STORAGE_TRANSITION_REQUIRED','The current database needs an explicit transition. The old version is still running.');
+-    await preflight(snapshot,previous,operationId);
++    trial=await preflight(snapshot,previous,operationId);
+     closingPredecessor=true;await discard(projectId);closingPredecessor=false;
+    }
+    acquireClaim(snapshot,operationId);
+-   await continuation(snapshot,saved(snapshot),operationId);
++   await continuation(snapshot,saved(snapshot),operationId,trial);
+    persist(snapshot,{status:'starting',operationId,startedAt,url:null,reasons:[]});
+    operationStarted=true;
+    await current(snapshot);
+    const model=runtimeCaptures.get(snapshot);
+
+--- code\agent-v1\ui\studio\lifecycle-labels.js
++++ code\agent-v1\ui\studio\lifecycle-labels.js
+@@ -65,8 +65,12 @@
+   DEPLOYMENT_BUSY: ['Wait for the current generation, checks or deployment to finish.', '请等待当前生成、检查或部署完成。'],
+   DEPLOYMENT_CHECKS_STALE: ['Run checks for the current version before deployment.', '请先重新检查当前版本。'],
+   DEPLOYMENT_EXPECTED_IDENTITY_CHANGED: ['The current version changed. Refresh and try again.', '当前版本已变化，请刷新后重试。'],
+   DEPLOYMENT_EXPECTED_IDENTITY_REQUIRED: ['Refresh the project to load the version to deploy.', '请刷新项目以确认要部署的版本。'],
++  DEPLOYMENT_OWNER_UNRESOLVED: ['Update paused. Match the original authors to accounts before retrying.', '有旧记录找不到对应的作者账号。请核对原始归属后重试。'],
++  DEPLOYMENT_LINK_UNRESOLVED: ['Update paused. Check record IDs and links before retrying.', '有旧记录的编号重复，或关联的记录不存在。请核对原始记录后重试。'],
++  DEPLOYMENT_REHEARSAL_CHANGED_DATA: ['The update changed records or accounts on the trial copy. Check the new version before retrying.', '新版试运行时改动了副本里的记录或账号。请检查新版后重试。'],
++  DEPLOYMENT_SOURCE_UPDATED: ['New changes arrived during the check. Retry to include them.', '检查期间旧版有新记录或改动。请重试，系统会用最新数据重新检查。'],
+   DEPLOYMENT_UPGRADE_PRECHECK_FAILED: ['The update failed on a copy of the existing data. The installed version was kept. Check the version details before retrying.', '新版未通过旧数据副本试运行，已保留运行版。请核对版本和检查记录后重试。'],
+   DEPLOYMENT_STORAGE_TRANSITION_REQUIRED: ['The new database needs a migration plan. The installed version was kept.', '数据库结构已改变，需要先处理数据迁移。原有版本已保留。'],
+   DEPLOYMENT_FAILED: ['Deployment failed. Try again after checking the current version.', '部署失败，请检查当前版本后重试。'],
+   DEPLOYMENT_HEALTH_FAILED: ['The system did not pass its startup check. Try deployment again.', '系统未通过启动检查，请重新部署。'],
+
+--- code\agent-v1\ui\studio\lifecycle.js
++++ code\agent-v1\ui\studio\lifecycle.js
+@@ -737,9 +737,9 @@
+       tick=setInterval(()=>{time.textContent=clock(Math.max(0,Date.now()-snap.start));},1000);tick.unref?.();
+     }
+     const caption=node('h2',title);caption.setAttribute('role','status');head.append(caption);
+     if(snap.elapsed||snap.active)head.append(time);
+-    const precheck=snap.phase==='deployFailed'&&snap.errorCode==='DEPLOYMENT_UPGRADE_PRECHECK_FAILED';
++    const precheck=snap.phase==='deployFailed'&&['DEPLOYMENT_UPGRADE_PRECHECK_FAILED','DEPLOYMENT_OWNER_UNRESOLVED','DEPLOYMENT_LINK_UNRESOLVED','DEPLOYMENT_REHEARSAL_CHANGED_DATA','DEPLOYMENT_SOURCE_UPDATED'].includes(snap.errorCode);
+     if(precheck)caption.textContent=tr('新版未能启动','Update did not start');
+     wrap.append(head,node('p',precheck?lifecycleError({code:snap.errorCode},zh?'zh-CN':'en'):description,'progress-copy'));
+     const issue=['failed','deployFailed','stopped','blocked'].includes(snap.phase);
+     const timeline=node('ol',null,'progress-stages');
+
+--- code\agent-v1\server\requirements\space\hci\application-environment-contract.mjs
++++ code\agent-v1\server\requirements\space\hci\application-environment-contract.mjs
+@@ -8,8 +8,9 @@
+ import {chooseWorkingCandidate} from './projection.mjs';
+ import {readReviewedSpecification,readReviewedReleaseContract} from './release-workbench.mjs';
+ import {releaseSourceLedger} from '../requirements-release/contracts.mjs';
+ import {fieldsSchema} from './application-environment-authoring.mjs';
++import {refreshBusinessEvidence} from './prototype-trials.mjs';
+ import {validateApplicationIoBasis} from './application-io-basis.mjs';
+ import {validateApplicationSourceContract,selectsApplicationProfile} from '../../../engine2/application-profile.mjs';
+ import {assertEvolution as assert,closed,same,currentEvolutionSpace,prepareEvolutionCandidate,readEvolutionCandidate,previewEvolutionCandidate,adoptEvolutionCandidate} from './evolution-candidate-store.mjs';
+ 
+@@ -107,9 +108,13 @@
+ export function prepareApplicationEnvironmentContract(projectDir,request) {
+   return prepareEvolutionCandidate(projectDir,'application-environment',request,(space,request)=>build(projectDir,space,request));
+ }
+ export function adoptApplicationEnvironmentContract(projectDir,body,options) {
+-  return adoptEvolutionCandidate(projectDir,'application-environment',body,options,(space,request)=>build(projectDir,space,request));
++  const result=adoptEvolutionCandidate(projectDir,'application-environment',body,options,(space,request)=>build(projectDir,space,request));
++  // This advances the working revision even when only the engineering
++  // contract changed. Execute for that exact revision, never copy a verdict.
++  if(!result.replayed)refreshBusinessEvidence(projectDir);
++  return result;
+ }
+ 
+ // Public preparation never accepts client-authored native bindings or authority.
+ export function prepareApplicationEnvironmentFromWorking(projectDir,request) {
+
+--- code\agent-v1\ui\space\conversation.js
++++ code\agent-v1\ui\space\conversation.js
+@@ -253,8 +253,11 @@
+     return true;
+   }
+ 
+   function syncRequirementActions() {
++    // Reading the project may change where a message is routed. Keep draft
++    // edits available while the destination is unknown, including on reload.
++    send.disabled=Boolean(activeSubmission || pendingQuestionSubmission || (getProject()&&!isInteractionReady()));
+     const locked=!isInteractionReady() || getInteractionPhase()!=='requirements' || Boolean(activeSubmission || pendingQuestionSubmission);
+     for(const [control,blocked]of requirementActions)control.disabled=locked || pendingRequirementActions.has(control) || blocked();
+   }
+ 
+@@ -1205,9 +1208,9 @@
+     workingKey = null;
+     setReference(null,{persist:false});
+     clearMaterials({persist:false});
+     statusLine('');
+-    send.disabled = false;
++    syncRequirementActions();
+     if (!keepComposer) form.reset();
+     mountedProject=getProject() || '__startup__';draftVersion++;
+     if(keepComposer){
+       textarea.value=previous.text;topic.value=previous.topic;intent.value=previous.intent;
+@@ -1298,9 +1301,9 @@
+   }
+ 
+   async function submit(fields) {
+     if (activeSubmission || pendingQuestionSubmission) return;
+-    if(!isInteractionReady()){statusLine('Loading the project phase. Try again shortly.');return false;}
++    if(!isInteractionReady()){statusLine(getTranslation().locale==='zh-CN'?'正在读取项目进度，输入已保留。请稍后发送。':'Loading project progress. Your draft is kept. Please send it in a moment.');return false;}
+     const phase=getInteractionPhase();
+     if (phase !== 'requirements' && fields.reference?.presentation) {
+       statusLine('Start a new requirements discussion to change the prototype. Your feedback is kept in the composer.');
+       return false;
+
+code/agent-v1/tests/upgrade-decision.test.mjs
+1: import {test} from 'node:test';
+2: import assert from 'node:assert/strict';
+3: import {DatabaseSync} from 'node:sqlite';
+4: import fs from 'node:fs';
+5: import path from 'node:path';
+6: import {createTempDir,removeTempDir} from './helpers.mjs';
+7: import * as rollout from '../server/core/application-upgrade-backup.mjs';
+8: import {lifecycleError} from '../ui/studio/lifecycle-labels.js';
+9: const schemaSql=`CREATE TABLE aisep_auth_users(user_id TEXT PRIMARY KEY, username TEXT,role_ids_json TEXT,disabled INTEGER);
+10: CREATE TABLE entity_work_r0(row_id INTEGER PRIMARY KEY,field_work_rows0 TEXT NOT NULL);
+11: CREATE TABLE entity_work_r1(row_id INTEGER PRIMARY KEY,field_work_rows1 TEXT NOT NULL);`;
+12: function fixture(t,{users=true,entries=true,owner='id-a',linked='a',duplicate=false}={}){
+13:  const root=createTempDir('upgrade-decision-');t.after(()=>removeTempDir(root));
+14:  const database=path.join(root,'app.sqlite');const db=new DatabaseSync(database);db.exec(schemaSql);
+15:  if(users)db.exec(`INSERT INTO aisep_auth_users VALUES ('id-a','同名','["reader"]',0), ('id-b','同名','["reader"]',1);`);
+16:  const records=[{id:'a',author:owner,f1:'旧数据',flag1:true,amount:1250},{id:duplicate?'a':'b',author:'id-b',f1:'旧数据',flag1:false,amount:9050}];
+17:  if(entries){db.prepare('INSERT INTO entity_work_r0 VALUES(1,?)').run(JSON.stringify(records));db.prepare('INSERT INTO entity_work_r1 VALUES(1,?)').run(JSON.stringify([{id:'c',parentId:linked,author:'id-b',f1:'一条回复'}]));}
+18:  db.close();return {database,schemaSql,directory:path.join(root,'preflight')};
+19: }
+20: function modify(file,sql){const db=new DatabaseSync(file);try{db.exec(sql);}finally{db.close();}}
+21: const plan={hasOldData:true,sourceChanged:false,ambiguousOwner:false,brokenLinks:false,rehearsed:true,restored:true};
+22: test('upgrade decision distinguishes unknown, empty, changed, ambiguous, unverified and ready data',()=>{
+23:  for(const [input,action] of [[{},'inspect-originals'],[{...plan,hasOldData:false},'fresh-install-check'],[{...plan,sourceChanged:true},'refresh-copy'],[{...plan,ambiguousOwner:true},'inspect-originals'],[{...plan,brokenLinks:true},'inspect-originals'],[{...plan,restored:false},'rehearse-and-restore'],[plan,'ready-for-existing-review']])assert.equal(rollout.decideUpgrade(input),action);
+24: });
+25: for(const params of [{users:false,entries:false},{entries:false},{}])test('same-schema rehearsal retains rows, actors, approval state and parent bindings '+JSON.stringify(params),async t=>{
+26:  const options=fixture(t,params);const result=await rollout.rehearseUpgrade(options,async()=>{});
+27:  assert.equal(result?.workspace?.records,params.entries===false?0:3);
+28:  assert.equal(result.workspace.accounts,params.users===false?0:2);assert.equal(result.workspace.links,params.entries===false?0:1);
+29:  assert.equal(result.workspace.hasOldData,params.users!==false);assert.match(result.workspace.digest,/^[a-f0-9]{64}$/u);
+30:  assert.doesNotMatch(JSON.stringify(result),/旧数据|同名|id-a|一条回复/);
+31: });
+32: for(const [params,code] of [[{owner:'同名'},'DEPLOYMENT_OWNER_UNRESOLVED'],[{duplicate:true},'DEPLOYMENT_LINK_UNRESOLVED'],[{linked:'gone'},'DEPLOYMENT_LINK_UNRESOLVED']])test('preflight requests inspection before starting with '+JSON.stringify(params),async t=>{
+33:  let starts=0;await assert.rejects(rollout.rehearseUpgrade(fixture(t,params),async()=>{starts++;}),{code});assert.equal(starts,0);
+34:  assert.match(lifecycleError({code},'zh-CN'),/记录|归属|关联/);
+35: });
+36: for(const sql of [
+37:  `UPDATE entity_work_r0 SET field_work_rows0=json_set(field_work_rows0,'$[1].amount',0)`,
+38:  `UPDATE entity_work_r0 SET field_work_rows0=json_set(field_work_rows0,'$[1].flag1',json('true'))`,
+39:  `UPDATE entity_work_r1 SET field_work_rows1=json_set(field_work_rows1,'$[0].parentId','b')`,
+40:  `UPDATE entity_work_r1 SET field_work_rows1=json_set(field_work_rows1,'$[0].author','id-a')`,
+41:  `UPDATE aisep_auth_users SET disabled=0`,
+42: ])test('a healthy startup cannot silently alter retained state: '+sql,async t=>{
+43:  const options=fixture(t);const old=fs.readFileSync(options.database);
+44:  await assert.rejects(rollout.rehearseUpgrade(options,async work=>modify(path.join(work,'app.sqlite'),sql)),{code:'DEPLOYMENT_REHEARSAL_CHANGED_DATA'});
+45:  assert.deepEqual(fs.readFileSync(options.database),old);assert.deepEqual(fs.readdirSync(options.directory),[]);
+46: });
+47: test('a late source write invalidates the rehearsal and remains intact',async t=>{
+48:  const options=fixture(t);await assert.rejects(rollout.rehearseUpgrade(options,async()=>modify(options.database,`UPDATE entity_work_r0 SET field_work_rows0=json_set(field_work_rows0,'$[1].amount',1111)`)),{code:'DEPLOYMENT_SOURCE_UPDATED'});
+49:  const check=await rollout.rehearseUpgrade(options,async()=>{});assert.equal(check.workspace.records,3);
+50:  const db=new DatabaseSync(options.database,{readOnly:true});try{assert.equal(JSON.parse(db.prepare('SELECT field_work_rows0 FROM entity_work_r0').get().field_work_rows0)[1].amount,1111);}finally{db.close();}
+51: });
+code/agent-v1/server/core/application-upgrade-backup.mjs
+116:   const receipt={schema:'aisep-upgrade-backup/1',from,to,path:filename,createdAt:new Date().toISOString(),
+117:     bytes:fs.statSync(filename).size,sha256:await digest(filename)};
+118:   fs.writeFileSync(path.join(directory,operationId+'.json'),JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});
+119:   return receipt;
+120: }
+121: // Recovery is intentionally a separate copy. Existing data is never overwritten.
+122: export async function restoreUpgradeCopy(receipt,destination){
+123:   unused(destination);
+124:   if(receipt?.schema!=='aisep-upgrade-backup/1'||fs.statSync(receipt.path).size!==receipt.bytes||
+125:     await digest(receipt.path)!==receipt.sha256)throw Error('The backup does not match the saved receipt.');
+126:   fs.copyFileSync(receipt.path,destination,fs.constants.COPYFILE_EXCL);
+127:   if(await digest(destination)!==receipt.sha256)throw Error('The recovered copy changed during restoration.');
+128:   const db=new DatabaseSync(destination,{readOnly:true,allowExtension:false});
+129:   try{if(db.prepare('PRAGMA integrity_check').get().integrity_check!=='ok')throw Error('The recovered database failed SQLite integrity checks.');}
+130:   finally{db.close();}
+131:   return {path:destination,sha256:receipt.sha256,bytes:receipt.bytes};
+132: }
+code/agent-v1/server/core/workspace-draft.mjs
+50:     const source=recordsKey(i),entityId=`entity.work.r${i}`,op=`add${i}`,readRoles=roleIds(record.read),writeRoles=roleIds(record.add.roles);
+51:     check(writeRoles.every(id=>readRoles.includes(id))&&(!i||readRoles.every(id=>queries[0].allowedRoles.includes(id))));
+52:     const id=col('id',zh?'内部标识':'Internal ID');
+53:     const inputs=list(record.fields,12,track&&i>0?0:1).map((f,n)=>{
+54:       exact(f,['label','kind','required']);check(['text','integer'].includes(f.kind)&&typeof f.required==='boolean'&&(f.required||f.kind==='text'));
+55:       return col(`f${n+1}`,label(f.label),f.kind);
+56:     });
+57:     const flags=list(record.flags??[],5,0).map((f,n)=>{
+58:       exact(f,['label','set','roles','clear','ownerOnly','initial']);
+59:       const allowed=roleIds(f.roles);check(allowed.every(id=>readRoles.includes(id)));
+60:       if(f.ownerOnly!==undefined)check(typeof f.ownerOnly==='boolean'&&(!f.ownerOnly||track));
+61:       if(f.initial!==undefined)check(typeof f.initial==='boolean');
+62:       return {column:col(`flag${n+1}`,label(f.label),'bool'),on:label(f.set),off:f.clear?label(f.clear):null,allowed,ownerOnly:Boolean(f.ownerOnly),initial:Boolean(f.initial)};
+63:     });
+64:     distinct([...inputs.map(f=>f.name),...flags.map(f=>f.column.name)]);
+65:     const params=[id,...inputs,...(i?[col('parentId',names[0])]:[])];
+66:     const authorCol=track?[authorColumn(zh)]:[];
+67:     const attrs=[...params,...authorCol,...flags.map(f=>f.column)];
+68:     entities.push({id:entityId,name:names[i],fields:[table(source,names[i],attrs)]});
+69:     queries.push({id:`query.work.q${i}`,name:names[i],sourceFieldId:source,allowedRoles:readRoles,businessKey:{scope:entityId,columns:['id']},
+70:       ...(i?{filters:[{fieldId:'parentId',inputFieldId:`query.work.q${i}.parentId`}]}:{})});
+71:     const number=numberBinding(text,record.fields.map((f,n)=>({...f,id:inputs[n].id})));
+72:     const activeFlag=flags.find(f=>f.initial)||flags.find(f=>f.off);
+73:     const and=[{not:{hasKey:{from:{field:source},key:{id:input(op,'id')}}}}];
+74:     if(number)and.push(numberGuard(source,op,number));

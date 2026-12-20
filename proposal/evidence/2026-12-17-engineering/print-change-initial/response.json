@@ -1,0 +1,309 @@
+{
+  "turn": {
+    "requestId": "turn.ee948325-6881-4207-826a-5e84bb0d688c",
+    "text": "以后预留余量按20g算；失败重打不用提交人同意，但必须写失败原因；同一任务最多重打两次，第三次要提交人确认。",
+    "topic": "Project overview",
+    "intent": "requirements",
+    "materials": [],
+    "reference": null,
+    "candidateId": null,
+    "status": "blocked",
+    "createdAt": "2026-12-16T19:56:22.302Z",
+    "startedAt": "2026-12-16T19:56:22.302Z",
+    "workflowAnalysis": {
+      "schema": "aisep-requirements-workflow/1",
+      "stage": "feedback",
+      "sourceHash": "b533a982cd7d2fc4496edbe9fd3b8e55275ea1f9f4206d887f25e638fc9712f0",
+      "workingHash": "e0263bc28e4b630e42cf2ebd4187a9cafe34860ea2e50e406bf59bb3df4f917a",
+      "analysis": {
+        "obligations": [
+          {
+            "id": "obl.confirmMaterialAllRoles",
+            "clauseIds": [
+              "clause.source.user.1.0.50"
+            ],
+            "kind": "behavior",
+            "actors": [
+              "submitter",
+              "printer",
+              "spool manager"
+            ],
+            "summary": "The submitter, printer, and spool manager must confirm material for the same print task.",
+            "constraint": "Each of the three roles must have a material confirmation recorded against the same task.",
+            "sourceQuote": "想让提交人、打印员和料盘管理员围着同一任务确认耗材和重打"
+          },
+          {
+            "id": "obl.confirmReprintAllRoles",
+            "clauseIds": [
+              "clause.source.user.1.0.50"
+            ],
+            "kind": "behavior",
+            "actors": [
+              "submitter",
+              "printer",
+              "spool manager"
+            ],
+            "summary": "The submitter, printer, and spool manager must confirm reprint arrangements for the same print task.",
+            "constraint": "Each of the three roles must have a reprint confirmation recorded against the same task, except where a later rule waives submitter confirmation.",
+            "sourceQuote": "想让提交人、打印员和料盘管理员围着同一任务确认耗材和重打"
+          },
+          {
+            "id": "obl.materialGateNoStart",
+            "clauseIds": [
+              "clause.source.user.1.0.50"
+            ],
+            "kind": "invariant",
+            "actors": [
+              "printer"
+            ],
+            "summary": "Printing must not start when material is insufficient.",
+            "constraint": "If the material sufficiency check is false, the printer must not start the print.",
+            "sourceQuote": "料不够就别开打"
+          },
+          {
+            "id": "obl.reserveMargin20g",
+            "clauseIds": [
+              "clause.source.feedback.f75e688c626cb46cc8eaed3b.0.12"
+            ],
+            "kind": "invariant",
+            "actors": [
+              "spool manager"
+            ],
+            "summary": "The reserved material margin used in sufficiency checks must be 20 g.",
+            "constraint": "Use a 20 g reserve margin when determining whether material is sufficient.",
+            "sourceQuote": "以后预留余量按20g算"
+          },
+          {
+            "id": "obl.failedReprintNoSubmitterConsent",
+            "clauseIds": [
+              "clause.source.feedback.f75e688c626cb46cc8eaed3b.12.33"
+            ],
+            "kind": "permission",
+            "actors": [
+              "printer"
+            ],
+            "summary": "The printer may perform a failure-triggered reprint without submitter approval, subject to the third-reprint rule.",
+            "constraint": "Submitter confirmation is not required for a failed-print reprint unless another rule, such as the third-reprint threshold, requires it.",
+            "sourceQuote": "失败重打不用提交人同意"
+          },
+          {
+            "id": "obl.failedReprintReasonRequired",
+            "clauseIds": [
+              "clause.source.feedback.f75e688c626cb46cc8eaed3b.12.33"
+            ],
+            "kind": "behavior",
+            "actors": [
+              "printer"
+            ],
+            "summary": "The printer must record a failure reason for a failure-triggered reprint.",
+            "constraint": "A failure reason is mandatory when reprinting after a failed print.",
+            "sourceQuote": "但必须写失败原因"
+          },
+          {
+            "id": "obl.maxTwoReprintsPerTask",
+            "clauseIds": [
+              "clause.source.feedback.f75e688c626cb46cc8eaed3b.33.54"
+            ],
+            "kind": "invariant",
+            "actors": [
+              "printer"
+            ],
+            "summary": "A task is limited to two ordinary reprints before a third reprint requires submitter confirmation.",
+            "constraint": "Track reprint count per task; two reprints are the ordinary allowance, and no third reprint may occur without submitter confirmation.",
+            "sourceQuote": "同一任务最多重打两次"
+          },
+          {
+            "id": "obl.thirdReprintSubmitterConfirm",
+            "clauseIds": [
+              "clause.source.feedback.f75e688c626cb46cc8eaed3b.33.54"
+            ],
+            "kind": "invariant",
+            "actors": [
+              "submitter",
+              "printer"
+            ],
+            "summary": "The third reprint of a task requires submitter confirmation.",
+            "constraint": "Do not proceed with the third reprint of a task until the submitter confirms it.",
+            "sourceQuote": "第三次要提交人确认"
+          }
+        ],
+        "gaps": [
+          {
+            "id": "gap.reprintAfterApprovedThird",
+            "question": "If a task's submitter-approved third reprint also fails, may the task be reprinted again?",
+            "reason": "The source sets two ordinary reprints and requires submitter confirmation for the third, but does not state the rule for a fourth or later reprint. Further reprinting can remain blocked pending policy, so this is not required to preserve the explicit rules.",
+            "kind": "user-fact",
+            "required": false,
+            "options": [
+              {
+                "id": "stop_after_third",
+                "label": "Stop after third",
+                "text": "No fourth reprint is allowed; after an approved third reprint fails, the task remains stopped."
+              },
+              {
+                "id": "confirm_each_further",
+                "label": "Confirm every later reprint",
+                "text": "A fourth or later reprint is allowed only after additional submitter confirmation."
+              },
+              {
+                "id": "new_task_required",
+                "label": "New task required",
+                "text": "Further reprinting requires creating a new print task under the normal rules."
+              }
+            ]
+          }
+        ],
+        "knowledgeQuestions": [],
+        "decisions": [
+          {
+            "text": "Apply the 20 g reserve when checking material sufficiency before an initial print or any reprint start.",
+            "rationale": "The source fixes the reserve at 20 g and separately requires material confirmation and a no-start rule when material is insufficient, so the reserve belongs in each material gate.",
+            "sourceQuote": "以后预留余量按20g算"
+          },
+          {
+            "text": "For the first two failure-triggered reprints, allow the printer to proceed with a recorded failure reason without submitter reprint approval, while still enforcing the third-reprint submitter-confirmation rule.",
+            "rationale": "The source waives submitter consent only for failure-triggered reprints and makes the third reprint require submitter confirmation; the specific third-reprint rule remains applicable.",
+            "sourceQuote": "失败重打不用提交人同意，但必须写失败原因"
+          },
+          {
+            "text": "Require the submitter, printer, and spool manager material confirmations for the task, while recognizing the submitter reprint-approval waiver only for qualifying failure-triggered reprints.",
+            "rationale": "The initial rule requires all three roles to confirm material and reprint; the later waiver expressly concerns submitter consent for failed reprints, not material confirmation.",
+            "sourceQuote": "想让提交人、打印员和料盘管理员围着同一任务确认耗材和重打"
+          },
+          {
+            "text": "If an approved third reprint fails, hold further reprinting pending an explicit policy for fourth and later reprints rather than treating third-reprint approval as unlimited.",
+            "rationale": "The source defines the ordinary limit and the third-reprint confirmation but does not authorize an open-ended sequence of later reprints.",
+            "sourceQuote": "同一任务最多重打两次，第三次要提交人确认"
+          }
+        ],
+        "clauseStatuses": [
+          {
+            "clauseId": "clause.source.user.1.0.50",
+            "status": "covered"
+          },
+          {
+            "clauseId": "clause.source.feedback.f75e688c626cb46cc8eaed3b.0.12",
+            "status": "covered"
+          },
+          {
+            "clauseId": "clause.source.feedback.f75e688c626cb46cc8eaed3b.12.33",
+            "status": "covered"
+          },
+          {
+            "clauseId": "clause.source.feedback.f75e688c626cb46cc8eaed3b.33.54",
+            "status": "covered"
+          }
+        ]
+      },
+      "knowledge": {
+        "records": [
+          {
+            "id": "knowledge.practice.form-errors",
+            "version": "2.0.0",
+            "text": "Default only where the user is silent. Name the invalid field and reason. Preserve other inputs, focus the first error and distinguish zero from missing data. Follow declared units and ranges. A read-only view needs no form. A sample value alone establishes no required field, lower bound or precision.",
+            "sha256": "2d1b6a83cf8cf3e6ecef6c67cfaffe68081848b6ad7a9f89ceb5e5b23889e8f7"
+          }
+        ],
+        "provenance": [
+          {
+            "recordId": "knowledge.practice.form-errors",
+            "kind": "engineering-practice",
+            "version": "2.0.0",
+            "excerptHash": "2d1b6a83cf8cf3e6ecef6c67cfaffe68081848b6ad7a9f89ceb5e5b23889e8f7",
+            "selected": true,
+            "adopted": false,
+            "sourceEntryHash": "9d5cda1d2ebd5b3773452acf6af865d621df089c6941b177c008d7377800cff2",
+            "applicability": {
+              "source": "engineering-practice",
+              "guidanceOnly": true
+            }
+          }
+        ]
+      },
+      "trace": {
+        "schema": "aisep-coordinator-trace/1",
+        "intent": "feedback",
+        "turnHashes": [
+          "cf4a35583dde47f7137ec85c35dad6a49391bc318cc76e751ae6acc3cffa5fdf"
+        ],
+        "terminal": "prepared",
+        "failure": null,
+        "hash": "a370f26227de23d5200d8bd387ebd0a4c446cfbd4efb72421990f1c4bb60063e"
+      },
+      "approvalGranted": false
+    },
+    "result": {
+      "message": "Request exact existing related objects with concise English reasons; unrelated or invented targets are outside this feedback.",
+      "code": "FEEDBACK_SCOPE_OUTSIDE",
+      "blockers": [],
+      "diagnostics": [
+        {
+          "code": "FEEDBACK_SCOPE_OUTSIDE",
+          "message": "Request exact existing related objects with concise English reasons; unrelated or invented targets are outside this feedback."
+        }
+      ],
+      "meta": {
+        "mode": "staged",
+        "calls": 3,
+        "maxCalls": 96,
+        "maxAttempts": 3,
+        "timeoutMs": 843026,
+        "maxTokens": null,
+        "attempts": [
+          {
+            "n": 1,
+            "stage": "plan",
+            "ok": false,
+            "code": "FEEDBACK_SCOPE_OUTSIDE",
+            "diagnostics": [
+              {
+                "code": "FEEDBACK_SCOPE_OUTSIDE",
+                "path": "",
+                "message": "Request exact existing related objects with concise English reasons; unrelated or invented targets are outside this feedback."
+              }
+            ]
+          },
+          {
+            "n": 2,
+            "stage": "plan",
+            "ok": false,
+            "code": "FEEDBACK_SCOPE_OUTSIDE",
+            "diagnostics": [
+              {
+                "code": "FEEDBACK_SCOPE_OUTSIDE",
+                "path": "",
+                "message": "Request exact existing related objects with concise English reasons; unrelated or invented targets are outside this feedback."
+              }
+            ]
+          },
+          {
+            "n": 3,
+            "stage": "plan",
+            "ok": false,
+            "code": "FEEDBACK_SCOPE_OUTSIDE",
+            "diagnostics": [
+              {
+                "code": "FEEDBACK_SCOPE_OUTSIDE",
+                "path": "",
+                "message": "Request exact existing related objects with concise English reasons; unrelated or invented targets are outside this feedback."
+              }
+            ]
+          }
+        ],
+        "bindingHash": "168642ee7032998fcc98acfaa76e3be98d67ce62ef488cfd047ac87d7742fb37"
+      }
+    },
+    "finishedAt": "2026-12-16T19:58:49.263Z",
+    "workSteps": [
+      {
+        "key": "received",
+        "at": "2026-12-16T19:56:22.304Z"
+      },
+      {
+        "key": "feedback",
+        "at": "2026-12-16T19:56:22.306Z"
+      }
+    ],
+    "orchestrationAvailable": true
+  }
+}

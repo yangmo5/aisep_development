@@ -1,0 +1,227 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Handmade soap order fulfillment tracker",
+    "scope": {
+      "description": "This two-person handmade soap order tracker links accepted orders with production, raw-material deduction, finished-goods stock-in, shipment, and payment in one small system."
+    },
+    "notes": [
+      "Stable key proposal: orderNo is the shared business key for accepted orders and each linked stage collection; downstream actions look up the accepted order by orderNo rather than requiring an internal record ID.",
+      "Each stage collection uses default:[] and rows linked by orderNo. Material-deduction rows also record materialName and integer quantity; the source specifies no unit, range, uniqueness, or nonblank rule. Integer unit \"1\" is only a representation default, not a claimed measurement unit.",
+      "The source states that two people run the handmade soap business. role.soap_operator is an engineering actor label for either operator, not two distinct authenticated identities; the source specifies no separate roles or access restrictions.",
+      "No categorical text literals or enumerated runtime status values are specified by the source; all field IDs and names are engineering labels and do not alter verbatim source meaning.",
+      "The concern about paper records causing missed steps motivates linkage across stages; the source states no measurable performance target, so no numeric quality metric is declared."
+    ],
+    "entities": [
+      {
+        "id": "entity.accepted_order",
+        "name": "Accepted customer orders",
+        "fields": [
+          {
+            "id": "field.accepted_orders.rows",
+            "name": "Accepted order records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderNo",
+                  "name": "Order number",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.production",
+        "name": "Production arrangements",
+        "fields": [
+          {
+            "id": "field.production.rows",
+            "name": "Production arrangement records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderNo",
+                  "name": "Order number",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.material_deduction",
+        "name": "Raw-material deductions",
+        "fields": [
+          {
+            "id": "field.material_deductions.rows",
+            "name": "Raw-material deduction records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderNo",
+                  "name": "Order number",
+                  "type": "text"
+                },
+                {
+                  "id": "materialName",
+                  "name": "Raw material",
+                  "type": "text"
+                },
+                {
+                  "id": "quantity",
+                  "name": "Deducted quantity",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.stock_in",
+        "name": "Finished-goods stock-in records",
+        "fields": [
+          {
+            "id": "field.stock_in.rows",
+            "name": "Stock-in records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderNo",
+                  "name": "Order number",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.shipment",
+        "name": "Order shipments",
+        "fields": [
+          {
+            "id": "field.shipments.rows",
+            "name": "Shipment records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderNo",
+                  "name": "Order number",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "entity.payment",
+        "name": "Payment receipts",
+        "fields": [
+          {
+            "id": "field.payments.rows",
+            "name": "Payment receipt records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {
+                  "id": "orderNo",
+                  "name": "Order number",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "id": "role.soap_operator",
+        "name": "Handmade soap business operator"
+      }
+    ],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "holes": [],
+    "clauseKinds": [
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "We two people make handmade soap. After receiving an order, we need to arrange production, deduct raw materials, record stock-in, ship, and collect payment. Because using paper records makes it easy to miss steps, we want to connect these stages in one small system so that production, raw-material deduction, stock-in, shipment, and payment for the same order remain linked rather than existing only as disconnected paper notes.",
+        "objectRefs": [
+          "action.order.accept",
+          "action.production.arrange",
+          "action.material.deduct",
+          "action.stock.record_in",
+          "action.shipment.record",
+          "action.payment.record",
+          "query.order.workflow",
+          "invariant.order.linkage",
+          "entity.accepted_order",
+          "entity.production",
+          "entity.material_deduction",
+          "entity.stock_in",
+          "entity.shipment",
+          "entity.payment",
+          "scenario.workflow.complete",
+          "scenario.workflow.requires_accepted_order"
+        ]
+      }
+    ],
+    "dslVersion": "aisep-dsl/2"
+  },
+  "units": [
+    {
+      "id": "unit.soap.order_workflow",
+      "actionIds": [
+        "action.order.accept",
+        "action.production.arrange",
+        "action.material.deduct",
+        "action.stock.record_in",
+        "action.shipment.record",
+        "action.payment.record"
+      ],
+      "queryIds": [
+        "query.order.workflow"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.53"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.soap.order_workflow",
+      "invariantIds": [
+        "invariant.order.linkage"
+      ],
+      "scenarioIds": [
+        "scenario.workflow.complete",
+        "scenario.workflow.requires_accepted_order"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.53"
+      ]
+    }
+  ]
+}

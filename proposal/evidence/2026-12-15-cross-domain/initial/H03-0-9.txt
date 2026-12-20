@@ -1,0 +1,363 @@
+{
+  "schema": "aisep-requirements-modeling-unit/1",
+  "unitId": "unit.transcription-review",
+  "declarationsHash": "47b0852591dccdaa0843c4c6d1e0c445b2411efec75342a4ed7ca2d955c02a0b",
+  "nodes": [
+    {
+      "id": "n.save.rows",
+      "op": "field",
+      "fieldId": "field.segment.rows"
+    },
+    {
+      "id": "n.save.key.input",
+      "op": "input",
+      "inputFieldId": "input.action.transcription.save.segmentKey"
+    },
+    {
+      "id": "n.save.text.input",
+      "op": "input",
+      "inputFieldId": "input.action.transcription.save.transcription"
+    },
+    {
+      "id": "n.save.actor",
+      "op": "actorId"
+    },
+    {
+      "id": "n.save.key.nonblank",
+      "op": "nonBlank",
+      "arg": "n.save.key.input"
+    },
+    {
+      "id": "n.save.text.nonblank",
+      "op": "nonBlank",
+      "arg": "n.save.text.input"
+    },
+    {
+      "id": "n.save.hasKey",
+      "op": "hasKey",
+      "from": "n.save.rows",
+      "key": {
+        "segmentKey": "n.save.key.input"
+      }
+    },
+    {
+      "id": "n.save.guard",
+      "op": "and",
+      "args": [
+        "n.save.key.nonblank",
+        "n.save.text.nonblank",
+        "n.save.hasKey"
+      ]
+    },
+    {
+      "id": "n.save.previousText",
+      "op": "readByKey",
+      "from": "n.save.rows",
+      "key": {
+        "segmentKey": "n.save.key.input"
+      },
+      "fieldId": "transcription"
+    },
+    {
+      "id": "n.save.previousRevision",
+      "op": "readByKey",
+      "from": "n.save.rows",
+      "key": {
+        "segmentKey": "n.save.key.input"
+      },
+      "fieldId": "currentRevision"
+    },
+    {
+      "id": "n.save.one",
+      "op": "literal",
+      "type": "integer",
+      "unit": "1",
+      "value": 1
+    },
+    {
+      "id": "n.save.newRevision",
+      "op": "add",
+      "left": "n.save.previousRevision",
+      "right": "n.save.one"
+    },
+    {
+      "id": "n.save.event.transcription",
+      "op": "literal",
+      "type": "text",
+      "value": "transcription"
+    },
+    {
+      "id": "n.save.true",
+      "op": "literal",
+      "type": "bool",
+      "value": true
+    },
+    {
+      "id": "n.save.false",
+      "op": "literal",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "id": "n.save.empty",
+      "op": "literal",
+      "type": "text",
+      "value": ""
+    },
+    {
+      "id": "n.save.appendHistory",
+      "op": "appendRecord",
+      "fields": {
+        "segmentKey": "n.save.key.input",
+        "revision": "n.save.newRevision",
+        "eventType": "n.save.event.transcription",
+        "actorId": "n.save.actor",
+        "previousTranscription": "n.save.previousText",
+        "newTranscription": "n.save.text.input"
+      }
+    },
+    {
+      "id": "n.save.updatedRows",
+      "op": "updateByKey",
+      "from": "n.save.rows",
+      "key": {
+        "segmentKey": "n.save.key.input"
+      },
+      "fields": {
+        "transcribedBy": "n.save.actor",
+        "transcription": "n.save.text.input",
+        "currentRevision": "n.save.newRevision",
+        "transcriptionComplete": "n.save.true",
+        "reviewed": "n.save.false",
+        "reviewedBy": "n.save.empty"
+      }
+    },
+    {
+      "id": "n.review.rows",
+      "op": "field",
+      "fieldId": "field.segment.rows"
+    },
+    {
+      "id": "n.review.key.input",
+      "op": "input",
+      "inputFieldId": "input.action.review.complete.segmentKey"
+    },
+    {
+      "id": "n.review.actor",
+      "op": "actorId"
+    },
+    {
+      "id": "n.review.key.nonblank",
+      "op": "nonBlank",
+      "arg": "n.review.key.input"
+    },
+    {
+      "id": "n.review.hasKey",
+      "op": "hasKey",
+      "from": "n.review.rows",
+      "key": {
+        "segmentKey": "n.review.key.input"
+      }
+    },
+    {
+      "id": "n.review.complete",
+      "op": "readByKey",
+      "from": "n.review.rows",
+      "key": {
+        "segmentKey": "n.review.key.input"
+      },
+      "fieldId": "transcriptionComplete"
+    },
+    {
+      "id": "n.review.reviewed",
+      "op": "readByKey",
+      "from": "n.review.rows",
+      "key": {
+        "segmentKey": "n.review.key.input"
+      },
+      "fieldId": "reviewed"
+    },
+    {
+      "id": "n.review.transcribedBy",
+      "op": "readByKey",
+      "from": "n.review.rows",
+      "key": {
+        "segmentKey": "n.review.key.input"
+      },
+      "fieldId": "transcribedBy"
+    },
+    {
+      "id": "n.review.actorNotTranscriber",
+      "op": "compare",
+      "operator": "ne",
+      "left": "n.review.actor",
+      "right": "n.review.transcribedBy"
+    },
+    {
+      "id": "n.review.notReviewed",
+      "op": "not",
+      "arg": "n.review.reviewed"
+    },
+    {
+      "id": "n.review.thenConditions",
+      "op": "and",
+      "args": [
+        "n.review.complete",
+        "n.review.notReviewed",
+        "n.review.actorNotTranscriber"
+      ]
+    },
+    {
+      "id": "n.review.false",
+      "op": "literal",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "id": "n.review.existsGuard",
+      "op": "if",
+      "condition": "n.review.hasKey",
+      "then": "n.review.thenConditions",
+      "else": "n.review.false"
+    },
+    {
+      "id": "n.review.guard",
+      "op": "and",
+      "args": [
+        "n.review.key.nonblank",
+        "n.review.existsGuard"
+      ]
+    },
+    {
+      "id": "n.review.currentRevision",
+      "op": "readByKey",
+      "from": "n.review.rows",
+      "key": {
+        "segmentKey": "n.review.key.input"
+      },
+      "fieldId": "currentRevision"
+    },
+    {
+      "id": "n.review.currentText",
+      "op": "readByKey",
+      "from": "n.review.rows",
+      "key": {
+        "segmentKey": "n.review.key.input"
+      },
+      "fieldId": "transcription"
+    },
+    {
+      "id": "n.review.event.review",
+      "op": "literal",
+      "type": "text",
+      "value": "review"
+    },
+    {
+      "id": "n.review.true",
+      "op": "literal",
+      "type": "bool",
+      "value": true
+    },
+    {
+      "id": "n.review.appendHistory",
+      "op": "appendRecord",
+      "fields": {
+        "segmentKey": "n.review.key.input",
+        "revision": "n.review.currentRevision",
+        "eventType": "n.review.event.review",
+        "actorId": "n.review.actor",
+        "previousTranscription": "n.review.currentText",
+        "newTranscription": "n.review.currentText"
+      }
+    },
+    {
+      "id": "n.review.updatedRows",
+      "op": "updateByKey",
+      "from": "n.review.rows",
+      "key": {
+        "segmentKey": "n.review.key.input"
+      },
+      "fields": {
+        "reviewed": "n.review.true",
+        "reviewedBy": "n.review.actor"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "action.transcription.save",
+      "entityId": "entity.segmentRegistry",
+      "name": "Save segment transcription",
+      "allowedRoles": [
+        "role.participant"
+      ],
+      "inputFields": [
+        {
+          "id": "input.action.transcription.save.segmentKey",
+          "name": "Segment key",
+          "type": "text"
+        },
+        {
+          "id": "input.action.transcription.save.transcription",
+          "name": "Transcription",
+          "type": "text"
+        }
+      ],
+      "guard": "n.save.guard",
+      "effects": [
+        {
+          "fieldId": "field.segment.rows",
+          "expr": "n.save.updatedRows"
+        },
+        {
+          "fieldId": "field.history.rows",
+          "expr": "n.save.appendHistory"
+        }
+      ]
+    },
+    {
+      "id": "action.review.complete",
+      "entityId": "entity.segmentRegistry",
+      "name": "Complete peer review",
+      "allowedRoles": [
+        "role.participant"
+      ],
+      "inputFields": [
+        {
+          "id": "input.action.review.complete.segmentKey",
+          "name": "Segment key",
+          "type": "text"
+        }
+      ],
+      "guard": "n.review.guard",
+      "effects": [
+        {
+          "fieldId": "field.segment.rows",
+          "expr": "n.review.updatedRows"
+        },
+        {
+          "fieldId": "field.history.rows",
+          "expr": "n.review.appendHistory"
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "query.modification.history",
+      "sourceFieldId": "field.history.rows",
+      "name": "Modification history by segment",
+      "allowedRoles": [
+        "role.participant"
+      ],
+      "filters": [
+        {
+          "fieldId": "segmentKey",
+          "inputFieldId": "input.query.modification.history.segmentKey"
+        }
+      ]
+    }
+  ],
+  "scenarios": [],
+  "invariants": []
+}

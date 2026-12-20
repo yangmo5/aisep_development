@@ -1,0 +1,38 @@
+import {startServer,client,launch,save,file} from './fixtures.mjs';
+import {join} from 'node:path';import {mkdtempSync} from 'node:fs';import {tmpdir} from 'node:os';import assert from 'node:assert/strict';
+import {archive} from './fixtures.mjs';
+import {cpSync} from 'node:fs';
+const id=archive('targeted-events').project,dir=mkdtempSync(join(tmpdir(),'aisep-require-'));
+cpSync(join('code/data/studio-task-1216-targeted/projects',id),join(dir,'projects',id),{recursive:true});
+const report={source:'Copy of a saved live design. Automated changes only in a temporary folder. No live requests. No user approval.',calls:[],checks:[],errors:[],builds:[]};
+const options={port:0,dataRoot:dir,env:{},unifiedIntake:true,loadEnv:false,modelClient:{async chat(){report.calls.push(1);throw Error('No remote requests')}},engine:'v2',enableTitleGeneration:false,canonicalNarrative:true,narrativeGate:'advisory',requirementsWorkflow:{mode:'workflow-v3'}};
+let app=await startServer(options);const browser=await launch(),page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN'});page.on('pageerror',e=>report.errors.push(e.message));page.setDefaultTimeout(12000);
+page.on('request',r=>{if(r.method()==='POST'&&/\/(?:build|generate|execute|run)(?:\?|$)/.test(r.url()))report.builds.push(r.url())});
+const get=k=>page.getByTestId('reg-'+k),idle=()=>page.locator('.studio-bp[aria-busy=false] [data-testid=reg-view]').waitFor(),shot=name=>page.screenshot({path:file('required-'+name+'.png')});
+const day=n=>{const d=new Date();return new Date(+d-d.getTimezoneOffset()*60000-n*86400000).toISOString().slice(0,10)};
+const field=k=>get('view').locator(`.sv-grid [name="${k}"]`);
+const doIt=async op=>{const r=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().includes('/trials'));await get(op).click();await r;await idle()};
+const composer=page.locator('#hci-conversation-form textarea[name=message]'),dialog=page.locator('dialog.studio-list-review[open]'),apply=page.getByTestId('surface-apply');
+const review=async text=>{await composer.fill(text);const res=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/surface-change'));await page.locator('#hci-conversation-form .studio-send').click();const r=await res;assert.equal(r.status(),200,(await r.text()).slice(0,250));await apply.waitFor()};
+const adopt=async()=>{const res=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/surface-change'));await apply.click();const r=await res;assert.equal(r.status(),200,(await r.text()).slice(0,220));await dialog.waitFor({state:'hidden'});await idle()};
+try{
+ const read=()=>client(app)(`/api/projects/${id}/requirement-space/trials`),open=async lang=>{await page.goto(app.baseUrl+'/?lang='+lang+'&project='+id);await idle();};await open('zh-CN');
+ const start=await read(),initial=start.working.revision,rows=start.surface.rows;assert.ok(rows.length===2);assert.equal(start.surface.events.length,2);
+ const feedback='把建堆日期改成选填。';await review(feedback);assert.match(await dialog.innerText(),/2 条记录，其中 0 条未填/);await shot('preview');await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert.equal((await read()).working.revision,initial);
+ await review(feedback);await adopt();await get('new').waitFor();assert.equal((await read()).worldHash,start.worldHash);await get('new').click();await field('title').fill('P3');assert.equal(await field('startDate').inputValue(),'');await doIt('save');
+ assert.equal((await read()).surface.rows.length,3);const state=await read();assert.deepEqual(state.surface.rows.slice(0,2),rows);assert.deepEqual(state.surface.events,start.surface.events);assert.equal(state.surface.changes.length,start.surface.changes.length+1);
+ await review('建堆日期改回必填。');assert.match(await dialog.innerText(),/3 条记录，其中 1 条未填/);await shot('required');await adopt();await get('new').waitFor();
+ await get('board').getByRole('button').filter({hasText:'P3'}).click();await get('edit').click();assert.equal(await field('startDate').inputValue(),'');await get('save').click();assert.match(await get('notice').innerText(),/请填写建堆日期/);assert.equal((await read()).worldHash,state.worldHash);
+ await field('startDate').fill('2026-12-05');await doIt('save');await app.close();app=await startServer(options);await open('en');const result=await read();assert.equal(result.working.revision,initial+2);assert.equal(result.flowCheck.status,'passed');assert.deepEqual(result.surface.rows.slice(0,2),rows);assert.deepEqual(result.surface.events,start.surface.events);assert.equal(result.surface.changes.length,start.surface.changes.length+2);
+ assert.doesNotMatch(await get('view').innerText(),/0000-12-31|-719163/);await shot('restart');
+ await open('zh-CN');const select=async role=>{await page.getByLabel('试用身份',{exact:true}).selectOption(role);await idle()};
+ const focus=()=>get('board').getByRole('button').filter({hasText:'P3'}).click();await select('role.r2');await focus();assert.equal(await get('move').count(),0);
+ await review('让堆肥记录员也可以修改状态。');assert.match(await dialog.innerText(),/堆肥管理员、堆肥记录员/);await shot('roles');await adopt();await get('board').waitFor();await focus();assert.ok(await get('move').isVisible());
+ await doIt('move');const edited=await read();assert.deepEqual(edited.surface.events,start.surface.events);assert.equal(edited.surface.changes.at(-1).actor,'trial.actor.role.r2');assert.equal(edited.surface.rows.at(-1).stage,'已成熟');
+ await review('只有堆肥管理员能改状态。');await adopt();await get('board').waitFor();await focus();assert.equal(await get('move').count(),0);await select('role.r1');await focus();assert.ok(await get('move').isVisible());
+ const final=await read();assert.equal(final.worldHash,edited.worldHash);assert.equal(final.working.revision,initial+4);assert.equal(final.flowCheck.status,'passed');assert.ok(final.flowCheck.scenarios.at(-1).steps.some(s=>s.stage==='restrictedStage'&&s.status==='denied'&&!s.changed));
+ await page.locator('[data-tab=understanding]').click();await page.getByTestId('doc-trial-inputs').waitFor();assert.match(await page.getByTestId('doc-trial-rules').innerText(),/当前由堆肥管理员调整状态/);
+ report.checks.push('Changed the set of roles allowed to move an item. Updated as the second role, restored the original permission, and verified the independent refusal as well as the current guide.');
+ report.checks.push('Two existing records and two linked events preserved after cancel, adoption, blank input, tightening, refusal without changes, deliberate correction, restart and English.');
+ Object.assign(report,{initial,final:final.working.revision,entries:final.surface.rows.length,versions:final.surface.changes.length});assert.equal(report.calls.length,0);assert.deepEqual(report.errors,[]);assert.deepEqual(report.builds,[]);save('required-browser',report);console.log(report);
+}catch(e){await shot('debug');console.log(report,(await page.locator('body').innerText()).slice(-430));throw e}finally{await browser.close();await app.close()}

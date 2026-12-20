@@ -1,0 +1,51 @@
+{
+  "request": "把两段录音的标记放在同一时间轴，点某个标记从对应片段试听。",
+  "declaration": {
+    "version": "timeline.1",
+    "scope": {
+      "projectId": "synthetic",
+      "roleId": "editor",
+      "actorId": "member1"
+    },
+    "queries": {
+      "markers": {
+        "input": {},
+        "output": [
+          {
+            "id": "string",
+            "track": "string",
+            "at": "number",
+            "duration": "number",
+            "label": "string"
+          }
+        ]
+      }
+    },
+    "effects": {
+      "play": {
+        "input": {
+          "id": "string"
+        },
+        "output": {
+          "label": "string"
+        }
+      }
+    },
+    "commands": {
+      "pin": {
+        "input": {
+          "id": "string"
+        },
+        "output": {
+          "saved": "boolean"
+        }
+      }
+    }
+  },
+  "candidate": {
+    "version": "timeline.1",
+    "html": "<section><header><h2>对照试听</h2><span>仅本次试用</span></header>\n    <div class=\"lane\"><strong>录音甲</strong><div class=\"rail\" id=\"a\"></div></div>\n    <div class=\"lane\"><strong>录音乙</strong><div class=\"rail\" id=\"b\"></div></div>\n    <div class=\"scale\"><small>0 秒</small><small>1 秒</small><small>2 秒</small></div>\n    <footer><output id=\"playing\" aria-live=\"polite\">选择标记开始试听</output><button id=\"pin\">记下当前标记</button></footer></section>",
+    "css": "body{margin:0;font:14px system-ui;color:#223646}section{border:1px solid #dbe4ef;border-radius:14px;padding:16px 22px}\n    header,footer,.lane,.scale{display:flex;align-items:center;justify-content:space-between}h2{margin:0;font-size:18px}\n    small,header span{color:#536979;font-size:13px}.lane{height:52px;gap:14px;padding-right:20px}\n    .rail{position:relative;flex:1;height:5px;background:#e4edf2;border-radius:4px}\n    .scale{margin:-4px 7px 18px 52px}button{border:0;background:#e6eef5;color:#143655;cursor:pointer;padding:8px 13px;border-radius:7px;font:inherit}\n    .point{position:absolute;top:50%;transform:translate(-50%,-50%);background:#176752;color:white;white-space:nowrap}\n    #b .point{background:#335c9d}button:focus-visible{outline:3px solid #dc8d31;outline-offset:3px}\n    footer{border-top:1px solid #e7edf3;padding-top:13px;gap:10px}",
+    "js": "const points = await view.query(\"markers\", {});\n    let current = \"\";\n    for (const point of points) {\n      ui.add(point.track, \"button\", point.id, point.label, \"point\");\n      ui.style(point.id, \"left\", String(100 * point.at / point.duration) + \"%\");\n      ui.on(point.id, async () => {\n        const played = await view.emit(\"play\", {id:point.id});\n        current = point.id;\n        ui.text(\"playing\", \"已开始试听 · \" + played.label);\n      });\n    }\n    ui.on(\"pin\", async () => {\n      if (!current) { ui.text(\"playing\", \"请先选择一个标记\"); return; }\n      const result = await view.command(\"pin\", {id:current});\n      ui.text(\"playing\", result.saved ? \"已记下标记\" : \"未记下，请重试\");\n    });"
+  }
+}

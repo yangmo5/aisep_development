@@ -1,0 +1,341 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+请独立做功能代码审查，不做安全扫描。仅限随附差异。背景：真实小需求用统一入口，左项目中对话右试用。用户希望单列手写业务单号好找、同名不串，多列编号都要保留。改衣店搜 A-100 出来顺序原来 T-20(备注含A-100)、A-1002、A-100。现完全匹配优先。汽修同一车牌可多笔，号不是唯一约束，选择勾选框时只是加引用，不执行，只操作一条。两桌面尺寸已经点击、定位、看板通过。另真实测试手工皂要填模型多加的批次ID+批次编号两个，装修备案没说编号却要“备案编号”。现在表单只对保留id纯代理键自动生成UUID，保留原服务端命令与显式业务号。命令仍有原来的唯一检查，拒绝重号。请审查实际回归或错读风险，优先原话丢失、选错记录、无用排名、离线导出与历史兼容。最多4点，指出复现与正确边界，实在证据不足勿猜。语境：反馈元素pageId以surface.开头时直接按elementId查已渲染的新节点。collection rowId是递增数字，重置试用数据后会重新从1开始。自动键只在新建表单用crypto.randomUUID()填，不在服务端改命令。
+--- old/ui/shared/record-search.js
++++ new/ui/shared/record-search.js
+@@ -0,0 +1,23 @@
++// Rank only rows that the current view already permits. A match describes a
++// caption, never a database key, a uniqueness constraint or an instruction to act.
++export function searchText(value) {
++  return String(value ?? '').normalize('NFKC').trim().toLowerCase();
++}
++export function businessNumberField(field) {
++  const label = field.label ?? field.name ?? '';
++  return /(?:编号|号|编码|代码|条码|\b(?:number|code|id|no\.?|plate|sku))$/iu.test(label);
++}
++export function recordMatch(values, token, fields = []) {
++  let rank = 4, exact;
++  if (token) for (const [i, value] of values.entries()) {
++    const text = searchText(value);
++    if (!text.includes(token)) continue;
++    const score = text === token ? (fields[i] && businessNumberField(fields[i]) ? 0 : 1) : text.startsWith(token) ? 2 : 3;
++    if (score < rank) {
++      rank = score;
++      if (score < 2) exact = fields[i];
++      if (!rank) break;
++    }
++  }
++  return {rank, exact};
++}
+--- old/ui/studio/collection-prototype.js
++++ new/ui/studio/collection-prototype.js
+@@ -1,2 +1,3 @@
++import {searchText,businessNumberField,recordMatch} from '../shared/record-search.js';
+ import {rateValue} from '../shared/rate-column.js';
+ import {srtText,subtitleCue,csvText,publicAddress,saveTextFile,coordinate,validSwatch,bindPreviews,plotLocations,renderCard} from './prototype-effects.js';
+@@ -28,7 +29,31 @@
+ const display=(field,value)=>['money','decimal'].includes(field.kind)?formatMoney(value,field.scale):String(value??'');
+ export function visibleRows(rows,fields,search,status,field,selected=[]) {
+-  const token=search.trim().toLowerCase();
++  const token=searchText(search);
+   return rows.filter(row=>(!status||row.status===status)&&(!field||!selected.length||selected.includes(row[field.id]))&&
+-    (!token||fields.some(f=>display(f,row[f.id]).toLowerCase().includes(token))));
++    (!token||fields.some(f=>searchText(display(f,row[f.id])).includes(token))));
++}
++// Ranking is presentation-only. Keep totals, exports, calculations and charts
++// on their original filtered population, in the original sequence.
++export function collectionSearchResults(rows,fields,search) {
++  const token=searchText(search),ordered=[...rows].reverse();
++  if(!token)return ordered.map(row=>({row}));
++  return ordered.map(row=>({row,...recordMatch(fields.map(f=>display(f,row[f.id])),token,fields)}))
++    .sort((a,b)=>a.rank-b.rank);
++}
++export function collectionCaptions(rows,fields,hidden,noun) {
++  const safe=fields.filter(f=>['text','integer'].includes(f.kind)&&!hidden.includes(f.id)&&
++    !/密码|口令|密钥|证件号|身份证|手机|电话|银行卡|验证码|password|secret|credential|passcode|token|phone|email|e-mail|邮箱/iu.test(f.label));
++  const candidates=safe.filter(businessNumberField);
++  const groups=new Map(),labels=new Map();
++  for(const row of rows){
++    const number=candidates.map(f=>display(f,row[f.id]).trim()).filter(Boolean);
++    const first=safe.find(f=>f.kind==='text'&&display(f,row[f.id]).trim());
++    const caption=(number.length?number.slice(0,2):[first?display(first,row[first.id]):noun])
++      .map(v=>{const chars=Array.from(v.trim().replace(/\s+/gu,' '));return chars.length>40?chars.slice(0,39).join('')+'…':chars.join('');}).join(' · ');
++    if(!groups.has(caption))groups.set(caption,[]);
++    groups.get(caption).push(row.rowId);
++  }
++  for(const [caption,ids] of groups)ids.forEach((id,i)=>labels.set(id,ids.length===1?caption:`${caption} · #${i+1}/${ids.length}`));
++  return labels;
+ }
+ // A display value for a trial form only. Normal validation and submission still apply.
+@@ -177,5 +202,5 @@
+   path('M148 11v11m-5-5.5h10M18 36v6m-3-3h6',gold,svg,2.2);return svg;
+ }
+-export function createCollectionView({plan,locale,el,selectable,submit,refresh,redraw,formKey,initial,standalone=false}) {
++export function createCollectionView({plan,locale,el,selectable,submit,refresh,redraw,formKey,initial,standalone=false,referenceToken}) {
+   const zh=locale==='zh-CN',tr=(cn,en)=>zh?cn:en;
+   const look=collectionLook(plan);
+@@ -354,5 +379,5 @@
+     const mark=(node,id,text,op='list',kind='button')=>{
+       const operation=op==='list'?{...data.queries[0],kind:'query'}:{...data.commands.find(c=>c.id===`action.collection.${op}`),kind:'command'};
+-      return selectable(node,`records.query.collection.list.${id}`,text,operation,kind,'records.query.collection.list');
++      return selectable(node,`records.query.collection.list.${id}`,text,operation,kind,'surface.collection');
+     };
+     app.dataset.surface=look.mode;app.style.setProperty('--cp-accent',look.accent);app.style.setProperty('--cp-hue',look.tint);
+@@ -527,4 +552,5 @@
+       toggle.append(include,document.createTextNode(tr(`显示已${hide.label}`,`Include ${hide.label}`)));top.append(toggle);
+     }
++    const captions=collectionCaptions(rows??[],fields,card?.fieldIds??[],noun);
+     const matchingRows=()=>visibleRows(rows??[],fields,ui.search,ui.filter,fieldFilter,ui.selected)
+       .filter(row=>!hide||ui.showAll||!row[hide.id]);
+@@ -744,6 +770,10 @@
+       }
+       const journal=browsing&&look.mode==='journal';
+-      const selected=filtered.some(row=>row.rowId===ui.reading)?ui.reading:filtered.at(-1)?.rowId;
+-      for(const row of [...filtered].reverse()) {
++      const hits=collectionSearchResults(filtered,fields,ui.search);
++      const selected=filtered.some(row=>row.rowId===ui.reading)?ui.reading:hits[0]?.row.rowId;
++      for(const {row,exact} of hits) {
++        const caption=captions.get(row.rowId);
++        const stamp=referenceToken?'.'+referenceToken(JSON.stringify([row.status,...fields.map(f=>row[f.id])])):'';
++        const rowMark=(node,key,action,kind='button')=>mark(node,`${key}.${row.rowId}${stamp}`,`${caption} · ${action}`,key,kind);
+         const line=el('div','cp-row');line.dataset.key=row.rowId;line.setAttribute('role','listitem');
+         const name=calculation&&primary.kind!=='text'?`${calculation.label} #${row.rowId}`:
+@@ -769,5 +799,5 @@
+           check.title=tr(`标记为${target}`,`Set to ${target}`);check.setAttribute('aria-label',`${name} · ${check.title}`);
+           check.addEventListener('change',()=>commit('stage',{rowId:row.rowId,status:target}));
+-          line.append(mark(check,`stage.${row.rowId}`,check.title,'stage','field'));line.classList.toggle('is-done',done);
++          line.append(rowMark(check,'stage',check.title,'field'));line.classList.toggle('is-done',done);
+         }
+         const info=el('div','cp-info');
+@@ -780,4 +810,5 @@
+         else if(url){const a=el('a','cp-row-title',name);a.href=url;a.target='_blank';a.rel='noopener noreferrer';info.append(a);}
+         else info.append(el('strong','cp-row-title',name));
++        if(exact&&hits.length>1)info.append(el('span','cp-exact',tr(`${exact.label}完全匹配`,`Exact ${exact.label} match`)));
+         if(gauge&&Number.isSafeInteger(row[gauge.atMost])&&row[gauge.atMost]>0){
+           const meter=el('progress','cp-progress');meter.max=row[gauge.atMost];meter.value=row[gauge.id];
+@@ -818,5 +849,7 @@
+           sub.hidden=!current;
+         }
+-        if(sub.childElementCount)info.append(sub);line.append(info);
++        if(sub.childElementCount)info.append(sub);
++        info.dataset.referenceKey=String(row.rowId);
++        line.append(mark(info,`entry.${row.rowId}${stamp}`,caption,'list','text'));
+         if(calculation)line.append(el('strong','cp-amount',amount(row.result)));
+         else if(money&&primary!==money)line.append(el('strong','cp-amount','¥'+formatMoney(row[money.id])));
+@@ -826,5 +859,5 @@
+           for(const choice of states)stage.append(new Option(choice,choice,false,choice===row.status));
+           stage.addEventListener('change',()=>commit('stage',{rowId:row.rowId,status:stage.value}));
+-          line.append(mark(stage,`stage.${row.rowId}`,name,'stage','field'));
++          line.append(rowMark(stage,'stage',tr('状态','Status'),'field'));
+         }
+         const actions=el('div','cp-actions');
+@@ -845,7 +878,7 @@
+             },'edit',true);
+             editButton.dataset.editRow='';
+-            actions.append(mark(editButton,`edit.${row.rowId}`,tr('编辑','Edit'),'edit'));
++            actions.append(rowMark(editButton,'edit',tr('编辑','Edit')));
+           }
+-          if(plan.remove&&(!canBrowse||browsing))actions.append(mark(control(tr('删除','Delete'),'cp-icon',()=>{ui.removing=row.rowId;results();},'remove',true),`remove.${row.rowId}`,tr('删除','Delete'),'remove'));
++          if(plan.remove&&(!canBrowse||browsing))actions.append(rowMark(control(tr('删除','Delete'),'cp-icon',()=>{ui.removing=row.rowId;results();},'remove',true),'remove',tr('删除','Delete')));
+         }
+         if(actions.childElementCount)line.append(actions);
+--- old/ui/studio/business-prototype.js
++++ new/ui/studio/business-prototype.js
+@@ -162,5 +162,5 @@
+   const audioView=view?.interactions?.audio&&createAudioView({binding:view.interactions.audio,el,button,tr,canRun,redraw:render,
+     submit:(actionId,input,accept)=>post({kind:'command',roleId:state.data.roleId,actionId,input},accept)});
+-  const collectionView=collection && createCollectionView({plan:collection,locale:t.locale,el,selectable,redraw:render,formKey,initial:initialForm,
++  const collectionView=collection && createCollectionView({plan:collection,locale:t.locale,el,selectable,referenceToken:prototypeLocatorToken,redraw:render,formKey,initial:initialForm,
+     refresh:()=>post({kind:'query',queryId:'query.collection.list',input:{}}),
+     submit:(op,input,accepted)=>post({kind:'command',actionId:`action.collection.${op}`,
+@@ -1540,4 +1540,5 @@
+       detailed=false;
+     }else if(pageId.startsWith('surface.')){
++      if(pageId==='surface.collection'&&(state.busy||detailed||!collectionAvailable(state.data)))return false;
+       detailed=false;
+       if(!feedbackNodes.get(presentation.elementId)?.isConnected)registerVisibleControls();
+--- old/ui/studio/linked-records.js
++++ new/ui/studio/linked-records.js
+@@ -8,4 +8,5 @@
+ import {indexHierarchy,parentOptions,renderHierarchy,revealInsertion} from './linked-hierarchy.js';
+ import {relationCaption,relationValue,resultTable} from './relation-presentation.js';
++import {searchText,recordMatch} from '../shared/record-search.js';
+ import {matchesRecord} from './record-board.js?v=20261215linked';
+ 
+@@ -15,5 +16,5 @@
+ const display=v=>typeof v==='object'?JSON.stringify(v):String(v??'');
+ const pageSize=20;
+-const searchColumns=table=>table.columns.filter(c=>c!==table.parent && !(table.autoKey && c===table.key));
++const searchColumns=table=>table.columns.filter(c=>c!==table.parent && c!==table.actorColumn && !(table.autoKey && c===table.key));
+ // Locators contain typed business keys and query identities, never row indices.
+ // Resolve only against the fresh projection for this actor, rejecting ambiguity.
+@@ -103,5 +104,14 @@
+   const unlinked=tree?.unlinked??(rows.length-roots.length-roots.reduce((sum,r)=>sum+(children.get(r[key])?.length??0),0));
+   const filtered=roots.filter(r=>tree?tree.included.has(r[key]):matches(r) || children.get(r[key])?.some(matches));
+-  if(!table.ordered)filtered.reverse();
++  if(!table.ordered){
++    filtered.reverse();
++    // Relevance must be computed before the page cut. Keep explicit orders,
++    // tree structure and special summary projections intact.
++    const term=searchText(search);
++    if(term&&!tree&&!table.review&&!parent){
++      const scores=new Map(filtered.map(row=>[row,recordMatch(fields.map(c=>display(row[c])),term).rank]));
++      filtered.sort((a,b)=>scores.get(a)-scores.get(b));
++    }
++  }
+   const pages=Math.max(1,Math.ceil(filtered.length/pageSize));
+   const current=Math.min(pages-1,Math.max(0,page));
+@@ -770,5 +780,5 @@
+         if(design?.subtitle?.length){for(const id of design.subtitle){const f=columns.find(c=>c.id===id);if(f&&f!==primary&&f!==category)line.append(el('span','lr-excerpt',`${label(f)} · ${text(f,row[id])}`));}}
+         else if(desc&&desc!==category){
+-          const brief=columns.filter(c=>c!==primary&&c!==category&&c!==stateField&&c.type==='text'&&row[c.id]!=null&&(c===desc||(!multiline(desc)&&!multiline(c)&&String(row[c.id]).length<=40))).slice(0,3);
++          const brief=columns.filter(c=>c!==primary&&c!==category&&c!==stateField&&c.type==='text'&&String(row[c.id]??'').trim()&&(c===desc||(!multiline(desc)&&!multiline(c)&&String(row[c.id]).length<=40))).slice(0,3);
+           if(brief.length)line.append(el('span','lr-excerpt',brief.map(c=>c===desc?text(c,row[c.id]):`${label(c)} ${text(c,row[c.id])}`).join('　')));
+         }
+--- old/server/requirements/space/hci/record-key.mjs
++++ new/server/requirements/space/hci/record-key.mjs
+@@ -0,0 +1,19 @@
++// A form default, not a schema edit. Retain the original command, including
++// every input, non-blank check, uniqueness guard and sample key. Only supply
++// the reserved text ID when it is solely an internal insert key.
++const refers = (node,id) => Boolean(node && typeof node === 'object' &&
++  (node.op === 'field' && node.id === id || Object.values(node).some(value=>refers(value,id))));
++const numbered = /号|编号|编码|代码|序列|标识|主键|\b(?:ids?|numbers?|no\.?|codes?|keys?|identifiers?|serials?|sku)\b/iu;
++const generic = /(?:^|[^a-z])(?:id|identifier)$|编号$/iu;
++
++export function incidentalRecordKey({model, action, key, input, added, constraints}) {
++  if (key !== 'id' || !/^rules\.[a-zA-Z0-9_]+\.id$/u.test(input.id) || !generic.test(input.name) ||
++      input.valueType.kind !== 'text' || action.effects.length !== 1 || !added ||
++      added.id?.op !== 'field' || added.id.id !== input.id) return false;
++  if (Object.entries(added).some(([column,node])=>column !== key && refers(node,input.id))) return false;
++  if (!constraints.length || !constraints.every(term=>term.op === 'nonBlank' && term.arg?.op === 'field' && term.arg.id === input.id)) return false;
++  const source = (model.sources??[]).filter(s=>s.role!=='assistant' && s.confirmed!==false &&
++    ['user_stated','user_answer','user_confirmed','feedback','imported'].includes(s.kind)).map(s=>s.text).join('\n');
++  if (!source.trim() || numbered.test(source)) return false;
++  return true;
++}
+--- old/server/requirements/space/hci/linked-records.mjs
++++ new/server/requirements/space/hci/linked-records.mjs
+@@ -1,2 +1,3 @@
++import {incidentalRecordKey} from './record-key.mjs';
+ import {emptyParentRemoval} from './record-target.mjs';
+ import {checkedWorkspaceView} from '../../../core/workspace-visual.mjs';
+@@ -65,7 +66,9 @@
+       if(insert){
+         const unique=required(action.guard).find(n=>n.op==='not' && n.arg?.op==='some' && keyInputs(n.arg,source,[field],action)?.[0]===insert.inputId);
+-        const type=action.inputFields.find(f=>f.id===insert.inputId)?.valueType.kind;
+-        const constrained=required(action.guard).some(n=>n!==unique && JSON.stringify(n).includes(JSON.stringify(insert.inputId)));
+-        create.push({...insert,auto:Boolean(unique) && !constrained && type==='text' && /(?:^id$|[_\-.]id$|Id$|ID$)/u.test(field)});
++        const input=action.inputFields.find(f=>f.id===insert.inputId);
++        const constraints=required(action.guard).filter(n=>n!==unique && JSON.stringify(n).includes(JSON.stringify(insert.inputId)));
++        const eligible=Boolean(unique) && input?.valueType.kind==='text' && /(?:^id$|[_\-.]id$|Id$|ID$)/u.test(field);
++        const incidental=eligible && incidentalRecordKey({model:candidate.model,action,key:field,input,added,constraints});
++        create.push({...insert,auto:eligible&&(!constraints.length||incidental),...(incidental?{incidental:true}:{})});
+       }
+       const inputId=lookupFor(query,action)?.[0].inputId;
+@@ -154,5 +157,5 @@
+   const {key,parent,actorColumn,ordered,queryId,filter}=plan;
+   const review=declaration.projection?.fields?.group?.op==='if'&&['f1','f2','flag1','group'].every(c=>columns.includes(c));
+-  return {queryId,columns,key,parent,actorColumn,ordered,...(review?{review:true}:{}),autoKey:plan.create.some(c=>c.auto),...(filter?{filter}:{}),
++  return {queryId,columns,key,parent,actorColumn,ordered,...(review?{review:true}:{}),autoKey:plan.create.some(c=>c.auto),...(plan.create.some(c=>c.incidental)?{preserveManualKeys:true}:{}),...(filter?{filter}:{}),
+     ...(parent&&!plan.hierarchy&&!filter&&plan.links.some(l=>l.child)?{childActions:plan.links.filter(l=>l.child).map(l=>l.actionId)}:{}),
+     ...(plan.scoped?{scoped:true}:{}),...(plan.hierarchy?{hierarchy:plan.hierarchy}:{}),
+@@ -187,5 +190,8 @@
+     if(rows.some(row=>row[plan.actorColumn]===id))owners[id]=person;
+   }
+-  return {...plan,rows,owners};
++  // An older project may already contain manually entered IDs. Continue to
++  // show those numbers without asking for another one on every new entry.
++  const manual=plan.preserveManualKeys&&rows.some(r=>!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(r[plan.key]));
++  return {...plan,rows,owners,...(manual?{autoKey:false}:{})};
+ }
+ export function currentDisplay(directory,space,{includeView=false,projectId}={}){
+--- old/server/core/collection-export.mjs
++++ new/server/core/collection-export.mjs
+@@ -22,5 +22,5 @@
+   }
+   const data=JSON.stringify(bundle).replaceAll('<','\\u003c');
+-  const view=(asset('../shared/collection-batch.js')+'\n'+asset('../shared/calculation.js')+'\n'+asset('../shared/rate-column.js')+'\n'+asset('prototype-effects.js')+'\n'+asset('collection-prototype.js').replace(/^(?:import |export \{).*$/gmu,'')).replace(/^export function /gmu,'function ');
++  const view=(asset('../shared/record-search.js')+'\n'+asset('../shared/collection-batch.js')+'\n'+asset('../shared/calculation.js')+'\n'+asset('../shared/rate-column.js')+'\n'+asset('prototype-effects.js')+'\n'+asset('collection-prototype.js').replace(/^(?:import |export \{).*$/gmu,'')).replace(/^export function /gmu,'function ');
+   const html=`<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>AISEP</title><style>
+--- old/tests/record-search.test.mjs
++++ new/tests/record-search.test.mjs
+@@ -0,0 +1,34 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import * as collection from '../ui/studio/collection-prototype.js';
++import {linkedGroups} from '../ui/studio/linked-records.js';
++const fields=['名称','凭证号','资产编号','备注'].map((label,i)=>({label,id:['title','code','other','note'][i],kind:'text'}));
++const rows=[{rowId:1,title:'同名',code:'K-010',other:'B-22',note:'另查'},
++ {rowId:2,title:'同名',code:'K-0102',other:'B-22',note:''},
++ {rowId:3,title:'另一单',code:'Z-16',other:'A-17',note:'参考 K-010 工序'},
++ {rowId:4,title:'再一单',code:'Z-18',other:'M-1',note:'K-010'}];
++
++test('one search keeps all hits, pins whole numbers, then full values, prefixes and mentions; never mutates source or export order',()=>{
++ const source=structuredClone(rows);const filter=raw=>collection.visibleRows(rows,fields,raw,'');
++ const shown=raw=>collection.collectionSearchResults(filter(raw),fields,raw).map(hit=>[hit.row.rowId,hit.exact?.id]);
++ assert.deepEqual(shown('  ｋ-０１０ '),[[1,'code'],[4,'note'],[2,undefined],[3,undefined]]);
++ assert.deepEqual(shown('B-22'),[[2,'other'],[1,'other']]);
++ assert.deepEqual(shown('').map(([id])=>id),[4,3,2,1]);assert.deepEqual(filter('K-010'),source);assert.deepEqual(rows,source);
++});
++
++test('record quotes show two actual numbers; identical captions get distinct visible names before filtering, never secret or hidden values',()=>{
++ const extra=[{id:'password',label:'密码',kind:'text'},{id:'demo',label:'卡片答案编号',kind:'text'}];
++ const first={...rows[0],password:'do-not-copy',demo:'do-not-reveal'},last={...first,rowId:789};
++ const labels=collection.collectionCaptions([first,rows[1],last],[...fields,...extra],['demo'],'记录');
++ assert.match(labels.get(1),/K-010 · B-22/);assert.match(labels.get(2),/K-0102 · B-22/);
++ assert.notEqual(labels.get(1),labels.get(789));assert.doesNotMatch(labels.get(789),/do-not|789|rowId/);
++ assert.equal(collection.collectionCaptions([{rowId:14,password:'no',demo:'hide'}],extra,['demo'],'记录').get(14),'记录');
++});
++
++test('linked search ranks before pagination but preserves user ordering and skips system and actor keys',()=>{
++ const source=Array.from({length:26},(_,i)=>({id:'auto.'+i,owner:'trial.actor.test',name:i===0?'M-4':'M-4-'+i}));
++ const table={key:'id',rows:source,columns:['id','owner','name'],autoKey:true,actorColumn:'owner'};
++ const first=linkedGroups(table,'M-4');assert.equal(first.rows[0].id,'auto.0');assert.equal(first.total,26);assert.equal(first.pages,2);
++ assert.equal(linkedGroups(table,'trial.actor').total,0);assert.equal(linkedGroups(table,'auto.').total,0);
++ assert.deepEqual(linkedGroups({...table,ordered:true,rows:[...source].reverse()},'M-4').rows,[...source].reverse().slice(0,20));
++});
+--- old/tests/managed-record-key.test.mjs
++++ new/tests/managed-record-key.test.mjs
+@@ -0,0 +1,41 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {compileComposableRules} from '../server/core/composable-draft.mjs';
++import {compileDraft} from '../server/requirements/space/drafting/draft-compiler.mjs';
++import {createSpaceRecord} from '../server/requirements/space/space-store.mjs';
++import {readPrototypeTrial,updatePrototypeTrial} from '../server/requirements/space/hci/prototype-trials.mjs';
++import {createTempDir,removeTempDir} from './helpers.mjs';
++
++const basic='登记样品，记录名称和数量。';
++function fixture(t,{text=basic,label='样品编号',check,copy=false,extra=[]}={}){
++ const business=[{key:'name',type:'text',label:'名称'},...extra.map((label,i)=>({key:'code'+i,type:'text',label}))];
++ const plan={title:'样品登记',summary:'按名称登记样品',
++   tables:[{key:'samples',label:'样品',fields:business}],
++   actions:[{key:'save',label:'登记',inputs:[{key:'id',type:'text',label},...business],
++    checks:check?[{when:check,message:'编号不符合要求'}]:[],
++    effects:[{op:'insert',table:'samples',values:Object.fromEntries(business.map(f=>[f.key,copy&&f.key==='name'?'id':f.key]))}]}],
++   examples:[{name:'登记一项',steps:[{action:'save',input:{id:'LONG1',...Object.fromEntries(business.map(f=>[f.key,'同名']))},expect:'allowed'}]}]};
++ const {draft}=compileComposableRules(text,plan),{space,diagnostics}=compileDraft(draft);assert.deepEqual(diagnostics,[]);
++ const dir=createTempDir('business-keys-');t.after(()=>removeTempDir(dir));createSpaceRecord(dir,space);
++ const read=()=>readPrototypeTrial(dir),trial=read();let seq=0;
++ const write=(id,name)=>{const {revision,version}=read();return updatePrototypeTrial(dir,{},{version,expectedRevision:revision,requestId:`add.${++seq}`,kind:'command',actionId:'action.rules.save',input:{'rules.save.id':id,'rules.save.name':name}})};
++ const managed=trial.commands[0].inputs.filter(f=>f.managed).map(f=>f.id);
++ assert.equal(trial.linkedRecords.tables[0].create[0].auto,managed.includes('rules.save.id'));
++ return {managed,read,write};
++}
++
++test('plain surrogate key plus nonblank gets generated; neither an explicit input nor a separate business number gets lost',t=>{
++ for(const options of [{},{check:'nonBlank(id)'},{label:'批次ID',extra:['批次编号']},{label:'ID',extra:['凭证号','车辆编号']}]){
++   assert.deepEqual(fixture(t,options).managed,['rules.save.id']);
++ }
++ for(const options of [{text:'每件样品填写样品编号和名称。'},{label:'样品代码'},{text:'I enter the sample ID and name.',label:'Sample ID'},
++   {text:'每批有批次ID和批次编号',label:'批次ID',extra:['批次编号']},{label:'名称'},{copy:true},{check:'textLength(id) == 5'},
++   {text:'单号按纸面填，两条记录不能重号。'},{text:'用登记号查询。'}])assert.deepEqual(fixture(t,options).managed,[],JSON.stringify(options));
++});
++
++test('automatic entry does not remove original validation, overwrite duplicate IDs, or hide an existing manual number',t=>{
++ const {write,read,managed}=fixture(t,{check:'nonBlank(id)'});assert.deepEqual(managed,['rules.save.id']);
++ assert.equal(write('','空编号').last.status,'denied');const one=write('S-A1','旧单');assert.equal(one.last.status,'allowed');
++ assert.equal(read().linkedRecords.tables[0].rows[0].id,'S-A1');assert.equal(read().linkedRecords.tables[0].autoKey,false);
++ const repeat=write('S-A1','另一单');assert.equal(repeat.last.status,'denied');assert.equal(repeat.worldHash,one.worldHash);
++});

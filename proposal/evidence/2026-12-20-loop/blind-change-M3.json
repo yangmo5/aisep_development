@@ -1,0 +1,1593 @@
+{
+  "tag": "blind-change-M3",
+  "source": "blind-M3",
+  "pid": "p_20261219_88f50a",
+  "archive": "live",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "key": "M3",
+  "revision": "78ce40459c75b4660e470f37eedbc90fccb579bee1a98cfed5f0798c199a74f3",
+  "started": "2026-12-19T21:10:42.075Z",
+  "calls": [
+    {
+      "n": 1,
+      "hash": "097924a03944c06c1d2c710d329dfc278f69e0229e9b2d86fc327af29b010fe5",
+      "kind": "Revise an existing composable business rules JSON spec according to the use",
+      "tokens": 5291,
+      "content": "{\n  \"rules\": {\n    \"title\": \"油坊代榨记账\",\n    \"summary\": \"输入乡亲姓名和整斤数，按每斤4元加每次8元开机费试算，再把带个位的总价抹到整十元；确认榨了后将试算单记入加工账。\",\n    \"roles\": [\n      \"油坊师傅\"\n    ],\n    \"tables\": [\n      {\n        \"key\": \"quotes\",\n        \"label\": \"试算单\",\n        \"fields\": [\n          {\n            \"key\": \"name\",\n            \"label\": \"乡亲姓名\",\n            \"type\": \"text\",\n            \"default\": \"\"\n          },\n          {\n            \"key\": \"jin\",\n            \"label\": \"整斤数\",\n            \"type\": \"integer\",\n            \"default\": 0\n          },\n          {\n            \"key\": \"fee\",\n            \"label\": \"试算加工费（元）\",\n            \"type\": \"integer\",\n            \"default\": 0\n          },\n          {\n            \"key\": \"status\",\n            \"label\": \"状态\",\n            \"type\": \"text\",\n            \"default\": \"待确认\"\n          }\n        ],\n        \"read\": [\n          \"油坊师傅\"\n        ]\n      },\n      {\n        \"key\": \"ledger\",\n        \"label\": \"加工账\",\n        \"fields\": [\n          {\n            \"key\": \"name\",\n            \"label\": \"乡亲姓名\",\n            \"type\": \"text\",\n            \"default\": \"\"\n          },\n          {\n            \"key\": \"jin\",\n            \"label\": \"整斤数\",\n            \"type\": \"integer\",\n            \"default\": 0\n          },\n          {\n            \"key\": \"fee\",\n            \"label\": \"实收加工费（元）\",\n            \"type\": \"integer\",\n            \"default\": 0\n          }\n        ],\n        \"read\": [\n          \"油坊师傅\"\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"estimate\",\n        \"label\": \"试算加工费\",\n        \"roles\": [\n          \"油坊师傅\"\n        ],\n        \"inputs\": [\n          {\n            \"key\": \"name\",\n            \"label\": \"乡亲姓名\",\n            \"type\": \"text\"\n          },\n          {\n            \"key\": \"jin\",\n            \"label\": \"整斤数（斤）\",\n            \"type\": \"integer\"\n          }\n        ],\n        \"let\": {\n          \"fee\": \"divFloor(jin * 4 + 8, 10) * 10\"\n        },\n        \"checks\": [\n          {\n            \"when\": \"nonBlank(name)\",\n            \"message\": \"请填写乡亲姓名\"\n          },\n          {\n            \"when\": \"jin >= 1\",\n            \"message\": \"整斤数至少为1斤\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"quotes\",\n            \"values\": {\n              \"name\": \"name\",\n              \"jin\": \"jin\",\n              \"fee\": \"fee\",\n              \"status\": \"'待确认'\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"confirm\",\n        \"label\": \"确认榨了并记账\",\n        \"roles\": [\n          \"油坊师傅\"\n        ],\n        \"inputs\": [\n          {\n            \"key\": \"quoteId\",\n            \"label\": \"试算单\",\n            \"type\": \"text\",\n            \"ref\": \"quotes\"\n          }\n        ],\n        \"checks\": [\n          {\n            \"when\": \"find(quotes, q => q.id == quoteId).status == '待确认'\",\n            \"message\": \"这笔试算已经记过账，不能重复记\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"quotes\",\n            \"where\": \"id == quoteId\",\n            \"set\": {\n              \"status\": \"'已记账'\"\n            }\n          },\n          {\n            \"op\": \"insert\",\n            \"table\": \"ledger\",\n            \"values\": {\n              \"name\": \"find(quotes, q => q.id == quoteId).name\",\n              \"jin\": \"find(quotes, q => q.id == quoteId).jin\",\n              \"fee\": \"find(quotes, q => q.id == quoteId).fee\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"quote_fee_rule\",\n        \"label\": \"试算加工费遵循抹整十元规则\",\n        \"when\": \"every(quotes, q => q.fee == divFloor(q.fee, 10) * 10)\"\n      },\n      {\n        \"key\": \"ledger_fee_rule\",\n        \"label\": \"加工账金额遵循抹整十元规则\",\n        \"when\": \"every(ledger, l => l.fee == divFloor(l.fee, 10) * 10)\"\n      },\n      {\n        \"key\": \"status_values\",\n        \"label\": \"试算单只处于待确认或已记账\",\n        \"when\": \"every(quotes, q => q.status == '待确认' || q.status == '已记账')\"\n      },\n      {\n        \"key\": \"ledger_from_quote\",\n        \"label\": \"加工账必须来自已记账的试算单\",\n        \"when\": \"every(ledger, l => exists(quotes, q => q.status == '已记账' && q.name == l.name && q.jin == l.jin && q.fee == l.fee))\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"七斤试算后确认记账\",\n        \"steps\": [\n          {\n            \"action\": \"estimate\",\n            \"input\": {\n              \"id\": \"q1\",\n              \"name\": \"王婶\",\n              \"jin\": 7\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"confirm\",\n            \"input\": {\n              \"quoteId\": \"q1\"\n            },\n            \"expect\": \"allowed\"\n          }\n        ]\n      },\n      {\n        \"name\": \"同一次试算不能重复记账\",\n        \"steps\": [\n          {\n            \"action\": \"estimate\",\n            \"input\": {\n              \"id\": \"q2\",\n              \"name\": \"李伯\",\n              \"jin\": 4\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"confirm\",\n            \"input\": {\n              \"quoteId\": \"q2\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"action\": \"confirm\",\n            \"input\": {\n              \"quoteId\": \"q2\"\n            },\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 11941
+    }
+  ],
+  "liveCalls": 1,
+  "unexpected": 0,
+  "approved": false,
+  "steps": [
+    {
+      "op": "estimate",
+      "side": "main",
+      "world": "f67bd9e760e0b40f7dba9e31d8f543048c2c09eb2522bc9edc4e0e80c3227e98",
+      "revision": 1,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20,
+            "status": "待确认"
+          }
+        ],
+        []
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "待确认"
+        }
+      ],
+      "input": {
+        "id": "a",
+        "name": "张叔",
+        "jin": 7
+      },
+      "result": {
+        "id": "change.1",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:10:42.447Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.estimate",
+        "label": "试算加工费",
+        "status": "allowed",
+        "before": "7bc766e99b49085b7c1fffd3f3d3e1b97603029943ef4da7d1f5b2f6bf6e9991",
+        "after": "f67bd9e760e0b40f7dba9e31d8f543048c2c09eb2522bc9edc4e0e80c3227e98",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "confirm",
+      "side": "main",
+      "world": "94cd2b77322e5a8058248b64d12b8bf0d31ebd79f6789b2275ca8da75b3d9a61",
+      "revision": 2,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20,
+            "status": "已记账"
+          }
+        ],
+        [
+          {
+            "id": "la",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        }
+      ],
+      "input": {
+        "id": "la",
+        "quoteId": "a"
+      },
+      "result": {
+        "id": "change.2",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:10:42.578Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.confirm",
+        "label": "确认榨了并记账",
+        "status": "allowed",
+        "before": "f67bd9e760e0b40f7dba9e31d8f543048c2c09eb2522bc9edc4e0e80c3227e98",
+        "after": "94cd2b77322e5a8058248b64d12b8bf0d31ebd79f6789b2275ca8da75b3d9a61",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "estimate",
+      "side": "main",
+      "world": "5496e14494a54fc57646014e25db56cd8c4ba9e44f5b95d9a2a71c29ddad952e",
+      "revision": 3,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20,
+            "status": "已记账"
+          },
+          {
+            "id": "b",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50,
+            "status": "待确认"
+          }
+        ],
+        [
+          {
+            "id": "la",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "待确认"
+        }
+      ],
+      "input": {
+        "id": "b",
+        "name": "张叔",
+        "jin": 14
+      },
+      "result": {
+        "id": "change.3",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:10:42.686Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.estimate",
+        "label": "试算加工费",
+        "status": "allowed",
+        "before": "94cd2b77322e5a8058248b64d12b8bf0d31ebd79f6789b2275ca8da75b3d9a61",
+        "after": "5496e14494a54fc57646014e25db56cd8c4ba9e44f5b95d9a2a71c29ddad952e",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "confirm",
+      "side": "main",
+      "world": "625a6139ddb62d2d4362086c74521bf3c43207863c3bc63d77fbf7460b50b280",
+      "revision": 4,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20,
+            "status": "已记账"
+          },
+          {
+            "id": "b",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50,
+            "status": "已记账"
+          }
+        ],
+        [
+          {
+            "id": "la",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20
+          },
+          {
+            "id": "lb",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "已记账"
+        }
+      ],
+      "input": {
+        "id": "lb",
+        "quoteId": "b"
+      },
+      "result": {
+        "id": "change.4",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:10:42.787Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.confirm",
+        "label": "确认榨了并记账",
+        "status": "allowed",
+        "before": "5496e14494a54fc57646014e25db56cd8c4ba9e44f5b95d9a2a71c29ddad952e",
+        "after": "625a6139ddb62d2d4362086c74521bf3c43207863c3bc63d77fbf7460b50b280",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "before",
+      "side": "main",
+      "world": "625a6139ddb62d2d4362086c74521bf3c43207863c3bc63d77fbf7460b50b280",
+      "revision": 4,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20,
+            "status": "已记账"
+          },
+          {
+            "id": "b",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50,
+            "status": "已记账"
+          }
+        ],
+        [
+          {
+            "id": "la",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20
+          },
+          {
+            "id": "lb",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "已记账"
+        }
+      ]
+    },
+    {
+      "op": "start",
+      "side": "new",
+      "world": "625a6139ddb62d2d4362086c74521bf3c43207863c3bc63d77fbf7460b50b280",
+      "revision": 5,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20,
+            "status": "已记账"
+          },
+          {
+            "id": "b",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50,
+            "status": "已记账"
+          }
+        ],
+        [
+          {
+            "id": "la",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20
+          },
+          {
+            "id": "lb",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "已记账"
+        }
+      ]
+    },
+    {
+      "op": "old",
+      "side": "old",
+      "world": "625a6139ddb62d2d4362086c74521bf3c43207863c3bc63d77fbf7460b50b280",
+      "revision": 0,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20,
+            "status": "已记账"
+          },
+          {
+            "id": "b",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50,
+            "status": "已记账"
+          }
+        ],
+        [
+          {
+            "id": "la",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20
+          },
+          {
+            "id": "lb",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "已记账"
+        }
+      ]
+    },
+    {
+      "op": "estimate",
+      "side": "new",
+      "world": "a57b85f29c2b71f13e0a3d052fc43386f341ff08d119d8229b7adca44bad71a6",
+      "revision": 6,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20,
+            "status": "已记账"
+          },
+          {
+            "id": "b",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50,
+            "status": "已记账"
+          },
+          {
+            "id": "c",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 30,
+            "status": "待确认"
+          }
+        ],
+        [
+          {
+            "id": "la",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20
+          },
+          {
+            "id": "lb",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "已记账"
+        },
+        {
+          "id": "c",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 30,
+          "status": "待确认"
+        }
+      ],
+      "input": {
+        "id": "c",
+        "name": "张叔",
+        "jin": 7
+      },
+      "result": {
+        "id": "change.5",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:10:55.904Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.estimate",
+        "label": "试算加工费",
+        "status": "allowed",
+        "before": "625a6139ddb62d2d4362086c74521bf3c43207863c3bc63d77fbf7460b50b280",
+        "after": "a57b85f29c2b71f13e0a3d052fc43386f341ff08d119d8229b7adca44bad71a6",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": [],
+        "ruleComparison": {
+          "original": "allowed",
+          "preview": "allowed",
+          "value": {
+            "label": "试算加工费（元）",
+            "original": 20,
+            "preview": 30
+          }
+        }
+      }
+    },
+    {
+      "op": "confirm",
+      "side": "new",
+      "world": "a03a39dbbea13acfd6b9e0773076b11b87fc7418ac4dceb2105c220b85d0a54f",
+      "revision": 7,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20,
+            "status": "已记账"
+          },
+          {
+            "id": "b",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50,
+            "status": "已记账"
+          },
+          {
+            "id": "c",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 30,
+            "status": "已记账"
+          }
+        ],
+        [
+          {
+            "id": "la",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20
+          },
+          {
+            "id": "lb",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50
+          },
+          {
+            "id": "lc",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 30
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "已记账"
+        },
+        {
+          "id": "c",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 30,
+          "status": "已记账"
+        }
+      ],
+      "input": {
+        "id": "lc",
+        "quoteId": "c"
+      },
+      "result": {
+        "id": "change.6",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:10:56.038Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.confirm",
+        "label": "确认榨了并记账",
+        "status": "allowed",
+        "before": "a57b85f29c2b71f13e0a3d052fc43386f341ff08d119d8229b7adca44bad71a6",
+        "after": "a03a39dbbea13acfd6b9e0773076b11b87fc7418ac4dceb2105c220b85d0a54f",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "estimate",
+      "side": "new",
+      "world": "f2c93ec3ac72928492a7696b14cab6edcdf3f916cb41409ccaae3beae0dc15e9",
+      "revision": 8,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20,
+            "status": "已记账"
+          },
+          {
+            "id": "b",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50,
+            "status": "已记账"
+          },
+          {
+            "id": "c",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 30,
+            "status": "已记账"
+          },
+          {
+            "id": "d",
+            "name": "张叔",
+            "jin": 8,
+            "fee": 40,
+            "status": "待确认"
+          }
+        ],
+        [
+          {
+            "id": "la",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20
+          },
+          {
+            "id": "lb",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50
+          },
+          {
+            "id": "lc",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 30
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "已记账"
+        },
+        {
+          "id": "c",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 30,
+          "status": "已记账"
+        },
+        {
+          "id": "d",
+          "name": "张叔",
+          "jin": 8,
+          "fee": 40,
+          "status": "待确认"
+        }
+      ],
+      "input": {
+        "id": "d",
+        "name": "张叔",
+        "jin": 8
+      },
+      "result": {
+        "id": "change.7",
+        "kind": "command",
+        "workingRevision": 2,
+        "at": "2026-12-19T21:10:56.176Z",
+        "roleId": "role.r1",
+        "operationId": "action.rules.estimate",
+        "label": "试算加工费",
+        "status": "allowed",
+        "before": "a03a39dbbea13acfd6b9e0773076b11b87fc7418ac4dceb2105c220b85d0a54f",
+        "after": "f2c93ec3ac72928492a7696b14cab6edcdf3f916cb41409ccaae3beae0dc15e9",
+        "notices": [],
+        "reasonCodes": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "op": "restart",
+      "side": "new",
+      "world": "f2c93ec3ac72928492a7696b14cab6edcdf3f916cb41409ccaae3beae0dc15e9",
+      "revision": 8,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20,
+            "status": "已记账"
+          },
+          {
+            "id": "b",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50,
+            "status": "已记账"
+          },
+          {
+            "id": "c",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 30,
+            "status": "已记账"
+          },
+          {
+            "id": "d",
+            "name": "张叔",
+            "jin": 8,
+            "fee": 40,
+            "status": "待确认"
+          }
+        ],
+        [
+          {
+            "id": "la",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20
+          },
+          {
+            "id": "lb",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50
+          },
+          {
+            "id": "lc",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 30
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "已记账"
+        },
+        {
+          "id": "c",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 30,
+          "status": "已记账"
+        },
+        {
+          "id": "d",
+          "name": "张叔",
+          "jin": 8,
+          "fee": 40,
+          "status": "待确认"
+        }
+      ]
+    },
+    {
+      "op": "return",
+      "side": "main",
+      "world": "625a6139ddb62d2d4362086c74521bf3c43207863c3bc63d77fbf7460b50b280",
+      "revision": 4,
+      "as": "role.r1",
+      "tables": [
+        [
+          {
+            "id": "a",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20,
+            "status": "已记账"
+          },
+          {
+            "id": "b",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50,
+            "status": "已记账"
+          }
+        ],
+        [
+          {
+            "id": "la",
+            "name": "张叔",
+            "jin": 7,
+            "fee": 20
+          },
+          {
+            "id": "lb",
+            "name": "张叔",
+            "jin": 14,
+            "fee": 50
+          }
+        ]
+      ],
+      "rows": [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "已记账"
+        }
+      ]
+    }
+  ],
+  "text": "现在人工涨了，每斤工钱改成四元，开机费和抹整十的规矩都不变。",
+  "base": {
+    "working": {
+      "revision": 2,
+      "hash": "b9886cd9f85b13fcd70f05e207f7dacba32e1d0bf99f329736c3c018e5f6d533",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:05:27.447Z"
+    },
+    "world": "625a6139ddb62d2d4362086c74521bf3c43207863c3bc63d77fbf7460b50b280",
+    "business": null,
+    "guide": {
+      "rows": [
+        {
+          "label": "油坊师傅",
+          "text": "试算加工费、确认榨了并记账",
+          "key": "role.r1"
+        },
+        {
+          "label": "规则",
+          "text": "试算加工费按每斤3元加8元后抹到整十元",
+          "key": "invariant.rules.quote_fee_rule"
+        },
+        {
+          "label": "规则",
+          "text": "加工账金额按每斤3元加8元后抹到整十元",
+          "key": "invariant.rules.ledger_fee_rule"
+        },
+        {
+          "label": "规则",
+          "text": "试算单只处于待确认或已记账",
+          "key": "invariant.rules.status_values"
+        },
+        {
+          "label": "规则",
+          "text": "加工账必须来自已记账的试算单",
+          "key": "invariant.rules.ledger_from_quote"
+        }
+      ],
+      "more": [
+        "油坊师傅 · 可查看试算单、加工账",
+        "试算加工费 · 乡亲姓名、整斤数（斤）",
+        "试算加工费 · 整斤数至少为1斤",
+        "确认榨了并记账 · 这笔试算已经记过账，不能重复记",
+        "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "已记账"
+        }
+      ],
+      [
+        {
+          "id": "la",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20
+        },
+        {
+          "id": "lb",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "name": "张叔",
+        "jin": 7,
+        "fee": 20,
+        "status": "已记账"
+      },
+      {
+        "id": "b",
+        "name": "张叔",
+        "jin": 14,
+        "fee": 50,
+        "status": "已记账"
+      }
+    ]
+  },
+  "preview": {
+    "receipt": {
+      "candidateId": "linked-display-9b903b71982681e26d6e1376",
+      "proposalHash": "5b743090a60e303b6e4ea1ae1b19e55997c606d2cc863bf16f66d032842fba84"
+    },
+    "rule": {
+      "kind": "composable",
+      "nextRules": {
+        "title": "油坊代榨记账",
+        "summary": "输入乡亲姓名和整斤数，按每斤4元加每次8元开机费试算，再把带个位的总价抹到整十元；确认榨了后将试算单记入加工账。",
+        "roles": [
+          "油坊师傅"
+        ],
+        "tables": [
+          {
+            "key": "quotes",
+            "label": "试算单",
+            "fields": [
+              {
+                "key": "name",
+                "label": "乡亲姓名",
+                "type": "text",
+                "default": ""
+              },
+              {
+                "key": "jin",
+                "label": "整斤数",
+                "type": "integer",
+                "default": 0
+              },
+              {
+                "key": "fee",
+                "label": "试算加工费（元）",
+                "type": "integer",
+                "default": 0
+              },
+              {
+                "key": "status",
+                "label": "状态",
+                "type": "text",
+                "default": "待确认"
+              }
+            ],
+            "read": [
+              "油坊师傅"
+            ]
+          },
+          {
+            "key": "ledger",
+            "label": "加工账",
+            "fields": [
+              {
+                "key": "name",
+                "label": "乡亲姓名",
+                "type": "text",
+                "default": ""
+              },
+              {
+                "key": "jin",
+                "label": "整斤数",
+                "type": "integer",
+                "default": 0
+              },
+              {
+                "key": "fee",
+                "label": "实收加工费（元）",
+                "type": "integer",
+                "default": 0
+              }
+            ],
+            "read": [
+              "油坊师傅"
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "key": "estimate",
+            "label": "试算加工费",
+            "roles": [
+              "油坊师傅"
+            ],
+            "inputs": [
+              {
+                "key": "name",
+                "label": "乡亲姓名",
+                "type": "text"
+              },
+              {
+                "key": "jin",
+                "label": "整斤数（斤）",
+                "type": "integer"
+              }
+            ],
+            "let": {
+              "fee": "divFloor(jin * 4 + 8, 10) * 10"
+            },
+            "checks": [
+              {
+                "when": "nonBlank(name)",
+                "message": "请填写乡亲姓名"
+              },
+              {
+                "when": "jin >= 1",
+                "message": "整斤数至少为1斤"
+              }
+            ],
+            "effects": [
+              {
+                "op": "insert",
+                "table": "quotes",
+                "values": {
+                  "name": "name",
+                  "jin": "jin",
+                  "fee": "fee",
+                  "status": "'待确认'"
+                }
+              }
+            ]
+          },
+          {
+            "key": "confirm",
+            "label": "确认榨了并记账",
+            "roles": [
+              "油坊师傅"
+            ],
+            "inputs": [
+              {
+                "key": "quoteId",
+                "label": "试算单",
+                "type": "text",
+                "ref": "quotes"
+              }
+            ],
+            "checks": [
+              {
+                "when": "find(quotes, q => q.id == quoteId).status == '待确认'",
+                "message": "这笔试算已经记过账，不能重复记"
+              }
+            ],
+            "effects": [
+              {
+                "op": "update",
+                "table": "quotes",
+                "where": "id == quoteId",
+                "set": {
+                  "status": "'已记账'"
+                }
+              },
+              {
+                "op": "insert",
+                "table": "ledger",
+                "values": {
+                  "name": "find(quotes, q => q.id == quoteId).name",
+                  "jin": "find(quotes, q => q.id == quoteId).jin",
+                  "fee": "find(quotes, q => q.id == quoteId).fee"
+                }
+              }
+            ]
+          }
+        ],
+        "invariants": [
+          {
+            "key": "quote_fee_rule",
+            "label": "试算加工费遵循抹整十元规则",
+            "when": "every(quotes, q => q.fee == divFloor(q.fee, 10) * 10)"
+          },
+          {
+            "key": "ledger_fee_rule",
+            "label": "加工账金额遵循抹整十元规则",
+            "when": "every(ledger, l => l.fee == divFloor(l.fee, 10) * 10)"
+          },
+          {
+            "key": "status_values",
+            "label": "试算单只处于待确认或已记账",
+            "when": "every(quotes, q => q.status == '待确认' || q.status == '已记账')"
+          },
+          {
+            "key": "ledger_from_quote",
+            "label": "加工账必须来自已记账的试算单",
+            "when": "every(ledger, l => exists(quotes, q => q.status == '已记账' && q.name == l.name && q.jin == l.jin && q.fee == l.fee))"
+          }
+        ],
+        "examples": [
+          {
+            "name": "七斤试算后确认记账",
+            "steps": [
+              {
+                "action": "estimate",
+                "input": {
+                  "id": "q1",
+                  "name": "王婶",
+                  "jin": 7
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "confirm",
+                "input": {
+                  "quoteId": "q1"
+                },
+                "expect": "allowed"
+              }
+            ]
+          },
+          {
+            "name": "同一次试算不能重复记账",
+            "steps": [
+              {
+                "action": "estimate",
+                "input": {
+                  "id": "q2",
+                  "name": "李伯",
+                  "jin": 4
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "confirm",
+                "input": {
+                  "quoteId": "q2"
+                },
+                "expect": "allowed"
+              },
+              {
+                "action": "confirm",
+                "input": {
+                  "quoteId": "q2"
+                },
+                "expect": "denied"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "comparison": "preview-153094df-eb31-45d9-b678-a77f9f3564d4",
+    "basis": {
+      "worldHash": "625a6139ddb62d2d4362086c74521bf3c43207863c3bc63d77fbf7460b50b280",
+      "roleId": "role.r1"
+    },
+    "working": {
+      "revision": 2,
+      "hash": "b6e6d865c3b5012752acd7406c24def5312abc442586e153232836a522eabec9",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:10:54.875Z"
+    },
+    "checks": {
+      "status": "passed",
+      "count": 2
+    },
+    "impact": {
+      "edits": [
+        {
+          "kind": "action",
+          "change": "changed",
+          "name": "试算加工费"
+        },
+        {
+          "kind": "condition",
+          "change": "changed",
+          "name": "试算加工费遵循抹整十元规则"
+        },
+        {
+          "kind": "condition",
+          "change": "changed",
+          "name": "加工账金额遵循抹整十元规则"
+        }
+      ],
+      "tables": 2,
+      "actions": 2,
+      "invariants": 4
+    },
+    "usage": {
+      "prompt_tokens": 1326,
+      "completion_tokens": 3965,
+      "total_tokens": 5291,
+      "prompt_tokens_details": {
+        "cached_tokens": 128
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 2508
+      },
+      "prompt_cache_hit_tokens": 128,
+      "prompt_cache_miss_tokens": 1198
+    }
+  },
+  "start": {
+    "working": {
+      "revision": 2,
+      "hash": "b6e6d865c3b5012752acd7406c24def5312abc442586e153232836a522eabec9",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:10:54.875Z"
+    },
+    "world": "625a6139ddb62d2d4362086c74521bf3c43207863c3bc63d77fbf7460b50b280",
+    "business": null,
+    "guide": {
+      "rows": [
+        {
+          "label": "油坊师傅",
+          "text": "试算加工费、确认榨了并记账",
+          "key": "role.r1"
+        },
+        {
+          "label": "规则",
+          "text": "试算加工费遵循抹整十元规则",
+          "key": "invariant.rules.quote_fee_rule"
+        },
+        {
+          "label": "规则",
+          "text": "加工账金额遵循抹整十元规则",
+          "key": "invariant.rules.ledger_fee_rule"
+        },
+        {
+          "label": "规则",
+          "text": "试算单只处于待确认或已记账",
+          "key": "invariant.rules.status_values"
+        },
+        {
+          "label": "规则",
+          "text": "加工账必须来自已记账的试算单",
+          "key": "invariant.rules.ledger_from_quote"
+        }
+      ],
+      "more": [
+        "油坊师傅 · 可查看试算单、加工账",
+        "试算加工费 · 乡亲姓名、整斤数（斤）",
+        "试算加工费 · 整斤数至少为1斤",
+        "确认榨了并记账 · 这笔试算已经记过账，不能重复记",
+        "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "已记账"
+        }
+      ],
+      [
+        {
+          "id": "la",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20
+        },
+        {
+          "id": "lb",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "name": "张叔",
+        "jin": 7,
+        "fee": 20,
+        "status": "已记账"
+      },
+      {
+        "id": "b",
+        "name": "张叔",
+        "jin": 14,
+        "fee": 50,
+        "status": "已记账"
+      }
+    ]
+  },
+  "old": {
+    "working": {
+      "revision": 2,
+      "hash": "b9886cd9f85b13fcd70f05e207f7dacba32e1d0bf99f329736c3c018e5f6d533",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:05:27.447Z"
+    },
+    "world": "625a6139ddb62d2d4362086c74521bf3c43207863c3bc63d77fbf7460b50b280",
+    "business": null,
+    "guide": {
+      "rows": [
+        {
+          "label": "油坊师傅",
+          "text": "试算加工费、确认榨了并记账",
+          "key": "role.r1"
+        },
+        {
+          "label": "规则",
+          "text": "试算加工费按每斤3元加8元后抹到整十元",
+          "key": "invariant.rules.quote_fee_rule"
+        },
+        {
+          "label": "规则",
+          "text": "加工账金额按每斤3元加8元后抹到整十元",
+          "key": "invariant.rules.ledger_fee_rule"
+        },
+        {
+          "label": "规则",
+          "text": "试算单只处于待确认或已记账",
+          "key": "invariant.rules.status_values"
+        },
+        {
+          "label": "规则",
+          "text": "加工账必须来自已记账的试算单",
+          "key": "invariant.rules.ledger_from_quote"
+        }
+      ],
+      "more": [
+        "油坊师傅 · 可查看试算单、加工账",
+        "试算加工费 · 乡亲姓名、整斤数（斤）",
+        "试算加工费 · 整斤数至少为1斤",
+        "确认榨了并记账 · 这笔试算已经记过账，不能重复记",
+        "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "已记账"
+        }
+      ],
+      [
+        {
+          "id": "la",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20
+        },
+        {
+          "id": "lb",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "name": "张叔",
+        "jin": 7,
+        "fee": 20,
+        "status": "已记账"
+      },
+      {
+        "id": "b",
+        "name": "张叔",
+        "jin": 14,
+        "fee": 50,
+        "status": "已记账"
+      }
+    ]
+  },
+  "end": {
+    "working": {
+      "revision": 2,
+      "hash": "b6e6d865c3b5012752acd7406c24def5312abc442586e153232836a522eabec9",
+      "spaceId": "space.llm.rules",
+      "updatedAt": "2026-12-19T21:10:54.875Z"
+    },
+    "world": "f2c93ec3ac72928492a7696b14cab6edcdf3f916cb41409ccaae3beae0dc15e9",
+    "business": null,
+    "guide": {
+      "rows": [
+        {
+          "label": "油坊师傅",
+          "text": "试算加工费、确认榨了并记账",
+          "key": "role.r1"
+        },
+        {
+          "label": "规则",
+          "text": "试算加工费遵循抹整十元规则",
+          "key": "invariant.rules.quote_fee_rule"
+        },
+        {
+          "label": "规则",
+          "text": "加工账金额遵循抹整十元规则",
+          "key": "invariant.rules.ledger_fee_rule"
+        },
+        {
+          "label": "规则",
+          "text": "试算单只处于待确认或已记账",
+          "key": "invariant.rules.status_values"
+        },
+        {
+          "label": "规则",
+          "text": "加工账必须来自已记账的试算单",
+          "key": "invariant.rules.ledger_from_quote"
+        }
+      ],
+      "more": [
+        "油坊师傅 · 可查看试算单、加工账",
+        "试算加工费 · 乡亲姓名、整斤数（斤）",
+        "试算加工费 · 整斤数至少为1斤",
+        "确认榨了并记账 · 这笔试算已经记过账，不能重复记",
+        "当前仅回放了示例，尚未独立核对业务结果，请在右侧按实际情形试用。"
+      ]
+    },
+    "role": "role.r1",
+    "tables": [
+      [
+        {
+          "id": "a",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20,
+          "status": "已记账"
+        },
+        {
+          "id": "b",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50,
+          "status": "已记账"
+        },
+        {
+          "id": "c",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 30,
+          "status": "已记账"
+        },
+        {
+          "id": "d",
+          "name": "张叔",
+          "jin": 8,
+          "fee": 40,
+          "status": "待确认"
+        }
+      ],
+      [
+        {
+          "id": "la",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 20
+        },
+        {
+          "id": "lb",
+          "name": "张叔",
+          "jin": 14,
+          "fee": 50
+        },
+        {
+          "id": "lc",
+          "name": "张叔",
+          "jin": 7,
+          "fee": 30
+        }
+      ]
+    ],
+    "rows": [
+      {
+        "id": "a",
+        "name": "张叔",
+        "jin": 7,
+        "fee": 20,
+        "status": "已记账"
+      },
+      {
+        "id": "b",
+        "name": "张叔",
+        "jin": 14,
+        "fee": 50,
+        "status": "已记账"
+      },
+      {
+        "id": "c",
+        "name": "张叔",
+        "jin": 7,
+        "fee": 30,
+        "status": "已记账"
+      },
+      {
+        "id": "d",
+        "name": "张叔",
+        "jin": 8,
+        "fee": 40,
+        "status": "待确认"
+      }
+    ]
+  },
+  "ok": true,
+  "intact": true,
+  "knownTokens": 5291,
+  "finished": "2026-12-19T21:10:56.441Z"
+}

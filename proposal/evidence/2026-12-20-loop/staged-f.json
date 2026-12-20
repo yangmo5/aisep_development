@@ -1,0 +1,120 @@
+{
+  "tag": "staged-f",
+  "key": "B",
+  "dataset": "sealed",
+  "archive": "b-gated",
+  "revision": "3ce4d51c1f39131f25de607f85fbea16480d03e6faa9723626257697e9d8481e",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T18:38:26.136Z",
+  "turns": [
+    {
+      "body": {
+        "requestId": "first.test",
+        "intent": "requirements",
+        "quickPrototype": true,
+        "text": "小区装修备案：业主张伟提交后，物业甲、乙能看到并处理，处理结果业主能看到；提交前只有业主自己看草稿，其他业主始终看不到，同名另一份互不影响。"
+      },
+      "status": "prototype",
+      "requestId": "first.test",
+      "prompt": "unified/23",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "passed",
+        "working": {
+          "revision": 2,
+          "hash": "8c6f2fa1a76cd7271642d4ba8f6aac52bdbc056632662592105e16258289cf2e",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T18:38:27.001Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 1156
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "115bbfadb8e75668a3fb7d4f17b6dccabef16aaa1e74b8a46128da76fe238785",
+      "kind": "Design the smallest executable desktop prototype for the user's actual task. The u",
+      "tag": "workflow.v2.1",
+      "content": "{\"rules\":{\"title\":\"小区装修备案\",\"summary\":\"业主保存草稿并提交备案，物业甲、乙查看并填写处理结果，业主可查看自己的备案及结果；其他业主不可见，同名备案互不影响。\",\"roles\":[\"业主\",\"物业甲\",\"物业乙\"],\"tables\":[{\"key\":\"filings\",\"label\":\"装修备案\",\"fields\":[{\"key\":\"name\",\"label\":\"备案名称\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"content\",\"label\":\"装修内容\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"ownerId\",\"label\":\"业主标识\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"status\",\"label\":\"状态\",\"type\":\"text\",\"default\":\"草稿\"},{\"key\":\"result\",\"label\":\"处理结果\",\"type\":\"text\",\"default\":\"\"},{\"key\":\"submitted\",\"label\":\"物业可见\",\"type\":\"bool\",\"default\":false}],\"read\":[\"业主\",\"物业甲\",\"物业乙\"],\"visibility\":{\"authorField\":\"ownerId\",\"roleWhen\":[{\"roles\":[\"物业甲\",\"物业乙\"],\"field\":\"submitted\",\"values\":[true]}]}}],\"actions\":[{\"key\":\"saveDraft\",\"label\":\"保存草稿\",\"roles\":[\"业主\"],\"inputs\":[{\"key\":\"name\",\"label\":\"备案名称\",\"type\":\"text\"},{\"key\":\"content\",\"label\":\"装修内容\",\"type\":\"text\"}],\"checks\":[{\"when\":\"nonBlank(name)\",\"message\":\"请填写备案名称\"},{\"when\":\"nonBlank(content)\",\"message\":\"请填写装修内容\"}],\"effects\":[{\"op\":\"insert\",\"table\":\"filings\",\"values\":{\"name\":\"name\",\"content\":\"content\",\"ownerId\":\"actorId\",\"status\":\"'草稿'\",\"result\":\"''\",\"submitted\":false}}]},{\"key\":\"submit\",\"label\":\"提交备案\",\"roles\":[\"业主\"],\"inputs\":[{\"key\":\"filingId\",\"label\":\"备案\",\"type\":\"text\",\"ref\":\"filings\"}],\"checks\":[{\"when\":\"exists(filings, r => r.id == filingId && r.ownerId == actorId)\",\"message\":\"只能提交自己的备案\"},{\"when\":\"exists(filings, r => r.id == filingId && r.status == '草稿')\",\"message\":\"只能提交草稿\"}],\"effects\":[{\"op\":\"update\",\"table\":\"filings\",\"where\":\"id == filingId\",\"set\":{\"status\":\"'已提交'\",\"submitted\":true}}]},{\"key\":\"process\",\"label\":\"处理备案\",\"roles\":[\"物业甲\",\"物业乙\"],\"inputs\":[{\"key\":\"filingId\",\"label\":\"备案\",\"type\":\"text\",\"ref\":\"filings\"},{\"key\":\"result\",\"label\":\"处理结果\",\"type\":\"text\"}],\"checks\":[{\"when\":\"exists(filings, r => r.id == filingId && r.status == '已提交')\",\"message\":\"只能处理已提交的备案\"},{\"when\":\"nonBlank(result)\",\"message\":\"请填写处理结果\"}],\"effects\":[{\"op\":\"update\",\"table\":\"filings\",\"where\":\"id == filingId\",\"set\":{\"status\":\"'已处理'\",\"result\":\"result\"}}]}],\"invariants\":[{\"key\":\"statusResult\",\"label\":\"状态与处理结果一致\",\"when\":\"every(filings, r => (r.status == '草稿' && !r.submitted && r.result == '') || (r.status == '已提交' && r.submitted && r.result == '') || (r.status == '已处理' && r.submitted && nonBlank(r.result)))\"}],\"examples\":[{\"name\":\"同名备案独立提交处理\",\"steps\":[{\"action\":\"saveDraft\",\"input\":{\"id\":\"f1\",\"name\":\"张伟装修备案\",\"content\":\"客厅墙面翻新\"},\"expect\":\"allowed\"},{\"action\":\"saveDraft\",\"input\":{\"id\":\"f2\",\"name\":\"张伟装修备案\",\"content\":\"厨房改造\"},\"expect\":\"allowed\"},{\"action\":\"submit\",\"input\":{\"filingId\":\"f1\"},\"expect\":\"allowed\"},{\"action\":\"process\",\"input\":{\"filingId\":\"f1\",\"result\":\"材料齐全，同意备案\"},\"expect\":\"allowed\"}]},{\"name\":\"重复处理被拒\",\"steps\":[{\"action\":\"saveDraft\",\"input\":{\"id\":\"f3\",\"name\":\"张伟装修备案\",\"content\":\"阳台封窗\"},\"expect\":\"allowed\"},{\"action\":\"submit\",\"input\":{\"filingId\":\"f3\"},\"expect\":\"allowed\"},{\"action\":\"process\",\"input\":{\"filingId\":\"f3\",\"result\":\"同意\"},\"expect\":\"allowed\"},{\"action\":\"process\",\"input\":{\"filingId\":\"f3\",\"result\":\"再次处理\"},\"expect\":\"denied\"}]}]}}",
+      "ms": 1
+    }
+  ],
+  "approved": false,
+  "liveCalls": 0,
+  "pid": "p_20261219_c94de6",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.saveDraft",
+      "保存草稿"
+    ],
+    [
+      "action.rules.submit",
+      "提交备案"
+    ],
+    [
+      "action.rules.process",
+      "处理备案"
+    ]
+  ],
+  "roles": [
+    "业主",
+    "物业甲",
+    "物业乙"
+  ],
+  "flow": "passed",
+  "businessCheck": "passed",
+  "guide": {
+    "rows": [
+      {
+        "label": "业主",
+        "text": "保存草稿、提交备案",
+        "key": "role.r1"
+      },
+      {
+        "label": "物业甲",
+        "text": "处理备案",
+        "key": "role.r2"
+      },
+      {
+        "label": "物业乙",
+        "text": "处理备案",
+        "key": "role.r3"
+      },
+      {
+        "label": "规则",
+        "text": "状态与处理结果一致",
+        "key": "invariant.rules.statusResult"
+      },
+      {
+        "label": "实测",
+        "text": "草稿仅本人可见。提交后物业甲、物业乙都能处理，本人能看到结果。",
+        "key": "rule.stageAccess",
+        "checkStatus": "passed"
+      }
+    ],
+    "more": [
+      "业主 · 可查看装修备案",
+      "保存草稿 · 备案名称、装修内容",
+      "物业甲 · 可查看装修备案",
+      "处理备案 · 处理结果",
+      "物业乙 · 可查看装修备案",
+      "提交备案 · 只能提交自己的备案",
+      "提交备案 · 只能提交草稿",
+      "处理备案 · 只能处理已提交的备案",
+      "另一位业主始终只看到自己的记录。同名的另一份草稿未改变。"
+    ]
+  },
+  "ms": 1255,
+  "knownTokens": 0
+}

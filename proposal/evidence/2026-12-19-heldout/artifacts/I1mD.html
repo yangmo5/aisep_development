@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>班级座位表</title>
+<style>
+:root{
+  --bg:#f2f5f2;--text:#20312a;--muted:#6f7d76;--line:#d9e2dc;
+  --accent:#176b5b;--accent-strong:#0f5749;--accent-soft:#e8f4ef;--warn:#b45309;
+}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{
+  margin:0;color:var(--text);
+  font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC","Segoe UI",system-ui,sans-serif;
+  background:radial-gradient(circle at 8% 0%,rgba(197,228,217,.55),transparent 34%),radial-gradient(circle at 95% 100%,rgba(245,226,196,.55),transparent 36%),var(--bg);
+  -webkit-font-smoothing:antialiased;
+}
+button,input{font-family:inherit}
+.app{max-width:1180px;margin:0 auto;padding:24px 18px 44px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.brand-mark{width:46px;height:46px;border-radius:14px;background:linear-gradient(145deg,#1d7d69,#0d5446);color:#fff;display:grid;place-items:center;font-size:21px;font-weight:800;box-shadow:0 9px 20px rgba(15,87,73,.24);flex:none}
+.brand h1{margin:0;font-size:22px;line-height:1.2;letter-spacing:.02em}
+.brand p{margin:4px 0 0;font-size:12.5px;color:var(--muted);line-height:1.4}
+.top-actions{display:flex;align-items:flex-end;gap:9px;flex-wrap:wrap}
+.identity{display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:700;color:var(--muted)}
+.identity input{width:178px;height:36px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:0 10px;font-size:13px;font-weight:600;color:var(--text)}
+.btn{height:36px;padding:0 13px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--text);font-size:13px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s,transform .15s}
+.btn:hover{background:#f7faf8;border-color:#c4d3cb}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent-strong);border-color:var(--accent-strong)}
+.btn.small{height:32px;padding:0 11px;font-size:12.5px}
+.badge{min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);display:inline-grid;place-items:center;font-size:11px;font-weight:800}
+.identity input:focus-visible,.field input:focus-visible,.btn:focus-visible,.tool:focus-visible,.seat-hit:focus-visible,.close-btn:focus-visible{outline:3px solid rgba(23,107,91,.28);outline-offset:2px}
+.board{background:rgba(255,255,255,.9);border:1px solid rgba(211,221,215,.9);border-radius:20px;padding:18px 20px 16px;box-shadow:0 16px 42px rgba(25,52,43,.08);backdrop-filter:blur(6px)}
+.board-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.stats{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.stat{display:inline-flex;align-items:baseline;gap:5px;padding:5px 10px;border-radius:999px;background:#f1f6f3;color:#586760;font-size:12px;font-weight:700}
+.stat b{color:var(--text);font-size:13.5px;font-weight:800}
+.stat.lock b{color:var(--warn)}
+.hint{display:flex;align-items:center;gap:7px;min-height:22px;margin:12px 0 0;font-size:13px;line-height:1.45;color:#65736c}
+.hint.active{color:var(--accent-strong);font-weight:700}
+.hint-dot{width:7px;height:7px;border-radius:50%;background:#9fb1a8;flex:none}
+.hint.active .hint-dot{background:var(--accent);box-shadow:0 0 0 4px rgba(23,107,91,.14)}
+.stage{width:min(300px,46%);margin:14px auto 18px;padding:9px 18px;text-align:center;font-size:13px;font-weight:800;letter-spacing:.55em;text-indent:.55em;color:#f5e9c8;background:linear-gradient(180deg,#25443b,#17332b);border-radius:0 0 16px 16px;box-shadow:0 7px 15px rgba(21,47,39,.18)}
+.grid-scroll{overflow-x:auto;padding:2px 2px 8px}
+.chart{display:grid;grid-template-columns:28px repeat(var(--cols,8),minmax(84px,1fr));gap:10px;width:max-content;min-width:100%}
+.axis{display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:800;color:#91a098;user-select:none;pointer-events:none}
+.seat{position:relative;min-height:84px;border-radius:13px;background:#fff;border:1.5px solid #d9e2dd;transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease,background .16s ease}
+.seat:hover{border-color:#a9c9bd}
+.seat-hit{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:11.5px;background:transparent;color:inherit;padding:24px 5px 8px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.seat-code{position:absolute;top:6px;left:9px;font-size:10.5px;font-weight:800;color:#9ba9a2;letter-spacing:.02em}
+.seat-name{font-size:14px;font-weight:700;line-height:1.25;text-align:center;word-break:break-word;max-width:100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.seat.empty{background:#fbfcfb;border-style:dashed;border-color:#d5dfd9}
+.seat.empty .seat-name{font-size:12px;font-weight:700;color:#a4b0aa}
+.seat.locked{background:repeating-linear-gradient(135deg,#f8faf9,#f8faf9 7px,#f0f4f2 7px,#f0f4f2 14px);border-color:#cbd6d0}
+.seat.locked .seat-name{color:#6b7872}
+.seat.locked .seat-hit{cursor:not-allowed}
+.seat.selected{border-color:var(--accent);background:linear-gradient(160deg,#e2f4ed,#f5fcf9);box-shadow:0 0 0 3px #1d8c77,0 10px 22px rgba(23,107,91,.18);transform:translateY(-2px);z-index:2}
+.seat.selected .seat-code{color:var(--accent)}
+.seat.selected .seat-name{color:#0b4c40}
+.seat.selected .seat-check{display:flex}
+.seat-check{display:none;position:absolute;right:6px;bottom:6px;width:17px;height:17px;border-radius:50%;background:var(--accent);color:#fff;align-items:center;justify-content:center;font-size:11px;font-weight:800;line-height:1}
+.chart.choosing .seat:not(.locked):not(.selected):hover{border-color:var(--accent);box-shadow:0 0 0 2px rgba(23,107,91,.16)}
+.seat-tools{position:absolute;top:4px;right:4px;display:flex;gap:1px;z-index:3}
+.tool{width:24px;height:23px;border:0;border-radius:7px;background:transparent;color:#94a29b;padding:0;display:grid;place-items:center;cursor:pointer;transition:background .15s,color .15s}
+.tool svg{width:14px;height:14px;display:block}
+.tool:hover{background:#e8f1ed;color:var(--accent)}
+.tool.lock-on{color:var(--warn);background:#fdf1e0}
+.tool.lock-on:hover{background:#fbe4c5;color:#92400e}
+.seat.shake{animation:shake .3s ease}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}50%{transform:translateX(4px)}75%{transform:translateX(-3px)}}
+.legend{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid #edf2ef;font-size:12px;color:#6d7b74}
+.legend-item{display:inline-flex;align-items:center;gap:6px}
+.dot{width:11px;height:11px;border-radius:4px;display:inline-block;border:1.5px solid #c9d5ce;background:#fff;flex:none}
+.dot.sel{border-color:var(--accent);background:#cdeee2;box-shadow:0 0 0 2px rgba(23,107,91,.14)}
+.dot.lock{border-color:#cbd6d0;background:repeating-linear-gradient(135deg,#f0f4f2,#f0f4f2 2px,#dce5e0 2px,#dce5e0 4px)}
+.dot.empty{border-style:dashed}
+.local-note{margin:10px 0 0;font-size:11.5px;color:#8c9992;line-height:1.5}
+.overlay{position:fixed;inset:0;z-index:40;background:rgba(12,28,23,.36);opacity:0;pointer-events:none;transition:opacity .2s ease}
+.overlay.open{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;z-index:41;width:min(400px,94vw);height:100%;background:#fff;display:flex;flex-direction:column;transform:translateX(105%);transition:transform .24s cubic-bezier(.2,.8,.2,1);box-shadow:-18px 0 50px rgba(10,30,23,.18)}
+.drawer.open{transform:translateX(0)}
+.drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 18px 14px;border-bottom:1px solid #e8eeea}
+.drawer-head h2{margin:0;font-size:18px}
+.drawer-sub{margin:5px 0 0;font-size:12px;color:var(--muted);line-height:1.45}
+.close-btn{width:32px;height:32px;border:0;border-radius:9px;background:#f0f5f2;color:#5d6c65;font-size:15px;cursor:pointer;flex:none}
+.close-btn:hover{background:#e4ede8}
+.history-list{flex:1;overflow-y:auto;padding:12px 14px}
+.history-item{margin-bottom:8px;padding:10px 11px;border-radius:11px;background:#f7faf8;border:1px solid #eaf0ec}
+.history-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px;font-size:11.5px}
+.history-who{color:var(--accent-strong);font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.history-meta time{color:#98a59f;flex:none}
+.history-text{font-size:13px;line-height:1.5;color:#3a4842;word-break:break-word}
+.history-empty{padding:38px 18px;text-align:center;font-size:13px;line-height:1.7;color:#8d9a94}
+.drawer-foot{display:flex;justify-content:flex-end;padding:12px 18px 16px;border-top:1px solid #e8eeea}
+dialog.modal{border:0;border-radius:16px;padding:0;width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:#fff;color:var(--text);box-shadow:0 24px 70px rgba(12,36,28,.28)}
+dialog.modal::backdrop{background:rgba(12,28,23,.42);backdrop-filter:blur(2px)}
+.modal-body{padding:21px 22px 18px}
+.modal-body h2{margin:0 0 7px;font-size:18px;line-height:1.35}
+.code-tag{display:inline-block;margin-left:4px;padding:2px 7px;border-radius:7px;background:var(--accent-soft);color:var(--accent-strong);font-size:12.5px;font-weight:800;vertical-align:2px}
+.modal-desc{margin:0 0 15px;font-size:13px;line-height:1.6;color:var(--muted)}
+.field{display:flex;flex-direction:column;gap:6px;font-size:12.5px;font-weight:700;color:#53625b}
+.field input{height:40px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:0 12px;font-size:14px;font-weight:600;color:var(--text)}
+.field input:focus{border-color:var(--accent)}
+.field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.lock-note{min-height:17px;margin:9px 0 0;font-size:12px;color:var(--warn);line-height:1.45}
+.warn-text{min-height:18px;margin:11px 0 0;font-size:12.5px;color:var(--warn);line-height:1.45}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.toast{position:fixed;left:50%;bottom:26px;z-index:60;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:12px;background:#24342d;color:#fff;font-size:13px;font-weight:700;line-height:1.45;text-align:center;box-shadow:0 12px 34px rgba(0,0,0,.22);opacity:0;pointer-events:none;transform:translate(-50%,14px);transition:opacity .2s ease,transform .2s ease}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.ok{background:#126455}.toast.warn{background:#9a4a08}.toast.info{background:#334155}
+@media (max-width:700px){
+  .app{padding:14px 11px 28px}
+  .brand h1{font-size:20px}.brand p{font-size:12px}
+  .top-actions{width:100%;align-items:flex-end}
+  .identity{flex:1 1 150px}.identity input{width:100%}
+  .board{padding:14px 12px 12px;border-radius:16px}
+  .chart{grid-template-columns:22px repeat(var(--cols,8),minmax(78px,1fr));gap:7px}
+  .seat{min-height:76px}.seat-hit{padding:22px 4px 6px}.seat-name{font-size:13px}
+  .seat-code{top:5px;left:7px;font-size:10px}
+  .seat-tools{top:3px;right:3px}.tool{width:22px;height:21px}.tool svg{width:13px;height:13px}
+  .stage{width:min(240px,60%);margin:12px auto 14px;font-size:12px;padding:8px 14px}
+  .field-row{grid-template-columns:1fr}.modal-body{padding:18px 16px 15px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">座</div>
+      <div>
+        <h1>班级座位表</h1>
+        <p>点击两个座位互换学生 · 锁定的座位不可调换</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <label class="identity" for="operator">当前身份（本机试用）
+        <input id="operator" list="operatorOptions" maxlength="20" autocomplete="off" spellcheck="false" title="可切换预设身份，也可直接输入新身份后按回车或移开焦点">
+      </label>
+      <datalist id="operatorOptions"></datalist>
+      <button type="button" class="btn" id="historyBtn">操作记录 <span class="badge" id="historyCount">0</span></button>
+      <button type="button" class="btn" id="resetBtn">重置示例</button>
+    </div>
+  </header>
+
+  <main class="board" aria-label="教室座位表">
+    <div class="board-bar">
+      <div class="stats" aria-live="polite">
+        <span class="stat">座位 <b id="stTotal">0</b></span>
+        <span class="stat">在座 <b id="stOccupied">0</b></span>
+        <span class="stat">空位 <b id="stEmpty">0</b></span>
+        <span class="stat lock">锁定 <b id="stLocked">0</b></span>
+      </div>
+      <button type="button" class="btn small" id="gridBtn">网格 6×8</button>
+    </div>
+
+    <div class="hint" id="hint" role="status" aria-live="polite"></div>
+    <div class="stage" aria-hidden="true">讲台</div>
+    <div class="grid-scroll">
+      <div id="chart" class="chart" role="group" aria-label="座位网格"></div>
+    </div>
+
+    <div class="legend" aria-hidden="true">
+      <span class="legend-item"><i class="dot sel"></i>已选中</span>
+      <span class="legend-item"><i class="dot lock"></i>已锁定（不可调换）</span>
+      <span class="legend-item"><i class="dot empty"></i>空位（点右上角 ✎ 填入姓名）</span>
+    </div>
+    <p class="local-note">所有数据仅保存在当前浏览器；本机切换试用身份时，共享同一份座位表与操作记录。</p>
+  </main>
+</div>
+
+<div id="drawerOverlay" class="overlay"></div>
+<aside id="historyDrawer" class="drawer" aria-hidden="true" aria-labelledby="historyTitle">
+  <div class="drawer-head">
+    <div>
+      <h2 id="historyTitle">操作记录</h2>
+      <p class="drawer-sub">本机所有试用身份共享，最多保留最近 80 条</p>
+    </div>
+    <button type="button" class="close-btn" id="closeHistoryBtn" aria-label="关闭操作记录">✕</button>
+  </div>
+  <div class="history-list" id="historyList"></div>
+  <div class="drawer-foot">
+    <button type="button" class="btn small" id="clearHistoryBtn">清空记录</button>
+  </div>
+</aside>
+
+<dialog id="editDialog" class="modal">
+  <form id="editForm" method="dialog">
+    <div class="modal-body">
+      <h2>编辑座位 <span id="editSeatCode" class="code-tag"></span></h2>
+      <p class="modal-desc">填写学生姓名；留空保存可将该座位设为空位。</p>
+      <label class="field" for="editName">学生姓名
+        <input id="editName" maxlength="20" autocomplete="off" placeholder="例如：张子涵">
+      </label>
+      <p id="editLockNote" class="lock-note"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="cancelEditBtn">取消</button>
+        <button type="submit" class="btn primary">保存</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="gridDialog" class="modal">
+  <form id="gridForm" method="dialog">
+    <div class="modal-body">
+      <h2>调整班级网格</h2>
+      <p class="modal-desc">保留原行列位置的座位；缩小网格会移除边缘座位。</p>
+      <div class="field-row">
+        <label class="field" for="gridRows">排数（2–10）
+          <input id="gridRows" type="number" min="2" max="10" step="1" inputmode="numeric">
+        </label>
+        <label class="field" for="gridCols">列数（2–12）
+          <input id="gridCols" type="number" min="2" max="12" step="1" inputmode="numeric">
+        </label>
+      </div>
+      <p id="gridWarning" class="warn-text"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="cancelGridBtn">取消</button>
+        <button type="submit" class="btn primary">应用</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'classroom-seat-chart-v1';
+  const MAX_HISTORY = 80;
+  const ROWS_MIN = 2, ROWS_MAX = 10, COLS_MIN = 2, COLS_MAX = 12;
+  const DEFAULT_ROWS = 6, DEFAULT_COLS = 8;
+  const DEFAULT_OPERATORS = ['王老师（班主任）', '李老师（任课教师）', '值日生'];
+  const DEFAULT_STUDENT_NAMES = [
+    '张子涵','李浩然','王梓萱','刘思远','陈雨桐','杨晨曦','赵一诺','黄诗涵',
+    '周明轩','吴欣怡','徐嘉豪','孙语嫣','马俊熙','朱可馨','胡宇航','郭雨萌',
+    '何泽宇','高梦琪','林志远','罗心怡','郑博文','梁思琪','谢子墨','唐雅婷',
+    '韩天佑','冯若曦','于皓轩','董佳宁','萧景行','程诗雨','曹睿','袁梦瑶',
+    '邓子轩','许清妍','傅明哲','沈书瑶','曾浩宇','彭思雨','吕嘉宁','苏子航'
+  ];
+  const DEFAULT_EMPTY = new Set([7, 15, 19, 31, 38, 39, 46, 47]);
+
+  const ICON_EDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
+  const ICON_LOCKED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+  const ICON_UNLOCKED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg>';
+
+  const $ = (sel) => document.querySelector(sel);
+  let state;
+  let selected = null;
+  let editIndex = -1;
+  let toastTimer = 0;
+  let storageWarned = false;
+
+  function esc(value) {
+    return String(value).replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  }
+
+  function makeDefaultSeats() {
+    const total = DEFAULT_ROWS * DEFAULT_COLS;
+    const seats = [];
+    let ni = 0;
+    for (let i = 0; i < total; i++) {
+      if (DEFAULT_EMPTY.has(i)) seats.push({ name: null, locked: false });
+      else seats.push({ name: DEFAULT_STUDENT_NAMES[ni++] || null, locked: false });
+    }
+    return seats;
+  }
+
+  function makeDefaultState() {
+    return {
+      rows: DEFAULT_ROWS,
+      cols: DEFAULT_COLS,
+      seats: makeDefaultSeats(),
+      operator: DEFAULT_OPERATORS[0],
+      operators: DEFAULT_OPERATORS.slice(),
+      history: []
+    };
+  }
+
+  function clampInt(value, min, max, fallback) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(n)));
+  }
+
+  function normalize(raw) {
+    if (!raw || typeof raw !== 'object') return makeDefaultState();
+    const rows = clampInt(raw.rows, ROWS_MIN, ROWS_MAX, DEFAULT_ROWS);
+    const cols = clampInt(raw.cols, COLS_MIN, COLS_MAX, DEFAULT_COLS);
+    const total = rows * cols;
+    const srcSeats = Array.isArray(raw.seats) ? raw.seats : [];
+    const seats = [];
+    for (let i = 0; i < total; i++) {
+      const src = srcSeats[i];
+      const name = src && typeof src.name === 'string' ? src.name.trim().slice(0, 20) : '';
+      seats.push({ name: name || null, locked: !!(src && src.locked) });
+    }
+    let operator = typeof raw.operator === 'string' ? raw.operator.trim().slice(0, 20) : '';
+    if (!operator) operator = DEFAULT_OPERATORS[0];
+    const operators = [];
+    if (Array.isArray(raw.operators)) {
+      raw.operators.forEach((o) => {
+        if (typeof o === 'string') {
+          const v = o.trim().slice(0, 20);
+          if (v && !operators.includes(v)) operators.push(v);
+        }
+      });
+    }
+    if (!operators.length) DEFAULT_OPERATORS.forEach((o) => operators.push(o));
+    if (!operators.includes(operator)) operators.push(operator);
+    const history = [];
+    if (Array.isArray(raw.history)) {
+      raw.history.slice(0, MAX_HISTORY).forEach((item) => {
+        if (item && typeof item.text === 'string' && Number.isFinite(Number(item.t))) {
+          history.push({
+            t: Number(item.t),
+            who: typeof item.who === 'string' && item.who.trim() ? item.who.trim().slice(0, 20) : '未知身份',
+            text: item.text.slice(0, 200)
+          });
+        }
+      });
+    }
+    return { rows, cols, seats, operator, operators, history };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return makeDefaultState();
+      return normalize(JSON.parse(raw));
+    } catch (err) {
+      return makeDefaultState();
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (err) {
+      if (!storageWarned) {
+        storageWarned = true;
+        showToast('浏览器本地存储不可用，刷新后数据可能丢失', 'warn');
+      }
+    }
+  }
+
+  function colLetter(c) { return String.fromCharCode(65 + c); }
+  function seatFull(index) {
+    return `${Math.floor(index / state.cols) + 1}排${colLetter(index % state.cols)}座`;
+  }
+  function seatEl(index) {
+    return document.querySelector(`#chart .seat[data-i="${index}"]`);
+  }
+
+  function addHistory(text) {
+    state.history.unshift({ t: Date.now(), who: state.operator, text });
+    if (state.history.length > MAX_HISTORY) state.history.length = MAX_HISTORY;
+  }
+
+  function fmtTime(ts) {
+    const d = new Date(ts);
+    const now = new Date();
+    const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    return d.toDateString() === now.toDateString() ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+  }
+
+  function showToast(message, type = 'info') {
+    const el = $('#toast');
+    el.textContent = message;
+    el.className = `toast ${type}`;
+    void el.offsetWidth;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+  }
+
+  function nudge(el) {
+    if (!el) return;
+    el.classList.remove('shake');
+    void el.offsetWidth;
+    el.classList.add('shake');
+    setTimeout(() => el.classList.remove('shake'), 380);
+  }
+
+  function renderOperatorOptions() {
+    $('#operatorOptions').innerHTML = state.operators.map((o) => `<option value="${esc(o)}"></option>`).join('');
+    $('#operator').value = state.operator;
+  }
+
+  function renderStats() {
+    const total = state.seats.length;
+    const occupied = state.seats.reduce((n, s) => n + (s.name ? 1 : 0), 0);
+    const locked = state.seats.reduce((n, s) => n + (s.locked ? 1 : 0), 0);
+    $('#stTotal').textContent = total;
+    $('#stOccupied').textContent = occupied;
+    $('#stEmpty').textContent = total - occupied;
+    $('#stLocked').textContent = locked;
+    $('#gridBtn').textContent = `网格 ${state.rows}×${state.cols}`;
+  }
+
+  function renderGrid() {
+    const chart = $('#chart');
+    chart.style.setProperty('--cols', String(state.cols));
+    chart.classList.toggle('choosing', selected !== null);
+    let html = '<div class="axis" aria-hidden="true"></div>';
+    for (let c = 0; c < state.cols; c++) {
+      html += `<div class="axis" aria-hidden="true">${colLetter(c)}</div>`;
+    }
+    for (let r = 0; r < state.rows; r++) {
+      html += `<div class="axis" aria-hidden="true">${r + 1}</div>`;
+      for (let c = 0; c < state.cols; c++) {
+        const i = r * state.cols + c;
+        const seat = state.seats[i];
+        const code = `${r + 1}${colLetter(c)}`;
+        const full = `${r + 1}排${colLetter(c)}座`;
+        const name = seat.name;
+        const sel = selected === i;
+        const label = `${full}，${name || '空位'}，${seat.locked ? '已锁定，不可调换' : '可调换'}`;
+        html += `<div class="seat${name ? '' : ' empty'}${seat.locked ? ' locked' : ''}${sel ? ' selected' : ''}" data-i="${i}">
+          <button type="button" class="seat-hit" aria-pressed="${sel ? 'true' : 'false'}" aria-label="${esc(label)}" title="${esc(label)}">
+            <span class="seat-code">${code}</span>
+            <span class="seat-name">${name ? esc(name) : '空位'}</span>
+            <span class="seat-check" aria-hidden="true">✓</span>
+          </button>
+          <div class="seat-tools">
+            <button type="button" class="tool${seat.locked ? ' lock-on' : ''}" data-tool="lock" aria-label="${seat.locked ? '解锁' : '锁定'}${full}" title="${seat.locked ? '解锁该座位' : '锁定该座位（锁定后不可调换）'}">${seat.locked ? ICON_LOCKED : ICON_UNLOCKED}</button>
+            <button type="button" class="tool" data-tool="edit" aria-label="编辑${full}的学生姓名" title="填写或修改学生姓名">${ICON_EDIT}</button>
+          </div>
+        </div>`;
+      }
+    }
+    chart.innerHTML = html;
+  }
+
+  function updateHint() {
+    const el = $('#hint');
+    if (selected === null) {
+      el.classList.remove('active');
+      el.innerHTML = '<span class="hint-dot"></span>先点一个座位，再点另一个座位即可互换；点右上角锁图标可锁定，点 ✎ 可填写或修改姓名。';
+    } else {
+      const seat = state.seats[selected];
+      el.classList.add('active');
+      el.innerHTML = `<span class="hint-dot"></span>已选中 ${seatFull(selected)}（${seat.name ? esc(seat.name) : '空位'}），请再点一个未锁定座位完成互换；再点一次可取消。`;
+    }
+  }
+
+  function syncSelectionUI() {
+    const chart = $('#chart');
+    chart.classList.toggle('choosing', selected !== null);
+    chart.querySelectorAll('.seat').forEach((el) => {
+      const i = Number(el.dataset.i);
+      const on = i === selected;
+      el.classList.toggle('selected', on);
+      const hit = el.querySelector('.seat-hit');
+      if (hit) hit.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    updateHint();
+  }
+
+  function renderHistory() {
+    const list = $('#historyList');
+    if (!state.history.length) {
+      list.innerHTML = '<div class="history-empty">还没有操作记录。交换、锁定或编辑座位后，会在这里留下记录。</div>';
+    } else {
+      list.innerHTML = state.history.map((item) => `<div class="history-item">
+        <div class="history-meta"><span class="history-who">${esc(item.who)}</span><time>${esc(fmtTime(item.t))}</time></div>
+        <div class="history-text">${esc(item.text)}</div>
+      </div>`).join('');
+    }
+    $('#historyCount').textContent = String(state.history.length);
+  }
+
+  function renderAll() {
+    renderOperatorOptions();
+    renderStats();
+    renderGrid();
+    updateHint();
+    renderHistory();
+  }
+
+  function handleSeat(index) {
+    const seat = state.seats[index];
+    if (seat.locked) {
+      nudge(seatEl(index));
+      showToast(`${seatFull(index)}已锁定，请先解锁后再调换`, 'warn');
+      return;
+    }
+    if (selected === null) {
+      selected = index;
+      syncSelectionUI();
+      return;
+    }
+    if (selected === index) {
+      selected = null;
+      syncSelectionUI();
+      return;
+    }
+    const ia = selected;
+    const ib = index;
+    const a = state.seats[ia];
+    const b = state.seats[ib];
+    const nameA = a.name;
+    const nameB = b.name;
+    if (!nameA && !nameB) {
+      selected = null;
+      syncSelectionUI();
+      showToast('两个座位都是空位，无需交换', 'info');
+      return;
+    }
+    a.name = nameB;
+    b.name = nameA;
+    selected = null;
+    const fullA = seatFull(ia);
+    const fullB = seatFull(ib);
+    let msg;
+    if (nameA && nameB) {
+      msg = `已交换 ${fullA} 与 ${fullB}`;
+      addHistory(`交换 ${fullA}（${nameA}）与 ${fullB}（${nameB}）`);
+    } else if (nameA) {
+      msg = `已将 ${nameA} 从 ${fullA} 移到 ${fullB}`;
+      addHistory(msg);
+    } else {
+      msg = `已将 ${nameB} 从 ${fullB} 移到 ${fullA}`;
+      addHistory(msg);
+    }
+    saveState();
+    renderGrid();
+    renderStats();
+    updateHint();
+    renderHistory();
+    const hit = seatEl(ib) && seatEl(ib).querySelector('.seat-hit');
+    if (hit) hit.focus({ preventScroll: true });
+    showToast(msg, 'ok');
+  }
+
+  function toggleLock(index) {
+    const seat = state.seats[index];
+    const full = seatFull(index);
+    seat.locked = !seat.locked;
+    if (seat.locked && selected === index) selected = null;
+    const action = seat.locked ? '锁定' : '解锁';
+    addHistory(`${action} ${full}${seat.name ? `（${seat.name}）` : ''}`);
+    saveState();
+    renderGrid();
+    renderStats();
+    updateHint();
+    renderHistory();
+    const el = seatEl(index);
+    const btn = el && el.querySelector('[data-tool="lock"]');
+    if (btn) btn.focus({ preventScroll: true });
+    showToast(`${action} ${full}`, seat.locked ? 'info' : 'ok');
+  }
+
+  function openEdit(index) {
+    editIndex = index;
+    const seat = state.seats[index];
+    $('#editSeatCode').textContent = seatFull(index);
+    $('#editName').value = seat.name || '';
+    $('#editLockNote').textContent = seat.locked ? '该座位已锁定；修改姓名不会解除锁定。' : '';
+    const dlg = $('#editDialog');
+    if (!dlg.open) dlg.showModal();
+    const input = $('#editName');
+    input.focus();
+    input.select();
+  }
+
+  function saveEdit() {
+    const i = editIndex;
+    editIndex = -1;
+    const dlg = $('#editDialog');
+    if (i < 0 || i >= state.seats.length) { dlg.close(); return; }
+    const seat = state.seats[i];
+    const oldName = seat.name || '';
+    const newName = $('#editName').value.trim().slice(0, 20);
+    if (newName === oldName) { dlg.close(); return; }
+    seat.name = newName || null;
+    if (selected === i) selected = null;
+    const full = seatFull(i);
+    if (!oldName && newName) addHistory(`在 ${full} 填入 ${newName}`);
+    else if (oldName && !newName) addHistory(`清空 ${full}（原 ${oldName}）`);
+    else addHistory(`将 ${full} 的 ${oldName} 改为 ${newName}`);
+    saveState();
+    dlg.close();
+    renderAll();
+    const hit = seatEl(i) && seatEl(i).querySelector('.seat-hit');
+    if (hit) hit.focus({ preventScroll: true });
+    showToast(newName ? `${full} 已设为 ${newName}` : `${full} 已设为空位`, 'ok');
+  }
+
+  function updateGridWarning() {
+    const rows = clampInt($('#gridRows').value, ROWS_MIN, ROWS_MAX, state.rows);
+    const cols = clampInt($('#gridCols').value, COLS_MIN, COLS_MAX, state.cols);
+    let removedSeats = 0, removedStudents = 0, removedLocks = 0;
+    for (let r = 0; r < state.rows; r++) {
+      for (let c = 0; c < state.cols; c++) {
+        if (r >= rows || c >= cols) {
+          const s = state.seats[r * state.cols + c];
+          removedSeats++;
+          if (s.name) removedStudents++;
+          if (s.locked) removedLocks++;
+        }
+      }
+    }
+    const newTotal = rows * cols, oldTotal = state.rows * state.cols;
+    let msg = '';
+    if (removedSeats > 0) msg = `将移除 ${removedSeats} 个座位（含 ${removedStudents} 名学生、${removedLocks} 个锁定标记）。`;
+    else if (newTotal > oldTotal) msg = `将新增 ${newTotal - oldTotal} 个空座位。`;
+    else if (rows === state.rows && cols === state.cols) msg = '当前网格未改变。';
+    $('#gridWarning').textContent = msg;
+  }
+
+  function openGridDialog() {
+    $('#gridRows').value = String(state.rows);
+    $('#gridCols').value = String(state.cols);
+    updateGridWarning();
+    const dlg = $('#gridDialog');
+    if (!dlg.open) dlg.showModal();
+    $('#gridRows').focus();
+    $('#gridRows').select();
+  }
+
+  function applyGridChange() {
+    const rows = Number($('#gridRows').value);
+    const cols = Number($('#gridCols').value);
+    if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < ROWS_MIN || rows > ROWS_MAX || cols < COLS_MIN || cols > COLS_MAX) {
+      $('#gridWarning').textContent = `请输入有效范围：排数 ${ROWS_MIN}–${ROWS_MAX}，列数 ${COLS_MIN}–${COLS_MAX}（整数）。`;
+      return;
+    }
+    if (rows === state.rows && cols === state.cols) { $('#gridDialog').close(); return; }
+    let removedSeats = 0, removedStudents = 0;
+    for (let r = 0; r < state.rows; r++) {
+      for (let c = 0; c < state.cols; c++) {
+        if (r >= rows || c >= cols) {
+          removedSeats++;
+          if (state.seats[r * state.cols + c].name) removedStudents++;
+        }
+      }
+    }
+    if (removedSeats > 0) {
+      const extra = removedStudents > 0 ? `，其中 ${removedStudents} 名学生将失去座位` : '';
+      if (!window.confirm(`缩小网格将移除 ${removedSeats} 个座位${extra}。确定继续吗？`)) return;
+    }
+    const oldRows = state.rows, oldCols = state.cols, oldSeats = state.seats;
+    const nextSeats = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (r < oldRows && c < oldCols) {
+          const s = oldSeats[r * oldCols + c];
+          nextSeats.push({ name: s.name, locked: s.locked });
+        } else {
+          nextSeats.push({ name: null, locked: false });
+        }
+      }
+    }
+    state.rows = rows;
+    state.cols = cols;
+    state.seats = nextSeats;
+    selected = null;
+    addHistory(`将网格调整为 ${rows} 排 × ${cols} 列${removedStudents ? `（移除 ${removedStudents} 名学生）` : ''}`);
+    saveState();
+    $('#gridDialog').close();
+    renderAll();
+    showToast(`网格已调整为 ${rows} 排 × ${cols} 列`, 'ok');
+  }
+
+  function resetDefault() {
+    if (!window.confirm('恢复默认班级座位表？当前所有姓名、空位和锁定状态将被重置。')) return;
+    state.rows = DEFAULT_ROWS;
+    state.cols = DEFAULT_COLS;
+    state.seats = makeDefaultSeats();
+    selected = null;
+    addHistory('恢复默认班级座位表（6 排 × 8 列）');
+    saveState();
+    renderAll();
+    showToast('已恢复默认班级座位表', 'ok');
+  }
+
+  function openHistory() {
+    renderHistory();
+    $('#historyDrawer').classList.add('open');
+    $('#historyDrawer').setAttribute('aria-hidden', 'false');
+    $('#drawerOverlay').classList.add('open');
+    $('#closeHistoryBtn').focus();
+  }
+
+  function closeHistory() {
+    const drawer = $('#historyDrawer');
+    if (!drawer.classList.contains('open')) return;
+    $('#historyBtn').focus();
+    drawer.classList.remove('open');
+    drawer.setAttribute('aria-hidden', 'true');
+    $('#drawerOverlay').classList.remove('open');
+  }
+
+  function clearHistory() {
+    if (!state.history.length) { showToast('暂无操作记录', 'info'); return; }
+    if (!window.confirm('确定清空全部操作记录吗？此操作不会影响座位表。')) return;
+    state.history = [];
+    saveState();
+    renderHistory();
+    showToast('已清空操作记录', 'ok');
+  }
+
+  const chart = $('#chart');
+
+  chart.addEventListener('click', (e) => {
+    const tool = e.target.closest('[data-tool]');
+    if (tool) {
+      const seat = tool.closest('.seat');
+      if (!seat) return;
+      const i = Number(seat.dataset.i);
+      if (tool.dataset.tool === 'lock') toggleLock(i);
+      else if (tool.dataset.tool === 'edit') openEdit(i);
+      return;
+    }
+    const hit = e.target.closest('.seat-hit');
+    if (hit) {
+      const seat = hit.closest('.seat');
+      if (seat) handleSeat(Number(seat.dataset.i));
+    }
+  });
+
+  $('#operator').addEventListener('change', () => {
+    const input = $('#operator');
+    const v = input.value.trim().slice(0, 20);
+    if (!v) {
+      input.value = state.operator;
+      showToast('身份不能为空，已恢复原身份', 'warn');
+      return;
+    }
+    if (v === state.operator) { input.value = v; return; }
+    state.operator = v;
+    if (!state.operators.includes(v)) state.operators.push(v);
+    saveState();
+    renderOperatorOptions();
+    showToast(`当前身份：${v}`, 'info');
+  });
+
+  $('#historyBtn').addEventListener('click', openHistory);
+  $('#closeHistoryBtn').addEventListener('click', closeHistory);
+  $('#drawerOverlay').addEventListener('click', closeHistory);
+  $('#clearHistoryBtn').addEventListener('click', clearHistory);
+  $('#resetBtn').addEventListener('click', resetDefault);
+  $('#gridBtn').addEventListener('click', openGridDialog);
+
+  $('#editForm').addEventListener('submit', (e) => { e.preventDefault(); saveEdit(); });
+  $('#cancelEditBtn').addEventListener('click', () => $('#editDialog').close());
+  $('#editDialog').addEventListener('close', () => { editIndex = -1; });
+  $('#gridForm').addEventListener('submit', (e) => { e.preventDefault(); applyGridChange(); });
+  $('#cancelGridBtn').addEventListener('click', () => $('#gridDialog').close());
+  $('#gridRows').addEventListener('input', updateGridWarning);
+  $('#gridCols').addEventListener('input', updateGridWarning);
+
+  ['editDialog', 'gridDialog'].forEach((id) => {
+    const dlg = document.getElementById(id);
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if ($('#historyDrawer').classList.contains('open')) { closeHistory(); return; }
+    if (selected !== null && !document.querySelector('dialog[open]')) {
+      selected = null;
+      syncSelectionUI();
+    }
+  });
+
+  window.addEventListener('storage', (e) => {
+    if (e.key !== STORAGE_KEY || !e.newValue) return;
+    try {
+      state = normalize(JSON.parse(e.newValue));
+      selected = null;
+      renderAll();
+      showToast('已同步其他标签页的更改', 'info');
+    } catch (err) { /* 忽略损坏的跨标签页数据 */ }
+  });
+
+  state = loadState();
+  renderAll();
+})();
+</script>
+</body>
+</html>

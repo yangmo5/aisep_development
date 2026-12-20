@@ -1,0 +1,23 @@
+import {launch} from './kit.mjs';import {trial} from './browser.mjs';import assert from 'node:assert/strict';
+const [tag,keys='D12,D16',mode='local']=process.argv.slice(2);const browser=await launch(),live=mode==='--live';
+try{for(const key of keys.split(','))await trial({tag,key,browser,arm:'roles1',width:key==='D16'?1280:1440,height:key==='D16'?800:900,live,timeout:mode==='red'?1050:7800},async({p,loc,find,state,shot,step,submit,ready,feedback,c})=>{
+ const f=k=>find('peer-'+k),root=f('view'),fill=(k,v)=>root.locator(`[name="${k}"]`).fill(String(v)),click=k=>f(k).click(),hash=async()=>(await state()).worldHash;
+ const save=async k=>{let s=await submit(()=>typeof k==='string'?click(k):k());assert.equal(s.last.status,'allowed');return s.surface;};
+ const reload=async()=>{await p.reload();await ready();await root.waitFor();};
+ const change=async()=>{const old=await hash();await feedback(c.feedback,async()=>{await find('surface-apply').waitFor({timeout:130000});await shot('preview');assert.equal(await hash(),old);await find('surface-apply').click();await find('surface-apply').waitFor({state:'hidden'});await ready();await root.waitFor();assert.equal(await hash(),old);});};
+ const role=async key=>{const res=await submit(()=>loc('.studio-bp-role select:visible').selectOption('role.'+key));assert.equal(res.roleId,'role.'+key);await root.waitFor();return res;};
+ await root.waitFor();
+ if(key==='D12'){
+  const edit=async text=>{await fill('title',text);await fill('body',text+'·介绍');await save('draft');};const publications=loc('[data-edition]');await edit('春展');await save('publish');await edit('春展增补');await fill('title','明天再改');
+  const asReader=await role('reader');assert.equal(asReader.surface.drafts,undefined);assert.ok(!JSON.stringify(asReader).includes('春展增补'));assert.equal(await publications.count(),1);assert.doesNotMatch(await root.innerText(),/增补|明天再改/);assert.equal(await root.locator('input,textarea').count(),0);await shot('reader');step('Reader response contains only first published edition. Unpublished drafts invisible');
+  await role('owner');assert.equal(await root.locator('[name=title]').inputValue(),'明天再改');await fill('title','春展增补');await save('publish');await reload();assert.equal(await publications.count(),2);const previous=await publications.allInnerTexts();step('Two editions survived reload and the editor recovered an unsaved field',previous);
+  if(live){await change();await save(()=>publications.first().getByRole('button').click());assert.equal(await root.locator('[name=title]').inputValue(),'春展');await edit('春展复盘');await role('reader');await reload();assert.deepEqual(await publications.allInnerTexts(),previous);assert.doesNotMatch(await root.innerText(),/复盘/);await shot('versions');step('Restored the first version as a new draft, modified it, and checked both published editions as reader');}
+ }else{
+  const add=async name=>{await fill('title',name);await save('register');};const card=i=>loc('[data-entry]').nth(i);const score=async(i,n)=>{await card(i).locator('input').fill(String(n));await save(()=>card(i).getByRole('button').click());};
+  await add('山谷');await role('first');await score(0,80);assert.equal(await card(0).locator('input').count(),0);await shot('judge');
+  const first=await state();assert.equal(first.surface.second,undefined);assert.equal(first.surface.results,undefined);await role('owner');assert.equal((await state()).surface.results.length,0);assert.equal(await root.locator('[data-average]').count(),0);
+  const second=await role('second');assert.equal(second.surface.first,undefined);assert.ok(!JSON.stringify(second).includes('"first.score":80'));assert.doesNotMatch(await root.innerText(),/80/);assert.equal(await card(0).locator('input').inputValue(),'');await shot('private');step('Independent second judge receives no score or form from the first. No host average or repeat control after one score');
+  await score(0,90);await role('owner');await reload();assert.equal(await card(0).locator('[data-average]').innerText(),'85');step('Host sees the average only on completion');
+  if(live){await change();await add('晴日');await role('second');await score(1,91);const firstAgain=await role('first');assert.equal(firstAgain.surface.second,undefined);assert.doesNotMatch(await root.innerText(),/91/);await score(1,80);await role('owner');await reload();assert.equal(await card(1).locator('[data-average]').innerText(),'85.5');assert.equal(await loc('[data-flag]').count(),1);assert.equal(await card(1).locator('[data-flag]').count(),1);await shot('flag');step('Only gap 11 flagged for host. Gap 10 is below the strict trigger and judges stay separate');}
+ }
+});}finally{await browser.close();}

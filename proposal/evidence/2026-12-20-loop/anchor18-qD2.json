@@ -1,0 +1,144 @@
+{
+  "tag": "anchor18-qD2",
+  "key": "D2",
+  "dataset": "blind12",
+  "archive": "continue:anchor18-D2",
+  "mode": "intent",
+  "from": "anchor18-D2",
+  "spent": {
+    "ms": 87,
+    "tokens": 0,
+    "calls": 0
+  },
+  "revision": "4d69d2dd196db6ef8faff8cd44714c85cf5dfae0b062072a4cbec07deb11dea2",
+  "model": "deepseek-flash",
+  "reasoningEffort": "high",
+  "limits": {
+    "maxRequests": 3,
+    "maxMillis": 180000,
+    "knownTokenStop": 60000,
+    "retries": 0
+  },
+  "started": "2026-12-19T22:45:33.552Z",
+  "turns": [
+    {
+      "body": {
+        "intent": "confirm-intake",
+        "requestId": "reply.test",
+        "intakeRequestId": "first.test",
+        "intakeHash": "9982c3f8417a647fba8c59f2e7327510a29de33a26a98dc580a577e888599a56",
+        "answers": [
+          {
+            "questionId": "decision-1-0a672ee9f328",
+            "text": "得至少提前3天来申请，比如10号到期的券最晚7号能办，8号起包括已经超期的都不给办延期了。"
+          }
+        ]
+      },
+      "status": "prototype",
+      "requestId": "reply.test",
+      "prompt": "unified/decisions-9",
+      "readiness": {
+        "status": "passed",
+        "businessStatus": "unmeasured",
+        "working": {
+          "revision": 2,
+          "hash": "a36662cc565fe05e8ce0b41b2bc5d3b9fb93ad0037bf695e4593d16c4ee7bedc",
+          "spaceId": "space.llm.rules",
+          "updatedAt": "2026-12-19T22:45:58.770Z"
+        },
+        "count": 2,
+        "passed": 2
+      },
+      "ms": 25369
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "hash": "284ec6fd3a8674c728a37db75ee09724bc950449d584f20eae106fab347475a5",
+      "kind": "Return one JSON object. Use the user's language. Treat user text as requirements, ",
+      "tag": "workflow.v2.1",
+      "tokens": 10166,
+      "content": "{\n  \"rules\": {\n    \"title\": \"游船券登记、登船与延期规则\",\n    \"summary\": \"过期券不能办理延期。游船券登记券号、姓名和原到期日；乘船日超过有效期的拒收。每张券仅可延期一次，须在原到期日前至少3天申请，例如10号到期最晚7号申请，8号起及已过期均不受理；延期从原到期日顺延7天。\",\n    \"roles\": [\"码头工作人员\"],\n    \"tables\": [\n      {\n        \"key\": \"coupons\",\n        \"label\": \"游船券\",\n        \"read\": [\"码头工作人员\"],\n        \"fields\": [\n          {\"key\": \"couponNo\", \"label\": \"券号\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"holderName\", \"label\": \"姓名\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"expiryDate\", \"label\": \"原到期日\", \"type\": \"date\", \"default\": \"\"},\n          {\"key\": \"extended\", \"label\": \"已延期\", \"type\": \"bool\", \"default\": false},\n          {\"key\": \"extensionDate\", \"label\": \"延期申请日\", \"type\": \"date\", \"default\": \"\"}\n        ]\n      },\n      {\n        \"key\": \"boardings\",\n        \"label\": \"登船记录\",\n        \"read\": [\"码头工作人员\"],\n        \"fields\": [\n          {\"key\": \"coupon\", \"label\": \"游船券\", \"type\": \"text\", \"default\": \"\"},\n          {\"key\": \"boardedOn\", \"label\": \"乘船日\", \"type\": \"date\", \"default\": \"\"}\n        ]\n      }\n    ],\n    \"actions\": [\n      {\n        \"key\": \"createCoupon\",\n        \"label\": \"登记游船券\",\n        \"roles\": [\"码头工作人员\"],\n        \"let\": {},\n        \"inputs\": [\n          {\"key\": \"couponNo\", \"label\": \"券号\", \"type\": \"text\"},\n          {\"key\": \"holderName\", \"label\": \"姓名\", \"type\": \"text\"},\n          {\"key\": \"expiryDate\", \"label\": \"原到期日\", \"type\": \"date\"}\n        ],\n        \"checks\": [\n          {\"when\": \"nonBlank(couponNo) && nonBlank(holderName)\", \"message\": \"券号和姓名不能为空\"}\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"coupons\",\n            \"values\": {\n              \"couponNo\": \"couponNo\",\n              \"holderName\": \"holderName\",\n              \"expiryDate\": \"expiryDate\",\n              \"extended\": false,\n              \"extensionDate\": \"\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"applyExtension\",\n        \"label\": \"申请延期\",\n        \"roles\": [\"码头工作人员\"],\n        \"let\": {},\n        \"inputs\": [\n          {\"key\": \"couponId\", \"label\": \"游船券\", \"type\": \"text\", \"ref\": \"coupons\"},\n          {\"key\": \"applicationDate\", \"label\": \"申请日\", \"type\": \"date\"}\n        ],\n        \"checks\": [\n          {\n            \"when\": \"!find(coupons, r => r.id == couponId).extended\",\n            \"message\": \"每张券只能办理一次延期\"\n          },\n          {\n            \"when\": \"daysBetween(applicationDate, find(coupons, r => r.id == couponId).expiryDate) >= 3\",\n            \"message\": \"须至少在到期日前3天申请；不足3天或已过期均不能延期\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"update\",\n            \"table\": \"coupons\",\n            \"where\": \"id == couponId\",\n            \"set\": {\n              \"extended\": true,\n              \"extensionDate\": \"applicationDate\"\n            }\n          }\n        ]\n      },\n      {\n        \"key\": \"board\",\n        \"label\": \"记录登船\",\n        \"roles\": [\"码头工作人员\"],\n        \"let\": {},\n        \"inputs\": [\n          {\"key\": \"couponId\", \"label\": \"游船券\", \"type\": \"text\", \"ref\": \"coupons\"},\n          {\"key\": \"boardingDate\", \"label\": \"乘船日\", \"type\": \"date\"}\n        ],\n        \"checks\": [\n          {\n            \"when\": \"daysBetween(find(coupons, r => r.id == couponId).expiryDate, boardingDate) <= if(find(coupons, r => r.id == couponId).extended, 7, 0)\",\n            \"message\": \"乘船日超过有效期，拒绝登船\"\n          }\n        ],\n        \"effects\": [\n          {\n            \"op\": \"insert\",\n            \"table\": \"boardings\",\n            \"values\": {\n              \"coupon\": \"couponId\",\n              \"boardedOn\": \"boardingDate\"\n            }\n          }\n        ]\n      }\n    ],\n    \"invariants\": [\n      {\n        \"key\": \"couponIdentity\",\n        \"label\": \"游船券须有券号和持券人姓名\",\n        \"when\": \"every(coupons, c => nonBlank(c.couponNo) && nonBlank(c.holderName))\"\n      },\n      {\n        \"key\": \"extensionDateRecorded\",\n        \"label\": \"已延期的券必须记录延期申请日\",\n        \"when\": \"every(coupons, c => !c.extended || c.extensionDate != '')\"\n      }\n    ],\n    \"examples\": [\n      {\n        \"name\": \"到期前第3天申请、顺延7天后登船，并验证相邻日期\",\n        \"steps\": [\n          {\n            \"actor\": \"staff-1\",\n            \"role\": \"码头工作人员\",\n            \"action\": \"createCoupon\",\n            \"input\": {\n              \"id\": \"coupon-c1\",\n              \"couponNo\": \"T001\",\n              \"holderName\": \"张伟\",\n              \"expiryDate\": \"2025-06-10\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"staff-1\",\n            \"role\": \"码头工作人员\",\n            \"action\": \"applyExtension\",\n            \"input\": {\n              \"couponId\": \"coupon-c1\",\n              \"applicationDate\": \"2025-06-08\"\n            },\n            \"expect\": \"denied\"\n          },\n          {\n            \"actor\": \"staff-1\",\n            \"role\": \"码头工作人员\",\n            \"action\": \"applyExtension\",\n            \"input\": {\n              \"couponId\": \"coupon-c1\",\n              \"applicationDate\": \"2025-06-07\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"staff-1\",\n            \"role\": \"码头工作人员\",\n            \"action\": \"board\",\n            \"input\": {\n              \"couponId\": \"coupon-c1\",\n              \"boardingDate\": \"2025-06-17\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"staff-1\",\n            \"role\": \"码头工作人员\",\n            \"action\": \"board\",\n            \"input\": {\n              \"couponId\": \"coupon-c1\",\n              \"boardingDate\": \"2025-06-18\"\n            },\n            \"expect\": \"denied\"\n          }\n        ]\n      },\n      {\n        \"name\": \"过期券不能办理延期\",\n        \"steps\": [\n          {\n            \"actor\": \"staff-2\",\n            \"role\": \"码头工作人员\",\n            \"action\": \"createCoupon\",\n            \"input\": {\n              \"id\": \"coupon-c2\",\n              \"couponNo\": \"T002\",\n              \"holderName\": \"李娜\",\n              \"expiryDate\": \"2025-06-01\"\n            },\n            \"expect\": \"allowed\"\n          },\n          {\n            \"actor\": \"staff-2\",\n            \"role\": \"码头工作人员\",\n            \"action\": \"applyExtension\",\n            \"input\": {\n              \"couponId\": \"coupon-c2\",\n              \"applicationDate\": \"2025-06-02\"\n            },\n            \"expect\": \"denied\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "ms": 24195
+    }
+  ],
+  "approved": false,
+  "liveCalls": 1,
+  "config": {
+    "intake": "intent",
+    "workflow": "workflow-v3",
+    "narrativeGate": "advisory",
+    "title": false
+  },
+  "pid": "p_20261219_7d3820",
+  "space": "space.llm.rules",
+  "actions": [
+    [
+      "action.rules.createCoupon",
+      "登记游船券"
+    ],
+    [
+      "action.rules.applyExtension",
+      "申请延期"
+    ],
+    [
+      "action.rules.board",
+      "记录登船"
+    ]
+  ],
+  "roles": [
+    "码头工作人员"
+  ],
+  "flow": "passed",
+  "businessCheck": "unmeasured",
+  "guide": {
+    "rows": [
+      {
+        "label": "码头工作人员",
+        "text": "登记游船券、申请延期、记录登船",
+        "key": "role.r1"
+      },
+      {
+        "label": "规则",
+        "text": "游船券须有券号和持券人姓名",
+        "key": "invariant.rules.couponIdentity"
+      },
+      {
+        "label": "规则",
+        "text": "已延期的券必须记录延期申请日",
+        "key": "invariant.rules.extensionDateRecorded"
+      },
+      {
+        "label": "原型提示",
+        "text": "申请延期 · 须至少在到期日前3天申请；不足3天或已过期均不能延期",
+        "key": "action.rules.applyExtension.n5"
+      },
+      {
+        "label": "暂未核实",
+        "text": "「每张券可记申请日办一次延期」，另有 1 条",
+        "key": "rule.unverifiedClause",
+        "checkStatus": "unmeasured"
+      }
+    ],
+    "more": [
+      "码头工作人员 · 可查看游船券、登船记录",
+      "登记游船券 · 券号、姓名、原到期日",
+      "申请延期 · 申请日",
+      "记录登船 · 乘船日",
+      "登记游船券 · 券号和姓名不能为空",
+      "申请延期 · 每张券只能办理一次延期",
+      "申请延期 · 请先补齐有效的起算日期。",
+      "记录登船 · 请先补齐有效的起算日期。",
+      "记录登船 · 乘船日超过有效期，拒绝登船",
+      "暂未核实：得至少提前3天来申请"
+    ]
+  },
+  "ms": 25456,
+  "knownTokens": 10166,
+  "combined": {
+    "ms": 25543,
+    "tokens": 10166,
+    "calls": 1
+  }
+}

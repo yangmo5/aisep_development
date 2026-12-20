@@ -1,0 +1,345 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第十二轮，交互原型沿用原有工作版存档，不改历史文件。让公式、计价、节拍改变能够反映在当前版本和旧版本，排除无业务变化的纯外观。聊天给终端用户保留业务内容和历史。V1 报价器→V2 复制方案已做浏览器实测。请仔细审阅本次改动，留意版本错绑、泄漏用户试填、旧版兼容、信息重复，明确标出可复现问题及优先级。不要讨论攻击。
+
+--- code\agent-v1\server\requirements\space\hci\business-versions.mjs
++++ code\agent-v1\server\requirements\space\hci\business-versions.mjs
+@@ -12,16 +12,25 @@
+ const types=[['role','roles'],['entity','entities'],['action','actions'],['query','queries']];
+ const withoutSources=value=>JSON.parse(JSON.stringify(value,(key,v)=>key==='sourceRefs'?undefined:v));
+ const file=(dir,digest)=>path.join(dir,'business-versions',`${digest}.json`);
+ const refs=space=>(space?.events??[]).flatMap(e=>e.businessVersion?[e.businessVersion]:[]);
+-const eligible=s=>['space.llm.workspace','space.llm.collection'].includes(s?.id)&&s.base?.model?.actions?.length&&
++const eligible=s=>['space.llm.workspace','space.llm.collection','space.llm.interaction','space.llm.allocation'].includes(s?.id)&&s.base?.model?.actions?.length&&
+   !s.holes?.length&&s.trajectories?.length;
+ export function businessDigest(space){
+   const {model,defaults,slots}=space.base;
++  // RDL operations can remain identical when a calculation or a timed
++  // effect changes. Appearance alone does not change the accepted behavior.
++  const surface=space.presentation?.surface;
++  let behavior;
++  if(surface&&['space.llm.interaction','space.llm.allocation'].includes(space.id)){
++    behavior={...surface};
++    if(surface.kind==='pulse')delete behavior.layout;
++    if(surface.kind==='worksheet')delete behavior.display;
++  }
+   const rules=deriveClaims({messages:space.sources}).filter(c=>c.decision==='specified')
+     .map(({kind,scope,limit,author,reviewer,item,description})=>[kind,scope??null,limit??null,author??null,reviewer??null,item??null,description??null]);
+   return canonicalHash(withoutSources({objects:types.map(([,key])=>model[key]??[]),defaults,slots,
+-    constraints:space.constraints,invariants:model.invariants,terms:model.terms,form:space.presentation?.recordForm,rules}));
++    constraints:space.constraints,invariants:model.invariants,terms:model.terms,form:space.presentation?.recordForm,rules,...(behavior?{behavior}:{})}));
+ }
+ export function versionObjects(space,previous=[]){
+   const model=space.base.model;
+   const items=types.flatMap(([kind,field])=>(model[field]??[]).map(obj=>{
+@@ -91,15 +100,21 @@
+ }
+ export function listBusinessVersions(space){
+   return refs(space).map(({id,parent,eventId,turnId,migration})=>({id,parent,eventId,turnId,...(migration?{migration:true}:{})}));
+ }
+-export function readBusinessVersion(projectDir,id){
++export function readBusinessVersion(projectDir,id,describe){
+   const dir=path.join(projectDir,'dsl','requirement-space');
+   const data=JSON.parse(fs.readFileSync(path.join(dir,'space.json'),'utf8'));
+   const ref=refs(data.space??data).find(v=>v.id===id);
+   if(!ref)return null;
+   const snapshot=load(dir,ref);
+-  return snapshot?{id,parent:ref.parent,...snapshot.summary}:{id,unavailable:true};
++  if(!snapshot)return {id,unavailable:true};
++  const version={id,parent:ref.parent,...snapshot.summary};
++  if(describe&&snapshot.specification.presentation?.surface){
++    const lines=describe(snapshot.specification.presentation.surface,{hash:snapshot.workingHash,revision:ref.revision});
++    if(lines?.en?.length&&lines['zh-CN']?.length)version.lines=lines;
++  }
++  return version;
+ }
+ 
+ // This reference travels with the confirmed Space. Never select the newest
+ // snapshot on disk when evaluating an older engineering input.
+
+--- code\agent-v1\ui\studio\project-summary.js
++++ code\agent-v1\ui\studio\project-summary.js
+@@ -47,9 +47,11 @@
+           if(!item.isConnected||historyKey!==key||owner!==project)return;
+           if(old?.id!==entry.id||old.unavailable)throw Error('unavailable');
+           const list=el('dl');const label=name=>relationCaption(name,t);
+           const row=(name,text)=>list.append(el('div',{},el('dt',{text:name}),el('dd',{text})));
+-          for(const role of old.roles)if(role.actions.length)row(label(role.name),role.actions.map(label).join(tr('、',', ')));
++          const lines=old.lines?.[t?.locale==='zh-CN'?'zh-CN':'en'];
++          if(lines?.length)for(const line of lines)row(line.label,line.text);
++          else for(const role of old.roles)if(role.actions.length)row(label(role.name),role.actions.map(label).join(tr('、',', ')));
+           const p=old.publication;
+           if(p){
+             const author=label(p.author),reviewer=label(p.reviewer);
+             row(tr('可见范围','Visibility'),p.immediate?tr('提交后立即可见。','Visible immediately.'):
+
+--- code\agent-v1\ui\studio\trial-guide.js
++++ code\agent-v1\ui\studio\trial-guide.js
+@@ -79,9 +79,9 @@
+ // from the independent replay. Never copy business rows or submitted content.
+ export function trialGuide(trial,working,locale){
+  if(!working?.hash||working.hash!==trial?.working?.hash||working.revision!==trial.working.revision)return null;
+  const p=trial.surface?.plan;
+- const worksheet=p?.kind==='worksheet'&&!p.increment&&!p.deduct&&!p.scale&&!p.compare&&p.inputs?.length&&p.outputs?.length;
++ const worksheet=p?.kind==='worksheet'&&p.inputs?.length&&p.outputs?.length;
+  if(!worksheet&&p?.kind!=='flow'&&!(p?.kind==='register'&&p.fields?.length))return null;
+  const zh=locale==='zh-CN',tr=(cn,en)=>zh?cn:en,join=list=>list.join(tr('、',', '));
+  const steps=[],rules=[];
+  const fields=(p.fields??[]).map(f=>{
+@@ -263,8 +263,18 @@
+   }
+   for(const rule of guide.rules)add(rules,rule);
+  }else if(p?.kind==='worksheet'&&guide){
+   add(me,tr(`填写${join(p.inputs.map(x=>x.label))}`,`Enter ${join(p.inputs.map(x=>x.label))}`),'inputs');
++  const field=k=>[...p.inputs,...p.outputs].find(f=>f.key===k)?.label;
++  if(p.copy||p.compare)add(tr('复制','Copy'),tr('用一份已保存的方案继续试算，原方案不变。','Use a saved estimate as a starting point without changing the original.'),'copy');
++  if(p.clipboard)add(tr('复制参数','Copy inputs'),tr('把当前参数复制到剪贴板，不新增方案。','Copy current inputs to the clipboard without saving.'),'clipboard');
++  if(p.compare)add(tr('对比','Compare'),tr(`可同时对比 ${p.compare} 份方案。`,`Compare up to ${p.compare} estimates.`),'compare');
++  if(p.increment)add(p.increment,tr('逐笔保留追加量，按累计值重算。','Keep individual additions and recalculate the combined amounts.'),'increment');
++  if(p.scale)add(tr('换算','Scale'),tr(`按新的${field(p.scale.basis)}等比例调整${join(p.scale.targets.map(field))}。`,`Scale ${join(p.scale.targets.map(field))} in proportion to ${field(p.scale.basis)}.`),'scale');
++  if(p.sum)add(tr('合计','Total'),tr(`合计选中方案的${field(p.sum)}。`,`Total ${field(p.sum)} for the selected estimates.`),'sum');
++  if(p.sort)add(tr('排序','Order'),tr(`按${field(p.sort.value)}${p.sort.order==='asc'?'从小到大':'从大到小'}排列。`,`Sort by ${field(p.sort.value)}, ${p.sort.order==='asc'?'lowest':'highest'} first.`),'sort');
++  if(p.roundUp)add(tr('采购建议','Purchase suggestion'),tr(`将${field(p.roundUp.value)}向上取到 ${p.roundUp.step} 的倍数，保留原值。`,`Round ${field(p.roundUp.value)} up to a multiple of ${p.roundUp.step} without changing the original.`),'roundUp');
++  if(p.deduct)add(tr('库存','Stock'),tr('先用现有余量，确认方案后扣减。','Use existing stock first. Deduct on confirmation.'),'deduct');
+   const short=name=>name.replace(/[（(][^（）()]{8,}[）)]$/u,'');
+   const compact={...p,outputs:p.outputs.map(o=>({...o,label:short(o.label)}))};
+   const plan=new Set(compact.outputs.map(o=>o.label)).size===p.outputs.length?compact:p;
+   for(const o of plan.outputs)add(o.label,(p.rateSchedule?.some(r=>r.output===o.key)?tr('原价 · ','Base · '):'')+worksheetFormula(plan,o.formula,tr)+(o.unit?' · '+o.unit:''),o.key);
+@@ -397,4 +407,14 @@
+  if(!rows.length)return null;
+  if(guide?.fields?.length)more.push(...guide.fields.map(f=>`${f.label} · ${f.description}`));
+  return {rows,more:unique(more)};
+ }
++// Project only readable business statements from a frozen specification.
++// There is no trial data, participant context or current project involved.
++export function historicalUnderstanding(plan,working){
++ if(!['pulse','worksheet','flow','register','reviewForm','transfer'].includes(plan?.kind))return;
++ const trial={surface:{plan},working};
++ return Object.fromEntries(['zh-CN','en'].map(locale=>{
++   const summary=projectUnderstanding(trial,working,{locale});
++   return [locale,summary.rows.map(({label,text})=>({label,text}))];
++ }));
++}
+
+--- code\agent-v1\server\index.mjs
++++ code\agent-v1\server\index.mjs
+@@ -38,8 +38,9 @@
+ import {createRequirementsWorkflow} from './requirements/space/agents/workflow/coordinator.mjs';
+ import {readApplicationEnvironmentContract,actApplicationEnvironmentContract} from './requirements/space/hci/application-environment-contract.mjs';
+ import {isFullcaseProject,needsFullcaseConversation} from './core/case-artifacts.mjs';
+ import {enrichProjectWorkbenchSources} from './core/workbench-sources.mjs';
++import {historicalUnderstanding} from '../ui/studio/trial-guide.js';
+ import {readBusinessVersion, listBusinessVersions} from './requirements/space/hci/business-versions.mjs';
+ import { refreshBusinessEvidence, readPrototypeTrial, readPrototypeDetail, updatePrototypeTrial, checkPrototypeProcess } from './requirements/space/hci/prototype-trials.mjs';
+ import { readWorkbenchDependencies } from './requirements/space/hci/dependencies.mjs';
+ import { readHciDslView, readHciDslHead } from './requirements/space/hci/dsl-view.mjs';
+@@ -4230,9 +4231,9 @@
+       if(method!=='GET')throw new HttpError(405,'method-not-allowed','method-not-allowed');
+       requireProject(pid);
+       const dir=store.projectDir(pid),space=readSpaceRecord(dir)?.space;
+       if(segments.length===5)return sendJson(res,200,{versions:listBusinessVersions(space)});
+-      const version=space&&readBusinessVersion(dir,segments[5]);
++      const version=space&&readBusinessVersion(dir,segments[5],historicalUnderstanding);
+       if(!version)throw new HttpError(404,'version-unavailable','Business version unavailable.');
+       return sendJson(res,200,version);
+     }
+     if (segments.length === 5 && sub === 'requirement-space' && segments[4] === 'dependencies') {
+
+--- code\agent-v1\tests\business-versions.test.mjs
++++ code\agent-v1\tests\business-versions.test.mjs
+@@ -65,4 +65,33 @@
+  mutateSpaceRecord(dir,{},space=>{space.events.push({...event,id:'event.fake',kind:'space-evolution-adopted',businessVersion:{...event.businessVersion,id:'V89'}});space.title='另一个标题';});
+  assert.deepEqual(readPrototypeTrial(dir).businessVersions.map(r=>r.id),['V1']);
+  assert.throws(()=>mutateSpaceRecord(dir,{},space=>{delete space.events[0].businessVersion;}),{code:'BUSINESS_HISTORY_CHANGED'});
+ });
++import {worksheetDraft} from '../server/core/worksheet-draft.mjs';
++import {pulseDraft} from '../server/core/pulse-draft.mjs';
++import {businessDigest,readBusinessVersion,adoptedBusinessVersion} from '../server/requirements/space/hci/business-versions.mjs';
++import {historicalUnderstanding} from '../ui/studio/trial-guide.js';
++const worksheet=()=>compileDraft(worksheetDraft('单价乘数量，最低收 30 元。',{kind:'worksheet',title:'试算',inputs:[{label:'单价',key:'price',min:0},{label:'数量',key:'qty',min:1,whole:true}],outputs:[{label:'应收',key:'result',formula:'max(price*qty,30)',digits:2,unit:'元'}]}).draft).space;
++function toolVersion(t,initial){const dir=createTempDir('version-surface-');t.after(()=>removeTempDir(dir));createSpaceRecord(dir,initial);return dir;}
++function adjust(dir,change){return mutateSpaceRecord(dir,{},s=>{
++ change(s.presentation.surface);s.events.push({...s.events[0],id:'event.change.'+s.revision,kind:'space-evolution-adopted'});
++});}
++test('adopting a calculation changes business history even when its storage and operations stay identical',t=>{
++ const dir=toolVersion(t,worksheet());const latest=()=>adoptedBusinessVersion(readSpaceRecord(dir).space);
++ assert.equal(latest()?.id,'V1');const before=latest();
++ adjust(dir,p=>p.display={primary:'result',accent:'#4477cc'});assert.deepEqual(latest(),before);
++ adjust(dir,p=>p.outputs[0].formula='max(price*qty,45)');assert.equal(latest()?.id,'V2');
++ const old=readBusinessVersion(dir,'V1',historicalUnderstanding),now=readBusinessVersion(dir,'V2',historicalUnderstanding);
++ assert.match(JSON.stringify(old.lines['zh-CN']),/最低 30/);assert.doesNotMatch(JSON.stringify(old),/最低 45/);
++ assert.match(JSON.stringify(now.lines.en),/minimum 45/);assert.doesNotMatch(JSON.stringify(now),/"(?:world|inputs|forms|sources|trajectories|actorId|formula)":/);
++ const changed=readSpaceRecord(dir).space;changed.presentation.surface.outputs[0].digits=0;
++ assert.throws(()=>adoptedBusinessVersion(changed),{code:'BUSINESS_VERSION_STALE'});
++});
++test('a different initial tempo, sound or loop changes the business version, layout alone does not',t=>{
++ const tool={kind:'pulse',title:'节奏',steps:4,bpm:120,adjustable:true,loop:true,sound:true,save:true};
++ const {space}=compileDraft(pulseDraft('四拍练习，命名保存。',tool).draft);const dir=toolVersion(t,space);
++ const first=businessDigest(space);space.presentation.surface.layout='circle';assert.equal(businessDigest(space),first);
++ for(const [key,value] of [['bpm',108],['sound',false],['loop',false]]){const fork=structuredClone(space);fork.presentation.surface[key]=value;assert.notEqual(businessDigest(fork),first);}
++ adjust(dir,p=>p.bpm=108);assert.deepEqual(readPrototypeTrial(dir).businessVersions?.map(v=>v.id),['V1','V2']);
++ const old=readBusinessVersion(dir,'V1',historicalUnderstanding),now=readBusinessVersion(dir,'V2',historicalUnderstanding);
++ assert.match(JSON.stringify(old.lines['zh-CN']),/120/);assert.match(JSON.stringify(now.lines['zh-CN']),/108/);
++});
+
+--- code\experiments\business-understanding\check-estimate.mjs
++++ code\experiments\business-understanding\check-estimate.mjs
+@@ -19,10 +19,12 @@
+ const save=()=>fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify(report,null,2));
+ let app,browser,run,router;
+ if(live){const {env}=readStudioConfig().options;router=createModelRouter(loadModelProviders(env),{...resolveModelConfig(env),maxRetries:0});}
+ let answers=live?[first.calls[0].answer]:JSON.parse(fs.readFileSync(path.join(source,'receipt.json'),'utf8')).calls.map(c=>c.answer);
++const versions=flags.includes('--versions'),change='增加一个复制方案的功能，可以复制一份后单独调整。';
+ const modelClient={defaultSelection:router?.defaultSelection??{},async chat(...args){
+  const i=run.invocations++;const input=args[0].at(-1).content;
++ if(versions&&i===2&&input.includes(change)){run.simulatedChange=true;return {content:JSON.stringify({copy:true})};}
+  if(i>1||!input.includes(first.input)||(i===1&&!input.includes(reply)))throw Error('Unexpected model request');
+  if(run.width===1440){
+    const call={kind:answers[i]?'replay':'live',input};report.calls.push(call);
+    if(!answers[i]){
+@@ -65,9 +67,22 @@
+     await test(45,1,0,'30.00');await test(-1,3,90,null);await test(40,1.5,90,null);await test(40,1,105,null);await photo('reject');assert.equal(await rate.getAttribute('aria-invalid'),'true');
+     await test(37.65,1,90,'33.89');assert.equal(run.writes,0);await photo('rounding');
+     run.stage='persist';await saveButton.click();await main.locator('.ws-entry').waitFor();assert.equal(run.writes,1);await page.reload();await main.locator('.ws-entry').waitFor();
+     assert.equal((await main.locator('.ws-entry .ws-amount strong').allTextContents()).at(-1),'33.89');await photo('restored');
+-    assert.equal(await main.evaluate(n=>n.scrollWidth-n.clientWidth),0);assert.equal(run.invocations,2);assert.deepEqual(run.errors,[]);run.ok=true;run.stage='done';
++    assert.equal(await main.evaluate(n=>n.scrollWidth-n.clientWidth),0);assert.equal(run.invocations,2);
++    if(versions){
++      run.stage='adopt';run.simulatedApproval=true;await panel.getByText('项目理解 V1',{exact:true}).waitFor();
++      await page.locator('textarea[name=message]').fill(change);await page.locator('button.studio-send').click();
++      await page.getByTestId('surface-apply').waitFor();await photo('preview');assert.equal(await page.getByTestId('understanding-history').count(),0);
++      await page.getByTestId('surface-apply').click();await panel.getByText('项目理解 V2',{exact:true}).waitFor();
++      run.stage='history';await page.reload();await panel.getByText('项目理解 V2',{exact:true}).waitFor();
++      const old=page.getByTestId('understanding-history');await old.locator('summary').click();await old.locator('dl').waitFor();
++      run.v1=await old.innerText();run.v2=await panel.innerText();await photo('history');
++      assert.match(run.v1,/最低 30/);assert.doesNotMatch(run.v1,/复制|33.89/);assert.match(run.v2,/复制/);
++      assert.equal(run.invocations,3);assert.equal(run.writes,1);await main.locator('.ws-entry').getByRole('button',{name:'复制'}).click();
++      assert.equal((await main.locator('.ws-preview .ws-amount strong').allTextContents()).at(-1),'33.89');assert.equal(run.writes,1);
++    }
++    assert.deepEqual(run.errors,[]);run.ok=true;run.stage='done';
+   }catch(error){run.failure=error.message.slice(0,400);await photo('error').catch(()=>{});}
+   console.log(width,run.stage,run.failure);save();await page.close();if(!answers[1])break;
+  }
+  report.passed=report.tests.every(x=>x.ok);if(!report.passed)process.exitCode=1;
+
+code/agent-v1/server/requirements/space/hci/business-versions.mjs
+58:     const data=JSON.parse(fs.readFileSync(file(dir,ref.digest),'utf8'));
+59:     return data.id===ref.id&&data.behavior===ref.behavior&&canonicalHash(data)===ref.digest?data:null;
+60:   }catch{return null;}
+61: }
+62: function summarize(space,objects,previous){
+63:   const roles=space.base.model.roles.map(r=>({name:r.name,actions:space.base.model.actions.filter(a=>
+64:     !a.allowedRoles?.length||a.allowedRoles.includes(r.id)).map(a=>a.name)}));
+65:   const claims=deriveClaims({messages:space.sources}).filter(c=>c.decision==='specified');
+66:   const p=claims.findLast(c=>['hiddenBefore','immediate'].includes(c.kind));
+67:   const exception=claims.findLast(c=>['direct','reviewedPost'].includes(c.kind));
+68:   const publication=p?{author:p.author,reviewer:p.reviewer,item:p.item??'',immediate:p.kind==='immediate',
+69:     direct:exception?.kind==='direct',reviewedPost:exception?.kind==='reviewedPost'}:null;
+70:   const rules=claims.flatMap(c=>c.description?[c.description]:[]);
+71:   const delta=[];
+72:   for(const o of objects.filter(o=>['action','query','role'].includes(o.kind))){
+73:     const old=previous.find(x=>x.key===o.key);
+74:     if(!old||old.shape!==o.shape||old.name!==o.name)delta.push({name:o.name,kind:old?'changed':'added'});
+75:   }
+76:   for(const o of previous)if(!objects.some(x=>x.key===o.key))delta.push({name:o.name,kind:'removed'});
+77:   return {roles,publication,rules,delta};
+78: }
+79: // The caller holds the writer lock. Stage first, then publish with space.json.
+80: export function stageBusinessVersion(dir,space,events){
+81:   const event=events.find(e=>changes.has(e.kind));
+82:   if(!event||!eligible(space))return;
+83:   const prior=refs(space).at(-1),behavior=businessDigest(space);
+84:   if(prior?.behavior===behavior)return;
+85:   const previous=load(dir,prior)?.objects??[];
+86:   const id=`V${(prior?.number??0)+1}`,parent=prior?.id??null;
+87:   const objects=versionObjects(space,previous);
+88:   const {events:history,evidence,artifacts,...specification}=space;
+89:   const migration=!prior&&event.kind!=='space-created';
+90:   const data={schema:'aisep-business-version/1',id,parent,behavior,objects,specification,
+91:     previousDigest:prior?.digest??null,workingHash:spaceIdentity(space).spaceHash,
+92:     summary:summarize(space,objects,previous)};
+93:   const digest=canonicalHash(data),target=file(dir,digest);
+94:   const ref={id,parent,number:(prior?.number??0)+1,revision:space.revision,behavior,digest,eventId:event.id,
+95:     turnId:event.candidateId??event.requestId??null,...(migration?{migration:true}:{})};
+96:   fs.mkdirSync(path.dirname(target),{recursive:true});
+97:   if(!fs.existsSync(target))writeJsonAtomic(target,data);
+98:   if(!load(dir,ref))throw Object.assign(Error('Business snapshot could not be verified'),{code:'BUSINESS_VERSION_INVALID'});
+99:   event.businessVersion=ref;
+100: }
+101: export function listBusinessVersions(space){
+102:   return refs(space).map(({id,parent,eventId,turnId,migration})=>({id,parent,eventId,turnId,...(migration?{migration:true}:{})}));
+103: }
+104: export function readBusinessVersion(projectDir,id,describe){
+105:   const dir=path.join(projectDir,'dsl','requirement-space');
+106:   const data=JSON.parse(fs.readFileSync(path.join(dir,'space.json'),'utf8'));
+107:   const ref=refs(data.space??data).find(v=>v.id===id);
+108:   if(!ref)return null;
+109:   const snapshot=load(dir,ref);
+110:   if(!snapshot)return {id,unavailable:true};
+111:   const version={id,parent:ref.parent,...snapshot.summary};
+112:   if(describe&&snapshot.specification.presentation?.surface){
+113:     const lines=describe(snapshot.specification.presentation.surface,{hash:snapshot.workingHash,revision:ref.revision});
+114:     if(lines?.en?.length&&lines['zh-CN']?.length)version.lines=lines;
+115:   }
+116:   return version;
+117: }
+118: 
+119: // This reference travels with the confirmed Space. Never select the newest
+120: // snapshot on disk when evaluating an older engineering input.
+121: export function adoptedBusinessVersion(space){
+122:   const ref=refs(space).at(-1);
+123:   if(!ref||!eligible(space))return null;
+124:   const {id,digest,behavior}=ref;
+125:   if(!/^V[1-9]\d*$/u.test(id)||!/^[a-f0-9]{64}$/u.test(digest)||behavior!==businessDigest(space))
+126:     throw Object.assign(Error('Review the current business version before generation.'),{code:'BUSINESS_VERSION_STALE'});
+127:   return {id,digest,behavior};
+128: }
+129: export function verifyBusinessSnapshot(projectDir,space){
+130:   const ref=adoptedBusinessVersion(space);
+131:   if(!ref)return;
+132:   const snapshot=load(path.join(projectDir,'dsl','requirement-space'),ref);
+133:   if(!snapshot||businessDigest(snapshot.specification)!==ref.behavior)
+134:     throw Object.assign(Error('The adopted business version could not be read.'),{code:'BUSINESS_VERSION_UNAVAILABLE'});
+135: }
+136: 
+137: export function adoptedPublication(space){
+code/agent-v1/ui/studio/trial-guide.js
+182:  return {summary,fields,steps,rules,check,pending:p.pending??[],excluded:p.excluded??[]};
+183: }
+184: 
+185: // Display schema, rules and active trial preferences only. Record values,
+186: // form drafts and other participants’ messages stay inside the prototype.
+187: export function projectUnderstanding(trial,working,t,options={}) {
+188:  if(!sameStudioWorking(trial?.working,working))return null;
+189:  if(trial.definition)trial={...trial,...trial.definition};
+190:  const zh=t.locale==='zh-CN', tr=(cn,en)=>zh?cn:en;
+191:  const label=x=>relationCaption(typeof x==='object'?(zh?x?.zh:x?.en):x,t);
+192:  const unique=items=>[...new Set(items.filter(Boolean))];
+193:  const join=items=>unique(items).join(tr('、',', '));
+194:  const rows=[],more=[];
+195:  const add=(who,what,key)=>{if(who&&what)rows.push({label:who,text:what,key:key??String(rows.length)});};
+196:  const p=trial.surface?.plan, guide=trialGuide(trial,working,t.locale);
+197:  const me=tr('我','I'), rules=tr('规则','Rule');
+198:  if(trial.activity) {
+199:   const {measure,reminder,quick,goal,minutes}=trial.activity;
+200:   const m=measure&&{...measure,quick:quick??measure.quick,goal:goal??measure.goal};
+201:   const r=reminder&&{...reminder,minutes:minutes??reminder.minutes};
+202:   if(m){
+code/agent-v1/ui/studio/trial-guide.js
+247:   add(p.editor, tr(`按${p.key}填写${join(p.fields.map(f=>f.name))}。提交后等待复核，退回后可修改重提。`,
+248:    `Enter ${join(p.fields.map(f=>f.name))} by ${p.key}. Submit, edit after return and resubmit.`),'author');
+249:   add(p.reviewer,tr(p.approved&&!/^(已)?通过$/.test(p.approved)?`通过后标为「${p.approved}」，退回必须说明原因。`:'可通过或写明原因退回。',
+250:    `Approve as ${p.approved??'approved'} or return with a reason.`),'reviewer');
+251:   add(rules,p.recheck?tr(`修改${join(p.recheck)}后须重新送审，其他修改保留原审核结果。`,
+252:    `Changes to ${join(p.recheck)} need a new review. Other changes retain approval.`):tr('保留每次提交和退回意见。','Keep all submissions and return notes.'),'approval');
+253:   more.push(tr(`两个角色均可查看记录和历史。只有${p.direct?'原提交人':'认领人'}能修改。`,
+254:     `Both roles can view records and history. Only the ${p.direct?'original author':'claimant'} may edit.`));
+255:  }else if(p?.kind==='flow'){
+256:   const [sender,recipient]=p.roles;
+257:   if(p.layout==='thread'){
+258:    add(sender.name,tr('选择联系人 → 发送消息 → 对方查看并回复','Choose a contact → send → receive a reply'),'direct');
+259:    if(p.groups)add(p.groups.label,tr(`${p.groups.create} → 选成员 → 群内收发消息`,`${p.groups.create} → select members → exchange messages`),'group');
+260:   }else{
+261:    add(sender.name,`${p.submit} → ${p.start}`,'submit');
+262:    p.steps.forEach((step,i)=>add((step.by==='sender'?sender:recipient).name,`${step.action} → ${step.state}`,'step'+i));
+263:   }
+264:   for(const rule of guide.rules)add(rules,rule);

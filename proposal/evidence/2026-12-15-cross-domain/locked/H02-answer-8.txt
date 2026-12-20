@@ -1,0 +1,297 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Trail-profile editor for township hiking-route guide signs",
+    "scope": {
+      "description": "A desktop trail-profile editor for township hiking-route guide signs, limited to editing route nodes, viewing slope and elevation metrics, and saving plans."
+    },
+    "entities": [
+      {
+        "id": "entity.trailProfile",
+        "name": "Trail profile workspace",
+        "fields": [
+          {
+            "id": "field.profile.plans",
+            "name": "Route plans",
+            "type": "list",
+            "default": [],
+            "sourceIds": [
+              "source.user.1"
+            ],
+            "element": {
+              "fields": [
+                {
+                  "id": "planId",
+                  "name": "Plan key",
+                  "type": "text"
+                },
+                {
+                  "id": "saved",
+                  "name": "Saved",
+                  "type": "bool"
+                }
+              ]
+            }
+          },
+          {
+            "id": "field.profile.nodes",
+            "name": "Plan nodes",
+            "type": "list",
+            "default": [],
+            "sourceIds": [
+              "source.user.intakeAnswers"
+            ],
+            "element": {
+              "fields": [
+                {
+                  "id": "planId",
+                  "name": "Plan key",
+                  "type": "text"
+                },
+                {
+                  "id": "nodeOrder",
+                  "name": "Node order",
+                  "type": "integer"
+                },
+                {
+                  "id": "isStart",
+                  "name": "Start node",
+                  "type": "bool"
+                },
+                {
+                  "id": "mileageM",
+                  "name": "Mileage (m)",
+                  "type": "integer",
+                  "unit": "m"
+                },
+                {
+                  "id": "elevationM",
+                  "name": "Elevation (m)",
+                  "type": "integer",
+                  "unit": "m"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "roles": [],
+    "policyFacts": [],
+    "capabilities": [],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "notes": [
+      "The route-profile workspace stores plans in field.profile.plans and nodes in field.profile.nodes. Each node row uses column planId, integer nodeOrder, Boolean isStart, integer mileageM in meters, and integer elevationM in meters.",
+      "Column planId of field.profile.plans is an implementation selection key for one of several plans, and accepted text is preserved exactly. Column saved is true when the current plan has been saved; node edits set it false, and action.plan.save sets it true for an existing plan.",
+      "Creating a plan initializes one start node with nodeOrder 0, isStart true, and mileageM 0 plus a valid integer elevation. The start row cannot be deleted and its mileage stays 0, while its elevation remains editable through nudging, exact entry, or vertical dragging.",
+      "Appending places a new node to the right of the last node. Pointer placement and drag normalize mileage to the nearest 25 m step and elevation to the nearest 5 m step before persistence, enforce the stated ranges, and rebound to the last valid position instead of crossing a neighbor.",
+      "Arrow-key nudges change elevationM by +1 m or -1 m per press. Exact elevation entry accepts any integer in [-50, 2000] and bypasses 5 m pointer snapping. No separate exact-mileage entry is introduced; mileage changes through snapped append or drag.",
+      "Slope is computed exactly as 100 times the elevation difference divided by the mileage difference, preserving sign; only display formatting uses one decimal. Red marking tests the exact absolute slope greater than 12%, not the rounded text. Cumulative ascent and descent sum positive and negative integer differences without prior rounding, and maximum absolute slope uses exact segments.",
+      "query.savedPlans reads field.profile.plans rows whose saved flag is true. query.profileMetrics reads field.profile.nodes for the selected plan, including current unsaved edits, and exposes per-segment values plus total mileage, cumulative ascent, cumulative descent, and maximum absolute slope.",
+      "No stored categorical text status is used for saving or slope warning: saved is Boolean, and red is derived presentation. A plan's total mileage is its final node mileage because the start mileage is fixed at 0; no rounding is applied before cumulative ascent or descent."
+    ],
+    "qualities": [
+      {
+        "id": "quality.profile.slopeDisplayPrecision",
+        "text": "Each adjacent-node segment's signed percentage slope is displayed with one decimal place.",
+        "sourceIds": [
+          "source.user.intakeAnswers"
+        ],
+        "target": {
+          "metric": "displayed signed slope decimal places",
+          "operator": "eq",
+          "value": 1,
+          "unit": "decimal places"
+        },
+        "condition": "For every adjacent pair of trail-profile nodes after the signed percentage slope is calculated from the mileage difference and elevation difference.",
+        "verification": {
+          "method": "inspection",
+          "procedure": "Inspect and record the rendered profile for representative positive, negative, zero, and fractional slopes; verify that each displayed signed percentage slope has exactly one digit after the decimal point while the internal slope remains unrounded."
+        },
+        "validationStage": "stage.behavior"
+      },
+      {
+        "id": "quality.profile.slopeRedThreshold",
+        "text": "An adjacent-node segment is marked red when its exact absolute percentage slope exceeds 12%.",
+        "sourceIds": [
+          "source.user.intakeAnswers"
+        ],
+        "target": {
+          "metric": "exact absolute segment slope marked red",
+          "operator": "gt",
+          "value": 12,
+          "unit": "%"
+        },
+        "condition": "For every adjacent-node segment whose exact signed percentage slope is computed from its mileage difference and elevation difference, independently of display rounding.",
+        "verification": {
+          "method": "inspection",
+          "procedure": "Inspect and record representative segment slopes at, below, and above 12% in absolute value, including negative slopes; verify that only exact absolute slopes greater than 12% receive red emphasis."
+        },
+        "validationStage": "stage.behavior"
+      }
+    ],
+    "clauseKinds": [
+      {
+        "kind": "interaction_request",
+        "targetStage": "interaction",
+        "interpretation": "The user wants to produce several township hiking-trail guide-sign route profiles by directly dragging route-profile nodes on a computer, viewing each segment's slope and cumulative ascent, and saving the plan.",
+        "objectRefs": [
+          "goal.main",
+          "action.node.append",
+          "action.node.move",
+          "query.profileMetrics",
+          "action.plan.save",
+          "scenario.profile.success"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "Distances and elevations use meters. Mileage must remain from 0 through 5000 meters and strictly increase along the route, while elevation must be an integer from -50 through 2000 meters.",
+        "objectRefs": [
+          "invariant.profile.valueRanges",
+          "invariant.profile.strictMileage",
+          "field.profile.nodes",
+          "scenario.profile.boundsDenied"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "The start node is fixed at mileage 0 and cannot be deleted, but its elevation may be edited while remaining within the elevation rules.",
+        "objectRefs": [
+          "invariant.profile.startAnchor",
+          "action.node.delete",
+          "action.node.move",
+          "action.node.nudgeElevation",
+          "action.node.setElevation",
+          "scenario.profile.boundsDenied"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "A new node is appended to the right of the current last node. Dragging or clicking snaps mileage in 25-meter steps and elevation in 5-meter steps, and a drag rebounds rather than crossing a neighboring node.",
+        "objectRefs": [
+          "action.node.append",
+          "action.node.move",
+          "invariant.profile.strictMileage",
+          "scenario.profile.snapRebound",
+          "scenario.profile.success"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "interaction",
+        "interpretation": "Each arrow-key adjustment changes the selected node's elevation by 1 meter, and the user can also enter an elevation exactly while preserving the integer and range rules.",
+        "objectRefs": [
+          "action.node.nudgeElevation",
+          "action.node.setElevation",
+          "invariant.profile.valueRanges",
+          "scenario.profile.success"
+        ]
+      },
+      {
+        "kind": "quality",
+        "targetStage": "behavior",
+        "interpretation": "For adjacent nodes, calculate a signed percentage slope from the mileage difference and elevation difference, display it to 1 decimal place, and mark it red when its absolute value exceeds 12%.",
+        "objectRefs": [
+          "query.profileMetrics",
+          "scenario.profile.metrics",
+          "quality.profile.slopeDisplayPrecision",
+          "quality.profile.slopeRedThreshold"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Report total mileage, separately accumulate cumulative ascent and cumulative descent directly from positive and negative integer elevation differences without prior rounding, and report the maximum absolute segment slope.",
+        "objectRefs": [
+          "query.profileMetrics",
+          "scenario.profile.metrics"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.profile.plans",
+      "actionIds": [
+        "action.plan.create",
+        "action.plan.save"
+      ],
+      "queryIds": [
+        "query.savedPlans"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.53",
+        "clause.source.user.intakeAnswers.0.31",
+        "clause.source.user.intakeAnswers.31.47"
+      ]
+    },
+    {
+      "id": "unit.profile.nodes",
+      "actionIds": [
+        "action.node.append",
+        "action.node.move",
+        "action.node.delete",
+        "action.node.nudgeElevation",
+        "action.node.setElevation"
+      ],
+      "queryIds": [
+        "query.profileMetrics"
+      ],
+      "dependsOn": [
+        "unit.profile.plans"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.53",
+        "clause.source.user.intakeAnswers.0.31",
+        "clause.source.user.intakeAnswers.31.47",
+        "clause.source.user.intakeAnswers.47.82",
+        "clause.source.user.intakeAnswers.82.100",
+        "clause.source.user.intakeAnswers.101.138",
+        "clause.source.user.intakeAnswers.138.176"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.profile.structure",
+      "invariantIds": [
+        "invariant.profile.valueRanges",
+        "invariant.profile.strictMileage",
+        "invariant.profile.startAnchor"
+      ],
+      "scenarioIds": [
+        "scenario.profile.boundsDenied",
+        "scenario.profile.snapRebound"
+      ],
+      "clauseIds": [
+        "clause.source.user.intakeAnswers.0.31",
+        "clause.source.user.intakeAnswers.31.47",
+        "clause.source.user.intakeAnswers.47.82",
+        "clause.source.user.intakeAnswers.82.100"
+      ]
+    },
+    {
+      "id": "property.profile.outcomes",
+      "invariantIds": [],
+      "scenarioIds": [
+        "scenario.profile.success",
+        "scenario.profile.metrics"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.53",
+        "clause.source.user.intakeAnswers.101.138",
+        "clause.source.user.intakeAnswers.138.176"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1158 @@
+{
+  "schema": "aisep-rdl-demo-expectations/1",
+  "title": "图书馆演示独立业务预期",
+  "authority": "synthetic_demo",
+  "authoredFrom": "source.json 的 S01–S08 与 S09（上限修订）以及 policyRatifications 的三条裁决；记录编号与查询/逾期列名来自 seed.json 的 recordIdPolicy 与 viewContract。不读取任何实现结果，不由模拟器回填。",
+  "reviewStatus": "reviewed_by_independent_agent_with_open_findings",
+  "review": {
+    "authorRole": "implementation author（同一上下文起草）",
+    "independentReviewer": "reviewer-d00（新上下文，只读 source.json + seed.json + expectations.json，不运行代码、不读实现结果）",
+    "independentReviewStatus": "completed",
+    "verdict": "REJECT（首轮）→ 本轮按发现修订：补齐区分性用例、把记录编号/字段映射移入 seed 数据合同、修正 provenance 说明",
+    "findingsAddressed": [
+      "记录编号 R<n> 与查询/逾期列名现在由 seed.recordIdPolicy/viewContract 声明，不再只存在于预期文件里",
+      "补齐 S04 的“已归还不能再次归还”负例（exp.B04.double-return-denied）",
+      "补齐区分性的额度释放用例（exp.B04.quota-release-after-return）与读者额度独立用例（exp.B05.other-reader-at-cap）",
+      "authoredFrom 补上 S09；explain.offline 不再错误引用 S01"
+    ],
+    "remainingOpen": [
+      "S03 的“当前借阅本数”只在页面提示（当前未归还 N 本 / 上限 M 本）出现，拒绝文案本身只含上限；如果要求文案同时含本数，需要改规格 notices 并重跑全部证据。",
+      "逾期查询的“未归还逐条给标志”由 seed.viewContract.overdueSemantics 声明，但 source S07 的原文没有逐字规定行形状；这是演示数据合同，不是客户原文。",
+      "admin 不能借书、角色缺失被拒绝的依据是 seed.actors.admin.description 与 seed.composableCases.missing-role，而不是 S05/S06 的原文。"
+    ],
+    "policyRatification": {
+      "decisions": [
+        "policy.cap-count-and-limit",
+        "policy.overdue-row-shape",
+        "policy.role-scope-admin-and-missing-role"
+      ],
+      "note": "上述三条 open 已由 source.policyRatifications 裁决为合成演示政策；S05/S06 原文现在显式写出管理员只读与缺角色拒绝，因此不再是 seed 隐含。新的独立盲审记录见 experiments/rdl-usability-2026-11-17/verification/expectation-review-*。",
+      "supersededOpenFindings": 3
+    },
+    "rules": [
+      "每条 expect 只由来源条款和合成数据推出；不参考任何 actual 输出。",
+      "允许/拒绝、完整字段、前后状态、不可变历史、所有权与时间边界都必须有正反例。",
+      "修订前上限 3：第三本允许、第四本拒绝；修订后上限 4：第四本允许、第五本拒绝。",
+      "与额度无关的规则（搜索、归还与历史、角色范围、逾期）在两个版本下必须给出相同预期。"
+    ]
+  },
+  "worldSchema": {
+    "note": "expect 里的世界使用正式规格的实体字段名（library.records 字段见 seed.viewContract.loanFields），记录编号见 seed.recordIdPolicy；因此同一份预期可同时供规格原型与独立业务程序使用。",
+    "fields": {
+      "library.members": "读者集合 [{id,name}]",
+      "library.books": "书目集合 [{id,title,author,availability}]",
+      "library.records": "借阅记录集合 [{id,bookId,bookTitle,borrowerId,borrowedAtDay,returned}]，按发生顺序追加；归还只改 returned，不删除记录",
+      "library.simulatedNowDay": "模拟当前天（整数天）",
+      "library.wallClock": "真实墙钟标签，只作为不相关的可观察字段"
+    }
+  },
+  "configVariants": {
+    "limit-3": { "maxActiveLoans": 3, "overdueAfterDays": 31, "label": "修订前：每位读者最多同时借 3 本" },
+    "limit-4": { "maxActiveLoans": 4, "overdueAfterDays": 31, "label": "修订后：每位读者最多同时借 4 本" }
+  },
+  "expectationSemantics": {
+    "status": "allowed | denied | blocked，必须与正式规格的执行状态一致；denied/blocked 不得改变世界",
+    "stateUnchanged": "该步之后世界必须与执行前深度相等",
+    "books": "从 id 到 availability 的部分映射断言",
+    "recordCount": "全部历史的条数（含已归还）",
+    "activeLoanCount": "returned=false 的记录条数",
+    "records": "完整记录数组断言：长度、顺序、每条记录的完整字段集合",
+    "rows": "查询结果完整行断言（顺序敏感、字段集合精确）",
+    "rowCount": "查询结果行数",
+    "empty": "查询结果必须为空",
+    "notices": "若实现返回 notices，可选的业务提示断言；不作为规格语义的替代"
+  },
+  "cases": [
+    {
+      "id": "exp.B01.search.by-title",
+      "requirement": "B01",
+      "basisSourceIds": ["S01"],
+      "versions": ["limit-3", "limit-4"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.search.title",
+          "kind": "query",
+          "target": "query.library.search",
+          "input": { "keyword": "算法" },
+          "expect": {
+            "status": "allowed",
+            "rows": [
+              { "id": "B1", "title": "算法入门", "author": "陈立", "availability": "可借" }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalRows": [
+          { "id": "B1", "title": "算法入门", "author": "陈立", "availability": "可借" }
+        ],
+        "notes": "书名包含关键词即命中；结果保留书名、作者、可借状态三列。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B01.search.by-author",
+      "requirement": "B01",
+      "basisSourceIds": ["S01"],
+      "versions": ["limit-3", "limit-4"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.search.author",
+          "kind": "query",
+          "target": "query.library.search",
+          "input": { "keyword": "陈立" },
+          "expect": {
+            "status": "allowed",
+            "rows": [
+              { "id": "B1", "title": "算法入门", "author": "陈立", "availability": "可借" },
+              { "id": "B2", "title": "数据结构", "author": "陈立", "availability": "可借" }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalRows": [
+          { "id": "B1", "title": "算法入门", "author": "陈立", "availability": "可借" },
+          { "id": "B2", "title": "数据结构", "author": "陈立", "availability": "可借" }
+        ],
+        "notes": "同一作者的两本书都要命中，顺序按书目顺序。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B01.search.empty",
+      "requirement": "B01",
+      "basisSourceIds": ["S01"],
+      "versions": ["limit-3", "limit-4"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.search.empty",
+          "kind": "query",
+          "target": "query.library.search",
+          "input": { "keyword": "不存在的书名" },
+          "expect": { "status": "allowed", "empty": true, "rowCount": 0 }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalRows": [],
+        "notes": "空结果必须是成功的空列表，不是拒绝，也不是伪造一条空书目。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B02.borrow-updates-and-double-deny",
+      "requirement": "B02",
+      "basisSourceIds": ["S02"],
+      "versions": ["limit-3", "limit-4"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.borrow.first",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": {
+            "status": "allowed",
+            "books": { "B1": "已借" },
+            "recordCount": 1,
+            "records": [
+              { "id": "R1", "bookId": "B1", "bookTitle": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false }
+            ]
+          }
+        },
+        {
+          "id": "step.my-loans.after-borrow",
+          "kind": "query",
+          "target": "query.library.my-loans",
+          "input": {},
+          "expect": {
+            "status": "allowed",
+            "rows": [
+              { "id": "R1", "bookId": "B1", "title": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false }
+            ]
+          }
+        },
+        {
+          "id": "step.borrow.again-denied",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "denied", "stateUnchanged": true }
+        }
+      ],
+      "expected": {
+        "finalStatus": "denied",
+        "finalStateAssertions": { "recordCount": 1, "activeLoanCount": 1 },
+        "notes": "同一本书归还前不能再次借出；拒绝后世界与借阅记录不变。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B03.third-allowed-fourth-denied",
+      "requirement": "B03",
+      "basisSourceIds": ["S03"],
+      "versions": ["limit-3"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.borrow.1",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed", "activeLoanCount": 1 }
+        },
+        {
+          "id": "step.borrow.2",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B2" },
+          "expect": { "status": "allowed", "activeLoanCount": 2 }
+        },
+        {
+          "id": "step.borrow.3-allowed",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B3" },
+          "expect": {
+            "status": "allowed",
+            "activeLoanCount": 3,
+            "recordCount": 3,
+            "books": { "B1": "已借", "B2": "已借", "B3": "已借", "B4": "可借" }
+          }
+        },
+        {
+          "id": "step.borrow.4-denied",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B4" },
+          "expect": { "status": "denied", "stateUnchanged": true }
+        }
+      ],
+      "expected": {
+        "finalStatus": "denied",
+        "finalStateAssertions": {
+          "recordCount": 3,
+          "activeLoanCount": 3,
+          "books": { "B1": "已借", "B2": "已借", "B3": "已借", "B4": "可借", "B5": "可借", "B6": "可借" }
+        },
+        "notes": "上限 3 的边界：第三本允许，第四本拒绝；拒绝不得改变书目或记录。原因必须说明当前本数和上限（见 businessExplanations）。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B04.return-own-and-reborrow",
+      "requirement": "B04",
+      "basisSourceIds": ["S04"],
+      "versions": ["limit-3", "limit-4"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.borrow.b1",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed", "activeLoanCount": 1 }
+        },
+        {
+          "id": "step.return.own",
+          "kind": "command",
+          "target": "library.return",
+          "input": { "bookId": "B1" },
+          "expect": {
+            "status": "allowed",
+            "books": { "B1": "可借" },
+            "recordCount": 1,
+            "activeLoanCount": 0,
+            "records": [
+              { "id": "R1", "bookId": "B1", "bookTitle": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": true }
+            ]
+          }
+        },
+        {
+          "id": "step.my-loans.history-retained",
+          "kind": "query",
+          "target": "query.library.my-loans",
+          "input": {},
+          "expect": {
+            "status": "allowed",
+            "rows": [
+              { "id": "R1", "bookId": "B1", "title": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": true }
+            ]
+          }
+        },
+        {
+          "id": "step.reborrow.same-book",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": {
+            "status": "allowed",
+            "recordCount": 2,
+            "activeLoanCount": 1,
+            "records": [
+              { "id": "R1", "bookId": "B1", "bookTitle": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": true },
+              { "id": "R2", "bookId": "B1", "bookTitle": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalStateAssertions": {
+          "recordCount": 2,
+          "activeLoanCount": 1,
+          "books": { "B1": "已借" }
+        },
+        "notes": "归还本人未归还记录后额度释放、书目恢复可借、历史保留（R1 仍存在且 returned=true），可以再次借同一本书并追加 R2。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B04.cross-reader-return-denied",
+      "requirement": "B04",
+      "basisSourceIds": ["S04", "S06"],
+      "versions": ["limit-3", "limit-4"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.borrow.by-reader-a",
+          "kind": "command",
+          "target": "library.borrow",
+          "actorKey": "reader-a",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed", "activeLoanCount": 1 }
+        },
+        {
+          "id": "step.return.by-reader-b-denied",
+          "kind": "command",
+          "target": "library.return",
+          "actorKey": "reader-b",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "denied", "stateUnchanged": true }
+        },
+        {
+          "id": "step.return.by-reader-a-ok",
+          "kind": "command",
+          "target": "library.return",
+          "actorKey": "reader-a",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed", "activeLoanCount": 0, "books": { "B1": "可借" } }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalStateAssertions": {
+          "recordCount": 1,
+          "records": [
+            { "id": "R1", "bookId": "B1", "bookTitle": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": true }
+          ]
+        },
+        "notes": "归还 guard 必须同时比较 bookId、borrowerId、returned=false；只比较书和未归还状态会把别人的记录错误归还（旧实现观察，本轮新政策要求拒绝）。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B04.double-return-denied",
+      "requirement": "B04",
+      "basisSourceIds": ["S04"],
+      "versions": ["limit-3", "limit-4"],
+      "sameAcrossVersions": true,
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.borrow.b1",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed", "activeLoanCount": 1 }
+        },
+        {
+          "id": "step.return.first",
+          "kind": "command",
+          "target": "library.return",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed", "activeLoanCount": 0 }
+        },
+        {
+          "id": "step.return.again-denied",
+          "kind": "command",
+          "target": "library.return",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "denied", "stateUnchanged": true }
+        }
+      ],
+      "expected": {
+        "finalStatus": "denied",
+        "finalStateAssertions": {
+          "recordCount": 1,
+          "records": [
+            { "id": "R1", "bookId": "B1", "bookTitle": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": true }
+          ]
+        },
+        "notes": "S04 的“尚未归还”条件必须有负例：已经归还的记录不能再次归还，拒绝后世界不变。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B04.quota-release-after-return",
+      "requirement": "B04",
+      "basisSourceIds": ["S04"],
+      "versions": ["limit-3"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.borrow.b1",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.borrow.b2",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B2" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.borrow.b3-at-cap",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B3" },
+          "expect": { "status": "allowed", "activeLoanCount": 3 }
+        },
+        {
+          "id": "step.return.releases",
+          "kind": "command",
+          "target": "library.return",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed", "activeLoanCount": 2 }
+        },
+        {
+          "id": "step.borrow.after-release-allowed",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B4" },
+          "expect": {
+            "status": "allowed",
+            "activeLoanCount": 3,
+            "recordCount": 4,
+            "books": { "B1": "可借", "B2": "已借", "B3": "已借", "B4": "已借" }
+          }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalStateAssertions": {
+          "recordCount": 4,
+          "activeLoanCount": 3,
+          "records": [
+            { "id": "R1", "bookId": "B1", "bookTitle": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": true },
+            { "id": "R2", "bookId": "B2", "bookTitle": "数据结构", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false },
+            { "id": "R3", "bookId": "B3", "bookTitle": "操作系统概览", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false },
+            { "id": "R4", "bookId": "B4", "bookTitle": "计算机网络", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false }
+          ]
+        },
+        "notes": "区分性用例：只有真的释放额度，达到上限后归还一本才能再借；不释放额度的实现会在这里被拒绝。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B05.quota-independent-and-scope",
+      "requirement": "B05",
+      "basisSourceIds": ["S05", "S06"],
+      "versions": ["limit-3", "limit-4"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.a.borrow.1",
+          "kind": "command",
+          "target": "library.borrow",
+          "actorKey": "reader-a",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.a.borrow.2",
+          "kind": "command",
+          "target": "library.borrow",
+          "actorKey": "reader-a",
+          "input": { "bookId": "B2" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.b.borrow.1",
+          "kind": "command",
+          "target": "library.borrow",
+          "actorKey": "reader-b",
+          "input": { "bookId": "B4" },
+          "expect": {
+            "status": "allowed",
+            "activeLoanCount": 3,
+            "records": [
+              { "id": "R1", "bookId": "B1", "bookTitle": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false },
+              { "id": "R2", "bookId": "B2", "bookTitle": "数据结构", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false },
+              { "id": "R3", "bookId": "B4", "bookTitle": "计算机网络", "borrowerId": "M2", "borrowedAtDay": 0, "returned": false }
+            ]
+          }
+        },
+        {
+          "id": "step.my-loans.reader-a",
+          "kind": "query",
+          "target": "query.library.my-loans",
+          "actorKey": "reader-a",
+          "input": {},
+          "expect": {
+            "status": "allowed",
+            "rows": [
+              { "id": "R1", "bookId": "B1", "title": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false },
+              { "id": "R2", "bookId": "B2", "title": "数据结构", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false }
+            ]
+          }
+        },
+        {
+          "id": "step.my-loans.reader-b",
+          "kind": "query",
+          "target": "query.library.my-loans",
+          "actorKey": "reader-b",
+          "input": {},
+          "expect": {
+            "status": "allowed",
+            "rows": [
+              { "id": "R3", "bookId": "B4", "title": "计算机网络", "borrowerId": "M2", "borrowedAtDay": 0, "returned": false }
+            ]
+          }
+        },
+        {
+          "id": "step.all-loans.admin",
+          "kind": "query",
+          "target": "query.library.all-loans",
+          "actorKey": "admin",
+          "input": {},
+          "expect": {
+            "status": "allowed",
+            "rows": [
+              { "id": "R1", "bookId": "B1", "title": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false },
+              { "id": "R2", "bookId": "B2", "title": "数据结构", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false },
+              { "id": "R3", "bookId": "B4", "title": "计算机网络", "borrowerId": "M2", "borrowedAtDay": 0, "returned": false }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalRows": [
+          { "id": "R1", "bookId": "B1", "title": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false },
+          { "id": "R2", "bookId": "B2", "title": "数据结构", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false },
+          { "id": "R3", "bookId": "B4", "title": "计算机网络", "borrowerId": "M2", "borrowedAtDay": 0, "returned": false }
+        ],
+        "notes": "读者乙在读者甲已借两本时仍可借书，额度按读者独立；我的借阅按当前读者范围过滤，管理员看到全部三条。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B05.other-reader-at-cap",
+      "requirement": "B05",
+      "basisSourceIds": ["S05"],
+      "versions": ["limit-3"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.a.borrow.1",
+          "kind": "command",
+          "target": "library.borrow",
+          "actorKey": "reader-a",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.a.borrow.2",
+          "kind": "command",
+          "target": "library.borrow",
+          "actorKey": "reader-a",
+          "input": { "bookId": "B2" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.a.borrow.3-at-cap",
+          "kind": "command",
+          "target": "library.borrow",
+          "actorKey": "reader-a",
+          "input": { "bookId": "B3" },
+          "expect": { "status": "allowed", "activeLoanCount": 3 }
+        },
+        {
+          "id": "step.b.borrow.while-a-at-cap",
+          "kind": "command",
+          "target": "library.borrow",
+          "actorKey": "reader-b",
+          "input": { "bookId": "B4" },
+          "expect": {
+            "status": "allowed",
+            "activeLoanCount": 4,
+            "recordCount": 4,
+            "records": [
+              { "id": "R1", "bookId": "B1", "bookTitle": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false },
+              { "id": "R2", "bookId": "B2", "bookTitle": "数据结构", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false },
+              { "id": "R3", "bookId": "B3", "bookTitle": "操作系统概览", "borrowerId": "M1", "borrowedAtDay": 0, "returned": false },
+              { "id": "R4", "bookId": "B4", "bookTitle": "计算机网络", "borrowerId": "M2", "borrowedAtDay": 0, "returned": false }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalStateAssertions": { "recordCount": 4, "activeLoanCount": 4 },
+        "notes": "区分性用例：读者甲在 3 本上限时，读者乙仍可借；共享一个全局上限的实现会在这里拒绝。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B06.role-scope",
+      "requirement": "B06",
+      "basisSourceIds": ["S05", "S06"],
+      "versions": ["limit-3", "limit-4"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.reader.all-loans-denied",
+          "kind": "query",
+          "target": "query.library.all-loans",
+          "actorKey": "reader-a",
+          "input": {},
+          "expect": { "status": "denied", "stateUnchanged": true }
+        },
+        {
+          "id": "step.admin.all-loans-allowed",
+          "kind": "query",
+          "target": "query.library.all-loans",
+          "actorKey": "admin",
+          "input": {},
+          "expect": { "status": "allowed", "empty": true, "rowCount": 0 }
+        },
+        {
+          "id": "step.admin.borrow-denied",
+          "kind": "command",
+          "target": "library.borrow",
+          "actorKey": "admin",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "denied", "stateUnchanged": true }
+        }
+      ],
+      "expected": {
+        "finalStatus": "denied",
+        "finalStateAssertions": { "recordCount": 0 },
+        "notes": "读者不能读取管理员全部记录；管理员能读但没有借书权限。演示身份来自会话选择器，不代表生产鉴权。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B07.day30-no-reminder",
+      "requirement": "B07",
+      "basisSourceIds": ["S07"],
+      "versions": ["limit-3", "limit-4"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.borrow.day0",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.set-day-30",
+          "kind": "command",
+          "target": "library.set-simulated-current-day",
+          "input": { "value": 30 },
+          "expect": { "status": "allowed", "books": { "B1": "已借" } }
+        },
+        {
+          "id": "step.overdue.day30",
+          "kind": "query",
+          "target": "query.library.overdue",
+          "input": { "recordId": "R1" },
+          "expect": {
+            "status": "allowed",
+            "rows": [
+              { "recordId": "R1", "elapsedDays": 30, "overdueReminderVisible": false }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalRows": [
+          { "recordId": "R1", "elapsedDays": 30, "overdueReminderVisible": false }
+        ],
+        "notes": "第 30 天不提醒。真实墙钟变化不影响这个判定。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B07.day31-reminder",
+      "requirement": "B07",
+      "basisSourceIds": ["S07"],
+      "versions": ["limit-3", "limit-4"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.borrow.day0",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.set-day-31",
+          "kind": "command",
+          "target": "library.set-simulated-current-day",
+          "input": { "value": 31 },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.overdue.day31",
+          "kind": "query",
+          "target": "query.library.overdue",
+          "input": { "recordId": "R1" },
+          "expect": {
+            "status": "allowed",
+            "rows": [
+              { "recordId": "R1", "elapsedDays": 31, "overdueReminderVisible": true }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalRows": [
+          { "recordId": "R1", "elapsedDays": 31, "overdueReminderVisible": true }
+        ],
+        "notes": "第 31 天起提醒。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B07.returned-not-reminded",
+      "requirement": "B07",
+      "basisSourceIds": ["S07", "S04"],
+      "versions": ["limit-3", "limit-4"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.borrow.day0",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.set-day-5",
+          "kind": "command",
+          "target": "library.set-simulated-current-day",
+          "input": { "value": 5 },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.return.day5",
+          "kind": "command",
+          "target": "library.return",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed", "activeLoanCount": 0 }
+        },
+        {
+          "id": "step.set-day-40",
+          "kind": "command",
+          "target": "library.set-simulated-current-day",
+          "input": { "value": 40 },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.overdue.returned-empty",
+          "kind": "query",
+          "target": "query.library.overdue",
+          "input": { "recordId": "R1" },
+          "expect": { "status": "allowed", "empty": true, "rowCount": 0 }
+        },
+        {
+          "id": "step.my-loans.returned-visible",
+          "kind": "query",
+          "target": "query.library.my-loans",
+          "input": {},
+          "expect": {
+            "status": "allowed",
+            "rows": [
+              { "id": "R1", "bookId": "B1", "title": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": true }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalRows": [
+          { "id": "R1", "bookId": "B1", "title": "算法入门", "borrowerId": "M1", "borrowedAtDay": 0, "returned": true }
+        ],
+        "notes": "已归还记录不进入待归还/逾期提醒（查询返回空），但历史仍然可见且 returned=true。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B07.wall-clock-independent",
+      "requirement": "B07",
+      "basisSourceIds": ["S07"],
+      "versions": ["limit-3", "limit-4"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0, "worldOverrides": { "library.wallClock": "demo-wall-clock-9999" } },
+      "steps": [
+        {
+          "id": "step.borrow.day0",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.overdue.with-wall-clock-changed",
+          "kind": "query",
+          "target": "query.library.overdue",
+          "input": { "recordId": "R1" },
+          "expect": {
+            "status": "allowed",
+            "rows": [
+              { "recordId": "R1", "elapsedDays": 0, "overdueReminderVisible": false }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalRows": [
+          { "recordId": "R1", "elapsedDays": 0, "overdueReminderVisible": false }
+        ],
+        "notes": "逾期只由模拟当前天与借阅日决定；改动真实墙钟标签不改变结果。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B08.pre-change-cap-boundary",
+      "requirement": "B08",
+      "basisSourceIds": ["S03", "S08"],
+      "versions": ["limit-3"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.borrow.1",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.borrow.2",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B2" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.borrow.3",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B3" },
+          "expect": { "status": "allowed", "activeLoanCount": 3 }
+        },
+        {
+          "id": "step.borrow.4-denied-before-change",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B4" },
+          "expect": { "status": "denied", "stateUnchanged": true }
+        }
+      ],
+      "expected": {
+        "finalStatus": "denied",
+        "finalStateAssertions": { "recordCount": 3, "activeLoanCount": 3 },
+        "notes": "修订前的既有边界事实：第四本被拒绝，这个结果在修订后必须被视为历史。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.B08.post-change-fourth-allowed-fifth-denied",
+      "requirement": "B08",
+      "basisSourceIds": ["S08", "S09"],
+      "versions": ["limit-4"],
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.borrow.1",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.borrow.2",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B2" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.borrow.3",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B3" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.borrow.4-allowed-after-change",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B4" },
+          "expect": { "status": "allowed", "activeLoanCount": 4, "recordCount": 4 }
+        },
+        {
+          "id": "step.borrow.5-denied-after-change",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B5" },
+          "expect": { "status": "denied", "stateUnchanged": true }
+        }
+      ],
+      "expected": {
+        "finalStatus": "denied",
+        "finalStateAssertions": {
+          "recordCount": 4,
+          "activeLoanCount": 4,
+          "books": { "B4": "已借", "B5": "可借", "B6": "可借" }
+        },
+        "notes": "修订后上限 4：第四本允许、第五本拒绝；拒绝不得改变世界。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.invariant.search-both-versions",
+      "requirement": "B01",
+      "basisSourceIds": ["S01"],
+      "versions": ["limit-3", "limit-4"],
+      "sameAcrossVersions": true,
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.search.author",
+          "kind": "query",
+          "target": "query.library.search",
+          "input": { "keyword": "王敏" },
+          "expect": {
+            "status": "allowed",
+            "rows": [
+              { "id": "B3", "title": "操作系统概览", "author": "王敏", "availability": "可借" },
+              { "id": "B5", "title": "数据库原理", "author": "王敏", "availability": "可借" }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalRows": [
+          { "id": "B3", "title": "操作系统概览", "author": "王敏", "availability": "可借" },
+          { "id": "B5", "title": "数据库原理", "author": "王敏", "availability": "可借" }
+        ],
+        "notes": "与额度无关：两个版本必须给出相同结果。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.invariant.return-both-versions",
+      "requirement": "B04",
+      "basisSourceIds": ["S04"],
+      "versions": ["limit-3", "limit-4"],
+      "sameAcrossVersions": true,
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.borrow.b1",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.return.b1",
+          "kind": "command",
+          "target": "library.return",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed", "activeLoanCount": 0, "books": { "B1": "可借" } }
+        },
+        {
+          "id": "step.reborrow.b1",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed", "recordCount": 2, "activeLoanCount": 1 }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalStateAssertions": { "recordCount": 2, "activeLoanCount": 1 },
+        "notes": "与额度无关：归还与再借在两个版本下行为相同。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.invariant.roles-both-versions",
+      "requirement": "B06",
+      "basisSourceIds": ["S05", "S06"],
+      "versions": ["limit-3", "limit-4"],
+      "sameAcrossVersions": true,
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.reader.all-loans-denied",
+          "kind": "query",
+          "target": "query.library.all-loans",
+          "actorKey": "reader-a",
+          "input": {},
+          "expect": { "status": "denied" }
+        },
+        {
+          "id": "step.admin.all-loans-allowed",
+          "kind": "query",
+          "target": "query.library.all-loans",
+          "actorKey": "admin",
+          "input": {},
+          "expect": { "status": "allowed", "empty": true }
+        },
+        {
+          "id": "step.missing-role.borrow-denied",
+          "kind": "command",
+          "target": "library.borrow",
+          "actorKey": "reader-a",
+          "overrideRoles": [],
+          "input": { "bookId": "B1" },
+          "expect": { "status": "denied", "stateUnchanged": true }
+        }
+      ],
+      "expected": {
+        "finalStatus": "denied",
+        "finalStateAssertions": { "recordCount": 0 },
+        "notes": "与额度无关：角色缺失的借书请求被拒绝，读者/管理员的读取范围在两个版本下相同。"
+      },
+      "reviewStatus": "authored_from_source"
+    },
+    {
+      "id": "exp.invariant.overdue-both-versions",
+      "requirement": "B07",
+      "basisSourceIds": ["S07"],
+      "versions": ["limit-3", "limit-4"],
+      "sameAcrossVersions": true,
+      "setup": { "actorKey": "reader-a", "simulatedNowDay": 0 },
+      "steps": [
+        {
+          "id": "step.borrow.day0",
+          "kind": "command",
+          "target": "library.borrow",
+          "input": { "bookId": "B1" },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.set-day-31",
+          "kind": "command",
+          "target": "library.set-simulated-current-day",
+          "input": { "value": 31 },
+          "expect": { "status": "allowed" }
+        },
+        {
+          "id": "step.overdue.day31",
+          "kind": "query",
+          "target": "query.library.overdue",
+          "input": { "recordId": "R1" },
+          "expect": {
+            "status": "allowed",
+            "rows": [
+              { "recordId": "R1", "elapsedDays": 31, "overdueReminderVisible": true }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "finalStatus": "allowed",
+        "finalRows": [
+          { "recordId": "R1", "elapsedDays": 31, "overdueReminderVisible": true }
+        ],
+        "notes": "与额度无关：31 天提醒在两个版本下相同。"
+      },
+      "reviewStatus": "authored_from_source"
+    }
+  ],
+  "businessExplanations": [
+    {
+      "id": "explain.cap",
+      "requirement": "B03",
+      "basisSourceIds": ["S03"],
+      "when": "借书因达到同时借阅上限被拒绝",
+      "mustShowInUi": ["上限", "3"],
+      "mustShowAfterRevision": ["上限", "4"],
+      "mustShowCountInUi": "当前已借本数（例如“当前已借 3/3 本”）",
+      "assertedIn": ["prototype-ui", "standalone-app-ui"],
+      "note": "来源要求拒绝时说明当前本数和上限；文案中的数字必须来自当前规格的约束，不写死。裁决 policy.cap-count-and-limit：本数在业务页面的操作处显示，上限由结构化拒绝通知承载。"
+    },
+    {
+      "id": "explain.unavailable",
+      "requirement": "B02",
+      "basisSourceIds": ["S02"],
+      "when": "借阅一本已借出的书被拒绝",
+      "mustShowInUi": ["已借", "不可借"],
+      "assertedIn": ["prototype-ui", "standalone-app-ui"],
+      "note": "拒绝必须说明书当前不可借，不能只说失败。"
+    },
+    {
+      "id": "explain.offline",
+      "requirement": "G7",
+      "basisSourceIds": [],
+      "basisNote": "这是本轮报告诚实门（G7）与 DEMO-SPEC 的要求，不是业务来源条款。",
+      "when": "任何演示页面",
+      "mustShowInUi": ["离线示例", "固定解析", "模板实现"],
+      "assertedIn": ["demo-entry-ui", "demo-workbench-ui"],
+      "note": "离线示例与模板实现必须公开标注，不能宣称模型任意编译或自主开发。"
+    }
+  ],
+  "oldImplementationObservations": [
+    {
+      "id": "obs.old-return-guard",
+      "observedIn": "experiments/rdl-closure-2026-11-16/domains/library.mjs libraryReturnAction（旧规格）与旧独立 CLI",
+      "difference": "旧规格的归还 guard 只比较 bookId 与 returned=false，会归还其他读者的记录；旧 CLI 还比较 borrowerId。",
+      "policyBasis": "新政策 S04 明确要求同时比较 bookId、borrowerId、returned=false，以规格为准。",
+      "status": "new_source_requires_spec_fix"
+    },
+    {
+      "id": "obs.old-actorid-mismatch",
+      "observedIn": "旧规格命令执行没有 actorId 执行语义，借阅人来自 input",
+      "difference": "命令的 borrowerId 可被调用方任意填写，无法体现演示身份绑定。",
+      "policyBasis": "S06：演示身份由会话选择器决定；本轮通过演示会话适配器绑定借阅人，不扩展命令语言，也不宣称生产鉴权。",
+      "status": "demo_session_adapter_required"
+    },
+    {
+      "id": "obs.old-returned-reminder",
+      "observedIn": "旧规格的逾期查询不排除已归还记录",
+      "difference": "已归还记录在满 31 天后仍可能显示逾期提醒。",
+      "policyBasis": "S07：已归还记录不再显示待归还或逾期提醒。",
+      "status": "new_source_requires_spec_fix"
+    }
+  ],
+  "coverage": {
+    "B01": ["exp.B01.search.by-title", "exp.B01.search.by-author", "exp.B01.search.empty", "exp.invariant.search-both-versions"],
+    "B02": ["exp.B02.borrow-updates-and-double-deny"],
+    "B03": ["exp.B03.third-allowed-fourth-denied"],
+    "B04": ["exp.B04.return-own-and-reborrow", "exp.B04.cross-reader-return-denied", "exp.B04.double-return-denied", "exp.B04.quota-release-after-return", "exp.invariant.return-both-versions"],
+    "B05": ["exp.B05.quota-independent-and-scope", "exp.B05.other-reader-at-cap"],
+    "B06": ["exp.B06.role-scope", "exp.invariant.roles-both-versions"],
+    "B07": ["exp.B07.day30-no-reminder", "exp.B07.day31-reminder", "exp.B07.returned-not-reminded", "exp.B07.wall-clock-independent", "exp.invariant.overdue-both-versions"],
+    "B08": ["exp.B08.pre-change-cap-boundary", "exp.B08.post-change-fourth-allowed-fifth-denied"]
+  }
+}

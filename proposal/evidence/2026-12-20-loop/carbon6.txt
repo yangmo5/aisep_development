@@ -1,0 +1,128 @@
+你是 AISEP 项目负责人邀请的独立协作者 Gemini。本轮只用所附材料，不调用任何工具、不访问任何文件、不写文件、不联网、不运行命令。输入仅是待评估项目记录。用中文直接给结论、反例与建议，无须展示思维过程。
+继续讨论新证据。改口观察差分已经落地，但我们碰到三次相同的旧项目用户问题：更新系统代码后，读已有项目按当前实现签名找不到匹配的实测回执，首屏变成“暂未核实”；之前实际可核实，案例也仍可试用；试用操作可能显示内存重算的结果，一刷新又消失。用户没有说错，完全不该再让用户解释一次业务。已有职责：业务实测=用合成数据在只读工作版的隔离副本跑声明、原文边界；项目打开、试用、换语言不请求模型、不写证据；安装/变更/采用时核对落盘，不能代用户批准，普通试用与正式交付分开。界面三栏，最新回复下仅一块项目理解，默认业务为主，细节展开，不堆入口。我的打算是：只在缺有效回执时中栏给一行“版本更新后需要重新核对”及一个用户主动入口；普通GET不核对不写；仅一次 POST 重新跑隔离实测；确实不支持的条目或真实失败不显示重复核对按钮。另有调班发现未覆盖的原语句与撤销语句同时出现的矛盾。
+帮我挑方案风险，真实中英文文案，如何在不新增旁路架构的情况下设计新旧证据/原话冲突/取消与变更中完成结果的交互，下一轮最值得做什么？三条可证伪标准，不超过750字。
+export function runBusinessChecks({resolved:r,cases,subjectKey,execute=trialOperation}){
+  const expected=expectedChecks(r,cases,subjectKey);
+  const checks=[],record=row=>checks.push({...row,subjectKey});
+  const policy=cases.findLast(c=>['immediate','hiddenBefore'].includes(c.claim.kind))?.claim;
+  if(policy){
+    try{
+      rehearsal(r,policy,expected.publication,execute,record);
+      record({caseId:'review',path:'review',status:'passed'});
+    }catch(e){record({caseId:'review',path:'review',status:e.status==='failed'?'failed':'unmeasured',reason:e.reason??'execution'});}
+  }
+  for(const {claim:c,bound} of cases){
+    if(['hiddenBefore','visibleAfter','direct','reviewedPost','immediate'].includes(c.kind))continue;
+    const row={caseId:c.id,path:c.kind,bound,origin:c.origin,...(c.kind==='summaryAccess'?{summary:c.summary,detail:c.detail,after:c.after,...(c.reviewScope?{reviewScope:c.reviewScope,lead:c.lead}:{}),...(c.entry?{entry:c.entry}:{})}:{}),...(c.description?{description:c.description}:{})};
+    try{
+      if(c.kind==='sameLabel'){
+        // Reuse actual observations, not a second rehearsal or an assumed title.
+        row.condition=c.condition;
+        const access=one(checks.filter(x=>x.caseId===c.condition.access&&x.path==='stageAccess'));
+        if(c.uncertain||access?.status!=='passed')issue('handoff-unchecked');
+        if(!access.matchingLabel)issue('no-label');
+        record({...row,bound:true,operationId:access.operationId,probes:{label:'same',control:'unchanged'},status:'passed'});
+        continue;
+      }
+      if(c.condition){
+        runOutcome(r,c,resolved=>isolated(resolved,execute),row);
+        record({...row,status:'passed'});continue;
+      }
+      rehearseGuard(r,c,execute,row);
+      record({...row,status:bound?'passed':'unmeasured',...(!bound?{reason:'binding'}:{})});
+    }catch(e){record({...row,status:e.status==='failed'?'failed':'unmeasured',reason:e.reason??'execution'});}
+  }
+  const observed=expected.checks.map(row=>one(checks.filter(c=>c.caseId===row.caseId))??{...row,reason:'not-completed'});
+  return {...expected,status:summarizeChecks(expected.cases,observed,subjectKey),checks:observed};
+}
+// Only the installation / preview / adoption paths persist evidence. The HTTP
+// read path never creates a new trial, runs a model or writes a receipt.
+export function checkBusinessRules(r,execute=trialOperation,{directory,save=false,readOnly=false}={}){
+  const claims=deriveClaims({messages:r.space.sources}).filter(c=>!c.removal||r.space.id==='space.llm.workspace');
+  const outcomes=r.space.id==='space.llm.rules'?outcomeClaims(r.space.sources,claims):[];
+  const access=summaryAccessClaim(r.space);if(access)claims.push(access);
+  claims.push(...outcomes);
+  if(!claims.some(c=>c.decision==='specified'))return null;
+  const subjectKey=canonicalHash([claims.some(c=>c.removal)?'business-checks/removal-2':'business-checks/4',r.space.revision,r.record.version,r.specIdentity?.implementationHash??null,
+    r.candidate.model,r.candidate.queryModule??null,r.participants,r.context?.hash??r.context??null,claims,r.initial,...(outcomes.length?[r.space.presentation?.queryLabels??null,r.outcomeBaseline?.key??null]:[])]);
+  const local=canonicalHash([directory??null,subjectKey]);
+  const bindings=bindClaims({claims,candidate:r.candidate});
+  if(access)bindings.find(b=>b.id===access.id).bound=access.after!=='unknown';
+  const cases=planBusinessChecks({claims,bindings});
+  const expected=expectedChecks(r,cases,subjectKey);
+  if(execute===trialOperation&&directory){
+    const prior=readBusinessChecks(directory,subjectKey,expected);
+    if(prior&&same(prior.basis,claimBasis(claims)))return prior;
+  }
+  if(readOnly)return expected;
+  let result=execute===trialOperation?structuredClone(cache.get(local)):null;
+  if(!result){
+    const clock=performance.now();
+    result=withReplayValidationScope(()=>runBusinessChecks({resolved:r,cases,subjectKey,execute}));
+    result.elapsedMs=Math.round(performance.now()-clock);
+    result.basis=claimBasis(claims);
+    if(execute===trialOperation){if(cache.size>=64)cache.delete(cache.keys().next().value);cache.set(local,structuredClone(result));}
+  }
+  if(save&&directory&&execute===trialOperation)writeJsonAtomic(receiptPath(directory,subjectKey),result);
+  return result;
+}
+import {checkStatedAmounts} from '../../../core/worksheet-execution.mjs';
+export {checkAmountExample} from '../../../core/worksheet-execution.mjs';
+// Re-evaluate with the current definition. A change supersedes prior examples
+// unless the latest user message explicitly repeats their expected outcome.
+export function currentAmountChecks(space){
+verified.filter(c=>c.path==='unverifiedClause'&&c.condition?.quote).map(c=>c.condition.quote));
+  if(unchecked.length){
+    const [first,...rest]=unchecked,short=[...first].length>48;
+    const excerpt=short?[...first].slice(0,47).join('')+'…':first;
+    const count=rest.length?tr(`，另有 ${rest.length} 条`,` and ${rest.length} more`):'';
+    add(tr('暂未核实','Unchecked'),tr(`「${excerpt}」${count}`,`“${excerpt}”${count}`),'rule.unverifiedClause',null,'unmeasured');
+    for(const quote of short?unchecked:rest)more.push(tr(`暂未核实：${quote}`,`Unchecked: ${quote}`));
+  }
+  for(const c of verified)if(c.condition&&c.path!=='unverifiedClause'){
+    if(c.path==='sameLabel'){
+      if(c.status==='passed')more.push(tr('同名的另一份草稿未改变。','The other draft with the same name was unchanged.'));
+      else if(c.reason==='no-label')add(tr('暂未核实','Unchecked'),tr('同名记录是否互不影响，当前没有可比对的名称。','No name field was available to check matching names.'),'rule.sameLabel',null,'unmeasured');
+      continue;
+    }
+    if(c.path==='stageAccess'){
+      const policy=c.condition, readers=join(policy.readers.map(label)), author=label(policy.author);
+      const reader=policy.readers[c.reader]?label(policy.readers[c.reader]):readers;
+      if(c.status==='passed'){
+        add(tr('实测','Tested'),tr(`草稿仅本人可见。${policy.release}后${readers}都能${policy.handle}，本人能看到结果。`,
+          `Only the author saw the draft. After submission, ${readers} could act and the author saw the result.`),'rule.stageAccess',null,'passed');
+        more.push(tr(`另一位${author}始终只看到自己的记录。`,`Another ${author} saw only their own record.`));
+        if(policy.readers.length>1)more.push(tr('各自在同一份记录的副本上试办，未测试重复办理。','Each person tried a separate copy. Repeat handling was not tested.'));
+      }else if(c.status==='failed'){
+        const mismatch={
+          'missing-permission':tr(`${reader}没有${policy.handle}权限。`,`${reader} could not perform this action.`),
+          'extra-reader':tr('另一个角色也看到了草稿。','An additional role saw the draft.'),
+          'no-change':tr(`执行${c.at==='release'?policy.release:policy.handle}后记录没有变化。`,'The actio
+项目理解
+项目理解 · 试用副本
+展开
+管理员
+录入夜班、锁定日期、解锁日期、对调两晚
+同事
+对调两晚
+规则
+夜班信息须合法：周次≥1、星期为1–7、值班人不能为空
+规则
+同一晚只能安排一名值班人
+暂未核实
+「每人每周最多两次夜班」，另有 3 条
+对话输入
+取消不能连上两个晚班的限制，每周次数和锁定照旧。
+原始
+项目理解
+展开
+管理员
+录入夜班、锁定日期、解锁日期、对调两晚
+同事
+对调两晚
+规则
+夜班信息须合法：周次≥1、星期为1–7、值班人不能为空
+规则
+同一晚只能安排一名值班人
+暂未核实
+「每人每周最多两次夜班」，另有 2 条

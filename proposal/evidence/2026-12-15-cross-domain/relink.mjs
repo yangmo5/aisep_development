@@ -1,0 +1,9 @@
+import {launch}from'./kit.mjs';import{file,put,now,read}from'./shared.mjs';import assert from'node:assert/strict';import fs from'node:fs';
+const tag=process.argv[2],output='relink-'+tag+'.json';assert.ok(!fs.existsSync(file(output)));const {url,id}=read('showcase.json').projects.D02;
+const browser=await launch(),p=await browser.newPage({viewport:{width:1280,height:800}});p.setDefaultTimeout(6000);const find=k=>p.getByTestId('media-'+k),trial=async()=> (await p.request.get(new URL('/api/projects/'+id+'/requirement-space/trials',url).href)).json(),r={start:now(),posts:[]};
+p.on('request',q=>{if(q.method()==='POST')r.posts.push(new URL(q.url()).pathname)});
+try{await p.goto(url);await p.locator('.mv-versions [data-version]').first().click();await p.locator('.mv-orphan').waitFor();const old=await trial();r.before=old.worldHash;r.available=await find('relink').count();assert.equal(r.available,1);
+ await find('relink').setInputFiles(file('v2.jpg'));await p.getByText(/不是此版本|不匹配/).first().waitFor();assert.equal((await trial()).worldHash,r.before);
+ await find('relink').setInputFiles(file('v1.png'));await p.waitForFunction(()=>document.querySelector('[data-testid=media-plane] img')?.naturalWidth===800);await find('zoom').selectOption('50');await find('show-done').check();await p.locator('[data-pin]').first().click();assert.match(await find('detail').innerText(),/高光过曝/);await p.reload();await p.locator('.mv-versions [data-version]').first().click();await p.waitForFunction(()=>document.querySelector('[data-testid=media-plane] img')?.naturalWidth===800);
+ const current=await trial();assert.equal(current.worldHash,r.before);assert.equal(current.surface.rows.length,2);assert.deepEqual(r.posts,[]);r.pass=true;
+}catch(e){r.pass=false;r.error=e.message.slice(0,210);process.exitCode=1;}finally{r.end=now();await p.screenshot({path:file('relink-'+tag+'.png')});await browser.close();put(output,r);console.log(r.pass,r.available,r.error??'');}

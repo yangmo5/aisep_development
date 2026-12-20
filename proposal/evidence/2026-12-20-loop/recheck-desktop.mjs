@@ -1,0 +1,21 @@
+import {desktop} from './browser.mjs';import assert from 'node:assert/strict';
+const [tag,source='restore-B',other='restore-T',replay='restore-P']=process.argv.slice(2);
+await desktop(tag,[source,other,replay],async({page,rec,api,open,trial,snap,guide,act,width,proto,button,url})=>{
+ page.setDefaultTimeout(14000);
+ const recheck=page.getByTestId('recheck-rules');const chat=page.locator('textarea[name=message]:visible');
+ const expected=/草稿仅本人可见/;const before=await trial(0);
+ await open(0);await recheck.waitFor();await snap('prior');assert(before.businessCheck.checks.every(c=>c.reason==='no-receipt'));
+ const selector=proto.getByRole('combobox',{name:'试用身份'});await act(()=>selector.selectOption({index:1}),'switch');
+ const switched=await trial();assert.equal(switched.roleId,before.roleId);assert.notEqual(switched.participant,before.participant);assert.deepEqual(switched.businessCheck,before.businessCheck);
+ await button('保存草稿').click();const field=proto.locator('form.lr-form [name$=".room"]');await field.fill('6-310');await chat.fill('先保留这段输入');
+ await recheck.focus();await page.keyboard.press('Enter');await recheck.waitFor({state:'hidden'});await guide.getByText(expected).first().waitFor();
+ await snap('after');assert.equal(await field.inputValue(),'6-310');assert.equal(await chat.inputValue(),'先保留这段输入');
+ const done=await trial();assert.equal(done.businessCheck.status,'passed');assert.deepEqual(done,{...switched,businessCheck:done.businessCheck});
+ await page.reload();await guide.getByText(expected).first().waitFor();assert.equal(await recheck.count(),0);assert.deepEqual(await trial(),done);
+ await open(0,'en');await guide.getByText(/Only the author/).first().waitFor();assert.equal(await recheck.count(),0);await snap('english');
+ await open(1);assert.equal(await recheck.count(),0);assert.match(await guide.innerText(),/暂未核实/);
+ await open(2);await recheck.waitFor();let held;const posted=new Promise(resolve=>held=resolve);let release;const hold=new Promise(resolve=>release=resolve);
+ await page.route('**/trials?checks=business',async route=>{const res=await route.fetch();held();await hold;await route.fulfill({response:res}).catch(()=>{});});
+ await recheck.click();await posted;assert(await recheck.isDisabled());await snap('checking');await open(0);release();await guide.getByText(expected).first().waitFor();assert.deepEqual(await trial(0),done);await open(2);assert.equal(await recheck.count(),0);assert.equal((await trial(2)).businessCheck.status,'passed');
+ rec.sameState=true;rec.missing=before.businessCheck.checks.map(c=>c.reason);rec.after=done.businessCheck.checks.map(c=>c.status);
+});

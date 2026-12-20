@@ -1,0 +1,113 @@
+{
+  "rules": {
+    "title": "字幕片段校对登记",
+    "summary": "录入员可登记片段名和原文，校对员可将未校对片段标为已校对；所有人都能查看列表，已校对片段不能再次操作。",
+    "roles": ["录入员", "校对员", "访客"],
+    "tables": [
+      {
+        "key": "clips",
+        "label": "字幕片段",
+        "read": ["录入员", "校对员", "访客"],
+        "fields": [
+          {"key": "title", "label": "片段名", "type": "text", "default": ""},
+          {"key": "originalText", "label": "原文", "type": "text", "default": ""},
+          {"key": "status", "label": "校对状态", "type": "text", "default": "未校对"}
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "key": "createClip",
+        "label": "登记片段",
+        "roles": ["录入员"],
+        "inputs": [
+          {"key": "title", "label": "片段名", "type": "text"},
+          {"key": "originalText", "label": "原文", "type": "text"}
+        ],
+        "let": {},
+        "checks": [
+          {"when": "nonBlank(title) && nonBlank(originalText)", "message": "片段名和原文不能为空"}
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "table": "clips",
+            "values": {
+              "title": "title",
+              "originalText": "originalText",
+              "status": "未校对"
+            }
+          }
+        ]
+      },
+      {
+        "key": "markProofread",
+        "label": "标为已校对",
+        "roles": ["校对员"],
+        "inputs": [
+          {"key": "clipId", "label": "片段", "type": "text", "ref": "clips"}
+        ],
+        "let": {},
+        "checks": [
+          {"when": "find(clips, r => r.id == clipId).status == '未校对'", "message": "该片段已校对，不能再次操作"}
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "table": "clips",
+            "where": "id == clipId",
+            "set": {"status": "已校对"}
+          }
+        ]
+      }
+    ],
+    "invariants": [],
+    "examples": [
+      {
+        "name": "登记并完成校对",
+        "steps": [
+          {
+            "action": "createClip",
+            "actor": "录入员小周",
+            "role": "录入员",
+            "input": {"id": "clip1", "title": "开场白", "originalText": "欢迎观看本期节目"},
+            "expect": "allowed"
+          },
+          {
+            "action": "markProofread",
+            "actor": "校对员小林",
+            "role": "校对员",
+            "input": {"clipId": "clip1"},
+            "expect": "allowed"
+          }
+        ]
+      },
+      {
+        "name": "已校对片段不能再次操作",
+        "steps": [
+          {
+            "action": "createClip",
+            "actor": "录入员小周",
+            "role": "录入员",
+            "input": {"id": "clip2", "title": "结束语", "originalText": "感谢收看"},
+            "expect": "allowed"
+          },
+          {
+            "action": "markProofread",
+            "actor": "校对员小林",
+            "role": "校对员",
+            "input": {"clipId": "clip2"},
+            "expect": "allowed"
+          },
+          {
+            "action": "markProofread",
+            "actor": "校对员老陈",
+            "role": "校对员",
+            "input": {"clipId": "clip2"},
+            "expect": "denied"
+          }
+        ]
+      }
+    ]
+  }
+}

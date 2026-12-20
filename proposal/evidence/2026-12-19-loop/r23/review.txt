@@ -1,0 +1,391 @@
+你是 AISEP 负责人指定的独立工程顾问。此轮在同一项目根目录 E:/AISEP_New。以下是已从本地提取的完整本轮材料。严格只阅读本次提供的材料，不用任何工具，不访问或修改项目文件，不请求其他人，不提供内部推理过程。中文直接给结论、可验证的依据与具体反例，总共不超 700 字。区分确定问题和推测。
+第二十三轮，跨部门手填小数、逐项金额自动汇总。Studio 及脱离平台独立成品实测 0.10+0.20 合计0.30，角色切换和重启，另一家门店永久保密在执行层试过。请审查本轮代码改动，尤其是有条件授权的查看和执行依据、RDL 原生嵌套单层列表及精度范围。发现问题时给出可复现反例和影响。关注正常产品流程，不用给非业务行为建议。
+
+--- code\agent-v1\ui\studio\linked-records.js
++++ code\agent-v1\ui\studio\linked-records.js
+@@ -0,0 +1 @@
++import {amountLabel,lineText,visibleSummary,lineEditor} from '../shared/line-values.js';
+@@ -32,0 +34,5 @@
++  if(table.review){
++    const position=table.rows.findIndex(r=>r[table.key]===row[table.key]);
++    const unit=query?.columns.find(c=>c.id==='f1')?.unit;
++    return '#'+(position+1)+' · '+amountLabel(row.f1,unit);
++  }
+@@ -83 +89 @@
+-  const matches=row=>matchesRecord(fields.map(c=>display(row[c])),search,false,false);
++  const matches=row=>matchesRecord(table.review?table.searchValues?.(row)??[row.f1,row.f2,row.group]:fields.map(c=>display(row[c])),search,false,false);
+@@ -226,3 +232,8 @@
+-    const baseTitle=row=>summary?[row.group,label(summary)+' '+text(summary,row.f1)].filter(Boolean).join(' · '):primary?.type==='integer'&&Number.isFinite(row[primary.id])?`${display(row[table.key])} · ${label(primary)} ${text(primary,row[primary.id])}`:primary && row[primary.id]!=null && row[primary.id]!==''?text(primary,row[primary.id]):display(row[table.key]);
+-    const ordinal=row=>duplicateNames.has(baseTitle(row))?title(row).split(' · ').at(-1):'';
+-    const groups=linkedGroups(table,state.search,state.page);
++    const summaryRow=row=>visibleSummary(row,summary?.unit);
++    const findSummary=row=>{
++      const view=summaryRow(row);return [view.f1,view.f2,view.group,limited(row)?tr(`仅${label(summary)}可见`,`${label(summary)} only`):row.flag1?tr('已通过','Approved'):tr('待审批','Pending')];
++    };
++    const searchable=rows=>summary?{...rows,searchValues:findSummary}:rows;
++    const baseTitle=row=>summary?[row.group,label(summary)+' '+amountLabel(row.f1,summary.unit)].filter(Boolean).join(' · '):primary?.type==='integer'&&Number.isFinite(row[primary.id])?`${display(row[table.key])} · ${label(primary)} ${text(primary,row[primary.id])}`:primary && row[primary.id]!=null && row[primary.id]!==''?text(primary,row[primary.id]):display(row[table.key]);
++    const ordinal=row=>'#'+(original.rows.findIndex(r=>r[table.key]===row[table.key])+1);
++    const groups=linkedGroups(searchable(table),state.search,state.page);
+@@ -234,0 +246 @@
++      if(summary)return `${ordinal(row)} · ${name}`;
+@@ -236,4 +247,0 @@
+-      if(summary){
+-        const matches=original.rows.filter(r=>baseTitle(r)===name);
+-        return `${name} · ${matches.findIndex(r=>r[table.key]===row[table.key])+1} / ${matches.length}`;
+-      }
+@@ -324 +332 @@
+-      if(target&&summary&&source===table)form.append(summaryEntry(target,label(summary),t.locale,ordinal(target)));
++      if(target&&summary&&source===table)form.append(summaryEntry(summaryRow(target),label(summary),t.locale,ordinal(target)));
+@@ -329 +337 @@
+-      const controls=typedFields(data);
++      const controls=typedFields(data);let editorLines;
+@@ -335 +343 @@
+-        expiry&&['Start','End'].some(s=>f.id===`input.${task.id}.window${s}`)?{...f,display:'datetime-local'}:f);
++        summary&&f.id==='add0.f1'&&summary.unit==='hundredths'?{...f,display:'hundredths'}:expiry&&['Start','End'].some(s=>f.id===`input.${task.id}.window${s}`)?{...f,display:'datetime-local'}:f);
+@@ -345,0 +354,6 @@
++        if(summary&&field.id==='add0.f2'&&field.type==='list'){
++          editorLines=lineEditor({items:shown[field.id],unit:summary.unit,caption:label(field),locale:t.locale,
++            change:value=>{shown[field.id]=values[field.id]=value;save(data);}});
++          bind(editorLines.frame,'field',[task.id,field.id],label(task)+' · '+label(field),context);
++          form.append(editorLines.frame);continue;
++        }
+@@ -369,0 +384,3 @@
++          }
++          if(editorLines&&field.id==='add0.f2'){
++            try{input[field.id]=editorLines.read();}catch(error){local.textContent=error.message;return;}continue;
+@@ -415,0 +433 @@
++        else if(summary&&c.id==='f2')content.append(field('lr-content',lineText(row[c.id],summary.unit)));
+@@ -664 +682,10 @@
+-        if(summary)line.append(summaryEntry(row,label(summary),t.locale,ordinal(row)));
++        if(summary){
++          const card=summaryEntry(summaryRow(row),label(summary),t.locale,ordinal(row));
++          const attach=(selector,key)=>{
++            const part=card.querySelector(selector),field=columns.find(c=>c.id===key);
++            if(part&&field)bind(part,'column',key,label(field),{row});
++          };
++          attach('.sr-value','f1');
++          if(!limited(row)){attach('.sr-owner','group');attach('.sr-detail','f2');attach('.sr-pass,.sr-wait','flag1');}
++          line.append(card);
++        }
+@@ -733,2 +760,2 @@
+-    paint(shownTable===table?groups:linkedGroups(shownTable,state.search,state.page));
+-    search.addEventListener('input',()=>{state.search=search.value;state.page=0;save(data);paint(linkedGroups(shownTable,state.search,0));});
++    paint(shownTable===table?groups:linkedGroups(searchable(shownTable),state.search,state.page));
++    search.addEventListener('input',()=>{state.search=search.value;state.page=0;save(data);paint(linkedGroups(searchable(shownTable),state.search,0));});
+
+
+
+--- code\agent-v1\ui\studio\prototype-fields.js
++++ code\agent-v1\ui\studio\prototype-fields.js
+@@ -107,2 +107,2 @@
+-    } else if (field.display === 'money') {
+-      input.type = 'number'; input.inputMode = 'decimal'; input.step = '0.01'; input.min = '0.01';
++    } else if (field.display === 'money'||field.display==='hundredths') {
++      input.type = 'number'; input.inputMode = 'decimal'; input.step = '0.01'; input.min = field.display==='hundredths'?'0':'0.01';
+@@ -143 +143 @@
+-    if (field.display === 'money' && typeof value === 'string') value = toCents(value);
++    if ((field.display === 'money'||field.display==='hundredths') && typeof value === 'string') value = toCents(value);
+
+--- code\agent-v1\server\core\group-summary.mjs
++++ code\agent-v1\server\core\group-summary.mjs
+@@ -4 +4 @@
+-import {col,ground,input,label,match,read,str,when,requireShape as check} from './process-kit.mjs';
++import {col,compare,ground,int,input,label,match,read,str,when,requireShape as check} from './process-kit.mjs';
+@@ -8 +8 @@
+-export const summaryGuide=`For a shared list submitted by groups where other groups may see a summary field but NOT the detail before approval, return {"sharedSummary":{"record":"record noun","group":"singular group noun","summary":"always visible field","detail":"restricted field","kind":"integer"}}. Use only when this accounts for the entire request. Thresholds, exceptions, additional reviewers, attachments and extra steps require full analysis. Never drop them. Use exact short nouns from the input, kind text for prose, integer for a whole amount or count. Include optional keys only if EXPLICIT: groups (array of 2-6 specific names, not generic roles), reviewer (one common approving role), after ("private" if other groups still see only summary after approval or "shared" if they then see detail), entry (for numeric summary only, "manual" for a typed value, "sum" for adding lines). Omit all unresolved keys even when the user only describes before approval. The app asks about these. Never guess a decision. Extra rules require full analysis.`;
++export const summaryGuide=`For a shared list submitted by groups where other groups may see a summary field but NOT the detail before approval, return {"sharedSummary":{"record":"record noun","group":"singular group noun","summary":"always visible field","detail":"restricted field","kind":"amount"}}. Use only when this accounts for the entire request. Thresholds, exceptions, additional reviewers, attachments and extra steps require full analysis. Never drop them. Use exact short nouns from the input, kind text for prose, amount for currency or decimal amounts with up to two decimal places, integer only for whole counts or when explicitly whole. Include optional keys only if EXPLICIT: groups (array of 2-6 specific names, not generic roles), reviewer (one common approving role), after ("private" if other groups still see only summary after approval or "shared" if they then see detail), entry (for numeric summary only, "manual" for a typed value, "sum" for adding lines). Omit all unresolved keys even when the user only describes before approval. The app asks about these. Never guess a decision. Extra rules require full analysis.`;
+@@ -15 +15 @@
+-  check(s.summary!==s.detail&&['integer','text'].includes(s.kind));
++  check(s.summary!==s.detail&&['amount','integer','text'].includes(s.kind));
+@@ -20 +20 @@
+-  if(s.entry!==undefined)check(s.kind==='integer'&&['manual','sum'].includes(s.entry));
++  if(s.entry!==undefined)check(s.kind!=='text'&&['manual','sum'].includes(s.entry));
+@@ -33,2 +33,2 @@
+-  if(s.kind==='integer'&&!s.entry)zh?ask(`${summary}怎么记录？`,`手填整数${summary}，另附一段${detail}说明`,`逐项填写${detail}，自动加总`)
+-    :ask(`How should the ${summary} be recorded?`,`Enter a whole number and write the ${detail} separately`,'Add up the line items automatically');
++  if(s.kind!=='text'&&!s.entry)zh?ask(`${summary}怎么记录？`,s.kind==='amount'?`手填${summary}，可带两位小数，另附${detail}说明`:`手填整数${summary}，另附一段${detail}说明`,`逐项填写${detail}，自动加总`)
++    :ask(`How should the ${summary} be recorded?`,s.kind==='amount'?`Enter the ${summary} to two decimals and write the ${detail}`:`Enter a whole number and write the ${detail} separately`,'Add up the line items automatically');
+@@ -43,2 +43,3 @@
+-  if(s.kind==='integer')check(!/(?:自动(?:加总|求和|汇总|计算)|按明细|逐项|小数|decimal|automatically|sum of)/iu.test(text));
+-  check(s.after&&s.reviewer&&s.groups&&(s.kind==='text'||s.entry==='manual'));
++  if(s.kind==='integer')check(!/小数|decimal/iu.test(text));
++  if(s.entry!=='sum')check(!/(?:自动(?:加总|求和|汇总|计算)|按明细|逐项|automatically|sum of)/iu.test(text));
++  check(s.after&&s.reviewer&&s.groups&&(s.kind==='text'||s.entry));
+@@ -60 +61 @@
+-      case 'entry':check(option===0&&s.entry==='manual');break;
++      case 'entry':check(option>=0&&s.entry===['manual','sum'][option]);break;
+@@ -66 +67,2 @@
+-  if(!seen.has(3)&&kind==='integer')check(source.split(/[，,。.!?！？;；\n]/u).some(part=>
++  if(!seen.has(3)&&s.entry==='sum')check(/自动(?:加总|求和|汇总|计算)|sum of|add up|automatically/iu.test(source));
++  if(!seen.has(3)&&s.entry==='manual')check(source.split(/[，,。.!?！？;；\n]/u).some(part=>
+@@ -74 +76 @@
+-    records:[{name:s.record,fields:[{label:s.summary,kind:s.kind,required:true},{label:s.detail,kind:'text',required:true}],read:roles,
++    records:[{name:s.record,fields:[{label:s.summary,kind:s.kind==='amount'?'integer':s.kind,required:true},{label:s.detail,kind:'text',required:true}],read:roles,
+@@ -80,0 +83,2 @@
++  if(s.kind!=='text')amountColumns(draft,add,store,s,zh);
++  if(s.entry==='sum')Object.assign(built.meta.workspace,{fields:[s.detail],sumLabel:s.summary});
+@@ -98,0 +103,30 @@
++
++// The total has the same unit as each line. Use native list, map and sum
++// expressions so every executor derives it from one atomic submission.
++function amountColumns(draft,add,store,s,zh){
++  const summary=store.element.fields.find(f=>f.id==='f1'),unit=s.kind==='amount'?'hundredths':'1';
++  summary.unit=unit;
++  const zero={literal:{type:'integer',unit,value:0}};
++  if(s.entry==='manual'){
++    add.inputFields.find(f=>f.id==='add0.f1').unit=unit;
++    add.guard.and.push(compare('gte',input('add0','f1'),zero));return;
++  }
++  const element={fields:[col('name',zh?'项目':'Item'),{...col('amount',s.summary,'integer'),unit}]};
++  const lines={type:'list',element};
++  Object.assign(store.element.fields.find(f=>f.id==='f2'),lines);
++  add.inputFields=add.inputFields.filter(f=>f.id!=='add0.f1');
++  Object.assign(add.inputFields.find(f=>f.id==='add0.f2'),structuredClone(lines));
++  const from=input('add0','f2'),get=fieldId=>({get:{record:{var:'line'},fieldId}});
++  add.effects[0].expr.appendRecord.f1={sum:{map:{from,as:'line',value:get('amount')}}};
++  add.guard.and=add.guard.and.filter(g=>g.nonBlank?.input!=='add0.f2');
++  add.guard.and.push(compare('gt',{count:from},int(0)),{every:{from,as:'line',where:{and:[{nonBlank:get('name')},compare('gte',get('amount'),zero)]}}});
++  const sample=[{name:zh?'项目一':'Item A',amount:10},{name:zh?'项目二':'Item B',amount:20}];
++  for(const scenario of draft.scenarios){
++    for(const step of scenario.steps.filter(step=>step.actionId===add.id)){
++      delete step.input['add0.f1'];step.input['add0.f2']=structuredClone(sample);
++    }
++    for(const state of [scenario.initial,...scenario.steps.map(step=>step.expect.state)]){
++      for(const row of state?.[store.id]??[]){row.f1=30;row.f2=structuredClone(sample);}
++    }
++  }
++}
+
+--- code\agent-v1\server\harness\process-application.mjs
++++ code\agent-v1\server\harness\process-application.mjs
+@@ -121 +121,4 @@
+-    if(f.type==='bool'){
++    if(f.type==='list'){
++      if(!Array.isArray(v)||v.length>256||!v.every(line=>line&&typeof line==='object'&&Object.keys(line).length===2&&
++         typeof line.name==='string'&&Number.isSafeInteger(line.amount)))return invalid(f.name);
++    }else if(f.type==='bool'){
+
+--- code\agent-v1\server\harness\workspace-application.mjs
++++ code\agent-v1\server\harness\workspace-application.mjs
+@@ -0,0 +1 @@
++import {lineEditorSource} from '../../ui/shared/line-values.js';
+@@ -9 +10,3 @@
+-  const supported=f=>['text','integer','bool'].includes(f.valueType?.kind);
++  const lineField=f=>['f2','add0.f2'].includes(f.id)&&f.valueType?.kind==='list'&&
++    f.valueType.elementType?.fields?.map(c=>c.id+'.'+c.valueType.kind).join(',')==='name.text,amount.integer';
++  const supported=f=>['text','integer','bool'].includes(f.valueType?.kind)||lineField(f);
+@@ -21 +24,3 @@
+-    queries.push({id:q.id,index,name:q.name,...(review?{review:true}:{}),roles:q.allowedRoles,path:route.path,columns:columns.filter(c=>!['parentId','id'].includes(c)),
++    if(!review&&q.resultType.elementType.fields.some(lineField))return null;
++    const unit=q.resultType.elementType.fields.find(c=>c.id==='f1')?.valueType?.unit;
++    queries.push({id:q.id,index,name:q.name,...(review?{review:true,unit}:{}),roles:q.allowedRoles,path:route.path,columns:columns.filter(c=>!['parentId','id'].includes(c)),
+@@ -33,0 +39 @@
++    if(!q.review&&a.inputFields.some(lineField))return null;
+@@ -50 +56 @@
+-  return [workspaceBrowser,linkedPresentationSource(),linkedIllustration,firstHeading,dateBadge,summaryEntry,
++  return [lineEditorSource(),workspaceBrowser,linkedPresentationSource(),linkedIllustration,firstHeading,dateBadge,summaryEntry,
+@@ -95,2 +101,2 @@
+-    if(row&&root.review)hint.textContent=[row.group,row.f1,row.f2].join(' · ');
+-    if(row&&duplicates.has(row.id))hint.textContent+=' · '+duplicates.get(row.id);
++    if(row&&root.review)hint.replaceChildren(summaryEntry(visibleSummary(row,root.unit),root.labels.f1,view.zh?'zh-CN':'en',duplicates.get(row.id)));
++    if(row&&!root.review&&duplicates.has(row.id))hint.textContent+=' · '+duplicates.get(row.id);
+@@ -101,0 +108,4 @@
++      if(f.type==='list'){
++        const editor=lineEditor({unit:root.unit,caption:f.name,locale:view.zh?'zh-CN':'en'});
++        controls.set(f.id,editor);inputs.append(editor.frame);continue;
++      }
+@@ -105 +115 @@
+-      else if(f.type==='integer'){control.type='number';control.step='1';}else control.rows=op.fields.length>3?2:4;
++      else if(f.type==='integer'){control.type='number';control.step=root.review&&root.unit==='hundredths'?'0.01':'1';if(root.review)control.min='0';}else control.rows=op.fields.length>3?2:4;
+@@ -115,0 +126,3 @@
++        if(f.type==='list'){
++          try{body[f.id]=controls.get(f.id).read();}catch(error){return fail(error.message);}continue;
++        }
+@@ -116,0 +130,4 @@
++        if(root.review&&f.column==='f1'&&root.unit==='hundredths'){
++          const amount=toCents(v);if(!Number.isSafeInteger(amount))return fail(t('最多保留两位小数。','Use up to two decimals.'));
++          body[f.id]=amount;continue;
++        }
+@@ -133 +150 @@
+-    dlg.showModal();(controls.values().next().value||cancel).focus();
++    dlg.showModal();const first=controls.values().next().value;(first?.frame?.querySelector('input')??first??cancel).focus();
+@@ -147 +164 @@
+-    if(q.review)content.append(summaryEntry(row,q.labels.f1,view.zh?'zh-CN':'en',duplicates.get(row.id)));
++    if(q.review)content.append(summaryEntry(visibleSummary(row,q.unit),q.labels.f1,view.zh?'zh-CN':'en',duplicates.get(row.id)));
+@@ -190 +207 @@
+-    if(root.review&&canAdd)tabs.push(['group',t('本组','My group'),r=>r.group===trRole()]);
++    if(root.review&&canAdd)tabs.push(['group',t('本组','My group'),r=>view.roles.some(role=>principal.roles.includes(role.id)&&role.name===r.group)]);
+@@ -195,2 +212,9 @@
+-      const matches=rows.filter(row=>show(row)&&(!term||root.columns.some(k=>!isHidden(root,k)&&(!root.review||row.group||k==='f1')&&
+-        (typeof row[k]==='boolean'?stateLabel(root,k,row[k]):value(k,row[k])).toLocaleLowerCase().includes(term))));
++      const searchable=row=>{
++        if(root.review){
++          const entry=visibleSummary(row,root.unit);
++          return [entry.f1,entry.f2,row.group,row.group?row.flag1?t('已通过','Approved'):t('待审批','Pending'):
++            t(`仅${root.labels.f1}可见`,`${root.labels.f1} only`)];
++        }
++        return root.columns.filter(k=>!isHidden(root,k)).map(k=>typeof row[k]==='boolean'?stateLabel(root,k,row[k]):value(k,row[k]));
++      };
++      const matches=rows.filter(row=>show(row)&&(!term||searchable(row).some(x=>x.toLocaleLowerCase().includes(term))));
+@@ -254,0 +279 @@
++      if(root.review)entries.forEach((row,i)=>duplicates.set(row.id,'#'+(i+1)));
+@@ -274,0 +300,17 @@
++.line-editor{border:0;min-width:0;margin:0;padding:0;display:grid;gap:10px;grid-column:1/-1}
++.line-editor legend{font-size:14px;font-weight:600;padding:0 0 9px}
++.line-editor>div:first-of-type{display:grid;gap:10px}
++.line-editor .line-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(78px,27%) 32px;gap:9px;align-items:center}
++.line-editor .line-item input{min-width:0;box-sizing:border-box;width:100%;padding:11px 12px;line-height:1.4;border-radius:8px;border:1px solid #ccd5e0;font:inherit}
++.line-item input[data-column=amount]{text-align:right;font-variant-numeric:tabular-nums}
++.line-editor input[aria-invalid=true]{outline:2px solid #c83d3d}
++.line-editor .line-item button,.line-editor .line-foot button{background:transparent;border:0;color:var(--lr-ink);padding:5px 7px;cursor:pointer;border-radius:8px;font:inherit;font-weight:590;box-shadow:none}
++.line-editor .line-item button{font-size:20px;color:#686f85}
++.line-editor .line-item button:disabled{opacity:.35;cursor:default}
++.line-editor .line-foot{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:13px 5px 5px 0;border-top:1px solid #dfe3eb}
++.line-editor .line-foot button{background:var(--lr-tint);padding:8px 12px}
++.line-editor output{font-size:17px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--lr-deep)}
++
++.work-row .sr-detail{display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical}
++#action .sr-entry{background:#f6f7fb;padding:16px;border-radius:10px}
++
+
+--- code\agent-v1\server\requirements\space\drafting\draft-compiler.mjs
++++ code\agent-v1\server\requirements\space\drafting\draft-compiler.mjs
+@@ -236 +236 @@
+-        valueType: fieldValueType(input.type, input.unit),
++        valueType: fieldValueType(input.type, input.unit, input.element?.fields),
+@@ -656 +656 @@
+-          else:{op:'literal',valueType,value:valueType.kind==='bool'?false:''}};
++          else:{op:'literal',valueType,value:valueType.kind==='bool'?false:valueType.kind==='list'?[]:''}};
+
+--- code\agent-v1\server\requirements\space\drafting\draft-schema.mjs
++++ code\agent-v1\server\requirements\space\drafting\draft-schema.mjs
+@@ -172,0 +173 @@
++        if(elementField.type==='list')validateDraftTrajectoryStateValue(elementField,item,{path:`${path}/${entryIndex}/${elementField.id}`,label,add,objectId});
+@@ -194 +195 @@
+-      valueType: fieldValueType(field.type, field.unit),
++      valueType: fieldValueType(field.type, field.unit, field.element?.fields??field.element),
+@@ -207 +208 @@
+-    valueType: fieldValueType(field.type, field.unit),
++    valueType: fieldValueType(field.type, field.unit, field.element?.fields??field.element),
+@@ -1211 +1212 @@
+-  const checkField = (field, path, {allowMinimum = true, allowDefault = true, allowSourceIds = true, objectId = '', allowList = true} = {}) => {
++  const checkField = (field, path, {allowMinimum = true, allowDefault = true, allowSourceIds = true, objectId = '', allowList = true, allowLines = true} = {}) => {
+@@ -1227,0 +1229,8 @@
++          // A record can contain one layer of typed line items. The same
++          // field contract is used for the command and its stored result.
++          if(allowLines&&elementField?.type==='list'){
++            const nested=checkField(elementField,elementPath,{allowMinimum:false,allowDefault:false,allowSourceIds:false,allowLines:false,objectId:field.id});
++            if(!nested)return;
++            if(seen.has(nested.id))add('DRAFT_DUPLICATE_ID',field.id,elementPath,'Duplicate list field');
++            seen.add(nested.id);element.push({id:nested.id,name:nested.name,type:nested.type,element:nested.element});return;
++          }
+@@ -1416 +1425 @@
+-          const meta = checkField(field, fieldPath, {allowMinimum: true, allowDefault: false, allowSourceIds: false, allowList: false, objectId: action.id});
++          const meta = checkField(field, fieldPath, {allowMinimum: true, allowDefault: false, allowSourceIds: false, allowLines: false, objectId: action.id});
+@@ -1770 +1779 @@
+-             columns.some(c=>c.id!==summaryField&&!['text','bool'].includes(c.type))||
++             columns.some(c=>c.id!==summaryField&&!['text','bool','list'].includes(c.type))||
+@@ -1903,0 +1913,3 @@
++          if(field.type==='list'){
++            validateDraftTrajectoryStateValue(field,value,{path:`${path}/input/${escapePointer(fieldId)}`,label:'Step input value',add,objectId:step.id});continue;
++          }
+
+--- code\agent-v1\server\requirements\space\hci\business-checks.mjs
++++ code\agent-v1\server\requirements\space\hci\business-checks.mjs
+@@ -252,2 +252,3 @@
+-  const value=field?.valueType.kind==='integer'?947:'Summary';
+-  const examples=[...groups,groups[0]].map((role,i)=>({role,id:'probe'+i,f1:value,f2:'Line '+i}));
++  const lines=submit.inputFields.some(f=>f.id==='add0.f2'&&f.valueType.kind==='list');
++  const value=lines||field?.valueType.kind==='integer'?947:'Summary';
++  const examples=[...groups,groups[0]].map((role,i)=>({role,id:'probe'+i,f1:value,f2:lines?[{name:'A'+i,amount:930},{name:'B'+i,amount:17}]:'Line '+i}));
+@@ -265 +266 @@
+-        verify(row?.f1===value&&row.f2===(complete?example.f2:'')&&row.group===(complete?group:'')&&row.flag1===(complete&&selected),'summary-visibility');
++        verify(row?.f1===value&&same(row.f2,complete?example.f2:lines?[]:'')&&row.group===(complete?group:'')&&row.flag1===(complete&&selected),'summary-visibility');
+
+--- code\agent-v1\server\requirements\space\hci\review-readback.mjs
++++ code\agent-v1\server\requirements\space\hci\review-readback.mjs
+@@ -141 +141 @@
+-          return {id,f1,group:full?name:'',f2:full?f2:'',flag1:full&&flag1};
++          return {id,f1,group:full?name:'',f2:full?f2:Array.isArray(f2)?[]:'',flag1:full&&flag1};
+
+--- code\agent-v1\server\requirements\space\hci\summary-access.mjs
++++ code\agent-v1\server\requirements\space\hci\summary-access.mjs
+@@ -34 +34 @@
+-  const summary=field('f1'),detail=field('f2');
++  const summary=field('f1')??model.presentation?.queryLabels?.['query.work.q0']?.f1??space.presentation?.queryLabels?.['query.work.q0']?.f1,detail=field('f2');
+
+--- code\agent-v1\ui\shared\line-values.js
++++ code\agent-v1\ui\shared\line-values.js
+@@ -0,0 +1,72 @@
++import {toCents,moneyText} from './approval-request.js';
++
++// Decimal amounts always travel as safe integers. A draft retains exactly what
++// was typed until validation. Only the command computes the persisted total.
++export function amountLabel(value,unit){
++  if(unit!=='hundredths'||!Number.isSafeInteger(value))return String(value??'');
++  const raw=moneyText(value);return raw.includes('.')?raw:raw+'.00';
++}
++export function lineValues(items,unit){
++  if(!Array.isArray(items)||!items.length||items.length>256)throw Error('lines');
++  let total=0;
++  const lines=items.map((item,index)=>{
++    const name=item.name.trim(),a=item.amount;
++    const amount=unit==='hundredths'?toCents(a):/^\d+$/u.test(a)?Number(a):NaN;
++    if(!name||!Number.isSafeInteger(amount)||amount<0||!Number.isSafeInteger(total+=amount))throw Object.assign(Error('line'),{index,column:name?'amount':'name'});
++    return {name,amount};
++  });
++  return {lines,total};
++}
++export function lineText(items,unit){
++  return Array.isArray(items)?items.map(item=>`${item.name} · ${amountLabel(item.amount,unit)}`).join('\n'):String(items??'');
++}
++export function visibleSummary(row,unit){
++  return {...row,f1:amountLabel(row.f1,unit),f2:lineText(row.f2,unit)};
++}
++export function lineEditor({items,unit,caption,locale,change=()=>{}}){
++  const tr=(zh,en)=>locale==='zh-CN'?zh:en;
++  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
++  const empty=()=>({name:'',amount:''});
++  const lines=items?.length?items.map(line=>({...line})):[empty()];
++  const frame=node('fieldset',null,'line-editor'),body=node('div'),foot=node('div',null,'line-foot');
++  const total=node('output'),more=node('button',tr('添加一项','Add item'));
++  more.type='button';total.setAttribute('aria-live','polite');foot.append(more,total);
++  const title=node('legend',caption);
++  frame.append(title,body,foot);
++  const update=()=>{
++    let n;try{n=lineValues(lines,unit).total;}catch{n=null;}
++    total.textContent=tr('合计 ','Total ')+(n==null?'—':amountLabel(n,unit));
++    more.disabled=lines.length>=256;
++  };
++  const save=()=>{update();change(lines.map(line=>({...line})));};
++  function draw(focus){
++    body.replaceChildren();
++    for(const [i,item] of lines.entries()){
++      const row=node('div',null,'line-item');
++      for(const key of ['name','amount']){
++        const input=node('input'),number=key==='amount';input.type='text';input.required=true;
++        input.dataset.column=key;input.autocomplete='off';input.value=item[key]??'';
++        input.placeholder=number?unit==='hundredths'?'0.00':'0':tr('项目名称','Item');
++        const label=number?tr('数值','Amount'):tr('项目名称','Item');
++        input.setAttribute('aria-label',tr(`第 ${i+1} 项${label}`,`${label} ${i+1}`));
++        if(number)input.inputMode=unit==='hundredths'?'decimal':'numeric';
++        input.addEventListener('input',()=>{input.removeAttribute('aria-invalid');item[key]=input.value;save();});row.append(input);
++      }
++      const remove=node('button','×');remove.type='button';remove.disabled=lines.length===1;
++      remove.setAttribute('aria-label',tr(`删除第 ${i+1} 项`,`Remove item ${i+1}`));
++      remove.onclick=()=>{lines.splice(i,1);save();draw(Math.min(i,lines.length-1));};row.append(remove);body.append(row);
++    }
++    if(focus!=null)body.children[focus].querySelector('input').focus();update();
++  }
++  more.onclick=()=>{lines.push(empty());save();draw(lines.length-1);};draw();
++  const read=()=>{try{return lineValues(lines,unit).lines;}catch(error){
++    const invalid=body.children[error.index]?.querySelector(`[data-column="${error.column}"]`);
++    invalid?.setAttribute('aria-invalid','true');invalid?.focus();
++    throw Error(unit==='hundredths'?tr('请填写项目名称和非负数值，最多保留两位小数。','Enter a name and a nonnegative value with up to two decimal places.'):
++      tr('请填写项目名称和非负整数。','Enter a name and a nonnegative whole number.'));
++  }};
++  return {frame,read};
++}
++export function lineEditorSource(){
++  return [toCents,moneyText,amountLabel,lineValues,lineText,visibleSummary,lineEditor].join('\n');
++}

@@ -1,0 +1,319 @@
+{
+  "schema": "aisep-requirements-modeling-declarations/1",
+  "draft": {
+    "schema": "aisep-rdl-space-draft/1",
+    "title": "Community used-clothing recycling local system",
+    "scope": {
+      "description": "A local system for a small community used-clothing recycling team that connects inbound weighing, batch sorting by grade, sales outbound, receivables, and full payment."
+    },
+    "notes": [
+      "Grade literals: accepted and stored values are exactly \"A级成衣\", \"B级布料\", and \"C级杂料\". Sales input `input.sales.gradeCategory` persists verbatim in `outboundOrders.gradeCategory`. Map these values respectively to `field.ops.gradeAStockKg`, `field.ops.gradeBStockKg`, and `field.ops.gradeCStockKg`; no other aliases are accepted.",
+      "All weight fields are integer kilograms with unit \"kg\". Net weight is gross weight minus tare weight. Receivable amount equals outboundWeightKg multiplied by unitPricePerKg; unit price uses \"price/kg\" and receivable amount uses \"price\". Sorting loss is the batch net weight minus all three grade outputs, and the 5% limit is compared exactly without rounding.",
+      "Lifecycle encodings: receipt `stockedIn`, `cancelled`, and `sorted` are booleans that become true only when the corresponding event occurs, starting false on creation. Outbound `paidInFull` is true only after one complete settlement. Grade stock balances start at 0; the sales issue action rejects an outbound weight above the selected grade balance before changing state.",
+      "Role boundaries are operational proposals mapping the three source-named user roles to the workflow: collector performs inbound weighing, stock-in, and pre-stock-in cancellation; sorter performs batch sorting; administrator/finance issues downstream sales outbound orders and performs the single full receivable collection.",
+      "System-generated stable keys `receiptId`, `sortingId`, and `orderId` identify saved records. Sorting records link to the source batch through `receiptId`; callers do not re-enter stored receipt weights when sorting or settling linked records."
+    ],
+    "entities": [
+      {
+        "id": "entity.recyclingOperations",
+        "name": "Recycling operations",
+        "fields": [
+          {
+            "id": "field.ops.receipts",
+            "name": "Inbound receipts",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {"id": "receiptId", "name": "Receipt identifier", "type": "text"},
+                {"id": "grossWeightKg", "name": "Gross weight in kilograms", "type": "integer", "unit": "kg"},
+                {"id": "tareWeightKg", "name": "Tare weight in kilograms", "type": "integer", "unit": "kg"},
+                {"id": "netWeightKg", "name": "Net weight in kilograms", "type": "integer", "unit": "kg"},
+                {"id": "stockedIn", "name": "Stock-in completed", "type": "bool"},
+                {"id": "cancelled", "name": "Inbound receipt cancelled", "type": "bool"},
+                {"id": "sorted", "name": "Batch sorting completed", "type": "bool"}
+              ]
+            }
+          },
+          {
+            "id": "field.ops.sortings",
+            "name": "Batch sorting records",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {"id": "sortingId", "name": "Sorting record identifier", "type": "text"},
+                {"id": "receiptId", "name": "Linked inbound receipt identifier", "type": "text"},
+                {"id": "gradeAWeightKg", "name": "Grade A output weight in kilograms", "type": "integer", "unit": "kg"},
+                {"id": "gradeBWeightKg", "name": "Grade B output weight in kilograms", "type": "integer", "unit": "kg"},
+                {"id": "gradeCWeightKg", "name": "Grade C output weight in kilograms", "type": "integer", "unit": "kg"},
+                {"id": "lossWeightKg", "name": "Sorting loss in kilograms", "type": "integer", "unit": "kg"}
+              ]
+            }
+          },
+          {
+            "id": "field.ops.outboundOrders",
+            "name": "Sales outbound orders and receivables",
+            "type": "list",
+            "default": [],
+            "element": {
+              "fields": [
+                {"id": "orderId", "name": "Outbound order identifier", "type": "text"},
+                {"id": "gradeCategory", "name": "Sold grade category", "type": "text"},
+                {"id": "outboundWeightKg", "name": "Outbound weight in kilograms", "type": "integer", "unit": "kg"},
+                {"id": "unitPricePerKg", "name": "Sale unit price per kilogram", "type": "integer", "unit": "price/kg"},
+                {"id": "receivableAmount", "name": "Receivable amount", "type": "integer", "unit": "price"},
+                {"id": "paidInFull", "name": "Receivable paid in full", "type": "bool"}
+              ]
+            }
+          },
+          {
+            "id": "field.ops.gradeAStockKg",
+            "name": "Grade A stock in kilograms",
+            "type": "integer",
+            "unit": "kg",
+            "default": 0
+          },
+          {
+            "id": "field.ops.gradeBStockKg",
+            "name": "Grade B stock in kilograms",
+            "type": "integer",
+            "unit": "kg",
+            "default": 0
+          },
+          {
+            "id": "field.ops.gradeCStockKg",
+            "name": "Grade C stock in kilograms",
+            "type": "integer",
+            "unit": "kg",
+            "default": 0
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {"id": "role.collector", "name": "Collector"},
+      {"id": "role.sorter", "name": "Sorter"},
+      {"id": "role.adminFinance", "name": "Administrator and finance"}
+    ],
+    "holes": [],
+    "actions": [],
+    "queries": [],
+    "invariants": [],
+    "scenarios": [],
+    "clauseKinds": [
+      {
+        "kind": "goal",
+        "targetStage": "system",
+        "interpretation": "Build a local small system for the community used-clothing recycling team that connects receiving, sorting, and selling to downstream buyers instead of relying on paper-based steps.",
+        "objectRefs": [
+          "goal.main",
+          "entity.recyclingOperations",
+          "action.inbound.receiveWeigh",
+          "action.sorting.sortBatch",
+          "action.sales.issueOutbound"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "The system is used by the collector, the sorter, and the administrator/finance role.",
+        "objectRefs": [
+          "role.collector",
+          "role.sorter",
+          "role.adminFinance"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "All weight quantities are measured in kilograms. Inventory distinguishes Grade A ready-to-wear (\"A级成衣\"), Grade B fabric (\"B级布料\"), and Grade C miscellaneous material (\"C级杂料\"). The system starts with empty stock, and a unit price is entered at the time of sale.",
+        "objectRefs": [
+          "field.ops.gradeAStockKg",
+          "field.ops.gradeBStockKg",
+          "field.ops.gradeCStockKg",
+          "action.sales.issueOutbound"
+        ]
+      },
+      {
+        "kind": "policy",
+        "targetStage": "behavior",
+        "interpretation": "Sorting is not fixed-consumption production: do not impose a fixed input-to-output consumption ratio or a fixed yield.",
+        "objectRefs": [
+          "action.sorting.sortBatch",
+          "invariant.sorting.noOverSort",
+          "invariant.sorting.maxLossFivePercent",
+          "field.ops.sortings"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "At inbound weighing, net weight is calculated as gross weight minus tare weight in kilograms. An inbound receipt may be cancelled before it is stocked in.",
+        "objectRefs": [
+          "action.inbound.receiveWeigh",
+          "action.inbound.stockIn",
+          "action.inbound.cancelBeforeStockIn",
+          "invariant.inbound.netWeightCalculation",
+          "field.ops.receipts"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "After sorting a batch, add the recorded output for each grade to the corresponding grade inventory. Sorting must not allocate more total weight than the batch provides, and sorting loss must not exceed 5%.",
+        "objectRefs": [
+          "action.sorting.sortBatch",
+          "field.ops.gradeAStockKg",
+          "field.ops.gradeBStockKg",
+          "field.ops.gradeCStockKg",
+          "invariant.sorting.noOverSort",
+          "invariant.sorting.maxLossFivePercent",
+          "invariant.inventory.stockFromSortAndOutbound"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "Inventory is deducted only when a sales outbound order is issued, and a sales outbound order must be rejected if it would oversell the available grade stock.",
+        "objectRefs": [
+          "action.sales.issueOutbound",
+          "field.ops.gradeAStockKg",
+          "field.ops.gradeBStockKg",
+          "field.ops.gradeCStockKg",
+          "scenario.sales.rejectOversell",
+          "invariant.inventory.stockFromSortAndOutbound"
+        ]
+      },
+      {
+        "kind": "behavior",
+        "targetStage": "behavior",
+        "interpretation": "After outbound, a receivable is created as the outbound weight multiplied by the sale unit price. Finance collects the receivable in one full payment, with no installments or partial settlement.",
+        "objectRefs": [
+          "action.sales.issueOutbound",
+          "action.finance.collectFullPayment",
+          "invariant.sales.receivableCalculation",
+          "field.ops.outboundOrders",
+          "scenario.finance.unauthorizedAndRepeatPaymentDenied"
+        ]
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "unit.inbound",
+      "actionIds": [
+        "action.inbound.receiveWeigh",
+        "action.inbound.stockIn",
+        "action.inbound.cancelBeforeStockIn"
+      ],
+      "queryIds": [
+        "query.inbound.receiptList"
+      ],
+      "dependsOn": [],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.18",
+        "clause.source.user.intakeAnswers.18.50",
+        "clause.source.user.intakeAnswers.60.79"
+      ]
+    },
+    {
+      "id": "unit.sorting",
+      "actionIds": [
+        "action.sorting.sortBatch"
+      ],
+      "queryIds": [
+        "query.sorting.batchHistory",
+        "query.inventory.gradeBalances"
+      ],
+      "dependsOn": [
+        "unit.inbound"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.18",
+        "clause.source.user.intakeAnswers.18.50",
+        "clause.source.user.intakeAnswers.50.59",
+        "clause.source.user.intakeAnswers.79.103"
+      ]
+    },
+    {
+      "id": "unit.sales",
+      "actionIds": [
+        "action.sales.issueOutbound"
+      ],
+      "queryIds": [
+        "query.sales.outboundReceivables"
+      ],
+      "dependsOn": [
+        "unit.sorting"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.18",
+        "clause.source.user.intakeAnswers.18.50",
+        "clause.source.user.intakeAnswers.103.119",
+        "clause.source.user.intakeAnswers.120.143"
+      ]
+    },
+    {
+      "id": "unit.finance",
+      "actionIds": [
+        "action.finance.collectFullPayment"
+      ],
+      "queryIds": [
+        "query.finance.outstandingReceivables"
+      ],
+      "dependsOn": [
+        "unit.sales"
+      ],
+      "clauseIds": [
+        "clause.source.user.intakeAnswers.0.18",
+        "clause.source.user.intakeAnswers.120.143"
+      ]
+    }
+  ],
+  "propertyUnits": [
+    {
+      "id": "property.unit.inboundSorting",
+      "invariantIds": [
+        "invariant.inbound.netWeightCalculation",
+        "invariant.sorting.noOverSort",
+        "invariant.sorting.maxLossFivePercent",
+        "invariant.inventory.stockFromSortAndOutbound"
+      ],
+      "scenarioIds": [
+        "scenario.workflow.fullSuccess",
+        "scenario.inbound.cancelBeforeStockInOnly",
+        "scenario.sorting.rejectOversortAndExcessLoss"
+      ],
+      "clauseIds": [
+        "clause.source.user.1.0.48",
+        "clause.source.user.intakeAnswers.0.18",
+        "clause.source.user.intakeAnswers.18.50",
+        "clause.source.user.intakeAnswers.50.59",
+        "clause.source.user.intakeAnswers.60.79",
+        "clause.source.user.intakeAnswers.79.103",
+        "clause.source.user.intakeAnswers.103.119",
+        "clause.source.user.intakeAnswers.120.143"
+      ]
+    },
+    {
+      "id": "property.unit.salesFinance",
+      "invariantIds": [
+        "invariant.sales.receivableCalculation"
+      ],
+      "scenarioIds": [
+        "scenario.sales.rejectOversell",
+        "scenario.finance.unauthorizedAndRepeatPaymentDenied"
+      ],
+      "clauseIds": [
+        "clause.source.user.intakeAnswers.0.18",
+        "clause.source.user.intakeAnswers.18.50",
+        "clause.source.user.intakeAnswers.103.119",
+        "clause.source.user.intakeAnswers.120.143"
+      ]
+    }
+  ]
+}

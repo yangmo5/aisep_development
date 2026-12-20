@@ -96,7 +96,14 @@ export function compileContract(contract) {
     if (r.input) fields(r.input, `${r.id}.input`);
   }
   for (const scenario of scenarios) {
-    for (const id of Object.keys(scenario.initial ?? {})) entity(id, `${scenario.id}.initial`);
+    for (const [id, rows] of Object.entries(scenario.initial ?? {})) {
+      const path = `${scenario.id}.initial.${id}`;
+      const columns = [...entity(id, path).fields, ...systemFields.map(f => ({ ...f, required: true }))];
+      for (const row of rows) {
+        requireAt(Object.keys(row).length === columns.length && row._id > 0 && row._rev > 0, path);
+        for (const f of columns) requireAt(Object.hasOwn(row, f.id) && validValue(f, row[f.id]), `${path}.${f.id}`);
+      }
+    }
     for (const step of scenario.steps) {
       requireAt(step.actor.roles.every(id => roles.includes(id)), `${scenario.id}.actor`);
       requireAt(step.command ? !('id' in step) && commands.some(c => c.id === step.command)

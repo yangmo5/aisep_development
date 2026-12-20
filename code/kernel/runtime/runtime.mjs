@@ -40,11 +40,27 @@ function compare(order) {
   };
 }
 
-export function openKernel(raw, { filename = ':memory:', now = () => new Date().toISOString() } = {}) {
+export function openKernel(raw, { filename = ':memory:', scenarioId, now = () => new Date().toISOString() } = {}) {
   const contract = structuredClone(raw);
   const { entities, commands, queries, invariants } = compileContract(contract);
+  const scenario = contract.scenarios.find(s => s.id === scenarioId);
+  if (scenarioId !== undefined && (!scenario || filename !== ':memory:')) throw new Error('Invalid replay context');
   const store = openStorage(contract, filename);
   const clock = () => typeof now === 'function' ? now() : now;
+  if (scenario?.initial) {
+    try {
+      store.transaction(() => {
+        for (const [name, rows] of Object.entries(scenario.initial)) {
+          for (const row of rows) store.write('insert', name, undefined, row);
+        }
+        const ctx = { state: store.snapshot(), actor: scenario.steps[0].actor, now: clock() };
+        for (const invariant of invariants) if (!invariant.check(ctx)) deny('INVARIANT', invariant.id);
+      }, { write: true });
+    } catch (error) {
+      store.close();
+      throw error;
+    }
+  }
   function context(op, actor, rawInput) {
     const input = inputs(op, rawInput);
     if (!authorized(op, actor)) deny('ROLE', op.id);

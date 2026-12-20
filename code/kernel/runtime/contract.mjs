@@ -1,0 +1,151 @@
+import schema from './contract.schema.json' with { type: 'json' };
+import { compileExpression, fieldType, systemFields } from './expression.mjs';
+
+function requireAt(ok, path) {
+  if (!ok) throw Object.assign(new TypeError(`Invalid contract at ${path}`), { code: 'CONTRACT', path });
+}
+
+// Exactly the vocabulary in contract.schema.json. Cross-references are bound separately.
+function shape(spec, value, path) {
+  if (spec.$ref) return shape(schema.$defs[spec.$ref.slice(8)], value, path);
+  if ('const' in spec) requireAt(value === spec.const, path);
+  if (spec.enum) requireAt(spec.enum.includes(value), path);
+  if (!spec.type) return;
+  const type = value === null ? 'null' : Array.isArray(value) ? 'array' : Number.isSafeInteger(value) ? 'integer' : typeof value;
+  requireAt([spec.type].flat().includes(type), path);
+  if (spec.pattern) requireAt(new RegExp(spec.pattern, 'u').test(value), path);
+  if ('minimum' in spec) requireAt(value >= spec.minimum, path);
+  if (type === 'array') {
+    requireAt(value.length >= (spec.minItems ?? 0), path);
+    if (spec.uniqueItems) requireAt(new Set(value).size === value.length, path);
+    for (const [i, item] of value.entries()) shape(spec.prefixItems?.[i] ?? spec.items, item, `${path}[${i}]`);
+  }
+  if (type === 'object') {
+    for (const key of spec.required ?? []) requireAt(Object.hasOwn(value, key), `${path}.${key}`);
+    if (spec.oneOf) {
+      const matches = spec.oneOf.filter(s => s.required.every(key => Object.hasOwn(value, key)));
+      requireAt(matches.length === 1, path);
+    }
+    for (const [key, item] of Object.entries(value)) {
+      const child = Object.hasOwn(spec.properties ?? {}, key) ? spec.properties[key] : spec.additionalProperties;
+      requireAt(child, `${path}.${key}`);
+      shape(child, item, `${path}.${key}`);
+    }
+  }
+}
+
+export function validateContract(contract) {
+  compileContract(contract);
+  return contract;
+}
+
+export function validValue(field, value) {
+  if (value === null) return !field.required;
+  if (typeof value !== fieldType(field)) return false;
+  switch (field.type) {
+    case 'integer': return Number.isSafeInteger(value) && !(value < field.min || value > field.max);
+    case 'boolean': return true;
+    case 'text': return !([...value].length > field.maxLength);
+    case 'enum': return field.values.includes(value);
+    case 'actor': return Boolean(value.trim());
+    case 'time': return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value)
+      && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value.replace(/(\d\d:\d\d:\d\d)Z$/, '$1.000Z');
+    default: return field.type.startsWith('ref(') && Number.isSafeInteger(value) && value > 0;
+  }
+}
+
+function unique(items, path) {
+  requireAt(new Set(items.map(item => item.id.toLowerCase())).size === items.length, path);
+}
+function expression(ast, scope, path, expected) {
+  try {
+    return compileExpression(ast, scope, expected);
+  } catch (error) {
+    throw Object.assign(error, { path });
+  }
+}
+
+export function compileContract(contract) {
+  shape(schema, contract, '$');
+  const { entities, roles, sources, commands, queries, invariants, scenarios, gaps } = contract;
+  const base = { entities, roles };
+  for (const [name, items] of Object.entries({ entities, sources, commands, queries, invariants, scenarios })) unique(items, name);
+  const entity = (id, path) => {
+    const match = entities.find(e => e.id === id);
+    requireAt(match, path);
+    return match;
+  };
+  function fields(items, path) {
+    unique(items, path);
+    for (const f of items) {
+      const at = `${path}.${f.id}`;
+      if (f.type.startsWith('ref(')) entity(f.type.slice(4, -1), at);
+      requireAt((f.type === 'enum') === Boolean(f.values), at);
+      requireAt(f.type === 'text' || !('maxLength' in f), at);
+      requireAt(f.type === 'integer' || !('min' in f || 'max' in f), at);
+      requireAt(!(f.min > f.max) && (!('default' in f) || validValue(f, f.default)), at);
+    }
+  }
+  for (const e of entities) {
+    requireAt(!/^sqlite_/i.test(e.id), e.id);
+    fields(e.fields, e.id);
+  }
+  for (const r of [...commands, ...queries, ...invariants, ...scenarios, ...gaps]) {
+    requireAt(r.sources.every(id => sources.some(s => s.id === id)), `${r.id ?? 'gaps'}.sources`);
+    if (r.roles) requireAt(r.roles.every(id => roles.includes(id)), `${r.id}.roles`);
+    if (r.input) fields(r.input, `${r.id}.input`);
+  }
+  for (const scenario of scenarios) {
+    for (const id of Object.keys(scenario.initial ?? {})) entity(id, `${scenario.id}.initial`);
+    for (const step of scenario.steps) {
+      requireAt(step.actor.roles.every(id => roles.includes(id)), `${scenario.id}.actor`);
+      requireAt(step.command ? !('id' in step) && commands.some(c => c.id === step.command)
+        : queries.some(q => q.id === step.query), `${scenario.id}.steps`);
+    }
+  }
+
+  function bindQuery(q) {
+    const columns = [...entity(q.entity, q.id).fields, ...systemFields];
+    for (const name of [...q.fields, ...(q.order ?? []).map(o => o.field)]) {
+      requireAt(columns.some(f => f.id === name), `${q.id}.${name}`);
+    }
+    const scope = { ...base, input: q.input ?? [], row: q.entity };
+    return { ...q, input: scope.input, where: expression(q.where, scope, `${q.id}.where`, 'boolean').read };
+  }
+  function bindCommand(c) {
+    const { id, input, target } = c;
+    const scope = { ...base, input, row: target?.entity };
+    if (target) {
+      entity(target.entity, `${id}.target`);
+      const key = input.find(f => f.id === target.by);
+      requireAt(key?.required && ['integer', `ref(${target.entity})`].includes(key.type), `${id}.target.by`);
+    }
+    for (const ref of c.modifies) {
+      const [name, key] = ref.split('.');
+      requireAt(entity(name, id).fields.some(f => f.id === key), `${id}.modifies`);
+    }
+    const guard = expression(c.guard, scope, `${id}.guard`, 'boolean').read;
+    const effects = c.effects?.map((effect, i) => {
+      const path = `${id}.effects[${i}]`;
+      const fields = entity(effect.entity, path).fields;
+      if (effect.op !== 'insert') requireAt(target?.entity === effect.entity, path);
+      if (effect.op === 'delete') requireAt(!effect.set, path);
+      else requireAt(effect.set && (effect.op === 'insert' || Object.keys(effect.set).length), path);
+      const set = Object.entries(effect.set ?? {}).map(([key, ast]) => {
+        const field = fields.find(f => f.id === key);
+        requireAt(field, `${path}.${key}`);
+        const value = expression(ast, scope, `${path}.${key}`);
+        requireAt(value.type === fieldType(field) || value.type === 'attr' || (value.type === 'null' && !field.required), `${path}.${key}`);
+        return [key, value.read];
+      });
+      return { ...effect, set };
+    });
+    const after = { ...scope, row: target?.entity ?? effects?.at(-1).entity };
+    const ensures = c.ensures.map((ast, i) => expression(ast, after, `${id}.ensures[${i}]`, 'boolean').read);
+    return { ...c, effects, guard, ensures };
+  }
+  return {
+    entities, commands: commands.map(bindCommand), queries: queries.map(bindQuery),
+    invariants: invariants.map(r => ({ id: r.id, check: expression(r.check, base, `${r.id}.check`, 'boolean').read })),
+  };
+}

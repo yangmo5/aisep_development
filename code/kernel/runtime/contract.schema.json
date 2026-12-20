@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "rdl-k/1",
+  "type": "object", "additionalProperties": false,
+  "required": ["version", "roles", "entities", "commands", "queries", "invariants", "scenarios", "gaps", "sources"],
+  "properties": {
+    "version": { "const": "rdl-k/1" },
+    "roles": { "$ref": "#/$defs/ids" },
+    "entities": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/entity" } },
+    "commands": { "type": "array", "items": { "$ref": "#/$defs/command" } },
+    "queries": { "type": "array", "items": { "$ref": "#/$defs/query" } },
+    "invariants": { "type": "array", "items": { "$ref": "#/$defs/invariant" } },
+    "scenarios": { "type": "array", "items": { "$ref": "#/$defs/scenario" } },
+    "gaps": { "type": "array", "items": { "$ref": "#/$defs/gap" } },
+    "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/source" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
+    "ids": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
+    "text": { "type": "string", "pattern": "\\S" },
+    "source": {
+      "type": "object", "additionalProperties": false, "required": ["id", "text"],
+      "properties": { "id": { "$ref": "#/$defs/id" }, "text": { "$ref": "#/$defs/text" } }
+    },
+    "gap": {
+      "type": "object", "additionalProperties": false, "required": ["text", "sources"],
+      "properties": { "text": { "$ref": "#/$defs/text" }, "sources": { "$ref": "#/$defs/ids" } }
+    },
+    "value": { "type": ["string", "integer", "boolean", "null"] },
+    "record": { "type": "object", "additionalProperties": { "$ref": "#/$defs/value" } },
+    "rows": { "type": "array", "items": { "$ref": "#/$defs/record" } },
+    "expr": {
+      "type": ["string", "integer", "boolean", "null", "array"], "minItems": 1,
+      "prefixItems": [{ "enum": ["row", "input", "actor.id", "actor.hasRole", "actor.attr", "now", "eq", "ne", "lt", "lte", "gt", "gte", "and", "or", "not", "add", "sub", "mul", "div", "mod", "min", "max", "if", "in", "count", "sum", "exists", "len"] }],
+      "items": { "$ref": "#/$defs/expr" }
+    },
+    "field": {
+      "type": "object", "additionalProperties": false, "required": ["id", "type"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "type": "string", "pattern": "^(text|integer|boolean|enum|time|actor|ref\\([A-Za-z][A-Za-z0-9_]*\\))$" },
+        "values": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/text" } },
+        "required": { "type": "boolean" }, "default": { "$ref": "#/$defs/value" },
+        "maxLength": { "type": "integer", "minimum": 0 }, "min": { "type": "integer" }, "max": { "type": "integer" }
+      }
+    },
+    "inputs": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+    "entity": {
+      "type": "object", "additionalProperties": false, "required": ["id", "fields"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "fields": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/field" } }
+      }
+    },
+    "target": {
+      "type": "object", "additionalProperties": false, "required": ["entity", "by"],
+      "properties": { "entity": { "$ref": "#/$defs/id" }, "by": { "$ref": "#/$defs/id" } }
+    },
+    "effect": {
+      "type": "object", "additionalProperties": false, "required": ["op", "entity"],
+      "properties": {
+        "op": { "enum": ["insert", "update", "delete"] }, "entity": { "$ref": "#/$defs/id" },
+        "set": { "type": "object", "additionalProperties": { "$ref": "#/$defs/expr" } }
+      }
+    },
+    "impl": {
+      "type": "object", "additionalProperties": false, "required": ["extern"],
+      "properties": { "extern": { "$ref": "#/$defs/id" } }
+    },
+    "command": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "sources", "roles", "input", "guard", "modifies", "ensures"],
+      "oneOf": [{ "required": ["effects"] }, { "required": ["impl"] }],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" }, "sources": { "$ref": "#/$defs/ids" }, "roles": { "$ref": "#/$defs/ids" },
+        "input": { "$ref": "#/$defs/inputs" }, "target": { "$ref": "#/$defs/target" }, "guard": { "$ref": "#/$defs/expr" },
+        "effects": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/effect" } }, "impl": { "$ref": "#/$defs/impl" },
+        "modifies": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*\\.[A-Za-z][A-Za-z0-9_]*$" } },
+        "ensures": { "type": "array", "items": { "$ref": "#/$defs/expr" } }
+      }
+    },
+    "order": {
+      "type": "object", "additionalProperties": false, "required": ["field", "direction"],
+      "properties": { "field": { "$ref": "#/$defs/text" }, "direction": { "enum": ["asc", "desc"] } }
+    },
+    "query": {
+      "type": "object", "additionalProperties": false, "required": ["id", "sources", "roles", "entity", "where", "fields"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" }, "sources": { "$ref": "#/$defs/ids" }, "roles": { "$ref": "#/$defs/ids" },
+        "entity": { "$ref": "#/$defs/id" }, "input": { "$ref": "#/$defs/inputs" }, "where": { "$ref": "#/$defs/expr" },
+        "fields": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/text" } },
+        "order": { "type": "array", "items": { "$ref": "#/$defs/order" } }, "limit": { "type": "integer", "minimum": 1 },
+        "impl": { "$ref": "#/$defs/impl" }
+      }
+    },
+    "invariant": {
+      "type": "object", "additionalProperties": false, "required": ["id", "sources", "check"],
+      "properties": { "id": { "$ref": "#/$defs/id" }, "sources": { "$ref": "#/$defs/ids" }, "check": { "$ref": "#/$defs/expr" } }
+    },
+    "actor": {
+      "type": "object", "additionalProperties": false, "required": ["id", "roles"],
+      "properties": { "id": { "$ref": "#/$defs/text" }, "roles": { "$ref": "#/$defs/ids" }, "attrs": { "$ref": "#/$defs/record" } }
+    },
+    "result": {
+      "type": "object", "additionalProperties": false, "required": ["status"],
+      "properties": {
+        "status": { "enum": ["ok", "denied", "invalid", "error"] }, "id": { "type": "integer" }, "rows": { "$ref": "#/$defs/rows" },
+        "code": { "$ref": "#/$defs/text" }, "ruleId": { "$ref": "#/$defs/id" }
+      }
+    },
+    "step": {
+      "type": "object", "additionalProperties": false, "required": ["actor", "expect"],
+      "oneOf": [{ "required": ["command"] }, { "required": ["query"] }],
+      "properties": {
+        "actor": { "$ref": "#/$defs/actor" }, "input": { "$ref": "#/$defs/record" }, "id": { "type": "integer" },
+        "command": { "$ref": "#/$defs/id" }, "query": { "$ref": "#/$defs/id" }, "expect": { "$ref": "#/$defs/result" }
+      }
+    },
+    "scenario": {
+      "type": "object", "additionalProperties": false, "required": ["id", "sources", "steps"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" }, "sources": { "$ref": "#/$defs/ids" },
+        "initial": { "type": "object", "additionalProperties": { "$ref": "#/$defs/rows" } },
+        "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } }
+      }
+    }
+  }
+}

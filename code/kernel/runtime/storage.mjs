@@ -1,0 +1,119 @@
+import { createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { fieldType } from './expression.mjs';
+
+function digest(value) {
+  const json = JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+  return createHash('sha256').update(json).digest('hex');
+}
+
+// All identifiers come from the validated schema. Only bound parameters carry data.
+const quote = name => `"${name}"`;
+const sqlValue = v => typeof v === 'boolean' ? Number(v) : v;
+function column(f) {
+  const ref = f.type.startsWith('ref(') ? ` REFERENCES ${quote(f.type.slice(4, -1))}(_id) DEFERRABLE INITIALLY DEFERRED` : '';
+  return `${quote(f.id)} ${fieldType(f) === 'string' ? 'TEXT' : 'INTEGER'}${ref}`;
+}
+
+function migrate(db, { entities, version }, hash) {
+  const layout = digest(entities);
+  const revision = db.prepare('PRAGMA user_version').get().user_version;
+  if (revision === 0) {
+    db.exec(`CREATE TABLE _meta(version TEXT, hash TEXT, layout TEXT) STRICT;
+      CREATE TABLE _requests(actor TEXT, op TEXT, key TEXT, input TEXT, result TEXT, PRIMARY KEY(actor,op,key)) STRICT;`);
+    db.prepare('INSERT INTO _meta VALUES(?,?,?)').run(version, hash, layout);
+    for (const e of entities) {
+      db.exec(`CREATE TABLE ${quote(e.id)} (
+        _id INTEGER PRIMARY KEY AUTOINCREMENT, _rev INTEGER NOT NULL, _createdAt TEXT NOT NULL, _createdBy TEXT NOT NULL,
+        ${e.fields.map(column).join(', ')}
+      ) STRICT`);
+    }
+    db.exec('PRAGMA user_version = 1');
+  } else {
+    const meta = db.prepare('SELECT * FROM _meta').get();
+    if (revision !== 1 || meta.version !== version || meta.layout !== layout) throw new Error('Migration required');
+    if (meta.hash !== hash) db.prepare('UPDATE _meta SET hash=?').run(hash);
+  }
+}
+
+// Capture the SQL writes, including repeated updates and side effects on other core tables.
+// The log lives on this connection only, in the same transaction as the business rows.
+function installAudit(db, entities) {
+  db.exec('CREATE TEMP TABLE _writes (field TEXT)');
+  for (const { id, fields } of entities) {
+    const note = f => `INSERT INTO _writes VALUES ('${id}.${f.id}');`;
+    for (const event of ['INSERT', 'DELETE']) {
+      db.exec(`CREATE TEMP TRIGGER "${id}.${event}" AFTER ${event} ON ${quote(id)} BEGIN ${fields.map(note).join(' ')} END`);
+    }
+    // Updates can advance the revision once. Identity, creation time and creator are immutable.
+    db.exec(`CREATE TEMP TRIGGER "${id}.system" AFTER UPDATE ON ${quote(id)}
+      WHEN NEW._id IS NOT OLD._id OR NEW._createdAt IS NOT OLD._createdAt
+        OR NEW._createdBy IS NOT OLD._createdBy OR NEW._rev IS NOT OLD._rev + 1
+      BEGIN INSERT INTO _writes VALUES ('${id}._system'); END`);
+    for (const f of fields) {
+      db.exec(`CREATE TEMP TRIGGER "${id}.set.${f.id}" AFTER UPDATE OF ${quote(f.id)} ON ${quote(id)} BEGIN ${note(f)} END`);
+    }
+  }
+}
+
+export function openStorage(contract, filename) {
+  const hash = digest(contract);
+  const db = new DatabaseSync(filename, { timeout: 5000 });
+  function transaction(fn, { write = false, probe = false } = {}) {
+    db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
+    try {
+      const result = fn();
+      db.exec(probe ? 'ROLLBACK' : 'COMMIT');
+      return result;
+    } catch (error) {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  try {
+    transaction(() => {
+      migrate(db, contract, hash);
+      installAudit(db, contract.entities);
+    }, { write: true });
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  function snapshot() {
+    if (db.prepare('SELECT hash FROM _meta').get().hash !== hash) throw new Error('Stale contract');
+    return Object.fromEntries(contract.entities.map(({ id, fields }) => {
+      const rows = db.prepare(`SELECT * FROM ${quote(id)} ORDER BY _id`).all();
+      for (const row of rows) {
+        for (const f of fields) {
+          if (f.type === 'boolean' && [0, 1].includes(row[f.id])) row[f.id] = Boolean(row[f.id]);
+        }
+      }
+      return [id, rows];
+    }));
+  }
+  function write(op, entity, id, values) {
+    const table = quote(entity), keys = Object.keys(values).map(quote), args = Object.values(values).map(sqlValue);
+    if (op === 'insert') {
+      const sql = `INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`;
+      return db.prepare(sql).run(...args).lastInsertRowid;
+    }
+    const sql = op === 'delete' ? `DELETE FROM ${table} WHERE _id=?`
+      : `UPDATE ${table} SET ${keys.map(k => `${k}=?`).join(',')}, _rev=_rev+1 WHERE _id=?`;
+    const { changes } = db.prepare(sql).run(...args, id);
+    if (changes !== 1) throw new Error('Expected one row');
+    return id;
+  }
+  return {
+    transaction, snapshot, write, close: () => db.close(),
+    clearWrites: () => db.exec('DELETE FROM _writes'),
+    writes: () => db.prepare('SELECT DISTINCT field FROM _writes').all().map(r => r.field),
+    validRefs: () => !db.prepare('PRAGMA foreign_key_check').get(),
+    lookup(actor, op, key) {
+      return db.prepare('SELECT input, result FROM _requests WHERE actor=? AND op=? AND key=?').get(actor, op, key);
+    },
+    remember(actor, op, key, input, result) {
+      db.prepare('INSERT INTO _requests VALUES(?,?,?,?,?)').run(actor, op, key, JSON.stringify(input), JSON.stringify(result));
+    },
+  };
+}

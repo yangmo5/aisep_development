@@ -1,0 +1,147 @@
+{
+  "version": "rdl-k/1",
+  "roles": ["student","teacher","outside"],
+  "sources": [
+    {"id":"public","text":"我想做一个轻量的留言板软件。任何人都能发，所有人立即可见。"},
+    {"id":"class","text":"我们班用的，只有班里的人能进。作者可以删自己的留言，不能删别人的。"},
+    {"id":"review","text":"学生和老师都可以发，都得老师审过全班才能看到。作者自己能看到待审的。"},
+    {"id":"change","text":"老师以后发的就直接让全班看吧。现在排队的照旧，学生的也照旧。"}
+  ],
+  "entities": [
+    {
+      "id": "message",
+      "fields": [
+        {"id":"body","type":"text","required":true},
+        {"id":"status","type":"enum","values":["pending","published"],"required":true}
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "post",
+      "roles": ["student","teacher"],
+      "sources": ["public","class","review","change"],
+      "input": [{"id":"body","type":"text","required":true}],
+      "guard": ["gt",["len",["input","body"]],0],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "message",
+          "set": {"body":["input","body"],"status":["if",["actor.hasRole","teacher"],"published","pending"]}
+        }
+      ],
+      "modifies": ["message.body","message.status"],
+      "ensures": [["eq",["row","_createdBy"],["actor.id"]]]
+    },
+    {
+      "id": "remove",
+      "sources": ["class"],
+      "roles": ["student","teacher"],
+      "input": [{"id":"id","type":"integer","required":true}],
+      "target": {"entity":"message","by":"id"},
+      "guard": ["eq",["row","_createdBy"],["actor.id"]],
+      "effects": [{"op":"delete","entity":"message"}],
+      "modifies": ["message.body","message.status"],
+      "ensures": []
+    },
+    {
+      "id": "approve",
+      "roles": ["teacher"],
+      "sources": ["review"],
+      "input": [{"id":"id","type":"integer","required":true}],
+      "target": {"entity":"message","by":"id"},
+      "guard": ["eq",["row","status"],"pending"],
+      "effects": [{"op":"update","entity":"message","set":{"status":"published"}}],
+      "modifies": ["message.status"],
+      "ensures": [["eq",["row","status"],"published"]]
+    }
+  ],
+  "queries": [
+    {
+      "id": "feed",
+      "roles": ["student","teacher"],
+      "sources": ["class","review"],
+      "entity": "message",
+      "where": ["or",["eq",["row","status"],"published"],["eq",["row","_createdBy"],["actor.id"]],["actor.hasRole","teacher"]],
+      "fields": ["_id","body","status"],
+      "order": [{"field":"_id","direction":"asc"}]
+    }
+  ],
+  "invariants": [],
+  "gaps": [],
+  "scenarios": [
+    {
+      "id": "vision_2_3",
+      "sources": ["review","change"],
+      "initial": {
+        "message": [
+          {"_id":1,"body":"临时停课","status":"pending","_createdBy":"t","_createdAt":"2026-12-20T12:00:00.000Z","_rev":1},
+          {"_id":2,"body":"操场见","status":"pending","_createdBy":"a","_createdAt":"2026-12-20T12:00:00.000Z","_rev":1}
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id":"t","roles":["teacher"]},
+          "query": "feed",
+          "expect": {"status":"ok","rows":[{"_id":1,"body":"临时停课","status":"pending"},{"_id":2,"body":"操场见","status":"pending"}]}
+        },
+        {"actor":{"id":"b","roles":["student"]},"query":"feed","expect":{"status":"ok","rows":[]}},
+        {"actor":{"id":"t","roles":["teacher"]},"command":"post","input":{"body":"明天调课"},"expect":{"status":"ok","id":3}},
+        {"actor":{"id":"a","roles":["student"]},"command":"post","input":{"body":"图书馆见"},"expect":{"status":"ok","id":4}},
+        {
+          "actor": {"id":"b","roles":["student"]},
+          "query": "feed",
+          "expect": {"status":"ok","rows":[{"_id":3,"body":"明天调课","status":"published"}]}
+        },
+        {"actor":{"id":"b","roles":["student"]},"query":"feed","id":1,"expect":{"status":"ok","rows":[]}},
+        {"actor":{"id":"b","roles":["student"]},"query":"feed","id":2,"expect":{"status":"ok","rows":[]}},
+        {
+          "actor": {"id":"b","roles":["student"]},
+          "query": "feed",
+          "id": 3,
+          "expect": {"status":"ok","rows":[{"_id":3,"body":"明天调课","status":"published"}]}
+        },
+        {"actor":{"id":"b","roles":["student"]},"query":"feed","id":4,"expect":{"status":"ok","rows":[]}},
+        {
+          "actor": {"id":"a","roles":["student"]},
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id":2,"body":"操场见","status":"pending"},
+              {"_id":3,"body":"明天调课","status":"published"},
+              {"_id":4,"body":"图书馆见","status":"pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id":"a","roles":["student"]},
+          "query": "feed",
+          "id": 4,
+          "expect": {"status":"ok","rows":[{"_id":4,"body":"图书馆见","status":"pending"}]}
+        },
+        {
+          "actor": {"id":"t","roles":["teacher"]},
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id":1,"body":"临时停课","status":"pending"},
+              {"_id":2,"body":"操场见","status":"pending"},
+              {"_id":3,"body":"明天调课","status":"published"},
+              {"_id":4,"body":"图书馆见","status":"pending"}
+            ]
+          }
+        },
+        {"actor":{"id":"t","roles":["teacher"]},"command":"approve","input":{"id":1},"expect":{"status":"ok","id":1}},
+        {
+          "actor": {"id":"b","roles":["student"]},
+          "query": "feed",
+          "expect": {"status":"ok","rows":[{"_id":1,"body":"临时停课","status":"published"},{"_id":3,"body":"明天调课","status":"published"}]}
+        },
+        {"actor":{"id":"b","roles":["student"]},"query":"feed","id":2,"expect":{"status":"ok","rows":[]}},
+        {"actor":{"id":"b","roles":["student"]},"query":"feed","id":4,"expect":{"status":"ok","rows":[]}}
+      ]
+    }
+  ]
+}

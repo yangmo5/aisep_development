@@ -1,0 +1,130 @@
+{
+  "version": "rdl-k/1",
+  "roles": ["host","member"],
+  "sources": [{"id":"quota","text":"活动报名：名额上限与超额拒绝。"}],
+  "entities": [
+    {
+      "id": "event",
+      "fields": [
+        {"id":"capacity","type":"integer","required":true,"min":1},
+        {"id":"used","type":"integer","required":true,"min":0,"default":0}
+      ]
+    },
+    {
+      "id": "entry",
+      "fields": [{"id":"eventId","type":"ref(event)","required":true},{"id":"people","type":"integer","required":true,"min":1}]
+    }
+  ],
+  "commands": [
+    {
+      "id": "open",
+      "sources": ["quota"],
+      "roles": ["host"],
+      "input": [{"id":"capacity","type":"integer","required":true,"min":1}],
+      "guard": true,
+      "effects": [{"op":"insert","entity":"event","set":{"capacity":["input","capacity"]}}],
+      "modifies": ["event.capacity","event.used"],
+      "ensures": []
+    },
+    {
+      "id": "join",
+      "sources": ["quota"],
+      "roles": ["member"],
+      "input": [{"id":"id","type":"integer","required":true},{"id":"people","type":"integer","required":true,"min":1}],
+      "target": {"entity":"event","by":"id"},
+      "guard": ["lte",["add",["row","used"],["input","people"]],["row","capacity"]],
+      "effects": [
+        {"op":"insert","entity":"entry","set":{"eventId":["input","id"],"people":["input","people"]}},
+        {"op":"update","entity":"event","set":{"used":["add",["row","used"],["input","people"]]}}
+      ],
+      "modifies": ["entry.eventId","entry.people","event.used"],
+      "ensures": [["eq",["row","used"],["sum","entry",["eq",["row","eventId"],["input","id"]],["row","people"]]]]
+    }
+  ],
+  "queries": [
+    {
+      "id": "events",
+      "sources": ["quota"],
+      "roles": ["member","host"],
+      "entity": "event",
+      "fields": ["_id","capacity","used"],
+      "where": true,
+      "order": [{"field":"_id","direction":"asc"}]
+    },
+    {
+      "id": "entries",
+      "sources": ["quota"],
+      "roles": ["member"],
+      "entity": "entry",
+      "fields": ["eventId","people"],
+      "where": ["eq",["actor.id"],["row","_createdBy"]],
+      "order": [{"field":"_id","direction":"asc"}]
+    }
+  ],
+  "invariants": [{"id":"withinCapacity","sources":["quota"],"check":["not",["exists","event",["gt",["row","used"],["row","capacity"]]]]}],
+  "gaps": [],
+  "scenarios": [
+    {
+      "id": "perEvent",
+      "sources": ["quota"],
+      "steps": [
+        {"actor":{"id":"h","roles":["host"]},"command":"open","input":{"capacity":5},"expect":{"status":"ok","id":1}},
+        {"actor":{"id":"h","roles":["host"]},"command":"open","input":{"capacity":6},"expect":{"status":"ok","id":2}},
+        {
+          "actor": {"id":"a","roles":["member"]},
+          "query": "events",
+          "expect": {"status":"ok","rows":[{"_id":1,"capacity":5,"used":0},{"_id":2,"capacity":6,"used":0}]}
+        },
+        {"actor":{"id":"a","roles":["member"]},"command":"join","input":{"id":1,"people":2},"expect":{"status":"ok","id":1}},
+        {
+          "actor": {"id":"a","roles":["member"]},
+          "query": "events",
+          "expect": {"status":"ok","rows":[{"_id":1,"capacity":5,"used":2},{"_id":2,"capacity":6,"used":0}]}
+        },
+        {
+          "actor": {"id":"b","roles":["member"]},
+          "command": "join",
+          "input": {"id":1,"people":4},
+          "expect": {"status":"denied","code":"GUARD","ruleId":"join"}
+        },
+        {
+          "actor": {"id":"a","roles":["member"]},
+          "query": "events",
+          "expect": {"status":"ok","rows":[{"_id":1,"capacity":5,"used":2},{"_id":2,"capacity":6,"used":0}]}
+        },
+        {"actor":{"id":"b","roles":["member"]},"query":"entries","expect":{"status":"ok","rows":[]}},
+        {"actor":{"id":"b","roles":["member"]},"command":"join","input":{"id":1,"people":3},"expect":{"status":"ok","id":1}},
+        {
+          "actor": {"id":"a","roles":["member"]},
+          "query": "events",
+          "expect": {"status":"ok","rows":[{"_id":1,"capacity":5,"used":5},{"_id":2,"capacity":6,"used":0}]}
+        },
+        {
+          "actor": {"id":"a","roles":["member"]},
+          "command": "join",
+          "input": {"id":1,"people":1},
+          "expect": {"status":"denied","code":"GUARD","ruleId":"join"}
+        },
+        {
+          "actor": {"id":"a","roles":["member"]},
+          "command": "join",
+          "input": {"id":2,"people":0},
+          "expect": {"status":"invalid","code":"TYPE","ruleId":"join"}
+        },
+        {
+          "actor": {"id":"a","roles":["member"]},
+          "query": "events",
+          "expect": {"status":"ok","rows":[{"_id":1,"capacity":5,"used":5},{"_id":2,"capacity":6,"used":0}]}
+        },
+        {"actor":{"id":"a","roles":["member"]},"query":"entries","expect":{"status":"ok","rows":[{"eventId":1,"people":2}]}},
+        {"actor":{"id":"b","roles":["member"]},"query":"entries","expect":{"status":"ok","rows":[{"eventId":1,"people":3}]}},
+        {"actor":{"id":"b","roles":["member"]},"command":"join","input":{"id":2,"people":6},"expect":{"status":"ok","id":2}},
+        {
+          "actor": {"id":"a","roles":["member"]},
+          "query": "events",
+          "expect": {"status":"ok","rows":[{"_id":1,"capacity":5,"used":5},{"_id":2,"capacity":6,"used":6}]}
+        }
+      ]
+    }
+  ]
+}

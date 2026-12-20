@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { openKernel } from '../runtime/runtime.mjs';
 import { example, alice, bob, now } from './example.mjs';
 
-export function tempFile(t) {
+function tempFile(t) {
   const dir = mkdtempSync(join(tmpdir(), 'rdl-k-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return join(dir, 'test.sqlite');
@@ -188,4 +188,17 @@ test('incompatible stored layouts stop without replacing or emptying the origina
   c.entities[0].fields.push({ id: 'other', type: 'integer' });
   assert.throws(() => openKernel(c, { filename }), /Migration/);
   assert.deepEqual(rowHashes(filename), before);
+});
+
+test('a side effect cannot transfer ownership while only a quantity change is authorized', t => {
+  const filename = tempFile(t);
+  using k = openKernel(example(), { filename, now });
+  k.command('create', alice, { qty: 1 });
+  using other = new DatabaseSync(filename);
+  other.exec("CREATE TRIGGER extra AFTER UPDATE OF qty ON item BEGIN UPDATE item SET _createdBy='b' WHERE _id=NEW._id; END");
+  const before = rowHashes(filename);
+  assert.deepEqual(k.command('change', alice, change), { status: 'denied', code: 'MODIFIES', ruleId: 'change' });
+  assert.deepEqual(rowHashes(filename), before);
+  assert.equal(k.query('own', alice).rows[0].qty, 1);
+  assert.deepEqual(k.query('own', bob).rows, []);
 });

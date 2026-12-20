@@ -46,6 +46,11 @@ function installAudit(db, entities) {
     for (const event of ['INSERT', 'DELETE']) {
       db.exec(`CREATE TEMP TRIGGER "${id}.${event}" AFTER ${event} ON ${quote(id)} BEGIN ${fields.map(note).join(' ')} END`);
     }
+    // Updates can advance the revision once. Identity, creation time and creator are immutable.
+    db.exec(`CREATE TEMP TRIGGER "${id}.system" AFTER UPDATE ON ${quote(id)}
+      WHEN NEW._id IS NOT OLD._id OR NEW._createdAt IS NOT OLD._createdAt
+        OR NEW._createdBy IS NOT OLD._createdBy OR NEW._rev IS NOT OLD._rev + 1
+      BEGIN INSERT INTO _writes VALUES ('${id}._system'); END`);
     for (const f of fields) {
       db.exec(`CREATE TEMP TRIGGER "${id}.set.${f.id}" AFTER UPDATE OF ${quote(f.id)} ON ${quote(id)} BEGIN ${note(f)} END`);
     }

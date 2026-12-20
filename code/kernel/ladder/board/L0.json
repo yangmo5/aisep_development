@@ -1,0 +1,49 @@
+{
+  "version": "rdl-k/1",
+  "roles": ["guest"],
+  "sources": [{"id":"public","text":"我想做一个轻量的留言板软件。任何人都能发，所有人立即可见。"}],
+  "entities": [{"id":"message","fields":[{"id":"body","type":"text","required":true}]}],
+  "commands": [
+    {
+      "id": "post",
+      "roles": ["guest"],
+      "sources": ["public"],
+      "input": [{"id":"body","type":"text","required":true}],
+      "guard": ["gt",["len",["input","body"]],0],
+      "effects": [{"op":"insert","entity":"message","set":{"body":["input","body"]}}],
+      "modifies": ["message.body"],
+      "ensures": [["eq",["row","_createdBy"],["actor.id"]]]
+    }
+  ],
+  "queries": [
+    {
+      "id": "feed",
+      "roles": ["guest"],
+      "sources": ["public"],
+      "entity": "message",
+      "where": true,
+      "fields": ["_id","body"],
+      "order": [{"field":"_id","direction":"asc"}]
+    }
+  ],
+  "invariants": [],
+  "gaps": [],
+  "scenarios": [
+    {
+      "id": "immediate",
+      "sources": ["public"],
+      "steps": [
+        {"actor":{"id":"g1","roles":["guest"]},"command":"post","input":{"body":"大家好"},"expect":{"status":"ok","id":1}},
+        {"actor":{"id":"g2","roles":["guest"]},"query":"feed","expect":{"status":"ok","rows":[{"_id":1,"body":"大家好"}]}},
+        {
+          "actor": {"id":"g2","roles":["guest"]},
+          "command": "post",
+          "input": {"body":""},
+          "expect": {"status":"denied","code":"GUARD","ruleId":"post"}
+        },
+        {"actor":{"id":"g1","roles":["guest"]},"query":"feed","expect":{"status":"ok","rows":[{"_id":1,"body":"大家好"}]}},
+        {"actor":{"id":"g2","roles":["guest"]},"query":"feed","id":1,"expect":{"status":"ok","rows":[{"_id":1,"body":"大家好"}]}}
+      ]
+    }
+  ]
+}

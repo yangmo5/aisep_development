@@ -6,7 +6,7 @@ AISEP Studio 是面向软件工程需求的桌面浏览器 Web 工具。用户�
 
 ## 当前依据
 
-- [主提案 2026-12-21 v01](../proposal/2026-12-21-aisep-proposal-v01.md) · [论文](../paper/AISEP.pdf)
+- [主提案 2026-12-21 v02](../proposal/2026-12-21-aisep-proposal-v02.md) · [论文](../paper/AISEP.pdf)
 - [内核与留言板阶梯方案](../proposal/plans/2026-12-21-kernel-and-board-ladder.md)（当前开发顺序） · [完整构想](../proposal/plans/2026-12-20-aisep-complete-vision.md)
 - [2026-12-18 开发技术方案](../proposal/plans/2026-12-18-aisep-v2-development.md)（历史参考）
 - [业务版本与 RDL 方案](../proposal/plans/2026-12-18-business-versions-and-rdl.md)
@@ -91,6 +91,8 @@ npm run config
 - 工程模板库 [software_engineering_templates](software_engineering_templates)
 
 ## 验证
+
+在 `code/` 用 `npm run test:kernel` 单独验证[新业务内核](kernel/README.md)。[K1 回执](../proposal/evidence/2026-12-21-K1/receipt.md)列出三领域手写契约、回滚与跳过项。新内核尚未接入 Studio。
 
 在 `code/` 运行完整测试
 

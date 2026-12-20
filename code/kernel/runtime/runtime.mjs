@@ -1,4 +1,5 @@
 import { compileContract, validValue } from './contract.mjs';
+import { fieldType } from './expression.mjs';
 import { openStorage } from './storage.mjs';
 
 class Rejection extends Error {
@@ -87,7 +88,11 @@ export function openKernel(raw, { filename = ':memory:', now = () => new Date().
         Object.assign(values, { _rev: 1, _createdAt: ctx.now, _createdBy: ctx.actor.id });
       }
       // Prevent SQLite affinity from coercing values before the post-write checks.
-      for (const f of fields) if (Object.hasOwn(values, f.id)) typeCheck(validValue(f, values[f.id]), op.id);
+      for (const f of fields) {
+        if (!Object.hasOwn(values, f.id) || values[f.id] === null) continue;
+        const type = fieldType(f);
+        typeCheck(type === 'number' ? Number.isSafeInteger(values[f.id]) : typeof values[f.id] === type, op.id);
+      }
       lastId = store.write(effect.op, effect.entity, ctx.row?._id, values);
     }
     if (store.writes().some(field => !op.modifies.includes(field))) deny('MODIFIES', op.id);

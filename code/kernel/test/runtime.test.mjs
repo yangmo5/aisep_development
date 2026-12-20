@@ -127,3 +127,65 @@ test('caps omits unauthorized operations and computes allowed IDs without commit
   assert.deepEqual(rowHashes(filename), before);
   assert.equal(k.command('create', alice, { qty: 1 }).id, 5);
 });
+
+test('an indirect SQL update outside modifies rolls back even when the direct effect is valid', t => {
+  const filename = tempFile(t), c = twoTables();
+  c.commands[1].effects.shift();
+  c.commands[1].modifies = ['item.qty'];
+  using k = openKernel(c, { filename, now });
+  k.command('create', alice, { qty: 1 });
+  using other = new DatabaseSync(filename);
+  other.exec('CREATE TRIGGER extra AFTER UPDATE OF qty ON item BEGIN UPDATE history SET value=99; END');
+  const before = rowHashes(filename);
+  assert.deepEqual(k.command('change', alice, change), { status: 'denied', code: 'MODIFIES', ruleId: 'change' });
+  assert.deepEqual(rowHashes(filename), before);
+});
+
+test('the SQL write boundary precedes range checks and validation checks all resulting rows', t => {
+  const filename = tempFile(t), c = example();
+  c.commands[1].modifies = [];
+  using k = openKernel(c, { filename, now });
+  k.command('create', alice, { qty: 1 });
+  const before = rowHashes(filename);
+  assert.equal(k.command('change', alice, { id: 1, delta: 20 }).code, 'MODIFIES');
+  assert.deepEqual(rowHashes(filename), before);
+});
+
+test('references are checked on writes and preventing a dangling reference also undoes a delete', () => {
+  const c = example();
+  c.entities.push({ id: 'link', fields: [{ id: 'parent', type: 'ref(item)', required: true }] });
+  c.commands.push({ ...c.commands[0], id: 'link', modifies: ['link.parent'],
+    effects: [{ op: 'insert', entity: 'link', set: { parent: ['input', 'qty'] } }] });
+  c.commands.push({ ...c.commands[1], id: 'drop', modifies: ['item.qty', 'item.active'],
+    effects: [{ op: 'delete', entity: 'item' }], ensures: [] });
+  using k = openKernel(c, { now });
+  assert.equal(k.command('link', alice, { qty: 1 }).code, 'TYPE');
+  assert.equal(k.command('create', alice, { qty: 1 }).id, 1);
+  assert.equal(k.command('link', alice, { qty: 1 }).id, 1);
+  assert.equal(k.command('drop', alice, change).code, 'TYPE');
+  assert.equal(k.query('own', alice).rows.length, 1);
+});
+
+test('an evaluation error cannot leave an earlier effect behind or fall back to another implementation', t => {
+  const filename = tempFile(t), c = twoTables();
+  c.commands[1].effects[1].set.qty = ['div', 1, 0];
+  c.queries.push({ ...c.queries[0], id: 'external', impl: { extern: 'later' } });
+  using k = openKernel(c, { filename, now });
+  k.command('create', alice, { qty: 1 });
+  const before = rowHashes(filename);
+  assert.deepEqual(k.command('change', alice, change), { status: 'error', code: 'EXPRESSION', ruleId: 'change' });
+  assert.equal(k.query('external', alice).code, 'EXTERN');
+  assert.deepEqual(rowHashes(filename), before);
+});
+
+test('incompatible stored layouts stop without replacing or emptying the original tables', t => {
+  const filename = tempFile(t), c = example();
+  {
+    using k = openKernel(c, { filename, now });
+    k.command('create', alice, { qty: 1 });
+  }
+  const before = rowHashes(filename);
+  c.entities[0].fields.push({ id: 'other', type: 'integer' });
+  assert.throws(() => openKernel(c, { filename }), /Migration/);
+  assert.deepEqual(rowHashes(filename), before);
+});

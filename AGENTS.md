@@ -2,7 +2,7 @@
 
 ## 先看什么
 
-以[论文](paper/AISEP.pdf)为完整研究依据。涉及方向、实现或实验时，先读 [proposal/](proposal/) 根目录唯一的 `YYYY-MM-DD-aisep-proposal-vNN.md`，再按任务核对代码、原始需求和实验回执。V2 开发顺序、代码入口和逐项验收见[开发技术方案](proposal/plans/2026-12-18-aisep-v2-development.md)。提案说明判断，运行结果说明现状。发现矛盾时写清证据和影响。无需每轮重读全部历史材料。
+以[论文](paper/AISEP.pdf)为完整研究依据。涉及方向、实现或实验时，先读 [proposal/](proposal/) 根目录唯一的 `YYYY-MM-DD-aisep-proposal-vNN.md`，再按任务核对代码、原始需求和实验回执。当前开发顺序、代码入口和逐项验收见[内核与留言板阶梯方案](proposal/plans/2026-12-21-kernel-and-board-ladder.md)。新代码在 `code/kernel/`，另有 [code/kernel/AGENTS.md](code/kernel/AGENTS.md)。[2026-12-18 开发技术方案](proposal/plans/2026-12-18-aisep-v2-development.md)保留为历史参考。提案说明判断，运行结果说明现状。发现矛盾时写清证据和影响。无需每轮重读全部历史材料。
 
 ## 与项目负责人协作
 
@@ -30,6 +30,7 @@
 - 从 [code/README.md](code/README.md) 启动。[根目录启动脚本](start-aisep.ps1)和 `code/` 的 `npm start` 共用 [studio.mjs](code/studio.mjs) 与 [studio-config.mjs](code/studio-config.mjs)。配置项见 [code/.env.example](code/.env.example)。在 `code/` 运行 `npm run config` 核对生效值。不要打印、提交或覆盖本机 `.env`、密钥和私有数据。
 - `code/agent-v1/` 承载当前 Studio。界面从 [ui/studio/](code/agent-v1/ui/studio/) 进入，服务从 [server/index.mjs](code/agent-v1/server/index.mjs) 跟到单表或[需求工作流](code/agent-v1/server/requirements/space/agents/workflow/)。核对纯文本首轮时先看 [统一理解](code/agent-v1/server/core/unified-intake.mjs)、[工作区编译](code/agent-v1/server/core/workspace-draft.mjs) 与实际配置 `AISEP_STUDIO_INTAKE`。普通 v2 原型提示见 [prompts/v2/](code/agent-v1/prompts/v2/) 的 concise 和 full 两档。已采纳的需求包使用 [prompt.mjs](code/agent-v1/server/engine2/prompt.mjs) 的专用约定，外部 Harness 从[工程任务包](code/agent-v1/server/harness/task-package.mjs)接收指令。先确认改动会被实际入口加载。`start:mvp`、子服务 `.env` 和早期 `prompts/system.md` 有各自的历史用途。
 - 界面按[设计约定](code/docs/ui/DESIGN.md)和[任务验收](code/docs/ui/acceptance.md)检查。用鼠标和键盘走真实任务，参考桌面窗口 1440×900、1280×800。只改文案或配置时按影响范围验证。
+- 新路径 `code/kernel/` 自 K6 起通过 `AISEP_STUDIO_TRIAL_BACKEND=kernel` 接入 Studio，此前用 `npm run test:kernel` 与阶梯运行器验证。`legacy` 与 `rdl-v2` 只修缺陷，不再新增领域起草器和专用视图。
 
 ## 验证与成本
 

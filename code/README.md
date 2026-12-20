@@ -6,8 +6,9 @@ AISEP Studio 是面向软件工程需求的桌面浏览器 Web 工具。用户�
 
 ## 当前依据
 
-- [主提案 v07](../proposal/2026-12-20-aisep-proposal-v07.md) · [论文](../paper/AISEP.pdf)
-- [V2 开发技术方案](../proposal/plans/2026-12-18-aisep-v2-development.md)
+- [主提案 2026-12-21 v01](../proposal/2026-12-21-aisep-proposal-v01.md) · [论文](../paper/AISEP.pdf)
+- [内核与留言板阶梯方案](../proposal/plans/2026-12-21-kernel-and-board-ladder.md)（当前开发顺序） · [完整构想](../proposal/plans/2026-12-20-aisep-complete-vision.md)
+- [2026-12-18 开发技术方案](../proposal/plans/2026-12-18-aisep-v2-development.md)（历史参考）
 - [业务版本与 RDL 方案](../proposal/plans/2026-12-18-business-versions-and-rdl.md)
 - [架构讨论简报](../proposal/presentation/AISEP-Gemini-Carbon-2026-12-20.pdf) · [架构讨论记录](../proposal/evidence/2026-12-20-architecture-proposal/gemini-carbon-review.md)
 - [界面设计约定](docs/ui/DESIGN.md)

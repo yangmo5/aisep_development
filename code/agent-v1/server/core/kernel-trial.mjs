@@ -10,6 +10,7 @@ import { exportApplication } from '../../../kernel/export/index.mjs';
 import { verificationSummary } from '../../../kernel/gen/expectation.mjs';
 import { createMeter } from '../../../kernel/gen/usage.mjs';
 import { diffRules, previewChange, startTrial, version } from '../../../kernel/gen/change.mjs';
+import { canPreserveLayout } from '../../../kernel/runtime/layout.mjs';
 import { openKernel } from '../../../kernel/runtime/runtime.mjs';
 import { digest, rebuildTrialTables } from '../../../kernel/runtime/storage.mjs';
 import { prototypePage, queryArgs, validateUi } from '../../../kernel/http.mjs';
@@ -277,7 +278,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         } else {
           stage('preview');
           const priorCandidate = state.candidate;
-          state.candidate = { spec, base: current.number, requestId, preserveRows:mode === 'thin', presentationOnly };
+          const preserveRows=mode==='thin' || canPreserveLayout(current.contract,contract);
+          state.candidate = { spec, base: current.number, requestId, preserveRows, presentationOnly };
           try { openPreview(current); }
           catch (error) { state.candidate = priorCandidate; throw error; }
           turn.status = 'note';

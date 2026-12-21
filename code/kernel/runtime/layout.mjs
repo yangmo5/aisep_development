@@ -54,6 +54,16 @@ function mapping(before, after, spec) {
   return plans;
 }
 
+// A shape check only. Values, invariants and references are checked in the
+// actual transaction. Never turn a failed transfer into a destructive retry.
+export function canPreserveLayout(before,after) {
+  try { mapping(before,after,{}); return true; }
+  catch (e) {
+    if (e.code==='MAPPING' || e.code==='TYPE') return false;
+    throw e;
+  }
+}
+
 function checkSchema(db, contract, trial) {
   requireState(db.prepare('PRAGMA user_version').get().user_version === 1, 'VERSION');
   const meta = db.prepare('SELECT * FROM _meta').all();
@@ -64,7 +74,7 @@ function checkSchema(db, contract, trial) {
   createTables(expected,contract.entities);
   const tables = conn => conn.prepare(`SELECT type,name,sql FROM sqlite_schema
     WHERE name NOT IN ('_meta','_requests') AND name NOT GLOB 'sqlite_*'
-    AND NOT (CASE WHEN ? THEN tbl_name = '_versions' ELSE name = '_accounts' END) ORDER BY name`).all(Number(trial));
+    AND NOT (CASE WHEN ? THEN tbl_name = '_versions' OR (name = '_appearances' AND type = 'table') ELSE name = '_accounts' END) ORDER BY name`).all(Number(trial));
   requireState(isDeepStrictEqual(tables(db),tables(expected)), 'SCHEMA');
   db.prepare('SELECT actor,op,key,input,result FROM _requests LIMIT 0').all();
 }

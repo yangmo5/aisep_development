@@ -35,7 +35,7 @@ sum 只用 ["sum", entityId, whereBooleanExpr, numberValueExpr]。实体编号�
 Schema ${read('../runtime/contract.schema.json')}`;
 
 export const changePrompt = `${contractPrompt}
-本次为改口。previous 是当前工作版，selection 是用户选中记录的实体与编号，仅提供上下文，选择本身不执行写入。以本轮原话为准，只改涉及的规则。保留其他行为、来源、角色、接口编号与输入输出，保持现有实体及字段声明不变。禁止为区分新旧规则新增版本列或标记列。仅对今后新记录生效的计算规则只写入创建命令的 effects 与 ensures，entities 与 previous.contract.entities 完全一致，不重算历史记录，不用新公式约束旧行。按新规则更新受影响的自测，沿用其余自测。仍输出完整契约。`;
+本次为改口。previous 是当前工作版，selection 是用户选中记录的实体与编号，仅提供上下文，选择本身不执行写入。以本轮原话为准，只改涉及的规则。保留其他行为、来源、角色、接口编号与输入输出，现有实体及字段声明按原样保留。只有用户明确要求记录新信息且现有结构无法承载时才增加实体或字段；新增字段按原话给出兼容旧数据的默认值或允许为空，不能替历史数据编造业务值。禁止为区分新旧规则新增版本列或标记列。仅对今后新记录生效的计算规则只写入创建命令的 effects 与 ensures，entities 与 previous.contract.entities 完全一致，不重算历史记录，不用新公式约束旧行。按新规则更新受影响的自测，沿用其余自测。仍输出完整契约。`;
 
 export const uiPrompt = `只输出一个完整的中文桌面网页。直接从 <!doctype html> 开始写纯 HTML，含 head，不要围栏、解释、注释或额外功能。根据业务选择适合的版式，优先让人看见主要操作和结果，次要操作靠近对应记录。短例只示意接口，保留输入契约的全部条件。样式与脚本保持紧凑。收到 failure 时修正并返回完整页面。
 宿主已在 head 注入 aisep 和 aisep-base.css。用语义 HTML 和基础类，通常无需写 CSS。仅必要时在 head 的 style 内补页面特定布局，合计不超过 40 行，不写全局重置或颜色体系。直接用 header.app、main.stack、.toolbar、.stack-sm、.row、.row-between、button.primary、button.compact、ul.list > li、.item-main、.item-title、.item-actions、.tag 或 .notice（data-tone 为 ok/warn/danger/info）、.empty。只展示业务，不展示平台、身份选择或技术编号清单。

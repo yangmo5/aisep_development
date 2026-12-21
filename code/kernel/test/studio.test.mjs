@@ -270,3 +270,27 @@ test('mixed design and business requests keep both changes, and a reply cannot c
   assert.equal(trial.view().kernel.current.number,2);
   assert.match(trial.frame(trial.view().kernel.session)[0],/>Review</);
 });
+
+test('standard authoring preserves records on an additive change, including after a prior appearance edit',async t=>{
+  const v1=spec(0), v2=spec(0), change='每条记录增加一个是否置顶的标记，旧记录都不置顶。';
+  v2.sources.push({id:'extra',text:change});
+  v2.entities[0].fields.push({id:'featured',type:'boolean',required:true,default:false});
+  v2.commands[0].modifies.push(v2.entities[0].id+'.featured');
+  v2.queries[0].fields.push('featured');
+  for(const scenario of v2.scenarios)for(const step of scenario.steps)for(const row of step.expect.rows ?? [])row.featured=false;
+  const revised=exampleExpectations({...v2,sources:[{id:'s1'},{id:'s2'}]});
+  revised.scenarios[0].steps[1].expect.rows[0].featured=false;
+  const {open}=setup(t,[v1,html,{feedback:'appearance'},'<html><body>Larger</body></html>',v2,html],[undefined,revised]);
+  const k=open(), view=()=>k.view().kernel;
+  const action=(method,props={})=>k.action({method,session:view().session,actor:'guest-1',...props});
+  await k.submit({requestId:'init',text:source(0)});
+  assert.equal(action('command',{id:'post',input:{body:'existing'}}).id,1);
+  await k.submit({requestId:'ui',text:'字再大一点'});action('adopt');
+  await k.submit({requestId:'column',text:change});
+  assert.equal(view().preview.preservedRows,1);
+  const read=()=>action('query',{id:'feed'}).rows;
+  assert.deepEqual(read().map(r=>[r.body,r.featured]),[['existing',false]]);
+  action('adopt');assert.equal(view().current.number,2);
+  assert.deepEqual(read().map(r=>[r.body,r.featured]),[['existing',false]]);
+  assert.deepEqual(view().history[0].appearances,['ui']);
+});

@@ -74,3 +74,17 @@ test('new visibility is measured with migrated records and failed history insert
   using app=openKernel(example(),{filename:opts.filename,now});
   assert.deepEqual(app.query('own',alice).rows.map(r=>r.qty), [6]);
 });
+
+test('appearance history survives a later compatible schema change including rollback and restart',t=>{
+  const opts=trial(t), base=version(opts.filename);
+  const appearance={...base,html:'<html>wide</html>'};
+  using style=previewChange({...opts,candidate:appearance,presentationOnly:true});style.adopt('design');
+  const bytes=readFileSync(opts.filename);
+  using discard=previewChange(opts);discard.discard();assert.deepEqual(readFileSync(opts.filename),bytes);
+  using preview=previewChange(opts);preview.adopt('extra');
+  assert.equal(version(opts.filename,1).html,appearance.html);
+  assert.deepEqual(version(opts.filename,1).appearances,['design']);
+  assert.equal(version(opts.filename).number,2);
+  using app=openKernel(opts.candidate.contract,{filename:opts.filename,now});
+  assert.equal(app.query('own',alice).rows[0].priority,2);
+});

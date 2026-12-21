@@ -204,3 +204,26 @@ test('typed text attributes are not treated as collections and optional values c
   value.scenarios.first.steps[2].actor={...alice,attrs:{team:'A'}};
   assert.equal((await turn(t,value)).report.passed,true);
 });
+
+
+test('a successful targeted example inherits its explicit input key before replay, never an observed result', async t => {
+  const value = draft();
+  value.commands.revise = {
+    roles:['member'], input:{recordId:{type:'ref(entry)', required:true}}, target:{entity:'entry',by:'recordId'},
+    guard:true, effects:[{op:'update',entity:'entry',set:{units:8}}], modifies:['entry.units'], ensures:['row.units === 8'],
+  };
+  const action = {actor:alice, command:'revise', input:{recordId:1}, expect:{status:'ok'}};
+  value.scenarios.first.steps.push(action, {actor:alice,query:'mine',expect:{status:'ok',rows:[{_id:1,units:8}]}});
+  const result=await turn(t,value);
+  assert.equal(result.attempts,1);
+  assert.deepEqual(result.contract.scenarios[0].steps[3].expect,{status:'ok',id:1});
+  assert.equal(result.report.passed,true);
+  assert.deepEqual(action.expect,{status:'ok'});
+  action.expect.id=2;
+  await assert.rejects(turn(t,value),e=>e.code==='CONTRACT_INVALID' && e.failure.expected.id===2 && e.failure.actual.id===1);
+  delete action.expect.id;
+  action.input.recordId=2;
+  await assert.rejects(turn(t,value),e=>e.failure.actual.code==='TARGET' && e.failure.expected.id===2);
+  delete value.scenarios.first.steps[0].expect.id;
+  await assert.rejects(turn(t,value),e=>e.failure.step===0 && !('id' in e.failure.expected));
+});

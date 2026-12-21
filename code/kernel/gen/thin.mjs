@@ -32,6 +32,20 @@ function formulas(group, rule) {
   }
 }
 
+// A targeted command always returns the target key. Compile that literal before any
+// execution, and leave inserts, queries, failures and explicitly stated results intact.
+function bindTargets(steps, commands) {
+  if (!Array.isArray(steps)) return steps;
+  return steps.map(step => {
+    if (!object(step?.expect) || step.expect.status !== 'ok' || own(step.expect,'id')) return step;
+    const by = commands.find(op => op.id === step.command)?.target?.by;
+    if (!by || !object(step.input) || !own(step.input,by)) return step;
+    const id = step.input[by];
+    if (!Number.isSafeInteger(id) || id < 1) return step;
+    return {...step,expect:{...step.expect,id}};
+  });
+}
+
 // Work on a detached candidate. A missing key has no authority to remove a rule, field or prior gap.
 export function compileDraft(raw, {previous, text, answer}, amendment) {
   if (!object(raw)) invalid('$','只返回一个以稳定编号组织的对象。');
@@ -57,6 +71,7 @@ export function compileDraft(raw, {previous, text, answer}, amendment) {
       const prior = original.get(rule.id);
       if (group !== 'entities') rule.sources = [...new Set([...(prior?.sources ?? []), ...current])];
       formulas(group,rule);
+      if (group === 'scenarios' && own(rule,'steps')) rule.steps = bindTargets(rule.steps,contract.commands);
       if (prior && group === 'entities') {
         const fields = new Map(prior.fields.map(f=>[f.id,f]));
         for (const field of rule.fields) fields.set(field.id,field);

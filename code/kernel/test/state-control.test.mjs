@@ -62,3 +62,14 @@ test('an invisible record by itself is insufficient to reinterpret a rejected ac
     assert.equal(v.denialDifferences,undefined);
   }
 });
+
+
+test('an impossible positive control cannot explain the original rejection even if the command repairs the invariant', async t=>{
+  const data=pair();
+  data.contract.invariants.push({id:'smallWhenActive',sources:['request'],
+    check:['not',['exists','item',['and',['row','active'],['gt',['row','qty'],4]]]]});
+  const {verification:v}=await run(t,data);
+  assert.equal(v.aligned,false);
+  assert.equal(v.denialDifferences,undefined);
+  assert.equal(v.disagreements[0].actual.code,'TARGET');
+});

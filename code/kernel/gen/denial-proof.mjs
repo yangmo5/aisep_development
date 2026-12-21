@@ -2,7 +2,7 @@ import { mkdtempDisposableSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { validValue } from '../runtime/contract.mjs';
+import { compileContract, validValue } from '../runtime/contract.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
 import { openStorage } from '../runtime/storage.mjs';
 import { rowHashes } from '../row-hashes.mjs';
@@ -92,6 +92,9 @@ function confirmTransition(spec, scenario, control, now, path) {
   try {
     seedRows(store,seed);
     const before = store.transaction(store.snapshot);
+    // The counterfactual itself must be attainable under the same global constraints.
+    const ctx={state:before,actor,now};
+    if (!compileContract(spec).invariants.every(rule=>rule.check(ctx))) return false;
     const target=before[entity].find(r=>r._id===id);
     target[field]=scenario.initial[entity].find(r=>r._id===id)[field];
     target._rev++;

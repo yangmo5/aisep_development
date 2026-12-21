@@ -313,3 +313,33 @@ check('a delayed render of the full list is awaited even after the last response
     await delay(750); for (const r of rows) draw(r.qty,r._id);`});
   assert.equal((await page.run()).visible,true);
 });
+
+check('one real read can cover two equivalent authorized projections but never a coincidentally identical result',async t=>{
+  const contract=example();
+  const alias={...contract.queries[0],id:'other'};
+  contract.queries.push(alias);
+  assert.equal((await scenario(t,{contract}).run()).visible,true);
+  alias.where=true;
+  await assert.rejects(scenario(t,{contract}).run(),/did not re-read.*other/i);
+});
+
+check('write-only actors do not read rows, show private values or manufacture a successful read',async t=>{
+  const contract=example();
+  contract.queries[0].roles=['viewer'];
+  const good=scenario(t,{contract,after:`main.textContent='Done';`});
+  assert.equal((await good.run()).visible,false);
+  assert.deepEqual(good.rows().map(r=>r.qty),[7]);
+  await assert.rejects(scenario(t,{contract,after:`draw(7);`}).run(),/unexpected.*record/i);
+  await assert.rejects(scenario(t,{contract,compare:['qty'],after:`main.textContent='Done';`}).run(),/not readable/i);
+});
+
+check('an unmarked combined label must contain the complete projected values, never a partial word',async t=>{
+  const contract=withFields({id:'note',type:'text',required:true});
+  const options={contract,input:{qty:7,note:'alpha beta'},compare:['note','qty'],
+    controls:'<input name="qty"><input name="note">',send:`{qty:Number(form.children[0].value),note:form.children[1].value}`};
+  const make=value=>scenario(t,{...options,after:`await aisep.query('own'); draw('${value}');`});
+  assert.equal((await make('alpha beta 7').run()).visible,true);
+  for (const value of ['prefix alpha beta 7','alpha betax 7','alpha beta 70']) {
+    await assert.rejects(make(value).run(),/visible.*(note|qty)/i);
+  }
+});

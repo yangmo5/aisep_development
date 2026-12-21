@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { commandInput, unionReads } from './checks.mjs';
 import { createKernelHttp, queryArgs } from '../http.mjs';
 
@@ -107,6 +108,7 @@ function watchPageReads(page,url,command,queries,contract) {
     const id=pathname.match(/^\/api\/q\/([A-Za-z][A-Za-z0-9_]*)$/u)?.[1];
     const entry=ready.get(id);
     if (origin!==url || !entry) return;
+    entry.requested=true;
     // A detail request may precede the list but cannot replace it.
     if (queryArgs(contract.queries.find(q=>q.id===id),searchParams).id!==undefined) entry.detail=true;
     else pending.set(request,entry);
@@ -118,31 +120,46 @@ function watchPageReads(page,url,command,queries,contract) {
   };
   page.on('request',onRequest);
   page.on('response',onResponse);
-  const checkWrites=()=>assert.equal(writes,1,'Expected exactly one command from the click');
+  const checkWrites=()=>{
+    assert.equal(writes,1,'Expected exactly one command from the click');
+    for (const entry of ready.values()) assert.ok(!(entry.denied && entry.requested),`Page attempted a ROLE-denied read of ${entry.id}`);
+  };
   return {
     checkWrites,
     async verify(reference) {
       const allowed=[...ready.values()].filter(e=>reference[e.i].status==='ok');
-      // Only a genuine ROLE denial exempts a query. An outside identity with
-      // no readable queries still needs at least one real page response.
-      const required=allowed.length ? allowed : [...ready.values()];
-      const checks=required.map(async entry=>{
-        const response=await entry.promise;
-        const value=await response.json();
+      for (const entry of ready.values()) entry.denied=reference[entry.i].code==='ROLE';
+      checkWrites();
+      // A write-only user must not issue a forbidden read. For every accessible
+      // projection, a post-command read must match its same-identity reference.
+      if (!allowed.length) return;
+      const groups=[];
+      for (const entry of allowed) {
+        const {id,roles,sources,...projection}=contract.queries.find(q=>q.id===entry.id);
+        const value=reference[entry.i];
+        // Two authorized aliases can serve the same projection. Never infer
+        // equivalence from coincidentally equal rows or an empty result alone.
+        const group=groups.find(g=>isDeepStrictEqual(projection,g.projection) && isDeepStrictEqual(value,g.value));
+        if (group) group.entries.push(entry);
+        else groups.push({projection,value,entries:[entry]});
+      }
+      const checks=groups.map(async ({entries,value})=>{
+        const response=await Promise.race(entries.map(e=>e.promise));
+        const actual=await response.json();
         checkWrites();
-        assert.deepEqual(value,reference[entry.i],`Page re-read differs from full query ${entry.id}`);
-        entry.checked=true;
+        assert.deepEqual(actual,value,`Page re-read differs from full query ${entries[0].id}`);
+        for (const entry of entries) entry.checked=true;
       });
       let timer;
       try {
         const deadline=new Promise((_,reject)=>{
           timer=setTimeout(()=>{
-            const missing=required.filter(e=>!e.checked);
+            const missing=allowed.filter(e=>!e.checked);
             const reason=missing.some(e=>e.detail) ? 'Incomplete page re-read for' : 'Browser page did not re-read';
             reject(new Error(`${reason} ${missing.map(e=>e.id).join(', ')}`));
           },3000);
         });
-        await Promise.race([allowed.length ? Promise.all(checks) : Promise.race(checks),deadline]);
+        await Promise.race([Promise.all(checks),deadline]);
       } finally { clearTimeout(timer); }
     },
     close() { page.off('request',onRequest); page.off('response',onResponse); },
@@ -205,14 +222,22 @@ async function checkEcho(row,created,entity,queries,binding,input) {
   const names=new Set([...required,...Object.keys(input).filter(name=>Object.hasOwn(projection,name) && Object.hasOwn(created,name))]);
   if (!names.size) return;
   const {fields,unmarked}=await row.evaluate(renderedValues);
+  const display=new Map();
   for (const name of names) {
     const field=projection[name], value=input[name];
     const words=binding.enums?.[entity]?.[field];
     const translated=typeof value==='string' && words && Object.hasOwn(words,value) ? words[value] : value;
     if (required.includes(name)) assert.equal(created[name],translated);
-    const texts=fields[field] ?? fields[name] ?? unmarked;
-    const echo=created[name]===translated ? value : created[name];
-    assert.ok(visibleValuePresent(texts,echo),`Visible record does not show ${name}`);
+    display.set(name,created[name]===translated ? value : created[name]);
+  }
+  // A single unlabelled text node can show the complete tuple in input order.
+  // Do not use substring matching, or rescue an explicitly marked wrong column.
+  const combined=Object.keys(fields).length===0 && display.size>1 &&
+    [...display.values()].every(v=>v!=null && normalizedText(v)) &&
+    unmarked.some(t=>normalizedText(t)===[...display.values()].map(normalizedText).join(' '));
+  for (const [name,echo] of display) {
+    const texts=fields[projection[name]] ?? fields[name] ?? unmarked;
+    assert.ok(combined || visibleValuePresent(texts,echo),`Visible record does not show ${name}`);
   }
 }
 
@@ -301,7 +326,9 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
       const response=await page.request.get(`${url}/api/q/${q.id}`);
       return response.json();
     }));
-    const actual=unionReads(queries,reference,binding.outside?.includes(by)===true);
+    const writeOnly=reference.every(r=>r.status==='denied' && r.code==='ROLE') &&
+      !contract.queries.some(q=>q.entity===entity && q.roles.some(r=>actors[by].roles.includes(r)));
+    const actual=unionReads(queries,reference,writeOnly);
     assert.equal(actual.status,'ok');
     await pageReads.verify(reference);
     const created=actual.rows.find(r=>r.id===result.id);

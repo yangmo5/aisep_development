@@ -10,9 +10,9 @@ const domain = /留言|公告|班级|老师|学生|维修|报修|工单|报名|b
 // Detect literal paths and adjacent components in join/resolve calls, including Windows paths.
 const fixturePath = /\btest(?:[\\/]+|['"`]\s*,\s*['"`])fixtures\b/iu;
 
-test('gen cannot reference the hand-written test fixtures', () => {
+test('gen and export cannot reference the hand-written test fixtures', () => {
   const violations = [];
-  for (const entry of readdirSync(join(root, 'gen'), { recursive: true, withFileTypes: true })) {
+  for (const dir of ['gen','export']) for (const entry of readdirSync(join(root, dir), { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const path = join(entry.parentPath, entry.name);
     const source = readFileSync(path, 'utf8');
@@ -27,6 +27,9 @@ function vocabulary(name, line) {
   if (/^client[\\/](?:aisep-client|host)\.js$/u.test(name)) {
     line = line.replace(/\bwindow\.addEventListener\(['"]message['"],|\b(?:window\.parent|event\.source)\.postMessage\(/gu, '');
   }
+  if (/^export[\\/]worker\.mjs$/u.test(name)) {
+    line = line.replace(/\b(?:worker|parentPort)\.(?:on\('message',|postMessage\()/gu, '');
+  }
   return domain.exec(line);
 }
 
@@ -39,13 +42,15 @@ test('browser transport names do not excuse domain words on the same line or in 
     assert.ok(vocabulary(script, 'const message = 1;'));
   }
   assert.ok(vocabulary('client/aisep-base.css', '.message { color: red }'));
+  assert.equal(vocabulary('export/worker.mjs', "worker.on('message', receive)"), null);
+  assert.ok(vocabulary('export/worker.mjs', "parentPort.postMessage({name:'teacher'})"));
   assert.ok(vocabulary('client/host.html', '<label>报名</label>'));
   assert.ok(vocabulary('gen/prompts.mjs', "window.addEventListener('message', receive)"));
 });
 
-test('runtime, gen and client contain no fixture vocabulary', () => {
+test('runtime, gen, client and export contain no fixture vocabulary', () => {
   const violations = [];
-  for (const dir of ['runtime', 'gen', 'client']) {
+  for (const dir of ['runtime', 'gen', 'client', 'export']) {
     for (const entry of readdirSync(join(root, dir), { recursive: true, withFileTypes: true })) {
       if (!entry.isFile()) continue;
       const path = join(entry.parentPath, entry.name);

@@ -306,3 +306,9 @@ test('truncation takes priority over parsing, preserves exact prefixes and uses 
   assert.equal(JSON.parse(readFileSync(join(twice.dir, 'ui-failure-2.json'))).previousOutput, '<html><head>');
   assert.ok(!existsSync(join(twice.dir, 'ui/index.html')));
 });
+
+test('gaps are restricted to explicit promises that neither local execution path can fulfill', () => {
+  assert.match(contractPrompt, /宿主.{0,12}身份认证、会话切换.{0,3}角色指派/u);
+  assert.match(contractPrompt, /gaps 仅.{0,12}用户原话明确要求.{0,12}rdl-k\/1 和 extern 都无法在本地实现/u);
+  assert.match(contractPrompt, /未要求.{0,10}账号.{0,6}名单维护.{0,12}常规建模假设.{0,10}不得写入 gaps/u);
+});

@@ -15,7 +15,8 @@ if(!values.project||!existsSync(dataRoot))throw Error('Specify --project and an 
 const store=new Store({dataRoot}),project=store.readProject(values.project);
 if(!project)throw Error('No matching project in the specified Studio store.');
 const dir=store.projectDir(project.id);
-if(project.trialBackend==='kernel'){
+if(values.set==='kernel')throw Error('Choose kernel when creating a new project in Studio.');
+if(trialBackend(dir)==='kernel'){
   if(values.set!==undefined)throw Error('A kernel project has its own versioned trial and cannot switch executors.');
   const file=join(dir,'kernel','working.sqlite');
   const current=existsSync(file)?version(file):null;

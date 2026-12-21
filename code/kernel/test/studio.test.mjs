@@ -121,7 +121,9 @@ test('Studio HTTP selects kernel only on creation, preserves backend on restart 
   const create = async () => (await (await api('', { title: '试用' })).json()).project;
   await start('kernel');
   const first = await create();
+  const { trialBackend } = await import('../../agent-v1/server/core/rdl-v2/storage.mjs');
   assert.equal(first.trialBackend, 'kernel');
+  assert.equal(trialBackend(app.store.projectDir(first.id)), 'kernel');
   const { execFileSync } = await import('node:child_process');
   const { fileURLToPath } = await import('node:url');
   const command = fileURLToPath(new URL('../../trial-backend.mjs', import.meta.url));
@@ -137,6 +139,13 @@ test('Studio HTTP selects kernel only on creation, preserves backend on restart 
   assert.ok((await (await api(base + '/workbench')).json()).kernel);
   const old = await create();
   assert.equal(old.trialBackend, undefined);
+  assert.equal(trialBackend(app.store.projectDir(old.id)), 'legacy');
   assert.equal((await api(`/${old.id}/requirement-space/kernel`, { method: 'reset' })).status, 404);
   assert.equal((await (await api('')).json()).projects.find(p => p.id === first.id).trialBackend, 'kernel');
+  await app.close();
+  await start('rdl-v2');
+  const linked = await create();
+  assert.equal(trialBackend(app.store.projectDir(linked.id)), 'rdl-v2');
+  assert.equal((await api(`/${linked.id}/requirement-space/kernel`, { method:'reset' })).status, 404);
+  assert.ok((await (await api(base + '/workbench')).json()).kernel);
 });

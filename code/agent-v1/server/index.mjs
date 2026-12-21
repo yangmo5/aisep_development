@@ -1859,13 +1859,15 @@ ${templateGuidance}`;
       title: requestedTitle || "Untitled project",
       titleSource: !requestedTitle ? 'fallback' : body.titleSource === 'opening' ? 'opening' : 'user',
     });
-    if(options.newTrialBackend==='rdl-v2')configureTrialBackend(store.projectDir(project.id),'rdl-v2');
+    if (['rdl-v2', 'kernel'].includes(options.newTrialBackend)) {
+      configureTrialBackend(store.projectDir(project.id), options.newTrialBackend);
+    }
     const requestedMode = body && body.mode === 'fast' ? 'fast' : 'strict';
-    const next = store.updateProject(project.id, (current) => ({ ...current, ...(options.newTrialBackend === 'kernel' && { trialBackend: 'kernel' }), engine, irRequired: engine === 'v2', deliveryMode: requestedMode, updatedAt: nowIso() }));
+    const next = store.updateProject(project.id, (current) => ({ ...current, engine, irRequired: engine === 'v2', deliveryMode: requestedMode, updatedAt: nowIso() }));
     if (engine === 'v2') {
       try { workspaceService.ensure(project.id); } catch { /* 工作区创建失败不阻断建项目 */ }
     }
-    sendJson(res, 200, { project: next });
+    sendJson(res, 200, { project: options.newTrialBackend === 'kernel' ? { ...next, trialBackend: 'kernel' } : next });
   }
 
   function modelCatalogPayload() {
@@ -2012,7 +2014,7 @@ ${templateGuidance}`;
     const projects = store.listProjects().map((project) => ({
       id: project.id,
       title: project.title,
-      ...(project.trialBackend === 'kernel' && { trialBackend: 'kernel' }),
+      ...(trialBackend(store.projectDir(project.id)) === 'kernel' && { trialBackend: 'kernel' }),
       ...(['prototype','provider'].includes(project.titleSource)?{titleSource:project.titleSource,
         titleZh:/[a-z]/iu.test(project.title)?readDraftTranslations(store.projectDir(project.id)).entries.find(row=>row.text===project.title)?.translation:undefined}:{}),
       updatedAt: project.updatedAt,
@@ -4237,7 +4239,8 @@ ${templateGuidance}`;
     }
 
     if (sub === 'requirement-space' && segments.length === 5 &&
-        ['workbench', 'conversation', 'kernel', 'kernel-frame'].includes(segments[4]) && requireProject(pid).trialBackend === 'kernel') {
+        ['workbench', 'conversation', 'kernel', 'kernel-frame'].includes(segments[4]) &&
+        trialBackend(store.projectDir(requireProject(pid).id)) === 'kernel') {
       const endpoint = segments[4];
       if (!kernelTrials.has(pid)) kernelTrials.set(pid, createKernelTrial(store.projectDir(pid), {
         modelClient: offlineDemo ? null : injectedModelClient ? modelClient : undefined,

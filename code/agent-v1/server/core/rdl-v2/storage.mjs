@@ -27,7 +27,7 @@ function open(path,fn,write=false){
  finally{active.delete(path);db.close();}
 }
 export function configureTrialBackend(dir,mode){
- if(!['rdl-v2','legacy'].includes(mode))throw TypeError('Unknown trial backend');
+ if(!['rdl-v2','legacy','kernel'].includes(mode))throw TypeError('Unknown trial backend');
  const path=database(dir);
  if(mode==='legacy'&&!existsSync(path))return;
  mkdirSync(spaceDir(dir),{recursive:true});

@@ -33,7 +33,7 @@ test('U1 run 2 L2 only passes #8 with both reads, in either order, without chang
 });
 
 test('lists and details de-duplicate overlapping rows, including a detail visible only in the second read', async t => {
-  const extra = [{ by: 't', list: ['public'] }, { by: 't', detail: 'public', visible: true }];
+  const extra = [{ by: 't', list: '留言', expect: ['public'] }, { by: 't', detail: 'public', visible: true }];
   const checks = [...levels[2].checks];
   checks.splice(1, 0, ...extra);
   checks.push({ by: 't', detail: 'field', visible: true });
@@ -43,7 +43,7 @@ test('lists and details de-duplicate overlapping rows, including a detail visibl
 
 test('outside accepts ROLE and empty results only, and checks every query for leaked lists and details', async t => {
   const roles = { ...original.roles, x: 'visitor' };
-  const checks = [...levels[2].checks, { by: 'x', list: [], outside: true },
+  const checks = [...levels[2].checks, { by: 'x', list: '留言', expect: [], outside: true },
     { by: 'x', detail: 'field', visible: false, outside: true }];
   for (const where of [undefined, false, true]) {
     const spec = contract();

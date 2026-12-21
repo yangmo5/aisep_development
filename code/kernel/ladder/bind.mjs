@@ -1,78 +1,166 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openKernel } from '../runtime/runtime.mjs';
+import { parseUnique } from './format.mjs';
 
-const prompt = `只做独立评测绑定，绝不生成业务规则或预期。把冻结检查中的每个身份、动作和读取操作对应到 caps 接口。输出 JSON
-{"roles":{"身份代号":"角色id"},"actions":{"每个do动作":{"id":"命令id","input":"正文或目标编号的输入id"}},"queries":[{"id":"读取查询id","field":"该查询投影的正文字段id"}],"topics":["与各 topic 对应的问题或选项中的连续原文"],"button":"执行浏览器动作的按钮可见名称","ambiguous":[]}。
-queries 列出读取同一业务实体的所有相关查询（至少一条），每条都须投影 _id 和文本正文。不同角色或内容范围使用不同查询时全部列出，不算歧义。列表和按编号详情都会以当前身份执行所有绑定查询，跳过 ROLE 拒绝并按 _id 合并。每个非 outside 身份至少能使用其中一条。
-同角色的不同人仍有不同身份。冻结检查中标有 outside 的身份允许绑定到无对应读取权限的契约角色或 null。列表或详情读不到、被 ROLE 拒绝都是预期的权限结果，不算歧义，不要放进 ambiguous。仍须绑定其他身份使用的查询。不带 outside 的身份必须绑定到契约角色。controls 是浏览器渲染后的可见按钮名，button 必须从中原样选择。topics 按顺序逐项判断问题卡是否真正涉及，缺少则标歧义，不从用户答案补齐。找不到或不唯一时把具体项放进 ambiguous，禁止猜测。只看给出的接口和控件。`;
+const prompt = `只做接口绑定。根据 actors、checks 和 browser 的业务名词、各角色 caps 和字段定义，输出 JSON
+{"roles":{"身份代号":"角色id"},"entities":{"对象名":"实体id"},"actions":{"动作名":{"id":"命令id","inputs":{"业务输入名":"输入id"}}},"queries":[{"id":"查询id","fields":{"业务字段名":"投影字段id"}}],"enums":{"实体id":{"字段id":{"业务枚举名":"契约枚举值"}}},"topics":["问题或选项中的连续原文"],"button":"可见按钮名","ambiguous":[]}。
+不得编造规则、检查或结论。命令 target 由系统提供，不写入 inputs。每个对象、动作、输入、字段及枚举值必须唯一对应，无法确定的放进 ambiguous，禁止猜测。仅当枚举文案与契约值不同才写 enums，其他值不能转换。queries 给出各对象对应的全部读取接口，每条必须投影 _id（系统自动读取），按实体合并同编号结果。不同角色和范围的互补查询可以同时列出。fields 覆盖 read、sum 和 compare 所需字段。outside 身份可绑定无权限角色或 null，此时空列表、详情不可见和 ROLE 拒绝不算歧义。其他身份必须是合法角色。topics 按顺序逐项给出问题卡确实涉及该选择的原文，未问到的填 null。若 browser 有动作，button 只能选 controls 中唯一对应的可见名称。`;
 
-const valid = ok => { if (!ok) throw Object.assign(new Error('BINDING_INVALID'), { code: 'BINDING_INVALID' }); };
+const valid = ok => { if (!ok) throw Object.assign(new Error('BINDING_INVALID'), { code:'BINDING_INVALID' }); };
+const object = value => value && typeof value === 'object' && !Array.isArray(value);
+const unique = values => new Set(values).size === values.length;
+function mapping(value) {
+  valid(object(value) && Object.values(value).every(v=>typeof v==='string' && v.trim()) && unique(Object.values(value)));
+  return value;
+}
 
-export async function bind({ ask, level, contract, externDir, dir, decisions, controls }) {
-  const { actors, topics = [], checks, browser } = level;
-  const caps = {};
+// Matches the kernel's returned command id: the target, or the final insert. No rule bodies go to the binder.
+function resultEntity(op) {
+  if (op.target) return op.target.entity;
+  if (!op.impl) return op.effects.at(-1).entity;
+  const entities = new Set(op.modifies.map(key=>key.split('.')[0]));
+  if (entities.size===1) return [...entities][0];
+}
+
+// K4–K9 recordings have a single named text column and no object map. Only this bijection is lossless.
+function adaptSingle(raw, level, contract) {
+  const queries = raw.queries ?? [raw.query];
+  const nouns = new Set(level.checks.map(s=>s.list).filter(n=>typeof n==='string'));
+  valid(nouns.size===1 && level.compare?.length===1 && Array.isArray(queries) && queries.length);
+  const [noun] = nouns, [term] = level.compare;
+  const source = contract.queries.find(q=>q.id===queries[0]?.id)?.entity;
+  const column = queries[0]?.field;
+  valid(contract.entities.find(e=>e.id===source)?.fields.some(f=>f.id===column && f.type==='text'));
+  for (const q of queries) valid(q?.field===column && contract.queries.find(x=>x.id===q.id)?.entity===source);
+  const actions = Object.fromEntries(Object.entries(raw.actions).map(([name,a])=>{
+    const op = contract.commands.find(c=>c.id===a?.id);
+    valid(op && op.input.length===1 && op.input[0].id===a.input && resultEntity(op)===source);
+    valid(op.target ? op.target.by===a.input : op.input[0].type==='text');
+    return [name,{id:a.id,inputs:op.target ? {} : {[term]:a.input}}];
+  }));
+  return {entities:{[noun]:source}, actions, queries:queries.map(({id})=>({id,fields:{[term]:column}}))};
+}
+
+function bindInterfaces(raw, level, contract, saved, actors) {
+  const {entities, actions, queries} = raw.entities === undefined && level.compare ? adaptSingle(raw, level, contract) : raw;
+  const definitions = new Map(contract.entities.map(e=>[e.id,e.fields]));
+  for (const entity of Object.values(mapping(entities))) valid(definitions.has(entity));
+  valid(Array.isArray(queries) && queries.length && unique(queries.map(q=>q?.id)));
+  const projection = new Map();
+  const reads = queries.map(q=>{
+    const op = contract.queries.find(c=>c.id===q?.id);
+    valid(op?.fields.includes('_id'));
+    const fields = mapping(q.fields);
+    const terms = projection.get(op.entity) ?? new Map();
+    for (const [term,field] of Object.entries(fields)) {
+      valid(op.fields.includes(field) && (!terms.has(term) || terms.get(term)===field));
+      terms.set(term,field);
+    }
+    valid(unique([...terms.values()]));
+    projection.set(op.entity,terms);
+    return {id:op.id, entity:op.entity, fields, roles:op.roles};
+  });
+  for (const entity of Object.values(entities)) valid(projection.has(entity));
+  const enums = raw.enums ?? {};
+  valid(object(enums));
+  for (const [entity, fields] of Object.entries(enums)) {
+    valid(object(fields));
+    for (const [field, translations] of Object.entries(fields)) {
+      const def = definitions.get(entity)?.find(f=>f.id===field);
+      valid(def?.type==='enum');
+      for (const [word,value] of Object.entries(mapping(translations))) {
+        valid(def.values.includes(value) && (!def.values.includes(word) || word===value));
+      }
+    }
+  }
+  valid(object(actions) && unique(Object.values(actions).map(a=>a?.id)));
+  const bound = Object.create(null);
+  for (const [term, action] of Object.entries(actions)) {
+    const op = contract.commands.find(c=>c.id===action?.id);
+    valid(op && action.target === undefined);
+    const inputs = mapping(action.inputs);
+    const entity = resultEntity(op);
+    valid(entity && Object.values(inputs).every(id=>id!==op.target?.by && op.input.some(f=>f.id===id)));
+    bound[term] = {id:op.id,inputs,entity,target:op.target?.by,roles:op.roles};
+  }
+  const aliases = new Map([...saved].map(([key,row])=>[key,row.entity]));
+  const canRead = (entity, roles) => reads.some(q=>q.entity===entity && q.roles.some(role=>roles.includes(role)));
+  const isOutside = id => level.actors[id]?.outside || level.checks.some(s=>s.by===id && s.outside);
+  // Frozen single-object suites promise a readable query for every participating identity.
+  if (level.compare) for (const [id,actor] of Object.entries(actors)) {
+    valid(isOutside(id) || reads.some(q=>canRead(q.entity,actor.roles)));
+  }
+  for (const step of [...level.checks,level.browser]) {
+    if (!step?.by) continue;
+    const {roles} = actors[step.by];
+    if (step.do) {
+      const action = bound[step.do];
+      valid(action && Boolean(step.target)===Boolean(action.target));
+      if (step.target) valid(aliases.get(step.target)===action.entity);
+      if (!step.reject) valid(action.roles.some(r=>roles.includes(r)));
+      for (const key of Object.keys(step.input ?? {})) valid(Object.hasOwn(action.inputs,key));
+      if (step.save) aliases.set(step.save,action.entity);
+      continue;
+    }
+    const noun = step.count ?? step.sum?.of ?? step.list;
+    const entity = noun ? entities[noun] : aliases.get(step.detail ?? step.read);
+    valid(projection.has(entity) && (isOutside(step.by) || canRead(entity,roles)));
+    const terms = projection.get(entity);
+    for (const key of [...Object.keys(step.fields ?? {}), ...(level.compare ?? [])]) valid(terms.has(key));
+    if (step.sum) valid(definitions.get(entity).some(f=>f.id===terms.get(step.sum.field) && f.type==='integer'));
+  }
+  return {actors,entities,actions:bound,queries:reads,enums,compare:level.compare ?? [],
+    outside:Object.keys(actors).filter(isOutside),button:raw.button};
+}
+
+export async function bind({ ask, level, contract, externDir, dir, decisions=[], controls=[], saved=new Map() }) {
+  const {actors, checks, browser, mustAsk:topics=[], compare} = level;
+  const caps = Object.create(null);
   {
     using kernel = openKernel(contract, { externDir });
     for (const role of contract.roles) {
-      const view = kernel.caps({ id: `role-${role}`, roles: [role] });
+      const view = kernel.caps({id:`role-${role}`,roles:[role]});
       for (const q of view.queries) {
-        const { entity, fields } = contract.queries.find(item => item.id === q.id);
-        Object.assign(q, { entity, fields });
+        const {entity,fields} = contract.queries.find(item=>item.id===q.id);
+        Object.assign(q,{entity,fields});
       }
-      for (const op of view.commands) op.target = contract.commands.find(item => item.id === op.id).target;
-      caps[role] = view;
+      for (const cmd of view.commands) {
+        const op = contract.commands.find(c=>c.id===cmd.id);
+        Object.assign(cmd,{target:op.target,resultEntity:resultEntity(op)});
+      }
+      caps[role]=view;
     }
   }
-  const raw = await ask('binding', prompt, { actors, checks, browser, topics, decisions, caps, controls });
-  let binding;
-  try { binding = JSON.parse(raw); } catch { binding = { invalid: raw }; }
-  // Older archived replies contain a single query. Keep their saved shape intact.
-  const queries = binding?.queries === undefined ? [binding?.query] : binding.queries;
-  const canRead = role => Array.isArray(queries) && caps[role]?.queries.some(q => queries.some(item => item?.id === q.id));
-  // Only an explicit outside read with no query capability may explain an otherwise ambiguous read.
-  // The frozen steps still run against this identity, including the negative checks.
-  if (Array.isArray(binding?.ambiguous)) {
+  const text = await ask('binding',prompt,{actors,checks,browser,topics,compare,decisions,caps,controls,entities:contract.entities,
+    records:Object.fromEntries([...saved].map(([key,row])=>[key,row.entity]))});
+  let raw;
+  try { raw=parseUnique(text); } catch { raw={invalid:text}; }
+  const queries = raw?.queries ?? [raw?.query];
+  if (Array.isArray(raw?.ambiguous) && Array.isArray(queries)) {
     const expected = new Set();
     for (const step of checks) {
-      if (!step.outside || (!step.list && !step.detail)) continue;
-      const role = binding.roles?.[step.by];
-      if (role !== null && (!contract.roles.includes(role) || canRead(role))) continue;
+      if (!(step.outside || actors[step.by]?.outside) || (!step.list && !step.detail)) continue;
+      const role=raw.roles?.[step.by];
+      if (role!==null && (!contract.roles.includes(role) || caps[role].queries.some(q=>queries.some(r=>r?.id===q.id)))) continue;
       const key = `${step.by}:${step.list ? 'list' : 'detail'}`;
-      for (const suffix of ['', ':ROLE', ':读不到']) expected.add(key + suffix);
+      for (const suffix of ['',':ROLE',':读不到']) expected.add(key+suffix);
     }
-    binding.ambiguous = binding.ambiguous.filter(item => !expected.has(item));
+    raw.ambiguous=raw.ambiguous.filter(key=>!expected.has(key));
   }
-  if (dir) writeFileSync(join(dir, 'bindings.json'), JSON.stringify(binding, null, 2) + '\n');
-  valid(binding?.roles && binding.actions && Array.isArray(queries) && queries.length && typeof binding.button === 'string' && binding.button.trim());
-  valid(controls.filter(name => name === binding.button).length === 1);
-  valid(!binding.ambiguous || (Array.isArray(binding.ambiguous) && binding.ambiguous.length === 0));
-  const quotes = decisions.flatMap(d => [d.text, ...d.options]);
-  valid(topics.every((_, i) => typeof binding.topics?.[i] === 'string' && binding.topics[i].trim() &&
-    quotes.some(q => q.includes(binding.topics[i]))));
-  const identities = {};
-  for (const id of Object.keys(actors)) {
-    const role = binding.roles[id];
-    const outside = checks.some(s => s.by === id && s.outside);
-    valid(contract.roles.includes(role) || (outside && role === null));
-    valid(outside || canRead(role));
-    identities[id] = { id, roles: role === null ? [] : [role] };
+  if (dir) writeFileSync(join(dir,'bindings.json'),JSON.stringify(raw,null,2)+'\n');
+  valid(object(raw?.roles) && object(raw.actions) && !(raw.query && raw.queries));
+  const quotes=decisions.flatMap(q=>[q.text,...q.options]);
+  if (!topics.every((_,i)=>typeof raw.topics?.[i]==='string' && raw.topics[i].trim() && quotes.some(q=>q.includes(raw.topics[i])))) {
+    throw Object.assign(new Error('BINDING_INVALID'),{code:'BINDING_INVALID',layer:'question'});
   }
-  let entity;
-  for (const item of queries) {
-    const query = contract.queries.find(q => q.id === item?.id);
-    valid(query?.fields.includes('_id') && query.fields.includes(item.field));
-    entity ??= query.entity;
-    valid(query.entity === entity && contract.entities.find(e => e.id === entity).fields
-      .some(f => f.id === item.field && f.type === 'text'));
-  }
-  for (const step of [...checks, browser]) {
-    if (!step.do) continue;
-    const view = caps[binding.roles[step.by]];
-    const action = binding.actions[step.do];
-    const op = view.commands.find(c => c.id === action?.id);
-    const input = op?.input.find(f => f.id === action.input);
-    valid(input && (step.target ? op.target?.by === input.id && op.target.entity === entity : !op.target && input.type === 'text'));
-  }
-  return { ...binding, actors: identities, entity, queries };
+  valid(raw.ambiguous===undefined || (Array.isArray(raw.ambiguous) && !raw.ambiguous.length));
+  if (browser) valid(typeof raw.button==='string' && raw.button.trim() && controls.filter(n=>n===raw.button).length===1);
+  const identities = Object.fromEntries(Object.keys(actors).map(id=>{
+    const role=raw.roles[id];
+    const outside=actors[id]?.outside || checks.some(s=>s.by===id && s.outside);
+    valid(contract.roles.includes(role) || (outside && role===null));
+    return [id,{id,roles:role===null ? [] : [role]}];
+  }));
+  return bindInterfaces(raw,level,contract,saved,identities);
 }

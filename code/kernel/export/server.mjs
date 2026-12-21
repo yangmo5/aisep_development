@@ -25,10 +25,10 @@ async function body(req) {
 }
 
 // Only the in-process acceptance runner can supply a scenario. There is no HTTP seed or role switch.
-export async function start({ port=4390, file=filename, scenarioId } = {}) {
-  if (scenarioId !== undefined && file === filename) throw new Error('Isolated data required');
+export async function start({ port=4390, file=filename, scenarioId, expectation } = {}) {
+  if ((scenarioId !== undefined && file === filename) || (expectation && scenarioId === undefined)) throw new Error('Isolated data required');
   initialize(file);
-  const kernel = await openWorkers({filename:scenarioId === undefined ? file : ':memory:', scenarioId});
+  const kernel = await openWorkers({filename:scenarioId === undefined ? file : ':memory:', scenarioId, expectation});
   const sessions = new Map();
   let cookieName, url;
   const flags = '; HttpOnly; SameSite=Strict; Path=/';

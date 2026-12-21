@@ -19,7 +19,7 @@ node app/server.mjs
 node tests/acceptance.mjs
 ```
 
-在临时库中启动 HTTP 服务，逐场景登录、执行和比对。另查匿名访问、角色能力、退出与身份隔离。失败时进程返回非零，标准错误中的 JSON 标明场景、步骤和错误类型。通用检查没有场景编号。不会读写正式库。
+在临时库中启动 HTTP 服务，逐场景登录、执行和比对。契约自测与 `tests/expectations.json` 中通过的独立场景分开计数，后者还会报告 `independentScenarios` 和 `independentSteps`。原版本仍有分歧时，已通过的场景照常执行，最后以 `UNRESOLVED_RULES` 和未对齐场景数 `unresolved` 提醒复核，返回非零。另查匿名访问、角色能力、退出与身份隔离。失败时进程返回非零，标准错误中的 JSON 标明场景、步骤和错误类型。通用检查没有场景编号。不会读写正式库。
 
 ## SQLite 备份与恢复
 

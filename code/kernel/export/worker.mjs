@@ -1,10 +1,14 @@
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { testContract } from '../runtime/replay.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
 import { contract, externDir } from './local.mjs';
 
 // Keep SQLite and the synchronous sandbox deadline together off the HTTP thread.
 if (!isMainThread && workerData?.kernel) {
-  const kernel = openKernel(contract, { ...workerData.kernel, externDir });
+  const { expectation, ...options } = workerData.kernel;
+  if (expectation && (options.filename !== ':memory:' || !options.scenarioId)) throw new Error('Isolated data required');
+  const spec = expectation ? testContract(contract, expectation) : contract;
+  const kernel = openKernel(spec, { ...options, externDir, now:expectation?.now });
   parentPort.on('message', ({ seq, method, args }) => {
     if (method === 'close') {
       kernel.close();

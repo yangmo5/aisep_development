@@ -8,13 +8,20 @@ import { checkResources } from '../client/page.mjs';
 const runtime = ['contract.mjs','contract.schema.json','expression.mjs','extern.mjs','extern-worker.mjs','replay.mjs','runtime.mjs','storage.mjs'];
 const ui = ['aisep-base.css','aisep-client.js','page.mjs','protocol.mjs'];
 const app = ['server.mjs','worker.mjs','accounts.mjs','local.mjs','cli.mjs','pages.mjs','login.html','migration.mjs','upgrade.mjs'];
-export function exportApplication({ number, contract, html, extern = {} }, destination) {
+export function exportApplication({ number, contract, html, extern = {}, verification }, destination) {
   validateContract(contract);
   checkResources(html);
   if (!Number.isSafeInteger(number) || number < 1 || contract.gaps.length || !/<html\b/iu.test(html) || !/<body\b/iu.test(html)) throw new Error('Invalid release');
   const names = new Set([...contract.commands,...contract.queries].flatMap(op=>op.impl ? [op.impl.extern] : []));
   if (Object.keys(extern).length !== names.size || [...names].some(id=>!Object.hasOwn(extern,id) || typeof extern[id] !== 'string' || !extern[id].trim())) throw new Error('External source mismatch');
   const directory = resolve(destination), hash = digest(contract);
+  const scenarios = verification?.scenarios.filter(s => verification.passedIds.includes(s.id)) ?? [];
+  const cited = new Set(scenarios.flatMap(s => s.sources));
+  const independent = {
+    now:verification?.now,
+    sources:verification?.sources.filter(s => cited.has(s.id)) ?? [], scenarios,
+    unresolved:verification ? verification.scenarios.length - scenarios.length : 0,
+  };
   const copy = (src,path) => copyFileSync(new URL(src,import.meta.url),join(directory,path));
   const write = (path,data) => writeFileSync(join(directory,path),data,{flag:'wx'});
   const json = (path,data) => write(path,JSON.stringify(data,null,2)+'\n');
@@ -25,6 +32,7 @@ export function exportApplication({ number, contract, html, extern = {} }, desti
     for (const name of ui) copy(`../client/${name}`,`ui/${name}`);
     for (const name of app) copy(name,`app/${name}`);
     copy('acceptance.mjs','tests/acceptance.mjs');
+    json('tests/expectations.json',independent);
     if (names.size) mkdirSync(join(directory,'extern'));
     for (const id of names) write(`extern/${id}.mjs`,extern[id]);
     json('contract.json',contract);

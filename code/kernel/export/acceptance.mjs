@@ -5,15 +5,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { start } from '../app/server.mjs';
 import { contract } from '../app/local.mjs';
+import plan from './expectations.json' with { type:'json' };
 import { addAccount } from '../app/accounts.mjs';
 
 using scratch = mkdtempDisposableSync(join(tmpdir(),'local-accept-'));
 let count = 0, steps = 0, independent = 0;
 let position = {};
-async function check(scenario) {
-  position = { scenario:scenario?.id ?? null, step:null };
+async function check(scenario, expectation) {
+  position = { scenario:scenario?.id ?? null, step:null, ...(expectation && {group:'expectation'}) };
   const file = join(scratch.path,`${++count}.sqlite`);
-  const app = await start({port:0,file,scenarioId:scenario?.id});
+  const app = await start({port:0,file,scenarioId:scenario?.id,expectation});
   const request = (path,cookie,body) => fetch(app.url+'/api/'+path,{
     method:body===undefined?'GET':'POST',
     headers:{'content-type':'application/json',...(cookie && {cookie})},
@@ -75,7 +76,14 @@ async function check(scenario) {
 try {
   await check();
   for (const scenario of contract.scenarios) await check(scenario);
-  console.log(JSON.stringify({scenarios:contract.scenarios.length, steps, independent, passed:true}));
+  const authored = steps;
+  for (const scenario of plan.scenarios) await check(scenario, {now:plan.now, sources:plan.sources, scenarios:[scenario]});
+  const report = {scenarios:contract.scenarios.length, steps:authored, independent,
+    independentScenarios:plan.scenarios.length, independentSteps:steps-authored, independentTransport:'HTTP', unresolved:plan.unresolved};
+  if (plan.unresolved) {
+    console.error(JSON.stringify({...report,passed:false,code:'UNRESOLVED_RULES'}));
+    process.exitCode = 1;
+  } else console.log(JSON.stringify({...report,passed:true}));
 } catch (error) {
   // Assertion diffs can contain full records. Emit only the failing location and category.
   const code = error.code === 'ERR_ASSERTION' ? error.code : 'ACCEPTANCE_ERROR';

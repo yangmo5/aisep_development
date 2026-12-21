@@ -14,15 +14,14 @@ const names = {
 export function label(value, zh) {
   const id = String(value);
   if (zh && Object.hasOwn(names, id)) return names[id];
-  return id.replace(/([a-z])([A-Z])/gu, '$1 $2').split(/[ _]+/u).map(part => {
-    const key = part.toLowerCase();
-    return zh && Object.hasOwn(names, key) ? names[key] : part;
-  }).join(zh ? '' : ' ').trim();
+  // A known word inside an unfamiliar identifier is not a translation of that identifier.
+  return id.replace(/([a-z])([A-Z])/gu, '$1 $2').replace(/[ _]+/gu,' ').trim();
 }
 // Labels are optional display data. They must never change quoted business values or rule ids.
 function term(labels, group, key, zh, fallback) {
   const text = labels?.[group]?.[key];
-  return zh && typeof text === 'string' && /^\p{Script=Han}{1,40}$/u.test(text) ? text : fallback;
+  return zh && typeof text === 'string' && text.trim() && !/[<>\p{Cc}]/u.test(text) && [...text].length<=40
+    ? text.trim() : fallback;
 }
 export function recordLabel(reference, zh, labels) {
   const { quote, entity } = reference;
@@ -66,7 +65,12 @@ function vocabulary(spec, zh) {
   };
   const entity = id => name('entities',id);
   const field = (id,key) => name('fields',`${id}.${key}`,label(key,zh));
-  const input = (id,key) => name('inputs',`${id}.${key}`,label(key,zh));
+  const input = (id,key,ref,read) => {
+    const fallback=ref && zh ? term(spec.labels,'fields',`${ref.entity}.${ref.key}`,zh,label(key,zh)) : label(key,zh);
+    // Input labels are keyed by operation id. A query must not borrow a homonymous command input.
+    if (read && spec.contract.commands.some(c=>c.id===id && c.input.some(f=>f.id===key))) return fallback;
+    return name('inputs',`${id}.${key}`,fallback);
+  };
   const value = (v, ref) => {
     if (v === null) return word('未填写','empty');
     if (v === '') return word('空文本','empty text');
@@ -96,7 +100,7 @@ function expression(ast, ctx, ref) {
   };
   switch (op) {
     case 'row': return y===1 ? word(`本条${entity(ctx.outer)}的`,`this ${entity(ctx.outer)}’s `) + field(ctx.outer,x) : field(table,x);
-    case 'input': return input(rule,x);
+    case 'input': return input(rule,x,ctx.destinations.get(x),ctx.read);
     case 'actor.id': return word('本人','me');
     case 'actor.hasRole': return role == null ? word(`身份为${ctx.name('roles',x)}`,`role is ${ctx.name('roles',x)}`) : role === x;
     case 'actor.attr': return word('本人的','my ') + label(x,zh);
@@ -197,20 +201,36 @@ function expression(ast, ctx, ref) {
   return [side(x,y),word(...pair),side(y,x)].join(space);
 }
 
-// A form input has enum labels only when its direct assignment identifies a unique column.
+// Only a unique assignment or direct comparison identifies an input's field and enum vocabulary.
 function destinations(rule) {
   const mapped = new Map();
-  for (const effect of rule.effects ?? []) for (const [key,ast] of Object.entries(effect.set ?? {})) {
-    if (!is(ast,'input')) continue;
-    const id=ast[1], destination={entity:effect.entity,key};
-    mapped.set(id, mapped.has(id) && !same(mapped.get(id),destination) ? null : destination);
+  function link(id,entity,key) {
+    const ref={entity,key};
+    mapped.set(id,mapped.has(id) && !same(mapped.get(id),ref) ? null : ref);
   }
+  for (const effect of rule.effects ?? []) for (const [key,ast] of Object.entries(effect.set ?? {})) {
+    if (is(ast,'input')) link(ast[1],effect.entity,key);
+  }
+  function scan(ast,table,outer) {
+    if (!Array.isArray(ast)) return;
+    const [op,x,y]=ast;
+    if (['eq','ne','gt','gte','lt','lte'].includes(op)) {
+      const [input,row]=is(x,'input') ? [x,y] : [y,x];
+      if (is(input,'input') && is(row,'row')) link(input[1],row[2]===1 ? outer : table,row[1]);
+    }
+    if (['exists','count','sum'].includes(op)) {
+      scan(y,x,table);
+      scan(ast[3],x,table);
+    } else for (const part of ast.slice(1)) scan(part,table,outer);
+  }
+  scan(rule.where ?? rule.guard,rule.entity ?? rule.target?.entity);
   return mapped;
 }
 
 function describeField(f,ctx,table) {
-  const {word,join} = ctx, name = table ? ctx.field(table,f.id) : ctx.input(ctx.rule,f.id);
+  const {word,join} = ctx;
   const ref = table ? {entity:table,key:f.id} : ctx.destinations.get(f.id);
+  const name = table ? ctx.field(table,f.id) : ctx.input(ctx.rule,f.id,ref,ctx.read);
   const parts=[];
   if (f.required) parts.push(word('必填','required'));
   if (f.type === 'integer') parts.push(word('整数','integer'));
@@ -234,9 +254,8 @@ function outcome(rule, ctx, details) {
     const columns = rule.fields.map(key => field(rule.entity,key));
     if (!rule.impl && rule.order?.length) details.push(word('排序依据','Sort by ') + rule.order.map(o => field(rule.entity,o.field) +
       (o.direction==='desc' ? word('降序',' descending') : word('升序',' ascending'))).join(join));
-    const limit = rule.limit != null ? word(`，最多 ${rule.limit} 条`,`, up to ${rule.limit} records`) : '';
-    return { result:word('显示','Show ') + columns.join(join) + limit,
-      brief:word(`显示${entity(rule.entity)}的 ${columns.length} 项内容`,`Show ${columns.length} fields for ${entity(rule.entity)}`) + limit };
+    const brief=rule.limit != null ? word(`最多 ${rule.limit} 条`,`up to ${rule.limit} records`) : '';
+    return {result:[word('显示','Show ') + columns.join(join),brief].filter(Boolean).join(word('，',', ')),brief};
   }
   const actions=[];
   const effects = (rule.effects ?? []).map(effect => {
@@ -250,7 +269,9 @@ function outcome(rule, ctx, details) {
     for (const [key,ast] of assignments) {
       const result=expression(ast,ctx,{entity:effect.entity,key}), title=field(effect.entity,key);
       if (is(ast,'input')) {
-        if (result !== title) details.push(word(`将${result}记为${title}`,`Save ${result} as ${title}`));
+        if (effect.op==='update') values.push(result===title ? word(`修改${title}`,`change ${title}`)
+          : word(`将${title}改为本次填写的${result}`,`set ${title} to the entered ${result}`));
+        else if (result !== title) details.push(word(`将${result}记为${title}`,`Save ${result} as ${title}`));
       } else values.push(typeof result === 'boolean' ? flag(title,result,zh) : title + word('为',' is ') + result);
     }
     const action=verb+entity(effect.entity);
@@ -276,14 +297,66 @@ function compactCheck(ast,ctx) {
   return word('展开查看完整条件','Expand for full conditions');
 }
 
+// Specialize only role decisions. Keep field ids, input sources and target entities for comparison,
+// even when their display labels happen to be identical.
+function forRole({roles,sources,...rule},role) {
+  function resolve(ast) {
+    if (!Array.isArray(ast)) return ast;
+    const [op,...terms]=ast;
+    if (op==='actor.hasRole') return role===terms[0];
+    const args=terms.map(resolve), [a,b,c]=args;
+    if (op==='if' && typeof a==='boolean') return a ? b : c;
+    if (op==='not' && typeof a==='boolean') return !a;
+    if (op==='and' || op==='or') {
+      const any=op==='or';
+      if (args.includes(any)) return any;
+      const keep=args.filter(x=>x!==!any);
+      return keep.length>1 ? [op,...keep] : keep.length ? keep[0] : !any;
+    }
+    if (typeof a==='boolean' && typeof b==='boolean') {
+      if (op==='eq' || op==='ne') return (a===b)===(op==='eq');
+      if (op==='in' && args.every(x=>typeof x==='boolean')) return args.slice(1).includes(a);
+    }
+    return [op,...args];
+  }
+  if (rule.where!=null) rule.where=resolve(rule.where);
+  if (rule.guard!=null) rule.guard=resolve(rule.guard);
+  if (rule.effects) rule.effects=rule.effects.map(e=>e.set ? {...e,set:Object.fromEntries(
+    Object.entries(e.set).map(([key,ast])=>[key,resolve(ast)]))} : e);
+  if (rule.ensures) rule.ensures=rule.ensures.map(resolve);
+  return rule;
+}
+
+// An equality under OR is not a required starting state. Condense only a single enum write with
+// an explicit precondition and keep all other conjuncts beside it.
+function transition(rule,ctx) {
+  const effect=rule.effects?.[0];
+  if (rule.effects?.length!==1 || effect.op!=='update' || effect.entity!==rule.target?.entity) return;
+  const writes=Object.entries(effect.set);
+  if (writes.length!==1) return;
+  const [[key,to]]=writes, entity=effect.entity;
+  const field=ctx.contract.entities.find(e=>e.id===entity).fields.find(f=>f.id===key);
+  if (!field?.values?.includes(to)) return;
+  const terms=is(rule.guard,'and') ? rule.guard.slice(1) : [rule.guard];
+  const match=terms.find(t=>is(t,'eq') && same(t[1],['row',key]) && field.values.includes(t[2]));
+  if (!match || match[2]===to) return;
+  const rest=terms.filter(term=>term!==match);
+  const from=ctx.value(match[2],{entity,key}), next=ctx.value(to,{entity,key});
+  if (from===next) return;
+  const prefix=ctx.contract.entities.length>1 ? ctx.entity(entity)+ctx.word('的',' ') : '';
+  return {text:prefix+ctx.field(entity,key)+ctx.word(`从${from}变为${next}`,` changes from ${from} to ${next}`),
+    remaining:rest.length>1 ? ['and',...rest] : rest[0]};
+}
+
 function project(spec,zh) {
   const v=vocabulary(spec,zh), {contract,changes=[]}=spec;
   const {word,join,name}=v;
   const rows=[];
-  for (const role of contract.roles) for (const group of ['commands','queries']) for (const rule of contract[group]) {
-    if (!rule.roles.includes(role)) continue;
+  for (const role of contract.roles) for (const group of ['commands','queries']) for (const source of contract[group]) {
+    if (!source.roles.includes(role)) continue;
+    const rule=forRole(source,role);
     const read=group==='queries', table=read ? rule.entity : rule.target?.entity;
-    const ctx={...v,role,rule:rule.id,table,destinations:destinations(rule)}, details=[];
+    const ctx={...v,role,read,rule:rule.id,table,destinations:destinations(rule)}, details=[];
     const ast=(read ? rule.where : rule.guard) ?? true, test=predicate(ast,ctx);
     const conditions=[], controls=[];
     if (rule.target) conditions.push(word('目标记录可见','The record is visible'));
@@ -297,9 +370,13 @@ function project(spec,zh) {
     const separator=word('，',', ');
     const condition=[...conditions,...controls,...checks].join(separator) ||
       (read ? word('全部记录','All records') : word('无额外条件','No other condition'));
-    if (typeof test==='string' && test.length>(zh?48:96)) checks[0]=compactCheck(ast,ctx);
-    const briefCondition=[...conditions,...checks,...(controls.length?[word('有填写要求','Input requirements apply')]:[])].join(separator);
-    const sameEntity=read && contract.queries.some(q=>q!==rule && q.entity===table);
+    const change=transition(rule,ctx);
+    if (change) {
+      if (change.remaining) checks[0]=compactCheck(change.remaining,ctx);
+      else checks.shift();
+    } else if (typeof test==='string' && test.length>(zh?48:96)) checks[0]=compactCheck(ast,ctx);
+    const briefCondition=checks.join(separator) || (read ? word('全部记录','All records') : '');
+    const sameEntity=read && contract.queries.some(q=>q!==source && q.entity===table);
     const action=read ? name('queries',rule.id,word('查看','View ')+v.entity(table)+(sameEntity?' · '+label(rule.id,false):'')) : name('commands',rule.id);
     const {result,brief:briefResult}=outcome(rule,ctx,details);
     const affected = new Set((rule.modifies ?? []).map(x=>x.split('.')[0]));
@@ -316,22 +393,45 @@ function project(spec,zh) {
     }
     const changed=changes.some(c => (c.group===group && c.id===rule.id) || (c.group==='extern' && c.id===rule.impl?.extern) ||
       (c.group==='entities' && (affected.has(c.id) || c.id===table)));
-    rows.push({id:rule.id,role,roleName:name('roles',role),group,action,condition,result,briefCondition,briefResult,unavailable:test===false,details,changed,sources:rule.sources});
+    rows.push({rule,controls,row:{id:rule.id,role,roleName:name('roles',role),group,action,condition,result,
+      briefCondition,briefResult,transition:change?.text,unavailable:test===false,details,changed,sources:source.sources}});
   }
   return rows;
 }
 
-export function ruleRows(spec, zh=true, previous) {
-  const rows=project(spec,zh);
-  if (!previous) return rows;
-  const prior=project({...previous,labels:spec.labels},zh);
-  for (const row of rows) {
-    const old=prior.find(r=>r.role===row.role && r.group===row.group && r.id===row.id);
-    if (!old || !row.changed) continue;
-    row.changed = !['action','condition','result','details'].every(k=>same(old[k],row[k])) ||
-      spec.changes.some(c=>c.group==='extern' && spec.contract[row.group].find(op=>op.id===row.id)?.impl?.extern===c.id);
+// Stable ids resolve collisions only inside the expanded evidence, never in the headline.
+function inputLinks(rule,zh) {
+  return (rule.effects ?? []).flatMap(({entity,set})=>Object.entries(set ?? {}).filter(([,v])=>is(v,'input'))
+    .map(([field,[,input]])=>zh ? `输入项 ${input} 写入 ${entity} 的 ${field}` : `Save ${input} as ${field} on ${entity}`));
+}
+
+function comparison(spec,zh,previous) {
+  const current=project(spec,zh);
+  const rows=current.map(item=>item.row);
+  if (!previous) return {rows,prior:[]};
+  // Compare like for like, but retain names for removed objects. Standalone history keeps its own labels.
+  const labels={...previous.labels};
+  for (const [group,names] of Object.entries(spec.labels ?? {})) labels[group]={...labels[group],...names};
+  const priorSpec={...previous,labels}, prior=project(priorSpec,zh);
+  for (const {row,rule,controls} of current) {
+    if (!row.changed) continue;
+    const old=prior.find(({row:r})=>r.role===row.role && r.group===row.group && r.id===row.id);
+    if (!old) continue;
+    row.changed = !same(old.rule,rule) || !same(old.row.details,row.details) || !same(old.row.result,row.result) ||
+      spec.changes.some(c=>c.group==='extern' && rule.impl?.extern===c.id);
+    if (row.result===old.row.result && !same(old.rule.effects,rule.effects)) {
+      const before=inputLinks(old.rule,zh), after=inputLinks(rule,zh);
+      old.row.details.push(...before.filter(text=>!after.includes(text)));
+      row.details.push(...after.filter(text=>!before.includes(text)));
+    }
+    const revised=controls.filter(text=>!old.controls.includes(text));
+    if (row.changed && revised.length) row.briefCondition=[...revised,row.briefCondition].filter(Boolean).join(zh ? '，' : ', ');
   }
-  return rows;
+  return {rows,prior:prior.map(item=>item.row),priorSpec};
+}
+
+export function ruleRows(spec, zh=true, previous) {
+  return comparison(spec,zh,previous).rows;
 }
 
 const node = (tag, text, cls) => {
@@ -400,14 +500,13 @@ function ruleItem(row, before, contract, view) {
   });
   if (row.changed) toggle.append(node('span',word('本次改变','Changed'),'kernel-delta'));
   toggle.append(node('span',row.roleName ? row.roleName+' · '+row.action : row.action,'kernel-action'));
-  const read=row.group==='queries';
-  const longCondition=row.condition.length>(zh?56:112), longResult=row.result.length>(zh?52:104);
-  const simple = row.condition === word('无额外条件','No other condition');
-  const shortCondition=longCondition ? row.briefCondition : row.condition;
-  const shortResult=longResult ? row.briefResult : row.result;
-  // The primary line tells who can do what. A long expression is always available verbatim in business wording.
-  const line=read ? [shortCondition, shortResult] : [shortResult,...(!simple ? [shortCondition] : [])];
-  toggle.append(node('span',row.unavailable || row.group==='invariants' ? shortCondition : line.join(' · '),'kernel-outcome'));
+  const read=row.group==='queries', shared=row.group==='invariants';
+  const shortCondition=shared && row.condition.length<=(zh?56:112) ? row.condition : row.briefCondition;
+  const shortResult=row.transition ?? (read || row.result.length>(zh?52:104) ? row.briefResult : row.result);
+  // Keep scope and changed limits on the card. Projection columns and form mechanics are evidence.
+  const line=read ? [shortCondition,shortResult] : [shortResult,shortCondition];
+  const summary=row.unavailable || shared ? shortCondition : line.filter(Boolean).join(' · ');
+  if (summary) toggle.append(node('span',summary,'kernel-outcome'));
   if (row.changed && before) {
     const old=[];
     if (row.condition!==before.condition) old.push(before.condition);
@@ -415,8 +514,10 @@ function ruleItem(row, before, contract, view) {
     for (const part of before.details) if (!row.details.includes(part)) old.push(part);
     if (old.length) evidence.append(node('p',word('上版','Previously')+' · '+old.join(' · '),'kernel-before'));
   }
-  if (longCondition) evidence.append(node('p',word('条件','When')+' · '+row.condition));
-  if (longResult || row.unavailable) evidence.append(node('p',word('结果','Outcome')+' · '+row.result));
+  if (row.condition!==shortCondition && row.condition!==word('无额外条件','No other condition')) {
+    evidence.append(node('p',word('条件','When')+' · '+row.condition));
+  }
+  if (row.result && (row.result!==shortResult || row.unavailable)) evidence.append(node('p',word('结果','Outcome')+' · '+row.result));
   for (const detail of row.details) evidence.append(node('p',detail));
   const quotes=new Set((contract.sources ?? []).filter(s=>row.sources?.includes(s.id)).map(s=>s.text));
   for (const text of quotes) evidence.append(node('p',word('依据','Source')+' · '+text,'kernel-source'));
@@ -425,10 +526,10 @@ function ruleItem(row, before, contract, view) {
   return item;
 }
 
-function roleTable(contract, rows, view) {
+function roleTable(contract, rows, view, expanded) {
   const {word,join,name} = view;
   const wrapper=node('div',null,'kernel-roles'), details=node('details'), table=node('table');
-  details.open=true;
+  details.open=expanded;
   details.append(node('summary',word('角色权限速览','Access by role')));
   const head=table.createTHead().insertRow();
   for (const title of [word('角色','Role'),word('可见范围','Visibility'),word('可用操作','Actions')]) head.append(node('th',title));
@@ -453,7 +554,7 @@ function roleTable(contract, rows, view) {
   return wrapper;
 }
 
-function changesPanel(panel, spec, previous, rows, view) {
+function changesPanel(panel, spec, previous, rows, view, priorView) {
   const {word,name}=view;
   for (const before of previous) {
     if (!rows.some(r=>r.id===before.id && r.group===before.group && r.role===before.role)) {
@@ -466,7 +567,7 @@ function changesPanel(panel, spec, previous, rows, view) {
       || previous.some(r=>r.group===c.group && r.id===c.id && !rows.some(n=>n.group===r.group && n.id===r.id && n.role===r.role)))) continue;
     const verb={added:word('本次新增','Added'),removed:word('本次移除','Removed'),changed:word('本次改变','Changed')}[c.kind];
     const what=c.group==='extern' ? word('自定义业务规则','Custom business rule') : c.group==='invariants'
-      ? word('整体限制','Shared constraints') : name(c.group,c.id);
+      ? word('整体限制','Shared constraints') : (c.kind==='removed' ? priorView.name : name)(c.group,c.id);
     panel.append(node('p',verb+' · '+what,'kernel-changes'));
   }
 }
@@ -475,10 +576,10 @@ function sharedConstraint(rule,view,changed) {
   const text=predicate(rule.check,view);
   const condition=typeof text==='boolean' ? flag('',text,view.zh) : text;
   return {group:'invariants',action:view.word('整体限制','Shared constraint'),condition,result:'',details:[],
-    briefCondition:compactCheck(rule.check,view),sources:rule.sources,changed};
+    briefCondition:is(rule.check,'not') && is(rule.check[1],'exists') ? '' : compactCheck(rule.check,view),sources:rule.sources,changed};
 }
 
-export function understanding(spec, tr, old, preview = false) {
+export function understanding(spec, tr, old, preview = false, {history=false, review=false} = {}) {
   const zh=tr(true,false), view=vocabulary(spec,zh), {contract,verification:check}=spec;
   const panel=node('section',null,'kernel-summary');
   const heading=tr('项目理解','Project understanding')+' · '+(preview ? tr('预览','Preview') : `V${spec.number}`);
@@ -501,25 +602,34 @@ export function understanding(spec, tr, old, preview = false) {
       : tr(`采用后将清空 ${count} 条试用记录。`,`Adoption clears ${count} trial records.`);
     panel.append(node('p',text,'kernel-changes'));
   }
-  const rows=ruleRows(spec,zh,old), previous=old ? ruleRows(old,zh) : [];
-  changesPanel(panel,spec,previous,rows,view);
+  const {rows,prior:previous,priorSpec}=comparison(spec,zh,old);
+  const priorView=priorSpec ? vocabulary(priorSpec,zh) : view;
+  changesPanel(panel,spec,previous,rows,view,priorView);
   const multi=contract.roles.length>=2;
-  // Keep the single-role action list tabular for the read-only export review. No redundant role matrix.
-  const list=node(multi?'div':'table',null,'kernel-rules');
-  const body=multi ? list : list.createTBody();
-  for (const row of rows.sort((a,b)=>Number(b.changed)-Number(a.changed))) {
-    const before=previous.find(r=>r.role===row.role && r.group===row.group && r.id===row.id);
-    const host=multi ? body : body.insertRow().insertCell();
-    host.append(ruleItem(row,before,contract,view));
-  }
-  panel.append(list);
+  const entries=rows.map(row=>({row,before:previous.find(r=>r.role===row.role && r.group===row.group && r.id===row.id)}));
   for (const invariant of contract.invariants ?? []) {
     const changed=spec.changes?.some(c=>c.group==='invariants' && c.id===invariant.id);
     const prior=old?.contract.invariants?.find(r=>r.id===invariant.id);
-    const before=prior && sharedConstraint(prior,vocabulary(old,zh));
-    panel.append(ruleItem(sharedConstraint(invariant,view,changed),before,contract,view));
+    entries.push({row:sharedConstraint(invariant,view,changed),before:prior && sharedConstraint(prior,priorView)});
   }
-  if (multi) panel.append(roleTable(contract,rows,view));
+  // Keep the single-role list tabular for the read-only export review. Never reorder the access matrix.
+  const list=node(multi?'div':'table',null,'kernel-rules');
+  const body=multi ? list : list.createTBody();
+  const host=()=>multi ? body : body.insertRow().insertCell();
+  const hasChanges=entries.some(e=>e.row.changed);
+  const rest=[];
+  for (const {row,before} of entries) {
+    const item=ruleItem(row,before,contract,view);
+    if (hasChanges && !row.changed) rest.push(item);
+    else host().append(item);
+  }
+  if (rest.length) {
+    const other=node('details',null,'kernel-other');
+    other.append(node('summary',tr(`其他规则（${rest.length}）`,`Other rules (${rest.length})`)),...rest);
+    host().append(other);
+  }
+  panel.append(list);
+  if (multi) panel.append(roleTable(contract,rows,view,history || review));
   const details=node('details',null,'kernel-sources');
   details.append(node('summary',tr('查看规则依据','View sources')));
   for (const {scenario,step,expected,actual,unchanged} of differences) {
@@ -550,21 +660,31 @@ function reflectIdentity(log, panel, actors) {
   stopReflecting.set(log,()=>select.removeEventListener('change',reflect));
 }
 
+// Conversation rendering detaches the old turn nodes before this callback. Read their final open
+// state, including a manual close, and never carry it across unrelated requests with the same V number.
+const previousHistory = new WeakMap();
 export function renderKernelSummary(log, kernel, tr) {
   const active = kernel.preview ?? kernel.current;
   const existing = log.querySelector('[data-kernel-current]');
-  if (active && existing && existing.dataset.kernelCurrent === kernel.session && existing.lang === tr('zh','en') && existing === log.lastElementChild) return;
+  const prior=previousHistory.get(log) ?? new Map();
+  if (active && existing && existing.dataset.kernelCurrent === kernel.session && existing.lang === tr('zh','en') &&
+    existing === log.lastElementChild && [...prior.values()].every(detail=>log.contains(detail))) return;
   stopReflecting.get(log)?.();
   stopReflecting.delete(log);
-  const expanded = new Set([...log.querySelectorAll('[data-kernel-history][open]')].map(e => e.dataset.kernelHistory));
+  previousHistory.delete(log);
   for (const entry of log.querySelectorAll('[data-kernel-history],[data-kernel-current]')) entry.remove();
   if (!active) return;
   const history = [...kernel.history, ...(kernel.preview ? [kernel.current] : [])];
+  const next=new Map();
+  previousHistory.set(log,next);
   for (const [i, spec] of history.entries()) {
     const detail = node('details', null, 'kernel-history');
     detail.dataset.kernelHistory = String(spec.number);
-    detail.open = expanded.has(detail.dataset.kernelHistory);
-    detail.append(node('summary', tr(`项目理解 V${spec.number} · 只读对比`, `Project understanding V${spec.number} · Read only`)), understanding(spec, tr, history[i-1]));
+    const key=JSON.stringify([spec.request ?? kernel.session,spec.number]);
+    detail.open = prior.get(key)?.open ?? false;
+    next.set(key,detail);
+    detail.append(node('summary', tr(`项目理解 V${spec.number} · 只读对比`, `Project understanding V${spec.number} · Read only`)),
+      understanding(spec,tr,history[i-1],false,{history:true}));
     const owner = document.getElementById(`turn-${spec.request}`);
     (owner && log.contains(owner) ? owner : log).append(detail);
   }

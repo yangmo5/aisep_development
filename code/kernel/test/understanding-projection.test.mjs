@@ -344,3 +344,228 @@ test('boolean choices and nested comparisons are displayed in business language'
   assert.doesNotMatch(ruleRows(spec)[1].condition,/\b(?:true|false)\b/);
   assert.match(ruleRows(spec)[1].condition,/数量.*9.*或.*进度/);
 });
+
+test('mixed display terms follow the same limits as the host, with no partial translations or changed quotes',()=>{
+  const spec=structuredClone(specimen());
+  Object.assign(spec.labels.roles,{writer:' VIP 会员（A） '});
+  Object.assign(spec.labels.entities,{entry:'24小时登记'});
+  Object.assign(spec.labels.fields,{'entry.qty':'数量（件）','entry.status':'状态 / A'});
+  Object.assign(spec.labels.inputs,{'add.qty':'本次（件）'});
+  Object.assign(spec.labels.values,{'entry.status.active':'有效 · V2'});
+  spec.labels.commands.add='登记 2.0';
+  spec.labels.queries.mine='我的 A 类登记';
+  const [add,mine]=ruleRows(spec);
+  assert.equal(add.roleName,'VIP 会员（A）');
+  assert.equal(add.action,'登记 2.0');
+  assert.match(add.condition,/本次（件）/);
+  assert.match(add.result,/24小时登记.*状态 \/ A为有效 · V2/);
+  assert.equal(mine.action,'我的 A 类登记');
+  assert.match(mine.result,/数量（件）/);
+  assert.doesNotMatch(JSON.stringify(ruleRows(spec,false)),/有效|登记|本次|会员/);
+  const ref={entity:'entry',quote:'entry #8 · entry VIP #9'};
+  assert.equal(recordLabel(ref,true,spec.labels),'24小时登记 #8 · entry VIP #9');
+  for(const text of ['a'.repeat(41),' \n','\t短词','<a>','坏\u007f词','   ']) {
+    assert.equal(recordLabel(ref,true,{entities:{entry:text}}),'记录 #8 · entry VIP #9');
+  }
+  assert.equal(recordLabel(ref,true,{entities:{entry:'🟢'.repeat(40)}}),'🟢'.repeat(40)+' #8 · entry VIP #9');
+  assert.equal(recordLabel({entity:'bookRoom',quote:'bookRoom #3 · bookRoom'},true),'book Room #3 · bookRoom');
+});
+
+test('field and state aliases follow a unique column, including filters and the enclosing row',()=>{
+  const spec=structuredClone(specimen()), [cmd]=spec.contract.commands, [query]=spec.contract.queries;
+  delete spec.labels.inputs['add.qty'];
+  assert.match(ruleRows(spec)[0].condition,/数量.*12/);
+  query.input=[{id:'choice',type:'enum',values:['active','inactive']}];
+  query.where=['and',['eq',['row','status'],['input','choice']],['exists','other',
+    ['and',['eq',['row','status'],'active'],['eq',['row','status',1],'active']]]];
+  const read=ruleRows(spec)[1];
+  assert.match(read.condition,/进度.*有效.*明细.*状态为在用.*本条登记项的进度为有效/);
+  assert.doesNotMatch(read.condition,/choice|active\s*\//);
+  spec.labels.inputs['mine.choice']='选择进度';
+  assert.match(ruleRows(spec)[1].condition,/选择进度.*有效/);
+  cmd.effects.push({op:'insert',entity:'other',set:{qty:['input','qty']}});
+  assert.match(ruleRows(spec)[0].condition,/qty.*12/);
+});
+
+function editExample() {
+  const spec=structuredClone(specimen()), cmd=spec.contract.commands[0];
+  Object.assign(cmd,{roles:['writer','observer'],guard:true,ensures:[],target:{entity:'entry',by:'id'},
+    input:[{id:'id',type:'integer'},{id:'qty',type:'integer'},{id:'score',type:'integer'}],
+    effects:[{op:'update',entity:'entry',set:{qty:['input','qty']}}]});
+  spec.labels.inputs={'add.qty':'数量','add.score':'得分'};
+  spec.labels.commands.add='调整';
+  return spec;
+}
+
+test('same-name assignments identify the changed field and expose the former assignment on demand',t=>{
+  dom(t);
+  const old=editExample(), next=editExample();
+  next.contract.commands[0].effects[0].set={score:['input','score']};
+  next.changes=diffRules(old,next);
+  const update=ruleRows(next,true,old)[0];
+  assert.ok(update.changed);
+  assert.match(update.result,/更新登记项.*得分/);
+  const panel=understanding(next,zh,old,true);
+  const toggle=panel.querySelectorAll('button').find(b=>b.visible.includes('撰写人'));
+  assert.match(toggle.visible,/本次改变.*得分/);
+  toggle.listeners.click();
+  assert.match(panel.visible,/上版.*数量/);
+});
+
+test('an identical label cannot hide a different source, destination entity or role branch',()=>{
+  const old=editExample();
+  old.labels.inputs['add.score']='数量';
+  const next=structuredClone(old);
+  next.contract.commands[0].effects[0].set.qty=['if',['actor.hasRole','observer'],['input','score'],['input','qty']];
+  next.changes=diffRules(old,next);
+  for(const zh of [true,false]) {
+    const rows=ruleRows(next,zh,old).filter(r=>r.group==='commands');
+    assert.deepEqual(rows.map(r=>[r.role,r.changed]),[['writer',false],['observer',true]]);
+  }
+  old.labels.entities.other=old.labels.entities.entry;
+  old.labels.fields['other.qty']='数量';
+  old.labels.fields['other.score']='得分';
+  old.labels.fields['other.status']='进度';
+  old.labels.values['other.status.active']='有效';
+  const moved=structuredClone(old), op=moved.contract.commands[0];
+  op.target.entity='other';
+  op.effects[0].entity='other';
+  moved.changes=diffRules(old,moved);
+  assert.ok(ruleRows(moved,true,old)[0].changed);
+});
+
+test('removed concepts retain their old names and renamed labels do not create a spurious prior rule',t=>{
+  dom(t);
+  const old=structuredClone(specimen()), next=structuredClone(old);
+  next.contract.roles.pop(); next.contract.entities.pop();
+  delete next.labels.entities.other;
+  delete next.labels.roles.observer;
+  next.labels.fields['entry.status']='当前阶段';
+  next.contract.commands[0].guard=true;
+  next.changes=diffRules(old,next);
+  const panel=understanding(next,zh,old);
+  assert.match(panel.visible,/本次移除 · 旁观者/);
+  assert.match(panel.visible,/本次移除 · 明细/);
+  const toggle=panel.querySelectorAll('button').find(b=>b.visible.includes('登记'));
+  toggle.listeners.click();
+  const before=panel.all.find(el=>el.className==='kernel-before');
+  assert.match(before.visible,/合计/);
+  assert.doesNotMatch(before.visible,/进度为有效|新增登记项/);
+});
+
+test('the first view keeps actions and scoped visibility, with projected columns and the matrix on demand',t=>{
+  dom(t);
+  const spec=specimen(), panel=understanding(spec,zh);
+  const matrix=panel.all.find(el=>el.className==='kernel-roles').querySelector('details');
+  assert.equal(matrix.open,false);
+  assert.match(panel.visible,/撰写人.*我的登记.*本人创建/);
+  assert.doesNotMatch(panel.visible,/显示编号|有填写要求|字段要求|排序依据/);
+  const button=panel.querySelectorAll('button').find(b=>b.visible.includes('我的登记'));
+  button.listeners.click();
+  assert.match(panel.visible,/显示编号.*数量.*进度.*8.*排序依据/);
+  matrix.open=true;
+  assert.match(panel.visible,/可见范围.*可用操作/);
+});
+
+test('a preview leads with the new restriction and keeps all unchanged actions accessible in contract order',t=>{
+  dom(t);
+  const old=editExample(), next=editExample();
+  for(const spec of [old,next]) {
+    const cmd=spec.contract.commands[0];
+    spec.contract.commands.unshift({...cmd,id:'keep'});
+    spec.labels.commands.keep='核对';
+  }
+  next.contract.commands[1].guard=['lte',['row','qty'],25];
+  next.changes=diffRules(old,next);
+  const panel=understanding(next,zh,old,true);
+  assert.match(panel.visible,/本次改变.*撰写人.*调整.*数量不超过25/);
+  assert.doesNotMatch(panel.visible,/核对|我的登记|目标记录可见/);
+  const rest=panel.querySelectorAll('details').find(el=>el.visible.includes('其他规则'));
+  assert.ok(rest);
+  rest.open=true;
+  assert.match(panel.visible,/核对.*我的登记/);
+  assert.match(panel.querySelector('[data-kernel-role]').textContent,/核对、调整/);
+  const toggle=panel.querySelectorAll('button').find(b=>b.visible.includes('调整'));
+  toggle.listeners.click();
+  assert.match(panel.visible,/目标记录可见/);
+});
+
+test('detached transcript nodes preserve expanded history only for the same revision, respecting a manual close',t=>{
+  const doc=dom(t), log=doc.add('div');
+  const history={...specimen(),number:1,request:'first'}, active={...specimen(),request:'second'};
+  const kernel={session:'a',history:[history],current:active};
+  const draw=()=>{
+    for(const child of [...log.children]) child.remove();
+    const owner=log.add('article'); owner.id=`turn-${history.request}`;
+    renderKernelSummary(log,kernel,zh);
+    return owner.querySelector('[data-kernel-history]');
+  };
+  const first=draw();
+  first.open=true;
+  kernel.session='b';
+  const second=draw();
+  assert.equal(second.open,true);
+  assert.equal(second.querySelector('table').parent.open,true);
+  second.open=false;
+  assert.equal(draw().open,false);
+  log.querySelector('[data-kernel-history]').open=true;
+  kernel.session='c'; history.request='another-project';
+  assert.equal(draw().open,false);
+  assert.equal(log.querySelectorAll('[data-kernel-current]').length,1);
+});
+
+test('a unique unnamed query does not repeat the operation id and a state transition keeps other limits',t=>{
+  dom(t);
+  const spec=editExample(), cmd=spec.contract.commands[0];
+  delete spec.labels.queries;
+  spec.labels.values['entry.status.inactive']='无效（B）';
+  cmd.guard=['and',['eq',['row','status'],'active'],['lte',['row','qty'],25]];
+  cmd.effects[0].set={status:'inactive'};
+  const [edit,query]=ruleRows(spec);
+  assert.equal(query.action,'查看登记项');
+  const panel=understanding(spec,zh);
+  const button=panel.querySelectorAll('button').find(b=>b.visible.includes('调整'));
+  assert.match(button.visible,/进度.*有效.*无效（B）.*数量不超过25/);
+  assert.equal(button.visible.match(/进度/g).length,1);
+  button.listeners.click();
+  assert.ok(panel.visible.includes(edit.result));
+  assert.ok(panel.visible.includes(edit.condition));
+  cmd.guard[0]='or';
+  const alternative=understanding(spec,zh);
+  assert.match(alternative.visible,/进度为无效（B）.*进度为有效 或 数量不超过25/);
+});
+
+test('when display names coincide, changed assignments identify both input ids in the disclosure only',t=>{
+  dom(t);
+  const old=editExample(); old.labels.inputs['add.score']='数量';
+  const next=structuredClone(old);
+  next.contract.commands[0].effects[0].set.qty=['input','score'];
+  next.changes=diffRules(old,next);
+  const panel=understanding(next,zh,old,true);
+  const button=panel.querySelectorAll('button').find(b=>b.visible.includes('调整'));
+  assert.doesNotMatch(button.visible,/qty|score/);
+  button.listeners.click();
+  assert.match(panel.visible,/上版.*qty.*score/);
+});
+
+test('an input-only boundary change is visible while unchanged form details stay folded',t=>{
+  dom(t);
+  const old=specimen(), next=specimen();
+  next.contract.commands[0].input[0].max=10;
+  next.changes=diffRules(old,next);
+  const panel=understanding(next,zh,old,true);
+  assert.match(panel.visible,/本次改变.*本次数量.*10/);
+  assert.doesNotMatch(panel.visible,/备注|18 个字符/);
+});
+
+test('the export review and read-only history show the role table immediately while chat stays compact',t=>{
+  dom(t);
+  const spec=specimen();
+  for (const [options,expanded] of [[{review:true},true],[{history:true},true],[{},false]]) {
+    const panel=understanding(spec,zh,undefined,false,options);
+    const tables=panel.querySelectorAll('table');
+    assert.equal(tables.length,1);
+    assert.equal(tables[0].parent.open,expanded);
+    assert.equal(panel.visible.includes('可见范围'),expanded);
+  }
+});

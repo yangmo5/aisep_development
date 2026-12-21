@@ -151,3 +151,22 @@ test('one business choice can require independent evidence from multiple questio
   }
   await assert.rejects(clarify([['如何计算？'],['仅本人']]),{code:'BINDING_INVALID',layer:'question'});
 });
+
+
+test('the binder sees only what was asked, in front of interface mapping, without advice or supplied answers',async()=>{
+  const {contract,level,response}=setup();
+  level.mustAsk=['操作人'];
+  const decisions=questions.map(q=>({...q,reason:'理由中提到撤回',source:'原话',quote:'片段',tradeoff:'后果',answer:'已经确认'}));
+  await bind({contract,level,decisions,controls:['调整'],ask:async(stage,prompt,data)=>{
+    assert.deepEqual(data.decisions,questions);
+    assert.deepEqual(Object.keys(data).slice(0,2),['topics','decisions']);
+    assert.match(prompt,/逐个动作.*同一题.*多道题/);
+    return JSON.stringify({...response,topics:{操作人:[questions[0].text]}});
+  }});
+});
+
+test('a fragment cannot stand in for an entire decision, even in the single string form',async()=>{
+  for(const topics of [{操作人:'撤回',换算方式:'如何计算？'},['如何计算？','撤回']]) {
+    await assert.rejects(clarify(topics),{code:'BINDING_INVALID',layer:'question'});
+  }
+});

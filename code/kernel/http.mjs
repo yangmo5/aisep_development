@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { json as readJson } from 'node:stream/consumers';
 import { isDeepStrictEqual } from 'node:util';
 import { openKernel } from './runtime/runtime.mjs';
 
@@ -16,7 +17,7 @@ const jsType = 'text/javascript; charset=utf-8';
 export function validateUi(contract, html) {
   for (const [, attrs, source] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/giu)) {
     if (/\bsrc\s*=/iu.test(attrs)) throw new TypeError('Expected inline script');
-    for (const match of source.matchAll(/\baisep\s*(?:\.\s*(query|command)\b|\[)/gu)) {
+    for (const match of source.matchAll(/\baisep\s*(?:\??\.\s*(query|command)\b|(?:\?\.)?\[)/gu)) {
       const group = match[1] === 'query' ? contract.queries : contract.commands;
       const call = source.slice(match.index + match[0].length).match(/^\s*\(\s*(['"])([A-Za-z][A-Za-z0-9_]*)\1\s*[,)]/u);
       if (!match[1] || !call || !group.some(op => op.id === call[2])) throw new TypeError('Unknown or dynamic UI operation');
@@ -65,16 +66,6 @@ function queryArgs(q, params) {
   }
   return { input, id };
 }
-async function readJson(request) {
-  const chunks = [];
-  let bytes = 0;
-  for await (const chunk of request) {
-    bytes += chunk.length;
-    if (bytes <= 1024 * 1024) chunks.push(chunk);
-  }
-  if (bytes > 1024 * 1024) throw new RangeError();
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-}
 
 // Only the trusted host receives sessionCookie. No HTTP route issues an identity.
 export function createKernelHttp({ contract, filename, uiFile, actors = {}, now, externDir }) {
@@ -112,7 +103,7 @@ export function createKernelHttp({ contract, filename, uiFile, actors = {}, now,
       if (req.headers['content-type']?.split(';')[0] !== 'application/json') return fail(res, 415, 'JSON_REQUIRED');
       let input;
       try { input = await readJson(req); }
-      catch (error) { return error instanceof RangeError ? fail(res, 413, 'BODY_TOO_LARGE') : fail(res, 400, 'INVALID_JSON'); }
+      catch { return fail(res, 400, 'INVALID_JSON'); }
       result = kernel.command(id, actor, input, { idempotencyKey: req.headers['idempotency-key'] });
     } else return fail(res, 405, 'METHOD');
     const statuses = { ok: 200, denied: 403, invalid: 400, error: 500 };

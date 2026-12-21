@@ -104,7 +104,8 @@ test('UI validation refuses unknown and computed operation references before ser
   const { validateUi } = await import('../http.mjs');
   assert.doesNotThrow(() => validateUi(contract, readFileSync(uiUrl, 'utf8')));
   for (const source of ["aisep.command('feed', {})", "aisep.query('approve')", "aisep.query(id)",
-    "aisep.query('feed' + name)", "aisep['command']('unknown')", "aisep.query(`unknown`)"]) {
+    "aisep.query('feed' + name)", "aisep['command']('unknown')", "aisep.query(`unknown`)",
+    "aisep?.command('missing')", "const q = aisep.query; q('missing')"]) {
     assert.throws(() => validateUi(contract, `<script>${source}</script>`), /operation/i, source);
   }
 });
@@ -211,8 +212,29 @@ test('desktop Chrome runs the L2 flow at both sizes and ignores forged identity'
     assert.equal(await frame(b).locator('body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
     assert.ok((await b.locator('iframe').boundingBox()).width >= width - 64);
     if (process.env.KERNEL_SCREENSHOTS) await b.screenshot({ path: join(process.env.KERNEL_SCREENSHOTS, `L2-${width}.png`) });
+    const uiFrame = b.frames().find(f => f.url().endsWith('/ui/index.html'));
+    await uiFrame.evaluate(() => {
+      window.changes = 0;
+      window.stopListening = aisep.onChange(() => window.changes++);
+    });
     await row(b, 4).getByRole('button', { name: '删除' }).click();
     await row(b, 4).waitFor({ state: 'detached' });
+    assert.equal(await uiFrame.evaluate(() => window.changes), 1);
+    const session = await b.context().cookies();
+    await b.context().clearCookies();
+    const draft = frame(b).getByLabel('正文');
+    const send = frame(b).getByRole('button', { name: '发布', exact: true });
+    await draft.fill('重新发布');
+    await send.press('Enter');
+    await frame(b).getByText(/操作未完成/).waitFor();
+    assert.equal(await draft.inputValue(), '重新发布');
+    assert.equal(await uiFrame.evaluate(() => window.changes), 1);
+    await uiFrame.evaluate(() => window.stopListening());
+    await b.context().addCookies(session);
+    await send.press('Enter');
+    await row(b, 5).waitFor();
+    assert.equal(await draft.inputValue(), '');
+    assert.equal(await uiFrame.evaluate(() => window.changes), 1);
     assert.deepEqual(errors, []);
     await Promise.all([a.close(), b.close(), teacher.close()]);
   }

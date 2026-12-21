@@ -195,3 +195,53 @@ test('binding sees only rendered control names, and a missing name cannot be gue
   assert.equal(result.stop, 'BINDING_INVALID');
   await assert.rejects(runLadder({ out: opts.out, inspect: opts.inspect }), /desktop validation/);
 });
+
+
+test('L3 uses the selected V1 record, reuses UI, discards on the copy and adopts the same candidate once', async t => {
+  const opts = options(t);
+  const result = await runLadder({ ...opts, to: 'L3' });
+  assert.equal(result.highest, 'L3', JSON.stringify(result.levels.at(-1)));
+  assert.deepEqual(result.levels.map(l => l.checks.passed), [6,9,17,41]);
+  assert.equal(result.levels[3].uiAttempts, 0);
+  assert.equal(result.usage.product.calls, 8);
+  assert.equal(result.usage.binding.calls, 4);
+  const calls = opts.client.calls.filter(c => c.level === 'L3');
+  assert.deepEqual(calls.map(c => c.stage), ['contract', 'binding']);
+  assert.deepEqual(calls[0].data.selection, { entity: 'message', id: 4 });
+  assert.equal(calls[0].data.text, levels[3].say);
+  assert.equal(calls[0].data.checks, undefined);
+  assert.equal(calls[0].data.answer, undefined);
+  assert.deepEqual(calls[0].data.previous.contract, read(opts.out, 'L2/contract.json'));
+  assert.deepEqual(read(opts.out, 'L3/checks.json').map(r => r.step), levels[3].checks);
+  const change = read(opts.out, 'L3/change.json');
+  assert.deepEqual(change.versions, [1,2]);
+  assert.deepEqual(change.previews.map(p => p.outcome), ['discard', 'adopt']);
+  assert.ok(change.previews.every(p => p.before === p.after && p.impact.length === 3));
+  assert.deepEqual(readFileSync(join(opts.out, 'L3/ui/index.html')), readFileSync(join(opts.out, 'L2/ui/index.html')));
+});
+
+test('an L3 candidate that exposes old rows fails the frozen impact and cannot advance the working version', async t => {
+  const opts = options(t, (v, stage, level) => {
+    if (stage === 'contract' && level === 'L3') {
+      v.queries[0].where = true;
+      v.scenarios = [{id:'trivial', sources:['change'], steps:[{ actor:{id:'a',roles:['student']}, query:'browse', expect:{status:'ok', rows:[]} }]}];
+    }
+    return v;
+  });
+  const result = await runLadder({ ...opts, to: 'L3' });
+  assert.equal(result.highest, 'L2');
+  assert.equal(result.stop, 'CHECK_FAILED');
+  assert.equal(read(opts.out,'L3/checks.json')[6].passed, false);
+  assert.deepEqual(read(opts.out,'L3/change.json').versions, [1]);
+});
+
+test('L3 adds a UI call only when a command or query is added or removed', async t => {
+  const opts = options(t, (v, stage, level) => {
+    if (stage === 'contract' && level === 'L3') v.queries.push({ ...v.queries[0], id: 'another' });
+    return v;
+  });
+  const result = await runLadder({ ...opts, to: 'L3' });
+  assert.equal(result.highest, 'L3');
+  assert.equal(result.levels[3].uiAttempts, 1);
+  assert.equal(result.usage.product.calls, 9);
+});

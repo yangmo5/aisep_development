@@ -203,32 +203,79 @@ function renderedValues(element) {
   const fields=Object.create(null), unmarked=[];
   for (const node of element.querySelectorAll('[data-aisep-field]')) fields[node.dataset.aisepField]=[];
   const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
+  const range=document.createRange();
   for(let node=walker.nextNode();node;node=walker.nextNode()) {
     const parent=node.parentElement;
-    if (!parent?.getClientRects().length || getComputedStyle(parent).visibility==='hidden') continue;
+    if (!parent?.getClientRects().length || !parent.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+    if (parent.closest('select,option,textarea,button')) continue;
     if (parent.closest('[data-aisep-entity][data-aisep-id]')!==element) continue;
+    range.selectNodeContents(node);
+    const {width,height}=range.getBoundingClientRect();
+    if (!width || !height || /^rgba\(.*?, 0\)$/u.test(getComputedStyle(parent).color)) continue;
     const field=parent.closest('[data-aisep-field]');
     if (field && element.contains(field)) (fields[field.dataset.aisepField]??=[]).push(node.nodeValue);
     else unmarked.push(node.nodeValue);
   }
-  return {fields,unmarked};
+  return {fields,unmarked,lines:element.innerText.split('\n')};
 }
 
-async function checkEcho(row,created,entity,queries,binding,input) {
+// Only the frozen field description can justify a unit. A matching number
+// elsewhere in the request or another column is not evidence for this pair.
+function quantitySegment(text,name,value,say) {
+  if (text===String(value)) return true;
+  const [number,unit,...rest]=text.split(' ');
+  if (number!==String(value) || !unit || rest.length || !/^\p{L}+$/u.test(unit)) return false;
+  const pattern=new RegExp(`(?<!\\w)${RegExp.escape(normalizedText(name))}\\s*[（(]([^()（）]+)[）)]`,'gu');
+  const notes=[...normalizedText(say ?? '').matchAll(pattern)];
+  return notes.length===1 && ` ${notes[0][1].trim()}`.endsWith(` ${text}`);
+}
+
+function enumPair(texts,lines,label,name,value,say) {
+  // A DOM node boundary alone need not separate words or numbers on screen.
+  // Require the same complete line, with no competing quantity for this label.
+  const pairs=texts.map(normalizedText).filter(t=>t.includes(' · ') && t.split(' · ').includes(label));
+  if (!pairs.length || new Set(pairs).size!==1 || !lines.some(line=>normalizedText(line)===pairs[0])) return false;
+  const parts=pairs[0].split(' · ');
+  return parts.length===2 && quantitySegment(parts[0]===label ? parts[1] : parts[0],name,value,say);
+}
+
+async function checkEcho(row,created,{entity,queries,binding,level,contract,expected}) {
+  const {input={},do:action}=level.browser;
+  const {inputs}=binding.actions[action];
+  const columns=contract.entities.find(e=>e.id===entity).fields;
   const projection=Object.fromEntries(queries.flatMap(q=>Object.entries(q.fields)));
   const required=binding.compare ?? [];
   // For ordinary tasks, only compare input terms explicitly mapped back to
   // readable fields. Never infer a match between unrelated inputs and columns.
   const names=new Set([...required,...Object.keys(input).filter(name=>Object.hasOwn(projection,name) && Object.hasOwn(created,name))]);
   if (!names.size) return;
-  const {fields,unmarked}=await row.evaluate(renderedValues);
+  const {fields,unmarked,lines}=await row.evaluate(renderedValues);
   const display=new Map();
+  const terms=Object.keys(input);
+  const quantity=terms.length===2 && terms.find(name=>Number.isSafeInteger(input[name]) &&
+    input[name]===created[name] && expected[inputs[name]]===created[name] &&
+    columns.some(f=>f.id===projection[name] && f.type==='integer'));
+  let paired;
   for (const name of names) {
     const field=projection[name], value=input[name];
     const words=binding.enums?.[entity]?.[field];
-    const translated=typeof value==='string' && words && Object.hasOwn(words,value) ? words[value] : value;
+    const mapped=typeof value==='string' && words && Object.hasOwn(words,value);
+    const translated=mapped ? words[value] : value;
     if (required.includes(name)) assert.equal(created[name],translated);
     display.set(name,created[name]===translated ? value : created[name]);
+    if (!mapped) continue;
+    const column=columns.find(f=>f.id===field);
+    assert.ok(column?.type==='enum' && column.values.includes(translated),`Invalid enum mapping for ${name}`);
+    assert.equal(expected[inputs[name]],translated,`Submitted option differs for ${name}`);
+    assert.equal(created[name],translated,`Stored option differs for ${name}`);
+    // A correct label cannot override another option in the same column.
+    // Check both the field id and its bound name, including untranslated ids.
+    const other=new Set(column.values.filter(id=>id!==translated));
+    for (const [label,id] of Object.entries(words)) if (id!==translated) other.add(normalizedText(label));
+    const texts=fields[field] && fields[name] ? [...fields[field],...fields[name]] : fields[field] ?? fields[name] ?? unmarked;
+    assert.ok(!texts.some(t=>normalizedText(t).split(' · ').some(part=>other.has(part))),`Conflicting options for ${name}`);
+    if (quantity && !Object.keys(fields).length &&
+      enumPair(unmarked,lines,normalizedText(value),quantity,input[quantity],level.say)) paired=name;
   }
   // A single unlabelled text node can show the complete tuple in input order.
   // Do not use substring matching, or rescue an explicitly marked wrong column.
@@ -237,7 +284,7 @@ async function checkEcho(row,created,entity,queries,binding,input) {
     unmarked.some(t=>normalizedText(t)===[...display.values()].map(normalizedText).join(' '));
   for (const [name,echo] of display) {
     const texts=fields[projection[name]] ?? fields[name] ?? unmarked;
-    assert.ok(combined || visibleValuePresent(texts,echo),`Visible record does not show ${name}`);
+    assert.ok(combined || paired===name || visibleValuePresent(texts,echo),`Visible record does not show ${name}`);
   }
 }
 
@@ -337,7 +384,7 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
     await checkRenderedRows(uiFrame,entity,actual.rows,result.id,visible);
     if (visible) {
       const row=frame.locator(`[data-aisep-entity="${entity}"][data-aisep-id="${result.id}"]`);
-      await checkEcho(row,created,entity,queries,binding,task.input ?? {});
+      await checkEcho(row,created,{entity,queries,binding,level,contract,expected});
     }
     pageReads.checkWrites();
     assert.deepEqual(errors, []);

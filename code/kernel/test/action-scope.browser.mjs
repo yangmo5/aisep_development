@@ -42,7 +42,7 @@ test('the actual button scopes same-named controls even when another region uses
 
 // Each page gets a fresh real HTTP server, browser context and SQLite file. Check writes
 // after desktop() closes the server, including for actions that were supposed to fail.
-function scenario(t, { contract=example(), input={qty:7}, compare=[], enums, other='', seed=[], readOnly=false, aliases={},
+function scenario(t, { contract=example(), input={qty:7}, compare=[], enums, other='', seed=[], readOnly=false, aliases={}, say,
   controls='<input type="number" name="qty">', setup='', send='{qty:Number(form.querySelector("input").value)}',
   after='const {rows}=await aisep.query("own"); for(const row of rows) draw(row.qty,row._id);' }={}) {
   const dir=dirname(tempFile(t)), uiFile=join(dir,'index.html');
@@ -52,7 +52,7 @@ function scenario(t, { contract=example(), input={qty:7}, compare=[], enums, oth
     using kernel=openKernel(contract,{filename:trial});
     for (const [actor,qty] of seed) assert.equal(kernel.command('create',actor,{qty}).status,'ok');
   }
-  const level=readOnly ? {actors:{a:{}},checks:[{by:'a'}]} : {browser:{by:'a',do:'write',input,...(seed.length && {switchFrom:'b'})}};
+  const level=readOnly ? {actors:{a:{}},checks:[{by:'a'}]} : {say,browser:{by:'a',do:'write',input,...(seed.length && {switchFrom:'b'})}};
   const queries=contract.queries.map(({id,entity,fields})=>({id,entity,fields:mapping([...compare,...Object.keys(aliases)].filter(name=>fields.includes(aliases[name] ?? name)))}));
   const binding={actors:{a:alice,b:bob},actions:{write:{id:'create',entity:'item',inputs:mapping(Object.keys(input))}},
     button:'Save',queries,compare,enums,outside:[]};
@@ -348,5 +348,88 @@ check('an unmarked combined label must contain the complete projected values, ne
   assert.equal((await make('alpha beta 7').run()).visible,true);
   for (const value of ['prefix alpha beta 7','alpha betax 7','alpha beta 70']) {
     await assert.rejects(make(value).run(),/visible.*(note|qty)/i);
+  }
+});
+
+function enumEcho(t, markup, options={}) {
+  const contract=withFields({id:'phase',type:'enum',values:['open','closed'],required:true});
+  if (options.stored) contract.commands[0].effects[0].set.phase=options.stored;
+  return scenario(t,{contract,aliases:{Phase:'phase',Quantity:'qty'},input:{Phase:'First step',Quantity:7},
+    enums:{item:{phase:{'First step':'open','Last step':'closed'}}},say:'Quantity (1 to 7 packs). Total cost 7 coins.',
+    controls:`<select name="phase"><option value="closed">Last step</option><option value="open">First step</option></select><input name="qty">`,
+    send:`{phase:form.children[0].value,qty:Number(form.children[1].value)}`,
+    after:`const {rows:[row]}=await aisep.query('own'); const p=draw(''); p.innerHTML=${JSON.stringify(markup)};`,...options});
+}
+
+check('enum echo accepts a complete translated segment beside the same projected quantity',async t=>{
+  for(const text of ['First step · 7 packs','7 · First step',
+    '<span data-aisep-field="phase">First step</span><span data-aisep-field="other">Last step</span><span data-aisep-field="qty">7</span>']) {
+    const page=enumEcho(t,text);
+    assert.equal((await page.run()).passed,true);
+    assert.deepEqual(page.rows().map(({phase,qty})=>[phase,qty]),[['open',7]]);
+  }
+});
+
+check('enum echo needs an explicit mapping and the submitted and persisted option even without compare',async t=>{
+  const missing=enumEcho(t,'open · 7',{input:{Phase:'open',Quantity:7},enums:{}});
+  await assert.rejects(missing.run(),/visible.*Phase/i);
+  const stored=enumEcho(t,'First step · 7<span>closed</span>',{stored:'closed'});
+  await assert.rejects(stored.run(),/Stored option differs for Phase/);
+  assert.deepEqual(stored.rows().map(row=>row.phase),['closed']);
+  const submitted=enumEcho(t,'First step · 7',{send:`{phase:'closed',qty:7}`});
+  await assert.rejects(submitted.run(),e=>e.code==='ERR_ASSERTION' && e.actual==='closed' && e.expected==='open');
+  assert.deepEqual(submitted.rows().map(row=>row.phase),['closed']);
+});
+
+check('enum echo rejects competing options in one field, even alongside an exact visible match',async t=>{
+  for(const markup of ['Last step · 7', 'Last step · First step · 7', 'First step · 7<br><span>Last step</span>',
+    '<span data-aisep-field="phase">First step</span><span data-aisep-field="phase">Last step</span><span>7</span>',
+    '<span data-aisep-field="phase">First step</span><span data-aisep-field="Phase">Last step</span><span>7</span>',
+    '<span>First step</span><span>closed · 7</span>']) {
+    const page=enumEcho(t,markup);
+    await assert.rejects(page.run(),/Phase/i,markup);
+    assert.deepEqual(page.rows().map(row=>row.phase),['open']);
+  }
+});
+
+check('enum echo rejects partial labels, wrong columns, hidden evidence and unrelated units',async t=>{
+  for(const markup of ['First steps · 7','prefix First step · 7','First step·7', 'First step · 70',
+    'First step · 7 coins','First step · 7 packs extra','First step · 6 packs<br><span>7</span>',
+    '<span data-aisep-field="phase">Last step</span><span data-aisep-field="other">First step · 7</span><span>7</span>',
+    '<span data-aisep-field="phase">Last step</span><span>First step · 7</span>',
+    '<span data-aisep-field="other">First step · 7</span><span>7</span>',
+    '<span hidden>First step · 7</span><span>7</span>',
+    '<select><option selected>Last step</option><option>First step · 7</option></select><span>7</span>']) {
+    const page=enumEcho(t,markup);
+    await assert.rejects(page.run(),/Phase|Quantity/i,markup);
+    assert.deepEqual(page.rows().map(row=>row.phase),['open']);
+  }
+});
+
+check('enum echo never infers a unit from another field or borrows an ambiguous quantity',async t=>{
+  for(const say of ['OtherQuantity (7 packs)','Quantity (17 packs)','Quantity (7 cans). Another (7 packs)']) {
+    await assert.rejects(enumEcho(t,'First step · 7 packs',{say}).run(),/Phase/i,say);
+  }
+  const contract=withFields({id:'phase',type:'enum',values:['open','closed'],required:true},{id:'total',type:'integer',required:true});
+  const two=enumEcho(t,'First step · 7',{contract,input:{Phase:'First step',Quantity:7,Total:7},
+    aliases:{Phase:'phase',Quantity:'qty',Total:'total'},
+    controls:'<select name="phase"><option value="open">First step</option></select><input name="qty"><input name="total">',
+    send:'{phase:form.children[0].value,qty:Number(form.children[1].value),total:Number(form.children[2].value)}'});
+  await assert.rejects(two.run(),/visible.*Phase/i);
+  assert.deepEqual(two.rows().map(({qty,total})=>[qty,total]),[[7,7]]);
+});
+
+check('enum echo excludes transparent ancestors and zero-size text, using styles allowed by the page policy',async t=>{
+  const other='<style>.transparent{opacity:0}.zero{font-size:0}.clear{color:transparent}</style>';
+  for(const name of ['transparent','zero','clear']) {
+    const page=enumEcho(t,'<span class="'+name+'"><i>First step · 7</i></span><br><span>7</span>',{other});
+    await assert.rejects(page.run(),/Phase/i,name);
+  }
+});
+
+check('enum echo rejects partial inline words, split numbers and contradictory pairings',async t=>{
+  for(const markup of ['pre<span>First step · 7</span>','<span>7 · First step</span>s','<span>First step · 7</span>0',
+    'First step · 7<br>First step · 8']) {
+    await assert.rejects(enumEcho(t,markup).run(),/Phase|Quantity/i,markup);
   }
 });

@@ -34,6 +34,36 @@
     if (code) reject(problem(code));
     else resolve(value);
   });
+  // A host-initiated pick consumes the interaction before generated handlers see it.
+  const selector = '[data-aisep-entity][data-aisep-id]';
+  let picking = false;
+  function pickMode(active) {
+    picking = active;
+    for (const row of document.querySelectorAll(selector)) {
+      if (active && !row.hasAttribute('tabindex')) {
+        row.tabIndex = 0;
+        row.dataset.aisepFocus = '';
+      } else if (!active && row.hasAttribute('data-aisep-focus')) {
+        row.removeAttribute('tabindex');
+        delete row.dataset.aisepFocus;
+      }
+    }
+  }
+  window.addEventListener('message', event => {
+    if (event.source === window.parent && event.data?.type === 'aisep:pick') pickMode(event.data.active === true);
+  });
+  function capture(event) {
+    if (!picking || (event.type === 'keydown' && !['Enter', ' ', 'Escape'].includes(event.key))) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const row = event.target.closest?.(selector);
+    if (!row && event.key !== 'Escape') return;
+    pickMode(false);
+    const data = event.key === 'Escape' ? {} : { entity: row.dataset.aisepEntity, id: Number(row.dataset.aisepId) };
+    window.parent.postMessage({ type: 'aisep:picked', ...data }, '*');
+  }
+  window.addEventListener('click', capture, true);
+  window.addEventListener('keydown', capture, true);
   window.aisep = Object.freeze({
     caps: () => request('caps'),
     query: (id, params = {}) => request('query', id, params),

@@ -1,6 +1,6 @@
 # AISEP 业务内核
 
-[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文。设置 `AISEP_STUDIO_TRIAL_BACKEND=kernel` 后可从 [Studio](../README.md) 新建内核项目，任务边界见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
+[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试，并提供 K7 的独立应用导出。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文。设置 `AISEP_STUDIO_TRIAL_BACKEND=kernel` 后可从 [Studio](../README.md) 新建内核项目，任务边界见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
 
 ## 跑一份契约
 
@@ -26,7 +26,7 @@ console.log(k.command('approve', t, { id }));
 console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 ```
 
-`openKernel` 默认使用内存库，可传 `filename` 使用独立 SQLite 文件。`now` 可传 UTC 时间字符串或返回该字符串的函数。`using` 在作用域结束时关闭数据库，也可显式调用 `close()`。身份由调用方提供，`actor.id` 是稳定标识，`roles` 由可信宿主分配，`attrs` 是可选属性。K3 的测试宿主在本地绑定会话，正式登录留给 K7。
+`openKernel` 默认使用内存库，可传 `filename` 使用独立 SQLite 文件。`now` 可传 UTC 时间字符串或返回该字符串的函数。`using` 在作用域结束时关闭数据库，也可显式调用 `close()`。身份由调用方提供，`actor.id` 是稳定标识，`roles` 由可信宿主分配，`attrs` 是可选属性。K3 的测试宿主在本地绑定会话，K7 的正式应用改用本地账号、服务端会话和 `scrypt` 密码哈希。
 
 ## 读写与回放
 
@@ -70,7 +70,7 @@ node code/kernel/ladder/run.mjs --suite board --to L3 --out tmp/ladder-k5
 - 每轮从空项目出发，[运行器](ladder/run.mjs)逐级发送[冻结原话](ladder/board/levels.json)，只在收到问题卡后提交本级自由回答。下一轮对话带上当前契约与外部实现。L0–L2 各级检查和桌面操作隔离，L0 刷新在原库重开。[L3](ladder/board/L3.json) 从 L2 的真实检查库和记录编号继续，桌面操作使用采用后的工作库副本。
 - [生成管线](gen/pipeline.mjs)允许直接交契约，或先返回一至四题的 `decisions`，每题提供 `text`、`options` 和 `reason`。第一项为建议，可自由填写。系统将每题的 `source` 设为本轮完整原话。模型可省略来源。若给出 `source` 或 `quote`，仅将与本轮原话连续匹配的非空片段另存为 `quote`，其余忽略。`questions.json`、答题、契约生成与评测绑定共用这份问题卡。
 - [提示示例](gen/prompts.mjs)只用[图书借阅](gen/library.json)，[守卫测试](test/generation.test.mjs)将每段示例输出按对应原话直接送入生成管线。用户首句只有宽泛软件类别且未说明参与主体时，问题卡先分别确认核心写入资格和写入后的条件可见性，不先追问未提及的衍生功能。问题卡结构不合格时，模型根据原始输出和具体错误修正一次，用量记为 `stage=question`、`retry=1`。再次失败则停止，不计作契约样本。契约通过结构、类型与非空自带场景回放后才生成界面。宿主负责认证、会话切换与角色指派。`gaps` 只记录用户明确要求且 `rdl-k/1` 与 `extern` 都无法本地实现的承诺，非空时停止。
-- [界面提示](gen/prompts.mjs)用图书借阅页面示范语义 HTML、基础类和 `type="button"` 的点击事件。沙箱不允许原生表单提交。页面特定 CSS 只补布局，合计不超过 40 行，不重复全局重置或配色。此限制写在提示中，保留原运行校验与修复次数。[领域守卫](test/domain-guard.test.mjs)覆盖 `runtime/`、`gen/` 与 `client/`，只在两个通信脚本跳过浏览器消息事件与 API 名，仍检查载荷和回调。
+- [界面提示](gen/prompts.mjs)用图书借阅页面示范语义 HTML、基础类和 `type="button"` 的点击事件。沙箱不允许原生表单提交。页面特定 CSS 只补布局，合计不超过 40 行，不重复全局重置或配色。此限制写在提示中，保留原运行校验与修复次数。[领域守卫](test/domain-guard.test.mjs)覆盖 `runtime/`、`gen/`、`client/` 与 `export/`，只对两端的浏览器通信及 Worker 通信放行必要的事件与 API 名，仍检查载荷和回调。
 - 界面直接返回以 `<!doctype html` 或 `<html` 开头的纯 HTML 文档，样式与脚本保持紧凑精简，不使用 JSON 字符串包装。系统直接提取回复中唯一的 `html` 代码块，即使围栏外有文字也不占修复次数。仍接受只包一层无标签围栏的整页。多个 HTML 块不猜选。问题卡、契约和界面各最多修正一次。`finishReason=length` 时保留正文前缀，记录 `OUTPUT_TRUNCATED` 并提示大幅精简，消耗该阶段已有的修正机会。评测绑定仍只调用一次。失败输出和诊断留在该级目录。
 - [界面校验](ui-check.mjs)只用正则预检外部资源。无头 Chrome 在无会话的新页面中拦截外部请求，先注入 `aisep` 替身再初始化。`caps` 使用空内存库和契约全部角色的能力，查询只返回按投影合成的一行数据，命令只记录调用，不写业务库。加载后等待查询、记录元素和 150 毫秒的稳定期，最多观察 3 秒。实际调用的查询与命令编号必须分别属于契约，至少查询一次，并出现同时有 `data-aisep-entity`、`data-aisep-id` 的元素。通过后，`ui-check.json` 保存调用编号、记录元素数量和渲染后可见按钮的无障碍名称。初始化未触发的操作仍由后续检查验证。
 - [评测绑定](ladder/bind.mjs)每级独立调用一次，读取分角色 `caps`、查询投影、命令目标和上述按钮名称。列表和按编号详情按 `queries: [{id, field}]` 实际执行同一实体的所有绑定查询，兼容旧 `query`。按 `_id` 合并读取结果，桌面操作后的详情复核也使用这一规则。仅跳过 `ROLE` 拒绝，普通身份至少有一条查询可用。标为 `outside` 的身份可对应无查询权限的角色或 `null`，每条查询都须返回空结果或 `ROLE`。其他绑定缺失或歧义均失败。`bindings.json` 保存处理后的绑定，模型原文另存。`checks.json` 保存[冻结检查](ladder/checks.mjs)的预期与实际。
@@ -95,6 +95,22 @@ node code/kernel/ladder/run.mjs --suite board --to L3 --out tmp/ladder-k5
 - [项目理解](../agent-v1/ui/studio/kernel-understanding.js)根据角色、表达式、写入效果、查询投影和 `diffRules` 直接渲染。没有本地译词的标识符保留原名。旧版只读。跨结构预览须点击「清空并采用」。放弃后可重新预览同一候选，重新按工作库现状计算影响。浏览器刷新保留当前副本。服务正常关闭时释放副本，重启后可重新预览，试填不回写。
 - 项目工具 `node trial-backend.mjs --project <项目编号> --data-dir <数据目录>` 可只读核对执行器与业务版。`--contract` 输出当前契约，可能含私有原话，只在本机使用。验证方法与失败批次见 [K6 回执](../../proposal/evidence/2026-12-21-K6/receipt.md)。
 
+### K7 导出独立应用
+
+`kernel` 项目有已采用版本、无待决预览且生成结束时，可点右上角「生成应用」。在[审阅窗口](../agent-v1/ui/studio/kernel-export.js)核对版本、契约哈希、规则摘要和交付内容。返回或按 Esc 直接回到试用。点「确认导出」后，[服务](../agent-v1/server/core/kernel-trial.mjs)复核会话、版本与哈希，调用[导出器](export/index.mjs)生成项目目录下的 `exports/V<版本号>-<UUID>/`。审阅、返回、确认和导出不请求模型。导出不会启动服务。
+
+**使用独立目录。** 复制整个新目录后可关闭 Studio。按随包 [README](export/README.md) 里的角色列表建号，运行 `node app/cli.mjs add <账号> <角色>` 后在终端输入不回显的密码。用 `node app/server.mjs` 启动本机服务。首次使用时新建 `data/app.sqlite`，无试用记录和默认账号。只需 Node.js 24.15 或兼容版本，无需安装 npm 包。契约含原话和验收样例，备份含账号与业务数据，均应妥善保管。备份或恢复前停服并停止建号，恢复只适用于同一契约，会整库替换。
+
+登录后的业务接口与原型共用能力协议。除登录外，匿名访问 `/api/*` 被拒。会话身份由服务端绑定，Cookie 带 `HttpOnly`、`SameSite=Strict` 和 `Path=/`，POST 上限为 64 KiB。[服务](export/server.mjs)异步等待 [Worker](export/worker.mjs)，一条写入队列保证事务顺序，两条读取队列可在慢 `extern` 执行期间读取已提交记录。沙箱限时仍为 1 秒。`node tests/acceptance.mjs` 在临时库经 HTTP 回放契约场景，并另查匿名访问、角色能力、读取与退出。成功或失败都有机器可读结果。
+
+**复验 L4。** 在仓库根目录指定新空目录，按上文配置 Playwright 与 Chrome。这些工具只供仓库内的桌面验收使用。
+
+```powershell
+node code/kernel/ladder/run.mjs --suite board --to L4 --out tmp/ladder-k7
+```
+
+[运行器](ladder/l4/delivery.mjs)用 K6 `live-2` 的 8 条归档回复在独立 Studio 项目中复现 V1 至 V4，自动点击确认。该进程退出后，只复制导出包到仓库外。按[冻结检查](ladder/board/L4.json)和此版接口映射复验四个新账号、HTTP、1440×900 Chrome、重启、备份、恢复及随包验收。结果见 [K7 回执](../../proposal/evidence/2026-12-21-K7/receipt.md)。回放不产生新模型用量，自动点击无真人批准效力。
+
 ### 姊妹领域
 
 [冻结说明](ladder/sisters.md)与[报修](ladder/repair/levels.json)、[报名](ladder/signup/levels.json)的输入和检查独立于手写夹具。各从空目录运行一轮，首轮与改口共用存量数据。每级需通过全部独立检查和桌面冒烟。下列命令会产生真实模型用量。
@@ -114,7 +130,7 @@ node code/kernel/ladder/replay-outputs.mjs --evidence proposal/evidence/2026-12-
 
 ## 对照入口
 
-[手写契约](test/fixtures/)只供测试与对照。`gen/` 不得引用它们。[ladder/board/](ladder/board/) 只保存冻结话术、答题意图和抽象检查。
+[手写契约](test/fixtures/)只供测试与对照。`gen/` 不得引用它们。[ladder/board/](ladder/board/) 只保存冻结话术、答题意图和抽象检查。[ladder/l4/](ladder/l4/) 保存 K7 的导出验收运行脚本。
 
 | 夹具 | 重点 |
 | --- | --- |

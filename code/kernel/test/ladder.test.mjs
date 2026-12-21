@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { runLadder, assess } from '../ladder/run.mjs';
+import { tempFile } from './database.mjs';
+import { levels, simulation } from './ladder-simulation.mjs';
+
+const options = (t, transform) => ({ out: join(dirname(tempFile(t)), 'trial'),
+  client: simulation(transform), smoke: async () => ({ passed: true, simulated: true }) });
+const read = (out, name) => JSON.parse(readFileSync(join(out, name), 'utf8'));
+
+test('one project evolves across L0–L2, preserving the previous contract but isolating future input and checks', async t => {
+  const opts = options(t);
+  const summary = await runLadder(opts);
+  assert.equal(summary.highest, 'L2', JSON.stringify(summary));
+  assert.equal(summary.mode, 'simulated');
+  assert.deepEqual(summary.levels.map(l => l.questions), [1,0,0]);
+  assert.deepEqual(summary.levels.map(l => l.checks.passed), [6,9,17]);
+  assert.deepEqual(summary.levels.map(l => l.contractAccepted), [true,true,true]);
+  assert.equal(summary.usage.product.calls, 7);
+  assert.equal(summary.usage.binding.calls, 3);
+  assert.equal(summary.usage.tokens, 1000);
+  assert.equal(read(opts.out, 'summary.json').highest, 'L2');
+  assert.equal(read(opts.out, 'L2/bindings.json').query.id, 'browse');
+  assert.equal(read(opts.out, 'L2/checks.json').filter(c => c.step.by === 'b' && c.step.detail && c.passed).length, 7);
+  assert.equal(readFileSync(join(opts.out, 'usage.jsonl'), 'utf8').trim().split('\n').length, 10);
+  const calls = opts.client.calls;
+  assert.deepEqual(calls[0].data, { text: levels[0].say });
+  assert.equal(calls[1].data.answer, levels[0].answer);
+  assert.deepEqual(calls[4].data.previous.contract, read(opts.out, 'L0/contract.json'));
+  assert.deepEqual(calls[7].data.previous.contract, read(opts.out, 'L1/contract.json'));
+  for (const {stage, data} of calls) {
+    if (stage === 'binding') {
+      assert.ok(data.caps && data.checks);
+      assert.doesNotMatch(JSON.stringify(data), /"(?:effects|guard|where|scenarios)":/);
+    } else assert.equal(data.checks, undefined);
+  }
+  await assert.rejects(runLadder(opts), /empty|exist/i);
+});
+
+for (const mistake of ['ambiguous', 'missing', 'unknown', 'wrong-input', 'unrelated-question']) {
+  test(`binding ${mistake} fails the level and cannot be revised or advance`, async t => {
+    const opts = options(t, (v, stage) => {
+      if (stage === 'binding') {
+        if (mistake === 'ambiguous') v.ambiguous = ['发布'];
+        if (mistake === 'missing') delete v.actions.发布;
+        if (mistake === 'unknown') v.query.id = 'bad';
+        if (mistake === 'wrong-input') v.actions.发布.input = 'absent';
+        if (mistake === 'unrelated-question') v.topics = ['不存在','不存在'];
+      }
+      return v;
+    });
+    const result = await runLadder(opts);
+    assert.equal(result.levels[0].error, 'BINDING_INVALID');
+    assert.equal(result.usage.binding.calls, 1);
+    assert.equal(result.highest, null);
+    assert.equal(existsSync(join(opts.out, 'L1')), false);
+    assert.ok(existsSync(join(opts.out, 'L0/bindings.json')));
+  });
+}
+
+test('independent checks reject a contract whose own scenarios miss the author exception', async t => {
+  const opts = options(t, (v, stage, id) => {
+    if (stage === 'contract' && id === 'L2') {
+      v.queries[0].where.splice(2, 1);
+      v.scenarios[0].steps = v.scenarios[0].steps.slice(0, 1);
+    }
+    return v;
+  });
+  const result = await runLadder(opts);
+  assert.equal(result.highest, 'L1');
+  assert.equal(result.levels[2].contractAccepted, true);
+  assert.equal(result.levels[2].error, 'CHECK_FAILED');
+  assert.ok(read(opts.out, 'L2/checks.json').some(c => !c.passed && c.step.by === 'a'));
+});
+
+test('a gap, second invalid contract or failed desktop smoke cannot be reported as success', async t => {
+  for (const reason of ['GAPS', 'CONTRACT_INVALID', 'BROWSER_FAILED']) {
+    const opts = options(t, (v, stage) => {
+      if (stage === 'contract' && v.version) {
+        if (reason === 'GAPS') v.gaps.push({text: levels[0].say, sources: ['public']});
+        if (reason === 'CONTRACT_INVALID') return {};
+      }
+      return v;
+    });
+    opts.smoke = async () => ({passed:false});
+    const result = await runLadder(opts);
+    assert.equal(result.levels[0].error, reason);
+    assert.equal(result.levels[0].contractAccepted, reason !== 'CONTRACT_INVALID');
+    assert.equal(result.highest, null);
+  }
+});
+
+test('K4 requires two complete real runs, complete usage, and at least 80 percent accepted contracts', () => {
+  const run = (passed, cases, mode = 'live') => ({ mode, highest: passed ? 'L2' : null,
+    levels: cases.map(contractAccepted => ({contractAccepted})), usage: { complete: true } });
+  const yes = run(true,[true,true,true]), bad = run(false,[false]);
+  assert.equal(assess([yes,yes,bad]).accepted, true);
+  assert.equal(assess([yes,bad,bad]).stop, 'CONTRACT_RATE_LOW');
+  assert.equal(assess([yes,yes,{...bad,usage:{complete:false}}]).accepted, false);
+  assert.equal(assess([yes,yes]).accepted, false);
+  assert.equal(assess([yes,yes,{...yes,mode:'simulated'}]).accepted, false);
+  assert.equal(assess([]).rate, null);
+});
+
+test('CLI reports unconfigured live runs with zero calls and no invented contract denominator', t => {
+  const out = join(dirname(tempFile(t)), 'offline');
+  const cli = fileURLToPath(new URL('../ladder/run.mjs', import.meta.url));
+  const result = spawnSync(process.execPath,[cli,'--suite','board','--to','L2','--out',out,'--runs','3'],
+    { env: { SystemRoot: process.env.SystemRoot ?? '' }, encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  const report = read(out,'summary.json');
+  assert.equal(report.stop,'MODEL_NOT_CONFIGURED');
+  assert.equal(report.rate,null);
+  assert.equal(report.runs.length,1);
+  assert.equal(report.runs[0].usage.calls,0);
+  assert.equal(report.accepted,false);
+});

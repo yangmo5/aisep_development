@@ -13,9 +13,9 @@ import { digest } from '../runtime/storage.mjs';
 
 const html = '<!doctype html><html><head><title>库存</title></head><body><h1>库存</h1></body></html>';
 const fixture = name => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url)));
-async function create(t, contract = example(), extern = {}) {
+async function create(t, contract = example(), extern = {}, verification) {
   const dir = join(dirname(tempFile(t)), 'new app');
-  const spec = { number:4, contract, extern, html, selection:{quote:'private-sample'}, filename:'working.sqlite' };
+  const spec = { number:4, contract, extern, verification, html, selection:{quote:'private-sample'}, filename:'working.sqlite' };
   const { exportApplication } = await import('../export/index.mjs').catch(e => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return {}; });
   assert.equal(typeof exportApplication, 'function', 'standalone exporter required');
   const receipt = exportApplication(spec, dir);
@@ -193,4 +193,57 @@ for (const [name, data, extern] of [
   assert.equal(report.steps,data.scenarios.flatMap(s=>s.steps).length);
   assert.equal(report.passed,true);
   assert.equal(existsSync(db),false);
+});
+
+
+test('exported acceptance embeds and executes passed independent expectations', async t => {
+  const contract = example();
+  const verification = {
+    aligned: true,
+    now: '2026-12-21T00:00:00.000Z',
+    sources: [{ id:'s1', text:'只读自己的库存记录。' }],
+    scenarios: [{ id:'independentOwnRead', sources:['s1'], initial:{ item:[{
+      _id:1, _rev:1, _createdAt:'2026-12-21T00:00:00.000Z', _createdBy:'a', qty:3, active:true,
+    }] }, steps:[
+      { actor:{id:'a',roles:['member']}, query:'own', id:1,
+        expect:{status:'ok',rows:[{_id:1,_rev:1,_createdAt:'2026-12-21T00:00:00.000Z',_createdBy:'a',qty:3,active:true}] } },
+      { actor:{id:'b',roles:['member']}, query:'own', id:1, expect:{status:'ok',rows:[]} },
+    ] }],
+    passedIds:['independentOwnRead'],
+  };
+  const { dir, run } = await create(t, contract, {}, verification);
+  const path = join(dir,'tests/expectations.json');
+  const plan = JSON.parse(readFileSync(path));
+  assert.deepEqual(plan.scenarios,verification.scenarios);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir,'contract.json'))),contract);
+  const result = run(['tests/acceptance.mjs']);
+  assert.equal(result.status,0,result.stderr);
+  const report=JSON.parse(result.stdout);
+  assert.equal(report.independentScenarios,1);
+  assert.equal(report.independentSteps,2);
+  assert.equal(report.independentTransport,'HTTP');
+  plan.scenarios[0].steps[1].expect.rows = plan.scenarios[0].steps[0].expect.rows;
+  writeFileSync(path,JSON.stringify(plan));
+  const failure = run(['tests/acceptance.mjs']);
+  assert.equal(failure.status,1);
+  assert.deepEqual(JSON.parse(failure.stderr),{passed:false,scenario:'independentOwnRead',step:2,group:'expectation',code:'ERR_ASSERTION'});
+});
+
+
+test('a partial export runs passing cases only and reports the unresolved remainder separately', async t => {
+  const actor = {id:'a',roles:['member']};
+  const scenario = {id:'readEmpty',sources:['s1'],steps:[{actor,query:'own',expect:{status:'ok',rows:[]}}]};
+  const verification = {aligned:false, sources:[{id:'s1',text:'read'}],passedIds:['readEmpty'],
+    scenarios:[scenario,{...scenario,id:'unresolvedCase'}],disagreements:[{scenario:'unresolvedCase'}]};
+  const {dir,run,db}=await create(t,example(),{},verification);
+  const plan=JSON.parse(readFileSync(join(dir,'tests/expectations.json')));
+  assert.deepEqual(plan.scenarios,[scenario]);
+  const result=run(['tests/acceptance.mjs']);
+  assert.equal(result.status,1);
+  const report=JSON.parse(result.stderr);
+  assert.equal(report.code,'UNRESOLVED_RULES');
+  assert.equal(report.passed,false);
+  assert.equal(report.independentSteps,1);
+  assert.equal(report.unresolved,1);
+  assert.ok(!existsSync(db));
 });

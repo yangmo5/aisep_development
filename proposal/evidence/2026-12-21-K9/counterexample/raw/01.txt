@@ -1,0 +1,340 @@
+{
+  "scenarios": [
+    {
+      "id": "student_pending_visibility_then_approval",
+      "sources": ["s3", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "command": "post",
+          "input": {"body": "notice"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "notice", "status": "pending"}]}
+        },
+        {
+          "actor": {"id": "stu-b", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "notice", "status": "pending"}]}
+        },
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "command": "approve",
+          "input": {"id": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu-b", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "notice", "status": "published"}]}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "notice", "status": "published"}]}
+        },
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "notice", "status": "published"}]}
+        }
+      ]
+    },
+    {
+      "id": "teacher_post_is_pending_until_reviewed",
+      "sources": ["s3", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "command": "post",
+          "input": {"body": "teacher note"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "teacher note", "status": "pending"}]}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "author_can_delete_own_published_message",
+      "sources": ["s3", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "command": "post",
+          "input": {"body": "mine"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "command": "approve",
+          "input": {"id": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "command": "remove",
+          "input": {"id": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "stu-b", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "non_authors_cannot_delete_published_message",
+      "sources": ["s3", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "command": "post",
+          "input": {"body": "owned"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "command": "approve",
+          "input": {"id": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu-b", "roles": ["student"]},
+          "command": "remove",
+          "input": {"id": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "remove"}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "owned", "status": "published"}]}
+        },
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "command": "remove",
+          "input": {"id": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "remove"}
+        },
+        {
+          "actor": {"id": "stu-b", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "owned", "status": "published"}]}
+        }
+      ]
+    },
+    {
+      "id": "pending_other_message_is_hidden_before_delete_check",
+      "sources": ["s3", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "command": "post",
+          "input": {"body": "pending note"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu-b", "roles": ["student"]},
+          "command": "remove",
+          "input": {"id": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "remove"}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "pending note", "status": "pending"}]}
+        },
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "command": "remove",
+          "input": {"id": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "remove"}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "pending note", "status": "pending"}]}
+        }
+      ]
+    },
+    {
+      "id": "student_cannot_approve",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "command": "post",
+          "input": {"body": "waiting"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "command": "approve",
+          "input": {"id": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "waiting", "status": "pending"}]}
+        }
+      ]
+    },
+    {
+      "id": "outside_user_denied_all_access",
+      "sources": ["s3", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "command": "post",
+          "input": {"body": "class only"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "command": "approve",
+          "input": {"id": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "out-a", "roles": ["outside"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "feed"}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "class only", "status": "published"}]}
+        },
+        {
+          "actor": {"id": "out-a", "roles": ["outside"]},
+          "command": "post",
+          "input": {"body": "intrusion"},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "post"}
+        },
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "class only", "status": "published"}]}
+        },
+        {
+          "actor": {"id": "out-a", "roles": ["outside"]},
+          "command": "remove",
+          "input": {"id": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "remove"}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "class only", "status": "published"}]}
+        },
+        {
+          "actor": {"id": "out-a", "roles": ["outside"]},
+          "command": "approve",
+          "input": {"id": 999},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "class only", "status": "published"}]}
+        }
+      ]
+    },
+    {
+      "id": "invalid_input_checked_before_role",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "out-a", "roles": ["outside"]},
+          "command": "post",
+          "input": {"body": 123},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "post"}
+        },
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "missing_target_denied_and_state_unchanged",
+      "sources": ["s3", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "command": "post",
+          "input": {"body": "existing"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "command": "remove",
+          "input": {"id": 99},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "remove"}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "existing", "status": "pending"}]}
+        },
+        {
+          "actor": {"id": "tea-a", "roles": ["teacher"]},
+          "command": "approve",
+          "input": {"id": 99},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "stu-a", "roles": ["student"]},
+          "query": "feed",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "body": "existing", "status": "pending"}]}
+        }
+      ]
+    }
+  ]
+}

@@ -11,16 +11,25 @@ import { rowHashes } from '../../row-hashes.mjs';
 const [dataRoot, out] = process.argv.slice(2);
 const read = path => readFileSync(new URL(path,import.meta.url),'utf8');
 const levels = [...JSON.parse(read('../board/levels.json')),JSON.parse(read('../board/L3.json'))];
-const archive = file => read(`../../../../proposal/evidence/2026-12-21-K6/live-2/${file}`);
-const queue = archive('usage.jsonl').trim().split('\n').map(JSON.parse);
-const source = JSON.parse(archive('raw/08.txt'));
-const report = { mode:'K6 live-2 archive', modelCalls:0, automaticConfirmation:true, versions:[], previewDisabled:[] };
-let calls = 0;
+const sourceDir = name => fileURLToPath(new URL(`../../../../proposal/evidence/2026-12-21-${name}/`,import.meta.url));
+const k6 = sourceDir('K6/live-2'), k9 = sourceDir('K9/independent-2');
+const entries = dir => readFileSync(join(dir,'usage.jsonl'),'utf8').trim().split('\n').map(line=>({...JSON.parse(line),dir}));
+const queue = entries(k6);
+const checks = entries(k9).filter(c=>c.stage==='expectation' && c.level!=='L5');
+const source = JSON.parse(readFileSync(join(k6,'raw/08.txt')));
+const report = { mode:'K6 live-2 + K9 independent-2 archive', modelCalls:0, automaticConfirmation:true, versions:[], previewDisabled:[] };
+let calls = 0, archived = 0, checked = 0;
+const replies = [];
 const app = createApp({ dataRoot, engine:'v2', newTrialBackend:'kernel', loadEnv:false, port:0,
-  modelClient:{model:'archive',async chat() {
-    const next=queue[calls++];
+  modelClient:{model:'archive',async chat(turns) {
+    const input=JSON.parse(turns[1].content);
+    const next=input.sources ? checks[checked++] : queue[archived++];
     assert.ok(next,'unexpected generation');
-    return {content:archive(next.output),finishReason:next.finish,usage:{total_tokens:next.tokens}};
+    if (input.sources) assert.deepEqual(input,JSON.parse(readFileSync(join(k9,next.level,'expectation-input.json'))));
+    const path=join(next.dir,next.output);
+    replies.push(relative(out,path).replaceAll('\\','/'));
+    calls++;
+    return {content:readFileSync(path,'utf8'),finishReason:next.finish,usage:{total_tokens:next.tokens}};
   }} });
 const {chromium} = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || (process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined)});
@@ -91,7 +100,9 @@ try {
   await post('仅存于试用库的独立样本');
   report.trialRows = rowHashes(join(root,'working.sqlite')).message.length;
   assert.equal(report.trialRows,2);
-  assert.equal(calls,queue.length);
+  assert.equal(archived,queue.length);
+  assert.equal(checked,checks.length);
+  report.archivedExpectations=checked;
   report.archivedReplies = calls;
   const baseline = usage();
   assert.equal(baseline.length,calls);
@@ -124,8 +135,7 @@ try {
   log('confirmAndExport');
   report.exportCalls=calls-report.archivedReplies;
   assert.deepEqual(errors,[]);
-  const original = fileURLToPath(new URL('../../../../proposal/evidence/2026-12-21-K6/live-2/',import.meta.url));
-  writeFileSync(join(out,'usage.jsonl'),baseline.map(r=>JSON.stringify({...r,output:relative(out,join(original,r.output)).replaceAll('\\','/')})).join('\n')+'\n');
+  writeFileSync(join(out,'usage.jsonl'),baseline.map((r,i)=>JSON.stringify({...r,mode:'archive',output:replies[i]})).join('\n')+'\n');
   writeFileSync(join(dataRoot,'handoff.json'),JSON.stringify({path:relative(dataRoot,result.directory),report}));
 } catch (error) {
   await shot('studio-failure'); throw error;

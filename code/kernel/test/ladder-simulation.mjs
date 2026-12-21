@@ -1,3 +1,4 @@
+import { exampleExpectations } from './expectation-simulation.mjs';
 // Deliberately synthetic. Rename the interface so that an evaluator coupled to the old IDs fails.
 import { readFileSync } from 'node:fs';
 const read = url => JSON.parse(readFileSync(new URL(url, import.meta.url), 'utf8'));
@@ -24,7 +25,7 @@ export function simulation(transform = value => value) {
   return { calls, async chat(turns) {
     const data = JSON.parse(turns[1].content);
     const level = levels[index];
-    const stage = data.caps ? 'binding' : data.contract ? 'ui' : 'contract';
+    const stage = data.caps ? 'binding' : data.contract ? 'ui' : data.sources ? 'expectation' : 'contract';
     calls.push({ stage, data, level: level.id });
     let value;
     if (stage === 'binding') {
@@ -34,6 +35,7 @@ export function simulation(transform = value => value) {
         query: {id:'browse',field:'body'}, topics: index ? [] : ['谁能发','谁能看'], button: '提交' };
       index++;
     } else if (stage === 'ui') value = page;
+    else if (stage === 'expectation') value = exampleExpectations(data);
     else if (!index && !data.answer) value = { decisions: [question] };
     else {
       const spec = read(`./fixtures/board/${level.id}.json`);

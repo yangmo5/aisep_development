@@ -1,3 +1,4 @@
+import { exampleExpectations } from './expectation-simulation.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -9,11 +10,12 @@ const spec = n => JSON.parse(readFileSync(new URL(`fixtures/board/L${n}.json`, i
 const source = n => spec(n).sources.at(-1).text;
 const html = '<html><body></body></html>';
 const questions = { decisions: [{ text: '谁能操作？', options: ['任何人都能发，所有人立即可见。', '仅成员'], reason: '方便试用' }] };
-function setup(t, outputs) {
+function setup(t, outputs, expectations = []) {
   const root = dirname(tempFile(t)), calls = [];
   const modelClient = { async chat(turns) {
     calls.push(JSON.parse(turns.at(-1).content));
-    const next = outputs.shift();
+    const data = calls.at(-1);
+    const next = data.sources ? expectations.shift() ?? exampleExpectations(data) : outputs.shift();
     return { content: typeof next === 'string' ? next : JSON.stringify(next), usage: { total_tokens: 12 } };
   } };
   const open = () => {
@@ -43,7 +45,8 @@ test('Studio resumes an exact card after reload without repeating intake, reject
   assert.equal(calls[1].answer, reply.answers[0].text);
   assert.equal(resumed.turns()[0].result.intake.confirmedByRequestId, 'answer');
   assert.equal(resumed.view().workingDraft.revision, 1);
-  assert.equal(usage().length, 3);
+  assert.equal(usage().length, 4);
+  assert.deepEqual(calls[2].sources.map(s=>s.text),[text,questions.decisions[0].text,reply.answers[0].text]);
 });
 
 test('Studio keeps one project from V1 to V4, isolates drafts, verifies visible references and logs no trial model calls', async t => {
@@ -76,7 +79,7 @@ test('Studio keeps one project from V1 to V4, isolates drafts, verifies visible 
   assert.throws(() => action('select', { actor: 'student-1', ...record }), { code: 'TARGET' });
   const reference = action('select', { actor: 'teacher-1', ...record });
   await submit(3, reference);
-  assert.deepEqual(calls.at(-1).selection, record);
+  assert.deepEqual(calls.at(-2).selection, record);
   assert.equal(view().preview.layoutChanged, false);
   assert.ok(view().preview.visibility.every(r => !r.added.length && !r.removed.length));
   post('teacher-1', '试填');
@@ -101,8 +104,10 @@ test('Studio keeps one project from V1 to V4, isolates drafts, verifies visible 
   assert.equal(restored.current.number, 4);
   assert.deepEqual(restored.history.map(v => v.number), [1,2,3]);
   assert.ok(restored.current.changes.some(c => c.id === 'post'));
-  assert.equal(usage().length, 7);
-  assert.equal(calls.length, 7);
+  assert.equal(usage().length, 11);
+  assert.deepEqual(calls.at(-1).sources.map(s=>s.text),[0,1,2,3].map(source));
+  assert.ok([restored.current,...restored.history].every(v=>v.verification.aligned));
+  assert.equal(calls.length, 11);
 });
 
 test('Studio HTTP selects kernel only on creation, preserves backend on restart and isolates legacy projects', async t => {
@@ -178,6 +183,35 @@ test('only explicit confirmation for the current adopted version exports and tri
   assert.equal(result.acceptance,'node tests/acceptance.mjs');
   assert.deepEqual(JSON.parse(readFileSync(join(result.directory,'contract.json'))), spec(1));
   assert.equal(existsSync(join(result.directory,'data')),false);
-  assert.equal(calls.length,4);
-  assert.equal(usage().length,4);
+  assert.equal(calls.length,6);
+  assert.equal(usage().length,6);
+});
+
+test('unresolved rules follow preview, discard, adoption, restart and history, independent of trial rows', async t => {
+  const wrong = exampleExpectations(spec(1));
+  wrong.scenarios[0].id='blindRead';
+  wrong.scenarios[0].sources=['s2'];
+  wrong.scenarios[0].steps[1].expect.rows[0].body='未对齐';
+  const { open, usage } = setup(t, [spec(0),html,spec(1),spec(1),html,spec(2),html], [null,wrong]);
+  let trial=open();
+  const view=()=>trial.view().kernel;
+  const act=method=>trial.action({method,session:view().session,confirmed:true});
+  await trial.submit({requestId:'init',text:source(0)});
+  const turn=await trial.submit({requestId:'next',text:source(1)});
+  const warning=view().preview.verification;
+  assert.equal(warning.aligned,false);
+  assert.deepEqual(warning.disagreements[0].sources,[source(1)]);
+  assert.deepEqual(turn.result.verification,warning);
+  act('discard');
+  assert.equal(view().current.verification.aligned,true);
+  act('preview');
+  act('adopt');
+  trial.close();
+  trial=open();
+  assert.deepEqual(view().current.verification,warning);
+  await trial.submit({requestId:'last',text:source(2)});
+  act('adopt');
+  assert.deepEqual(view().history[1].verification,warning);
+  assert.equal(view().current.verification.aligned,true);
+  assert.equal(usage().filter(r=>r.stage==='expectation').length,3);
 });

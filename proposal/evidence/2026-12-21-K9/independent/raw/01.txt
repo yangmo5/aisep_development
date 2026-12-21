@@ -1,0 +1,92 @@
+{
+  "scenarios": [
+    {
+      "id": "visitorPostsAndImmediatelyReads",
+      "sources": ["s1", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["visitor"]},
+          "command": "postMessage",
+          "input": {"content": "hello board"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["visitor"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "hello board"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "otherVisitorImmediatelySeesMessage",
+      "sources": ["s3", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["visitor"]},
+          "command": "postMessage",
+          "input": {"content": "visible to everyone"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["visitor"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "visible to everyone"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalidContentTypeRejectedAndNoRecord",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["visitor"]},
+          "command": "postMessage",
+          "input": {"content": 123},
+          "expect": {
+            "status": "denied",
+            "code": "invalid",
+            "ruleId": "postMessage",
+            "rule": "TYPE"
+          }
+        },
+        {
+          "actor": {"id": "alice", "roles": ["visitor"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "nonVisitorPostRejectedAndNoRecord",
+      "sources": ["s2", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "carol", "roles": ["admin"]},
+          "command": "postMessage",
+          "input": {"content": "should not be posted"},
+          "expect": {
+            "status": "denied",
+            "code": "denied",
+            "ruleId": "postMessage",
+            "rule": "ROLE"
+          }
+        },
+        {
+          "actor": {"id": "alice", "roles": ["visitor"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,485 @@
+{
+  "scenarios": [
+    {
+      "id": "student_pending_visibility",
+      "sources": ["s5", "s6", "s7"],
+      "steps": [
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "postMessage",
+          "input": {"content": "学生待审留言"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "学生待审留言", "approved": false}]
+          }
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "query": "ownMessages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "学生待审留言", "approved": false}]
+          }
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "teacher_new_post_immediate_visibility",
+      "sources": ["s5", "s6", "s7"],
+      "steps": [
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "command": "postMessage",
+          "input": {"content": "教师新留言"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "ownMessages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "教师新留言", "approved": true}]
+          }
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "教师新留言"}]
+          }
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "教师新留言"}]
+          }
+        },
+        {
+          "actor": {"id": "t2", "roles": ["teacher"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "教师新留言"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approval_changes_visibility",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "postMessage",
+          "input": {"content": "待审批后可见"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "待审批后可见", "approved": false}]
+          }
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "command": "approveMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "ownMessages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "待审批后可见", "approved": true}]
+          }
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "待审批后可见"}]
+          }
+        },
+        {
+          "actor": {"id": "t2", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "queued_teacher_message_remains_pending",
+      "sources": ["s6", "s7"],
+      "initial": {
+        "message": [
+          {
+            "_id": 1,
+            "content": "旧教师排队留言",
+            "approved": false,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "t1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "旧教师排队留言", "approved": false}]
+          }
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "t2", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "旧教师排队留言", "approved": false}]
+          }
+        },
+        {
+          "actor": {"id": "t2", "roles": ["teacher"]},
+          "command": "approveMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "旧教师排队留言"}]
+          }
+        },
+        {
+          "actor": {"id": "t2", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "author_deletes_own_message",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "postMessage",
+          "input": {"content": "作者自己的留言"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "command": "approveMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "作者自己的留言"}]
+          }
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "cannot_delete_other_approved_message",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "postMessage",
+          "input": {"content": "他人不可删的留言"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "command": "approveMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "他人不可删的留言"}]
+          }
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "ownMessages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "他人不可删的留言", "approved": true}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "delete_other_pending_message_hidden_target",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "postMessage",
+          "input": {"content": "旁人不可见的待审留言"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "ownMessages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "旁人不可见的待审留言", "approved": false}]
+          }
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "旁人不可见的待审留言", "approved": false}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "student_cannot_approve_or_list_all_pending",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "postMessage",
+          "input": {"content": "学生越权审批对象"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "approveMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approveMessage"}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "学生越权审批对象", "approved": false}]
+          }
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "pendingMessages"}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "学生越权审批对象", "approved": false}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "teacher_approve_missing_target",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "command": "approveMessage",
+          "input": {"messageId": 99},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "approveMessage"}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "nonmember_blocked_from_board",
+      "sources": ["s5"],
+      "initial": {
+        "message": [
+          {
+            "_id": 1,
+            "content": "班内留言",
+            "approved": true,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "s1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "n1", "roles": ["nonmember"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "messages"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "班内留言"}]
+          }
+        },
+        {
+          "actor": {"id": "n1", "roles": ["nonmember"]},
+          "command": "postMessage",
+          "input": {"content": "非成员留言"},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "postMessage"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "班内留言"}]
+          }
+        }
+      ]
+    }
+  ]
+}

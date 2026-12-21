@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { generateContract, generateUi } from '../gen/pipeline.mjs';
+import { generateCandidate, generateUi } from '../gen/pipeline.mjs';
 import { contractPrompt, uiPrompt } from '../gen/prompts.mjs';
 import { createMeter } from '../gen/usage.mjs';
 import { replay } from '../runtime/replay.mjs';
@@ -74,7 +74,7 @@ test('every question and contract example in the actual prompt passes unchanged 
     const raw = line.slice('示例输出 '.length);
     const value = JSON.parse(raw);
     const opts = responses(t, raw);
-    const result = await generateContract({ ...opts, text: input });
+    const result = await generateCandidate({ ...opts, text: input });
     assert.equal(opts.calls.length, 1, 'no example may need a revision');
     if (Object.hasOwn(value, 'decisions')) {
       kinds.add('question');
@@ -93,7 +93,7 @@ test('every question and contract example in the actual prompt passes unchanged 
 
 test('direct contract needs no question, uses a neutral example, and saves independent replay evidence', async t => {
   const opts = responses(t, spec);
-  const result = await generateContract(opts);
+  const result = await generateCandidate(opts);
   assert.deepEqual(result.contract, spec);
   assert.deepEqual(result.decisions, []);
   assert.equal(result.attempts, 1);
@@ -107,7 +107,7 @@ test('source is always the complete user text and only verbatim nonblank fragmen
   const input = `  ${text}\n第二行。 `;
   const opts = responses(t, { decisions: [plain, { ...plain, source: '本轮连续原文' },
     { ...plain, source: 'request', quote: 'invented' }, { ...plain, source: '  ' }] });
-  const result = await generateContract({ ...opts, text: input });
+  const result = await generateCandidate({ ...opts, text: input });
   const expected = Array(4).fill({ ...plain, source: input });
   assert.deepEqual(result.decisions, expected);
   assert.deepEqual(JSON.parse(readFileSync(join(opts.dir, 'questions.json'))), expected);
@@ -115,7 +115,7 @@ test('source is always the complete user text and only verbatim nonblank fragmen
   assert.equal(opts.calls.length, 1);
   const more = responses(t, { decisions: [question, { ...plain, source: null },
     { ...plain, source: 12 }, { ...plain, quote: '第二行' }] });
-  const normalized = await generateContract({ ...more, text: input });
+  const normalized = await generateCandidate({ ...more, text: input });
   assert.deepEqual(normalized.decisions, [{ ...expected[0], quote: source }, expected[0], expected[0],
     { ...expected[0], quote: '第二行' }]);
 });
@@ -125,7 +125,7 @@ test('a question card waits for the answer and saves and sends only the normaliz
   const revised = structuredClone(spec);
   revised.sources.push({ id: 'choice', text: 'Only me' });
   const opts = responses(t, { decisions: [question] }, revised);
-  const result = await generateContract({ ...opts, answer: questions => {
+  const result = await generateCandidate({ ...opts, answer: questions => {
     assert.deepEqual(questions, normalized);
     questions[0].source = 'changed';
     return 'Only me';
@@ -150,7 +150,7 @@ for (const [decisions, path] of [
   test(`two invalid cards stop at ${path} (size ${decisions?.length}) without answering`, async t => {
     const raw = JSON.stringify({ decisions });
     const opts = responses(t, raw, raw);
-    await assert.rejects(generateContract({ ...opts, answer: () => assert.fail('must not answer an invalid card') }),
+    await assert.rejects(generateCandidate({ ...opts, answer: () => assert.fail('must not answer an invalid card') }),
       { code: 'QUESTION_INVALID', attempts: 2 });
     assert.equal(opts.calls.length, 2);
     const revision = opts.calls[1];
@@ -171,7 +171,7 @@ test('a corrected card gets one answer and leaves the single contract revision a
   fixed.sources.push({ id: 'choice', text: 'Only me' });
   const opts = responses(t, { decisions: [{ ...question, reason: '' }] }, { decisions: [question] }, {}, fixed);
   let answers = 0;
-  const result = await generateContract({ ...opts, answer: questions => {
+  const result = await generateCandidate({ ...opts, answer: questions => {
     answers++;
     assert.equal(questions[0].source, text);
     assert.equal(questions[0].reason, question.reason);
@@ -189,11 +189,11 @@ test('a corrected card gets one answer and leaves the single contract revision a
 test('a truncated decisions object can be corrected once, but a revision cannot silently skip the card', async t => {
   const truncated = '{"decisions":[';
   const opts = responses(t, truncated, { decisions: [question] });
-  assert.equal((await generateContract(opts)).decisions[0].source, text);
+  assert.equal((await generateCandidate(opts)).decisions[0].source, text);
   assert.equal(opts.calls[1].stage, 'question');
   assert.match(String(opts.calls[1].data.failure), /SyntaxError/);
   const other = responses(t, { decisions: [] }, spec);
-  await assert.rejects(generateContract(other), { code: 'QUESTION_INVALID', attempts: 2 });
+  await assert.rejects(generateCandidate(other), { code: 'QUESTION_INVALID', attempts: 2 });
   assert.equal(other.calls.length, 2);
 });
 
@@ -202,7 +202,7 @@ for (const [reason, invalid] of Object.entries({ syntax: '{', fallback: { unsupp
   replay: { ...spec, scenarios: [{ ...spec.scenarios[0], steps: [{ ...spec.scenarios[0].steps[0], expect: { status: 'ok', id: 2 } }] }] } })) {
   test(`contract gets one diagnostic revision for ${reason}`, async t => {
     const opts = responses(t, invalid, { contract: spec });
-    assert.equal((await generateContract(opts)).attempts, 2);
+    assert.equal((await generateCandidate(opts)).attempts, 2);
     assert.equal(opts.calls[1].retry, 1);
     assert.ok(opts.calls[1].data.failure);
     assert.equal(opts.calls.length, 2);
@@ -211,7 +211,7 @@ for (const [reason, invalid] of Object.entries({ syntax: '{', fallback: { unsupp
 
 test('a second invalid result stops without publishing a substitute contract', async t => {
   const opts = responses(t, {}, {});
-  await assert.rejects(generateContract(opts), { code: 'CONTRACT_INVALID', attempts: 2 });
+  await assert.rejects(generateCandidate(opts), { code: 'CONTRACT_INVALID', attempts: 2 });
   assert.equal(opts.calls.length, 2);
   assert.equal(existsSync(join(opts.dir, 'contract.json')), false);
 });
@@ -223,7 +223,7 @@ test('declared extern source runs on replay, unbound file names never become pat
   contract.gaps.push({ text, sources: ['request'] });
   const save = `export default function(ctx){return {op:'insert',entity:'item',set:{qty:ctx.input.qty}}}`;
   const opts = responses(t, { contract, extern: { '../escape': save } }, { contract, extern: { save } });
-  const result = await generateContract(opts);
+  const result = await generateCandidate(opts);
   assert.equal(result.attempts, 2);
   assert.equal(result.contract.gaps[0].text, text);
   assert.equal(readFileSync(join(result.externDir, 'save.mjs'), 'utf8'), save);
@@ -313,7 +313,7 @@ test('truncation takes priority over parsing, preserves exact prefixes and uses 
   for (const [stage, prefix, correction] of [['contract', '{"contract":{', JSON.stringify(spec)],
     ['question', '{"decisions":[', JSON.stringify({ decisions: [question] })], ['ui', html, html], ['ui', '', html]]) {
     const opts = clipped(t, prefix, correction);
-    await (stage === 'ui' ? generateUi(opts) : generateContract(opts));
+    await (stage === 'ui' ? generateUi(opts) : generateCandidate(opts));
     assert.equal(opts.calls.length, 2);
     const { previousOutput, failure } = opts.calls[1];
     assert.equal(previousOutput, prefix);
@@ -338,7 +338,7 @@ test('a partial historical seed tells the one revision exactly which columns are
   const bad = structuredClone(spec);
   bad.scenarios[0].initial = { item: [{ _id:1, _createdBy:'a', qty:2 }] };
   const opts = responses(t, bad, spec);
-  await generateContract(opts);
+  await generateCandidate(opts);
   const { failure } = opts.calls[1].data;
   assert.equal(failure.path, 'first.initial.item[0]');
   for (const column of ['_rev','_createdAt']) assert.ok(failure.missing.includes(column));

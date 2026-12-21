@@ -1,0 +1,357 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "我想做一个轻量的留言板软件。"
+    },
+    {
+      "id": "s2",
+      "text": "谁可以发布留言？"
+    },
+    {
+      "id": "s3",
+      "text": "发布后的留言，谁在什么条件下可以看到？"
+    },
+    {
+      "id": "s4",
+      "text": "任何人都能发，\n所有人立即可见。"
+    },
+    {
+      "id": "s5",
+      "text": "我们班用的，只有班里的人能进。作者可以删自己的留言，不能删别人的。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "classmatePostsAndAllClassmatesSee",
+      "sources": [
+        "s4",
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "content": "今天值日表更新了"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "content": "今天值日表更新了"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u2",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "content": "今天值日表更新了"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "visitorCannotPost",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "v1",
+            "roles": [
+              "visitor"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "content": "访客留言"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "postMessage"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "visitorCannotReadExisting",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "content": "班级通知"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "v1",
+            "roles": [
+              "visitor"
+            ]
+          },
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "messages"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "content": "班级通知"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "nonAuthorClassmateCannotDelete",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "content": "作者的留言"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "v1",
+            "roles": [
+              "visitor"
+            ]
+          },
+          "command": "deleteMessage",
+          "input": {
+            "messageId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "deleteMessage"
+          }
+        },
+        {
+          "actor": {
+            "id": "u2",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "command": "deleteMessage",
+          "input": {
+            "messageId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "deleteMessage"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "content": "作者的留言"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "authorDeletesOwnMessage",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "content": "待删除留言"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "command": "deleteMessage",
+          "input": {
+            "messageId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "deleteMissingTargetRejected",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "command": "deleteMessage",
+          "input": {
+            "messageId": 99
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "deleteMessage"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

@@ -1,0 +1,367 @@
+{
+  "scenarios": [
+    {
+      "id": "student_post_approve_visibility",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "command": "postMessage",
+          "input": {"content": "hello"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "hello", "approved": false}]}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "query": "ownMessages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "hello", "approved": false}]}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["student"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "hello", "approved": false}]}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "hello", "approved": false}]}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "command": "approveMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "hello"}]}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["student"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "hello"}]}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "query": "ownMessages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "hello", "approved": true}]}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "hello"}]}
+        }
+      ]
+    },
+    {
+      "id": "teacher_post_and_delete_own",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "command": "postMessage",
+          "input": {"content": "teacher note"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "teacher note", "approved": false}]}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "teacher note", "approved": false}]}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "delete_pending_target_visibility_and_author",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "command": "postMessage",
+          "input": {"content": "pending item"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["student"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "pending item", "approved": false}]}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "pending item", "approved": false}]}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "delete_approved_non_author_guard",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "command": "postMessage",
+          "input": {"content": "approved item"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "command": "approveMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["student"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["student"]},
+          "query": "messages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "approved item"}]}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "query": "ownMessages",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "approved item", "approved": true}]}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "approve_role_and_missing_target",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "command": "postMessage",
+          "input": {"content": "needs review"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["student"]},
+          "command": "approveMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approveMessage"}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "needs review", "approved": false}]}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "command": "approveMessage",
+          "input": {"messageId": 99},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "approveMessage"}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": [{"_id": 1, "content": "needs review", "approved": false}]}
+        }
+      ]
+    },
+    {
+      "id": "post_validation_and_nonmember_access",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "command": "postMessage",
+          "input": {},
+          "expect": {"status": "denied", "code": "TYPE", "ruleId": "postMessage"}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "n1", "roles": ["nonmember"]},
+          "command": "postMessage",
+          "input": {"content": "outsider"},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "postMessage"}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "n1", "roles": ["nonmember"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "messages"}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "delete_missing_target",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["student"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 99},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ]
+}

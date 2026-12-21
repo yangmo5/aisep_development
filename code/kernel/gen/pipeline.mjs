@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { validateContract } from '../runtime/contract.mjs';
 import { replay } from '../runtime/replay.mjs';
 import { validateUi } from '../ui-check.mjs';
+import { verifyExpectations } from './expectation.mjs';
 import { needsUi } from './change.mjs';
 import { changePrompt, contractPrompt, questionRevisionPrompt, uiPrompt } from './prompts.mjs';
 
@@ -91,7 +92,7 @@ async function checked({ ask, stage, prompt, dir, data, first, parse = JSON.pars
   }
 }
 
-export async function generateContract({ ask, text, previous, selection, answer, resume, dir, now }) {
+export async function generateCandidate({ ask, text, previous, selection, answer, resume, dir, now, sources = [] }) {
   const prompt = selection ? changePrompt : contractPrompt;
   const data = { text, previous, ...(selection && { selection }) };
   // The host may persist a validated question card across separate HTTP requests.
@@ -114,27 +115,57 @@ export async function generateContract({ ask, text, previous, selection, answer,
     first = undefined;
   }
   save(dir, 'request.json', { text, decisions, answer: data.answer, selection });
-  const result = await checked({ ask, stage: 'contract', prompt, data, dir, first,
-    check(value, attempt) {
-      const contract = validateContract(value?.contract ?? value);
-      if (!contract.scenarios.length) throw problem('EMPTY_SCENARIOS');
-      for (const quote of [text, data.answer].filter(Boolean)) {
-        if (!contract.sources.some(s => s.text.includes(quote))) throw problem('MISSING_SOURCE');
-      }
-      const extern = value.extern ?? {};
-      const externDir = materialize(join(dir, `attempt-${attempt}`), contract, extern);
-      const report = replay(contract, contract.scenarios, { now, externDir });
-      if (!report.passed) {
-        const scenario = report.scenarios.find(s => !s.passed);
-        const step = scenario.steps.findIndex(s => !s.passed);
-        throw problem('REPLAY_FAILED', { diagnostic: { scenario: scenario.id, step, ...scenario.steps[step] } });
-      }
-      return { contract, extern, report };
-    } });
-  const externDir = materialize(dir, result.contract, result.extern);
+  function check(value, attempt) {
+    const contract = validateContract(value?.contract ?? value);
+    if (!contract.scenarios.length) throw problem('EMPTY_SCENARIOS');
+    for (const quote of [text, data.answer].filter(Boolean)) {
+      if (!contract.sources.some(s => s.text.includes(quote))) throw problem('MISSING_SOURCE');
+    }
+    const extern = value.extern ?? {};
+    const externDir = materialize(join(dir, `attempt-${attempt}`), contract, extern);
+    const report = replay(contract, contract.scenarios, { now, externDir });
+    if (!report.passed) {
+      const scenario = report.scenarios.find(s => !s.passed);
+      const step = scenario.steps.findIndex(s => !s.passed);
+      throw problem('REPLAY_FAILED', { diagnostic: { scenario: scenario.id, step, ...scenario.steps[step] } });
+    }
+    return { contract, extern, report, externDir };
+  }
+  const result = await checked({ ask, stage:'contract', prompt, data, dir, first, check });
+  const history = [...sources, { text }];
+  if (decisions.length) history.push(...decisions.map(({ text }) => ({ text })), { text:data.answer });
+  const revise = async failure => {
+    const request = { ...data, previousOutput:JSON.stringify({contract:result.contract,extern:result.extern}), failure };
+    const response = await receive(ask, 'contract', prompt + '\n独立验收与原话有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。', request, 1);
+    try {
+      if (response.truncation) throw response.truncation;
+      return check(JSON.parse(response.raw), 'alignment');
+    } catch (e) {
+      if (e.syscall) throw e;
+      const error = e.code ?? 'CONTRACT_INVALID';
+      save(dir, 'alignment-failure.json', { error, failure:e.diagnostic, previousOutput:response.raw });
+      return { error };
+    }
+  };
   save(dir, 'contract.json', result.contract);
   save(dir, 'replay.json', result.report);
-  return { ...result, decisions, externDir };
+  return { ...result, decisions, sources:history, revise };
+}
+
+export async function generateContract(options) {
+  const candidate = await generateCandidate(options);
+  if (!candidate.contract || candidate.contract.gaps.length) return candidate;
+  const { ask, dir } = options;
+  const { decisions, sources, revise, attempts, ...initial } = candidate;
+  const result = await verifyExpectations({ ask, dir, candidate:initial, sources, revise });
+  if (result.contract !== initial.contract) {
+    save(dir, 'contract-before-alignment.json', initial.contract);
+    save(dir, 'replay-before-alignment.json', initial.report);
+    save(dir, 'contract.json', result.contract);
+    save(dir, 'replay.json', result.report);
+  }
+  const externDir = materialize(dir, result.contract, result.extern);
+  return { ...result, decisions, attempts, externDir };
 }
 
 export function parseHtml(raw) {

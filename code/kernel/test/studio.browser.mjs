@@ -1,3 +1,4 @@
+import { exampleExpectations } from './expectation-simulation.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -24,7 +25,10 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
   try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { return t.skip('Playwright not on NODE_PATH'); }
   const dataRoot = dirname(tempFile(t));
   const contract = JSON.parse(readFileSync(new URL('fixtures/board/L0.json', import.meta.url)));
-  const responses = [JSON.stringify({ decisions: [{ text: '谁能发？', options: ['任何人都能发，所有人立即可见。','仅成员'], reason:'公开交流' }] }), JSON.stringify(contract), sample];
+  const mismatch = exampleExpectations(contract);
+  mismatch.scenarios[0].sources=['s3'];
+  mismatch.scenarios[0].steps[1].expect.rows[0].body = '分歧样本';
+  const responses = [JSON.stringify({ decisions: [{ text: '谁能发？', options: ['任何人都能发，所有人立即可见。','仅成员'], reason:'公开交流' }] }), JSON.stringify(contract), JSON.stringify(mismatch), JSON.stringify(contract), sample];
   let count = 0;
   const app = createApp({ dataRoot, newTrialBackend: 'kernel', engine: 'v2', loadEnv:false,
     modelClient: { chat: async () => ({ content: responses[count++], usage: { total_tokens: 10 } }) } });
@@ -57,7 +61,14 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     await iframe.locator('input').fill('试填一笔');
     await iframe.locator('#save').click();
     await iframe.getByText('试填一笔').waitFor();
-    assert.equal(count, 3);
+    assert.equal(count, 5);
+    const warning = page.locator('[data-kernel-current] [data-kernel-disagreements]');
+    await warning.waitFor();
+    assert.match(await warning.innerText(),/规则未对齐/);
+    assert.match(await warning.innerText(),/任何人都能发/);
+    await warning.locator('summary').click();
+    assert.match(await warning.innerText(),/分歧样本/);
+    assert.match(await warning.innerText(),/第 2 步/);
     await page.getByTestId('kernel-select').click();
     await iframe.getByText('试填一笔').press('Enter');
     await page.locator('#studio-trial-reference').getByText(/试填一笔/).waitFor();
@@ -65,6 +76,7 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     await iframe.getByText('试填一笔').waitFor();
     assert.equal(await page.locator('#studio-trial-reference').textContent(), '');
     await page.reload();
+    await warning.waitFor();
     await iframe.getByText('试填一笔').waitFor();
     assert.equal(await iframe.locator('li').count(), 1);
     assert.ok(await review.isEnabled(),'an adopted working version can be reviewed');
@@ -73,12 +85,13 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     await review.click();
     await dialog.locator('table').waitFor();
     assert.match(await dialog.innerText(),/V1/);
+    assert.match(await dialog.innerText(),/规则未对齐/);
     assert.match(await dialog.innerText(),/[a-f0-9]{64}/);
     assert.ok(!existsSync(path));
     await page.keyboard.press('Escape');
     await dialog.waitFor({state:'hidden'});
     assert.ok(!existsSync(path));
-    assert.equal(count,3);
+    assert.equal(count,5);
     await iframe.getByText('试填一笔').waitFor();
     await review.press('Enter');
     await page.getByTestId('kernel-export-confirm').click();
@@ -90,8 +103,8 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     await page.getByTestId('kernel-confirm-reset').press('Enter');
     await iframe.locator('input').waitFor();
     await iframe.getByText('试填一笔').waitFor({ state: 'hidden' });
-    await page.locator('[data-kernel-current] summary').click();
-    assert.equal(count, 3);
+    await page.locator('[data-kernel-current] > details > summary').click();
+    assert.equal(count, 5);
     assert.deepEqual(errors, []);
   } catch (e) {
     t.diagnostic(JSON.stringify(errors));

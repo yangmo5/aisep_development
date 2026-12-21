@@ -51,3 +51,16 @@ test('L5 binds only actual target inputs, private projections and unambiguous re
   }
   assert.throws(()=>validateBinding(map,v5,[...buttons,'通过修改']),/BINDING/);
 });
+
+test('K9 replays only independent cases captured for the exact V5 release and includes the V4 confirmed history', async t=>{
+  const { previousSources, archivedVerification } = await import('../ladder/l5/generate.mjs');
+  const integrated=JSON.parse(readFileSync(new URL('../../../proposal/evidence/2026-12-21-K8/integrated/generation/contract.json',import.meta.url)));
+  const sources=previousSources();
+  assert.equal(sources.length,7);
+  assert.match(sources[5].text,/作者自己能看到待审的/);
+  assert.match(sources[6].text,/老师以后发的/);
+  const checked=archivedVerification(integrated);
+  assert.equal(checked.passedIds.length,11);
+  assert.equal(checked.aligned,true);
+  assert.equal(archivedVerification({...integrated,roles:[...integrated.roles,'another']}),undefined);
+});

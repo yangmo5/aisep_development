@@ -539,6 +539,7 @@ function ruleItem(row, before, contract, view, chat) {
     const locate=node('button','⌖','kernel-locate');
     locate.type='button';
     locate.dataset.kernelLocate=`${group}.${id}`;
+    locate.dataset.kernelLocateRole=role;
     const title=word(`在原型中定位「${row.roleName} · ${row.action}」`,`Locate ${row.roleName} · ${row.action} in the prototype`);
     locate.setAttribute('aria-label',title);
     locate.setAttribute('title',title);

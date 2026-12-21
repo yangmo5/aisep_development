@@ -1,3 +1,4 @@
+import { trialLocator } from './kernel-locate.js';
 import { trialDrafts } from './kernel-drafts.js';
 import { label, recordLabel } from './kernel-understanding.js';
 
@@ -48,6 +49,8 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   const notice = node('p', '', 'kernel-notice');
   notice.setAttribute('role', 'status');
   let frame, reference, picking = false, destroyed = false, pending = false;
+  const locator = trialLocator({kernel, tr, term, actor:()=>actor.value,
+    send:data=>frame.contentWindow.postMessage(data,'*'), say:text=>{notice.textContent=text;}});
   const request = (method, payload) => api(base + '/kernel', { method: 'POST', body: { ...payload, method, session, actor: actor.value } });
   function setReference(value) { reference = value; onReference(); }
   function toggle(active) {
@@ -58,6 +61,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     frame?.contentWindow?.postMessage({ type:'aisep:pick', active }, '*');
   }
   function load() {
+    locator.reset();
     toggle(false);
     setReference(null);
     frame?.remove();
@@ -76,8 +80,10 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     const owner = actor.value;
     if (type === 'aisep:form-ready') {
       source.postMessage({type:'aisep:restore',entries:drafts.entries(owner)},'*');
+      locator.ready();
       return;
     }
+    if (type === 'aisep:located') return locator.result(event.data);
     if (type === 'aisep:edit') {
       drafts.edit(owner,event.data.key,event.data.entry);
       return;
@@ -160,5 +166,13 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   host.append(notice);
   window.addEventListener('message', receive);
   load();
-  return { reference: () => reference, destroy() { destroyed = true; window.removeEventListener('message', receive); host.remove(); } };
+  return {
+    reference: () => reference,
+    locate(ref) {
+      if (destroyed) return;
+      if (picking) toggle(false);
+      locator.locate(ref);
+    },
+    destroy() { destroyed = true; window.removeEventListener('message', receive); host.remove(); },
+  };
 }

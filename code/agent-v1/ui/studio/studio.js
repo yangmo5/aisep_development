@@ -1,4 +1,5 @@
 import { reviewKernelExport } from './kernel-export.js';
+import { relatedRules } from './kernel-locate.js';
 import { mountKernelTrial } from './kernel-trial.js';
 import { renderKernelSummary, understanding, kernelReply, recordLabel } from './kernel-understanding.js';
 import {publicationQuestion} from '../shared/publication.js';
@@ -850,11 +851,28 @@ async function recheckRules(project,working,subjectKey){
   syncProjectSummary();
 }
 
+function markReferencedRules() {
+  const kernel=state.view?.kernel;
+  const panel=refs.chat.querySelector('[data-kernel-current]');
+  if (!kernel?.current || !panel || panel.dataset.kernelCurrent!==kernel.session) return;
+  const ref=kernelHost?.session===kernel.session && kernelHost.reference?.();
+  const actor=kernel.actors.find(a=>a.id===ref?.actor);
+  const related=actor ? relatedRules(kernel,actor.id,ref.entity) : [];
+  for (const button of panel.querySelectorAll('[data-kernel-locate]')) {
+    const hit=related.includes(button.dataset.kernelLocate) && actor.roles.includes(button.dataset.kernelLocateRole);
+    button.parentElement.toggleAttribute('data-kernel-related',hit);
+  }
+}
+
 function syncProjectSummary(){
   if (state.view?.kernel) {
     const translate = document.querySelector('#studio-language option[value=translate-zh]');
     if (translate) translate.hidden = true;
-    renderKernelSummary(refs.chat.querySelector('#hci-conversation-log'), state.view.kernel, tr);
+    const session=state.view.kernel.session;
+    renderKernelSummary(refs.chat.querySelector('#hci-conversation-log'), state.view.kernel, tr, ref=>{
+      if (kernelHost?.session===session) kernelHost.locate?.(ref);
+    });
+    markReferencedRules();
     return;
   }
   const current=canvas?.project===state.projectId&&canvas?.context===state.projectContext?canvas:null;
@@ -980,7 +998,7 @@ function syncCanvas() {
     destroyCanvas();
     const project = state.projectId;
     kernelHost = { session: kernel.session, ...mountKernelTrial({ root:refs.prototype, kernel, tr, project,
-      base:spaceBase(project), api:apiJson, onReference:() => conversation.syncTrialReference(),
+      base:spaceBase(project), api:apiJson, onReference:() => { conversation.syncTrialReference(); markReferencedRules(); },
       refresh(view) {
         if (state.projectId !== project || state.view?.kernel?.session !== kernel.session) return;
         state.view = view;

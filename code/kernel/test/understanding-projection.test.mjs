@@ -701,3 +701,191 @@ test('a working version replaced by a preview in the same render session cannot 
   assert.equal(locators(log)[0].dataset.kernelLocate,'commands.add');
   releaseKernelSummary(log);
 });
+
+const byCreator=['eq',['row','_createdBy'],['actor.id']];
+const activeState=['eq',['row','status'],'active'];
+function restrictionExample(guard,where=true) {
+  const spec=editExample(), op=spec.contract.commands[0], q=spec.contract.queries[0];
+  Object.assign(op,{guard,effects:[{op:'update',entity:'entry',set:{status:'inactive'}}]});
+  Object.assign(q,{where,roles:['writer','observer']});
+  spec.labels.values['entry.status.inactive']='已关闭';
+  spec.labels.values['entry.status.draft']='草稿';
+  spec.contract.entities[0].fields[1].values.push('draft');
+  return spec;
+}
+function changeCard(old,next,tr=zh,preview=false) {
+  next.changes=diffRules(old,next);
+  const panel=understanding(next,tr,old,preview);
+  const changed=panel.all.filter(e=>e.className==='kernel-rule changed');
+  return {panel,changed,text:changed[0]?.querySelector('button').visible};
+}
+
+test('an ownership change is explicit before expansion in preview and adoption, scoped by role, with live location and original evidence',t=>{
+  const doc=dom(t), log=doc.add('div'), calls=[];
+  const old=restrictionExample(['and',activeState,['or',['actor.hasRole','observer'],byCreator]]);
+  const next=restrictionExample(activeState);
+  old.number=1; old.request='initial'; next.request='edit'; next.changes=diffRules(old,next);
+  next.contract.sources[0].text='保留原来的状态要求。';
+  for (const preview of [true,false]) {
+    const kernel=preview ? {current:old,preview:next,history:[]} : {current:next,history:[old]};
+    kernel.session=preview?'preview':'adopted';
+    for (const tr of [zh,en]) {
+      renderKernelSummary(log,kernel,tr,ref=>calls.push(ref));
+      const panel=log.querySelector('[data-kernel-current]'), history=log.querySelector('[data-kernel-history]');
+      const changed=panel.all.filter(e=>e.className.includes('kernel-rule changed'));
+      assert.equal(changed.length,1);
+      const toggle=changed[0].querySelector('button');
+      assert.equal(toggle.attributes['aria-expanded'],'false');
+      if(tr===zh) {
+        assert.match(toggle.visible,/撰写人.*仅.*创建人.*同一角色.*仍需.*进度为有效/);
+        assert.doesNotMatch(toggle.visible,/旁观者|保留原来的状态要求|目标记录可见/);
+        assert.equal(toggle.visible.match(/进度为有效/g).length,1);
+        assert.match(history.textContent,/本人创建/);
+        assert.doesNotMatch(history.textContent,/同一角色/);
+      } else {
+        assert.match(toggle.visible,/writer.*only the creator.*this role.*status is active/i);
+        assert.doesNotMatch(toggle.visible,/创建人|true|false/);
+      }
+      const [locate]=locators(changed[0]);
+      assert.equal(locate.dataset.kernelLocateRole,'writer');
+      assert.equal(locators(history).length,0);
+      locate.listeners.click();
+      assert.equal(toggle.attributes['aria-expanded'],'false');
+      toggle.listeners.click();
+      assert.match(changed[0].visible,tr===zh?/上版.*本人创建.*目标记录可见.*保留原来的状态要求/:/Previously.*Created by me.*The record is visible.*保留原来的状态要求/);
+    }
+  }
+  assert.deepEqual(calls,Array(4).fill({group:'commands',id:'add',role:'writer'}));
+});
+
+test('a creator condition removed from one alternative is a narrower disjunction, never a blanket grant',t=>{
+  dom(t);
+  const low=['lte',['row','qty'],7];
+  const a=restrictionExample(['and',activeState,['or',byCreator,low]]), b=restrictionExample(['and',low,activeState]);
+  const {text}=changeCard(a,b);
+  assert.match(text,/不再.*本人创建.*数量不超过7.*仍需.*进度为有效/);
+  assert.doesNotMatch(text,/同一角色|不再限|所有人|无额外条件/);
+  assert.equal(text.match(/数量不超过7/g).length,1);
+  const reverse=changeCard(b,a).text;
+  assert.match(reverse,/新增.*备选.*本人创建.*数量不超过7.*仍需.*进度为有效/);
+  assert.doesNotMatch(reverse,/仅限本人|同一角色/);
+});
+
+test('a conjunct removal alone cannot prove access through a restricted query or an identity-dependent remainder',t=>{
+  dom(t);
+  const gate=['and',['eq',['actor.id'],['row','_createdBy']],activeState];
+  const scoped=changeCard(restrictionExample(gate,byCreator),restrictionExample(activeState,byCreator));
+  assert.match(scoped.text,/取消.*本人创建.*可见.*进度为有效/);
+  assert.doesNotMatch(scoped.text,/同一角色|任何人|都能|都可|全部记录/);
+  const nested=['not',['exists','other',byCreator]];
+  const {text}=changeCard(restrictionExample(['and',byCreator,nested]),restrictionExample(nested));
+  assert.match(text,/取消.*本人创建.*不存在明细.*本人创建/);
+  assert.doesNotMatch(text,/同一角色|都能|都可/);
+  const disabled=changeCard(restrictionExample(gate),restrictionExample(false));
+  assert.match(disabled.text,/不可用/);
+  assert.doesNotMatch(disabled.text,/同一角色|不再限|无额外条件/);
+});
+
+test('nested required limits show both bounds and retain common status and ownership only once',t=>{
+  dom(t);
+  const low=n=>['lte',['row','qty'],n];
+  const old=restrictionExample(['and',['and',byCreator,activeState],low(25)]);
+  const next=restrictionExample(['and',low(12),['and',activeState,byCreator]]);
+  const {text}=changeCard(old,next);
+  assert.match(text,/数量.*25.*12/);
+  for (const term of ['数量','本人创建','进度为有效']) assert.equal(text.split(term).length,2,text);
+  assert.match(changeCard(old,next,en).text,/qty.*25.*12.*status is active.*created by me/i);
+  const draft=restrictionExample(['and',byCreator,['eq',['row','status'],'draft']]);
+  const state=changeCard(restrictionExample(['and',byCreator,activeState]),draft);
+  assert.match(state.text,/进度.*有效.*草稿.*本人创建/);
+  assert.equal(state.text.match(/草稿/g).length,1);
+});
+
+test('nested filters and time comparisons preserve their logical grouping and query scope',t=>{
+  dom(t);
+  const time=['lt',['now'],['row','_createdAt']];
+  const was=['and',activeState,['or',byCreator,['and',time,['lt',['row','qty'],5]]]];
+  const now=['and',activeState,['or',byCreator,['and',time,['lt',['row','qty'],2]]]];
+  const {text}=changeCard(restrictionExample(true,was),restrictionExample(true,now));
+  assert.match(text,/我的登记/);
+  assert.match(text,/当前时间.*创建时间.*5.*2/);
+  assert.match(text,/或|备选/);
+  assert.equal(text.match(/本人创建/g).length,1);
+  assert.equal(text.match(/进度为有效/g).length,1);
+  assert.doesNotMatch(text,/同一角色|全部记录/);
+  const altered=changeCard(restrictionExample(time),restrictionExample(['lte',['now'],['row','_createdAt']]));
+  assert.match(altered.text,/当前时间小于创建时间.*当前时间不超过创建时间/);
+});
+
+test('input limit changes include the old bound before opening details',t=>{
+  dom(t);
+  const old=specimen(), next=specimen();
+  next.contract.commands[0].input[0].max=10;
+  const {text}=changeCard(old,next);
+  assert.match(text,/本次数量.*12.*10/);
+  assert.doesNotMatch(text,/备注|18 个字符/);
+});
+
+test('switching between all and any of the same requirements names the connective once and keeps other constraints',t=>{
+  dom(t);
+  const low=['lte',['row','qty'],9];
+  const a=restrictionExample(['and',activeState,byCreator,low]);
+  const b=restrictionExample(['and',activeState,['or',low,byCreator]]);
+  const relaxed=changeCard(a,b).text;
+  assert.match(relaxed,/同时满足.*至少满足一项/);
+  assert.match(relaxed,/仍需进度为有效/);
+  assert.doesNotMatch(relaxed,/同一角色|取消条件|无额外条件/);
+  assert.equal(relaxed.split('本人创建').length,2);
+  assert.equal(relaxed.split('数量不超过9').length,2);
+  const tightened=changeCard(b,a).text;
+  assert.match(tightened,/至少满足一项.*同时满足/);
+  assert.equal(tightened.split('本人创建').length,2);
+});
+
+test('an input bound repeated by the guard appears once alongside the retained condition',t=>{
+  dom(t);
+  function sample(n) {
+    const s=restrictionExample(['and',activeState,['lte',['input','qty'],n]]);
+    s.contract.commands[0].input.find(f=>f.id==='qty').max=n;
+    return s;
+  }
+  const {text}=changeCard(sample(17),sample(12));
+  assert.equal(text.match(/17/g).length,1);
+  assert.equal(text.match(/12/g).length,1);
+  assert.match(text,/仍需进度为有效/);
+});
+
+test('removing a role block never promises access to invisible targets',t=>{
+  dom(t);
+  const old=restrictionExample(['actor.hasRole','observer'],byCreator), next=restrictionExample(true,byCreator);
+  const {text,changed}=changeCard(old,next);
+  assert.equal(changed.length,1);
+  assert.match(text,/撰写人.*原来不可用.*可见/);
+  assert.doesNotMatch(text,/不再限制|全部记录|同一角色/);
+  assert.match(changeCard(old,next,en).text,/writer.*previously unavailable.*visible/i);
+});
+
+test('a changed result is distinct from a changed starting state, and history keeps the previous result',t=>{
+  dom(t);
+  const old=restrictionExample(activeState), next=restrictionExample(activeState);
+  next.contract.commands[0].effects[0].set.status='draft';
+  const {text,changed}=changeCard(old,next);
+  assert.match(text,/操作后.*进度.*已关闭.*草稿.*仍需.*有效/);
+  assert.equal(text.split('草稿').length,2);
+  changed[0].querySelector('button').listeners.click();
+  assert.match(changed[0].visible,/上版.*进度为已关闭.*结果.*进度为草稿/);
+  assert.match(changeCard(old,next,en).text,/resulting status.*inactive.*draft.*active/i);
+});
+
+test('a shared total and a query limit compare both values without restating the whole calculation',t=>{
+  dom(t);
+  const old=specimen(), next=specimen();
+  const total=n=>({id:'ceiling',check:['lte',['sum','other',['eq',['row','status'],'active'],['row','qty']],n]});
+  old.contract.invariants=[total(32)]; next.contract.invariants=[total(26)];
+  next.contract.queries[0].limit=4;
+  const {changed}=changeCard(old,next);
+  const [read,shared]=changed.map(e=>e.querySelector('button').visible);
+  assert.match(read,/我的登记.*8.*4/);
+  assert.match(shared,/整体限制.*在用.*合计.*32.*26/);
+  assert.equal(shared.split('合计').length,2);
+});

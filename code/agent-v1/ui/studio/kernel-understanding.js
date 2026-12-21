@@ -404,7 +404,7 @@ function project(spec,zh) {
     }
     const changed=changes.some(c => (c.group===group && c.id===rule.id) || (c.group==='extern' && c.id===rule.impl?.extern) ||
       (c.group==='entities' && (affected.has(c.id) || c.id===table)));
-    rows.push({rule,controls,row:{id:rule.id,role,roleName:name('roles',role),group,action,condition,result,
+    rows.push({rule,controls,ctx,ast,row:{id:rule.id,role,roleName:name('roles',role),group,action,condition,result,
       briefCondition,briefResult,transition:change?.text,unavailable:test===false,details,changed,sources:source.sources}});
   }
   return rows;
@@ -416,6 +416,128 @@ function inputLinks(rule,zh) {
     .map(([field,[,input]])=>zh ? `输入项 ${input} 写入 ${entity} 的 ${field}` : `Save ${input} as ${field} on ${entity}`));
 }
 
+// Split only along the same connective. A nested alternative, negation or aggregate is never
+// a required condition of its parent. Use expression identities even when labels coincide.
+function splitTerms(ast,op) {
+  return is(ast,op) ? ast.slice(1).flatMap(term=>splitTerms(term,op)) : [ast];
+}
+function termDiff(before,after,op,nextOp=op) {
+  const index=(ast,kind)=>new Map(splitTerms(ast,kind).map(v=>[JSON.stringify(v),v]));
+  const prior=index(before,op), next=index(after,nextOp);
+  const removed=[], added=[], kept=[];
+  for (const [key,v] of prior) if (!next.has(key)) removed.push(v);
+  for (const [key,v] of next) (prior.has(key) ? kept : added).push(v);
+  return {removed,added,kept};
+}
+
+function boundChange(name,op,from,to,ctx) {
+  const lower=op==='gte' || op==='gt', inclusive=op==='gte' || op==='lte';
+  return ctx.word(`${name}${lower?'下限':'上限'}从 ${from} 改为 ${to}（${inclusive?'含':'不含'}）`,
+    `${lower?'Lower':'Upper'} limit for ${name} changed from ${from} to ${to} (${inclusive?'inclusive':'exclusive'})`);
+}
+
+// Removing an owner check does not prove that another actor can see or act on the record.
+function creatorChange(old,current) {
+  const {ctx,rule,ast}=current, {word,contract,role}=ctx;
+  if (!rule.target || !same(rule.target,old.rule.target)) return;
+  const {removed,added}=termDiff(old.ast,ast,'and');
+  const creator=v=>is(v,'eq') && ((same(v[1],['row','_createdBy']) && is(v[2],'actor.id')) ||
+    (same(v[2],['row','_createdBy']) && is(v[1],'actor.id')));
+  if (removed.length!==1 || !creator(removed[0]) || !added.every(v=>v===true)) return;
+  const depends=v=>Array.isArray(v) && (is(v,'actor.id') || is(v,'actor.attr') || is(v,'row') && v[1]==='_createdBy' || v.some(depends));
+  const visible=contract.queries.some(q=>q.entity===rule.target.entity && q.roles.includes(role) && !q.impl &&
+    !q.input?.length && forRole(q,role).where===true);
+  const scoped=rule.impl || depends(ast) || rule.ensures?.some(depends) || contract.invariants?.some(i=>depends(i.check));
+  return visible && !scoped
+    ? word('原来仅创建人可操作，现在同一角色的其他人也可以','Previously only the creator could act. Others with this role can now act too')
+    : word('取消「本人创建」这项操作条件，仍须对本人可见','Removed the creator check. The record must still be visible to you');
+}
+
+function conditionChange(old,current) {
+  const {ctx,ast}=current, {word}=ctx;
+  if (same(old.ast,ast)) return;
+  const show=(v,c=ctx)=>{
+    const text=predicate(v,c);
+    return typeof text==='boolean' ? flag('',text,c.zh) : text;
+  };
+  const still=text=>word(` · 仍需${text}`,` · The condition “${text}” still applies`);
+  if (ast===false) return ctx.read ? word('现在没有匹配的记录','No records now match') : word('此身份现在不可用','Now unavailable to this role');
+  if (old.ast===false) {
+    const scope=current.rule.target ? word('仅可对可见的记录发起操作','Only visible records can be targeted')
+      : word('已移除原有阻止条件','The previous block was removed');
+    return word('原来不可用，现在','Previously unavailable. ')+scope+(ast===true ? '' : still(show(ast)));
+  }
+  const owner=creatorChange(old,current);
+  if (owner) return ast===true ? owner : owner+still(show(ast));
+  const group=(op,parts)=>parts.length===1 ? parts[0] : [op,...parts];
+  function describe(a,b,nested=false) {
+    if (a===true) return word(`新增条件「${show(b)}」`,`Added requirement “${show(b)}”`);
+    if (b===true) return word(`取消条件「${show(a,old.ctx)}」`,`Removed requirement “${show(a,old.ctx)}”`);
+    if (is(a,'and') && is(b,'or') || is(a,'or') && is(b,'and')) {
+      const {removed,added}=termDiff(a,b,a[0],b[0]);
+      if (!removed.length && !added.length) return is(a,'and')
+        ? word(`从同时满足改为至少满足一项「${show(b)}」`,`Changed from all to at least one of “${show(b)}”`)
+        : word(`从至少满足一项改为同时满足「${show(b)}」`,`Changed from at least one to all of “${show(b)}”`);
+    }
+    for (const op of ['and','or']) {
+      if (!is(a,op) && !is(b,op)) continue;
+      const {removed,added,kept}=termDiff(a,b,op);
+      if (!kept.length) continue;
+      if (!removed.length && !added.length) return;
+      const common=show(group(op,kept));
+      const prior=group(op,removed), next=group(op,added);
+      if (op==='or') {
+        if (!added.length) return word(`不再把「${show(prior,old.ctx)}」作为备选条件，现需「${common}」`,
+          `Removed alternative “${show(prior,old.ctx)}”. Now requires “${common}”`);
+        if (!removed.length) return word(`新增备选条件「${show(next)}」，也可满足「${common}」`,
+          `New alternative “${show(next)}” or the existing “${common}”`);
+        const branch=describe(prior,next,true);
+        return branch && word(`满足「${common}」或另一项（${branch}）`,`Either “${common}” or the other alternative (${branch})`);
+      }
+      const delta=describe(removed.length ? prior : true,added.length ? next : true,true);
+      if (!delta) return;
+      return nested ? word(`仍需「${common}」，${delta}`,`Still requires “${common}”. ${delta}`)
+        : delta+still(common);
+    }
+    if (Array.isArray(a) && is(b,a[0]) && same(a[1],b[1])) {
+      const [op,field,from]=a, to=b[2];
+      if (['lte','lt','gte','gt'].includes(op) && Number.isInteger(from) && Number.isInteger(to)) {
+        return boundChange(expression(field,ctx),op,from,to,ctx);
+      }
+      if (op==='eq' && (is(field,'row') || is(field,'input')) && typeof from==='string' && typeof to==='string') {
+        const title=expression(field,ctx);
+        const value=(c,v)=>c.value(v,is(field,'row') ? {entity:c.table,key:field[1]} : c.destinations.get(field[1]));
+        const was=value(old.ctx,from), now=value(ctx,to);
+        return word(`所需${title}从「${was}」改为「${now}」`,`Required ${title} changed from “${was}” to “${now}”`);
+      }
+    }
+    const was=show(a,old.ctx), now=show(b);
+    return word(`条件从「${was}」改为「${now}」`,`Condition changed from “${was}” to “${now}”`);
+  }
+  return describe(old.ast,ast);
+}
+
+// Compare the resulting value across versions separately from the state needed to act.
+function outcomeChange(old,{rule,ctx}) {
+  const {word}=ctx;
+  if (ctx.read) {
+    const from=old.rule.limit, to=rule.limit;
+    if (from!=null && to!=null && from!==to) return word(`每次显示上限从 ${from} 条改为 ${to} 条`,
+      `The limit changed from ${from} to ${to} records per query`);
+    return;
+  }
+  if (old.rule.effects?.length!==1 || rule.effects?.length!==1) return;
+  const [a]=old.rule.effects, [b]=rule.effects;
+  if (!a.set || !b.set || a.op!==b.op || a.entity!==b.entity) return;
+  const keys=[...new Set([...Object.keys(a.set),...Object.keys(b.set)])].filter(k=>!same(a.set[k],b.set[k]));
+  if (keys.length!==1) return;
+  const [key]=keys, entity=b.entity;
+  const field=ctx.contract.entities.find(e=>e.id===entity).fields.find(f=>f.id===key);
+  if (!field?.values?.includes(a.set[key]) || !field.values.includes(b.set[key])) return;
+  const from=old.ctx.value(a.set[key],{entity,key}), to=ctx.value(b.set[key],{entity,key}), title=ctx.field(entity,key);
+  if (from!==to) return word(`操作后的${title}从「${from}」改为「${to}」`,`The resulting ${title} changed from “${from}” to “${to}”`);
+}
+
 function comparison(spec,zh,previous) {
   const current=project(spec,zh);
   const rows=current.map(item=>item.row);
@@ -424,7 +546,8 @@ function comparison(spec,zh,previous) {
   const labels={...previous.labels};
   for (const [group,names] of Object.entries(spec.labels ?? {})) labels[group]={...labels[group],...names};
   const priorSpec={...previous,labels}, prior=project(priorSpec,zh);
-  for (const {row,rule,controls} of current) {
+  for (const item of current) {
+    const {row,rule,controls,ctx}=item;
     if (!row.changed) continue;
     const old=prior.find(({row:r})=>r.role===row.role && r.group===row.group && r.id===row.id);
     if (!old) continue;
@@ -435,8 +558,37 @@ function comparison(spec,zh,previous) {
       old.row.details.push(...before.filter(text=>!after.includes(text)));
       row.details.push(...after.filter(text=>!before.includes(text)));
     }
+    if (!row.changed) continue;
+    const differences=new Set();
+    const conditions=conditionChange(old,item);
+    if (conditions) differences.add(conditions);
+    for (const f of rule.input ?? []) {
+      const prior=old.rule.input?.find(input=>input.id===f.id);
+      if (!prior || same(prior,f)) continue;
+      const title=ctx.input(rule.id,f.id,ctx.destinations.get(f.id),ctx.read);
+      for (const [key,op] of [['min','gte'],['max','lte'],['maxLength','lte']]) {
+        if (prior[key]===f[key] || prior[key]==null || f[key]==null) continue;
+        // A bound expressed twice (in the form and a required conjunct) is one change.
+        const required=(item,value)=>splitTerms(item.ast,'and').some(v=>same(v,[op,['input',f.id],value]));
+        if (key!=='maxLength' && required(old,prior[key]) && required(item,f[key])) continue;
+        const name=key==='maxLength' ? title+ctx.word('的长度',' length') : title;
+        differences.add(boundChange(name,op,prior[key],f[key],ctx));
+      }
+    }
     const revised=controls.filter(text=>!old.controls.includes(text));
-    if (row.changed && revised.length) row.briefCondition=[...revised,row.briefCondition].filter(Boolean).join(zh ? '，' : ', ');
+    const outcome=outcomeChange(old,item);
+    if (outcome) {
+      differences.add(outcome);
+      if (!conditions && item.ast!==true) {
+        const scope=compactCheck(item.ast,ctx);
+        differences.add(typeof scope==='string' ? ctx.word(`仍需${scope}`,`The condition “${scope}” still applies`) : row.briefCondition);
+      }
+    }
+    if (differences.size) {
+      if (!outcome && ctx.read && row.briefResult) differences.add(row.briefResult);
+      if (!outcome && !ctx.read && row.result!==old.row.result) differences.add(row.result);
+      row.changeSummary=[...differences].join(' · ');
+    } else if (revised.length) row.briefCondition=[...revised,row.briefCondition].filter(Boolean).join(zh ? '，' : ', ');
   }
   return {rows,prior:prior.map(item=>item.row),priorSpec};
 }
@@ -516,7 +668,7 @@ function ruleItem(row, before, contract, view, chat) {
   const shortResult=row.transition ?? (read || row.result.length>(zh?52:104) ? row.briefResult : row.result);
   // Keep scope and changed limits on the card. Projection columns and form mechanics are evidence.
   const line=read ? [shortCondition,shortResult] : [shortResult,shortCondition];
-  const summary=row.unavailable || shared ? shortCondition : line.filter(Boolean).join(' · ');
+  const summary=row.changeSummary ?? (row.unavailable || shared ? shortCondition : line.filter(Boolean).join(' · '));
   if (summary) toggle.append(node('span',summary,'kernel-outcome'));
   if (row.changed && before) {
     const old=[];
@@ -525,10 +677,10 @@ function ruleItem(row, before, contract, view, chat) {
     for (const part of before.details) if (!row.details.includes(part)) old.push(part);
     if (old.length) evidence.append(node('p',word('上版','Previously')+' · '+old.join(' · '),'kernel-before'));
   }
-  if (row.condition!==shortCondition && row.condition!==word('无额外条件','No other condition')) {
+  if (row.changeSummary || row.condition!==shortCondition && row.condition!==word('无额外条件','No other condition')) {
     evidence.append(node('p',word('条件','When')+' · '+row.condition));
   }
-  if (row.result && (row.result!==shortResult || row.unavailable)) evidence.append(node('p',word('结果','Outcome')+' · '+row.result));
+  if (row.result && (row.changeSummary || row.result!==shortResult || row.unavailable)) evidence.append(node('p',word('结果','Outcome')+' · '+row.result));
   for (const detail of row.details) evidence.append(node('p',detail));
   const quotes=new Set((contract.sources ?? []).filter(s=>row.sources?.includes(s.id)).map(s=>s.text));
   for (const text of quotes) evidence.append(node('p',word('依据','Source')+' · '+text,'kernel-source'));
@@ -642,7 +794,11 @@ function buildCard(spec,tr,old,preview,expandRoles,chat) {
   for (const invariant of contract.invariants ?? []) {
     const changed=spec.changes?.some(c=>c.group==='invariants' && c.id===invariant.id);
     const prior=old?.contract.invariants?.find(r=>r.id===invariant.id);
-    entries.push({row:sharedConstraint(invariant,view,changed),before:prior && sharedConstraint(prior,priorView)});
+    const row=sharedConstraint(invariant,view,changed);
+    if (changed && prior && Array.isArray(prior.check) && Array.isArray(invariant.check)) {
+      row.changeSummary=conditionChange({rule:prior,ast:prior.check,ctx:priorView},{rule:invariant,ast:invariant.check,ctx:view});
+    }
+    entries.push({row,before:prior && sharedConstraint(prior,priorView)});
   }
   // Keep the single-role list tabular for the read-only export review. Never reorder the access matrix.
   const list=node(multi?'div':'table',null,'kernel-rules');

@@ -40,6 +40,17 @@ export function recordLabel(reference, zh, labels) {
   return quote;
 }
 export function kernelReply(turn, kernel, tr) {
+  const gap=turn.result?.unimplemented;
+  if (gap && turn.status==='blocked') {
+    const phrase=gap.quotes.length===1 && gap.quotes[0].length<=96 ? gap.quotes[0] : '';
+    const summary=phrase ? tr(`我还没能实现「${phrase}」`, `I couldn’t implement “${phrase}”`) :
+      tr('这次没能生成完整的原型', 'I couldn’t complete this prototype');
+    const detail=gap.unlocated ? tr('有些要求未能定位到具体原话。','I couldn’t match every issue to your exact words. ') : '';
+    const kept=gap.revision ? tr(`V${gap.revision} 和试用记录保持原样。`,`V${gap.revision} and the trial data are unchanged. `) : '';
+    const edit=turn.answers?.length ? tr('可以修改回答后再提交。','Edit your answers and submit again.') :
+      tr('可以修改原话后再发送。','Edit your request and send it again.');
+    return summary+tr('。','. ')+detail+kept+edit;
+  }
   if (!kernel || turn.status !== 'note') return;
   if (turn.result?.presentationOnly) {
     const version=[kernel.current,...kernel.history].find(v=>v?.appearances?.includes(turn.requestId));

@@ -294,3 +294,64 @@ test('desktop shows permission-only preview effects for the selected person in b
     t.diagnostic(JSON.stringify(errors));t.diagnostic((await page.locator('body').innerText()).slice(-640));throw e;
   } finally { await browser.close();await app.close(); }
 });
+
+test('unimplemented clauses stay in the chat, drafts and card answers survive reload, and only an edited request advances',async t=>{
+  let chromium;
+  try {({chromium}=createRequire(import.meta.url)('playwright'));} catch {return t.skip('Playwright not on NODE_PATH');}
+  const base=JSON.parse(readFileSync(new URL('fixtures/board/L0.json',import.meta.url)));
+  const intro='我想做一个轻量的留言板软件。', external='发布后发短信通知。', local='任何人都能发，所有人立即可见。';
+  const first=intro+external, changes='自动识别设备。\n请把每条记录同步到远程服务。';
+  function gap(text,phrases) {
+    const c=structuredClone(base);c.sources.push({id:'wanted',text});
+    c.gaps=phrases.map(text=>({text,sources:['wanted']}));return c;
+  }
+  const blocked=gap(first,[external]);
+  const question={decisions:[{text:'发布后怎么通知大家？',options:[external,local],reason:'大家能及时收到通知。'}]};
+  const queue=[blocked,question,blocked,base,sample,gap(changes,changes.split('\n'))],calls=[];
+  const app=createApp({dataRoot:dirname(tempFile(t)),newTrialBackend:'kernel',engine:'v2',loadEnv:false,modelClient:{async chat(turns){
+    const data=JSON.parse(turns[1].content);calls.push(data);
+    const next=data.sources?exampleExpectations(data):queue.shift();
+    assert.ok(next,'unexpected call');
+    return {content:typeof next==='string'?next:JSON.stringify(next),usage:{total_tokens:10}};
+  }}});
+  await app.listen();t.after(()=>app.close());
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || (process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined)});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1280,height:800}});page.setDefaultTimeout(6500);
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const input=page.locator('#hci-conversation-form textarea[name=message]'),panel=page.getByTestId('studio-intake-card');
+  const submit=page.getByTestId('studio-intake-submit'),replies=page.locator('[data-kernel-unimplemented]');
+  const idle=()=>page.locator('#hci-conversation-form button[type=submit]:enabled').waitFor();
+  const frame=page.frameLocator('iframe[data-kernel-frame]'),editor=frame.locator('[data-aisep-command=post] input');
+  try {
+    await page.goto(app.baseUrl+'/?lang=zh-CN');
+    await page.getByTestId('studio-start-input').fill(first);await page.getByTestId('studio-start-submit').click();
+    await replies.first().waitFor();await idle();
+    assert.match(await replies.first().innerText(),/发短信通知/);
+    assert.equal(await input.inputValue(),first);assert.equal(await page.locator('iframe[data-kernel-frame]').count(),0);
+    assert.equal(await page.locator('[data-conversation-notice=true]:visible').count(),0);
+    assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(k=>k.startsWith('aisep.requirements.pending.'))),false);
+    await page.reload();await replies.first().waitFor();await restored(input,first);
+    assert.equal(calls.length,1);
+    await input.fill(intro);await input.press('Enter');await panel.waitFor();await idle();
+    assert.equal(await input.inputValue(),'');
+    await panel.getByRole('radio').first().check();await submit.click();await replies.nth(1).waitFor();await idle();
+    assert.equal(await panel.getByRole('radio').first().isChecked(),true);
+    await page.reload();await replies.nth(1).waitFor();await panel.locator('input[type=radio]:checked').waitFor();
+    await page.locator('#studio-language').selectOption('en');await page.locator('html[lang=en]').waitFor();
+    assert.match(await replies.nth(1).innerText(),/Edit your answers/);assert.match(await replies.nth(1).innerText(),/发短信通知/);
+    assert.equal(await panel.getByRole('radio').first().isChecked(),true);assert.equal(calls.length,3);
+    await panel.getByRole('radio').nth(1).check();await submit.press('Enter');await editor.waitFor();
+    assert.equal(await panel.count(),0);assert.equal(calls.length,6);assert.equal(calls[3].answer,local);
+    await editor.fill('继续保留');await frame.locator('#save').click();await frame.getByText('继续保留').waitFor();
+    await page.locator('#studio-language').selectOption('zh-CN');await page.locator('html[lang=zh-CN]').waitFor();
+    await input.fill(changes);await input.press('Enter');await replies.nth(2).waitFor();await idle();
+    assert.match(await replies.nth(2).innerText(),/V1/);assert.equal(await input.inputValue(),changes);
+    const details=replies.nth(2).locator('details');await details.locator('summary').click();
+    for(const line of changes.split('\n'))assert.ok((await details.innerText()).includes(line));
+    assert.equal(await page.getByTestId('kernel-adopt').count(),0);
+    await page.reload();await restored(input,changes);await frame.getByText('继续保留').waitFor();
+    assert.equal(await page.locator('[data-kernel-current]').count(),1);
+    assert.equal(calls.length,7);assert.equal(queue.length,0);assert.deepEqual(errors,[]);
+  } catch(e) {t.diagnostic(JSON.stringify(errors));t.diagnostic((await page.locator('body').innerText()).slice(-650));throw e;}
+});

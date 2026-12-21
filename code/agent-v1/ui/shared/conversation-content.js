@@ -33,7 +33,7 @@ export function questionKind(turn) {
 export function receiptFor(turn,turns) {
   const kind=questionKind(turn),{intake,clarification}=turn.result??{};
   if(kind!=='intake' && kind!=='feedback')return;
-  return turns.find(reply=>reply.status!=='running' && reply.answers?.length && (kind==='intake'
+  return turns.find(reply=>reply.status!=='running' && !reply.result?.unimplemented && reply.answers?.length && (kind==='intake'
     ? intake.confirmedByRequestId && reply.requestId===intake.confirmedByRequestId && (!reply.intakeRequestId||reply.intakeRequestId===intake.requestId)
     : clarification.requestId && !reply.scopeConfirmation && reply.feedbackRequestId===clarification.requestId));
 }

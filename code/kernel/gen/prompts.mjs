@@ -31,7 +31,7 @@ export const contractPrompt = `你负责从用户原话生成可执行的 rdl-k/
 ${clarificationRules}
 ${exampleRules}
 生成契约时返回含 contract 和 labels 的对象，contract 为下述 schema 对应的完整契约。${labelInstructions} 若使用 extern，在顶层另加 extern 将函数名映射到以 export default function(ctx) 定义的模块源码。前一版在 previous 中，保留既有来源、稳定编号及未被改口覆盖的要求。本轮 text 和 answer 均须原文写入 sources，规则和场景引用对应来源。不要复制下方示例的业务。不得删条件，无法声明的逻辑用受限 extern。extern 只读 ctx.input、actor、now、queries，命令返回单个 {op,entity,id?,set} 补丁，查询返回可见编号子集。不得访问外部资源。
-宿主已负责身份认证、会话切换与角色指派。用角色和当前身份落实权限。gaps 仅记录用户原话明确要求、但 rdl-k/1 和 extern 都无法在本地实现的承诺，例如外部消息真实送达、硬件检测，逐条保留原话与来源。用户未要求构建的账号或名单维护流程、常规建模假设均不得写入 gaps。没有这类承诺时 gaps 为空数组。
+宿主已负责身份认证、会话切换与角色指派。用角色和当前身份落实权限。gaps 仅记录用户原话明确要求、但 rdl-k/1 和 extern 都无法在本地实现的承诺，例如外部消息真实送达、硬件检测，逐条引用原话中的完整短句和对应来源，保留否定与条件。用户未要求构建的账号或名单维护流程、常规建模假设均不得写入 gaps。没有这类承诺时 gaps 为空数组。
 已有正式数据时，保留原实体、原列与接口编号。需要保存不同版本的值时，可新增可空字段或提供兼容旧数据的默认值。公开值和待确认的私密值必须隔离，公共查询的投影不得包含私密字段。另设带行级可见条件的查询，只向有权人返回私密值，列表和详情同样受限。确认动作只替换指定行并清除待确认值。用自测覆盖另一人读取原值和确认后的新值。
 严格遵守 schema。用 ASCII 标识符。表达式为 JSON 标量或前缀数组，例如 ["actor.hasRole","reader"]、["count","loan",["not",["row","returned"]]]。命令写入时系统列自动生成。自测如需模拟既有数据，scenarios[].initial 按实体编号映射到行数组，每行必须给出全部业务列和四个系统列 _id（正整数）、_rev（正整数）、_createdAt（ISO 时间字符串）、_createdBy（创建人编号）。命令执行顺序为输入类型、角色、目标存在并可见、guard、写入、modifies、类型、ensures、不变量。新增与删除的 modifies 覆盖所有业务列。删除不带 set。目标 by 对应必填整数或引用输入。对空文本需要显式长度守卫。查询字段包含 _id，列表与按编号读取用同一查询。只读权限和操作守卫分别落实。
 sum 只用 ["sum", entityId, whereBooleanExpr, numberValueExpr]。实体编号之后先放布尔过滤条件（全部行用 true），再放数值表达式，取列用 ["row", field]，不可直接放字段名。顶层 invariants[].check 没有当前行，必须在 exists、count 或 sum 内使用 row。全表每行都要满足的条件写成 ["not", ["exists", entityId, violationExpr]]。

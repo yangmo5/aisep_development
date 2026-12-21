@@ -16,7 +16,7 @@ const save = (dir, name, data) => writeFileSync(join(dir, name), JSON.stringify(
 
 // Only forward verbatim, complete clauses. A substring can remove a negation
 // or a unit. The full original request is always present and remains authoritative.
-function intakeEvidence(text, evidence) {
+export function intakeEvidence(text, evidence) {
   if (!Array.isArray(evidence)) return [];
   const boundary = i => i<0 || i>=text.length || /[。，！？；、!?;\r\n]/u.test(text[i]) ||
     (/[.,]/u.test(text[i]) && !(/\d/u.test(text[i-1]) && /\d/u.test(text[i+1])));

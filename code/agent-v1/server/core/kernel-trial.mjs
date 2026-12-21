@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { readJsonFile, writeJsonAtomic } from '../store.mjs';
-import { generateTurn, generateUi, materialize } from '../../../kernel/gen/pipeline.mjs';
+import { generateTurn, generateUi, intakeEvidence, materialize } from '../../../kernel/gen/pipeline.mjs';
 import { exportApplication } from '../../../kernel/export/index.mjs';
 import { verificationSummary } from '../../../kernel/gen/expectation.mjs';
 import { createMeter } from '../../../kernel/gen/usage.mjs';
@@ -29,6 +29,30 @@ function recordExcerpt(contract,entity,row) {
     if (field) return ` · ${[...String(row[field.id])].slice(0,60).join('')}`;
   }
   return '';
+}
+// Quote whole sentences from this submission. A comma can separate the
+// condition from the action. Never choose between two different contexts.
+function sourceSentence(text,phrase) {
+  if (!text || !intakeEvidence(text,[phrase]).length) return;
+  const at=text.indexOf(phrase);
+  if (text.indexOf(phrase,at+1)!==-1) return;
+  const stop=i=>/[。！？!?\n\r]/u.test(text[i]) || (text[i]==='.' && !/\d/u.test(text[i+1]));
+  let start=at, end=at+phrase.length;
+  while (start>0 && !stop(start-1)) start--;
+  while (end<text.length && !stop(end-1)) end++;
+  return text.slice(start,end).trim();
+}
+function unresolvedRequirements(contract, originals, current) {
+  const quotes=new Set();
+  let unlocated=0;
+  for (const gap of contract.gaps) {
+    const phrase=gap.text.trim();
+    const contexts=originals.filter(text=>text?.includes(phrase));
+    const quote=contexts.length===1 && sourceSentence(contexts[0],phrase);
+    if (quote && contract.sources.some(s=>gap.sources.includes(s.id) && s.text.includes(quote))) quotes.add(quote);
+    else unlocated++;
+  }
+  return {quotes:[...quotes],unlocated,...(current && {revision:current.number})};
 }
 async function cardFor(requestId, decisions, current, text, ask) {
   const original = decisions.map(({ text, reason, options }, i) => ({ id: `q${i}`, text, required: true,
@@ -197,7 +221,10 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (draft) fail('PREVIEW_ACTIVE');
     if (modelClient === null) fail('MODEL_NOT_CONFIGURED');
     if (body.images?.length || body.materials?.length) fail('TEXT_ONLY');
-    const current = working(), last = state.turns.at(-1);
+    const current = working();
+    // A stopped attempt leaves the existing card open. A successful draft
+    // clears decisions and a replacement card gets its own id and hash.
+    const last = state.decisions && state.turns.findLast(t=>t.result.intake || t.result.clarification);
     const turn = { requestId, intent, createdAt: new Date().toISOString(), text: body.text ?? '', result: {} };
     let resume, text = turn.text, reference = body.reference;
     if (body.answers || intent.startsWith('confirm-')) {
@@ -241,6 +268,15 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       const dir = join(root, randomUUID());
       mkdirSync(dir);
       const send=meter.forLevel(requestId), before=meter.summary().product;
+      function finish() {
+        const {mode:usageMode,product:after}=meter.summary();
+        turn.result.trialWork={mode:usageMode,calls:after.calls-before.calls,retries:after.retries-before.retries,
+          knownTokens:after.knownTokens-before.knownTokens,unknown:after.unknown-before.unknown};
+        turn.finishedAt = new Date().toISOString();
+        state.turns.push(turn);
+        persist();
+        return turn;
+      }
       const ask=(kind,instruction,data,retry=0)=>{
         if (kind==='advice') stage('advice');
         else if (kind==='ui') stage(retry?'reviseView':'drawing');
@@ -268,7 +304,11 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         const source = presentationOnly ? current : generated;
         const { contract, extern, labels, verification } = source;
         const location = presentationOnly ? externDir(current) : generated.externDir;
-        if (contract.gaps.length) fail('GAPS');
+        if (contract.gaps.length) {
+          turn.status='blocked';
+          turn.result.unimplemented=unresolvedRequirements(contract,[text,resume?.answer],current);
+          return finish();
+        }
         const restyle = presentationOnly || generated.refreshUi;
         const { html } = await generateUi({ ask, contract, labels, dir, externDir:location, inspect:inspectPage, previous:current,
           uiRequested:restyle, request:restyle ? [text,resume?.answer].filter(Boolean).join('\n') : undefined });
@@ -297,13 +337,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         delete state.decisions;
         if (resume && last.result.intake) last.result.intake.confirmedByRequestId = requestId;
       }
-      const {mode:usageMode,product:after}=meter.summary();
-      turn.result.trialWork={mode:usageMode,calls:after.calls-before.calls,retries:after.retries-before.retries,
-        knownTokens:after.knownTokens-before.knownTokens,unknown:after.unknown-before.unknown};
-      turn.finishedAt = new Date().toISOString();
-      state.turns.push(turn);
-      persist();
-      return turn;
+      return finish();
     } finally { active = undefined; }
   }
   return { submit, action, frame, view, progress, turns: () => state.turns, close: () => draft?.change.discard() };

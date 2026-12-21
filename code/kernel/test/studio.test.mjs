@@ -118,6 +118,12 @@ test('Studio HTTP selects kernel only on creation, preserves backend on restart 
   await start('kernel');
   const first = await create();
   assert.equal(first.trialBackend, 'kernel');
+  const { execFileSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const command = fileURLToPath(new URL('../../trial-backend.mjs', import.meta.url));
+  const info = JSON.parse(execFileSync(process.execPath, [command, '--project', first.id, '--data-dir', dataRoot]));
+  assert.equal(info.backend, 'kernel');
+  assert.equal(info.executor, 'pending');
   const base = `/${first.id}/requirement-space`;
   const response = await api(base + '/conversation', { requestId: 'ask', text: '需要借阅服务' });
   assert.equal((await response.json()).turn.status, 'clarification');

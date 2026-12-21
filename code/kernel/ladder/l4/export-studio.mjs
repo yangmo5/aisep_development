@@ -1,5 +1,6 @@
 // The parent only receives the export location once this Studio process has closed.
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -18,7 +19,41 @@ const entries = dir => readFileSync(join(dir,'usage.jsonl'),'utf8').trim().split
 const queue = entries(k6);
 const checks = entries(k9).filter(c=>c.stage==='expectation' && c.level!=='L5');
 const source = JSON.parse(readFileSync(join(k6,'raw/08.txt')));
-const report = { mode:'K6 live-2 + K9 independent-2 archive', modelCalls:0, automaticConfirmation:true, versions:[], previewDisabled:[] };
+const report = { mode:'K6 live-2 + K9 independent-2 archive', modelCalls:0, automaticConfirmation:true,
+  versions:[], previewDisabled:[], archiveSourceAdaptations:[] };
+
+// K9 was recorded before clarification answers were kept beside their individual
+// questions. Accept only that known, lossless source regrouping during archive
+// replay. The product still receives the current source list, and the archived
+// plan is remapped to its current ids before the normal strict parser runs.
+function archiveSourceMap(currentSources, archivedSources) {
+  if (!Array.isArray(currentSources) || !Array.isArray(archivedSources) ||
+      currentSources.some(source => Object.hasOwn(source, 'options'))) return null;
+  const current = currentSources.map((source, index) => ({ index, text:source.text }));
+  const used = new Set(), map = new Map();
+  for (const source of archivedSources) {
+    const match = current.find(item => !used.has(item.index) && item.text === source.text);
+    if (!match) continue;
+    used.add(match.index);
+    map.set(source.id, [match.index]);
+  }
+  const remainingArchived = archivedSources.filter(source => !map.has(source.id));
+  const remainingCurrent = current.filter(item => !used.has(item.index));
+  if (remainingArchived.length !== 1 || !remainingCurrent.length ||
+      remainingCurrent.map(item => item.text).join('\n') !== remainingArchived[0].text) return null;
+  map.set(remainingArchived[0].id, remainingCurrent.map(item => item.index));
+  return map.size === archivedSources.length && used.size + remainingCurrent.length === current.length ? map : null;
+}
+
+function archivePlanForCurrentSources(raw, sourceMap) {
+  const plan = JSON.parse(raw);
+  for (const scenario of plan.scenarios ?? []) {
+    const ids = [...new Set((scenario.sources ?? []).flatMap(id => sourceMap.get(id) ?? []))];
+    ids.sort((a,b) => a - b);
+    scenario.sources = ids.map(item => `s${item + 1}`);
+  }
+  return JSON.stringify(plan);
+}
 let calls = 0, archived = 0, checked = 0;
 const replies = [];
 const app = createApp({ dataRoot, engine:'v2', newTrialBackend:'kernel', loadEnv:false, port:0,
@@ -26,11 +61,25 @@ const app = createApp({ dataRoot, engine:'v2', newTrialBackend:'kernel', loadEnv
     const input=JSON.parse(turns[1].content);
     const next=input.sources ? checks[checked++] : queue[archived++];
     assert.ok(next,'unexpected generation');
-    if (input.sources) assert.deepEqual(input,JSON.parse(readFileSync(join(k9,next.level,'expectation-input.json'))));
+    let content;
+    if (input.sources) {
+      const archivedInput=JSON.parse(readFileSync(join(k9,next.level,'expectation-input.json')));
+      if (isDeepStrictEqual(input, archivedInput)) content=undefined;
+      else {
+        const actualRest=structuredClone(input), archivedRest=structuredClone(archivedInput);
+        delete actualRest.sources; delete archivedRest.sources;
+        const sourceMap=archiveSourceMap(input.sources, archivedInput.sources);
+        if (!sourceMap || !isDeepStrictEqual(actualRest, archivedRest)) assert.deepEqual(input, archivedInput);
+        report.archiveSourceAdaptations.push({level:next.level, currentSources:input.sources.length,
+          archivedSources:archivedInput.sources.length});
+        const path=join(next.dir,next.output);
+        content=archivePlanForCurrentSources(readFileSync(path,'utf8'), sourceMap);
+      }
+    }
     const path=join(next.dir,next.output);
     replies.push(relative(out,path).replaceAll('\\','/'));
     calls++;
-    return {content:readFileSync(path,'utf8'),finishReason:next.finish,usage:{total_tokens:next.tokens}};
+    return {content:content ?? readFileSync(path,'utf8'),finishReason:next.finish,usage:{total_tokens:next.tokens}};
   }} });
 const {chromium} = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || (process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined)});

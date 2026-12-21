@@ -266,11 +266,12 @@ export async function generateCandidate({ ask, text, intake = false, conversatio
   const result = await checked({ ask, stage:'contract', prompt:drafting, data, dir, first, parse, check });
   const history = [...sources, { text }];
   if (decisions.length) {
-    // Keep independent-evaluation evidence at conversation-turn granularity.
-    // Structured per-question answers remain in data.decisions for authoring.
-    // This keeps source ids stable across archived replays and avoids attaching a
-    // later answer to the wrong question when one free-form response covers a card.
-    history.push(...decisions.map(({text}) => ({text})), {text:data.answer});
+    for (const {text,options,answer} of data.decisions) {
+      history.push({text,...(options && {options})});
+      if (answer) history.push({text:answer});
+    }
+    // A single free-form answer to several questions has no reliable line boundaries.
+    if (!data.decisions[0].answer) history.push({text:data.answer});
   }
   const revise = async failure => {
     const request = { ...data, previousOutput:JSON.stringify(thin ? submitted : {contract:result.contract,extern:result.extern}), failure };

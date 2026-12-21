@@ -1,25 +1,23 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { json as readJson } from 'node:stream/consumers';
 import { isDeepStrictEqual } from 'node:util';
-import { prototypeHtml } from './ui-check.mjs';
+import { prototypeHtml, policies } from './client/page.mjs';
+import { send, queryArgs } from './client/protocol.mjs';
+export { send, queryArgs } from './client/protocol.mjs';
 export { validateUi } from './ui-check.mjs';
 import { openKernel } from './runtime/runtime.mjs';
 
 const asset = name => readFileSync(new URL(`./client/${name}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const hostPolicy = "default-src 'none'; frame-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
-const hash = source => `'sha256-${createHash('sha256').update(source).digest('base64')}'`;
-const jsonType = 'application/json; charset=utf-8';
 const htmlType = 'text/html; charset=utf-8';
 const jsType = 'text/javascript; charset=utf-8';
 
 export function prototypePage(html, client = asset('aisep-client.js')) {
   const source = html.replaceAll('\r\n', '\n');
   const ui = prototypeHtml(source, `<script>${client}</script>`);
-  const hashes = re => [...ui.matchAll(re)].map(match => hash(match[1])).join(' ');
-  const scripts = hashes(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/giu);
-  const styles = hashes(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/giu);
+  const { scripts, styles } = policies(ui);
   const framePolicy = `default-src 'none'; script-src ${scripts}; style-src ${styles || "'none'"}; sandbox allow-scripts; frame-ancestors 'self'; form-action 'none'; base-uri 'none'`;
   return [ui, htmlType, framePolicy];
 }
@@ -35,29 +33,7 @@ function pages(uiFile) {
   ]);
 }
 
-export function send(response, status, value, type = jsonType, policy = "default-src 'none'") {
-  response.writeHead(status, {
-    'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': policy, 'Referrer-Policy': 'no-referrer',
-  });
-  response.end(type === jsonType ? JSON.stringify(value) : value);
-}
 function fail(response, status, code) { send(response, status, { error: { code } }); }
-export function queryArgs(q, params) {
-  const input = Object.create(null);
-  let id;
-  for (const [key, value] of params) {
-    const field = q?.input?.find(f => f.id === key);
-    if (key === '_id' || (key === 'id' && !field)) {
-      id = id === undefined && /^\d+$/u.test(value) ? Number(value) : NaN;
-    } else if (key !== 'actorId' || field) {
-      if (field?.type === 'boolean' && ['true', 'false'].includes(value)) input[key] = value === 'true';
-      else if (field && (field.type === 'integer' || field.type.startsWith('ref(')) && /^-?\d+$/u.test(value)) input[key] = Number(value);
-      else input[key] = value;
-    }
-  }
-  return { input, id };
-}
 
 // Only the trusted host receives sessionCookie. No HTTP route issues an identity.
 export function createKernelHttp({ contract, filename, uiFile, actors = {}, now, externDir }) {

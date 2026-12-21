@@ -360,6 +360,8 @@ test('both authors cover unresolved handoffs and reversals without inventing a d
   for(const prompt of [contractPrompt,thinPrompt]) {
     assert.match(prompt,/发起.{0,30}处理.{0,30}撤销/u);
     assert.match(prompt,/同一题.{0,50}分别/u);
+    assert.match(prompt,/并列的动作.{0,70}逐一出现/u);
+    assert.match(prompt,/提交、审核、取消、归还/u);
     assert.match(prompt,/未要求.{0,50}不.{0,10}增加/u);
     assert.match(prompt,/已明确.{0,25}不.{0,10}问/u);
   }

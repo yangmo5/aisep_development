@@ -5,7 +5,7 @@ import { parseUnique } from './format.mjs';
 
 const prompt = `只做接口绑定。根据 actors、checks 和 browser 的业务名词、各角色 caps 和字段定义，输出 JSON
 {"roles":{"身份代号":"角色id"},"entities":{"对象名":"实体id"},"actions":{"动作名":{"id":"命令id","inputs":{"业务输入名":"输入id"}}},"queries":[{"id":"查询id","fields":{"业务字段名":"投影字段id"}}],"enums":{"实体id":{"字段id":{"业务枚举名":"契约枚举值"}}},"topics":{"需确认的原话":["问题或选项的完整原文"]},"button":"可见按钮名","ambiguous":[]}。
-以本关必绑清单为准，保留业务名词原文，不能缩写、换同义词或改用接口名。entities 的键必须恰好等于 requiredEntities。requiredActions 按动作名列出本关实际输入名数组。actions 只含这些动作，各自 inputs 只含所列输入名，空映射也要给出。本关未用的旧动作、未传的输入都不放进 actions 或 ambiguous。queries 的 fields 按对象覆盖 requiredFields。records 是已保存记录的引用，不是新的对象名。无法唯一绑定的必绑项必须列入 ambiguous。
+以本关必绑清单为准，保留业务名词原文，不能缩写、换同义词或改用接口名。这里的限制适用于接口、对象、动作、输入和字段映射。topics 只核对澄清是否覆盖该选择，问题可以使用自然的同义表达；topics 的值必须逐字引用实际问题或选项，不能改写引用。entities 的键必须恰好等于 requiredEntities。requiredActions 按动作名列出本关实际输入名数组。actions 只含这些动作，各自 inputs 只含所列输入名，空映射也要给出。本关未用的旧动作、未传的输入都不放进 actions 或 ambiguous。queries 的 fields 按对象覆盖 requiredFields。records 是已保存记录的引用，不是新的对象名。无法唯一绑定的必绑项必须列入 ambiguous。
 不得编造规则、检查或结论。命令 target 由系统提供，不写入 inputs。每个对象、动作、输入、字段及枚举值必须唯一对应，无法确定的放进 ambiguous，禁止猜测。仅当枚举文案与契约值不同才写 enums，其他值不能转换。queries 给出各对象对应的全部读取接口，每条必须投影 _id（系统自动读取），按实体合并同编号结果。不同角色和范围的互补查询可以同时列出。outside 身份可绑定无权限角色或 null，此时空列表、详情不可见和 ROLE 拒绝不算歧义。其他身份必须是合法角色。topics 是字典，键严格等于输入 topics 列表的每一项原文，不按 decisions 顺序或数量填写。逐项核对是否问到这一选择的全部含义，每个值用数组分别引用能证明问到的完整问题或选项原文。若同一项跨多道题，逐条复制，不得用分号或换行拼接。缺失或只问了一部分填 null。用户后续回答、接口定义和建议理由不能用作提问证据。若 browser 有动作，button 只能选 controls 中唯一对应的可见名称。`;
 
 const valid = ok => { if (!ok) throw Object.assign(new Error('BINDING_INVALID'), { code:'BINDING_INVALID' }); };

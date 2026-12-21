@@ -1,11 +1,8 @@
-import { mkdtempDisposableSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { validateContract, validValue } from '../runtime/contract.mjs';
-import { openKernel } from '../runtime/runtime.mjs';
-import { openStorage } from '../runtime/storage.mjs';
-import { rowHashes } from '../row-hashes.mjs';
+import { validateContract } from '../runtime/contract.mjs';
+import { checkLayers } from './denial-proof.mjs';
 import { replay, testContract } from '../runtime/replay.mjs';
 
 const save = (dir, name, data) => writeFileSync(join(dir, name), JSON.stringify(data, null, 2) + '\n');
@@ -101,94 +98,6 @@ async function generate({ ask, dir, contract, input }) {
     }
   }
   throw Object.assign(new Error('EXPECTATION_INVALID'), { code:'EXPECTATION_INVALID', attempts:2, failure });
-}
-
-// Derive an alternate denial from the public input declaration and independent steps.
-// The write set only narrows eligibility by requiring a subsequent read of every affected entity.
-// A returned error code by itself is never evidence of the intended reason for rejection.
-function denialControl(spec, scenario, index) {
-  const { command, actor, input = {}, expect } = scenario.steps[index];
-  if (!command || expect.ruleId !== command || !['TYPE','GUARD'].includes(expect.code)) return;
-  const op = spec.commands.find(c => c.id === command);
-  if (!op.roles.some(r => actor.roles.includes(r)) || Object.keys(input).some(k => !op.input.some(f => f.id === k))) return;
-  const reads = [];
-  for (const step of scenario.steps.slice(index+1)) {
-    if (step.command && step.expect.status === 'ok') break;
-    if (step.query && step.expect.status === 'ok') reads.push(step);
-  }
-  const observes = (q, entity) => spec.queries.some(x => x.id === q.query && x.entity === entity);
-  const invalid = op.input.filter(f => !validValue(f, Object.hasOwn(input,f.id) ? input[f.id] : f.default ?? null));
-  if (op.target) {
-    // The same actor already executed this operation on this exact record. The oracle must
-    // independently require it hidden from that actor but still present for another reader.
-    const prior = scenario.steps[index-1], id = input[op.target.by];
-    if (invalid.length || expect.code !== 'GUARD' || prior?.command !== command || prior.expect.status !== 'ok'
-      || prior.expect.id !== id || !isDeepStrictEqual(prior.actor,actor) || !isDeepStrictEqual(prior.input,input)) return;
-    const same = reads.filter(q => observes(q,op.target.entity) && (q.id === undefined || q.id === id));
-    if (!same.some(q => isDeepStrictEqual(q.actor,actor) && !Object.keys(q.input ?? {}).length && !q.expect.rows.length)
-      || !same.some(q => q.actor.id !== actor.id && q.expect.rows.some(row => row._id === id))) return;
-    return {code:'TARGET', repeatedTarget:id};
-  }
-  const affected = new Set(op.modifies.map(key => key.split('.')[0]));
-  if (!affected.size || ![...affected].every(entity => reads.some(q => observes(q,entity) && isDeepStrictEqual(q.actor,actor)))) return;
-  // Only a single declared boundary may explain a TYPE result. Missing fields, wrong primitive
-  // types, target visibility and authorization failures cannot stand in for a business condition.
-  const typeError = expect.code === 'GUARD';
-  if (invalid.length !== (typeError ? 1 : 0)) return;
-  const positives = spec.scenarios.flatMap(s => s.steps).filter(step => step.command === command && step.expect.status === 'ok');
-  for (const field of typeError ? invalid : op.input) {
-    const key = field.id, value = input[key];
-    const numeric = field.type === 'integer' && Number.isSafeInteger(value);
-    const textLimit = field.type === 'text' && (typeError ? typeof value === 'string' : value === '');
-    if (!numeric && !textLimit) continue;
-    const sample = positives.find(step => step.input?.[key] !== value && validValue(field,step.input?.[key]));
-    if (sample) return {code:typeError ? 'TYPE' : 'GUARD', controlField:key, value:sample.input[key]};
-  }
-}
-
-// Reproduce the entire prefix in an isolated trial. Compare every table, including hidden rows.
-// Run a one-field positive control with the original actor at the exact pre-rejection state.
-function proveDenial(spec, scenario, index, result, control, now) {
-  using scratch = mkdtempDisposableSync(join(tmpdir(),'rdl-proof-'));
-  const filename = join(scratch.path,'state.sqlite');
-  const store = openStorage(spec, filename);
-  try {
-    store.transaction(() => {
-      for (const [entity, rows] of Object.entries(scenario.initial ?? {})) {
-        for (const row of rows) store.write('insert',entity,undefined,row);
-      }
-    }, {write:true});
-    if (!store.validRefs()) return false;
-  } finally { store.close(); }
-  using kernel = openKernel(spec,{filename,now});
-  for (const [i,step] of scenario.steps.slice(0,index+1).entries()) {
-    const {command, actor, input, query, id} = step;
-    const before = step.command && step.expect.status !== 'ok' && rowHashes(filename);
-    const actual = command ? kernel.command(command,actor,input) : kernel.query(query,actor,input,{id});
-    if (!isDeepStrictEqual(result.steps[i].actual,actual)) return false;
-    if (before && !isDeepStrictEqual(before,rowHashes(filename))) return false;
-  }
-  if (control.repeatedTarget !== undefined) return true;
-  const {command,actor,input} = scenario.steps[index];
-  return kernel.command(command,actor,{...input,[control.controlField]:control.value}).status === 'ok';
-}
-
-function checkLayers(spec, scenario, result, now) {
-  if (spec.commands.some(c => c.impl) || spec.queries.some(q => q.impl)) return;
-  const revised = structuredClone(scenario), differences=[];
-  for (const [i,{expected,actual,passed}] of result.steps.entries()) {
-    if (passed) continue;
-    const control = denialControl(spec,scenario,i);
-    if (!control) return;
-    const {code,controlField,repeatedTarget} = control;
-    const prediction = {status:code==='TYPE' ? 'invalid' : 'denied',code,ruleId:scenario.steps[i].command};
-    if (!isDeepStrictEqual(actual,prediction) || !proveDenial(spec,scenario,i,result,control,now)) return;
-    differences.push({scenario:scenario.id,step:i+1,expected,actual,unchanged:true,
-      ...(controlField ? {controlField} : {repeatedTarget})});
-    revised.steps[i].expect = prediction;
-  }
-  // The exported version must itself pass unmodified, strict replay on a fresh in-memory kernel.
-  if (replay(spec,[revised],{now}).passed) return {revised,differences};
 }
 
 // Replay each case in its own in-memory database. A rejected initial state is a disagreement too.

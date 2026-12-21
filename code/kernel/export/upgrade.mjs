@@ -3,8 +3,8 @@ import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, op
   renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { validateContract } from '../runtime/contract.mjs';
-import { digest } from '../runtime/storage.mjs';
+import { validateContract, validValue } from '../runtime/contract.mjs';
+import { digest, readRows } from '../runtime/storage.mjs';
 import { inspectDatabase, migrate } from './migration.mjs';
 import { contract, filename, root, version } from './local.mjs';
 
@@ -27,14 +27,66 @@ function previous(directory) {
     base.hash === digest(spec) && version.hash === digest(contract),'VERSION');
   return {file,spec,base};
 }
-function verify(file,spec) {
+// A matching contract hash and a physically intact SQLite file alone do not
+// establish that every row, account, reference and sequence can be restored.
+export function verifySnapshot(file,spec = contract) {
   offline(file);
-  using db = new DatabaseSync(file,{readOnly:true});
+  using db = new DatabaseSync(file,{readOnly:true,timeout:5000});
+  check(db.prepare('PRAGMA journal_mode').get().journal_mode === 'delete','JOURNAL_MODE');
+  db.prepare('SELECT login,actor,salt,hash FROM _accounts LIMIT 0').all();
   return inspectDatabase(db,spec);
 }
 function fresh() {
   check(!existsSync(dirname(filename)), 'DESTINATION');
   check(digest(json(join(root,'version.json'))) === digest(version) && digest(json(join(root,'contract.json'))) === version.hash,'VERSION');
+}
+
+// Describe the verified copy, without exposing row values or account data.
+// Only identifiers from the validated destination contract enter the count.
+function migrationImpact(db,before,mapping,stats) {
+  return contract.entities.map(({id:entity,fields}) => {
+    const rule = Object.hasOwn(mapping,entity) ? mapping[entity] : {};
+    const from = before.entities.find(e => e.id === (rule.from ?? entity));
+    const added = fields.filter(f => !from?.fields.some(old => old.id === f.id));
+    const counts = added.map(f => `count(*)-count("${f.id}") AS "${f.id}"`);
+    const missing = counts.length && stats.rows[entity]
+      ? db.prepare(`SELECT ${counts.join(',')} FROM "${entity}"`).get() : null;
+    const addedFields = added.map(field => {
+      const source = !from ? 'empty' : Object.hasOwn(rule.set ?? {},field.id) ? 'mapping'
+        : Object.hasOwn(field,'default') ? 'default' : 'null';
+      return {id:field.id,type:field.type,source,nulls:missing?.[field.id] ?? 0};
+    });
+    return {entity,from:from?.id ?? null,retained:stats.rows[entity],addedFields};
+  });
+}
+
+// Explain an automatic transfer only after the kernel has rejected it and
+// rolled back the copy. Never guess a rename, replace a value or retry a write.
+function blockedFields(db,before) {
+  const state = readRows(db,before.entities), blocked = [];
+  for (const {id:entity,fields} of before.entities) {
+    const rows = state[entity], to = contract.entities.find(e => e.id === entity);
+    const issue = (field,reason,affected=rows.length) => blocked.push({entity,field,reason,affected});
+    if (!to) {
+      issue(null,'ENTITY_UNMAPPED');
+      continue;
+    }
+    for (const previous of fields) {
+      const field = to.fields.find(f => f.id === previous.id);
+      if (!field) issue(previous.id,'FIELD_REMOVED');
+      else if (field.type !== previous.type) issue(field.id,'FIELD_TYPE_CHANGED');
+      else {
+        const affected = rows.reduce((n,row) => n + Number(!validValue(field,row[field.id])),0);
+        if (affected) issue(field.id,'INCOMPATIBLE_VALUE',affected);
+      }
+    }
+    for (const field of to.fields) {
+      if (field.required && !Object.hasOwn(field,'default') && !fields.some(f => f.id === field.id)) {
+        issue(field.id,'MISSING_INITIALIZER');
+      }
+    }
+  }
+  return blocked;
 }
 
 export function preview(directory,mapFile) {
@@ -46,7 +98,7 @@ export function preview(directory,mapFile) {
   const id = randomUUID(), folder = join(reviews,id), copy = join(folder,'app.sqlite');
   mkdirSync(folder,{mode:0o700});
   try {
-    let stats;
+    let stats,impact;
     {
       using source = new DatabaseSync(file,{readOnly:true});
       check(source.prepare('PRAGMA journal_mode').get().journal_mode === 'delete','JOURNAL_MODE');
@@ -55,13 +107,22 @@ export function preview(directory,mapFile) {
     }
     {
       using draft = new DatabaseSync(copy);
-      stats = migrate(draft,spec,contract,mapping);
+      try {
+        stats = migrate(draft,spec,contract,mapping);
+      } catch (error) {
+        if (['TYPE','MAPPING'].includes(error.code) && mapping && !Object.keys(mapping).length) {
+          const blocked = blockedFields(draft,spec);
+          if (blocked.length) error.blocked = blocked;
+        }
+        throw error;
+      }
+      impact = migrationImpact(draft,spec,mapping,stats);
     }
     check(digest(previous(directory).base) === digest(base) && stamp === sha(readFileSync(file)),'STALE');
-    const review = {id,base,version,mapping,stamp,candidate:sha(readFileSync(copy)),stats};
+    const review = {id,base,version,mapping,stamp,candidate:sha(readFileSync(copy)),stats,impact};
     const proof = digest(review);
     save(join(reviews,proof+'.json'),JSON.stringify(review,null,2)+'\n');
-    return {proof,from:base.number,to:version.number,stats};
+    return {proof,from:base.number,to:version.number,stats,impact};
   } catch (error) {
     rmSync(copy,{force:true});
     rmdirSync(folder);
@@ -95,7 +156,7 @@ export function upgrade(directory,proof) {
       mkdirSync(join(root,'backups'),{recursive:true,mode:0o700});
       const path = join(root,backup);
       save(path,original);
-      verify(path,spec);
+      verifySnapshot(path,spec);
       check(sha(readFileSync(path)) === review.stamp,'BACKUP');
       // Publish a new, non-empty data directory in a single same-filesystem rename.
       // The prior release is never edited. A concurrently initialized target cannot be replaced.
@@ -103,7 +164,7 @@ export function upgrade(directory,proof) {
       const pending = join(stage,'app.sqlite');
       try {
         save(pending,candidate);
-        const stats = verify(pending,contract);
+        const stats = verifySnapshot(pending);
         check(digest(stats) === digest(review.stats) && sha(readFileSync(pending)) === review.candidate,'CANDIDATE');
         fresh();
         offline(copy);

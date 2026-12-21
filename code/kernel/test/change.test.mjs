@@ -38,6 +38,35 @@ test('rule diff ignores evidence, tracks changes by id and detects added interfa
   assert.ok(diffRules(impl, { ...impl, extern: { sort: 'second' } }).some(r => r.group === 'extern' && r.id === 'sort'));
 });
 
+for (const [part, mutate] of [
+  ['entity', c => c.entities.push({ id: 'other', fields: [{ id: 'note', type: 'text' }] })],
+  ['entity field', c => c.entities[0].fields.push({ id: 'note', type: 'text' })],
+  ['field type', c => { c.entities[0].fields[1] = { id: 'active', type: 'text' }; }],
+  ['enum values', c => c.entities[0].fields[2].values.push('later')],
+  ['command', c => c.commands.pop()],
+  ['command input', c => { c.commands[0].input[0].min = 1; }],
+  ['command target', c => { c.commands[1].target.by = 'delta'; }],
+  ['query fields', c => c.queries[0].fields.pop()],
+  ['query input', c => c.queries[0].input.push({ id: 'term', type: 'text' })],
+]) {
+  test(`a change to ${part} requires new HTML in either direction`, () => {
+    const initial = before();
+    initial.contract.entities[0].fields.push({ id: 'when', type: 'enum', values: ['now', 'never'] });
+    const next = structuredClone(initial);
+    mutate(next.contract);
+    assert.equal(needsUi(initial, next), true);
+    assert.equal(needsUi(next, initial), true);
+  });
+}
+
+test('rule changes with the same interface and omitted empty query input can reuse HTML', () => {
+  const next = shared();
+  delete next.contract.queries[0].input;
+  next.contract.commands[0].guard = false;
+  next.contract.commands[0].effects[0].set.qty = 1;
+  assert.equal(needsUi(before(), next), false);
+});
+
 test('preview runs all queries per identity on the copy, discards test writes and keeps the V1 file byte-identical', t => {
   const options = seed(t), { filename, candidate } = options;
   candidate.contract.queries.push({ ...candidate.contract.queries[0], id: 'second', roles: ['viewer'] });

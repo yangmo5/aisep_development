@@ -30,8 +30,13 @@ export function diffRules(previous, candidate) {
 }
 
 export function needsUi(previous, candidate, requested = false) {
-  return requested || diffRules(previous, candidate).some(c =>
-    (c.group === 'commands' || c.group === 'queries') && c.kind !== 'changed');
+  return requested || diffRules(previous, candidate).some(({ group, kind, before, after }) => {
+    if (group === 'entities') return true;
+    if (group !== 'commands' && group !== 'queries') return false;
+    if (kind !== 'changed' || !isDeepStrictEqual(before.input ?? [], after.input ?? [])) return true;
+    return group === 'commands' ? !isDeepStrictEqual(before.target, after.target)
+      : !isDeepStrictEqual(before.fields, after.fields);
+  });
 }
 
 function snapshot({ contract, extern = {}, html, selection }) {

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>报修工单</title></head><body>
+<header class="app"><h1 class="brand">报修工单</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="title">故障标题</label>
+<div class="row">
+<input id="title" name="title" placeholder="请填写故障标题">
+<button type="button" class="primary" id="create">报修</button>
+</div>
+</section>
+<p role="status" id="tip" aria-live="polite"></p>
+<h2>工单记录</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),title=$('title'),tip=$('tip'),list=$('list');
+let commands=[];
+function showError(e){
+ const code=e&&e.code?`（${e.code}）`:'';
+ tip.textContent='操作失败'+code+'，已保留输入，请核对后重试';
+}
+async function run(action){
+ try{await action();tip.textContent='已完成'}catch(e){showError(e);return}
+ try{await load()}catch(e){showError(e)}
+}
+$('create').addEventListener('click',()=>run(async()=>{
+ await aisep.command('createTicket',{title:title.value});title.value=''
+}));
+async function load(){
+ const caps=await aisep.caps();
+ commands=caps.commands||[];
+ $('create').disabled=!commands.some(c=>c.id==='createTicket');
+ const {rows}=await aisep.query('tickets',{});
+ list.replaceChildren();
+ if(!rows.length){
+  const li=document.createElement('li');li.className='empty';li.textContent='暂无工单';list.append(li);return
+ }
+ for(const r of rows){
+  const li=document.createElement('li');
+  li.dataset.aisepEntity='ticket';li.dataset.aisepId=String(r._id);
+  const main=document.createElement('div');main.className='item-main';
+  const t=document.createElement('span');t.className='item-title';t.textContent=r.title;
+  const tag=document.createElement('span');tag.className='tag';tag.textContent=r.closed?'已结单':'未结';
+  main.append(t,' ',tag);li.append(main);
+  const actions=document.createElement('div');actions.className='item-actions';
+  const cmd=commands.find(c=>c.id==='closeTicket');
+  if(cmd&&!(cmd.ids&&cmd.ids.length&&!cmd.ids.includes(r._id))){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='结单';
+   b.addEventListener('click',()=>run(()=>aisep.command('closeTicket',{ticketId:r._id})));actions.append(b)
+  }
+  li.append(actions);list.append(li)
+ }
+}
+load().catch(showError)
+</script></body></html>

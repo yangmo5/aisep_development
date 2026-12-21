@@ -235,7 +235,7 @@ test('an L3 candidate that exposes old rows fails the frozen impact and cannot a
   assert.deepEqual(read(opts.out,'L3/change.json').versions, [1]);
 });
 
-test('L3 adds a UI call only when a command or query is added or removed', async t => {
+test('L3 adds a UI call when a query is added', async t => {
   const opts = options(t, (v, stage, level) => {
     if (stage === 'contract' && level === 'L3') v.queries.push({ ...v.queries[0], id: 'another' });
     return v;

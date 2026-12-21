@@ -83,10 +83,19 @@ node code/kernel/ladder/run.mjs --suite board --to L3 --out tmp/ladder-k5
 
 [改口模块](gen/change.mjs)只接收当前可试工作版与候选。`startTrial(filename, initial)` 在现有试用库建立 V1。`version(filename)` 读取当前业务版，传第二个数字参数可只读查看旧版。版本保存完整契约、界面、外部函数源码和选中引用。`rdl-k/1` 是契约格式，SQLite 的 `user_version` 是存储布局版本，两者都不随业务版本递增。
 
-1. [独立检查](ladder/change-checks.mjs)先以旧规则试发，记录选中元素的 `entity` 和 `id`。生成只接收原话、上一份契约与外部实现、当前引用及实际问答。`diffRules` 按稳定编号列出新增、删除和变更，不把来源或自测改写单独计为业务变化。仅命令或查询增删、用户明确要求修改界面时重新生成界面。其他情况沿用原 HTML 并在 Chrome 重新验证。
+1. [独立检查](ladder/change-checks.mjs)先以旧规则试发，记录选中元素的 `entity` 和 `id`。生成只接收原话、上一份契约与外部实现、当前引用及实际问答。`diffRules` 按稳定编号列出新增、删除和变更，不把来源或自测改写单独计为业务变化。实体结构、命令输入或目标、查询投影或输入变化，命令或查询增删，以及用户明确要求修改界面时，都重新生成界面。其他情况沿用原 HTML 并在 Chrome 重新验证。
 2. `previewChange` 在 SQLite 一致副本上用同一时刻和各试用身份运行前后全部查询。`impact` 保留每条查询可见的编号及增减，`visibility` 按身份、实体合并后计算实际可见变化。`ROLE` 视为不可读，其他错误如缺失必填查询参数会停止预览。当前只支持现有存储可处理的同布局规则迁移。布局变化、未实现的承诺和存量不变量冲突均不得切换。
 3. 预览的 `filename` 只用于试填。`discard()` 删除副本。`adopt(request)` 在同一事务校验当前基版与数据、更新契约哈希并写入业务版本。预览期间其他写入会使候选过期。试填内容不带回工作库。旧版本只读，不通过旧契约重开当前库。预览、影响计算、放弃、采用和查看历史均不请求模型。
 4. 每轮 `L3/change.json` 记录差异、按身份的查询结果、两次预览前后工作库哈希和版本变化。`L3/checks.json` 逐项记录编号、完整存量行哈希、预览试发、放弃与采用后的独立实测。首次预览失败即停止，不采用未通过检查的候选。脚本点击与采用仅作为技术验收。
+
+### 姊妹领域
+
+[冻结说明](ladder/sisters.md)与[报修](ladder/repair/levels.json)、[报名](ladder/signup/levels.json)的输入和检查独立于手写夹具。各从空目录运行一轮，首轮与改口共用存量数据。每级需通过全部独立检查和桌面冒烟。下列命令会产生真实模型用量。
+
+```powershell
+node code/kernel/ladder/run.mjs --suite repair --to L1 --runs 1 --out tmp/repair
+node code/kernel/ladder/run.mjs --suite signup --to L1 --runs 1 --out tmp/signup
+```
 
 ### K4 历史输出回放
 

@@ -1,0 +1,202 @@
+{
+  "version": "rdl-k/1",
+  "roles": ["member"],
+  "sources": [
+    {
+      "id": "request",
+      "text": "做一个周末活动报名页，只有这一场，整个活动一共 2 个名额。会员每次填一个姓名报名，占一个名额，可以替不同人报多次。所有会员都能看报名名单。满额后拒绝报名，名单不变。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "registration",
+      "fields": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "register",
+      "sources": ["request"],
+      "roles": ["member"],
+      "input": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "guard": [
+        "and",
+        ["gt", ["len", ["input", "name"]], 0],
+        ["lt", ["count", "registration", true], 2]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "registration",
+          "set": {
+            "name": ["input", "name"]
+          }
+        }
+      ],
+      "modifies": ["registration.name"],
+      "ensures": [
+        ["eq", ["row", "_createdBy"], ["actor.id"]]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "registrations",
+      "sources": ["request"],
+      "roles": ["member"],
+      "entity": "registration",
+      "where": true,
+      "fields": ["_id", "name"],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "capacityLimit",
+      "sources": ["request"],
+      "check": ["lte", ["count", "registration", true], 2]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "registerUntilFull",
+      "sources": ["request"],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": ["member"]
+          },
+          "command": "register",
+          "input": {
+            "name": "张三"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": ["member"]
+          },
+          "command": "register",
+          "input": {
+            "name": "李四"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": ["member"]
+          },
+          "command": "register",
+          "input": {
+            "name": "王五"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "register"
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": ["member"]
+          },
+          "query": "registrations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "张三"
+              },
+              {
+                "_id": 2,
+                "name": "李四"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "emptyNameRejected",
+      "sources": ["request"],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": ["member"]
+          },
+          "command": "register",
+          "input": {
+            "name": ""
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "register"
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": ["member"]
+          },
+          "query": "registrations",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "wrongNameType",
+      "sources": ["request"],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": ["member"]
+          },
+          "command": "register",
+          "input": {
+            "name": 123
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "register"
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

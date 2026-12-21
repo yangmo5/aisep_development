@@ -10,7 +10,11 @@ import { desktop } from './browser.mjs';
 import { validateUi } from '../ui-check.mjs';
 
 const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
-const frozen = [...read('./board/levels.json'), read('./board/L3.json')];
+const suites = new Map([
+  ['board', [...read('./board/levels.json'), read('./board/L3.json')]],
+  ['repair', read('./repair/levels.json')],
+  ['signup', read('./signup/levels.json')],
+]);
 const save = (dir, summary) => writeFileSync(join(dir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 function empty(out) {
@@ -22,7 +26,8 @@ function difference(after, before) {
 }
 
 export async function runLadder({ out, suite = 'board', to = 'L2', client, smoke = desktop, inspect = validateUi }) {
-  if (suite !== 'board' || !frozen.some(l => l.id === to)) throw new Error('Expected board and L0, L1, L2 or L3');
+  const frozen = suites.get(suite);
+  if (!frozen?.some(l => l.id === to)) throw new Error('Expected board L0–L3, repair L0–L1 or signup L0–L1');
   if (!client && (smoke !== desktop || inspect !== validateUi)) throw new Error('A live run requires desktop validation');
   empty(out);
   const meter = createMeter(out, client);
@@ -52,7 +57,7 @@ export async function runLadder({ out, suite = 'board', to = 'L2', client, smoke
       const context = { dir, level, contract, extern, externDir, binding, uiFile: ui.uiFile, html: ui.html, saved: new Map() };
       detail.checks = change ? change.verify(context) : verify(context);
       if (change && detail.checks.passed !== detail.checks.total) fail('CHECK_FAILED');
-      if (change) context.trial = join(dir, 'checks.sqlite');
+      if (change) context.trial = change.trial;
       try { detail.browser = await smoke(context); }
       catch (e) { detail.browser = { passed: false, reason: String(e).slice(0, 600) }; }
       if (detail.checks.passed !== detail.checks.total) fail('CHECK_FAILED');
@@ -107,7 +112,7 @@ async function main() {
     if (report.highest !== report.to) process.exitCode = 1;
     return;
   }
-  if (values.to !== 'L2') throw new Error('Three-run K4 assessment requires L2');
+  if (values.suite !== 'board' || values.to !== 'L2') throw new Error('Three-run K4 assessment requires board L2');
   empty(out);
   const runs = [];
   for (let i = 1; i <= 3; i++) {

@@ -34,7 +34,7 @@ export function checkOperation({ kernel, filename, binding, saved }, step) {
       const unchanged = isDeepStrictEqual(before, rowHashes(filename));
       const rejected = step.target ? actual.status === 'denied' && actual.code === 'GUARD' :
         (actual.status === 'denied' && ['GUARD','ENSURES','INVARIANT'].includes(actual.code)) ||
-        (actual.status === 'invalid' && actual.code === 'TYPE');
+        (step.reject !== 'rule' && actual.status === 'invalid' && actual.code === 'TYPE');
       return { actual, unchanged, passed: rejected && unchanged };
     }
     const passed = actual.status === 'ok' && Number.isSafeInteger(actual.id) &&

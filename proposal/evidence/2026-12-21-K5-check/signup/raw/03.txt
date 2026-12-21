@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>周末活动报名</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">周末活动报名</h1></header>
+<main class="stack">
+  <section class="stack-sm">
+    <label for="name">姓名</label>
+    <div class="toolbar">
+      <input id="name" name="name" type="text" autocomplete="off">
+      <button type="button" class="primary" id="submit">报名</button>
+    </div>
+  </section>
+  <p role="status" id="tip"></p>
+  <h2>报名名单</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const nameInput=$('name'),tip=$('tip'),list=$('list'),submit=$('submit')
+async function run(action){
+  try{
+    await action()
+    tip.textContent='报名成功'
+  }catch(e){
+    tip.textContent='报名未成功，已保留输入，请核对姓名后重试'
+    return
+  }
+  nameInput.value=''
+  load()
+}
+submit.addEventListener('click',()=>run(async()=>{
+  await aisep.command('register',{name:nameInput.value})
+}))
+async function load(){
+  const caps=await aisep.caps()
+  const result=await aisep.query('registrations',{})
+  submit.disabled=!caps.commands.some(c=>c.id==='register')
+  list.replaceChildren()
+  const rows=result.rows
+  if(!rows.length){
+    const li=document.createElement('li')
+    li.className='empty'
+    li.textContent='暂无报名记录'
+    list.append(li)
+    return
+  }
+  for(const r of rows){
+    const li=document.createElement('li')
+    li.dataset.aisepEntity='registration'
+    li.dataset.aisepId=String(r._id)
+    const main=document.createElement('div')
+    main.className='item-main'
+    const title=document.createElement('span')
+    title.className='item-title'
+    title.textContent=r.name
+    main.append(title)
+    li.append(main)
+    list.append(li)
+  }
+}
+load()
+</script>
+</body>
+</html>

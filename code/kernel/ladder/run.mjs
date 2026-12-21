@@ -1,0 +1,110 @@
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { generateContract, generateUi } from '../gen/pipeline.mjs';
+import { createMeter } from '../gen/usage.mjs';
+import { bind } from './bind.mjs';
+import { verify } from './checks.mjs';
+import { desktop } from './browser.mjs';
+
+const frozen = JSON.parse(readFileSync(new URL('./board/levels.json', import.meta.url), 'utf8'));
+const save = (dir, summary) => writeFileSync(join(dir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
+const fail = code => { throw Object.assign(new Error(code), { code }); };
+function empty(out) {
+  mkdirSync(out, { recursive: true });
+  if (readdirSync(out).length) throw new Error('Output directory must be empty');
+}
+function difference(after, before) {
+  return Object.fromEntries(Object.keys(after).map(key => [key, after[key] - before[key]]));
+}
+
+export async function runLadder({ out, suite = 'board', to = 'L2', client, smoke = desktop }) {
+  if (suite !== 'board' || !frozen.some(l => l.id === to)) throw new Error('Expected board and L0, L1 or L2');
+  if (!client && smoke !== desktop) throw new Error('A live run requires desktop validation');
+  empty(out);
+  const meter = createMeter(out, client);
+  const report = { suite, to, mode: meter.summary().mode, highest: null, levels: [], interventions: 0 };
+  let previous;
+  for (const level of frozen) {
+    const start = performance.now(), before = meter.summary();
+    const dir = join(out, level.id);
+    mkdirSync(dir);
+    const detail = { id: level.id, passed: false, questions: 0, contractAccepted: null,
+      checks: { passed: 0, total: level.checks.length } };
+    report.levels.push(detail);
+    const ask = meter.forLevel(level.id);
+    try {
+      const generated = await generateContract({ dir, ask, text: level.say, previous,
+        answer: questions => { detail.questions = questions.length; return level.answer; } });
+      const { contract, extern, externDir, decisions, attempts } = generated;
+      detail.contractAttempts = attempts;
+      detail.contractAccepted = true;
+      if (contract.gaps.length) fail('GAPS');
+      if (level.topics?.length && !decisions.length) fail('MISSING_QUESTION');
+      const ui = await generateUi({ dir, ask, contract });
+      detail.uiAttempts = ui.attempts;
+      const binding = await bind({ dir, ask, level, contract, externDir, decisions, html: ui.html });
+      const context = { dir, level, contract, externDir, binding, uiFile: ui.uiFile };
+      detail.checks = verify(context);
+      try { detail.browser = await smoke(context); }
+      catch (e) { detail.browser = { passed: false, reason: String(e).slice(0, 600) }; }
+      if (detail.checks.passed !== detail.checks.total) fail('CHECK_FAILED');
+      if (!detail.browser.passed) fail('BROWSER_FAILED');
+      detail.passed = true;
+      report.highest = level.id;
+      previous = { contract, extern };
+    } catch (e) {
+      detail.error = e.code ?? 'RUN_ERROR';
+      if (e.code === 'CONTRACT_INVALID') { detail.contractAccepted = false; detail.contractAttempts = e.attempts; }
+      if (e.code === 'UI_INVALID') detail.uiAttempts = e.attempts;
+      report.stop = detail.error;
+    }
+    detail.ms = Math.round(performance.now() - start);
+    report.usage = meter.summary();
+    detail.product = difference(report.usage.product, before.product);
+    detail.binding = difference(report.usage.binding, before.binding);
+    save(out, report);
+    if (!detail.passed || level.id === to) break;
+  }
+  return report;
+}
+
+// One sample per contract, including at most one correction. An unavailable model yields no sample.
+export function assess(runs) {
+  const samples = runs.flatMap(r => r.levels).filter(l => typeof l.contractAccepted === 'boolean');
+  const valid = samples.filter(l => l.contractAccepted).length;
+  const rate = samples.length ? valid / samples.length : null;
+  const passed = runs.filter(r => r.highest === 'L2' && r.mode === 'live').length;
+  const qualified = runs.length === 3 && runs.every(r => r.mode === 'live' && r.usage.complete);
+  const stop = runs.find(r => r.stop === 'MODEL_NOT_CONFIGURED')?.stop ??
+    (rate !== null && rate < 0.8 ? 'CONTRACT_RATE_LOW' : undefined);
+  return { accepted: qualified && !stop && rate >= 0.8 && passed >= 2, stop, passed, rate, valid, attempted: samples.length, runs };
+}
+
+async function main() {
+  const { values } = parseArgs({ options: {
+    suite: { type: 'string', default: 'board' }, to: { type: 'string', default: 'L2' },
+    out: { type: 'string' }, runs: { type: 'string', default: '1' },
+  } });
+  if (!values.out || !['1', '3'].includes(values.runs)) throw new Error('Use --out <empty-directory> [--runs 1|3]');
+  const out = resolve(values.out);
+  if (values.runs === '1') {
+    const report = await runLadder({ ...values, out });
+    console.log(JSON.stringify(report));
+    if (report.highest !== report.to) process.exitCode = 1;
+    return;
+  }
+  if (values.to !== 'L2') throw new Error('Three-run K4 assessment requires L2');
+  empty(out);
+  const runs = [];
+  for (let i = 1; i <= 3; i++) {
+    const report = await runLadder({ ...values, out: join(out, `run-${i}`) });
+    runs.push(report);
+    save(out, assess(runs));
+    if (report.usage.stopped) break;
+  }
+  const { runs: results, ...summary } = assess(runs);
+  console.log(JSON.stringify({ ...summary, runs: results.length }));
+  if (!summary.accepted) process.exitCode = 1;
+}
+if (import.meta.main) await main();

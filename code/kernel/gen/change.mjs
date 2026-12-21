@@ -46,11 +46,24 @@ function snapshot({ contract, extern = {}, html, selection, verification, labels
   return structuredClone({ contract, extern, html, selection, verification, ...(labels && {labels}) });
 }
 
+// Appearance edits are an overlay. Immutable business snapshots and their
+// validation sources remain the ones the user originally adopted.
+function hasViews(db) {
+  return db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='_appearances'").get();
+}
 function getVersion(db, number) {
   const row = number === undefined ? db.prepare('SELECT * FROM _versions ORDER BY number DESC LIMIT 1').get()
     : db.prepare('SELECT * FROM _versions WHERE number=?').get(number);
   if (!row) fail('VERSION_MISSING');
-  return { number: row.number, request: row.request, ...JSON.parse(row.spec) };
+  const spec={ number: row.number, request: row.request, ...JSON.parse(row.spec) };
+  if (hasViews(db)) {
+    const views=db.prepare('SELECT request FROM _appearances WHERE version=? ORDER BY seq').all(row.number);
+    if (views.length) {
+      spec.appearances=views.map(v=>v.request);
+      spec.html=db.prepare('SELECT html FROM _appearances WHERE request=?').get(spec.appearances.at(-1)).html;
+    }
+  }
+  return spec;
 }
 
 export function version(filename, number) {
@@ -124,12 +137,12 @@ function migrateCopy(filename, contract, actors, now) {
 }
 
 // One SQLite snapshot isolates both observations from live edits. The candidate and clock are fixed at preview time.
-export function previewChange({ filename, candidate, actors, nextActors = actors, externDir, preserveRows = false, now = new Date().toISOString() }) {
+export function previewChange({ filename, candidate, actors, nextActors = actors, externDir, preserveRows = false, presentationOnly = false, now = new Date().toISOString() }) {
   const spec = snapshot(candidate);
   const copy = `${filename}.${randomUUID()}.sqlite`;
   const db = new DatabaseSync(filename, { timeout: 5000 });
   const revision = () => db.prepare('PRAGMA data_version').get().data_version;
-  let closed = false, accepted;
+  let closed = false, accepted, acceptedRequest;
   function discard() {
     if (closed) return;
     db.close();
@@ -140,7 +153,10 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
     const stamp = revision(), base = getVersion(db);
     const changes = diffRules(base, spec);
     const layoutChanged = digest(base.contract.entities) !== digest(spec.contract.entities);
-    if (!layoutChanged && !changes.length) fail('NO_BUSINESS_CHANGE');
+    if (presentationOnly) {
+      if (!isDeepStrictEqual({...spec,html:base.html},snapshot(base))) fail('PRESENTATION_CONFLICT');
+      if (typeof spec.html!=='string' || !spec.html.trim() || spec.html===base.html) fail('NO_PRESENTATION_CHANGE');
+    } else if (!layoutChanged && !changes.length) fail('NO_BUSINESS_CHANGE');
     const transfer = layoutChanged && preserveRows;
     const migrateLayout = conn => transferLayout(conn,base.contract,spec.contract,{}, {
       actors:Object.values(actors), nextActors:Object.values(nextActors), now, trial:true,
@@ -158,9 +174,9 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
       db.prepare('VACUUM INTO ?').run(copy);
       {
         using draft = new DatabaseSync(copy);
-        draft.exec('DROP TABLE _versions');
+        draft.exec('DROP TABLE _versions; DROP TABLE IF EXISTS _appearances');
       }
-      const before = observations(base, copy, actors, externDir, now);
+      const before = presentationOnly ? [] : observations(base, copy, actors, externDir, now);
       if (transfer) {
         using isolated = new DatabaseSync(copy);
         isolated.exec('BEGIN IMMEDIATE');
@@ -170,29 +186,36 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
           isolated.exec('COMMIT');
         } finally { if (isolated.isTransaction) isolated.exec('ROLLBACK'); }
       } else migrateCopy(copy, spec.contract, nextActors, now);
-      const after = observations(spec, copy, nextActors, candidate.externDir, now);
+      const after = presentationOnly ? [] : observations(spec, copy, nextActors, candidate.externDir, now);
       impact = impactOf(before, after);
     }
     if (revision() !== stamp) fail('STALE_BASE');
     function adopt(request) {
-      if (accepted && request === accepted.request) return structuredClone(accepted);
+      if (accepted && request === acceptedRequest) return structuredClone(accepted);
       if (closed) fail('PREVIEW_CLOSED');
       if (typeof request !== 'string' || !request.trim()) fail('REQUEST_REQUIRED');
       db.exec('BEGIN IMMEDIATE');
       try {
-        if (db.prepare('SELECT 1 FROM _versions WHERE request=?').get(request)) fail('REQUEST_CONFLICT');
+        if (db.prepare('SELECT 1 FROM _versions WHERE request=?').get(request) ||
+            (hasViews(db) && db.prepare('SELECT 1 FROM _appearances WHERE request=?').get(request))) fail('REQUEST_CONFLICT');
         if (revision() !== stamp || getVersion(db).number !== base.number) fail('STALE_BASE');
         // Only the reviewed rules travel back. Preview commands must never enter the working data.
-        if (transfer) migrateLayout(db);
-        else if (layoutChanged) rebuildTrialTables(db, base.contract, spec.contract);
-        else {
-          const updated = db.prepare('UPDATE _meta SET hash=? WHERE hash=?').run(digest(spec.contract), digest(base.contract));
-          if (updated.changes !== 1) fail('STALE_BASE');
+        if (presentationOnly) {
+          db.exec('CREATE TABLE IF NOT EXISTS _appearances(seq INTEGER PRIMARY KEY, version INTEGER NOT NULL, request TEXT NOT NULL UNIQUE, html TEXT NOT NULL) STRICT');
+          db.prepare('INSERT INTO _appearances(version,request,html) VALUES(?,?,?)').run(base.number,request,spec.html);
+        } else {
+          if (transfer) migrateLayout(db);
+          else if (layoutChanged) rebuildTrialTables(db, base.contract, spec.contract);
+          else {
+            const updated = db.prepare('UPDATE _meta SET hash=? WHERE hash=?').run(digest(spec.contract), digest(base.contract));
+            if (updated.changes !== 1) fail('STALE_BASE');
+          }
+          db.prepare('INSERT INTO _versions VALUES(?,?,?)').run(base.number + 1, request, JSON.stringify(spec));
         }
-        db.prepare('INSERT INTO _versions VALUES(?,?,?)').run(base.number + 1, request, JSON.stringify(spec));
         const result = getVersion(db);
         db.exec('COMMIT');
         accepted = result;
+        acceptedRequest = request;
       } finally { if (db.isTransaction) db.exec('ROLLBACK'); }
       discard();
       return structuredClone(accepted);

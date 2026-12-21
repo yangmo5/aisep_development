@@ -76,7 +76,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (!state.candidate || current.number !== state.candidate.base) fail('STALE_BASE');
     const { spec } = state.candidate;
     const change = previewChange({ filename: file, candidate: { ...spec, externDir: externDir(spec) },
-      actors: actors(current), nextActors: actors(spec), externDir: externDir(current), preserveRows: state.candidate.preserveRows === true });
+      actors: actors(current), nextActors: actors(spec), externDir: externDir(current), preserveRows: state.candidate.preserveRows === true, presentationOnly:state.candidate.presentationOnly === true });
     draft = { spec, change };
     session = randomUUID();
   }
@@ -89,7 +89,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         const { number, contract } = spec;
         const changes = last ? diffRules(last, spec).map(({ group, id, kind }) => ({ group, id, kind })) : [];
         last = spec;
-        return { number, request, contract, changes, labels:spec.labels, verification:verificationSummary(spec.verification) };
+        return { number, request, contract, changes, ...(spec.appearances && {appearances:spec.appearances}), labels:spec.labels, verification:verificationSummary(spec.verification) };
       }
       const requestOf = v => v.request ?? state.turns.find(r => r.initial)?.requestId;
       for (let n = 1; n < current.number; n++) {
@@ -102,6 +102,10 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       if (draft) {
         const { layoutChanged, clearedRows, preservedRows, visibility } = draft.change;
         kernel.preview = { ...present(draft.spec, state.candidate.requestId), layoutChanged, clearedRows, preservedRows, visibility };
+        if (state.candidate.presentationOnly) {
+          kernel.preview.presentationOnly=true;
+          kernel.preview.number=current.number;
+        }
       }
     }
     return { kernel, workingDraft: basis(current) };
@@ -242,21 +246,29 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         return send(kind,instruction,data,retry);
       };
       const inspectPage=(...args)=>{stage('inspectView');return (inspect ?? validateUi)(...args);};
-      const generated = await generateContract({ ask, text, authoring:mode, sources:adoptedSources(current), previous: current && { contract: current.contract, extern: current.extern, ...(current.labels && {labels:current.labels}) }, selection, resume, dir });
-      if (!generated.contract) {
+      const generated = await generateContract({ ask, text, conversation:true, authoring:mode, sources:adoptedSources(current), previous: current && { contract: current.contract, extern: current.extern, ...(current.labels && {labels:current.labels}) }, selection, resume, dir });
+      const presentationOnly = generated.presentationOnly === true;
+      if (generated.reply) {
+        turn.status='answered';
+        turn.result.message=generated.reply;
+      } else if (!generated.contract && !presentationOnly) {
         state.decisions = generated.decisions;
         turn.status = 'clarification';
         turn.result = cardFor(requestId, generated.decisions, current);
       } else {
-        const { contract, extern, externDir, labels } = generated;
+        const source = presentationOnly ? current : generated;
+        const { contract, extern, labels, verification } = source;
+        const location = presentationOnly ? externDir(current) : generated.externDir;
         if (contract.gaps.length) fail('GAPS');
-        const { html } = await generateUi({ ask, contract, labels, dir, externDir, inspect:inspectPage, previous: current });
-        const spec = { contract, extern, html, labels, selection, verification:generated.verification };
+        const restyle = presentationOnly || generated.refreshUi;
+        const { html } = await generateUi({ ask, contract, labels, dir, externDir:location, inspect:inspectPage, previous:current,
+          uiRequested:restyle, request:restyle ? [text,resume?.answer].filter(Boolean).join('\n') : undefined });
+        const spec = { contract, extern, html, labels, selection:presentationOnly ? current.selection : selection, verification };
         turn.result.verification = verificationSummary(spec.verification);
         if (!current) {
           stage('install');
           const pending = join(dir, 'initial.sqlite');
-          openKernel(contract, { filename: pending, externDir }).close();
+          openKernel(contract, { filename: pending, externDir:location }).close();
           startTrial(pending, spec);
           renameSync(pending, file);
           turn.initial = true;
@@ -265,10 +277,11 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         } else {
           stage('preview');
           const priorCandidate = state.candidate;
-          state.candidate = { spec, base: current.number, requestId, preserveRows:mode === 'thin' };
+          state.candidate = { spec, base: current.number, requestId, preserveRows:mode === 'thin', presentationOnly };
           try { openPreview(current); }
           catch (error) { state.candidate = priorCandidate; throw error; }
           turn.status = 'note';
+          if (presentationOnly) turn.result.presentationOnly=true;
           turn.result.message = '改动已生成，可在右侧试用并决定是否采用。';
         }
         delete state.decisions;

@@ -115,16 +115,38 @@ function replayFailure(report,contract,changes) {
   return {...first,conflicts,reason};
 }
 
-export async function generateCandidate({ ask, text, previous, selection, answer, resume, dir, now, sources = [], authoring = 'rdl' }) {
+// Studio alone can receive a non-business follow-up. Never let a declaration
+// or a partial update get silently thrown away alongside a control response.
+const followUp = `
+在已有版本的对话中，先区分用户意图。仅询问当前规则或用法时，只返回 {"feedback":"answer","reply":"简短直接的业务回答"}，用用户的语言，依据已有规则，不推测实时记录、不声称操作已执行。仅调整外观、文案、配色或排版时，只返回 {"feedback":"appearance"}。涉及权限、可见范围、流程、数据、计算或操作变化时仍按原要求输出业务变更或问题卡。若同时要求调整界面，在业务对象顶层另加 refreshUi:true。`;
+function conversationResult(first) {
+  if (!first || first.truncation) return;
+  let value;
+  try { value=parseUnique(first.raw); } catch { return; }
+  if (!value || !Object.hasOwn(value,'feedback')) return;
+  const size=Object.keys(value).length;
+  if (value.feedback==='appearance' && size===1) return {presentationOnly:true};
+  if (value.feedback==='answer' && size===2 && nonempty(value.reply)) return {reply:value.reply.trim()};
+  throw problem('INVALID_FEEDBACK');
+}
+
+export async function generateCandidate({ ask, text, conversation = false, previous, selection, answer, resume, dir, now, sources = [], authoring = 'rdl' }) {
   if (!['rdl','thin'].includes(authoring)) throw problem('AUTHORING_UNKNOWN');
   const thin = authoring === 'thin';
-  const parse = thin ? parseUnique : JSON.parse;
+  const interactive = conversation && !!previous;
+  const parse = thin || interactive ? parseUnique : JSON.parse;
   const compiler = thin ? await import('./thin.mjs') : null;
-  const prompt = thin ? (await import('./thin-prompt.mjs')).thinPrompt : selection || previous ? changePrompt : contractPrompt;
+  const basePrompt = thin ? (await import('./thin-prompt.mjs')).thinPrompt : selection || previous ? changePrompt : contractPrompt;
+  const prompt = interactive && !resume ? basePrompt + followUp : basePrompt;
   const context = thin && previous ? {previous:compiler.editableDraft(previous),history:previous.contract.sources.map(s=>s.text)} : {previous};
   const data = { text, ...context, ...(selection && { selection }) };
   // The host may persist a validated question card across separate HTTP requests.
   let first = resume ? undefined : await receive(ask, 'contract', prompt, data);
+  const intent = interactive && conversationResult(first);
+  if (intent) {
+    save(dir,'request.json',{text,selection});
+    return intent;
+  }
   let decisions = [];
   if (resume) {
     decisions = checkCard(resume.decisions, text);
@@ -143,8 +165,12 @@ export async function generateCandidate({ ask, text, previous, selection, answer
     first = undefined;
   }
   save(dir, 'request.json', { text, decisions, answer: data.answer, selection });
-  let submitted;
+  let submitted,refreshUi=false;
   function check(raw, attempt, amendment) {
+    if (interactive && raw?.refreshUi===true) {
+      refreshUi=true;
+      delete raw.refreshUi;
+    }
     const value = thin ? compiler.compileDraft(raw,{previous,text,answer:data.answer},amendment) : raw;
     submitted = raw;
     const contract = validateContract(value?.contract ?? value);
@@ -180,7 +206,7 @@ export async function generateCandidate({ ask, text, previous, selection, answer
   };
   save(dir, 'contract.json', result.contract);
   save(dir, 'replay.json', result.report);
-  return { ...result, decisions, sources:history, revise };
+  return { ...result, decisions, sources:history, revise, ...(refreshUi && {refreshUi}) };
 }
 
 export async function generateContract(options) {
@@ -196,7 +222,7 @@ export async function generateContract(options) {
     save(dir, 'replay.json', result.report);
   }
   const externDir = materialize(dir, result.contract, result.extern);
-  return { ...result, decisions, attempts, externDir };
+  return { ...result, decisions, attempts, externDir, ...(initial.refreshUi && {refreshUi:true}) };
 }
 
 export function parseHtml(raw) {
@@ -210,7 +236,7 @@ export function parseHtml(raw) {
   return html;
 }
 
-export async function generateUi({ ask, contract, labels, dir, externDir, inspect = validateUi, previous, uiRequested }) {
+export async function generateUi({ ask, contract, labels, dir, externDir, inspect = validateUi, previous, uiRequested, request }) {
   const reuse = previous && !needsUi(previous, { contract }, uiRequested);
   async function check(html) {
     const observed = await inspect(contract, html, { externDir });
@@ -218,7 +244,9 @@ export async function generateUi({ ask, contract, labels, dir, externDir, inspec
     return { html, controls: observed.controls };
   }
   const result = reuse ? { ...await check(previous.html), attempts: 0 } : await checked({
-    ask, stage: 'ui', prompt: uiPrompt, dir, data: { contract, ...(labels && {labels}) }, parse: parseHtml, check,
+    ask, stage: 'ui', dir, parse: parseHtml, check,
+    prompt: !request ? uiPrompt : uiPrompt + '\n按 request 调整 previousHtml，只改涉及的展示。保留其他内容、控件、标记与交互。当前 contract 是唯一业务依据，不得改变规则。',
+    data: { contract, ...(labels && {labels}), ...(request && {request,previousHtml:previous?.html}) },
   });
   mkdirSync(join(dir, 'ui'), { recursive: true });
   const uiFile = join(dir, 'ui', 'index.html');

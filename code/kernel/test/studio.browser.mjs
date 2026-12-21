@@ -167,3 +167,50 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     throw e;
   }
 });
+
+test('desktop follows chat locations, questions and appearance edits without a business version or extra writes',async t=>{
+  let chromium;
+  try { ({chromium}=createRequire(import.meta.url)('playwright')); } catch { return t.skip('Playwright not on NODE_PATH'); }
+  const contract=JSON.parse(readFileSync(new URL('fixtures/board/L0.json',import.meta.url)));
+  const visual=sample.replace('<body>','<body><h1>调整后的标题</h1>');
+  const queue=[JSON.stringify(contract),JSON.stringify(exampleExpectations({...contract,sources:[{id:'s1'}]})),sample,
+    JSON.stringify({feedback:'answer',reply:'按现行规则可以直接发布。'}),JSON.stringify({feedback:'appearance'}),visual];
+  const app=createApp({dataRoot:dirname(tempFile(t)),newTrialBackend:'kernel',engine:'v2',loadEnv:false,
+    modelClient:{async chat(){assert.ok(queue.length);return {content:queue.shift(),usage:{total_tokens:10}};}}});
+  await app.listen();t.after(()=>app.close());
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || (process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined)});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(6500);
+  const errors=[],commands=[];page.on('pageerror',e=>errors.push(e.message));
+  page.on('request',r=>{if(r.url().endsWith('/kernel') && r.method()==='POST' && r.postDataJSON().method==='command')commands.push(r.postDataJSON().id);});
+  const frame=page.frameLocator('iframe[data-kernel-frame]');
+  const editor=frame.locator('[data-aisep-command=post] input'),card=page.locator('[data-kernel-current]');
+  const input=page.locator('#hci-conversation-form textarea[name=message]');
+  const send=async text=>{await input.fill(text);await input.press('Enter');};
+  try {
+    await page.goto(app.baseUrl+'/?lang=zh-CN');
+    await page.getByTestId('studio-start-input').fill(contract.sources[0].text);
+    await page.getByTestId('studio-start-submit').click();await editor.waitFor();
+    await editor.fill('草稿');await card.locator('[data-kernel-locate="commands.post"]').press('Enter');
+    await page.locator('.kernel-notice').filter({hasText:'已标出'}).waitFor();
+    assert.equal(await editor.inputValue(),'草稿');assert.deepEqual(commands,[]);
+    await editor.fill('已登记');await frame.locator('#save').click();await frame.locator('li').waitFor();
+    await editor.fill('暂存');await send('现在是谁能发布？');
+    await page.getByText('按现行规则可以直接发布。',{exact:true}).first().waitFor();
+    assert.equal(await editor.inputValue(),'暂存');assert.equal(await page.getByTestId('kernel-adopt').count(),0);
+    await send('把标题放大');await frame.locator('h1').waitFor();
+    await page.locator('.kernel-impact').filter({hasText:'界面预览'}).waitFor();
+    assert.equal(await page.locator('[data-kernel-history]').count(),0);
+    assert.equal(await editor.inputValue(),'');
+    await page.getByTestId('kernel-discard').click();await page.getByTestId('kernel-preview').waitFor();
+    await restored(editor,'暂存');assert.equal(await frame.locator('h1').count(),0);
+    await page.getByTestId('kernel-preview').click();await page.getByTestId('kernel-adopt').click();
+    await page.getByText('界面已更新，业务仍为 V1。',{exact:true}).first().waitFor();
+    await page.reload();await frame.locator('h1').waitFor();await restored(editor,'暂存');
+    await frame.getByText('已登记',{exact:true}).waitFor();
+    assert.equal(await card.count(),1);assert.equal(await page.locator('[data-kernel-history]').count(),0);
+    assert.equal(queue.length,0);assert.deepEqual(commands,['post']);assert.deepEqual(errors,[]);
+  } catch(e) {
+    t.diagnostic(JSON.stringify(errors));t.diagnostic((await page.locator('body').innerText()).slice(-550));throw e;
+  } finally { await browser.close();await app.close(); }
+});

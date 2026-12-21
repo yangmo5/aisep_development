@@ -41,6 +41,13 @@ export function recordLabel(reference, zh, labels) {
 }
 export function kernelReply(turn, kernel, tr) {
   if (!kernel || turn.status !== 'note') return;
+  if (turn.result?.presentationOnly) {
+    const version=[kernel.current,...kernel.history].find(v=>v?.appearances?.includes(turn.requestId));
+    if (version) return tr(`界面已更新，业务仍为 V${version.number}。`,`Design updated. Business rules remain at V${version.number}.`);
+    return kernel.preview?.request===turn.requestId
+      ? tr('右侧可以试用新界面，业务规则保持不变。','Try the new design on the right. The business rules are unchanged.')
+      : tr('这次界面调整未采用。','The design change was not applied.');
+  }
   const accepted = [kernel.current, ...kernel.history].find(v => v?.request === turn.requestId);
   if (accepted) return tr(`已采用改动，保存为 V${accepted.number}。`, `Changes adopted as V${accepted.number}.`);
   return kernel.preview?.request === turn.requestId
@@ -859,7 +866,8 @@ export function releaseKernelSummary(log) {
 }
 
 export function renderKernelSummary(log, kernel, tr, onLocate) {
-  const active = kernel.preview ?? kernel.current;
+  const comparing=!!kernel.preview && !kernel.preview.presentationOnly;
+  const active = comparing ? kernel.preview : kernel.current;
   const existing = log.querySelector('[data-kernel-current]');
   const previous=summaries.get(log);
   const locate=typeof onLocate==='function' ? onLocate : undefined;
@@ -875,7 +883,7 @@ export function renderKernelSummary(log, kernel, tr, onLocate) {
   const prior=previous?.history;
   releaseKernelSummary(log);
   if (!active) return;
-  const history = [...kernel.history, ...(kernel.preview ? [kernel.current] : [])];
+  const history = [...kernel.history, ...(comparing ? [kernel.current] : [])];
   const chat={revision,history:new Map(),onLocate:locate,disconnect:[]};
   for (const [i, spec] of history.entries()) {
     const detail = node('details', null, 'kernel-history');
@@ -888,7 +896,7 @@ export function renderKernelSummary(log, kernel, tr, onLocate) {
     const owner = document.getElementById(`turn-${spec.request}`);
     (owner && log.contains(owner) ? owner : log).append(detail);
   }
-  const panel=buildCard(active,tr,history.at(-1),!!kernel.preview,false,chat);
+  const panel=buildCard(active,tr,history.at(-1),comparing,false,chat);
   chat.panel=panel;
   summaries.set(log,chat);
   panel.dataset.kernelCurrent = kernel.session;

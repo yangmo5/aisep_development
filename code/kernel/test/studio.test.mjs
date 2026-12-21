@@ -215,3 +215,58 @@ test('unresolved rules follow preview, discard, adoption, restart and history, i
   assert.equal(view().current.verification.aligned,true);
   assert.equal(usage().filter(r=>r.stage==='expectation').length,3);
 });
+
+test('a conversational question and an appearance request preserve business version, records, verification and delivery',async t=>{
+  const next='<html><body><h2>New heading</h2></body></html>';
+  const {open,calls}=setup(t,[spec(0),html,{feedback:'answer',reply:'按当前约定可直接发布。'},{feedback:'appearance'},next,spec(1),html]);
+  let k=open();const view=()=>k.view().kernel;
+  const step=(method,args={})=>k.action({method,session:view().session,...args});
+  const submit=(requestId,text)=>k.submit({requestId,text});
+  await submit('base',source(0));
+  const original=view();
+  const write=body=>step('command',{actor:'guest-1',id:'post',input:{body}});
+  assert.equal(write('work').status,'ok');
+  const info=await submit('question','现在可以直接发布吗？');
+  assert.equal(info.result.message,'按当前约定可直接发布。');
+  assert.equal(info.result.trialWork.calls,1);assert.deepEqual(view(),original);
+  const design=await submit('layout','把标题放大一些');
+  assert.equal(design.result.trialWork.calls,2);
+  assert.equal(calls.at(-1).previousHtml,html);
+  assert.equal(calls.at(-1).request,'把标题放大一些');
+  assert.equal(view().preview.presentationOnly,true);assert.equal(view().preview.number,1);
+  assert.deepEqual(view().preview.changes,[]);assert.deepEqual(view().preview.verification,original.current.verification);
+  assert.match(k.frame(view().session)[0],/New heading/);
+  assert.equal(write('throwaway').status,'ok');step('discard');
+  assert.doesNotMatch(k.frame(view().session)[0],/New heading/);
+  step('preview');step('adopt');k.close();k=open();
+  assert.deepEqual(view().current.appearances,['layout']);
+  assert.equal(view().current.number,1);assert.equal(view().current.request,'base');assert.equal(view().history.length,0);
+  assert.deepEqual(view().working,original.working);assert.deepEqual(view().current.verification,original.current.verification);
+  assert.deepEqual(step('query',{actor:'guest-1',id:'feed'}).rows.map(r=>r.body),['work']);
+  const app=step('export',{number:1,hash:original.working.hash,confirmed:true});
+  assert.equal(readFileSync(join(app.directory,'ui/index.html'),'utf8'),next);
+  assert.equal(calls.length,6);
+  await submit('change',source(1));
+  assert.deepEqual(calls.filter(c=>c.sources).at(-1).sources.map(s=>s.text),[source(0),source(1)]);
+  step('adopt');assert.equal(view().current.number,2);assert.equal(view().history.length,1);
+  assert.deepEqual(view().history[0].appearances,['layout']);
+});
+
+test('mixed design and business requests keep both changes, and a reply cannot contain a discarded rule',async t=>{
+  const next='<html><body>Review</body></html>';
+  const {open,calls}=setup(t,[spec(0),html,{feedback:'answer',reply:'已修改',contract:spec(1)},
+    {contract:spec(1),refreshUi:true},next]);
+  const trial=open();
+  await trial.submit({requestId:'first',text:source(0)});
+  await assert.rejects(trial.submit({requestId:'malformed',text:source(1)}),{code:'INVALID_FEEDBACK'});
+  assert.ok(!trial.view().kernel.preview);
+  const update=await trial.submit({requestId:'both',text:source(1)});
+  assert.equal(update.result.trialWork.calls,3);
+  assert.equal(calls.at(-1).previousHtml,html);
+  assert.equal(calls.at(-1).request,source(1));
+  const {session,preview}=trial.view().kernel;
+  assert.ok(!preview.presentationOnly && preview.changes.length);
+  trial.action({method:'adopt',session});
+  assert.equal(trial.view().kernel.current.number,2);
+  assert.match(trial.frame(trial.view().kernel.session)[0],/>Review</);
+});

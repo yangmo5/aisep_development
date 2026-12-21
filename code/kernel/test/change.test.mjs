@@ -254,3 +254,35 @@ test('a layout swap counts and clears rows from every table including deferred r
   assert.equal(draft.adopt('replace').number, 2);
   assert.deepEqual(rowHashes(filename), { item: [] });
 });
+
+test('appearance adoption is a separate revision of the same business version, isolated from trial writes',t=>{
+  const opts=seed(t), original=version(opts.filename), saved=rowHashes(opts.filename);
+  const look=html=>previewChange({...opts,presentationOnly:true,candidate:{...original,html}});
+  assert.throws(()=>look(original.html),/NO_PRESENTATION_CHANGE/);
+  assert.throws(()=>previewChange({...opts,presentationOnly:true}),/PRESENTATION_CONFLICT/);
+  assert.throws(()=>previewChange({...opts,presentationOnly:true,candidate:{...original,html:'new',verification:{aligned:true}}}),/PRESENTATION_CONFLICT/);
+  using first=look('<html>one</html>');
+  assert.deepEqual(first.changes,[]);
+  const k=openKernel(original.contract,{filename:first.filename});
+  assert.equal(k.command('create',alice,{qty:1}).status,'ok');
+  k.close();
+  first.discard();assert.deepEqual(version(opts.filename),original);
+  using a=look('<html>two</html>');using stale=look('<html>other</html>');
+  const accepted=a.adopt('style2');assert.deepEqual(accepted,a.adopt('style2'));
+  assert.throws(()=>stale.adopt('concurrent'),/STALE_BASE/);
+  assert.equal(accepted.number,1);assert.equal(accepted.html,'<html>two</html>');
+  assert.deepEqual(accepted.appearances,['style2']);
+  assert.equal(accepted.request,original.request);
+  assert.deepEqual(accepted.contract,original.contract);
+  assert.deepEqual(rowHashes(opts.filename),saved);
+  using b=look('<html>three</html>');assert.throws(()=>b.adopt('style2'),/REQUEST_CONFLICT/);
+  assert.deepEqual(b.adopt('style3').appearances,['style2','style3']);
+  using upgrade=previewChange(opts);
+  assert.throws(()=>upgrade.adopt('style3'),/REQUEST_CONFLICT/);
+  assert.equal(upgrade.adopt('biz').number,2);
+  assert.equal(version(opts.filename,1).html,'<html>three</html>');
+  assert.equal(version(opts.filename).html,opts.candidate.html);
+  using db=new DatabaseSync(opts.filename,{readOnly:true});
+  const row=db.prepare('SELECT spec FROM _versions WHERE number=1').get();
+  assert.equal(JSON.parse(row.spec).html,original.html);
+});

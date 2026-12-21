@@ -41,6 +41,14 @@ function transition(filename, level) {
   try {
     using draft = previewChange({ filename, candidate: next, actors: old.actors, nextActors: next.actors, now });
     assert.equal(hash(filename), before);
+    result.layoutChanged = draft.layoutChanged;
+    result.clearedRows = draft.clearedRows;
+    if (draft.layoutChanged) {
+      assert.equal(draft.clearedRows, result.rows);
+      assert.deepEqual(rowHashes(draft.filename), Object.fromEntries(Object.keys(data).map(name => [name, []])));
+      assert.deepEqual(draft.impact, []);
+      assert.deepEqual(draft.visibility, []);
+    }
     result.adopted = draft.adopt(`to-L${level + 1}`).number;
     assert.equal(result.adopted, base + 1);
   } catch (error) {
@@ -51,7 +59,8 @@ function transition(filename, level) {
   }
   result.current = version(filename).number;
   assert.equal(result.current, result.adopted ?? base);
-  assert.deepEqual(rowHashes(filename), data);
+  if (result.layoutChanged) assert.equal(Object.values(rowHashes(filename)).flat().length, 0);
+  else assert.deepEqual(rowHashes(filename), data);
   return result;
 }
 const continuous = create('continuous', 0);

@@ -1,0 +1,52 @@
+这是一个可直接运行的留言板轻量网页，打开就能发布留言并实时看到全部内容，适合团队内部快速交流。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>留言板</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<div class="row">
+<input id="content" name="content">
+<button type="button" class="primary" id="post">发布</button>
+</div>
+</section>
+<p role="status" id="tip"></p>
+<h2>留言</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),content=$('content'),tip=$('tip'),list=$('list')
+async function run(action){
+ try{await action();tip.textContent='已完成'}catch(e){
+  const rule='不满足业务规则，请核对条件',reason={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'}
+  tip.textContent=(reason[e.code]||'操作失败，请重试')+'。已保留输入';return
+ }
+ load()
+}
+$('post').addEventListener('click',()=>run(async()=>{await aisep.command('postMessage',{content:content.value});content.value=''}))
+async function load(){
+ const {commands}=await aisep.caps(),{rows}=await aisep.query('messages',{})
+ $('post').disabled=!commands.some(c=>c.id==='postMessage')
+ list.replaceChildren()
+ if(!rows.length){const li=document.createElement('li');li.className='empty';li.textContent='暂无留言';list.append(li);return}
+ for(const r of rows){
+  const li=document.createElement('li');li.dataset.aisepEntity='message';li.dataset.aisepId=String(r._id)
+  const main=document.createElement('div');main.className='item-main'
+  const t=document.createElement('span');t.className='item-title';t.textContent=r.content
+  main.append(t);li.append(main);list.append(li)
+ }
+}
+load()
+</script>
+</body>
+</html>
+```
+### 留言板的功能与操作方式
+
+这个页面把“发布留言”和“查看历史”做成了两个直接的区域。**输入并发布**：在顶部输入框填写内容，点击“发布”按钮，系统会先校验内容是否为空，再提交；发布成功后输入框会被清空，列表自动刷新。**查看留言**：下方列表按时间顺序展示所有留言，每条留言以标题形式显示内容，没有留言时会显示“暂无留言”。**反馈与状态**：操作失败时，页面底部会给出对应提示，比如“输入有误”或“不满足业务规则”，并且不会清空你已经输入的内容，方便修改后重试。

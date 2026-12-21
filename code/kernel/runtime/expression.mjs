@@ -1,6 +1,6 @@
 // Prefix arrays are the only operators. String, boolean, integer and null are literals.
 const fail = () => { throw Object.assign(new TypeError('Invalid expression'), { code: 'EXPRESSION' }); };
-const node = (type, read) => ({ type, read });
+const node = (type, read, timeKind) => ({ type, read, timeKind });
 const arithmetic = {
   add: (a, b) => a + b, sub: (a, b) => a - b, mul: (a, b) => a * b,
   div: (a, b) => a / b, mod: (a, b) => a % b, min: Math.min, max: Math.max,
@@ -9,6 +9,25 @@ const comparisons = {
   eq: (a, b) => a === b, ne: (a, b) => a !== b, lt: (a, b) => a < b,
   lte: (a, b) => a <= b, gt: (a, b) => a > b, gte: (a, b) => a >= b,
 };
+
+// The two UTC formats differ only by an optional three-digit fraction. Keep
+// storage, projections and expression results in their original spelling.
+export function timeKey(value) {
+  return value?.length === 20 ? value.slice(0, -1) + '.000Z' : value;
+}
+
+// Resolve only the chosen branch, once. An inactive branch never types a text value.
+function operand(part, ctx) {
+  while (part.select) part = part.select(ctx);
+  return part;
+}
+function compareValues(op, left, a, right, b) {
+  if (left.timeKind && right.timeKind && (left.timeKind === 'typed' || right.timeKind === 'typed')) {
+    return comparisons[op](timeKey(a), timeKey(b));
+  }
+  return comparisons[op](a, b);
+}
+
 export const systemFields = [
   { id: '_id', type: 'integer' }, { id: '_rev', type: 'integer' },
   { id: '_createdAt', type: 'time' }, { id: '_createdBy', type: 'actor' },
@@ -46,7 +65,8 @@ export function compileExpression(expr, scope, expected, path = '$', parent = '�
 
 function bind(expr, scope, path) {
   if (expr === null || typeof expr === 'string' || typeof expr === 'boolean' || Number.isSafeInteger(expr)) {
-    return node(expr === null ? 'null' : typeof expr, () => expr);
+    const utc = typeof expr === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(expr);
+    return node(expr === null ? 'null' : typeof expr, () => expr, utc ? 'literal' : undefined);
   }
   if (!Array.isArray(expr)) invalid(path, '表达式', '需要前缀数组、字符串、安全整数、布尔值或 null。');
   const [op, ...args] = expr;
@@ -70,9 +90,9 @@ function bind(expr, scope, path) {
       if (op === 'row' && !entity) invalid(path, op, '此处没有当前行。全局条件请在 exists、count 或 sum 内引用行字段。');
       const field = fields?.find(f => f.id === key);
       if (!field) invalid(at(0), op, `作用域内没有字段 ${JSON.stringify(key)}。`);
-      return node(fieldType(field), ctx => ctx[outer ? 'outer' : op]?.[key] ?? null);
+      return node(fieldType(field), ctx => ctx[outer ? 'outer' : op]?.[key] ?? null, field.type === 'time' ? 'typed' : undefined);
     }
-    case 'now': arity(0); return node('string', ctx => ctx.now);
+    case 'now': arity(0); return node('string', ctx => ctx.now, 'typed');
     case 'actor.id': arity(0); return node('string', ctx => ctx.actor.id);
     case 'actor.hasRole':
       arity(1);
@@ -106,7 +126,8 @@ function bind(expr, scope, path) {
     case 'if': {
       arity(3);
       const condition = child(0, 'boolean'), yes = child(1), no = child(2);
-      return node(commonType([yes, no], path, op, 2), ctx => (condition.read(ctx) ? yes : no).read(ctx));
+      const select = ctx => condition.read(ctx) ? yes : no;
+      return { type: commonType([yes, no], path, op, 2), select, read: ctx => select(ctx).read(ctx) };
     }
     case 'and': case 'or': {
       arity(2, true);
@@ -129,8 +150,11 @@ function bind(expr, scope, path) {
       commonType(terms, path, op);
       const [value, ...choices] = terms;
       return node('boolean', ctx => {
-        const actual = value.read(ctx);
-        return choices.some(t => t.read(ctx) === actual);
+        const left = operand(value, ctx), actual = left.read(ctx);
+        return choices.some(term => {
+          const right = operand(term, ctx);
+          return compareValues('eq', left, actual, right, right.read(ctx));
+        });
       });
     }
   }
@@ -148,9 +172,10 @@ function bind(expr, scope, path) {
       if (part.type === 'boolean' || part.type === 'null') invalid(at(i), op, `需要 number 或 string，实际为 ${part.type}。`);
     }
     return node('boolean', ctx => {
-      const a = left.read(ctx), b = right.read(ctx);
+      const x = operand(left, ctx), a = x.read(ctx);
+      const y = operand(right, ctx), b = y.read(ctx);
       if (ordered && (typeof a !== typeof b || !['number', 'string'].includes(typeof a))) fail();
-      return comparisons[op](a, b);
+      return compareValues(op, x, a, y, b);
     });
   }
   invalid(`${path}[0]`, op, '未知运算符。');

@@ -1,5 +1,5 @@
 import { compileContract, validValue } from './contract.mjs';
-import { compileExpression, fieldType } from './expression.mjs';
+import { compileExpression, fieldType, systemFields, timeKey } from './expression.mjs';
 import { loadExterns, runExtern } from './extern.mjs';
 import { openStorage } from './storage.mjs';
 
@@ -30,10 +30,14 @@ function inputs(op, raw) {
     return [f.id, value];
   }));
 }
-function compare(order, tieBreak = true) {
+function compare(query, entities, tieBreak = true) {
+  const fields = [...entities.find(e => e.id === query.entity).fields, ...systemFields];
+  const keys = (query.order ?? []).map(({ field, direction }) => ({
+    field, direction, time: fields.find(f => f.id === field).type === 'time',
+  }));
   return (a, b) => {
-    for (const { field, direction } of order) {
-      const x = a[field], y = b[field];
+    for (const { field, direction, time } of keys) {
+      const x = time ? timeKey(a[field]) : a[field], y = time ? timeKey(b[field]) : b[field];
       if (x === y) continue;
       return (x === null || (y !== null && x < y) ? -1 : 1) * (direction === 'asc' ? 1 : -1);
     }
@@ -52,11 +56,10 @@ function record(value) {
 }
 
 // Match against the original rows, never return data supplied by the algorithm.
-function selectedRows(q, visible, result) {
+function selectedRows(q, visible, result, ordered) {
   requireResult(Array.isArray(result) && result.length <= visible.length, q);
   const byId = new Map(visible.map(r => [r._id, r]));
   const ids = Number.isSafeInteger(result[0]);
-  const ordered = compare(q.order ?? [], false);
   const selected = [];
   for (const item of result) {
     let row;
@@ -149,10 +152,10 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     let rows = ctx.state[q.entity].filter(row => (q.impl || id === undefined || row._id === id) && q.where({ ...ctx, row }));
     if (q.impl) {
       const result = invoke(q, ctx, { [q.id]: rows.map(r => project(q, r)) });
-      rows = selectedRows(q, rows, result);
+      rows = selectedRows(q, rows, result, compare(q, entities, false));
       // Apply detail after selection, before limit. A filtered row stays filtered.
       if (id !== undefined) rows = rows.filter(row => row._id === id);
-    } else if (q.order) rows.sort(compare(q.order));
+    } else if (q.order) rows.sort(compare(q, entities));
     return rows;
   }
   function visibleRows(q, ctx, id) {

@@ -46,11 +46,12 @@ export function createMeter(dir, simulatedClient) {
     // Conservative UTF-8 allowance for input and chat framing. Charge actual provider counts below.
     const remaining = limits.tokens - used.tokens - Buffer.byteLength(JSON.stringify(turns)) - 256;
     if (remaining < 1) stop('TOKEN_LIMIT');
-    const maxTokens = Math.min(remaining, 16384);
+    const maxTokens = Math.min(remaining, 32768);
+    const options = stage === 'ui' ? { maxTokens, reasoningEffort: 'low' } : { maxTokens, responseFormat: 'json_object' };
     const start = performance.now();
     active = true;
     let result, error, transport, status;
-    try { result = await client.chat(turns, [], { responseFormat: 'json_object', maxTokens }); }
+    try { result = await client.chat(turns, [], options); }
     catch (cause) {
       error = 'MODEL_ERROR';
       if (['timeout', 'network', 'http-error', 'bad-response', 'aborted'].includes(cause?.code)) transport = cause.code;
@@ -59,7 +60,7 @@ export function createMeter(dir, simulatedClient) {
     finally { active = false; }
     const ms = Math.round(performance.now() - start);
     const detail = normalizeUsageDetail(result?.usage);
-    const { promptTokens, completionTokens, totalTokens } = detail;
+    const { promptTokens, completionTokens, reasoningTokens, totalTokens } = detail;
     const sum = detail.complete ? promptTokens + completionTokens : null;
     const tokens = totalTokens ?? sum;
     const bucket = totals[group];
@@ -87,9 +88,14 @@ export function createMeter(dir, simulatedClient) {
     }
     const model = typeof client.model === 'string' && !isPrivate(client.model) ? client.model : undefined;
     const finish = ['stop', 'length', 'content_filter', 'tool_calls'].includes(result?.finishReason) ? result.finishReason : undefined;
-    record({ ...meta, event: 'call', call, model, ms, maxTokens, promptTokens, completionTokens, tokens,
+    record({ ...meta, event: 'call', call, model, ms, maxTokens, promptTokens, completionTokens, reasoningTokens, tokens,
       finish, error, transport, status, output });
     if (error) stop(error);
+    if (finish === 'length') {
+      const code = 'OUTPUT_TRUNCATED';
+      throw Object.assign(failure(code), { previousOutput: result.content ?? '',
+        diagnostic: { code, reason: '上次输出因达到长度上限被截断。请大幅精简输出长度，保留全部要求并重新输出完整结果。' } });
+    }
     if (result.toolCalls?.length || (result.finishReason && result.finishReason !== 'stop')) return '';
     return result.content ?? '';
   };

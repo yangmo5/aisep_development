@@ -31,6 +31,20 @@ function checkRecords(html) {
   }
 }
 
+// Match only the API value itself. A member access or invocation must still pass the call checks.
+function checksPresence(before, after) {
+  const end = /^(?:$|[);,}:]|&&|\|\||\?(?![.?])|[!=]==?)/u;
+  if (/(?:\btypeof|!|(?<![\w$.])Boolean)\s*\($/u.test(before) && after.startsWith(')')) {
+    return end.test(after.slice(1).trimStart());
+  }
+  if (/^[!=]==?\s*(?:null|undefined)\b/u.test(after)) return true;
+  if (!end.test(after)) return false;
+  if (/(?:\btypeof|!|\b(?:null|undefined)\s*[!=]==?)$/u.test(before)) return true;
+  // The left operand of && and the test of a conditional only use truthiness.
+  if (/^(?:&&|\?(?![.?]))/u.test(after)) return true;
+  return /^(?:\)|\|\|)/u.test(after) && /\b(?:if|while)\s*\(\s*(?:[^(){};]*(?:&&|\|\|)\s*)?$/u.test(before);
+}
+
 export function validateUi(contract, html) {
   if (typeof html !== 'string' || /<link\b|<[a-z][^>]*\s(?:src|on\w+)\s*=/iu.test(html)) {
     throw new TypeError('Expected self-contained HTML');
@@ -46,9 +60,12 @@ export function validateUi(contract, html) {
         if (match[0].startsWith('`') && /\$\{[^}]*\baisep\b/u.test(match[0])) throw new TypeError('Use a direct UI operation outside a template');
         continue;
       }
-      const tail = source.slice(match.index + match[0].length);
-      if (/^\s*\.\s*(caps|onChange)\s*\(/u.test(tail)) continue;
-      const call = tail.match(/^\s*\.\s*(query|command)\s*\(\s*(['"])([A-Za-z][A-Za-z0-9_]*)\2\s*[,)]/u);
+      const before = source.slice(0, match.index).trimEnd().replace(/(?<![\w$])window\s*\.$/u, '').trimEnd();
+      if (before.endsWith('.')) throw new TypeError('Expected a direct UI operation');
+      const tail = source.slice(match.index + match[0].length).trimStart();
+      if (checksPresence(before, tail)) continue;
+      if (/^\.\s*(caps|onChange)\s*\(/u.test(tail)) continue;
+      const call = tail.match(/^\.\s*(query|command)\s*\(\s*(['"])([A-Za-z][A-Za-z0-9_]*)\2\s*[,)]/u);
       if (!call || !contract[call[1] === 'query' ? 'queries' : 'commands'].some(op => op.id === call[3])) {
         throw new TypeError('Unknown or dynamic UI operation');
       }

@@ -54,12 +54,21 @@ function materialize(dir, contract, files) {
   return externDir;
 }
 
-async function checked({ ask, stage, prompt, dir, data, first, check }) {
+// Preserve a clipped first response so we can route a partial question card to its own revision.
+async function receive(ask, ...args) {
+  try { return { raw: await ask(...args) }; }
+  catch (error) {
+    if (error.code !== 'OUTPUT_TRUNCATED') throw error;
+    return { raw: error.previousOutput, truncation: error };
+  }
+}
+
+async function checked({ ask, stage, prompt, dir, data, first, parse = JSON.parse, check }) {
   let previousOutput, failure;
   for (let retry = 0; retry <= 1; retry++) {
-    let raw = first;
+    let response = first;
     if (retry || first === undefined) {
-      try { raw = await ask(stage, prompt, retry ? { ...data, previousOutput, failure } : data, retry); }
+      try { response = await receive(ask, stage, prompt, retry ? { ...data, previousOutput, failure } : data, retry); }
       catch (error) {
         // The first candidate already failed even if a revision could not be obtained.
         if (retry) error.failedStage = stage;
@@ -67,8 +76,10 @@ async function checked({ ask, stage, prompt, dir, data, first, check }) {
       }
     }
     const attempts = retry + 1;
+    const { raw, truncation } = response;
     try {
-      return { ...check(JSON.parse(raw), attempts), attempts };
+      if (truncation) throw truncation;
+      return { ...check(parse(raw), attempts), attempts };
     } catch (e) {
       if (e.syscall) throw e;
       failure = e.diagnostic ?? String(e);
@@ -81,9 +92,9 @@ async function checked({ ask, stage, prompt, dir, data, first, check }) {
 
 export async function generateContract({ ask, text, previous, answer, dir, now }) {
   const data = { text, previous };
-  let first = await ask('contract', contractPrompt, data);
+  let first = await receive(ask, 'contract', contractPrompt, data);
   let decisions = [];
-  if (isCard(first)) {
+  if (isCard(first.raw)) {
     const card = await checked({ ask, stage: 'question', prompt: questionRevisionPrompt, data, dir, first,
       check: value => ({ decisions: checkCard(value?.decisions, text) }) });
     decisions = card.decisions;
@@ -118,9 +129,19 @@ export async function generateContract({ ask, text, previous, answer, dir, now }
   return { ...result, decisions, externDir };
 }
 
+function parseHtml(raw) {
+  const text = raw.trim();
+  const fence = text.match(/^```(?:html)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu);
+  const html = fence ? fence[1].trim() : text;
+  if (!/^(?:<!doctype\s+html|<html)(?=[\s>])/iu.test(html) || /^\s*```/mu.test(html) || /<\/html\s*>\s*\S/iu.test(html)) {
+    throw new TypeError('Expected a single plain HTML document starting with <!doctype html> or <html>');
+  }
+  return html;
+}
+
 export async function generateUi({ ask, contract, dir }) {
-  const result = await checked({ ask, stage: 'ui', prompt: uiPrompt, dir, data: { contract },
-    check({ html }) {
+  const result = await checked({ ask, stage: 'ui', prompt: uiPrompt, dir, data: { contract }, parse: parseHtml,
+    check(html) {
       validateUi(contract, html);
       return { html };
     } });

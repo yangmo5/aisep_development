@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { validateContract } from '../runtime/contract.mjs';
 import { replay } from '../runtime/replay.mjs';
-import { validateUi } from '../http.mjs';
+import { validateUi } from '../ui-check.mjs';
 import { contractPrompt, questionRevisionPrompt, uiPrompt } from './prompts.mjs';
 
 const nonempty = s => typeof s === 'string' && s.trim().length > 0;
@@ -79,7 +79,7 @@ async function checked({ ask, stage, prompt, dir, data, first, parse = JSON.pars
     const { raw, truncation } = response;
     try {
       if (truncation) throw truncation;
-      return { ...check(parse(raw), attempts), attempts };
+      return { ...await check(parse(raw), attempts), attempts };
     } catch (e) {
       if (e.syscall) throw e;
       failure = e.diagnostic ?? String(e);
@@ -129,21 +129,23 @@ export async function generateContract({ ask, text, previous, answer, dir, now }
   return { ...result, decisions, externDir };
 }
 
-function parseHtml(raw) {
+export function parseHtml(raw) {
   const text = raw.trim();
-  const fence = text.match(/^```(?:html)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu);
-  const html = fence ? fence[1].trim() : text;
-  if (!/^(?:<!doctype\s+html|<html)(?=[\s>])/iu.test(html) || /^\s*```/mu.test(html) || /<\/html\s*>\s*\S/iu.test(html)) {
+  const blocks = [...text.matchAll(/^[ \t]*```html[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```[ \t]*\r?$/gimu)];
+  const bareFence = text.match(/^```[ \t]*\r?\n([\s\S]*?)\r?\n```$/u);
+  const html = (blocks[0]?.[1] ?? bareFence?.[1] ?? text).trim();
+  if (blocks.length > 1 || !/^(?:<!doctype\s+html|<html)(?=[\s>])/iu.test(html) || /^\s*```/mu.test(html) || /<\/html\s*>\s*\S/iu.test(html)) {
     throw new TypeError('Expected a single plain HTML document starting with <!doctype html> or <html>');
   }
   return html;
 }
 
-export async function generateUi({ ask, contract, dir }) {
+export async function generateUi({ ask, contract, dir, externDir, inspect = validateUi }) {
   const result = await checked({ ask, stage: 'ui', prompt: uiPrompt, dir, data: { contract }, parse: parseHtml,
-    check(html) {
-      validateUi(contract, html);
-      return { html };
+    async check(html) {
+      const observed = await inspect(contract, html, { externDir });
+      save(dir, 'ui-check.json', observed);
+      return { html, controls: observed.controls };
     } });
   mkdirSync(join(dir, 'ui'), { recursive: true });
   const uiFile = join(dir, 'ui', 'index.html');

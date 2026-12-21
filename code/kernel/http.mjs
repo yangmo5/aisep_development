@@ -3,7 +3,8 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { json as readJson } from 'node:stream/consumers';
 import { isDeepStrictEqual } from 'node:util';
-import { Script } from 'node:vm';
+import { checkResources } from './ui-check.mjs';
+export { validateUi } from './ui-check.mjs';
 import { openKernel } from './runtime/runtime.mjs';
 
 const asset = name => readFileSync(new URL(`./client/${name}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -13,77 +14,10 @@ const jsonType = 'application/json; charset=utf-8';
 const htmlType = 'text/html; charset=utf-8';
 const jsType = 'text/javascript; charset=utf-8';
 
-// Static authoring checks for inline pages. The browser also verifies the actual
-// record under test, and the server authorizes every operation independently.
-function checkRecords(html) {
-  const elements = new Map();
-  const mark = (name, attribute) => {
-    if (!elements.has(name)) elements.set(name, new Set());
-    elements.get(name).add(attribute.toLowerCase());
-  };
-  for (const [, name, key] of html.matchAll(/([\w$]+)\.dataset\.aisep(Entity|Id)\s*=/gu)) mark(name, key);
-  for (const [, name, key] of html.matchAll(/([\w$]+)\.setAttribute\(\s*['"]data-aisep-(entity|id)['"]\s*,/gu)) mark(name, key);
-  for (const tag of html.matchAll(/<[a-z][^<>]*\sdata-aisep-(?:entity|id)\s*=[^<>]*>/giu)) {
-    for (const [, key] of tag[0].matchAll(/\sdata-aisep-(entity|id)\s*=/giu)) mark(tag.index, key);
-  }
-  if (!elements.size || [...elements.values()].some(keys => keys.size !== 2)) {
-    throw new TypeError('Expected both data-aisep-entity and data-aisep-id on the same record element');
-  }
-}
-
-// Match only the API value itself. A member access or invocation must still pass the call checks.
-function checksPresence(before, after) {
-  const end = /^(?:$|[);,}:]|&&|\|\||\?(?![.?])|[!=]==?)/u;
-  if (/(?:\btypeof|!|(?<![\w$.])Boolean)\s*\($/u.test(before) && after.startsWith(')')) {
-    return end.test(after.slice(1).trimStart());
-  }
-  if (/^[!=]==?\s*(?:null|undefined)\b/u.test(after)) return true;
-  if (!end.test(after)) return false;
-  if (/(?:\btypeof|!|\b(?:null|undefined)\s*[!=]==?)$/u.test(before)) return true;
-  // The left operand of && and the test of a conditional only use truthiness.
-  if (/^(?:&&|\?(?![.?]))/u.test(after)) return true;
-  return /^(?:\)|\|\|)/u.test(after) && /\b(?:if|while)\s*\(\s*(?:[^(){};]*(?:&&|\|\|)\s*)?$/u.test(before);
-}
-
-export function validateUi(contract, html) {
-  if (typeof html !== 'string' || /<link\b|<[a-z][^>]*\s(?:src|on\w+)\s*=/iu.test(html)) {
-    throw new TypeError('Expected self-contained HTML');
-  }
-  const used = new Set();
-  for (const [, attrs, source] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/giu)) {
-    if (/\bsrc\s*=/iu.test(attrs)) throw new TypeError('Expected inline script');
-    if (/\[\s*['"`]aisep['"`]\s*\]/u.test(source)) throw new TypeError('Expected a direct UI operation');
-    // Skip strings and comments so a sample or a commented call cannot satisfy the check.
-    const tokens = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\baisep\b/gu;
-    for (const match of source.matchAll(tokens)) {
-      if (match[0] !== 'aisep') {
-        if (match[0].startsWith('`') && /\$\{[^}]*\baisep\b/u.test(match[0])) throw new TypeError('Use a direct UI operation outside a template');
-        continue;
-      }
-      const before = source.slice(0, match.index).trimEnd().replace(/(?<![\w$])window\s*\.$/u, '').trimEnd();
-      if (before.endsWith('.')) throw new TypeError('Expected a direct UI operation');
-      const tail = source.slice(match.index + match[0].length).trimStart();
-      if (checksPresence(before, tail)) continue;
-      if (/^\.\s*(caps|onChange)\s*\(/u.test(tail)) continue;
-      const call = tail.match(/^\.\s*(query|command)\s*\(\s*(['"])([A-Za-z][A-Za-z0-9_]*)\2\s*[,)]/u);
-      if (!call || !contract[call[1] === 'query' ? 'queries' : 'commands'].some(op => op.id === call[3])) {
-        throw new TypeError('Unknown or dynamic UI operation');
-      }
-      used.add(call[1]);
-    }
-    new Script(source); // Syntax only. Never evaluate generated code in this process.
-  }
-  if (!/<head\b[^>]*>/iu.test(html)) throw new TypeError('Expected a head for the client');
-  if ((contract.queries.length && !used.has('query')) || (contract.commands.length && !used.has('command'))) {
-    throw new TypeError('Missing literal UI operation');
-  }
-  if (contract.queries.length) checkRecords(html);
-}
-
-function pages(contract, uiFile) {
+function pages(uiFile) {
   const client = asset('aisep-client.js');
   const source = readFileSync(uiFile, 'utf8').replaceAll('\r\n', '\n');
-  validateUi(contract, source);
+  checkResources(source);
   const ui = source.replace(/<head\b[^>]*>/iu, tag => `${tag}<script>${client}</script>`);
   const hashes = re => [...ui.matchAll(re)].map(match => hash(match[1])).join(' ');
   const scripts = hashes(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/giu);
@@ -124,7 +58,7 @@ function queryArgs(q, params) {
 
 // Only the trusted host receives sessionCookie. No HTTP route issues an identity.
 export function createKernelHttp({ contract, filename, uiFile, actors = {}, now, externDir }) {
-  const files = pages(contract, uiFile);
+  const files = pages(uiFile);
   const kernel = openKernel(contract, { filename, now, externDir });
   const sessions = new Map();
   const identities = new Map();

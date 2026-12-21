@@ -6,6 +6,7 @@ import { createMeter } from '../gen/usage.mjs';
 import { bind } from './bind.mjs';
 import { verify } from './checks.mjs';
 import { desktop } from './browser.mjs';
+import { validateUi } from '../ui-check.mjs';
 
 const frozen = JSON.parse(readFileSync(new URL('./board/levels.json', import.meta.url), 'utf8'));
 const save = (dir, summary) => writeFileSync(join(dir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
@@ -18,9 +19,9 @@ function difference(after, before) {
   return Object.fromEntries(Object.keys(after).map(key => [key, after[key] === null ? null : after[key] - before[key]]));
 }
 
-export async function runLadder({ out, suite = 'board', to = 'L2', client, smoke = desktop }) {
+export async function runLadder({ out, suite = 'board', to = 'L2', client, smoke = desktop, inspect = validateUi }) {
   if (suite !== 'board' || !frozen.some(l => l.id === to)) throw new Error('Expected board and L0, L1 or L2');
-  if (!client && smoke !== desktop) throw new Error('A live run requires desktop validation');
+  if (!client && (smoke !== desktop || inspect !== validateUi)) throw new Error('A live run requires desktop validation');
   empty(out);
   const meter = createMeter(out, client);
   const report = { suite, to, mode: meter.summary().mode, highest: null, levels: [], interventions: 0 };
@@ -41,9 +42,9 @@ export async function runLadder({ out, suite = 'board', to = 'L2', client, smoke
       detail.contractAccepted = true;
       if (contract.gaps.length) fail('GAPS');
       if (level.topics?.length && !decisions.length) fail('MISSING_QUESTION');
-      const ui = await generateUi({ dir, ask, contract });
+      const ui = await generateUi({ dir, ask, contract, externDir, inspect });
       detail.uiAttempts = ui.attempts;
-      const binding = await bind({ dir, ask, level, contract, externDir, decisions, html: ui.html });
+      const binding = await bind({ dir, ask, level, contract, externDir, decisions, controls: ui.controls });
       const context = { dir, level, contract, externDir, binding, uiFile: ui.uiFile };
       detail.checks = verify(context);
       try { detail.browser = await smoke(context); }

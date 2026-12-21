@@ -4,11 +4,11 @@ import { openKernel } from '../runtime/runtime.mjs';
 
 const prompt = `只做独立评测绑定，绝不生成业务规则或预期。把冻结检查中的每个身份、动作和读取操作唯一对应到 caps 接口。输出 JSON
 {"roles":{"身份代号":"角色id"},"actions":{"每个do动作":{"id":"命令id","input":"正文或目标编号的输入id"}},"query":{"id":"列表和按编号查的共同查询id","field":"正文字段id"},"topics":["与各 topic 对应的问题或选项中的连续原文"],"button":"执行浏览器动作的按钮可见名称","ambiguous":[]}。
-同角色的不同人仍有不同身份。只有外部人员没有适用角色时可填 null。topics 按顺序逐项判断问题卡是否真正涉及，缺少则标歧义，不从用户答案补齐。找不到或不唯一时把具体项放进 ambiguous，禁止猜测。只看给出的接口和控件。`;
+同角色的不同人仍有不同身份。冻结检查中标有 outside 的身份允许绑定到无对应读取权限的契约角色或 null。列表或详情读不到、被 ROLE 拒绝都是预期的权限结果，不算歧义，不要放进 ambiguous。仍须绑定其他身份使用的共同查询。不带 outside 的身份必须绑定到契约角色。controls 是浏览器渲染后的可见按钮名，button 必须从中原样选择。topics 按顺序逐项判断问题卡是否真正涉及，缺少则标歧义，不从用户答案补齐。找不到或不唯一时把具体项放进 ambiguous，禁止猜测。只看给出的接口和控件。`;
 
 const valid = ok => { if (!ok) throw Object.assign(new Error('BINDING_INVALID'), { code: 'BINDING_INVALID' }); };
 
-export async function bind({ ask, level, contract, externDir, dir, decisions, html }) {
+export async function bind({ ask, level, contract, externDir, dir, decisions, controls }) {
   const { actors, topics = [], checks, browser } = level;
   const caps = {};
   {
@@ -23,12 +23,25 @@ export async function bind({ ask, level, contract, externDir, dir, decisions, ht
       caps[role] = view;
     }
   }
-  const controls = [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button\s*>/giu)].map(m => m[1].replace(/<[^>]*>/gu, '').trim());
   const raw = await ask('binding', prompt, { actors, checks, browser, topics, decisions, caps, controls });
   let binding;
   try { binding = JSON.parse(raw); } catch { binding = { invalid: raw }; }
-  writeFileSync(join(dir, 'bindings.json'), JSON.stringify(binding, null, 2) + '\n');
+  // Only an explicit outside read with no query capability may explain an otherwise ambiguous read.
+  // The frozen steps still run against this identity, including the negative checks.
+  if (Array.isArray(binding?.ambiguous)) {
+    const expected = new Set();
+    for (const step of checks) {
+      if (!step.outside || (!step.list && !step.detail)) continue;
+      const role = binding.roles?.[step.by];
+      if (role !== null && (!contract.roles.includes(role) || caps[role].queries.some(q => q.id === binding.query?.id))) continue;
+      const key = `${step.by}:${step.list ? 'list' : 'detail'}`;
+      for (const suffix of ['', ':ROLE', ':读不到']) expected.add(key + suffix);
+    }
+    binding.ambiguous = binding.ambiguous.filter(item => !expected.has(item));
+  }
+  if (dir) writeFileSync(join(dir, 'bindings.json'), JSON.stringify(binding, null, 2) + '\n');
   valid(binding?.roles && binding.actions && binding.query && typeof binding.button === 'string' && binding.button.trim());
+  valid(controls.filter(name => name === binding.button).length === 1);
   valid(!binding.ambiguous || (Array.isArray(binding.ambiguous) && binding.ambiguous.length === 0));
   const quotes = decisions.flatMap(d => [d.text, ...d.options]);
   valid(topics.every((_, i) => typeof binding.topics?.[i] === 'string' && binding.topics[i].trim() &&

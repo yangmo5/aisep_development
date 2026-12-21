@@ -91,13 +91,18 @@ export function createMeter(dir, simulatedClient) {
     record({ ...meta, event: 'call', call, model, ms, maxTokens, promptTokens, completionTokens, reasoningTokens, tokens,
       finish, error, transport, status, output });
     if (error) stop(error);
-    if (finish === 'length') {
-      const code = 'OUTPUT_TRUNCATED';
-      throw Object.assign(failure(code), { previousOutput: result.content ?? '',
-        diagnostic: { code, reason: '上次输出因达到长度上限被截断。请大幅精简输出长度，保留全部要求并重新输出完整结果。' } });
-    }
-    if (result.toolCalls?.length || (result.finishReason && result.finishReason !== 'stop')) return '';
-    return result.content ?? '';
+    return responseText(result);
   };
   return { forLevel, summary };
+}
+
+// Replays preserve the original finish reason, including an empty clipped response.
+export function responseText(result) {
+  if (result.finishReason === 'length') {
+    const code = 'OUTPUT_TRUNCATED';
+    throw Object.assign(failure(code), { previousOutput: result.content ?? '',
+      diagnostic: { code, reason: '上次输出因达到长度上限被截断。请大幅精简输出长度，保留全部要求并重新输出完整结果。' } });
+  }
+  if (result.toolCalls?.length || (result.finishReason && result.finishReason !== 'stop')) return '';
+  return result.content ?? '';
 }

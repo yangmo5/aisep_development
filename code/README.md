@@ -94,10 +94,11 @@ npm run config
 
 在 `code/` 用 `npm run test:kernel` 单独验证[新业务内核](kernel/README.md)。[K1 回执](../proposal/evidence/2026-12-21-K1/receipt.md)列出三领域手写契约和回滚证据。[K2 回执](../proposal/evidence/2026-12-21-K2/receipt.md)记录外部算法的约束和拒绝。[K3 回执](../proposal/evidence/2026-12-21-K3/receipt.md)记录两种桌面尺寸下的 L2 审核和 1,000 行观测。浏览器验收需要 Playwright 与本机 Chrome，运行方法见[内核说明](kernel/README.md)。新内核尚未接入 Studio。
 
-在 `code/` 运行完整测试
+在 `code/` 先运行非浏览器全量测试，再串行运行浏览器用例
 
 ```powershell
 npm test
+npm run test:browser
 ```
 
 桌面浏览器测试需要本机 Chrome 和 Node.js 能加载的 Playwright。针对界面任务，按照 [界面验收清单](docs/ui/acceptance.md) 使用鼠标和键盘走真实流程。重点检查需求理解、问题卡、原型试用、拒绝路径、刷新恢复、语言切换和生成前审阅。

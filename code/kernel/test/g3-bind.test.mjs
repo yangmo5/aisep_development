@@ -140,3 +140,14 @@ test('missing, substituted, invented or positionally shifted evidence is still a
     await assert.rejects(clarify(topics),{code:'BINDING_INVALID',layer:'question'});
   }
 });
+
+test('one business choice can require independent evidence from multiple questions or options',async()=>{
+  const selection=['谁能录入和撤回？','仅本人'];
+  await clarify({操作人:selection,换算方式:['如何计算？','汇总后取整']});
+  await clarify({操作人:['谁能录入和撤回？','什么时候公开？'],换算方式:'如何计算？'});
+  for (const evidence of [[],[null],[''],['谁能录入和撤回？',''],['仅本人','仅本人'],['仅本人','未曾问过'],
+    [['仅本人']],['仅本人','马上','如何计算？','汇总后取整','逐条'],'谁能录入和撤回？；什么时候公开？']) {
+    await assert.rejects(clarify({操作人:evidence,换算方式:'如何计算？'}),{code:'BINDING_INVALID',layer:'question'});
+  }
+  await assert.rejects(clarify([['如何计算？'],['仅本人']]),{code:'BINDING_INVALID',layer:'question'});
+});

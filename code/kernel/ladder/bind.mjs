@@ -69,11 +69,17 @@ function adaptSingle(raw, level, contract) {
 }
 
 function bindInterfaces(raw, level, contract, saved, actors, names) {
-  const {entities, actions, queries} = raw.entities === undefined && level.compare ? adaptSingle(raw, level, contract) : raw;
-  exactKeys(entities, names.requiredEntities);
-  exactKeys(actions, Object.keys(names.requiredActions));
+  const {entities:offered, actions, queries} = raw.entities === undefined && level.compare ? adaptSingle(raw, level, contract) : raw;
+  // Older change replies repeat mappings for records carried from the previous level.
+  // Validate the full reply for conflicts, then expose only the exact current vocabulary.
+  const carried = new Set(level.change ? [...saved.values()].map(row=>row.entity) : []);
   const definitions = new Map(contract.entities.map(e=>[e.id,e.fields]));
-  for (const entity of Object.values(mapping(entities))) valid(definitions.has(entity));
+  const entities = Object.fromEntries(Object.entries(mapping(offered)).filter(([name,entity]) => {
+    const required = names.requiredEntities.includes(name);
+    valid(definitions.has(entity) && (required || carried.has(entity)));
+    return required;
+  }));
+  exactKeys(entities, names.requiredEntities);
   valid(Array.isArray(queries) && queries.length && unique(queries.map(q=>q?.id)));
   const projection = new Map();
   const reads = queries.map(q=>{
@@ -107,12 +113,17 @@ function bindInterfaces(raw, level, contract, saved, actors, names) {
   for (const [term, action] of Object.entries(actions)) {
     const op = contract.commands.find(c=>c.id===action?.id);
     valid(op && action.target === undefined);
-    exactKeys(action.inputs, names.requiredActions[term]);
     const inputs = mapping(action.inputs);
     const entity = resultEntity(op);
     valid(entity && Object.values(inputs).every(id=>id!==op.target?.by && op.input.some(f=>f.id===id)));
+    if (!Object.hasOwn(names.requiredActions,term)) {
+      valid(carried.has(entity));
+      continue;
+    }
+    exactKeys(inputs, names.requiredActions[term]);
     bound[term] = {id:op.id,inputs,entity,target:op.target?.by,roles:op.roles};
   }
+  exactKeys(bound, Object.keys(names.requiredActions));
   const aliases = new Map([...saved].map(([key,row])=>[key,row.entity]));
   const canRead = (entity, roles) => reads.some(q=>q.entity===entity && q.roles.some(role=>roles.includes(role)));
   const isOutside = id => level.actors[id]?.outside || level.checks.some(s=>s.by===id && s.outside);

@@ -78,3 +78,38 @@ test('unused inputs, shortened nouns and genuine ambiguity cannot silently bind'
     await assert.rejects(apply(opts),{code:'BINDING_INVALID'},String(mutate));
   }
 });
+
+
+function changeWithHistory() {
+  const opts=setup();
+  opts.level={change:true,actors:opts.level.actors,checks:[{by:'a',detail:'row',visible:true},
+    {by:'a',do:'调整',target:'row',input:{变化量:1}}]};
+  opts.response.entities={完整项目名:'item'};
+  return opts;
+}
+const history = new Map([['row',{entity:'item',id:1,input:{数量:1,标注:'old'}}]]);
+
+test('a change projects earlier entity and action mappings out of the active binding',async()=>{
+  const {binding,data}=await apply(changeWithHistory(),history);
+  assert.deepEqual(data.requiredEntities,[]);
+  assert.deepEqual(data.requiredActions,{调整:['变化量']});
+  assert.deepEqual(Object.keys(binding.entities),[]);
+  assert.deepEqual(Object.keys(binding.actions),['调整']);
+  assert.equal(binding.actions.调整.id,'change');
+});
+
+test('prior mappings cannot fill a missing key, duplicate an id, bypass ambiguity or introduce unrelated entities',async()=>{
+  for (const mutate of [
+    ({level})=>level.checks.push({by:'a',list:'规定的完整名称',expect:['row']}),
+    ({response:r})=>{delete r.actions.调整;},
+    ({response:r})=>{delete r.actions.调整.inputs.变化量;},
+    ({response:r})=>{r.actions.另一调整=r.actions.调整;},
+    ({response:r})=>{r.entities.另一个名称='item';},
+    ({response:r})=>{r.entities.附表='extra';},
+    ({response:r})=>{r.actions.新增.inputs.数量='missing';},
+    ({response:r})=>{r.ambiguous=['调整'];},
+  ]) {
+    const opts=changeWithHistory();mutate(opts);
+    await assert.rejects(apply(opts,history),{code:'BINDING_INVALID'},String(mutate));
+  }
+});

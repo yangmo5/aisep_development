@@ -58,7 +58,7 @@ test('the CLI creates salted local accounts without echo, rejects invalid roles 
   cli(['add','b','member'], secret);
   cli(['add','c','missing'], secret, false);
   cli(['add','a','viewer'],secret,false);
-  cli(['add','c','viewer',secret],'',false);
+  cli(['add','c','viewer','invalid-role'],secret,false);
   cli(['add','c','viewer'],'',false);
   {
     using local = new DatabaseSync(db,{readOnly:true});
@@ -174,8 +174,10 @@ test('standalone HTTP acceptance replays seeded scenarios, detects incorrect exp
   bad.scenarios[0].steps[0].expect={status:'ok',id:500};
   const other=await create(t,bad);
   const failed=other.run(['tests/acceptance.mjs']);
-  assert.notEqual(failed.status,0);
-  assert.match(failed.stderr,/vision_2_3/);
+  assert.ifError(failed.error);
+  assert.equal(failed.status,1);
+  assert.equal(failed.stdout,'');
+  assert.deepEqual(JSON.parse(failed.stderr),{passed:false,scenario:'vision_2_3',step:1,code:'ERR_ASSERTION'});
   assert.ok(!existsSync(other.db));
 });
 

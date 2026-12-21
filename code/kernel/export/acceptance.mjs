@@ -9,7 +9,9 @@ import { addAccount } from '../app/accounts.mjs';
 
 using scratch = mkdtempDisposableSync(join(tmpdir(),'local-accept-'));
 let count = 0, steps = 0, independent = 0;
+let position = {};
 async function check(scenario) {
+  position = { scenario:scenario?.id ?? null, step:null };
   const file = join(scratch.path,`${++count}.sqlite`);
   const app = await start({port:0,file,scenarioId:scenario?.id});
   const request = (path,cookie,body) => fetch(app.url+'/api/'+path,{
@@ -57,6 +59,7 @@ async function check(scenario) {
       return;
     }
     for (const [index,step] of scenario.steps.entries()) {
+      position.step = index + 1;
       const cookie = await session(step.actor);
       const params = new URLSearchParams(step.input ?? {});
       if (step.id !== undefined) params.set('_id',String(step.id));
@@ -69,6 +72,13 @@ async function check(scenario) {
     }
   } finally { await app.close(); }
 }
-await check();
-for (const scenario of contract.scenarios) await check(scenario);
-console.log(JSON.stringify({scenarios:contract.scenarios.length, steps, independent, passed:true}));
+try {
+  await check();
+  for (const scenario of contract.scenarios) await check(scenario);
+  console.log(JSON.stringify({scenarios:contract.scenarios.length, steps, independent, passed:true}));
+} catch (error) {
+  // Assertion diffs can contain full records. Emit only the failing location and category.
+  const code = error.code === 'ERR_ASSERTION' ? error.code : 'ACCEPTANCE_ERROR';
+  console.error(JSON.stringify({passed:false, ...position, code}));
+  process.exitCode = 1;
+}

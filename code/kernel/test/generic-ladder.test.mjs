@@ -147,3 +147,18 @@ test('a change preserves both entities, record aliases and the injected clock ac
   assert.equal(context.saved.get('third').id,3);
   assert.equal(prior.saved.has('third'),false);
 });
+
+test('duplicate JSON keys must not silently override a field binding',async()=>{
+  const text=JSON.stringify(mapping).replace('"名称":"label"','"名称":"qty","名称":"label"');
+  await assert.rejects(bind({ask:async()=>text, level, contract, controls:['Add']}),{code:'BINDING_INVALID'});
+});
+
+test('only identities with read checks require read access on an external topic',async()=>{
+  const restricted=structuredClone(contract);
+  restricted.queries=restricted.queries.filter(q=>q.roles.includes('observer'));
+  for (const q of restricted.queries) q.roles=['observer'];
+  const reply={...mapping,queries:mapping.queries.filter(q=>q.id!=='itemsMemberOnly')};
+  const apply=checks=>bind({ask:async()=>JSON.stringify(reply),level:{...level,checks},contract:restricted,controls:['Add']});
+  await apply(level.checks);
+  await assert.rejects(apply([...level.checks,{by:'a',detail:'one',visible:false}]),{code:'BINDING_INVALID'});
+});

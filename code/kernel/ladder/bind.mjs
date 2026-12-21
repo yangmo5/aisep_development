@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openKernel } from '../runtime/runtime.mjs';
+import { parseUnique } from './format.mjs';
 
 const prompt = `只做接口绑定。根据 actors、checks 和 browser 的业务名词、各角色 caps 和字段定义，输出 JSON
 {"roles":{"身份代号":"角色id"},"entities":{"对象名":"实体id"},"actions":{"动作名":{"id":"命令id","inputs":{"业务输入名":"输入id"}}},"queries":[{"id":"查询id","fields":{"业务字段名":"投影字段id"}}],"enums":{"实体id":{"字段id":{"业务枚举名":"契约枚举值"}}},"topics":["问题或选项中的连续原文"],"button":"可见按钮名","ambiguous":[]}。
@@ -86,7 +87,8 @@ function bindInterfaces(raw, level, contract, saved, actors) {
   const aliases = new Map([...saved].map(([key,row])=>[key,row.entity]));
   const canRead = (entity, roles) => reads.some(q=>q.entity===entity && q.roles.some(role=>roles.includes(role)));
   const isOutside = id => level.actors[id]?.outside || level.checks.some(s=>s.by===id && s.outside);
-  for (const [id,actor] of Object.entries(actors)) {
+  // Frozen single-object suites promise a readable query for every participating identity.
+  if (level.compare) for (const [id,actor] of Object.entries(actors)) {
     valid(isOutside(id) || reads.some(q=>canRead(q.entity,actor.roles)));
   }
   for (const step of [...level.checks,level.browser]) {
@@ -133,7 +135,7 @@ export async function bind({ ask, level, contract, externDir, dir, decisions=[],
   const text = await ask('binding',prompt,{actors,checks,browser,topics,compare,decisions,caps,controls,entities:contract.entities,
     records:Object.fromEntries([...saved].map(([key,row])=>[key,row.entity]))});
   let raw;
-  try { raw=JSON.parse(text); } catch { raw={invalid:text}; }
+  try { raw=parseUnique(text); } catch { raw={invalid:text}; }
   const queries = raw?.queries ?? [raw?.query];
   if (Array.isArray(raw?.ambiguous) && Array.isArray(queries)) {
     const expected = new Set();

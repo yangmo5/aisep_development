@@ -13,6 +13,18 @@ const forms = {
 const denied = ['TYPE','ROLE','TARGET','GUARD','INVARIANT','ENSURES'];
 const requireValue = (ok, at) => { if (!ok) throw new TypeError(`Invalid topic at ${at}`); };
 
+// JSON.parse keeps the last duplicate key. Compare object sizes with the original structural colons.
+export function parseUnique(text) {
+  let keys=0;
+  const parsed=JSON.parse(text,(_,value)=>{
+    if (object(value)) keys+=Object.keys(value).length;
+    return value;
+  });
+  const syntax=text.replace(/"(?:[^"\\]|\\.)*"/gu,'');
+  if ((syntax.match(/:/gu)?.length ?? 0)!==keys) throw new TypeError('Duplicate JSON key');
+  return parsed;
+}
+
 // The external author writes business names. No bindings, executable code or suggested answers enter generation.
 function checkStep(step, at, actors, saved) {
   requireValue(object(step), at);
@@ -47,6 +59,7 @@ function checkStep(step, at, actors, saved) {
 export function topicLevels({say, answer, mustAsk, actors, checks, change}) {
   requireValue(object(actors) && Object.keys(actors).length && Object.entries(actors).every(([id,a]) =>
     name(id) && object(a) && name(a.desc) && (a.outside === undefined || typeof a.outside === 'boolean')), 'actors');
+  actors=Object.fromEntries(Object.entries(actors).map(([key,{desc,outside}])=>[key,{desc,...(outside && {outside})}]));
   requireValue(object(change), 'change');
   const saved = new Set();
   return [{say,answer,mustAsk,checks},change].map(({say,answer,mustAsk = [],checks},index) => {

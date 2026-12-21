@@ -82,21 +82,29 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
     const result = await response.json();
     assert.equal(result.status, 'ok');
     const row = frame.locator(`[data-aisep-entity="${entity}"][data-aisep-id="${result.id}"]`);
-    await row.waitFor();
-    for (const key of binding.compare ?? []) await row.filter({hasText:task.input[key]}).waitFor();
-    assert.equal(await row.count(), 1);
+    assert.ok(Number.isSafeInteger(result.id) && result.id>0);
     const queries=binding.queries.filter(q=>q.entity===entity);
     const reads = await Promise.all(queries.map(async q => {
       const response = await page.request.get(`${url}/api/q/${q.id}?_id=${result.id}`);
       return response.json();
     }));
-    const actual=unionReads(queries,reads);
+    // The desktop follows the current identity's actual visibility. Only frozen tasks require self-read.
+    assert.ok(queries.length);
+    const actual=unionReads(queries,reads,!binding.compare?.length);
     assert.equal(actual.status,'ok');
-    assert.deepEqual(actual.rows.map(r=>r.id),[result.id]);
-    for (const name of binding.compare ?? []) assert.equal(actual.rows[0][name],task.input[name]);
+    const visible=actual.rows.length>0;
+    if (visible || binding.compare?.length) {
+      assert.deepEqual(actual.rows.map(r=>r.id),[result.id]);
+      await row.waitFor();
+      for (const name of binding.compare ?? []) {
+        assert.equal(actual.rows[0][name],task.input[name]);
+        await row.filter({hasText:task.input[name]}).waitFor();
+      }
+      assert.equal(await row.count(),1);
+    } else assert.equal(await row.count(),0);
     assert.deepEqual(errors, []);
     await page.screenshot({ path: join(dir, 'desktop.png') });
-    return { passed: true, switchFrom, by, entity, id: result.id, screenshot: 'desktop.png' };
+    return { passed: true, switchFrom, by, entity, id: result.id, visible, screenshot: 'desktop.png' };
   } catch (error) {
     await page?.screenshot({ path: join(dir, 'desktop-failed.png'), timeout: 3000 }).catch(() => {});
     throw error;

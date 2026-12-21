@@ -64,3 +64,18 @@ test('runtime, gen, client and export contain no fixture vocabulary', () => {
   }
   assert.deepEqual(violations, []);
 });
+
+test('the benchmark and all local evaluation modules are free of topic literals, fixture imports and built-in suites', () => {
+  const modules = new Set(['bench.mjs']);
+  const extra = /图书|借阅|社团|报销|名额已满|留言板|维修员|提交报销|entry list|enrolment|library\.json/iu;
+  for (const file of modules) {
+    const code = readFileSync(join(root,'ladder',file),'utf8');
+    assert.doesNotMatch(file,domain);
+    assert.doesNotMatch(code,fixturePath,file);
+    assert.doesNotMatch(code,domain,file);
+    assert.doesNotMatch(code,extra,file);
+    assert.doesNotMatch(code,/['"]\.\/run\.mjs['"]|levels\.json|proposal[\\/]evidence/u,file);
+    for (const [,name] of code.matchAll(/['"]\.\/([^'"]+\.mjs)['"]/gu)) modules.add(name);
+  }
+  for (const file of ['runner','format','bind','checks','change-checks','browser']) assert.ok(modules.has(`${file}.mjs`));
+});

@@ -21,7 +21,8 @@ const bar = `<style>
 })();</script>`;
 
 function build(source, signedIn, inject = '') {
-  const page = prototypeHtml(source, inject);
+  const normalized = /<head\b/iu.test(source) ? source : source.replace(/<html\b[^>]*>/iu, tag=>tag+'<head></head>');
+  const page = prototypeHtml(normalized, inject);
   const html = signedIn ? page.replace(/<body\b[^>]*>/iu, tag => tag+bar) : page;
   const { scripts, styles } = policies(html);
   const csp = `default-src 'none'; script-src ${scripts}; style-src ${styles}; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;

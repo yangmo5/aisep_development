@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tempFile } from './database.mjs';
 import { createKernelTrial } from '../../agent-v1/server/core/kernel-trial.mjs';
@@ -23,7 +23,7 @@ function setup(t, outputs) {
   };
   const usage = () => readdirSync(root, { recursive: true }).filter(name => name.endsWith('usage.jsonl'))
     .flatMap(name => readFileSync(join(root, name), 'utf8').trim().split('\n').map(JSON.parse));
-  return { open, calls, usage };
+  return { open, calls, usage, root };
 }
 
 test('Studio resumes an exact card after reload without repeating intake, rejects stale answers and replays requests once', async t => {
@@ -148,4 +148,36 @@ test('Studio HTTP selects kernel only on creation, preserves backend on restart 
   assert.equal(trialBackend(app.store.projectDir(linked.id)), 'rdl-v2');
   assert.equal((await api(`/${linked.id}/requirement-space/kernel`, { method:'reset' })).status, 404);
   assert.ok((await (await api(base + '/workbench')).json()).kernel);
+});
+
+test('only explicit confirmation for the current adopted version exports and trial rows stay behind', async t => {
+  const { open, calls, usage, root } = setup(t, [spec(0), html, spec(1), html]);
+  const trial = open();
+  const review = () => {
+    const {kernel,workingDraft} = trial.view();
+    return {method:'export', session:kernel.session, number:workingDraft?.revision, hash:workingDraft?.hash};
+  };
+  const path = join(root,'exports');
+  assert.throws(()=>trial.action({...review(),confirmed:true}),{code:'NO_TRIAL'});
+  await trial.submit({requestId:'r1',text:source(0)});
+  const approval={...review(),confirmed:true};
+  assert.equal(trial.action({session:approval.session,method:'command',id:'post',actor:'guest-1',input:{body:'只在试用库'}}).status,'ok');
+  assert.throws(()=>trial.action(review()),{code:'EXPORT_CONFIRMATION'});
+  assert.throws(()=>trial.action({...approval,hash:'stale'}),{code:'STALE_BASE'});
+  assert.throws(()=>trial.action({...approval,number:2}),{code:'STALE_BASE'});
+  await trial.submit({requestId:'r2',text:source(1)});
+  assert.throws(()=>trial.action({...review(),confirmed:true}),{code:'PREVIEW_ACTIVE'});
+  trial.action({method:'adopt',session:review().session});
+  assert.throws(()=>trial.action(approval),{code:'STALE_BASE'});
+  assert.ok(!existsSync(path));
+  const result = trial.action({...review(),confirmed:true});
+  assert.equal(dirname(result.directory),path);
+  assert.equal(result.hash,review().hash);
+  assert.equal(result.number,2);
+  assert.equal(result.start,'node app/server.mjs');
+  assert.equal(result.acceptance,'node tests/acceptance.mjs');
+  assert.deepEqual(JSON.parse(readFileSync(join(result.directory,'contract.json'))), spec(1));
+  assert.equal(existsSync(join(result.directory,'data')),false);
+  assert.equal(calls.length,4);
+  assert.equal(usage().length,4);
 });

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { readJsonFile, writeJsonAtomic } from '../store.mjs';
 import { generateContract, generateUi, materialize } from '../../../kernel/gen/pipeline.mjs';
+import { exportApplication } from '../../../kernel/export/index.mjs';
 import { createMeter } from '../../../kernel/gen/usage.mjs';
 import { diffRules, previewChange, startTrial, version } from '../../../kernel/gen/change.mjs';
 import { openKernel } from '../../../kernel/runtime/runtime.mjs';
@@ -76,10 +77,19 @@ export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
     if (!active) fail('NO_TRIAL');
     return prototypePage(active.html);
   }
-  function action({ method, session: key, actor, id, input, entity, confirmed, requestId }) {
+  function action({ method, session: key, actor, id, input, entity, confirmed, requestId, hash, number }) {
     checkSession(key);
     const current = working();
     if (!current) fail('NO_TRIAL');
+    if (method === 'export') {
+      if (busy) fail('BUSY');
+      if (draft) fail('PREVIEW_ACTIVE');
+      if (confirmed !== true) fail('EXPORT_CONFIRMATION');
+      if (current.number !== number || digest(current.contract) !== hash) fail('STALE_BASE');
+      const exports = join(projectDir, 'exports');
+      mkdirSync(exports, { recursive:true });
+      return exportApplication(current, join(exports, `V${current.number}-${randomUUID()}`));
+    }
     if (['preview','discard','adopt','reset'].includes(method)) {
       if (busy) fail('BUSY');
       if (method === 'preview') {

@@ -11,7 +11,7 @@ const app = ['server.mjs','worker.mjs','accounts.mjs','local.mjs','cli.mjs','pag
 export function exportApplication({ number, contract, html, extern = {} }, destination) {
   validateContract(contract);
   checkResources(html);
-  if (!Number.isSafeInteger(number) || number < 1 || contract.gaps.length || !/<head\b/iu.test(html) || !/<body\b/iu.test(html)) throw new Error('Invalid release');
+  if (!Number.isSafeInteger(number) || number < 1 || contract.gaps.length || !/<html\b/iu.test(html) || !/<body\b/iu.test(html)) throw new Error('Invalid release');
   const names = new Set([...contract.commands,...contract.queries].flatMap(op=>op.impl ? [op.impl.extern] : []));
   if (Object.keys(extern).length !== names.size || [...names].some(id=>!Object.hasOwn(extern,id) || typeof extern[id] !== 'string' || !extern[id].trim())) throw new Error('External source mismatch');
   const directory = resolve(destination), hash = digest(contract);

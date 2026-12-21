@@ -91,8 +91,12 @@
     query(id, params = {}) {
       // Do not turn an absent optional filter into the literal text "undefined".
       // An invalid record key must still be rejected rather than fetching a list.
-      if (params == null || typeof params !== 'object' || Symbol.iterator in params) return request('query', id, params);
-      const entries = Object.entries(params).filter(([key,v]) => v != null || key === 'id' || key === '_id');
+      if (params == null || typeof params !== 'object') return request('query', id, params);
+      if (Symbol.iterator in params) return request('query', id, [...new URLSearchParams(params)]);
+      const entries = Object.entries(params).flatMap(([key,value]) => {
+        if (value != null) return [[key,value]];
+        return key === 'id' || key === '_id' ? [[key,String(value)]] : [];
+      });
       return request('query', id, Object.fromEntries(entries));
     },
     async command(id, input = {}) {

@@ -17,7 +17,8 @@ function client(mode) {
   }
   const window={addEventListener:(kind,fn)=>{if(kind==='message')handlers.push(fn);}};
   window.parent=mode==='direct' ? window : {postMessage({method,id,input,seq}) {
-    const value=handle(method,id,input);
+    // Studio relays the frame call through a JSON body.
+    const value=handle(method,id,input===undefined ? undefined : JSON.parse(JSON.stringify(input)));
     for(const fn of handlers) fn({source:window.parent,data:{type:'aisep:response',seq,value}});
   }};
   async function fetch(path,init) {
@@ -41,6 +42,20 @@ for (const mode of ['frame','direct']) {
     replace([{id:'qty',type:'text'}]);await api.caps();
     await api.command('save',raw);assert.deepEqual(last(),raw);
     assert.equal(calls.length,6);
+  });
+  test(`${mode} does not turn an invalid detail into a list when crossing the JSON bridge`,async()=>{
+    const {api,last,calls}=client(mode);
+    for(const key of ['_id','id']) {
+      for(const value of [undefined,null]) {
+        await api.query('show',{[key]:value});
+        assert.equal(String(last()[key]),String(value));assert.ok(Object.hasOwn(last(),key));
+      }
+    }
+    await api.query('show',new URLSearchParams([['ids','007'],['ids','009'],['label','A&B']]));
+    if(mode==='frame')assert.deepEqual(calls.at(-1).input,[['ids','007'],['ids','009'],['label','A&B']]);
+    else assert.deepEqual(last(),{ids:'009',label:'A&B'});
+    await api.query('show',{id:12,tag:'undefined',label:null});
+    assert.deepEqual(last(),{id:mode==='direct'?'12':12,tag:'undefined'});
   });
   test(`${mode} keeps empty, partial, unsafe and unexpected input invalid for normal runtime validation`,async()=>{
     const {api,last}=client(mode);

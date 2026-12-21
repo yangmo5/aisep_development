@@ -8,7 +8,7 @@ import { createMeter } from '../../../kernel/gen/usage.mjs';
 import { diffRules, previewChange, startTrial, version } from '../../../kernel/gen/change.mjs';
 import { openKernel } from '../../../kernel/runtime/runtime.mjs';
 import { digest, rebuildTrialTables } from '../../../kernel/runtime/storage.mjs';
-import { prototypePage } from '../../../kernel/http.mjs';
+import { prototypePage, queryArgs } from '../../../kernel/http.mjs';
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const basis = spec => spec && ({ revision: spec.number, hash: digest(spec.contract) });
@@ -113,8 +113,9 @@ export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
     if (method === 'caps') return kernel.caps(identity);
     if (method === 'command') return kernel.command(id, identity, input, { idempotencyKey: requestId });
     if (method === 'query') {
-      const { _id, ...params } = input ?? {};
-      return kernel.query(id, identity, params, { id: _id === undefined ? undefined : Number(_id) });
+      const query = spec.contract.queries.find(q => q.id === id);
+      const args = queryArgs(query, new URLSearchParams(input));
+      return kernel.query(id, identity, args.input, { id: args.id });
     }
     if (method !== 'select' || !Number.isSafeInteger(id)) fail('TARGET');
     for (const q of spec.contract.queries.filter(q => q.entity === entity)) {

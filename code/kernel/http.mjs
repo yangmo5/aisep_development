@@ -43,7 +43,7 @@ export function send(response, status, value, type = jsonType, policy = "default
   response.end(type === jsonType ? JSON.stringify(value) : value);
 }
 function fail(response, status, code) { send(response, status, { error: { code } }); }
-function queryArgs(q, params) {
+export function queryArgs(q, params) {
   const input = Object.create(null);
   let id;
   for (const [key, value] of params) {

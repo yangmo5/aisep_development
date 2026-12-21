@@ -88,6 +88,10 @@ test('Studio keeps one project from V1 to V4, isolates drafts, verifies visible 
   assert.deepEqual(rows('teacher-1').map(r => r.status), ['pending']);
   post('teacher-1', '新记录');
   assert.deepEqual(rows('student-1').map(r => r.body), ['新记录']);
+  const detail = input => action('query', { actor:'student-1', id:'feed', input });
+  assert.deepEqual(detail({ id:1 }).rows, []);
+  assert.deepEqual(detail({ _id:2 }).rows, rows('student-1'));
+  assert.equal(detail({ id:1, _id:2 }).code, 'TYPE');
   assert.throws(() => action('reset'), { code: 'CLEAR_CONFIRMATION' });
   action('reset', { confirmed: true });
   assert.equal(rows('teacher-1').length, 0);

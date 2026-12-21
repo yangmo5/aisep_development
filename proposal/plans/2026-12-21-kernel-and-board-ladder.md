@@ -1,6 +1,6 @@
 # AISEP 开发方案 · 一个业务内核，两个出口，用留言板阶梯检验进步
 
-2026-12-21 · 取代 [2026-12-18 开发技术方案](2026-12-18-aisep-v2-development.md) 的开发顺序 · 依据 [完整构想](2026-12-20-aisep-complete-vision.md) 与 [主提案](../2026-12-21-aisep-proposal-v02.md) · 新代码目录 `code/kernel/`，另见 [code/kernel/AGENTS.md](../../code/kernel/AGENTS.md)
+2026-12-21 · 取代 [2026-12-18 开发技术方案](2026-12-18-aisep-v2-development.md) 的开发顺序 · 依据 [完整构想](2026-12-20-aisep-complete-vision.md) 与 [主提案](../2026-12-21-aisep-proposal-v03.md) · 新代码目录 `code/kernel/`，另见 [code/kernel/AGENTS.md](../../code/kernel/AGENTS.md)
 
 ## 0. 一句话
 

@@ -26,7 +26,7 @@ console.log(k.command('approve', t, { id }));
 console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 ```
 
-`openKernel` 默认使用内存库，可传 `filename` 使用独立 SQLite 文件。`now` 可传 UTC 时间字符串或返回该字符串的函数。`using` 在作用域结束时关闭数据库，也可显式调用 `close()`。身份由调用方提供，`actor.id` 是稳定标识，`roles` 由可信宿主分配，`attrs` 是可选属性。目前由调用方提供身份，尚无 HTTP 和登录层。
+`openKernel` 默认使用内存库，可传 `filename` 使用独立 SQLite 文件。`now` 可传 UTC 时间字符串或返回该字符串的函数。`using` 在作用域结束时关闭数据库，也可显式调用 `close()`。身份由调用方提供，`actor.id` 是稳定标识，`roles` 由可信宿主分配，`attrs` 是可选属性。K3 的测试宿主在本地绑定会话，正式登录留给 K7。
 
 ## 读写与回放
 
@@ -43,6 +43,17 @@ console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 - 查询可返回不重复的编号数组或完整投影行数组。内核核对可见集合、字段和值，检查 `order` 声明的顺序，同值时允许算法自定次序。按编号读取在算法筛选后、`limit` 前执行。夹具独立核对置顶与完整排列，通用查询也允许子集。
 - 命令返回一份 `{op, entity, id?, set}` 补丁。新增省略编号，更新和删除必须匹配命令选中的目标。删除可省略 `set`。内核按原事务审计实际写入，核对类型、后置断言和不变量。没有目标的新增命令可从 `modifies` 唯一确定实体时，后置断言能引用 `row`。
 - [每次执行](runtime/extern.mjs)使用独立工作线程和 [VM 模块](runtime/extern-worker.mjs)，线程有资源上限，等待上限为 1 秒。禁用模块导入，未提供宿主函数或环境变量。异常、超时和不合规结果分别返回 `EXTERN_THROW`、`EXTERN_TIMEOUT`、`EXTERN_RESULT`。这是本地测试隔离，未验证为运行任意不可信代码的生产安全边界。同步等待会占用调用线程。
+
+## 在浏览器复验 L2
+
+在 `code/` 运行 `node --test kernel/test/http.test.mjs`。测试通过 Node 的 `createRequire` 查找 Playwright。使用已有安装时，可将 `NODE_PATH` 指向其所在的 `node_modules`，`CHROME_PATH` 指向本机 Chrome。Windows 默认尝试 `C:/Program Files/Google/Chrome/Application/chrome.exe`。浏览器条件不齐时会明确跳过，必须看见 `desktop Chrome runs the L2 flow` 通过才有页面证据。`KERNEL_SCREENSHOTS` 可指向存放截图的现有目录。
+
+- [HTTP 服务](http.mjs)由受信调用方用 `createKernelHttp({ contract, uiFile, actors, filename, now, externDir })` 创建，`await app.listen()` 监听本机随机端口，`app.url()` 返回宿主页地址，结束时 `await app.close()`。测试用 `app.sessionCookie(actor)` 为每个独立的浏览器上下文设置 HttpOnly 会话。服务没有供页面签发身份的接口。
+- `GET /api/caps` 返回本身份的命令、查询和可操作编号。`GET /api/q/:id` 从查询串读取契约参数，`_id` 指定详情。`POST /api/cmd/:id` 接受 JSON 输入。调用方可发送 `Idempotency-Key`。没有有效会话会收到 401，拒绝命令时保留错误码和规则编号。
+- [客户端](client/aisep-client.js)提供 `aisep.caps()`、`aisep.query(id, params)`、`aisep.command(id, input)` 和 `aisep.onChange(fn)`。订阅函数返回取消订阅的函数。当前页面成功提交后通知订阅者，其他页面刷新后读取新状态。沙箱页面通过 `postMessage` 与[宿主](client/host.js)通信，顶层客户端走同源 `fetch`。
+- [手写 L2 页面](test/fixtures/board/ui/index.html)使用内联脚本和样式。宿主装载时检查直接调用的操作编号，注入客户端，按实际内容生成 CSP 哈希。记录元素同时带 `data-aisep-entity`、`data-aisep-id`。静态检查的范围是直接调用，服务端仍逐次核对权限。
+
+在 `code/` 另运行 `node kernel/test/observe-l2.mjs`，使用独立临时 SQLite 库观测 1,000 行下学生乙和老师的 `caps`、`feed`。脚本检查返回的编号和观测前后逐行哈希，不设耗时阈值。结果见 [K3 回执](../../proposal/evidence/2026-12-21-K3/receipt.md)。
 
 ## 对照入口
 

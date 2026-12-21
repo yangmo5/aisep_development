@@ -116,7 +116,7 @@ function candidateGuard(ast, missing, scope) {
   };
 }
 
-export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, now = () => new Date().toISOString() } = {}) {
+export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, inspect = false, now = () => new Date().toISOString() } = {}) {
   const contract = structuredClone(raw);
   const { entities, commands, queries, invariants } = compileContract(contract);
   const sources = loadExterns([...commands, ...queries], externDir);
@@ -168,6 +168,20 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
       if (id !== undefined) typeCheck(Number.isSafeInteger(id) && id > 0, ruleId);
       const ctx = context(q, actor, rawInput);
       return { status: 'ok', rows: visibleRows(q, ctx, id).map(row => project(q, row)) };
+    }));
+  }
+  // Trial comparison only. A detail lookup applies selection before the page
+  // limit. Reuse that exact selection once, exposing no unprojected keys.
+  function readableIds(ruleId, actor) {
+    return attempt(ruleId, () => store.transaction(() => {
+      const q = queries.find(r => r.id === ruleId);
+      if (!q) deny('UNKNOWN', ruleId, 'invalid');
+      if (!authorized(q, actor)) deny('ROLE', ruleId);
+      if (q.input.some(f => f.required && !('default' in f))) return { status:'unmeasured', reason:'filter' };
+      const rows = matchingRows(q, context(q, actor, {}));
+      if (q.input.length) return { status:'unmeasured', reason:'filter' };
+      if (!q.fields.includes('_id')) return { status:'unmeasured', reason:'projection' };
+      return { status:'ok', ids:rows.map(row => row._id) };
     }));
   }
   function relatedContext(q, ctx) {
@@ -308,5 +322,5 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     });
     return structuredClone({ commands: projected, queries: queries.filter(allowed).map(({ id, input }) => ({ id, input })) });
   }
-  return { command, query, caps, ...(scenario && {stateDigest:store.stateDigest}), close: store.close, [Symbol.dispose]: store.close };
+  return { command, query, caps, ...(inspect && {readableIds}), ...(scenario && {stateDigest:store.stateDigest}), close: store.close, [Symbol.dispose]: store.close };
 }

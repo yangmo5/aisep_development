@@ -276,6 +276,20 @@ test('desktop shows permission-only preview effects for the selected person in b
     await actor.selectOption('student-2');assert.equal(await primary.count(),0);
     await page.getByTestId('kernel-discard').click();await frame.getByText('第二条').waitFor();
     assert.deepEqual(writes,['post','post']);assert.equal(replies.length,0);assert.deepEqual(errors,[]);
+    const filter=structuredClone(before), request='增加一个可选的筛选，只看我发的留言。';
+    filter.sources.push({id:'filter',text:request});
+    filter.queries[0].sources.push('filter');
+    filter.queries[0].input=[{id:'mine',type:'boolean',default:false}];
+    filter.queries[0].where=['or',['not',['input','mine']],['eq',['row','_createdBy'],['actor.id']]];
+    filter.scenarios[0].sources.push('filter');
+    replies.push(filter,sample);
+    await input.fill(request);await input.press('Enter');await banner.waitFor();
+    assert.match(await primary.innerText(),/筛选.*未比较/);
+    assert.doesNotMatch(await primary.innerText(),/增加|减少|不变/);
+    await page.locator('#studio-language').selectOption('en');await page.locator('html[lang=en]').waitFor();
+    assert.match(await primary.innerText(),/filters.*not compared/i);
+    await page.getByTestId('kernel-discard').click();await frame.getByText('第二条').waitFor();
+    assert.deepEqual(writes,['post','post']);assert.equal(replies.length,0);assert.deepEqual(errors,[]);
   } catch(e) {
     t.diagnostic(JSON.stringify(errors));t.diagnostic((await page.locator('body').innerText()).slice(-640));throw e;
   } finally { await browser.close();await app.close(); }

@@ -66,6 +66,7 @@ export function beginChange({ dir, level, prior }) {
       const byId = (a,b) => typeof a==='number' ? a-b : a.localeCompare(b);
       for (const by of Object.keys(level.actors)) {
         const reads = draft.visibility.filter(r => r.actor === by);
+        if (reads.some(r => r.unmeasured)) throw new Error('VISIBILITY_UNMEASURED');
         actual[by] = [...new Set(reads.flatMap(r => [...r.added, ...r.removed].map(id=>key(r.entity,id))))].sort(byId);
         expected[by] = step.impact[by].map(name => key(saved.get(name).entity,saved.get(name).id)).sort(byId);
       }

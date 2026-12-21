@@ -128,7 +128,7 @@ test('unmet invariant, gaps and unchanged rules leave no draft or version behind
     [s => { s.invariants[0].check = ['not', ['exists', 'item', ['gt', ['row', 'qty'], 5]]]; }, /INVARIANT/],
     [s => { s.gaps.push({ text: 'unavailable', sources: ['request'] }); }, /GAPS/],
     [s => { s.queries[0].where = example().queries[0].where; }, /NO_BUSINESS_CHANGE/],
-    [s => { s.queries[0].input = [{ id: 'n', type: 'integer', required: true }]; }, /TYPE/],
+    [s => { s.queries[0].input = [{ id: 'n', type: 'integer', required: true, default: 'bad' }]; }, { code: 'CONTRACT' }],
   ]) {
     const candidate = shared();
     mutate(candidate.contract);

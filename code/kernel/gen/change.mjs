@@ -88,18 +88,17 @@ function observations(spec, filename, actors, externDir, now) {
   const { contract, extern } = spec;
   const loaded = loadExterns([...contract.commands, ...contract.queries], externDir);
   if (!isDeepStrictEqual(Object.fromEntries(loaded), extern)) fail('EXTERN_MISMATCH');
-  using kernel = openKernel(contract, { filename, externDir, now });
+  using kernel = openKernel(contract, { filename, externDir, now, inspect:true });
   const reads = new Map(), actions = new Map();
   const targeted = contract.commands.filter(op => op.target);
   const targets = new Map(targeted.map(op => [op.id, op.target]));
   const targetRoles = new Set(targeted.flatMap(op => op.roles));
   for (const [actor, identity] of Object.entries(actors)) {
-    for (const { id: query, entity, fields } of contract.queries) {
-      const read = kernel.query(query, identity);
-      if (read.status !== 'ok' && !(read.status === 'denied' && read.code === 'ROLE')) fail(read.code);
-      if (!fields.includes('_id')) fail('MISSING_RECORD_ID');
-      const ids = (read.rows ?? []).map(r => r._id);
-      reads.set(JSON.stringify([actor, entity, query]), { actor, entity, query, ids });
+    for (const { id: query, entity } of contract.queries) {
+      const read = kernel.readableIds(query, identity);
+      if (read.status !== 'ok' && read.status !== 'unmeasured' && !(read.status === 'denied' && read.code === 'ROLE')) fail(read.code);
+      const scope = read.status === 'unmeasured' ? { unmeasured:read.reason } : { ids:read.ids ?? [] };
+      reads.set(JSON.stringify([actor, entity, query]), { actor, entity, query, ...scope });
     }
     // One guard projection for all target actions, independent of how many
     // lists show the same row. Never exercise an effect to estimate availability.
@@ -141,6 +140,8 @@ function actionImpactOf(old, next) {
 function impactOf(old, next) {
   return [...new Set([...old.keys(), ...next.keys()])].map(key => {
     const { actor, entity, query } = old.get(key) ?? next.get(key);
+    const unmeasured = next.get(key)?.unmeasured ?? old.get(key)?.unmeasured;
+    if (unmeasured) return { actor, entity, query, unmeasured };
     const before = old.get(key)?.ids ?? [], after = next.get(key)?.ids ?? [];
     const had = new Set(before), has = new Set(after);
     return { actor, entity, query, before, after, added: after.filter(id => !had.has(id)), removed: before.filter(id => !has.has(id)) };
@@ -150,15 +151,19 @@ function impactOf(old, next) {
 // Changing which query returns an already-visible row is not a change in who can see it.
 function visibilityOf(impact) {
   const groups = new Map();
-  for (const { actor, entity, before, after } of impact) {
+  for (const { actor, entity, before, after, unmeasured } of impact) {
     const key = JSON.stringify([actor, entity]);
     if (!groups.has(key)) groups.set(key, { actor, entity, before: new Set(), after: new Set() });
     const group = groups.get(key);
+    // An unobserved alternative read can expose the same records as a known
+    // query. A difference in one list is then insufficient to prove a loss.
+    if (unmeasured) { group.unmeasured ??= unmeasured; continue; }
     for (const id of before) group.before.add(id);
     for (const id of after) group.after.add(id);
   }
-  return [...groups.values()].map(({ actor, entity, before, after }) => ({ actor, entity,
-    added: [...after.difference(before)], removed: [...before.difference(after)] }));
+  return [...groups.values()].map(({ actor, entity, before, after, unmeasured }) => unmeasured
+    ? { actor, entity, added:[], removed:[], unmeasured }
+    : { actor, entity, added: [...after.difference(before)], removed: [...before.difference(after)] });
 }
 
 function migrateCopy(filename, contract, actors, now) {

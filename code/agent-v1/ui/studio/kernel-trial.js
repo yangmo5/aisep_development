@@ -143,7 +143,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       const changes = node('div', null, 'kernel-impact-changes');
       changes.setAttribute('aria-live','polite');
       const effects = [ ...actionImpact, ...visibility.map(row=>({ ...row, added:row.added.length, removed:row.removed.length })) ]
-        .filter(row=>row.added || row.removed || row.inputChange);
+        .filter(row=>row.added || row.removed || row.inputChange || row.unmeasured);
       function renderImpact() {
         const own = effects.filter(row=>row.actor===actor.value);
         const rest = effects.filter(row=>row.actor!==actor.value);
@@ -161,7 +161,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
           changes.append(details);
         }
       }
-      function renderEffect({ actor:id, entity, command, added, removed, needsInput, inputChange }) {
+      function renderEffect({ actor:id, entity, command, added, removed, needsInput, inputChange, unmeasured }) {
         const verb = command ? term('commands',command) : tr('查看','view');
         const object = term('entities',entity);
         const delta = [added && tr(`增加 ${added} 条`,`${added} more`), removed && tr(`减少 ${removed} 条`,`${removed} fewer`)].filter(Boolean).join(tr('、',', '));
@@ -169,6 +169,9 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
           : tr(`可见${object}${delta}`,`${delta} visible records (${object})`);
         const line = node('p');
         line.append(node('b',`${titleFor(id)} · ${verb}`));
+        if (unmeasured) line.append(node('span',unmeasured==='filter'
+          ? tr(`${object}需按筛选条件查看，未比较可见条数`, `Visibility for ${object} depends on filters. Counts were not compared.`)
+          : tr(`${object}未显示记录编号，无法逐条比较`, `No record IDs are available to compare ${object}.`)));
         if (delta) line.append(node('span',change));
         if (added && needsInput) line.append(node('small',tr('填好后再判断能否提交','Submission depends on the values you enter')));
         if (inputChange) {

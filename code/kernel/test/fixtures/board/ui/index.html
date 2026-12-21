@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>班级留言板</title>
+<style>
+  :root {
+    font: 16px/1.6 Inter, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    color: #1d293d; background: #f3f5f8;
+  }
+  * { box-sizing: border-box; }
+  body, h1, h2, p { margin: 0; }
+  main { width: min(1040px, 93%); margin: 0 auto; padding: 48px 0; }
+  header, .line, .actions { display: flex; align-items: center; gap: 12px; }
+  header { padding-bottom: 28px; gap: 16px; }
+  .mark { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: #3457ce; color: white; }
+  h1 { font-size: 26px; letter-spacing: .06em; }
+  h2 { font-size: 18px; }
+  header p, .hint, .empty { color: #5c687c; font-size: 14px; }
+  .columns { display: grid; grid-template-columns: 36% 1fr; gap: 24px; align-items: start; }
+  aside, section { background: #fff; border: 1px solid #dfe4ec; border-radius: 10px; }
+  aside { padding: 24px; position: sticky; top: 24px; }
+  label { display: block; font-weight: 600; margin: 16px 0 6px; font-size: 14px; }
+  textarea { resize: vertical; width: 100%; min-height: 144px; padding: 12px; border: 1px solid #bec8d7; border-radius: 6px; font: inherit; color: inherit; }
+  textarea::placeholder { color: #727e92; }
+  .hint { margin: 4px 0 16px; }
+  button { border: 1px solid transparent; border-radius: 6px; padding: 6px 16px; min-height: 36px; background: #3457ce; font-weight: 600; line-height: 1.5; font-family: inherit; font-size: 14px; color: #fff; cursor: pointer; }
+  button:hover { background: #2846b3; }
+  button:disabled { opacity: .55; cursor: wait; }
+  :focus-visible { outline: 2px solid #3457ce; outline-offset: 3px; }
+  button.quiet { background: #fff; color: #3457ce; border-color: #dfe4ec; }
+  button.quiet:hover { background: #edf1ff; }
+  button.remove { color: #b22f43; }
+  button.remove:hover { background: #fff0f2; }
+  #status { color: #236b49; font-size: 14px; margin-top: 12px; }
+  #status:empty { display: none; }
+  #status.error { color: #b22f43; }
+  .line { padding: 18px 24px; justify-content: space-between; }
+  article, .empty { padding: 22px 24px; border-top: 1px solid #e6eaf0; }
+  article p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 17px; margin-bottom: 12px; }
+  .badge { display: inline-block; color: #236b49; background: #edf7f1; font-size: 13px; border-radius: 5px; padding: 3px 9px; margin-right: auto; }
+  .pending { background: #fff5dd; color: #84510d; }
+  .actions button { min-height: 30px; padding: 4px 12px; }
+  .empty { padding-block: 48px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="mark" aria-hidden="true"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 9h8M8 13h5"/></svg></div>
+    <div><h1>班级留言板</h1><p>老师审核通过后，全班同学都能看到留言。</p></div>
+  </header>
+  <div class="columns">
+    <aside hidden>
+      <h2>写留言</h2>
+      <label for="body">正文</label>
+      <textarea id="body" placeholder="想和同学们分享什么？" required></textarea>
+      <p class="hint">审核前，只有你和老师能看到这条留言。</p>
+      <button type="button">发布</button>
+      <p id="status" role="status"></p>
+    </aside>
+    <section aria-labelledby="heading">
+      <div class="line"><h2 id="heading">留言列表</h2><button id="refresh" class="quiet">刷新</button></div>
+      <div id="feed" aria-live="polite"><p class="empty">正在读取留言…</p></div>
+    </section>
+  </div>
+</main>
+<script>
+  const feed = document.querySelector('#feed');
+  const composer = document.querySelector('aside');
+  const publish = composer.querySelector('button');
+  const body = document.querySelector('#body');
+  const statusLine = document.querySelector('#status');
+  const reload = document.querySelector('#refresh');
+  function show(text, error = false) {
+    statusLine.classList.toggle('error', error);
+    statusLine.textContent = text;
+  }
+  function element(tag, text, className = '') {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    node.className = className;
+    return node;
+  }
+  async function submit(button, run, done) {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await run();
+      show(done);
+    } catch {
+      show('操作未完成。请刷新留言列表后重试，正文会保留。', true);
+    } finally { button.disabled = false; }
+  }
+  function render(rows, commands) {
+    feed.replaceChildren();
+    if (!rows.length) feed.append(element('p', '还没有可见的留言，写下第一条吧。', 'empty'));
+    for (const row of rows) {
+      const card = document.createElement('article');
+      card.dataset.aisepEntity = 'message';
+      card.dataset.aisepId = String(row._id);
+      const actions = element('div', '', 'actions');
+      const pending = row.status === 'pending';
+      actions.append(element('span', pending ? '待老师审核' : '已公开', pending ? 'badge pending' : 'badge'));
+      function action(id, label, run, feedback, style) {
+        if (!commands.find(c => c.id === id)?.ids?.includes(row._id)) return;
+        const button = element('button', label, style);
+        button.onclick = () => submit(button, run, feedback);
+        actions.append(button);
+      }
+      action('approve', '通过', () => aisep.command('approve', { id: row._id }), '已通过，全班可见。');
+      action('remove', '删除', () => aisep.command('remove', { id: row._id }), '已删除留言。', 'quiet remove');
+      card.append(element('p', row.body), actions);
+      feed.append(card);
+    }
+  }
+  let revision = 0;
+  async function refresh() {
+    const current = ++revision;
+    reload.disabled = true;
+    try {
+      const { commands, queries } = await aisep.caps();
+      if (!queries.some(q => q.id === 'feed')) throw Error();
+      const { rows } = await aisep.query('feed');
+      if (current !== revision) return;
+      composer.hidden = !commands.some(c => c.id === 'post');
+      render(rows, commands);
+      feed.dataset.ready = 'true';
+    } catch {
+      if (current === revision) feed.replaceChildren(element('p', '无法读取留言。请确认试用身份后刷新。', 'empty'));
+    } finally { if (current === revision) reload.disabled = false; }
+  }
+  publish.onclick = () => {
+    if (!body.reportValidity()) return;
+    const value = body.value;
+    submit(publish, async () => {
+      await aisep.command('post', { body: value });
+      if (body.value === value) body.value = '';
+    }, '已发布，等待老师审核。');
+  };
+  reload.onclick = refresh;
+  aisep.onChange(refresh);
+  refresh();
+</script>
+</body>
+</html>

@@ -31,8 +31,15 @@ function materialize(dir, contract, files) {
 async function checked({ ask, stage, prompt, dir, data, first, check }) {
   let previousOutput, failure;
   for (let retry = 0; retry <= 1; retry++) {
-    const raw = retry === 0 && first !== undefined ? first :
-      await ask(stage, prompt, retry ? { ...data, previousOutput, failure } : data, retry);
+    let raw = first;
+    if (retry || first === undefined) {
+      try { raw = await ask(stage, prompt, retry ? { ...data, previousOutput, failure } : data, retry); }
+      catch (error) {
+        // The first candidate already failed even if a revision could not be obtained.
+        if (retry) error.failedStage = stage;
+        throw error;
+      }
+    }
     const attempts = retry + 1;
     try {
       return { ...check(JSON.parse(raw), attempts), attempts };

@@ -28,7 +28,11 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
     async function openAs(actor) {
       await page.context().addCookies([{ name: 'aisep_session', value: app.sessionCookie(actor).split('=')[1],
         url, httpOnly: true, sameSite: 'Strict' }]);
-      await page.goto(`${url}/`);
+      const [read] = await Promise.all([
+        page.waitForResponse(r => r.url().startsWith(`${url}/api/`) && r.request().method() === 'GET'),
+        page.goto(`${url}/`),
+      ]);
+      assert.equal(read.status(), 200);
       await frame.locator('body').waitFor();
     }
     await openAs(actors[switchFrom]);
@@ -46,6 +50,10 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
     const row = frame.locator(`[data-aisep-entity="${entity}"][data-aisep-id="${result.id}"]`);
     await row.filter({ hasText: text }).waitFor();
     assert.equal(await row.count(), 1);
+    const detail = await page.request.get(`${url}/api/q/${binding.query.id}?_id=${result.id}`);
+    const visible = await detail.json();
+    assert.equal(visible.rows?.length, 1);
+    assert.equal(visible.rows[0][binding.query.field], text);
     assert.deepEqual(errors, []);
     await page.screenshot({ path: join(dir, 'desktop.png') });
     return { passed: true, switchFrom, by, entity, id: result.id, screenshot: 'desktop.png' };

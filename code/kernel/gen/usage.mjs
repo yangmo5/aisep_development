@@ -16,9 +16,15 @@ export function createMeter(dir, simulatedClient) {
   const totals = { product: empty(), binding: empty() };
   let stopped, active = false;
   function summary() {
-    const { product, binding } = totals;
-    return structuredClone({ mode, limits, ...totals, calls: product.calls + binding.calls,
-      tokens: product.tokens + binding.tokens, complete: !product.unknown && !binding.unknown, stopped });
+    const { product, binding } = structuredClone(totals);
+    const complete = !product.unknown && !binding.unknown;
+    const knownTokens = product.tokens + binding.tokens;
+    for (const group of [product, binding]) {
+      group.knownTokens = group.tokens;
+      if (group.unknown) group.tokens = null;
+    }
+    return { mode, limits, product, binding, calls: product.calls + binding.calls,
+      tokens: complete ? knownTokens : null, knownTokens, complete, stopped };
   }
   const forLevel = level => async (stage, instruction, data, retry = 0) => {
     if (stopped) throw failure(stopped);
@@ -63,7 +69,7 @@ export function createMeter(dir, simulatedClient) {
       promptTokens, completionTokens, tokens, finish: result?.finishReason, error });
     if (error) stop(error);
     if (result.toolCalls?.length || (result.finishReason && result.finishReason !== 'stop')) return '';
-    return result.content;
+    return result.content ?? '';
   };
   return { forLevel, summary };
 }

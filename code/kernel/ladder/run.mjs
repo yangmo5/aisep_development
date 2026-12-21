@@ -15,7 +15,7 @@ function empty(out) {
   if (readdirSync(out).length) throw new Error('Output directory must be empty');
 }
 function difference(after, before) {
-  return Object.fromEntries(Object.keys(after).map(key => [key, after[key] - before[key]]));
+  return Object.fromEntries(Object.keys(after).map(key => [key, after[key] === null ? null : after[key] - before[key]]));
 }
 
 export async function runLadder({ out, suite = 'board', to = 'L2', client, smoke = desktop }) {
@@ -55,7 +55,10 @@ export async function runLadder({ out, suite = 'board', to = 'L2', client, smoke
       previous = { contract, extern };
     } catch (e) {
       detail.error = e.code ?? 'RUN_ERROR';
-      if (e.code === 'CONTRACT_INVALID') { detail.contractAccepted = false; detail.contractAttempts = e.attempts; }
+      if (e.code === 'CONTRACT_INVALID' || e.failedStage === 'contract') {
+        detail.contractAccepted = false;
+        detail.contractAttempts = e.attempts ?? 1;
+      }
       if (e.code === 'UI_INVALID') detail.uiAttempts = e.attempts;
       report.stop = detail.error;
     }
@@ -76,7 +79,8 @@ export function assess(runs) {
   const rate = samples.length ? valid / samples.length : null;
   const passed = runs.filter(r => r.highest === 'L2' && r.mode === 'live').length;
   const qualified = runs.length === 3 && runs.every(r => r.mode === 'live' && r.usage.complete);
-  const stop = runs.find(r => r.stop === 'MODEL_NOT_CONFIGURED')?.stop ??
+  const blocked = runs.find(r => r.usage.stopped || ['TOKEN_LIMIT','CALL_LIMIT','MODEL_NOT_CONFIGURED'].includes(r.stop));
+  const stop = blocked?.usage.stopped ?? blocked?.stop ??
     (rate !== null && rate < 0.8 ? 'CONTRACT_RATE_LOW' : undefined);
   return { accepted: qualified && !stop && rate >= 0.8 && passed >= 2, stop, passed, rate, valid, attempted: samples.length, runs };
 }

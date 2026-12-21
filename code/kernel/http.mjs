@@ -32,12 +32,13 @@ function checkRecords(html) {
 }
 
 export function validateUi(contract, html) {
-  if (typeof html !== 'string' || /<link\b|\s(?:src|on\w+)\s*=\s*['"](?:https?:)?\/\//iu.test(html)) {
+  if (typeof html !== 'string' || /<link\b|<[a-z][^>]*\s(?:src|on\w+)\s*=/iu.test(html)) {
     throw new TypeError('Expected self-contained HTML');
   }
   const used = new Set();
   for (const [, attrs, source] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/giu)) {
     if (/\bsrc\s*=/iu.test(attrs)) throw new TypeError('Expected inline script');
+    if (/\[\s*['"`]aisep['"`]\s*\]/u.test(source)) throw new TypeError('Expected a direct UI operation');
     // Skip strings and comments so a sample or a commented call cannot satisfy the check.
     const tokens = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\baisep\b/gu;
     for (const match of source.matchAll(tokens)) {

@@ -94,6 +94,27 @@ async function checked({ ask, stage, prompt, dir, data, first, parse = JSON.pars
   }
 }
 
+// Diagnose the first divergence in each independent scenario. Later outcomes can
+// depend on a failed write. Preserve all assertions and never infer the right answer.
+function replayFailure(report,contract,changes) {
+  const conflicts=[];
+  let first;
+  for(const [i,scenario] of report.scenarios.entries()) {
+    if (scenario.passed) continue;
+    const step=scenario.steps.findIndex(s=>!s.passed);
+    const probe=contract.scenarios[i].steps[step];
+    const key=scenario.id;
+    first ??= {scenario:key,step,...scenario.steps[step]};
+    const origin=changes && !Object.hasOwn(changes,key) ? 'previous' : 'submitted';
+    const path=changes ? `scenarios.${key}.steps[${step}]` : `scenarios[${i}].steps[${step}]`;
+    conflicts.push({key,origin,path,call:probe.command ?? probe.query,...(conflicts.length && scenario.steps[step])});
+  }
+  const reason=conflicts.some(c=>c.origin==='previous')
+    ? 'previous 中的旧自测仍然生效。新编号不会覆盖原编号。若本次原话明确改了预期，按原编号完整更新受影响的自测，保留其余步骤和反例。否则修正规则，不能照抄实测结果。'
+    : '逐项核对原话和各场景的首次分歧，保留所有未改变的约束和反例。';
+  return {...first,conflicts,reason};
+}
+
 export async function generateCandidate({ ask, text, previous, selection, answer, resume, dir, now, sources = [], authoring = 'rdl' }) {
   if (!['rdl','thin'].includes(authoring)) throw problem('AUTHORING_UNKNOWN');
   const thin = authoring === 'thin';
@@ -135,9 +156,8 @@ export async function generateCandidate({ ask, text, previous, selection, answer
     const externDir = materialize(join(dir, `attempt-${attempt}`), contract, extern);
     const report = replay(contract, contract.scenarios, { now, externDir });
     if (!report.passed) {
-      const scenario = report.scenarios.find(s => !s.passed);
-      const step = scenario.steps.findIndex(s => !s.passed);
-      throw problem('REPLAY_FAILED', { diagnostic: { scenario: scenario.id, step, ...scenario.steps[step] } });
+      const diagnostic=replayFailure(report,contract,thin ? raw.scenarios ?? {} : undefined);
+      throw problem('REPLAY_FAILED',{diagnostic});
     }
     const labels = displayLabels(contract, previous?.labels, amendment?.labels, raw?.labels);
     return { contract, extern, report, externDir, ...(labels && {labels}) };

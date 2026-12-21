@@ -256,3 +256,31 @@ test('a revision sees only the editable dialect of the adopted rules and public 
   assert.deepEqual(prior.contract,snapshot);
   assert.deepEqual(current.contract.sources.map(s=>s.text),[text,change]);
 });
+
+test('amending a rule identifies every conflicting inherited scenario by stable key without deleting or editing old probes',async t=>{
+  const first=draft();
+  first.scenarios.existing=structuredClone(first.scenarios.first);
+  const {contract}=await turn(t,first);
+  const before=structuredClone(contract);
+  const {commands,scenarios}=draft();
+  commands.add.guard=commands.add.guard.replace('<= 20','<= 25');
+  scenarios.first.steps[1].expect={status:'ok',id:2};
+  const ask=async(stage,instruction,data,retry)=>{
+    assert.equal(stage,'contract');
+    if (!retry) return JSON.stringify({commands,scenarios:{newName:scenarios.first}});
+    assert.deepEqual(data.failure.conflicts.map(c=>[c.key,c.origin,c.path]),[
+      ['first','previous','scenarios.first.steps[1]'],['existing','previous','scenarios.existing.steps[1]']]);
+    assert.match(data.failure.reason,/原编号/);
+    assert.equal(data.failure.conflicts[0].call,'add');
+    assert.equal(data.failure.expected.code,'GUARD');
+    assert.equal(data.failure.actual.status,'ok');
+    return JSON.stringify({commands,scenarios:{first:scenarios.first,existing:scenarios.first}});
+  };
+  const changed=await turn(t,null,{previous:{contract},text:'Allow up to twenty-five now',ask});
+  assert.equal(changed.attempts,2);
+  assert.ok(changed.report.passed);
+  assert.deepEqual(changed.contract.scenarios.map(s=>s.id),['first','existing']);
+  assert.deepEqual(contract,before);
+  await assert.rejects(turn(t,{commands,scenarios:{newName:scenarios.first}},
+    {previous:{contract},text:'Allow up to twenty-five now'}),{code:'CONTRACT_INVALID'});
+});

@@ -333,3 +333,14 @@ test('gaps are restricted to explicit promises that neither local execution path
   assert.match(contractPrompt, /gaps 仅.{0,12}用户原话明确要求.{0,12}rdl-k\/1 和 extern 都无法在本地实现/u);
   assert.match(contractPrompt, /未要求.{0,10}账号.{0,6}名单维护.{0,12}常规建模假设.{0,10}不得写入 gaps/u);
 });
+
+test('a partial historical seed tells the one revision exactly which columns are missing', async t => {
+  const bad = structuredClone(spec);
+  bad.scenarios[0].initial = { item: [{ _id:1, _createdBy:'a', qty:2 }] };
+  const opts = responses(t, bad, spec);
+  await generateContract(opts);
+  const { failure } = opts.calls[1].data;
+  assert.equal(failure.path, 'first.initial.item[0]');
+  for (const column of ['_rev','_createdAt']) assert.ok(failure.missing.includes(column));
+  assert.match(contractPrompt,/initial.*_id.*_rev.*_createdAt.*_createdBy/);
+});

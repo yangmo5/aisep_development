@@ -162,7 +162,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
       const dir = join(root, randomUUID());
       mkdirSync(dir);
       const ask = meter.forLevel(requestId);
-      const generated = await generateContract({ ask, text, previous: current?.contract, selection, resume, dir });
+      const generated = await generateContract({ ask, text, previous: current && { contract: current.contract, extern: current.extern }, selection, resume, dir });
       if (!generated.contract) {
         state.decisions = generated.decisions;
         turn.status = 'clarification';

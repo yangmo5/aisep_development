@@ -304,3 +304,42 @@ test('an old full-format collision cannot be resolved by simply omitting the con
   await assert.rejects(result,e=>e.code==='EXPECTATION_INVALID' && /不能减少/.test(e.failure));
   assert.equal(revisions.length,0);
 });
+
+test('a leading seed declaration in a compact probe can be moved without losing an assertion or billing a retry',async t=>{
+  const first=compact();
+  first.scenarios[1].steps.unshift({initial:{item:[]}});
+  const {result,calls}=run(t,subject(),first);
+  const {verification:v}=await result;
+  assert.ok(v.aligned);
+  assert.deepEqual(v.scenarios[1].initial,{item:[]});
+  assert.deepEqual(v.scenarios[1].steps,expanded().scenarios[1].steps);
+  assert.equal(calls.length,1);
+});
+
+test('a legacy syntax correction retains the original, independently authored negative checks for strict replay',async t=>{
+  for (const expectedCode of ['TYPE','GUARD']) {
+    const first=expanded();
+    const missing=scenario('absentInput',{actor,command:'create',input:{},expect:refused(expectedCode)},query(actor));
+    missing.steps.unshift({initial:{item:[]}});
+    first.scenarios.push(missing);
+    const {result,calls,dir,revisions}=run(t,subject(),first,expanded());
+    const {verification:v}=await result;
+    assert.equal(calls.length,2);
+    const kept=load(join(dir,'expectations.json')).scenarios.find(s=>s.id==='absentInput');
+    assert.deepEqual(kept.steps,missing.steps.slice(1));
+    assert.deepEqual(kept.initial,{item:[]});
+    assert.equal(v.aligned,expectedCode==='TYPE');
+    assert.equal(revisions.length,expectedCode==='TYPE'?0:1);
+  }
+});
+
+test('neither a mixed call nor repeated, conflicting or late seed blocks may be silently hoisted',async t=>{
+  for (const change of [
+    s=>s.steps.unshift({initial:{},other:1}), s=>s.steps.push({initial:{}}),
+    s=>s.steps.unshift({initial:{}},{initial:{}}), s=>{s.initial={};s.steps.unshift({initial:{}});},
+    s=>{s.steps[0].initial={};},
+  ]) {
+    const p=compact();change(p.scenarios[0]);
+    await assert.rejects(run(t,subject(),p,p).result,{code:'EXPECTATION_INVALID'});
+  }
+});

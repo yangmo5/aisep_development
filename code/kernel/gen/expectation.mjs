@@ -240,20 +240,43 @@ function parse(value,contract,input) {
   return plan;
 }
 
+// A declaration before the first operation has exactly one possible interpretation.
+// Never hoist a later seed, combine two seeds, or discard other keys on that step.
+function hoistSeed(s) {
+  const first=s?.steps?.[0];
+  if (!Array.isArray(s?.steps) || 'initial' in s || !record(first) ||
+    !Object.hasOwn(first,'initial') || Object.keys(first).length!==1) return s;
+  return {...s,initial:first.initial,steps:s.steps.slice(1)};
+}
+
+// Legacy transcripts already have a separate correction. Keep both sets of original
+// probes when a misplaced seed was the only syntax defect. The full union still has to
+// validate and pass strict execution, including all earlier negative outcomes.
+function retainProbes(first,plan,contract,input) {
+  const scenarios=[...plan.scenarios];
+  for (const s of first.scenarios.map(hoistSeed)) {
+    const other=scenarios.find(o=>o.id===s.id);
+    if (other && !isDeepStrictEqual(other,s)) invalid([{path:'$.scenarios',reason:'同一编号的原检查与修正不一致。'}]);
+    if (!other) scenarios.push(s);
+  }
+  return parse({scenarios},contract,input);
+}
+
 async function generate({ ask, dir, contract, input }) {
-  let failure, diagnostics, required;
+  let failure, diagnostics, required, original;
   for (let retry = 0; retry < 2; retry++) {
     const facts=required?.size ? `\n保留原人员编号及以下调用数量（可增加）${JSON.stringify(Object.fromEntries(required))}` : '';
     const prompt = retry ? `${instruction}\n上次公共格式有误。保留全部场景和调用意图，逐处纠正同类错误，重新输出完整 JSON，不得省略步骤。\n${failure}${facts}` : instruction;
-    let raw;
+    let raw, value;
     try {
       raw = await ask('expectation', prompt, structuredClone(input), retry);
-      let value;
       try { value=parseUnique(raw); } catch { invalid([{path:'$',reason:'需要完整的 JSON 对象，键不能重复。'}]); }
       // In older documents malformed inline actors and envelopes may have no stable identity.
       // Still require the original number of recognizable command and query calls.
       if (!retry && Array.isArray(value?.scenarios)) required=coverage(value,input,record(value.actors));
-      const plan=parse(value,contract,input);
+      if (record(value?.actors) && Array.isArray(value.scenarios)) value.scenarios=value.scenarios.map(hoistSeed);
+      let plan=parse(value,contract,input);
+      if (original) plan=retainProbes(original,plan,contract,input);
       if (retry && required?.size) {
         const next=coverage(plan,input,true);
         const missing=[...required].filter(([key,min])=>(next.get(key) ?? 0)<min);
@@ -264,6 +287,7 @@ async function generate({ ask, dir, contract, input }) {
       if (e.code==='OUTPUT_TRUNCATED') diagnostics=[{path:'$',reason:'上次截断，大幅精简输出。'}];
       else if (raw===undefined || !e.diagnostics) throw e;
       else diagnostics=e.diagnostics;
+      if (!retry && !value?.actors && diagnostics.every(d=>d.path?.endsWith('.steps[0].initial'))) original=value;
       failure=e.code==='OUTPUT_TRUNCATED' ? diagnostics[0].reason : String(e);
       save(dir, `expectation-failure-${retry+1}.json`, { failure, diagnostics, previousOutput: raw ?? e.previousOutput });
     }

@@ -267,8 +267,14 @@ export async function generateCandidate({ ask, text, intake = false, conversatio
   return { ...result, decisions, sources:history, revise, ...(refreshUi && {refreshUi}) };
 }
 
+// Studio and the interactive ladder start from a user turn. Direct compilation,
+// archived contract diagnostics and upgrades keep their existing entry point.
+export function generateTurn(options) {
+  return generateContract({...options,intake:true});
+}
+
 export async function generateContract(options) {
-  const candidate = await generateCandidate({ ...options, intake:true });
+  const candidate = await generateCandidate(options);
   if (!candidate.contract || candidate.contract.gaps.length) return candidate;
   const { ask, dir } = options;
   const { decisions, sources, revise, attempts, ...initial } = candidate;

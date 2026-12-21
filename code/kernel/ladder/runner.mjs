@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { generateContract, generateUi } from '../gen/pipeline.mjs';
+import { generateTurn, generateUi } from '../gen/pipeline.mjs';
 import { verificationSummary } from '../gen/expectation.mjs';
 import { createMeter } from '../gen/usage.mjs';
 import { bind } from './bind.mjs';
@@ -43,7 +43,7 @@ export async function runLadder({ out, suite, to, levels:frozen, client, smoke =
     try {
       const change = level.change || level.checks.some(step => step.preview) ? beginChange({ dir, level, prior }) : undefined;
       if (change) detail.checks = change.initial;
-      const generated = await generateContract({ dir, ask, authoring, text: level.say, previous, sources:prior?.verification?.sources, selection: change?.selection,
+      const generated = await generateTurn({ dir, ask, authoring, text: level.say, previous, sources:prior?.verification?.sources, selection: change?.selection,
         answer: questions => { detail.questions = questions.length; return level.answer; } });
       const { contract, extern, externDir, decisions, attempts, labels } = generated;
       detail.contractAttempts = attempts;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname,join } from 'node:path';
 import { readFileSync,existsSync } from 'node:fs';
-import {generateContract} from '../gen/pipeline.mjs';
+import {generateTurn} from '../gen/pipeline.mjs';
 import {tempFile} from './database.mjs';
 
 const text='我们想做个小工具登记物品转交，不要审核。';
@@ -15,7 +15,7 @@ const askFor=(t,values,extra={})=>{
     assert.ok(values.length,'unexpected call');
     return JSON.stringify(values.shift());
   };
-  return {dir,calls,run:()=>generateContract({dir,text,ask,...extra})};
+  return {dir,calls,run:()=>generateTurn({dir,text,ask,...extra})};
 };
 
 test('both authoring modes wait for the person before any technical choices, even if a response also claims readiness',async t=>{

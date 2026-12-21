@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { readJsonFile, writeJsonAtomic } from '../store.mjs';
-import { generateContract, generateUi, materialize } from '../../../kernel/gen/pipeline.mjs';
+import { generateTurn, generateUi, materialize } from '../../../kernel/gen/pipeline.mjs';
 import { exportApplication } from '../../../kernel/export/index.mjs';
 import { verificationSummary } from '../../../kernel/gen/expectation.mjs';
 import { createMeter } from '../../../kernel/gen/usage.mjs';
@@ -248,7 +248,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         return send(kind,instruction,data,retry);
       };
       const inspectPage=(...args)=>{stage('inspectView');return (inspect ?? validateUi)(...args);};
-      const generated = await generateContract({ ask, text, conversation:true, authoring:mode, sources:adoptedSources(current), previous: current && { contract: current.contract, extern: current.extern, ...(current.labels && {labels:current.labels}) }, selection, resume, dir });
+      const generated = await generateTurn({ ask, text, conversation:true, authoring:mode, sources:adoptedSources(current), previous: current && { contract: current.contract, extern: current.extern, ...(current.labels && {labels:current.labels}) }, selection, resume, dir });
       const presentationOnly = generated.presentationOnly === true;
       if (generated.reply) {
         turn.status='answered';

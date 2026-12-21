@@ -1,6 +1,6 @@
 # AISEP 业务内核
 
-[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，完整回归运行 `npm test`。这里的回放只执行契约，Studio 接入和从原话生成见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
+[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。这里的回放只执行契约，Studio 接入和从原话生成见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
 
 ## 跑一份契约
 
@@ -32,7 +32,8 @@ console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 
 - [Schema](runtime/contract.schema.json) 约束结构。[编译器](runtime/contract.mjs) 检查来源、字段、外键、操作引用和表达式类型。表达式用 JSON 标量或前缀数组，例如 `["eq",["row","_createdBy"],["actor.id"]]`。`count`、`exists` 在指定实体上计算条件，`sum` 再给出求和项。聚合内的 `row` 指向当前被统计的记录。
 - `command(id, actor, input, { idempotencyKey })` 成功返回 `{status:'ok', id}`。有目标时返回所选记录编号，否则返回最后插入的编号。同一身份、命令和幂等键重试会复用已提交的结果，参数改变会拒绝。失败返回 `{ status, code, ruleId }`。`modifies` 列出业务字段，新增和删除覆盖整行，包括带默认值的字段。`ensures` 读取写入后状态，全部通过才提交。
-- `query(id, actor, input, { id })` 在同一查询上加编号条件，按可见性过滤，再排序、限量和投影。目标命令须有至少一个授权查询能看到该行。`caps(actor)` 对只需编号的命令逐行试执行并回滚。还需填写参数时标记 `needs-input`，实际提交仍走完整校验。
+- `query(id, actor, input, { id })` 在同一查询上加编号条件，按可见性过滤，再排序、限量和投影。目标命令须有至少一个授权查询能看到该行。
+- `caps(actor)` 提供**守卫级可用性，提交时内核仍完整检查**。一次读取一个快照，同一时刻按角色、目标可见性和 `guard` 在内存中判断。查询型 `extern` 仍限定可见范围。投影不执行命令效果、命令型 `extern`、`ensures` 或不变量。缺少必填参数时标记 `needs-input`。可用 `caps(actor, { ids: [2, 7] })` 仅计算指定编号，空数组不返回可操作编号。该可选参数只用于内核调用。
 - `replay(contract, scenarios, { now })` 每个场景使用独立内存库。可在 `initial` 中提供含系统列的完整初始记录。步骤逐个记录 `expected`、`actual`、`passed`，不改写期望。磁盘库不加载场景初始数据。已有表结构不兼容时停止打开，避免猜测迁移。
 
 ## 执行 extern
@@ -46,14 +47,14 @@ console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 
 ## 在浏览器复验 L2
 
-在 `code/` 运行 `node --test kernel/test/http.test.mjs`。测试通过 Node 的 `createRequire` 查找 Playwright。使用已有安装时，可将 `NODE_PATH` 指向其所在的 `node_modules`，`CHROME_PATH` 指向本机 Chrome。Windows 默认尝试 `C:/Program Files/Google/Chrome/Application/chrome.exe`。浏览器条件不齐时会明确跳过，必须看见 `desktop Chrome runs the L2 flow` 通过才有页面证据。`KERNEL_SCREENSHOTS` 可指向存放截图的现有目录。
+在 `code/` 运行 `npm run test:browser`，串行执行[内核 L2](test/http.browser.mjs)、原型视图和时间关系测试。[HTTP 接口用例](test/http.test.mjs)留在内核测试中。测试通过 Node 的 `createRequire` 查找 Playwright。使用已有安装时，可将 `NODE_PATH` 指向其所在的 `node_modules`，`CHROME_PATH` 指向本机 Chrome。Windows 默认尝试 `C:/Program Files/Google/Chrome/Application/chrome.exe`。浏览器条件不齐时会明确跳过，必须看见 `desktop Chrome runs the L2 flow` 通过才有页面证据。`KERNEL_SCREENSHOTS` 可指向存放截图的现有目录。
 
 - [HTTP 服务](http.mjs)由受信调用方用 `createKernelHttp({ contract, uiFile, actors, filename, now, externDir })` 创建，`await app.listen()` 监听本机随机端口，`app.url()` 返回宿主页地址，结束时 `await app.close()`。测试用 `app.sessionCookie(actor)` 为每个独立的浏览器上下文设置 HttpOnly 会话。服务没有供页面签发身份的接口。
 - `GET /api/caps` 返回本身份的命令、查询和可操作编号。`GET /api/q/:id` 从查询串读取契约参数，`_id` 指定详情。`POST /api/cmd/:id` 接受 JSON 输入。调用方可发送 `Idempotency-Key`。没有有效会话会收到 401，拒绝命令时保留错误码和规则编号。
 - [客户端](client/aisep-client.js)提供 `aisep.caps()`、`aisep.query(id, params)`、`aisep.command(id, input)` 和 `aisep.onChange(fn)`。订阅函数返回取消订阅的函数。当前页面成功提交后通知订阅者，其他页面刷新后读取新状态。沙箱页面通过 `postMessage` 与[宿主](client/host.js)通信，顶层客户端走同源 `fetch`。
 - [手写 L2 页面](test/fixtures/board/ui/index.html)使用内联脚本和样式。宿主装载时检查直接调用的操作编号，注入客户端，按实际内容生成 CSP 哈希。记录元素同时带 `data-aisep-entity`、`data-aisep-id`。静态检查的范围是直接调用，服务端仍逐次核对权限。
 
-在 `code/` 另运行 `node kernel/test/observe-l2.mjs`，使用独立临时 SQLite 库观测 1,000 行下学生乙和老师的 `caps`、`feed`。脚本检查返回的编号和观测前后逐行哈希，不设耗时阈值。结果见 [K3 回执](../../proposal/evidence/2026-12-21-K3/receipt.md)。
+在 `code/` 分别运行 `node kernel/test/observe-l2.mjs 1000` 和 `node kernel/test/observe-l2.mjs 10000`。脚本在独立临时 SQLite 库观测学生乙和老师的 `caps`、`feed`，核对返回编号和观测前后逐行哈希。[耗时测试](test/caps.test.mjs)只要求 1,000 行时老师的内核 `caps` 低于 200 毫秒。见 [K3 基线](../../proposal/evidence/2026-12-21-K3/receipt.md)和[复测回执](../../proposal/evidence/2026-12-21-K3-perf/receipt.md)。
 
 ## 对照入口
 

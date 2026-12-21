@@ -24,6 +24,7 @@ export function verifyDatabase(file) {
 }
 
 export function initialize(file) {
+  if (file === filename && !existsSync(file) && existsSync(join(root,'rehearsals'))) throw new Error('Upgrade pending');
   mkdirSync(dirname(file), { recursive: true });
   if (existsSync(file)) verifyDatabase(file);
   openKernel(contract, { filename:file, externDir }).close();

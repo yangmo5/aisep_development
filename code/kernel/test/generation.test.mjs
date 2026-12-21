@@ -248,6 +248,7 @@ test('validateUi accepts read-only presence checks including the observed typeof
   const page = html.replaceAll('aisep.', 'window.aisep.').replace('async function list() {', `async function list() {
     if (typeof aisep === 'undefined') { return; }
     if (!aisep) return;
+    if (typeof (window.aisep) === 'undefined' || !Boolean(aisep)) return;
     if (typeof window.aisep !== 'undefined' && window.aisep) await window.aisep.caps();
     if (window.aisep && !window.aisep) return;
     if (window.aisep == null || aisep === undefined) return;
@@ -262,7 +263,7 @@ test('presence checks cannot disguise writes, aliasing, destructuring, computed 
     for (const statement of [`${target} = {};`, `if (${target} = {}) {}`, `const api = ${target};`,
       `const api = ${target} || {};`, `const api = ${target}.command;`, `const {query} = ${target};`,
       `typeof ${target}['query'];`, `if (!${target}[key]) {}`, `f(${target});`, `if (f(${target})) {}`,
-      `if (typeof ${target}.query(name)) {}`, `if (!${target}.command('create' + id)) {}`,
+      `if (typeof (${target}).query(name)) {}`, `if (typeof ${target}.query(name)) {}`, `if (!${target}.command('create' + id)) {}`,
       `if (${target}.query(id)) {}`, `${target}.query = () => {};`, `if (${target}?.caps()) {}`]) {
       assert.throws(() => validateUi(spec, html.replace('<script>', `<script>${statement}`)), /operation/i, statement);
     }

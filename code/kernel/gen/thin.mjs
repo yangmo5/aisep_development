@@ -1,4 +1,4 @@
-import { invalid, lowerFormula } from './formula.mjs';
+import { invalid, lowerFormula, printFormula } from './formula.mjs';
 
 const groups = ['entities','commands','queries','invariants','scenarios'];
 const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -45,6 +45,22 @@ function bindTargets(steps, commands) {
     if (!Number.isSafeInteger(id) || id < 1) return step;
     return {...step,expect:{...step.expect,id}};
   });
+}
+
+// One-way authoring projection. No stored source cache can diverge from the executable version.
+export function editableDraft({contract,extern,labels}) {
+  const keyed=(items,convert=v=>v)=>Object.fromEntries(items.map(({id,sources,...item})=>[id,convert(item)]));
+  const result={roles:contract.roles,...(labels && {labels}),...(extern && {extern}),gaps:contract.gaps.map(g=>g.text)};
+  for (const group of groups) result[group]=keyed(contract[group],rule=>{
+    if (rule.fields && group==='entities') rule.fields=keyed(rule.fields);
+    if (rule.input) rule.input=keyed(rule.input);
+    for (const key of ['where','check','guard']) if (own(rule,key)) rule[key]=printFormula(rule[key]);
+    if (rule.ensures) rule.ensures=rule.ensures.map(printFormula);
+    if (rule.effects) rule.effects=rule.effects.map(effect=>effect.set ? {...effect,set:Object.fromEntries(
+      Object.entries(effect.set).map(([key,value])=>[key,printFormula(value)]))} : effect);
+    return rule;
+  });
+  return structuredClone(result);
 }
 
 // Work on a detached candidate. A missing key has no authority to remove a rule, field or prior gap.

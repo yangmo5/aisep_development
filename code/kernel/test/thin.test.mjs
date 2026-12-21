@@ -227,3 +227,32 @@ test('a successful targeted example inherits its explicit input key before repla
   delete value.scenarios.first.steps[0].expect.id;
   await assert.rejects(turn(t,value),e=>e.failure.step===0 && !('id' in e.failure.expected));
 });
+
+
+test('a revision sees only the editable dialect of the adopted rules and public history, including an exact round-trip', async t=>{
+  const value=draft();
+  value.commands.add.guard += " && (actor.hasRole('member') ? [1, 2].includes(1) : false) && !rows.entry.some(r => r.units < 0)";
+  value.labels={entities:{entry:'登记'}};
+  const prior=await turn(t,value), snapshot=structuredClone(prior.contract);
+  const change='Keep the existing behavior.';
+  const current=await turn(t,null,{text:change,previous:{...prior,inspectionNotes:'private'},ask:async(stage,prompt,data,retry)=>{
+    assert.equal(retry,undefined);
+    assert.equal(stage,'contract');
+    assert.equal(data.previous.contract,undefined);
+    assert.equal(data.previous.inspectionNotes,undefined);
+    assert.deepEqual(data.previous.labels,value.labels);
+    assert.deepEqual(data.history,[text]);
+    assert.equal(data.previous.commands.add.id,undefined);
+    assert.equal(data.previous.commands.add.sources,undefined);
+    assert.match(data.previous.commands.add.guard,/Math.floor/);
+    assert.equal(data.previous.entities.entry.fields.units.type,'integer');
+    assert.ok(data.previous.scenarios.first.steps.length);
+    return JSON.stringify(data.previous);
+  }});
+  for(const group of ['entities','commands','queries','scenarios','invariants']) {
+    const clear=items=>items.map(({sources,...item})=>item);
+    assert.deepEqual(clear(current.contract[group]),clear(snapshot[group]),group);
+  }
+  assert.deepEqual(prior.contract,snapshot);
+  assert.deepEqual(current.contract.sources.map(s=>s.text),[text,change]);
+});

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'acorn';
 
 const binary = new Map(Object.entries({
@@ -10,6 +11,43 @@ const reserved = new Set(['actor', 'rows', 'input', 'now', 'Math']);
 
 export function invalid(path, reason, offset) {
   throw Object.assign(new TypeError(reason), { code:'AUTHORING', diagnostic:{ path, reason, offset } });
+}
+
+const infix = new Map([...binary].map(([symbol,op])=>[op,symbol]));
+function rounded(x) {
+  const fraction = ['mod',x,1];
+  return ['sub',['sub',x,fraction],['if',['lt',fraction,0],1,0]];
+}
+
+// Print only the adopted, already typed tree. This view is regenerated at the model
+// boundary and is never stored or evaluated. Aliases follow lexical scopes, not entity ids.
+export function printFormula(ast) {
+  if (!Array.isArray(ast) && typeof ast !== 'string') return ast;
+  function render(tree,depth) {
+    if (!Array.isArray(tree)) return JSON.stringify(tree);
+    const [op,x,y,z]=tree;
+    const show=node=>render(node,depth);
+    const inner=node=>render(node,depth+1);
+    const alias=n=>n===0 ? 'row' : `r${n}`;
+    if (op==='row') return `${alias(depth-(y ?? 0))}.${x}`;
+    if (op==='input') return `input.${x}`;
+    if (op==='actor.id' || op==='now') return op;
+    if (op==='actor.attr' || op==='actor.hasRole') return `${op}(${JSON.stringify(x)})`;
+    if (op==='sub' && x?.[0]==='sub' && y?.[0]==='if' && isDeepStrictEqual(tree,rounded(x[1]))) return `Math.floor(${show(x[1])})`;
+    if (infix.has(op)) return `(${tree.slice(1).map(show).join(` ${infix.get(op)} `)})`;
+    if (op==='if') return `(${show(x)} ? ${show(y)} : ${show(z)})`;
+    if (op==='len') return `${show(x)}.length`;
+    if (op==='not') return `!(${show(x)})`;
+    if (op==='min' || op==='max') return `Math.${op}(${show(x)},${show(y)})`;
+    if (op==='in') return `[${tree.slice(2).map(show).join(',')}].includes(${show(x)})`;
+    const r=alias(depth+1), base=`rows.${x}`;
+    if (op==='exists') return `${base}.some(${r} => ${inner(y)})`;
+    const selected=y===true ? base : `${base}.filter(${r} => ${inner(y)})`;
+    if (op==='count') return `${selected}.length`;
+    if (op==='sum') return `${selected}.reduce((n,${r}) => n + ${inner(z)}, 0)`;
+    invalid('previous',`无法表示运算 ${op}。`);
+  }
+  return render(ast,0);
 }
 
 // Parse, never evaluate. Only the existing typed kernel can run the resulting expression.
@@ -95,8 +133,7 @@ export function lowerFormula(value, path, hasRow = true) {
         if (name(base) === 'Math' && ['min','max'].includes(method) && args.length === 2) return [method,...args.map(child)];
         if (name(base) === 'Math' && method === 'floor' && args.length === 1) {
           // Remainder has the dividend's sign. Truncation alone would round a negative fraction up.
-          const x = child(args[0]), fraction = ['mod',x,1];
-          return ['sub',['sub',x,fraction],['if',['lt',fraction,0],1,0]];
+          return rounded(child(args[0]));
         }
         if (method === 'includes' && base.type === 'ArrayExpression' && args.length === 1 && base.elements.length &&
           base.elements.every(e=>e?.type === 'Literal')) return ['in',child(args[0]),...base.elements.map(child)];

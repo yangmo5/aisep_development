@@ -98,9 +98,10 @@ export async function generateCandidate({ ask, text, previous, selection, answer
   if (!['rdl','thin'].includes(authoring)) throw problem('AUTHORING_UNKNOWN');
   const thin = authoring === 'thin';
   const parse = thin ? parseUnique : JSON.parse;
-  const compile = thin ? (await import('./thin.mjs')).compileDraft : null;
+  const compiler = thin ? await import('./thin.mjs') : null;
   const prompt = thin ? (await import('./thin-prompt.mjs')).thinPrompt : selection || previous ? changePrompt : contractPrompt;
-  const data = { text, previous, ...(selection && { selection }) };
+  const context = thin && previous ? {previous:compiler.editableDraft(previous),history:previous.contract.sources.map(s=>s.text)} : {previous};
+  const data = { text, ...context, ...(selection && { selection }) };
   // The host may persist a validated question card across separate HTTP requests.
   let first = resume ? undefined : await receive(ask, 'contract', prompt, data);
   let decisions = [];
@@ -123,7 +124,7 @@ export async function generateCandidate({ ask, text, previous, selection, answer
   save(dir, 'request.json', { text, decisions, answer: data.answer, selection });
   let submitted;
   function check(raw, attempt, amendment) {
-    const value = thin ? compile(raw,data,amendment) : raw;
+    const value = thin ? compiler.compileDraft(raw,{previous,text,answer:data.answer},amendment) : raw;
     submitted = raw;
     const contract = validateContract(value?.contract ?? value);
     if (!contract.scenarios.length) throw problem('EMPTY_SCENARIOS');

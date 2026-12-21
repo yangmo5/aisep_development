@@ -43,3 +43,20 @@ test('replay rejects unbound operations and invalid initial rows before drawing 
     assert.throws(() => replay(example(), [seeded], { now }));
   }
 });
+
+test('a rejected step is backed by an unchanged full replay state and never exposes that state',()=>{
+  const denied={actor:alice,command:'create',input:{qty:11},expect:{status:'denied',code:'INVARIANT',ruleId:'bound'}};
+  const invalid={actor:alice,command:'create',input:{qty:'3'},expect:{status:'invalid',code:'TYPE',ruleId:'create'}};
+  const spec=example();
+  const scenario={id:'rollback',sources:['request'],steps:[denied,invalid,...scenarios[0].steps]};
+  const out=replay(spec,[scenario],{now});
+  assert.ok(out.passed);
+  const [rollback,bad,create,query]=out.scenarios[0].steps;
+  assert.equal(rollback.unchanged,true);assert.equal(bad.unchanged,true);
+  assert.ok(!('unchanged' in create) && !('unchanged' in query));
+  assert.deepEqual(Object.keys(rollback).sort(),['actual','expected','passed','unchanged']);
+  const wrong={...denied,input:{qty:3}};
+  const result=replay(spec,[{...scenario,steps:[wrong]}],{now});
+  assert.equal(result.scenarios[0].steps[0].unchanged,false);
+  assert.equal(result.passed,false);
+});

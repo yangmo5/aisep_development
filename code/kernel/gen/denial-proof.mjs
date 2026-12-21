@@ -144,7 +144,8 @@ function proveDenial(spec, scenario, index, result, control, now) {
 export function checkLayers(spec, scenario, result, now) {
   if (spec.commands.some(c => c.impl) || spec.queries.some(q => q.impl)) return;
   const revised = structuredClone(scenario), differences=[];
-  for (const [i,{expected,actual,passed}] of result.steps.entries()) {
+  for (const [i,{expected,actual,passed,unchanged}] of result.steps.entries()) {
+    if (unchanged===false) return;
     if (passed) continue;
     const control = denialControl(spec,scenario,i,now);
     if (!control) return;

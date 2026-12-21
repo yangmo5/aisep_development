@@ -889,3 +889,26 @@ test('a shared total and a query limit compare both values without restating the
   assert.match(shared,/整体限制.*在用.*合计.*32.*26/);
   assert.equal(shared.split('合计').length,2);
 });
+
+test('rule evidence is opt-in, role-specific and claims only observable results',t=>{
+  dom(t);
+  const spec=specimen();
+  spec.verification={aligned:true,passed:2,total:2,disagreements:[],actions:[
+    {group:'commands',id:'add',role:'writer',success:2,denied:1,unchanged:1},
+    {group:'queries',id:'mine',role:'writer',visible:3,empty:1,denied:0,transition:true,control:true,separateReaders:true},
+    {group:'commands',id:'add',role:'observer',success:47,denied:0,unchanged:0},
+  ]};
+  const panel=understanding(spec,zh);
+  assert.doesNotMatch(panel.visible,/拒绝后数据未变|可见对照|不同身份/);
+  const buttons=panel.all.filter(e=>e.tagName==='button' && 'aria-expanded' in e.attributes);
+  buttons.find(b=>b.textContent.includes('撰写人') && b.textContent.includes('登记') && !b.textContent.includes('我的登记')).listeners.click();
+  assert.match(panel.visible,/成功 2 次.*拒绝 1 次.*拒绝后数据未变/);
+  assert.doesNotMatch(panel.visible,/成功 47 次/);
+  buttons.find(b=>b.textContent.includes('我的登记')).listeners.click();
+  assert.match(panel.visible,/不同身份.*同一条记录/);
+  assert.match(panel.visible,/可见对照/);
+  spec.verification.actions=[];
+  const noReads=understanding(spec,en);
+  noReads.all.find(e=>e.tagName==='button').listeners.click();
+  assert.match(noReads.visible,/No matching independent check/);
+});

@@ -656,7 +656,24 @@ function disagreementPanel(check, view) {
   return warning;
 }
 
-function ruleItem(row, before, contract, view, chat) {
+function actionEvidence(row,actions,word) {
+  if (!Array.isArray(actions) || !['queries','commands'].includes(row.group)) return;
+  const match=actions.find(a=>a.group===row.group && a.id===row.id && a.role===row.role);
+  if (!match) return word('通过的独立用例中没有对应检查。','No matching independent check in the passing cases.');
+  const parts=[];
+  const {success,visible,empty,denied,unchanged,separateReaders,transition,control}=match;
+  if (success) parts.push(word(`成功 ${success} 次`,`${success} successful`));
+  if (visible) parts.push(word(`读到记录 ${visible} 次`,`${visible} reads with results`));
+  if (empty) parts.push(word(`结果为空 ${empty} 次`,`${empty} empty results`));
+  if (denied) parts.push(word(`拒绝 ${denied} 次`,`${denied} rejected`));
+  if (denied && unchanged===denied) parts.push(word('拒绝后数据未变','Data unchanged after each rejection'));
+  if (separateReaders) parts.push(word('不同身份查看同一条记录，结果有别','Different readers saw different results for one record'));
+  if (transition) parts.push(word('操作前后，同一人对同一条记录的可见性有变化','Visibility changed for the same reader across a write'));
+  if (control) parts.push(word('另有可见对照，前后内容一致','A second visible record stayed the same'));
+  return parts.length ? [word('独立检查','Independent checks'),...parts].join(' · ') : undefined;
+}
+
+function ruleItem(row, before, contract, view, chat, actions) {
   const {word,zh} = view;
   const item=node('div',null,'kernel-rule'+(row.changed?' changed':''));
   const toggle=node('button');
@@ -689,6 +706,8 @@ function ruleItem(row, before, contract, view, chat) {
   }
   if (row.result && (row.changeSummary || row.result!==shortResult || row.unavailable)) evidence.append(node('p',word('结果','Outcome')+' · '+row.result));
   for (const detail of row.details) evidence.append(node('p',detail));
+  const observed=actionEvidence(row,actions,word);
+  if (observed) evidence.append(node('p',observed,'kernel-source'));
   const quotes=new Set((contract.sources ?? []).filter(s=>row.sources?.includes(s.id)).map(s=>s.text));
   for (const text of quotes) evidence.append(node('p',word('依据','Source')+' · '+text,'kernel-source'));
   if (!evidence.children.length) evidence.append(node('p',word('暂无其他依据','No additional sources')));
@@ -814,7 +833,7 @@ function buildCard(spec,tr,old,preview,expandRoles,chat) {
   const hasChanges=entries.some(e=>e.row.changed);
   const rest=[];
   for (const {row,before} of entries) {
-    const item=ruleItem(row,before,contract,view,chat);
+    const item=ruleItem(row,before,contract,view,chat,check?.actions);
     if (hasChanges && !row.changed) rest.push(item);
     else host().append(item);
   }

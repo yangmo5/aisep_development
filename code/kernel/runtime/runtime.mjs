@@ -296,5 +296,5 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     });
     return structuredClone({ commands: projected, queries: queries.filter(allowed).map(({ id, input }) => ({ id, input })) });
   }
-  return { command, query, caps, close: store.close, [Symbol.dispose]: store.close };
+  return { command, query, caps, ...(scenario && {stateDigest:store.stateDigest}), close: store.close, [Symbol.dispose]: store.close };
 }

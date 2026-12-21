@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { generateContract, generateUi } from '../gen/pipeline.mjs';
-import { contractPrompt } from '../gen/prompts.mjs';
+import { contractPrompt, uiPrompt } from '../gen/prompts.mjs';
 import { createMeter } from '../gen/usage.mjs';
 import { replay } from '../runtime/replay.mjs';
 import { tempFile } from './database.mjs';
@@ -34,6 +34,27 @@ function responses(t, ...queue) {
   };
   return { dir: dirname(tempFile(t)), inspect, ask, calls, text, contract: spec };
 }
+
+test('UI instructions keep changeable policy out of labels, hints and the example', () => {
+  const [rules, sample] = uiPrompt.split('图书借阅示例');
+  for (const term of ['中性', '字段标签', '状态名称', '动作按钮', 'placeholder', '页头副标题', '状态标签', '权限范围', '审核流程']) {
+    assert.ok(rules.includes(term), term);
+  }
+  assert.match(sample, /借阅记录/);
+  assert.doesNotMatch(sample, /我的借阅|仅本人|可见|审核/);
+});
+
+test('a changed query projection calls the UI generator and inspects the new HTML', async t => {
+  const previous = { contract: structuredClone(spec), html: '<html>old</html>' };
+  previous.contract.queries[0].fields.pop();
+  const opts = responses(t, html);
+  const result = await generateUi({ ...opts, previous, inspect: async (c, source) => {
+    assert.equal(source, html);
+    return inspect(c, source);
+  } });
+  assert.equal(result.attempts, 1);
+  assert.deepEqual(opts.calls.map(call => call.stage), ['ui']);
+});
 
 test('the unrelated prompt example compiles and its complete scenarios run', () => {
   const c = JSON.parse(readFileSync(new URL('../gen/library.json', import.meta.url), 'utf8'));

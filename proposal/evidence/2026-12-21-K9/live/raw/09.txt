@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>留言板</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">留言板</h1></header>
+<main class="stack">
+  <section class="stack-sm">
+    <label for="content">留言内容</label>
+    <div class="row">
+      <input id="content" name="content" type="text">
+      <button type="button" class="primary" id="post">发布</button>
+    </div>
+  </section>
+  <p role="status" id="tip" class="notice" hidden></p>
+  <h2>留言</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const content = $('content'), post = $('post'), tip = $('tip'), list = $('list');
+
+function showTip(text, tone) {
+  tip.textContent = text;
+  tip.dataset.tone = tone;
+  tip.hidden = false;
+}
+
+function handleError(e) {
+  const rule = '不满足业务规则，请核对条件';
+  const reason = {
+    ROLE: '无权限',
+    GUARD: rule,
+    INVARIANT: rule,
+    ENSURES: rule,
+    TYPE: '输入有误，请修改',
+    TARGET: '目标不可见或不存在，请刷新后重试'
+  };
+  showTip((reason[e.code] || '操作失败，请重试') + '。已保留输入', 'danger');
+}
+
+async function refresh() {
+  let caps;
+  try {
+    caps = await aisep.caps();
+  } catch (e) {
+    handleError(e);
+    return;
+  }
+
+  const commands = caps.commands || [];
+  const queries = caps.queries || [];
+  const canPost = commands.some(c => c.id === 'postMessage');
+  post.disabled = !canPost;
+
+  list.replaceChildren();
+
+  if (!queries.some(q => q.id === 'messages')) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '暂无可显示的留言';
+    list.append(li);
+    return;
+  }
+
+  let rows;
+  try {
+    const result = await aisep.query('messages', {});
+    rows = result.rows || [];
+  } catch (e) {
+    handleError(e);
+    return;
+  }
+
+  if (!rows.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '暂无留言';
+    list.append(li);
+    return;
+  }
+
+  const deleteCmd = commands.find(c => c.id === 'deleteMessage');
+
+  for (const row of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'message';
+    li.dataset.aisepId = String(row._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+    const title = document.createElement('div');
+    title.className = 'item-title';
+    title.textContent = row.content;
+    main.append(title);
+    li.append(main);
+
+    if (deleteCmd && Array.isArray(deleteCmd.ids) && deleteCmd.ids.includes(row._id)) {
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = '删除';
+      btn.addEventListener('click', () => run(
+        () => aisep.command('deleteMessage', { messageId: row._id }),
+        '已删除'
+      ));
+      actions.append(btn);
+      li.append(actions);
+    }
+
+    list.append(li);
+  }
+}
+
+async function run(action, okText) {
+  try {
+    await action();
+    showTip(okText, 'ok');
+  } catch (e) {
+    handleError(e);
+    return;
+  }
+  await refresh();
+}
+
+post.addEventListener('click', () => run(async () => {
+  await aisep.command('postMessage', { content: content.value });
+  content.value = '';
+}, '已发布'));
+
+refresh();
+</script>
+</body>
+</html>

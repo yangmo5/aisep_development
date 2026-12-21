@@ -1,0 +1,613 @@
+{
+  "scenarios": [
+    {
+      "id": "sc01_student_post_pending_visibility",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": {"id": "stu_author", "roles": ["student"]},
+          "command": "postMessage",
+          "input": {"content": "待审留言"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu_author", "roles": ["student"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "待审留言", "approved": false}]
+          }
+        },
+        {
+          "actor": {"id": "stu_author", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "stu_peer", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "teacher_reviewer", "roles": ["teacher"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "teacher_reviewer", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "待审留言", "approved": false}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc02_approval_visibility_transition",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": {"id": "stu_author", "roles": ["student"]},
+          "command": "postMessage",
+          "input": {"content": "待审后公开"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu_peer", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "teacher_reviewer", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "待审后公开", "approved": false}]
+          }
+        },
+        {
+          "actor": {"id": "teacher_reviewer", "roles": ["teacher"]},
+          "command": "approveMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu_peer", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "待审后公开"}]
+          }
+        },
+        {
+          "actor": {"id": "stu_author", "roles": ["student"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "待审后公开", "approved": true}]
+          }
+        },
+        {
+          "actor": {"id": "stu_peer", "roles": ["student"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "teacher_reviewer", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "teacher_reviewer", "roles": ["teacher"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "待审后公开"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc03_teacher_post_pending",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": {"id": "teacher_author", "roles": ["teacher"]},
+          "command": "postMessage",
+          "input": {"content": "老师留言"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "teacher_author", "roles": ["teacher"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "老师留言", "approved": false}]
+          }
+        },
+        {
+          "actor": {"id": "stu_reader", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "teacher_author", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "老师留言", "approved": false}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc04_nonmember_all_denied",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {
+          "actor": {"id": "outsider", "roles": ["nonmember"]},
+          "command": "postMessage",
+          "input": {"content": "越权留言"},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "postMessage"}
+        },
+        {
+          "actor": {"id": "outsider", "roles": ["nonmember"]},
+          "command": "approveMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approveMessage"}
+        },
+        {
+          "actor": {"id": "outsider", "roles": ["nonmember"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "outsider", "roles": ["nonmember"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "messages"}
+        },
+        {
+          "actor": {"id": "outsider", "roles": ["nonmember"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "ownMessages"}
+        },
+        {
+          "actor": {"id": "outsider", "roles": ["nonmember"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "pendingMessages"}
+        },
+        {
+          "actor": {"id": "teacher_checker", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "sc05_invalid_input_checked_before_role",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": {"id": "outsider", "roles": ["nonmember"]},
+          "command": "postMessage",
+          "input": {},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "postMessage"}
+        },
+        {
+          "actor": {"id": "teacher_checker", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "sc06_student_cannot_approve",
+      "sources": ["s6"],
+      "initial": {
+        "message": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "stu_author",
+            "content": "等待老师审批",
+            "approved": false
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "stu_author", "roles": ["student"]},
+          "command": "approveMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approveMessage"}
+        },
+        {
+          "actor": {"id": "teacher_reviewer", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "等待老师审批", "approved": false}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc07_approve_missing_target",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": {"id": "teacher_reviewer", "roles": ["teacher"]},
+          "command": "approveMessage",
+          "input": {"messageId": 99},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "approveMessage"}
+        },
+        {
+          "actor": {"id": "teacher_reviewer", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "sc08_author_delete_own_approved",
+      "sources": ["s5"],
+      "initial": {
+        "message": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "stu_author",
+            "content": "已公开留言",
+            "approved": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "stu_peer", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "已公开留言"}]
+          }
+        },
+        {
+          "actor": {"id": "stu_author", "roles": ["student"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu_peer", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "stu_author", "roles": ["student"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "sc09_student_cannot_delete_peer_approved",
+      "sources": ["s5"],
+      "initial": {
+        "message": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "stu_author",
+            "content": "同学的留言",
+            "approved": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "stu_other", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "同学的留言"}]
+          }
+        },
+        {
+          "actor": {"id": "stu_other", "roles": ["student"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "stu_other", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "同学的留言"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc10_teacher_cannot_delete_peer_approved",
+      "sources": ["s5", "s6"],
+      "initial": {
+        "message": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "stu_author",
+            "content": "学生留言",
+            "approved": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "teacher_other", "roles": ["teacher"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "学生留言"}]
+          }
+        },
+        {
+          "actor": {"id": "teacher_other", "roles": ["teacher"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "teacher_other", "roles": ["teacher"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "学生留言"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc11_student_cannot_target_peer_pending_delete",
+      "sources": ["s5", "s6"],
+      "initial": {
+        "message": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "stu_author",
+            "content": "他人的待审留言",
+            "approved": false
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "stu_other", "roles": ["student"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "stu_author", "roles": ["student"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "他人的待审留言", "approved": false}]
+          }
+        },
+        {
+          "actor": {"id": "teacher_reviewer", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "他人的待审留言", "approved": false}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc12_author_delete_own_pending",
+      "sources": ["s5", "s6"],
+      "initial": {
+        "message": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "stu_author",
+            "content": "自行撤回的待审留言",
+            "approved": false
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "stu_author", "roles": ["student"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu_author", "roles": ["student"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "teacher_reviewer", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "sc13_teacher_cannot_delete_other_pending",
+      "sources": ["s5", "s6"],
+      "initial": {
+        "message": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "stu_author",
+            "content": "老师可见的待审留言",
+            "approved": false
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "teacher_other", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "老师可见的待审留言", "approved": false}]
+          }
+        },
+        {
+          "actor": {"id": "teacher_other", "roles": ["teacher"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "teacher_other", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "老师可见的待审留言", "approved": false}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc14_teacher_author_delete_own",
+      "sources": ["s5", "s6"],
+      "initial": {
+        "message": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "teacher_author",
+            "content": "老师自己的公开留言",
+            "approved": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "stu_reader", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "老师自己的公开留言"}]
+          }
+        },
+        {
+          "actor": {"id": "teacher_author", "roles": ["teacher"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "stu_reader", "roles": ["student"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "teacher_author", "roles": ["teacher"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "sc15_student_cannot_list_pending",
+      "sources": ["s6"],
+      "initial": {
+        "message": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "stu_author",
+            "content": "待审列表权限",
+            "approved": false
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "stu_author", "roles": ["student"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "pendingMessages"}
+        },
+        {
+          "actor": {"id": "stu_author", "roles": ["student"]},
+          "query": "ownMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "待审列表权限", "approved": false}]
+          }
+        },
+        {
+          "actor": {"id": "teacher_reviewer", "roles": ["teacher"]},
+          "query": "pendingMessages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "待审列表权限", "approved": false}]
+          }
+        }
+      ]
+    }
+  ]
+}

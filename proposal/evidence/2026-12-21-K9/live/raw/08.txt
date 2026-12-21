@@ -1,0 +1,254 @@
+{
+  "scenarios": [
+    {
+      "id": "postThenReadOwn",
+      "sources": ["s4", "s5"],
+      "steps": [
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "command": "postMessage",
+          "input": {"content": "hello class"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "hello class"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "otherMemberImmediatelySees",
+      "sources": ["s4", "s5"],
+      "steps": [
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "command": "postMessage",
+          "input": {"content": "class notice"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "u2", "roles": ["user"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "class notice"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "authorDeletesOwnAndGone",
+      "sources": ["s4", "s5"],
+      "steps": [
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "command": "postMessage",
+          "input": {"content": "to delete"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "u2", "roles": ["user"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "to delete"}]
+          }
+        },
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "u2", "roles": ["user"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "deleteMessage"
+          }
+        },
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "otherMemberCannotDelete",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "command": "postMessage",
+          "input": {"content": "owned by u1"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "u2", "roles": ["user"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "deleteMessage"
+          }
+        },
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "owned by u1"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "nonmemberCannotPost",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "n1", "roles": ["nonmember"]},
+          "command": "postMessage",
+          "input": {"content": "outsider message"},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "postMessage"
+          }
+        },
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "nonmemberCannotRead",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "command": "postMessage",
+          "input": {"content": "class only"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "n1", "roles": ["nonmember"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "messages"
+          }
+        },
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "class only"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "nonmemberDeleteDeniedByRole",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "command": "postMessage",
+          "input": {"content": "protected"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "n1", "roles": ["nonmember"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "deleteMessage"
+          }
+        },
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "query": "messages",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "content": "protected"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "deleteMissingTarget",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 99},
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "deleteMessage"
+          }
+        },
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "missingContentInvalidBeforeRole",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "n1", "roles": ["nonmember"]},
+          "command": "postMessage",
+          "input": {},
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "postMessage"
+          }
+        },
+        {
+          "actor": {"id": "u1", "roles": ["user"]},
+          "query": "messages",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,262 @@
+这是一个可直接运行的留言板HTML代码，您可以用它来发布和删除留言，操作结果会即时显示在页面中。
+```html
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>班级留言板</title>
+<style>
+body{font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;margin:0;background:#f5f6f8;color:#1c2330}
+main{max-width:680px;margin:0 auto;padding:20px}
+h1{font-size:20px;margin:0 0 12px}
+section{background:#fff;border:1px solid #dfe3ea;border-radius:8px;padding:14px;margin-bottom:14px}
+h2{font-size:15px;margin:0 0 10px}
+label{display:block;font-size:13px;color:#5a6475;margin-bottom:6px}
+textarea,select{width:100%;box-sizing:border-box;font:inherit;padding:8px;border:1px solid #c8cfdb;border-radius:6px;background:#fff;color:inherit}
+textarea{resize:vertical;min-height:70px}
+button{font:inherit;padding:8px 14px;border:0;border-radius:6px;background:#2f6fed;color:#fff;cursor:pointer;margin-top:10px}
+button:hover{background:#275ecb}
+button:disabled{background:#9fb4de;cursor:default}
+#refreshBtn{background:#eef1f7;color:#2f6fed;margin:0 0 10px}
+#refreshBtn:hover{background:#e2e7f2}
+#deleteBtn{background:#c0392b}
+#deleteBtn:hover{background:#a53125}
+#messages{list-style:none;padding:0;margin:0}
+#messages li{border-bottom:1px solid #eef0f4;padding:8px 0;display:flex;gap:10px;align-items:flex-start}
+#messages li:last-child{border-bottom:0}
+.mid{flex:0 0 auto;font-size:12px;color:#8a93a3;font-variant-numeric:tabular-nums;padding-top:2px}
+.mtext{white-space:pre-wrap;word-break:break-word;flex:1}
+#notice{margin:0 0 12px;padding:10px 12px;border-radius:6px;font-size:14px;display:none}
+#notice.ok{display:block;background:#e8f5ec;color:#1e6b38;border:1px solid #bfe0cb}
+#notice.err{display:block;background:#fdeceb;color:#a1261b;border:1px solid #f3c5c0}
+.hint{font-size:13px;color:#8a93a3;margin:6px 0 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>班级留言板</h1>
+  <p id="notice" role="status" aria-live="polite"></p>
+
+  <section id="listSection">
+    <h2>留言列表</h2>
+    <button id="refreshBtn" type="button">刷新列表</button>
+    <ul id="messages"></ul>
+    <p id="emptyHint" class="hint" hidden>暂无留言。</p>
+    <p id="listHint" class="hint" hidden>当前身份无法查看留言。</p>
+  </section>
+
+  <section id="postSection">
+    <h2>发布留言</h2>
+    <label for="content">留言内容（必填，最多 2000 字）</label>
+    <textarea id="content" name="content" rows="3" maxlength="2000" required placeholder="写下你的留言…"></textarea>
+    <button id="postBtn" type="button">发布留言</button>
+    <p id="postHint" class="hint" hidden>当前身份不能发布留言。</p>
+  </section>
+
+  <section id="deleteSection">
+    <h2>删除我的留言</h2>
+    <label for="messageId">选择要删除的留言编号</label>
+    <select id="messageId" name="messageId" required></select>
+    <button id="deleteBtn" type="button">删除所选留言</button>
+    <p id="deleteHint" class="hint" hidden>当前身份不能删除留言。</p>
+  </section>
+</main>
+<script>
+(function(){
+  var notice = document.getElementById('notice');
+  var messages = document.getElementById('messages');
+  var emptyHint = document.getElementById('emptyHint');
+  var listHint = document.getElementById('listHint');
+  var refreshBtn = document.getElementById('refreshBtn');
+  var contentEl = document.getElementById('content');
+  var postBtn = document.getElementById('postBtn');
+  var postHint = document.getElementById('postHint');
+  var messageIdEl = document.getElementById('messageId');
+  var deleteBtn = document.getElementById('deleteBtn');
+  var deleteHint = document.getElementById('deleteHint');
+
+  var queryAvailable = false;
+  var busy = false;
+
+  function setNotice(text, kind){
+    notice.textContent = text;
+    notice.className = kind || '';
+  }
+
+  function errText(err){
+    var code = err && err.code ? String(err.code) : 'ERROR';
+    var rule = err && err.ruleId ? '（规则：' + String(err.ruleId) + '）' : '';
+    return code + rule;
+  }
+
+  function recovery(code){
+    switch(String(code)){
+      case 'ROLE':
+        return '恢复办法：当前身份无权执行此操作，请改用班级成员账号登录后再试。';
+      case 'GUARD':
+        return '恢复办法：留言内容不能为空，且只能删除自己发布的留言，请修改后重试。';
+      case 'TARGET':
+        return '恢复办法：该留言已不存在，请点击“刷新列表”后重新选择编号。';
+      case 'TYPE':
+        return '恢复办法：留言内容需为文本，请重新输入后提交。';
+      default:
+        return '恢复办法：请检查输入内容，刷新列表后重试。';
+    }
+  }
+
+  function avail(c){
+    if(!c) return false;
+    var a = c.availability;
+    if(a === undefined || a === null || a === true) return true;
+    if(a === false) return false;
+    var s = String(a).toLowerCase();
+    return !(s === 'unavailable' || s === 'denied' || s === 'no' || s === 'false' || s === 'none');
+  }
+
+  function renderMessages(rows){
+    messages.textContent = '';
+    messageIdEl.textContent = '';
+    var prev = messageIdEl.value;
+    for(var i = 0; i < rows.length; i++){
+      var row = rows[i];
+      var li = document.createElement('li');
+      li.dataset.aisepEntity = 'message';
+      li.dataset.aisepId = String(row._id);
+      var idSpan = document.createElement('span');
+      idSpan.className = 'mid';
+      idSpan.textContent = '#' + String(row._id);
+      var body = document.createElement('span');
+      body.className = 'mtext';
+      body.textContent = row.content == null ? '' : String(row.content);
+      li.appendChild(idSpan);
+      li.appendChild(body);
+      messages.appendChild(li);
+
+      var opt = document.createElement('option');
+      opt.value = String(row._id);
+      opt.textContent = '#' + String(row._id);
+      messageIdEl.appendChild(opt);
+    }
+    if(prev){
+      for(var j = 0; j < messageIdEl.options.length; j++){
+        if(messageIdEl.options[j].value === prev){ messageIdEl.value = prev; break; }
+      }
+    }
+    emptyHint.hidden = rows.length > 0;
+  }
+
+  async function refresh(silent){
+    if(!queryAvailable) return;
+    try{
+      var res = await aisep.query('messages', {});
+      renderMessages(res && res.rows ? res.rows : []);
+      if(!silent) setNotice('留言列表已刷新。', 'ok');
+    }catch(err){
+      renderMessages([]);
+      emptyHint.hidden = true;
+      setNotice('无法读取留言：' + errText(err) + '。' + recovery(err && err.code), 'err');
+    }
+  }
+
+  refreshBtn.addEventListener('click', function(){
+    refresh(false);
+  });
+
+  postBtn.addEventListener('click', async function(){
+    if(busy) return;
+    busy = true;
+    postBtn.disabled = true;
+    var value = contentEl.value;
+    try{
+      var res = await aisep.command('postMessage', {content: value});
+      contentEl.value = '';
+      setNotice('发布成功，留言编号 #' + String(res && res.id) + '。', 'ok');
+      await refresh(true);
+    }catch(err){
+      setNotice('发布失败：' + errText(err) + '。' + recovery(err && err.code), 'err');
+    }finally{
+      busy = false;
+      postBtn.disabled = false;
+    }
+  });
+
+  deleteBtn.addEventListener('click', async function(){
+    if(busy) return;
+    var raw = messageIdEl.value;
+    if(!raw){
+      setNotice('删除失败：尚未选择留言编号。恢复办法：请先在列表中选择一条留言。', 'err');
+      return;
+    }
+    busy = true;
+    deleteBtn.disabled = true;
+    var messageId = /^\d+$/.test(raw) ? Number(raw) : raw;
+    try{
+      await aisep.command('deleteMessage', {messageId: messageId});
+      setNotice('已删除留言 #' + raw + '。', 'ok');
+      await refresh(true);
+    }catch(err){
+      setNotice('删除失败：' + errText(err) + '。' + recovery(err && err.code), 'err');
+    }finally{
+      busy = false;
+      deleteBtn.disabled = false;
+    }
+  });
+
+  async function init(){
+    try{
+      var caps = await aisep.caps();
+      var cmds = (caps && caps.commands) ? caps.commands : [];
+      var qs = (caps && caps.queries) ? caps.queries : [];
+      var post = null, del = null, q = null;
+      for(var i = 0; i < cmds.length; i++){
+        if(cmds[i].id === 'postMessage') post = cmds[i];
+        if(cmds[i].id === 'deleteMessage') del = cmds[i];
+      }
+      for(var k = 0; k < qs.length; k++){
+        if(qs[k].id === 'messages') q = qs[k];
+      }
+
+      queryAvailable = avail(q);
+      var canPost = avail(post);
+      var canDelete = avail(del);
+
+      refreshBtn.hidden = !queryAvailable;
+      listHint.hidden = queryAvailable;
+      emptyHint.hidden = !queryAvailable;
+
+      postBtn.hidden = !canPost;
+      postHint.hidden = canPost;
+      if(!canPost){
+        var pl = document.getElementById('postSection');
+        pl.hidden = false;
+      }
+
+      deleteBtn.hidden = !canDelete;
+      deleteHint.hidden = canDelete;
+
+      if(queryAvailable){
+        await refresh(true);
+      }
+    }catch(err){
+      setNotice('初始化失败：' + errText(err) + '。恢复办法：请刷新页面重试。', 'err');
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
+```
+### 留言板玩法与交互细节
+
+这页面把发布、查看和删除都做成了轻量的即时操作。
+
+- **发布留言**：在文本框输入内容（必填，最多2000字），点击“发布留言”，成功后列表自动刷新，新留言立即出现。
+- **查看留言**：列表区域展示所有留言，每条显示编号和内容，点击“刷新列表”可手动获取最新数据。
+- **删除自己的留言**：在“选择要删除的留言编号”下拉框中选择一条，点击“删除所选留言”，成功后列表也会自动刷新。
+- **身份权限**：页面会按当前身份自动禁用不可用的操作按钮，并提示原因，比如非成员不能发布或删除。
+---
+
+**优化建议：**如需调整留言字数上限，可以修改输入框和脚本中的2000数值。

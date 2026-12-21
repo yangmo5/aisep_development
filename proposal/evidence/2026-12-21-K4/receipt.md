@@ -1,8 +1,69 @@
 # K4 生成与阶梯回执 · 2026-12-21
 
-**第二批未达[方案第 5 节](../../plans/2026-12-21-kernel-and-board-ladder.md#5-任务卡按顺序交给-codex)标准，停在 `kernel/K4`。** [第二批汇总](live-2/summary.json)显示，连续通过 L0–L2 **0/3**，要求至少 2/3。首次契约通过率（含至多一次修复）为 **5/5（100%）**，要求至少 80%。用量完整。未合入或推送 `main`，未进入 K5。
+**第三批未达[方案第 5 节](../../plans/2026-12-21-kernel-and-board-ladder.md#5-任务卡按顺序交给-codex)标准。** 三轮中 0 轮连续通过 L0–L2，门槛为 2 轮。首次契约含一次修复通过 5/5（100%），用量完整。第 1、2 轮在评测绑定停止，第 3 轮在界面静态检查停止。保留 `kernel/K4`，未合入或推送 `main`，未进入 K5。
+
+| 真实批次 | 连续通过 L0–L2 | 首次契约通过率（含一次修复） | 产品次数 / token | 评测绑定次数 / token | 主要停止位置 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [第一批 `live`](live/summary.json) | 0/3 | 无样本 | 3 / 12,017 | 0 / 0 | 三轮 L0 问题来源 |
+| [第二批 `live-2`](live-2/summary.json) | 0/3 | 5/5（100%） | 15 / 160,217 | 3 / 6,759 | L0 问题覆盖、L1 界面截断及判空 |
+| [第三批 `live-3`](live-3/summary.json) | 0/3 | 5/5（100%） | 19 / 109,470 | 4 / 12,329 | L0 按钮绑定、L1 班外人员绑定及方法判空 |
+
+## 第三批 `live-3` · 纯 HTML 与澄清顺序
+
+在 `kernel/K4` 先提交回归测试 `7313ce6`，再提交实现 `1115fad` 和补充测试 `e9850a1`。在 `code/` 依次完成下方三套回归后，从仓库根目录运行以下命令。`live-3` 由运行器新建，三轮均从空项目开始，退出码 1。三批独立计分。未改[冻结话术、答题意图与检查](../../../code/kernel/ladder/board/levels.json)、[计分规则](../../../code/kernel/ladder/run.mjs#L77)、评测绑定、浏览器脚本或每轮 20 次调用和 400,000 token 总预算。
+
+```powershell
+node code/kernel/ladder/run.mjs --suite board --to L2 --runs 3 --out proposal/evidence/2026-12-21-K4/live-3
+```
+
+| 轮次及级别 | 题数 | 契约 | 界面 | 独立检查 | 桌面浏览器 | 结果 |
+| --- | ---: | --- | --- | --- | --- | --- |
+| [1 · L0](live-3/run-1/summary.json) | 2 | 通过（1 次） | 通过（2 次） | 未执行（共 6 条） | 未执行 | `BINDING_INVALID` |
+| [2 · L0](live-3/run-2/summary.json) | 2 | 通过（1 次） | 通过（2 次） | [6/6](live-3/run-2/L0/checks.json) | 通过 | 通过 |
+| [2 · L1](live-3/run-2/summary.json) | 0 | 通过（1 次） | 通过（2 次） | 未执行（共 9 条） | 未执行 | `BINDING_INVALID` |
+| [3 · L0](live-3/run-3/summary.json) | 2 | 通过（2 次） | 通过（2 次） | [6/6](live-3/run-3/L0/checks.json) | 通过 | 通过 |
+| [3 · L1](live-3/run-3/summary.json) | 0 | 通过（1 次） | 失败（2 次） | 未执行（共 9 条） | 未执行 | `UI_INVALID` |
+
+三轮首句都先问写入资格，再问可见对象和条件，见[第 1 轮](live-3/run-1/raw/01.txt)、[第 2 轮](live-3/run-2/raw/01.txt)、[第 3 轮](live-3/run-3/raw/01.txt)。5 份契约中 4 份首稿通过，1 份修复后通过。第 2、3 轮各通过 L0 的 6 条检查及 1440×900 Chrome 操作，截图均可见编号 1 的“下午见”。两轮进入 L1，但都在操作检查前停止。三轮均未进入 L2，17 条检查与浏览器未测。仅凭契约自测无法确认这些行为。
+
+### 第三批失败与证据
+
+以下调用编号按各轮 `usage.jsonl` 从 1 开始。前置校验失败时标明具体字段，未执行的冻结操作没有实测结果。
+
+- **第 1 轮 L0，第 5 次调用，浏览器动作的 `button` 绑定。** [修复后的界面第 78–81 行](live-3/run-1/raw/04.txt#L78)用脚本创建按钮并设置“发布留言”。[绑定器第 26 行](../../../code/kernel/ladder/bind.mjs#L26)只提取静态 `<button>` 标签，复核得到空控件列表。[绑定原文](live-3/run-1/raw/05.txt)准确引用了两道题，却返回 `button: null` 并报告歧义，触发 [`BINDING_INVALID`](live-3/run-1/L0/bindings.json)。L0 第 1–6 条与浏览器均未执行，L1 未进入。
+- **第 2 轮 L1，第 9 次调用，`x:list` 和 `x:detail` 绑定，涉及冻结第 5、6 条。** [绑定原文](live-3/run-2/raw/09.txt)选了 `x=guest`，又将这两项列入 `ambiguous`，触发 [`BINDING_INVALID`](live-3/run-2/L1/bindings.json)。[第 6 次契约原文](live-3/run-2/raw/06.txt)只给 `member` 查询权限。[自测](live-3/run-2/L1/replay.json)已验证 `guest` 列表查询因 `ROLE` 被拒。[独立检查第 46 行](../../../code/kernel/ladder/checks.mjs#L46)允许班外查询得到 `ROLE` 拒绝，但[绑定器第 32 行](../../../code/kernel/ladder/bind.mjs#L32)先拒绝了歧义。第 1–9 条及浏览器均未执行，不能据此断言权限检查通过或失败。
+- **第 3 轮 L1，第 9 次调用，第 2 次界面检查。** [修复原文第 187 行](live-3/run-3/raw/09.txt#L187)有 `typeof aisep==='undefined'||!aisep||!aisep.caps`。[静态校验](../../../code/kernel/http.mjs#L34)仍将只读方法判空 `!aisep.caps` 报为[未知或动态操作](live-3/run-3/L1/ui-failure-2.json)。第 132、147、165 行均为[第 7 次契约](live-3/run-3/raw/07.txt)中的字面编号。离线仅对内存副本移去 `||!aisep.caps` 即通过，单独留下 `!aisep.caps` 可复现失败。已用完界面修复次数，正式结果 `UI_INVALID`。绑定、第 1–9 条和浏览器均未执行。
+
+**界面初稿的 5 次格式失败。** 每份回复都在代码块前后附加了说明，[纯 HTML 解析](../../../code/kernel/gen/pipeline.mjs#L131)按要求拒绝。每次修复都返回了裸 HTML，最后一份随后在方法判空处失败。下表中的原文和诊断均保留，未对正文裁剪后重新计分。
+
+| 轮次及级别 | 首次格式检查与原文 | 一次修复与原文 |
+| --- | --- | --- |
+| 1 · L0 | [诊断](live-3/run-1/L0/ui-failure-1.json) · [第 3 次](live-3/run-1/raw/03.txt) | [第 4 次](live-3/run-1/raw/04.txt)通过 |
+| 2 · L0 | [诊断](live-3/run-2/L0/ui-failure-1.json) · [第 3 次](live-3/run-2/raw/03.txt) | [第 4 次](live-3/run-2/raw/04.txt)通过 |
+| 2 · L1 | [诊断](live-3/run-2/L1/ui-failure-1.json) · [第 7 次](live-3/run-2/raw/07.txt) | [第 8 次](live-3/run-2/raw/08.txt)通过 |
+| 3 · L0 | [诊断](live-3/run-3/L0/ui-failure-1.json) · [第 4 次](live-3/run-3/raw/04.txt) | [第 5 次](live-3/run-3/raw/05.txt)通过 |
+| 3 · L1 | [诊断](live-3/run-3/L1/ui-failure-1.json) · [第 8 次](live-3/run-3/raw/08.txt) | [第 9 次](live-3/run-3/raw/09.txt)静态检查失败 |
+
+**第 3 轮 L0 的契约修复。** [第 2 次调用](live-3/run-3/raw/02.txt)的 `rejectBadPost` 自测第 2 步（[诊断 `step=1`](live-3/run-3/L0/contract-failure-1.json)）预期 `invalid/TYPE`，漏写实测返回的 `ruleId=post`。[第 3 次调用](live-3/run-3/raw/03.txt)补齐后[回放通过](live-3/run-3/L0/replay.json)。该级只计一份契约样本。
+
+### 第三批用量和核验
+
+| 用量明细 | 产品次数 / token | 绑定次数 / token | 总次数 / token | 思考 token（产品 / 绑定） | 修复次数 | 调用耗时合计 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [第 1 轮](live-3/run-1/usage.jsonl) | 4 / 18,978 | 1 / 3,649 | 5 / 22,627 | 3,129 / 2,920 | 1 | 49.143 秒 |
+| [第 2 轮](live-3/run-2/usage.jsonl) | 7 / 46,994 | 2 / 7,012 | 9 / 54,006 | 14,648 / 5,676 | 2 | 131.597 秒 |
+| [第 3 轮](live-3/run-3/usage.jsonl) | 8 / 43,498 | 1 / 1,668 | 9 / 45,166 | 7,753 / 966 | 3 | 86.827 秒 |
+| 合计 | 19 / 109,470 | 4 / 12,329 | 23 / 121,799 | 25,530 / 9,562 | 6 | 267.567 秒 |
+
+产品输入 56,054、输出 53,416 token，耗时 206.075 秒。评测绑定输入 2,353、输出 9,976 token，耗时 61.492 秒。思考共 35,092 token，已包含在输出中。每轮均在预算内，人工干预和传输重试为 0。全部 23 次调用均为 `finish=stop`。用量耗时仅累加模型请求，不含浏览器。前两批没有单独记录思考 token，无法作同口径比较。
+
+- [计量器](../../../code/kernel/gen/usage.mjs)在预留输入后把单次输出限制为剩余额度与 32,768 的较小值。只有界面请求使用 `reasoningEffort=low` 和纯文本。10 次界面调用累计输出 30,299 token，其中思考 8,738，单次输出最高 6,499。没有再出现 `length`，本批不能单独归因于某一项改动。
+- **模拟与离线复核**。截断诊断 `OUTPUT_TRUNCATED`、原样保留前缀、提示大幅精简及只用已有修复次数由[生成测试](../../../code/kernel/test/generation.test.mjs)和[计量测试](../../../code/kernel/test/usage.test.mjs)验证。将第二批[第 3 轮第 7 次原文](live-2/run-3/raw/07.txt)中的 HTML 原样解码后，新 `validateUi` 已通过 `typeof aisep`。以上检查没有调用模型、执行归档脚本或改写真实成绩。
+- **证据完整性**。三批汇总与各轮调用、计量、候选和已执行检查逐项核对。前两批 71 个文件（含本地截图和数据库）逐个比对 SHA-256 均未改变。第三批 65 份文本证据与暂存内容逐字节一致，另有 2 张截图和 4 份 SQLite 按仓库规则仅保留本地。`git diff --check` 仅提示[第 1 轮第 3 次原文](live-3/run-1/raw/03.txt#L211)第 211、214、217 行有行尾空格，按原样保留。未检出密钥或私有配置字段。未追加运行或放宽校验。
 
 ## 第二批 `live-2` · 修复后
+
+**第二批未达[方案第 5 节](../../plans/2026-12-21-kernel-and-board-ladder.md#5-任务卡按顺序交给-codex)标准，停在 `kernel/K4`。** [第二批汇总](live-2/summary.json)显示，连续通过 L0–L2 **0/3**，要求至少 2/3。首次契约通过率（含至多一次修复）为 **5/5（100%）**，要求至少 80%。用量完整。未合入或推送 `main`，未进入 K5。
 
 在 `33207db` 从仓库根目录运行以下命令。输出目录起初为空，退出码 1。两批各自计分，每轮均从空项目开始，产品与绑定共享 20 次调用、400,000 token 的上限。[冻结话术、答题意图与检查](../../../code/kernel/ladder/board/levels.json)、评测绑定、浏览器脚本、用量计量与[计分规则](../../../code/kernel/ladder/run.mjs#L77)均保持不变。
 
@@ -73,7 +134,7 @@ node code/kernel/ladder/run.mjs --suite board --to L2 --runs 3 --out proposal/ev
 
 每轮用量均在预算内。传输重试、生成修复、人工干预、归档重放均为 0。模型调用耗时按用量日志累加。
 
-## 两批之间的修复和回放
+## 第一批与第二批之间的修复和回放
 
 - 在 `kernel/K4` 先提交测试 `88b63d2`，再提交实现 `33207db`。新[问题卡处理](../../../code/kernel/gen/pipeline.mjs)由系统把本轮完整原话写入 `source`，只把有效片段另存为 `quote`。无效引用直接丢弃。结构错误才附上原输出、失败路径和原因修正一次，计入产品预算，不占契约修复次数。第二次仍失败就停止，不能绕过问题卡交契约。
 - [提示](../../../code/kernel/gen/prompts.mjs)使用图书借阅的具体问题和契约。[通用守卫](../../../code/kernel/test/generation.test.mjs)从实际提示逐条取出示例，按对应示例原话走完整校验，不得修正后才通过。另有[阶梯用量测试](../../../code/kernel/test/ladder.test.mjs)区分问题卡与契约样本。
@@ -81,7 +142,7 @@ node code/kernel/ladder/run.mjs --suite board --to L2 --runs 3 --out proposal/ev
 
 ## 配置与历史证据
 
-- [配置加载](../../../code/kernel/gen/usage.mjs)与 Studio 使用同一 `loadEnvFile` 和 `resolveModelConfig`，已有进程设置优先。模拟客户端跳过加载。每轮的 `raw/` 只保留回复正文，用量日志按 `output` 指向它。配置、请求头和传输异常正文不写入输出。[合成配置测试](../../../code/kernel/test/model-config.test.mjs)先失败，改后通过，覆盖正常回复、传输异常与密钥回显。复核两批证据、回执及本轮测试日志，未检出密钥。第一批 10 个文件与 `cc93bba` 逐字节一致。第二批 55 个文本文件保留原样。
+- [配置加载](../../../code/kernel/gen/usage.mjs)与 Studio 使用同一 `loadEnvFile` 和 `resolveModelConfig`，已有进程设置优先。模拟客户端跳过加载。每轮的 `raw/` 只保留回复正文，用量日志按 `output` 指向它。配置、请求头和传输异常正文不写入输出。[合成配置测试](../../../code/kernel/test/model-config.test.mjs)先失败，改后通过，覆盖正常回复、传输异常与密钥回显。复核三批证据、回执及本次测试日志，未检出密钥。第一批 10 个文件与 `cc93bba` 逐字节一致。第二批 55 个文本文件保留原样。
 - 上一版仅使用进程配置，旧[预检汇总](preflight/summary.json)与[停止记录](preflight/run-1/usage.jsonl)已移到 `preflight/`。当时在 L0 请求前因 `MODEL_NOT_CONFIGURED` 停止，调用和 token 均为 0。该次预检及下列模拟均不计入正式成绩。
 - `kernel/K4` 基于 `b2d3fe3`。首个提交 `b6c3767` 单独冻结 L0–L2 话术、答题意图与检查，随后先写测试再实现。冻结内容、`rdl-k/1`、`runtime/` 与 `code/agent-v1/` 均未改。
 
@@ -109,9 +170,14 @@ node code/kernel/ladder/run.mjs --suite board --to L2 --runs 3 --out proposal/ev
 | 第二批 | `npm run test:kernel` | 123 | 0 | 0 | 3.623 |
 | 第二批 | `npm run test:browser` | 4 | 0 | 0 | 39.937 |
 | 第二批 | `npm test` | 2,232 | 0 | 1 | 263.530 |
+| 第三批 | `npm run test:kernel` | 130 | 0 | 0 | 3.681 |
+| 第三批 | `npm run test:browser` | 4 | 0 | 0 | 35.712 |
+| 第三批 | `npm test` | 2,239 | 0 | 1 | 235.799 |
 
-两批全量回归均仅跳过 `rejects symlink artifacts even when their bytes have the expected hash`。Windows 拒绝创建合成符号链接，未改系统权限。
+三批全量回归均仅跳过 `rejects symlink artifacts even when their bytes have the expected hash`。Windows 拒绝创建合成符号链接，未改系统权限。
 
-本轮先用旧实现重现三次真实失败，新增及更新的测试中 14 项按预期失败。首次实现后，守卫将非 JSON 的补丁字段简写误判为示例，调整识别后，生成、绑定、预算、保密与字面量守卫共 49/49 通过。第一批配置、记账、阶梯和字面量守卫的定向测试 23/23 通过。
+第三批先对旧实现运行 64 项定向测试，46 项通过、18 项失败。改完计量、生成与提示后余 2 项静态校验失败。修正并补测带括号的判空后，64/64 通过。之后才执行上述三套回归与三轮真实阶梯。
+
+第二批先用旧实现重现三次真实失败，新增及更新的测试中 14 项按预期失败。首次实现后，守卫将非 JSON 的补丁字段简写误判为示例，调整识别后，生成、绑定、预算、保密与字面量守卫共 49/49 通过。第一批配置、记账、阶梯和字面量守卫的定向测试 23/23 通过。
 
 此前实现 K4 时，新测试最初因模块尚未实现失败。原静态检查放行缺少选择属性的页面，补测还暴露了动态引用、修正中断漏计失败样本、未知用量显示为零和总表丢失预算停止原因。修复后 45 项定向检查通过。另用[独立反例](../../../code/kernel/test/ladder.test.mjs)删除作者可见例外并缩减自带场景，自带回放仍过，独立检查在 L2 失败，连续成绩停在 L1。绑定缺失、歧义、二次无效输出、用量缺失和超预算均按预期停止。

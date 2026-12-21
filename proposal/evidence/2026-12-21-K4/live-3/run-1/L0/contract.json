@@ -1,0 +1,247 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "public"
+  ],
+  "sources": [
+    {
+      "id": "request",
+      "text": "我想做一个轻量的留言板软件。"
+    },
+    {
+      "id": "answer",
+      "text": "任何人都能发，所有人立即可见。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "message",
+      "fields": [
+        {
+          "id": "content",
+          "type": "text",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "post",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "roles": [
+        "public"
+      ],
+      "input": [
+        {
+          "id": "content",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "content"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "message",
+          "set": {
+            "content": [
+              "input",
+              "content"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "message.content"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "content"
+          ],
+          [
+            "input",
+            "content"
+          ]
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "messages",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "roles": [
+        "public"
+      ],
+      "entity": "message",
+      "where": true,
+      "fields": [
+        "_id",
+        "content"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "publicPostAndImmediateVisibility",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "visitor1",
+            "roles": [
+              "public"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "content": "第一条留言"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "visitor2",
+            "roles": [
+              "public"
+            ]
+          },
+          "query": "messages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "content": "第一条留言"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "visitor1",
+            "roles": [
+              "public"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "content": "第二条留言"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "visitor2",
+            "roles": [
+              "public"
+            ]
+          },
+          "query": "messages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "content": "第一条留言"
+              },
+              {
+                "_id": 2,
+                "content": "第二条留言"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "emptyContentRejected",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "visitor1",
+            "roles": [
+              "public"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "content": ""
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "post"
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalidContentType",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "visitor1",
+            "roles": [
+              "public"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "content": 123
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "post"
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

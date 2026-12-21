@@ -200,6 +200,7 @@ test('new-project backend is opt-in, checked and part of Studio instance identit
   const pilot=readStudioConfig({root,env:{AISEP_STUDIO_TRIAL_BACKEND:'rdl-v2'}});
   assert.equal(normal.options.newTrialBackend,'legacy');
   assert.equal(pilot.options.newTrialBackend,'rdl-v2');
+  assert.equal(readStudioConfig({root,env:{AISEP_STUDIO_TRIAL_BACKEND:'kernel'}}).options.newTrialBackend,'kernel');
   assert.notEqual(normal.options.studioInstanceId,pilot.options.studioInstanceId);
   assert.throws(()=>readStudioConfig({root,env:{AISEP_STUDIO_TRIAL_BACKEND:'unknown'}}),/AISEP_STUDIO_TRIAL_BACKEND/);
 });

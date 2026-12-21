@@ -43,7 +43,7 @@ function checkCard(decisions, text) {
 }
 
 // Stage only explicitly bound, schema-validated names. Each revision replays its own sources.
-function materialize(dir, contract, files) {
+export function materialize(dir, contract, files) {
   const names = new Set([...contract.commands, ...contract.queries].flatMap(op => op.impl ? [op.impl.extern] : []));
   if (!files || typeof files !== 'object' || Array.isArray(files) || Object.keys(files).length !== names.size ||
     [...names].some(name => !Object.hasOwn(files, name) || !nonempty(files[name]))) throw problem('EXTERN_MISMATCH');
@@ -91,12 +91,18 @@ async function checked({ ask, stage, prompt, dir, data, first, parse = JSON.pars
   }
 }
 
-export async function generateContract({ ask, text, previous, selection, answer, dir, now }) {
+export async function generateContract({ ask, text, previous, selection, answer, resume, dir, now }) {
   const prompt = selection ? changePrompt : contractPrompt;
   const data = { text, previous, ...(selection && { selection }) };
-  let first = await receive(ask, 'contract', prompt, data);
+  // The host may persist a validated question card across separate HTTP requests.
+  let first = resume ? undefined : await receive(ask, 'contract', prompt, data);
   let decisions = [];
-  if (isCard(first.raw)) {
+  if (resume) {
+    decisions = checkCard(resume.decisions, text);
+    if (!nonempty(resume.answer)) throw problem('ANSWER_REQUIRED');
+    data.decisions = decisions;
+    data.answer = resume.answer;
+  } else if (isCard(first.raw)) {
     const card = await checked({ ask, stage: 'question', prompt: questionRevisionPrompt, data, dir, first,
       check: value => ({ decisions: checkCard(value?.decisions, text) }) });
     decisions = card.decisions;

@@ -1,0 +1,199 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { readJsonFile, writeJsonAtomic } from '../store.mjs';
+import { generateContract, generateUi, materialize } from '../../../kernel/gen/pipeline.mjs';
+import { createMeter } from '../../../kernel/gen/usage.mjs';
+import { diffRules, previewChange, startTrial, version } from '../../../kernel/gen/change.mjs';
+import { openKernel } from '../../../kernel/runtime/runtime.mjs';
+import { digest, rebuildTrialTables } from '../../../kernel/runtime/storage.mjs';
+import { prototypePage } from '../../../kernel/http.mjs';
+
+const fail = code => { throw Object.assign(new Error(code), { code }); };
+const basis = spec => spec && ({ revision: spec.number, hash: digest(spec.contract) });
+const actors = ({ contract }) => Object.fromEntries(contract.roles.flatMap(role => [1, 2].map(i => {
+  const id = `${role}-${i}`;
+  return [id, { id, roles: [role] }];
+})));
+function cardFor(requestId, decisions, current) {
+  const questions = decisions.map(({ text, reason, options }, i) => ({ id: `q${i}`, text, required: true,
+    options: options.map((label, j) => ({ id: `o${j}`, label, text: label })),
+    recommendation: { kind: 'ai', optionId: 'o0', reason } }));
+  const hash = digest({ requestId, questions, working: basis(current) });
+  return current ? { clarification: { schema: 'aisep-recurring-feedback-clarification/2', requestId,
+    questionnaireHash: hash, working: basis(current), revision: current.number, questions } }
+    : { intake: { schema: 'aisep-hci-initial-intake/1', requestId, hash, questions } };
+}
+
+// The SQLite version is authoritative. Discarded candidate files are only for an explicit re-preview.
+export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
+  const root = join(projectDir, 'kernel'), file = join(root, 'working.sqlite'), journal = join(root, 'conversation.json');
+  mkdirSync(root, { recursive: true });
+  const state = readJsonFile(journal, { turns: [] });
+  const persist = () => writeJsonAtomic(journal, state);
+  let meter, draft, busy = false, session = randomUUID();
+  const working = () => existsSync(file) ? version(file) : null;
+  const externDir = spec => materialize(join(root, 'sources', digest(spec.contract)), spec.contract, spec.extern);
+  function openPreview(current) {
+    if (!state.candidate || current.number !== state.candidate.base) fail('STALE_BASE');
+    const { spec } = state.candidate;
+    const change = previewChange({ filename: file, candidate: { ...spec, externDir: externDir(spec) },
+      actors: actors(current), nextActors: actors(spec), externDir: externDir(current) });
+    draft = { spec, change };
+    session = randomUUID();
+  }
+  function view() {
+    const current = working();
+    const kernel = { session, history: [] };
+    if (current) {
+      let last;
+      function present(spec, request) {
+        const { number, contract } = spec;
+        const changes = last ? diffRules(last, spec).map(({ group, id, kind }) => ({ group, id, kind })) : [];
+        last = spec;
+        return { number, request, contract, changes };
+      }
+      const requestOf = v => v.request ?? state.turns.find(r => r.initial)?.requestId;
+      for (let n = 1; n < current.number; n++) {
+        const old = version(file, n);
+        kernel.history.push(present(old, requestOf(old)));
+      }
+      kernel.current = present(current, requestOf(current));
+      kernel.actors = Object.values(actors(draft?.spec ?? current));
+      kernel.canPreview = !draft && state.candidate?.base === current.number;
+      if (draft) {
+        const { layoutChanged, clearedRows, visibility } = draft.change;
+        kernel.preview = { ...present(draft.spec, state.candidate.requestId), layoutChanged, clearedRows, visibility };
+      }
+    }
+    return { kernel, workingDraft: basis(current) };
+  }
+  function checkSession(key) { if (session !== key) fail('STALE_BASE'); }
+  function frame(key) {
+    checkSession(key);
+    const active = draft?.spec ?? working();
+    if (!active) fail('NO_TRIAL');
+    return prototypePage(active.html);
+  }
+  function action({ method, session: key, actor, id, input, entity, confirmed, requestId }) {
+    checkSession(key);
+    const current = working();
+    if (!current) fail('NO_TRIAL');
+    if (['preview','discard','adopt','reset'].includes(method)) {
+      if (busy) fail('BUSY');
+      if (method === 'preview') {
+        if (draft) fail('PREVIEW_ACTIVE');
+        openPreview(current);
+      } else if (method === 'reset') {
+        if (draft) fail('PREVIEW_ACTIVE');
+        if (confirmed !== true) fail('CLEAR_CONFIRMATION');
+        using db = new DatabaseSync(file);
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          rebuildTrialTables(db, current.contract, current.contract);
+          db.exec('COMMIT');
+        } finally { if (db.isTransaction) db.exec('ROLLBACK'); }
+      } else {
+        if (!draft) fail('NO_PREVIEW');
+        if (method === 'adopt') {
+          if (draft.change.layoutChanged && confirmed !== true) fail('CLEAR_CONFIRMATION');
+          draft.change.adopt(state.candidate.requestId);
+          delete state.candidate;
+        } else draft.change.discard();
+        draft = null;
+        persist();
+      }
+      session = randomUUID();
+      return view();
+    }
+    const spec = draft?.spec ?? current, identity = actors(spec)[actor];
+    if (!identity?.roles) fail('ROLE');
+    using kernel = openKernel(spec.contract, { filename: draft?.change.filename ?? file, externDir: externDir(spec) });
+    if (method === 'caps') return kernel.caps(identity);
+    if (method === 'command') return kernel.command(id, identity, input, { idempotencyKey: requestId });
+    if (method === 'query') {
+      const { _id, ...params } = input ?? {};
+      return kernel.query(id, identity, params, { id: _id === undefined ? undefined : Number(_id) });
+    }
+    if (method !== 'select' || !Number.isSafeInteger(id)) fail('TARGET');
+    for (const q of spec.contract.queries.filter(q => q.entity === entity)) {
+      const row = kernel.query(q.id, identity, {}, { id }).rows?.find(r => r._id === id);
+      if (row) return { actor, session, entity, id, quote: `${entity} #${id} · ${String(Object.values(row).find(v => typeof v === 'string') ?? '').slice(0, 60)}` };
+    }
+    fail('TARGET');
+  }
+  async function submit(body) {
+    const { requestId, intent = 'requirements' } = body;
+    if (typeof requestId !== 'string' || !requestId.trim()) fail('REQUEST_REQUIRED');
+    const saved = state.turns.find(t => t.requestId === requestId);
+    if (saved) return saved;
+    if (busy) fail('BUSY');
+    if (draft) fail('PREVIEW_ACTIVE');
+    if (modelClient === null) fail('MODEL_NOT_CONFIGURED');
+    if (body.images?.length || body.materials?.length) fail('TEXT_ONLY');
+    const current = working(), last = state.turns.at(-1);
+    const turn = { requestId, intent, createdAt: new Date().toISOString(), text: body.text ?? '', result: {} };
+    let resume, text = turn.text, reference = body.reference;
+    if (body.answers || intent.startsWith('confirm-')) {
+      const card = last?.result?.intake ?? last?.result?.clarification;
+      const { answers } = body;
+      if (!card || card.requestId !== (body.intakeRequestId ?? body.feedbackRequestId) ||
+        (card.hash ?? card.questionnaireHash) !== (body.intakeHash ?? body.questionnaireHash) ||
+        card.working?.hash !== basis(current)?.hash || card.revision !== current?.number ||
+        !Array.isArray(answers) || answers.length !== card.questions.length || answers.some((a, i) =>
+          a.questionId !== card.questions[i].id || typeof a.text !== 'string' || !a.text.trim())) fail('STALE_CARD');
+      turn.answers = answers.map(({ questionId, text }) => ({ questionId, text }));
+      turn[current ? 'feedbackRequestId' : 'intakeRequestId'] = last.requestId;
+      resume = { decisions: state.decisions, answer: turn.answers.map(a => a.text).join('\n') };
+      text = last.text;
+      reference = last.reference;
+    }
+    if (typeof text !== 'string' || !text.trim()) fail('TEXT_REQUIRED');
+    if (reference) turn.reference = action({ ...reference, method: 'select' });
+    const selection = reference && { entity: reference.entity, id: reference.id };
+    busy = true;
+    try {
+      if (!meter) {
+        const run = join(root, randomUUID());
+        mkdirSync(run);
+        meter = createMeter(run, modelClient);
+      }
+      const dir = join(root, randomUUID());
+      mkdirSync(dir);
+      const ask = meter.forLevel(requestId);
+      const generated = await generateContract({ ask, text, previous: current?.contract, selection, resume, dir });
+      if (!generated.contract) {
+        state.decisions = generated.decisions;
+        turn.status = 'clarification';
+        turn.result = cardFor(requestId, generated.decisions, current);
+      } else {
+        const { contract, extern, externDir } = generated;
+        if (contract.gaps.length) fail('GAPS');
+        const { html } = await generateUi({ ask, contract, dir, externDir, inspect, previous: current });
+        const spec = { contract, extern, html, selection };
+        if (!current) {
+          const pending = join(dir, 'initial.sqlite');
+          openKernel(contract, { filename: pending, externDir }).close();
+          startTrial(pending, spec);
+          renameSync(pending, file);
+          turn.initial = true;
+          turn.status = 'prototype';
+          session = randomUUID();
+        } else {
+          state.candidate = { spec, base: current.number, requestId };
+          openPreview(current);
+          turn.status = 'note';
+          turn.result.message = '改动已生成，可在右侧试用并决定是否采用。';
+        }
+        delete state.decisions;
+        if (resume && last.result.intake) last.result.intake.confirmedByRequestId = requestId;
+      }
+      turn.finishedAt = new Date().toISOString();
+      state.turns.push(turn);
+      persist();
+      return turn;
+    } finally { busy = false; }
+  }
+  return { submit, action, frame, view, turns: () => state.turns, close: () => draft?.change.discard() };
+}

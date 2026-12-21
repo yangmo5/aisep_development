@@ -16,6 +16,7 @@ const instruction = `你是独立的黑盒验收者。只根据 sources 中按�
 actors 以人员编号为键，每人只定义一次，roles 是输入 roles 中的非空角色数组，可另有 attrs。不同人即使同角色也用不同编号。步骤的 actor 只写该编号字符串。业务字段类型 actor 和 _createdBy 也只存编号字符串，不是身份对象。ref(...) 是正整数编号。所有数值必须是安全整数，反例也严禁小数。
 每个场景从独立空库开始，包含唯一 id（ASCII 字母开头，后接字母、数字或下划线，不能有连字符）、非空 sources 原话编号数组和非空 steps。必要时在场景上与 steps 同级加 initial，按实体 id 给初始行数组，不可把 initial 当作一步。给全所有业务字段和 _id、_rev（正整数）、_createdAt（ISO UTC）、_createdBy。固定当前时间 ${now}，不能假设时间推进。优先用命令建立状态，每实体从 1 自增，更新保留编号。
 每步恰选 command 或 query，使用接口 id，参数放 input。命令目标放 input 的 target.by 对应键。按编号查询才在步骤顶层写 id。expect 只写一种：成功命令 {"id":1}，成功查询用 rows 数组（每行全且仅含 fields，值和顺序精确），拒绝 {"reject":"ROLE"}（填写具体原因）。系统填写 status 和 ruleId，不要混写。查询获准但看不到该行用空 rows，完全无权调用该接口才用 ROLE。尽量用单条记录和按编号读取避免猜测未约定的排序。
+同一人同一查询按编号读仍受相同可见性限制，不会因为知道编号就能看见隐藏记录。验证可见性时优先在列表的 expect 中同时声明 rows 和 hiddenIds。例如 {"rows":[{"_id":2,"qty":3}],"hiddenIds":[1]} 表示列表只返回第 2 条，并按同一查询和条件逐一验证第 2 条的值及第 1 条不可见。hiddenIds 只写原话能确定不可见的编号，可以为空。分页、截断和换查询不等于无权查看。未返回 _id 的查询或另有条件的详情仍分步写。
 每个反例只改变一个条件。越权用无权身份、完整合法输入、存在且状态可操作的目标。测输入和业务边界用有权身份，其余条件均有效。禁止同时越界又越权，不测试错误优先级。TYPE 表示违反本次调用公开 input 的类型、必填、min、max、maxLength、values 等。实体字段的上下限不是 input 的上下限。必填 text 允许空串，明确要求非空或仅原话规定的边界通常用 GUARD。ROLE 表示接口角色无权，TARGET 表示目标缺失或对操作人不可见，GUARD 表示目标可见但业务条件不满足。重复操作先核对目标是否仍可见。若前一次成功操作已经让目标从当前身份的查询中消失，后续再按编号操作预期为 TARGET；只有目标仍可见但状态条件不满足时才预期 GUARD。拒绝后立即由有读取权限者复查同一记录没有变化。
 逐条覆盖仍有效的承诺，分开验证边界内与刚越界、授权与越权、例外、计算和状态变化前后、原有记录保留。涉及可见性时，以同一编号对照本人、同角色另一人及有权处理者，核对列表与按编号读取，同一场景中用同一查询按编号读取目标，并在状态改变前后由同一人按编号读取另一条始终可见、值不变的正对照。至少包含成功查询、正例（成功写入或读到记录）和反例（明确拒绝或应读不到）。不要为省篇幅合并不同失败条件或省略断言。`;
 
@@ -171,7 +172,8 @@ function coverage(value,input,detailed) {
         const read=`${query} ${step.id===undefined?'列表':'详情'} ${kind}`;
         count(read);
         if (typeof reader==='string' && /^[\p{L}\d_-]+$/u.test(reader) && (!value.actors || Object.hasOwn(value.actors,reader))) {
-          count(`${read} 读者 ${reader}`);
+          const target=Number.isSafeInteger(step.id) && step.id>0 ? ` 编号 ${step.id}` : '';
+          count(`${read} 读者 ${reader}${target}`);
         }
       }
     }
@@ -241,6 +243,32 @@ function parse(value,contract,input) {
   return plan;
 }
 
+// A reader may assert both a list and its individual projections once. Expand
+// only explicitly named ids, before replay or any access to candidate state.
+// Omission from a list alone says nothing about visibility beyond a page limit.
+function expandReads(doc,input) {
+  const issues=[];
+  for (const [n,scenario] of doc.scenarios.entries()) {
+    if (!Array.isArray(scenario?.steps)) continue;
+    scenario.steps=scenario.steps.flatMap((step,i)=>{
+      if (!record(step?.expect) || !Object.hasOwn(step.expect,'hiddenIds')) return [step];
+      const {rows,hiddenIds}=step.expect;
+      const op=input.queries.find(q=>q.id===step.query);
+      const ids=Array.isArray(rows) ? rows.map(row=>row?._id) : [];
+      const all=ids.concat(hiddenIds);
+      if (!op?.fields.includes('_id') || 'id' in step || 'command' in step || Object.keys(step.expect).length!==2 ||
+          !Array.isArray(rows) || !Array.isArray(hiddenIds) || !all.every(id=>Number.isSafeInteger(id) && id>0) ||
+          new Set(all).size!==all.length) {
+        issues.push({path:`$.scenarios[${n}].steps[${i}].expect.hiddenIds`,
+          reason:'只在返回 _id 的列表查询上同时填写 rows 与 hiddenIds 数组。每条可见记录必须有 _id，所有可见和不可见编号须为互不重复的正整数。'});
+        return [step];
+      }
+      return [{...step,expect:{rows}}, ...all.map((id,k)=>({...step,id,expect:{rows:k<rows.length?[rows[k]]:[]}}))];
+    });
+  }
+  return issues;
+}
+
 // A declaration before the first operation has exactly one possible interpretation.
 // Never hoist a later seed, combine two seeds, or discard other keys on that step.
 function hoistSeed(s) {
@@ -274,8 +302,13 @@ async function generate({ ask, dir, contract, input }) {
       try { value=parseUnique(raw); } catch { invalid([{path:'$',reason:'需要完整的 JSON 对象，键不能重复。'}]); }
       // In older documents malformed inline actors and envelopes may have no stable identity.
       // Still require the original number of recognizable command and query calls.
+      let issues=[];
+      if (record(value?.actors) && Array.isArray(value.scenarios)) {
+        value.scenarios=value.scenarios.map(hoistSeed);
+        issues=expandReads(value,input);
+      }
       if (!retry && Array.isArray(value?.scenarios)) required=coverage(value,input,record(value.actors));
-      if (record(value?.actors) && Array.isArray(value.scenarios)) value.scenarios=value.scenarios.map(hoistSeed);
+      if (issues.length) invalid(issues);
       let plan=parse(value,contract,input);
       if (original) plan=retainProbes(original,plan,contract,input);
       if (retry && required?.size) {

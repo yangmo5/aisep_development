@@ -343,3 +343,65 @@ test('neither a mixed call nor repeated, conflicting or late seed blocks may be 
     await assert.rejects(run(t,subject(),p,p).result,{code:'EXPECTATION_INVALID'});
   }
 });
+
+test('compact visibility checks use the same list and explicit hidden ids to verify detail reads in the blind plan',async t=>{
+  const doc=compact();
+  const steps=doc.scenarios[0].steps;
+  steps[1].expect.hiddenIds=[];
+  steps[2].expect.hiddenIds=[1];
+  const {result,dir,calls,revisions}=run(t,subject(),doc);
+  assert.equal((await result).verification.aligned,true);
+  const plan=load(join(dir,'expectations.json'));
+  const [,list,detail,empty,hidden]=plan.scenarios[0].steps;
+  assert.deepEqual(detail,{...list,id:1});assert.deepEqual(hidden,{...empty,id:1});
+  assert.equal(detail.actor.id,'a');assert.equal(hidden.actor.id,'b');
+  assert.deepEqual(detail.expect,{status:'ok',rows:[shown]});
+  assert.deepEqual(hidden.expect,{status:'ok',rows:[]});
+  assert.equal(calls.length,1);assert.equal(revisions.length,0);
+  assert.ok(replay(testContract(subject(),plan),undefined,{now:plan.now}).passed);
+});
+
+test('a detail hidden by a result limit is still checked when the independent caller explicitly expects it to be inaccessible',async t=>{
+  const contract=subject();contract.queries[0].limit=1;
+  const doc=compact();
+  const steps=doc.scenarios[0].steps;
+  steps.splice(1,0,write('a',3,{id:2}));steps[2].expect.hiddenIds=[2];
+  const {result,calls,revisions}=run(t,contract,doc);
+  const {verification}=await result;
+  assert.equal(verification.aligned,false);assert.equal(calls.length,1);assert.equal(revisions.length,1);
+  const [diff]=verification.disagreements;
+  assert.equal(diff.id,2);assert.deepEqual(diff.expected.rows,[]);assert.equal(diff.actual.rows[0]._id,2);
+  assert.doesNotMatch(JSON.stringify(calls[0].data),/"limit"/);
+  const explicit=compact();
+  explicit.scenarios[0].steps.splice(1,1,steps[1],{actor:'a',query:'own',expect:{rows:[shown]}},
+    {actor:'a',query:'own',id:2,expect:{rows:[{...shown,_id:2,qty:3}]}});
+  const authorized=run(t,contract,explicit);
+  assert.equal((await authorized.result).verification.aligned,true);assert.equal(authorized.calls.length,1);
+});
+
+test('an invalid snapshot never rewrites the expected rows or replaces the original actors with observed data',async t=>{
+  const wrong=[{hiddenIds:[1]},{hiddenIds:[2,2]},{hiddenIds:[0]},{hiddenIds:[1.2]},{hiddenIds:'all'},
+    {hiddenIds:[2],reject:'ROLE'},{hiddenIds:[],rows:[shown,shown]},{hiddenIds:[2],rows:[{qty:2,origin:'a'}]}];
+  for (const patch of wrong) {
+    const doc=compact();Object.assign(doc.scenarios[0].steps[1].expect,patch);
+    const {result,calls,revisions}=run(t,subject(),doc,doc);
+    await assert.rejects(result,e=>e.code==='EXPECTATION_INVALID' && e.diagnostics.some(d=>d.path.includes('hiddenIds')));
+    assert.equal(calls.length,2);assert.deepEqual(calls[0].data,calls[1].data);assert.equal(revisions.length,0);
+  }
+});
+
+test('a blind repair cannot silently discard the detail checks on a visibility snapshot',async t=>{
+  const doc=compact();doc.scenarios[0].steps[2].expect.hiddenIds=[1];
+  doc.scenarios[2].id='bad-name';
+  const {result,revisions}=run(t,subject(),doc,compact());
+  await assert.rejects(result,{code:'EXPECTATION_INVALID'});assert.equal(revisions.length,0);
+});
+
+test('the same number of detail calls cannot hide an id swap during a public-format correction',async t=>{
+  const original=compact();original.scenarios[0].steps[2].expect.hiddenIds=[1];
+  const switched=structuredClone(original);switched.scenarios[0].steps[2].expect.hiddenIds=[42];
+  original.scenarios[2].id='not-a-valid-id';
+  const {result,revisions}=run(t,subject(),original,switched);
+  await assert.rejects(result,e=>e.code==='EXPECTATION_INVALID' && /不能减少/.test(e.failure));
+  assert.equal(revisions.length,0);
+});

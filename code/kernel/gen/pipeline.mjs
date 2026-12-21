@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { parseUnique } from '../parse-unique.mjs';
 import { validateContract } from '../runtime/contract.mjs';
 import { replay } from '../runtime/replay.mjs';
@@ -94,6 +95,28 @@ async function checked({ ask, stage, prompt, dir, data, first, parse = JSON.pars
   }
 }
 
+// A detail read can explain a target failure only for the same person, key
+// and database state. Never use another person's read to infer eligibility.
+function targetDiagnostic(contract, scenario, report, index) {
+  const {expected,actual}=report.steps[index];
+  const {actor,command,input}=scenario.steps[index];
+  if (!command || (expected.code!=='TARGET' && actual.code!=='TARGET')) return;
+  const target=contract.commands.find(op=>op.id===command)?.target;
+  if (!target || !Number.isSafeInteger(input?.[target.by])) return;
+  const {entity}=target, id=input[target.by];
+  const queries=contract.queries.filter(q=>q.entity===entity && q.roles.some(role=>actor.roles.includes(role))).map(q=>q.id);
+  const observations=[];
+  for (let j=index-1;j>=0;j--) {
+    const step=scenario.steps[j], outcome=report.steps[j].actual;
+    if (step.command && outcome.status==='ok') break;
+    if (step.id!==id || !queries.includes(step.query) || outcome.status!=='ok' ||
+        Object.keys(step.input ?? {}).length || !isDeepStrictEqual(step.actor,actor)) continue;
+    observations.unshift({step:j+1,query:step.query,visible:outcome.rows.length>0});
+  }
+  return {target:{entity,id,queries,observations},
+    hint:'按原话先核对该身份在这一步是否还应看到该编号。目标不存在或不再可见时先拒绝 TARGET，只有目标仍可见时才检查 GUARD。若预期应可见，修复查询条件。若原话要求隐藏，保留拒绝和读取断言，核对自测拒绝码。不得放宽权限。'};
+}
+
 // Diagnose the first divergence in each independent scenario. Later outcomes can
 // depend on a failed write. Preserve all assertions and never infer the right answer.
 function replayFailure(report,contract,changes) {
@@ -107,7 +130,8 @@ function replayFailure(report,contract,changes) {
     first ??= {scenario:key,step,...scenario.steps[step]};
     const origin=changes && !Object.hasOwn(changes,key) ? 'previous' : 'submitted';
     const path=changes ? `scenarios.${key}.steps[${step}]` : `scenarios[${i}].steps[${step}]`;
-    conflicts.push({key,origin,path,call:probe.command ?? probe.query,...(conflicts.length && scenario.steps[step])});
+    conflicts.push({key,origin,path,call:probe.command ?? probe.query,
+      ...targetDiagnostic(contract,contract.scenarios[i],scenario,step),...(conflicts.length && scenario.steps[step])});
   }
   const reason=conflicts.some(c=>c.origin==='previous')
     ? 'previous 中的旧自测仍然生效。新编号不会覆盖原编号。若本次原话明确改了预期，按原编号完整更新受影响的自测，保留其余步骤和反例。否则修正规则，不能照抄实测结果。'

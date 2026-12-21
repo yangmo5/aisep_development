@@ -111,3 +111,41 @@ test('G2 final rejected contracts still fail, with a useful location for every o
     }
     assert.deepEqual(counts, {sum:11, scope:5, schema:1});
   });
+
+test('a target mismatch reports the last same-identity detail observation without changing the failed check', async t=>{
+  const c=example();
+  const actor={id:'a',roles:['member']};
+  c.queries[0].where=['row','active'];
+  c.queries[0].fields=['_id','qty'];
+  const op=c.commands[1];
+  op.effects[0].set={active:false}; op.modifies=['item.active'];
+  const act=expect=>({actor,command:'change',input:{id:1,delta:1},expect});
+  const hidden={actor,query:'own',id:1,expect:{status:'ok',rows:[]}};
+  const repeat=act({status:'denied',code:'GUARD',ruleId:'change'});
+  const steps=[{actor,command:'create',input:{qty:2},expect:{status:'ok',id:1}},act({status:'ok',id:1}),hidden,repeat,hidden];
+  c.scenarios=[{id:'end',sources:['request'],steps}];
+  for(const previous of [hidden, {...hidden,actor:{...actor,id:'different'}}, {...hidden,id:2}, null]) {
+    const current=structuredClone(c);
+    if (previous) current.scenarios[0].steps[2]=previous;
+    else {current.scenarios[0].steps.splice(2,1);current.scenarios[0].steps.unshift(hidden);}
+    const dir=dirname(tempFile(t));
+    let observed;
+    const result=await generateCandidate({text:c.sources[0].text,dir,ask:async (_stage,_prompt,data,retry)=>{
+      if (!retry) return JSON.stringify(current);
+      observed=data.failure;
+      const revised=structuredClone(current);
+      revised.scenarios[0].steps[3].expect.code='TARGET';
+      return JSON.stringify(revised);
+    }});
+    assert.equal(result.attempts,2);
+    assert.equal(observed.expected.code,'GUARD');
+    assert.equal(observed.actual.code,'TARGET');
+    assert.equal(observed.unchanged,true);
+    const conflict=observed.conflicts[0];
+    assert.deepEqual(conflict.target,{entity:'item',id:1,queries:['own'],observations:previous===hidden ? [{step:3,query:'own',visible:false}] : []});
+    assert.match(conflict.hint,/TARGET.*GUARD/);
+    const raw=read(join(dir,'contract-failure-1.json'));
+    assert.equal(JSON.parse(raw.previousOutput).scenarios[0].steps[3].expect.code,'GUARD');
+    assert.equal(result.report.passed,true);
+  }
+});

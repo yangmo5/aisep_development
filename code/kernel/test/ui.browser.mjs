@@ -134,3 +134,25 @@ test('the prompt example respects empty target ids and distinguishes denial feed
     assert.equal(await input.inputValue(), '春秋');
   }
 });
+
+test('a page with omitted head uses the same base styles, overflow handling and notice lifecycle in the desktop pane',async t=>{
+  if (!available(t)) return;
+  const { prototypeHtml } = await import('../client/page.mjs');
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const executablePath = process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined);
+  const browser = await chromium.launch({headless:true,executablePath});
+  t.after(()=>browser.close());
+  const tab=await browser.newPage({viewport:{width:1280,height:800}});
+  const html=prototypeHtml(`<!doctype html><html lang="zh"><body><main class="stack" style="width:480px">
+    <p class="notice" role="status"></p>
+    <ul class="list"><li><div class="item-main"><span class="item-title">${'T'.repeat(140)}</span></div>
+    <div class="item-actions"><button>Review</button></div></li></ul>
+  </main></body></html>`,'<meta name="trial-marker" content="ready">');
+  await tab.setContent(html);
+  assert.equal(await tab.locator('head meta[name=trial-marker]').count(),1);
+  const status=tab.locator('.notice');
+  assert.equal(await status.isVisible(),false);
+  await status.evaluate(e=>{e.textContent='A change was saved.';});
+  assert.equal(await status.isVisible(),true);
+  assert.ok(await tab.locator('main').evaluate(e=>e.scrollWidth<=e.clientWidth));
+});

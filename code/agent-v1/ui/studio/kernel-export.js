@@ -17,7 +17,7 @@ export function reviewKernelExport({ kernel, hash, tr, trigger, confirm, active 
   const body = el('div');
   body.append(el('p',tr('导出当前规则、界面、独立服务、本地账号工具和验收脚本。应用从空库开始，试用记录和账号不会带入。',
     'Export the rules, interface, standalone server, account tools and acceptance tests. The app starts with no records or accounts.')),
-    el('strong',tr('契约哈希 · SHA-256','Contract hash · SHA-256')),el('code',hash),understanding(current,tr,history.at(-1)));
+    el('strong',tr('契约哈希 · SHA-256','Contract hash · SHA-256')),el('code',hash),understanding(current,tr,history.at(-1),false,{review:true}));
   const actions = el('footer');
   const back = el('button',tr('返回原型','Back to prototype'));
   back.className = 'btn ghost';

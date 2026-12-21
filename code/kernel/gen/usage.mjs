@@ -1,6 +1,6 @@
-import { appendFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { createModelClient, normalizeUsageDetail, resolveModelConfig } from '../../agent-v1/server/model.mjs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createModelClient, loadEnvFile, normalizeUsageDetail, resolveModelConfig } from '../../agent-v1/server/model.mjs';
 
 export const limits = Object.freeze({ calls: 20, tokens: 400000 });
 const failure = code => Object.assign(new Error(code), { code });
@@ -8,7 +8,10 @@ const empty = () => ({ calls: 0, tokens: 0, retries: 0, ms: 0, unknown: 0 });
 
 // One meter per empty run. Disable hidden transport retries. A revision consumes a fresh call.
 export function createMeter(dir, simulatedClient) {
-  const client = simulatedClient ?? createModelClient(resolveModelConfig(), { maxRetries: 0 });
+  const config = simulatedClient ? undefined : resolveModelConfig(
+    loadEnvFile(resolve(import.meta.dirname, '../../.env'), { ...process.env }));
+  const client = simulatedClient ?? createModelClient(config, { maxRetries: 0 });
+  const isPrivate = text => Boolean(config?.apiKey && text.includes(config.apiKey));
   const mode = simulatedClient ? 'simulated' : 'live';
   const file = join(dir, 'usage.jsonl');
   writeFileSync(file, '', { flag: 'wx' });
@@ -46,9 +49,13 @@ export function createMeter(dir, simulatedClient) {
     const maxTokens = Math.min(remaining, 16384);
     const start = performance.now();
     active = true;
-    let result, error;
+    let result, error, transport, status;
     try { result = await client.chat(turns, [], { responseFormat: 'json_object', maxTokens }); }
-    catch { error = 'MODEL_ERROR'; }
+    catch (cause) {
+      error = 'MODEL_ERROR';
+      if (['timeout', 'network', 'http-error', 'bad-response', 'aborted'].includes(cause?.code)) transport = cause.code;
+      if (Number.isInteger(cause?.status)) status = cause.status;
+    }
     finally { active = false; }
     const ms = Math.round(performance.now() - start);
     const detail = normalizeUsageDetail(result?.usage);
@@ -65,8 +72,23 @@ export function createMeter(dir, simulatedClient) {
       error ??= 'USAGE_UNKNOWN';
     }
     if (used.tokens + tokens > limits.tokens) error = 'TOKEN_LIMIT';
-    record({ ...meta, event: 'call', call: used.calls + 1, model: client.model, ms, maxTokens,
-      promptTokens, completionTokens, tokens, finish: result?.finishReason, error });
+    // Persist only the assistant's original text, never the envelope, headers, error body or client.
+    const call = used.calls + 1;
+    let output;
+    if (typeof result?.content === 'string') {
+      const raw = result.content;
+      if (isPrivate(raw) || isPrivate(raw.replace(/\\u([0-9a-f]{4})/giu, (_, hex) => String.fromCharCode(parseInt(hex, 16))))) {
+        error = 'PRIVATE_OUTPUT';
+      } else {
+        mkdirSync(join(dir, 'raw'), { recursive: true });
+        output = `raw/${String(call).padStart(2, '0')}.txt`;
+        writeFileSync(join(dir, output), raw, { flag: 'wx' });
+      }
+    }
+    const model = typeof client.model === 'string' && !isPrivate(client.model) ? client.model : undefined;
+    const finish = ['stop', 'length', 'content_filter', 'tool_calls'].includes(result?.finishReason) ? result.finishReason : undefined;
+    record({ ...meta, event: 'call', call, model, ms, maxTokens, promptTokens, completionTokens, tokens,
+      finish, error, transport, status, output });
     if (error) stop(error);
     if (result.toolCalls?.length || (result.finishReason && result.finishReason !== 'stop')) return '';
     return result.content ?? '';

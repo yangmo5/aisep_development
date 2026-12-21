@@ -58,7 +58,7 @@ console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 
 ## 从原话运行 L0–L2
 
-在仓库根目录执行下列命令。第一条用于单轮观察，第二条独立运行三次并汇总 K4 验收。每条命令都需要新的空输出目录。用本机已安装的 Playwright 和 Chrome，配置方法同上。模型由[现有客户端](../agent-v1/server/model.mjs)从启动进程取得配置，需要预先注入 `DEEPSEEK_API_KEY`。运行器不加载本地配置文件。缺少配置会在发出请求前记录 `MODEL_NOT_CONFIGURED` 并退出。
+在仓库根目录执行下列命令。第一条用于单轮观察，第二条独立运行三次并汇总 K4 验收。每条命令都需要新的空输出目录。用本机已安装的 Playwright 和 Chrome，配置方法同上。真实运行与 [Studio](../studio-config.mjs) 共用[模型配置加载器](../agent-v1/server/model.mjs)。`loadEnvFile` 在进程环境的副本上从 `code/.env` 补齐缺项，再由 `resolveModelConfig` 解析。已有环境变量优先。注入模拟客户端时跳过加载。缺少配置会在发出请求前记录 `MODEL_NOT_CONFIGURED` 并退出。
 
 ```powershell
 node code/kernel/ladder/run.mjs --suite board --to L2 --out tmp/ladder-one
@@ -69,6 +69,7 @@ node code/kernel/ladder/run.mjs --suite board --to L2 --runs 3 --out tmp/ladder-
 - [生成管线](gen/pipeline.mjs)允许直接交契约，或先返回一至四题的 `decisions`，各题含 `source`、`text`、`options`、`reason`。第一项为建议，可自由填写。提示示例只用[图书借阅](gen/library.json)。契约通过结构、类型与非空自带场景回放后才生成界面。契约与界面各最多修正一次，失败输出和诊断留在该级目录。存在未落实的 `gaps` 时停止。
 - `validateUi` 检查内联脚本语法、`aisep.query` 和 `aisep.command` 直接字面编号以及记录属性。建议对同一元素设置 `dataset.aisepEntity` 和 `dataset.aisepId`。静态检查只覆盖可识别的直接写法。[浏览器](ladder/browser.mjs)在 1440×900 窗口切换试用身份，实际填写和点击，核对命令响应、该条记录的属性与正文、服务端详情并截图。服务端仍独立授权。
 - [评测绑定](ladder/bind.mjs)每级独立调用一次，接口来自分角色 `caps`，补充查询投影、命令目标和按钮文字。绑定缺失或歧义均失败。`bindings.json` 保存绑定，`checks.json` 保存[冻结检查](ladder/checks.mjs)的预期与实际，`desktop.png` 保存截图。每轮在第一个失败级停止。
+- 每轮 `raw/NN.txt` 只保存第 NN 次调用的模型回复正文。`usage.jsonl` 的 `output` 指向相对该轮目录的原文，结合 `level`、`stage` 和 `retry` 定位问题卡、候选、修复和绑定。配置对象、请求头与传输错误正文不写入证据。检测到密钥回显时记录 `PRIVATE_OUTPUT` 并停止，不保存该回复。
 - 每轮单独的 [usage.jsonl 记账逻辑](gen/usage.mjs)把产品与绑定分别计量，累计上限为 20 次调用和 400,000 token。传输层不自动重试。请求前按输入 UTF-8 字节和封装余量保守限制最大输出，返回后按提供方用量记账。预算不足、实报超限、用量无法核对或请求失败会记录原因并停止。未知 token 记为 `null`，已知小计为 `knownTokens`。
 - `summary.json` 保留每级检查数、问题数、耗时、人工干预、用量与连续最高级。三轮模式下，每轮证据在各自的 `run-N/`。首次契约通过率按实际取得的首份候选计，每级至多一次修正计在同一样本中。三次真实运行中至少两次连续通过 L2，用量完整，且首次契约通过率至少 80% 才达标。零样本记为 `null`。模拟和脚本操作均不能作为真实生成成绩或用户批准。
 

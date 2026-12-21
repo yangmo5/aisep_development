@@ -7,7 +7,7 @@ import { replay } from '../runtime/replay.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
 
 const now = '2026-12-21T00:00:00.000Z';
-const load = file => JSON.parse(readFileSync(new URL(`../ladder/${file}.json`, import.meta.url), 'utf8'));
+const load = file => JSON.parse(readFileSync(new URL(`./fixtures/${file}.json`, import.meta.url), 'utf8'));
 const principal = (id, role) => ({ id, roles: [role] });
 const a = principal('a', 'student'), b = principal('b', 'student'), teacher = principal('t', 'teacher');
 const outsider = principal('x', 'outside');

@@ -87,8 +87,8 @@ AISEP Studio 服务于具备业务认知的从业者和产品经理。长期目�
 | 检查 | 2026-12-21 结果 | 证据与边界 |
 | --- | --- | --- |
 | 仓库与运行入口 | 在 `runtime/` 临时放入“留言”，守卫定位到行并失败。移除后通过 | [K0](evidence/2026-12-21-K0/receipt.md) · [守卫](../code/kernel/test/domain-guard.test.mjs)同时检查 `runtime/` 和 `gen/` |
-| 留言板 | [L0](../code/kernel/ladder/board/L0.json) 5/5、[L1](../code/kernel/ladder/board/L1.json) 10/10、[L2](../code/kernel/ladder/board/L2.json) 20/20、[L3](../code/kernel/ladder/board/L3.json) 16/16 | 构想 §2.2 的六格逐一按编号读取，§2.3 另用同一磁盘库重开复核。未走 K5 的预览和采用 |
-| 姊妹领域 | [工单](../code/kernel/ladder/repair/contract.json) 15/15、[报名](../code/kernel/ladder/signup/contract.json) 17/17 | 结单后另一名维修员失去该单的列表和详情读取权。某场报名超额时，另一场余量不变。另有[独立操作断言](../code/kernel/test/fixtures.test.mjs) |
+| 留言板 | [L0](../code/kernel/test/fixtures/board/L0.json) 5/5、[L1](../code/kernel/test/fixtures/board/L1.json) 10/10、[L2](../code/kernel/test/fixtures/board/L2.json) 20/20、[L3](../code/kernel/test/fixtures/board/L3.json) 16/16 | 构想 §2.2 的六格逐一按编号读取，§2.3 另用同一磁盘库重开复核。未走 K5 的预览和采用 |
+| 姊妹领域 | [工单](../code/kernel/test/fixtures/repair/contract.json) 15/15、[报名](../code/kernel/test/fixtures/signup/contract.json) 17/17 | 结单后另一名维修员失去该单的列表和详情读取权。某场报名超额时，另一场余量不变。另有[独立操作断言](../code/kernel/test/fixtures.test.mjs) |
 | 拒绝与回滚 | 角色、目标不可见、守卫、修改越界、不变量、后置断言和类型错误 7/7。每次在两个各有两行的表上比对拒绝前后哈希 | [事务测试](../code/kernel/test/runtime.test.mjs)使用独立只读连接。额外验证触发器写另一张表和改写归属的回滚 |
 | 可携带性 | 复制 `runtime/` 到临时目录后，三个领域各一份契约回放通过 | [复制测试](../code/kernel/test/standalone.test.mjs)未包含正式应用、登录、HTTP 或部署 |
 

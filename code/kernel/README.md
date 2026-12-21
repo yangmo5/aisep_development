@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { openKernel } from './kernel/runtime/runtime.mjs';
 import { replay } from './kernel/runtime/replay.mjs';
 
-const contract = JSON.parse(readFileSync('kernel/ladder/board/L2.json', 'utf8'));
+const contract = JSON.parse(readFileSync('kernel/test/fixtures/board/L2.json', 'utf8'));
 const now = '2026-12-21T00:00:00.000Z';
 console.log(replay(contract, contract.scenarios, { now }));
 
@@ -37,11 +37,13 @@ console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 
 ## 对照入口
 
+[手写契约](test/fixtures/)只供测试与对照。`gen/` 不得引用它们。[ladder/board/](ladder/board/) 留给 K4 的冻结话术和抽象检查。
+
 | 夹具 | 重点 |
 | --- | --- |
-| [L0](ladder/board/L0.json) · [L1](ladder/board/L1.json) | 即时可见、空正文、归属删除、班外拒绝 |
-| [L2](ladder/board/L2.json) · [L3](ladder/board/L3.json) | 构想两张表、按编号核对、既有待审记录 |
-| [报修工单](ladder/repair/contract.json) | 报修人、实际结单人和另一名维修员 |
-| [活动报名](ladder/signup/contract.json) | 两场活动、名额恰好用尽、超额拒绝与报名明细 |
+| [L0](test/fixtures/board/L0.json) · [L1](test/fixtures/board/L1.json) | 即时可见、空正文、归属删除、班外拒绝 |
+| [L2](test/fixtures/board/L2.json) · [L3](test/fixtures/board/L3.json) | 构想两张表、按编号核对、既有待审记录 |
+| [报修工单](test/fixtures/repair/contract.json) | 报修人、实际结单人和另一名维修员 |
+| [活动报名](test/fixtures/signup/contract.json) | 两场活动、名额恰好用尽、超额拒绝与报名明细 |
 
 [独立操作断言](test/fixtures.test.mjs)另外从 L2 写入实际数据，再用 L3 规则重开同一库。[拒绝测试](test/runtime.test.mjs)通过第二个只读连接逐行计算哈希。手写夹具使用预先分配的身份和示例数据，不代表用户已确认规则，也不计入生成阶梯成绩。

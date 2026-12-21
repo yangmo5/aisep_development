@@ -10,7 +10,7 @@ import { rowHashes } from '../../row-hashes.mjs';
 
 const [dataRoot, out] = process.argv.slice(2);
 const read = path => readFileSync(new URL(path,import.meta.url),'utf8');
-const levels = [...JSON.parse(read('levels.json')),JSON.parse(read('L3.json'))];
+const levels = [...JSON.parse(read('../board/levels.json')),JSON.parse(read('../board/L3.json'))];
 const archive = file => read(`../../../../proposal/evidence/2026-12-21-K6/live-2/${file}`);
 const queue = archive('usage.jsonl').trim().split('\n').map(JSON.parse);
 const source = JSON.parse(archive('raw/08.txt'));

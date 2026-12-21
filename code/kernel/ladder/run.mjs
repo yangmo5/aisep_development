@@ -108,7 +108,7 @@ async function main() {
   const out = resolve(values.out);
   if (values.suite === 'board' && values.to === 'L4' && values.runs === '1') {
     empty(out);
-    const { verifyDelivery } = await import('./board/delivery.mjs');
+    const { verifyDelivery } = await import('./l4/delivery.mjs');
     const result = await verifyDelivery(out);
     console.log(JSON.stringify({ highest:result.highest, checks:result.checks.length, acceptance:result.acceptance }));
     return;

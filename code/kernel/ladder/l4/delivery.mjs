@@ -12,7 +12,7 @@ import { rowHashes } from '../../row-hashes.mjs';
 import { desktop } from './export-browser.mjs';
 
 const read = path => readFileSync(path,'utf8');
-const spec = JSON.parse(read(new URL('L4.json',import.meta.url)));
+const spec = JSON.parse(read(new URL('../board/L4.json',import.meta.url)));
 // Fixed interface correspondence for the archived V4. The expectations come from L4.json.
 const binding = { roles:{t:'teacher',a:'student',b:'student',x:'visitor'}, actions:{发布:'postMessage',删除:'deleteMessage',通过:'approveMessage'}, query:'messages' };
 const env = Object.fromEntries(['SystemRoot','SYSTEMROOT','TMP','TEMP','TMPDIR','HOME','PATH'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));

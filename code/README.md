@@ -34,6 +34,17 @@ npm start
 .\start-aisep.ps1 -Port 4320 -DataDir .\data\studio-local
 ```
 
+## 在 Studio 试用新内核
+
+在仓库根目录打开独立 PowerShell 窗口，运行以下命令。需要本地模型配置、Playwright 和 Chrome，见[内核说明](kernel/README.md)。
+
+```powershell
+$env:AISEP_STUDIO_TRIAL_BACKEND = 'kernel'
+node code/studio.mjs --port 4399 --data-dir ../tmp/studio-kernel
+```
+
+开关只影响新项目。用纯文字提出需求，必要时回答问题卡。右侧可以换试用身份、选择记录引用、重置数据和预览改动。采用跨结构改动会清空明确列出的试用记录，放弃保留工作库。预览试填不随采用带回。中栏的当前规则与只读历史来自同一项目的契约。正式应用导出留到 K7。见 [K6 桌面验收](../proposal/evidence/2026-12-21-K6/receipt.md)。
+
 ## 试用 RDL v2
 
 日常启动默认使用 `legacy`。本轮隔离工作区有[九个项目](../proposal/evidence/2026-12-20-audience/receipt.md)。可以打开[未回答的留言板问题卡](http://127.0.0.1:4398/?project=p_20261220_f4c46c)，也可以直接试用[先审后发](http://127.0.0.1:4398/?project=p_20261220_9dbc0a)、[合唱团活动名额](http://127.0.0.1:4398/?project=p_20261220_09441d)和两种工单规则下的[全体维修员](http://127.0.0.1:4398/?project=p_20261220_4474ff)与[实际结单人](http://127.0.0.1:4398/?project=p_20261220_3fa4b5)。两个工单项目便于对照。连续两次修改同一工作版另在[独立副本](../proposal/evidence/2026-12-20-audience/repairContinuous.json)中完成。
@@ -92,7 +103,7 @@ npm run config
 
 ## 验证
 
-在 `code/` 用 `npm run test:kernel` 单独验证[新业务内核](kernel/README.md)。[K1 回执](../proposal/evidence/2026-12-21-K1/receipt.md)列出三领域手写契约和回滚证据。[K2 回执](../proposal/evidence/2026-12-21-K2/receipt.md)记录外部算法的约束和拒绝。[K3 回执](../proposal/evidence/2026-12-21-K3/receipt.md)记录两种桌面尺寸下的 L2 审核和 1,000 行观测。[K3 性能复测](../proposal/evidence/2026-12-21-K3-perf/receipt.md)覆盖 1,000 和 10,000 行。浏览器验收需要 Playwright 与本机 Chrome。独立的 L0–L3 生成命令和预算见[内核说明](kernel/README.md)。[K4](../proposal/evidence/2026-12-21-K4/receipt.md)记录生成与绑定，[U1](../proposal/evidence/2026-12-21-U1/receipt.md)对比界面输出与截图，[K5](../proposal/evidence/2026-12-21-K5/receipt.md)核对副本试填、放弃和采用。L3 复用页面仍有旧提示。新内核尚未接入 Studio。
+在 `code/` 用 `npm run test:kernel` 单独验证[新业务内核](kernel/README.md)。[K1 回执](../proposal/evidence/2026-12-21-K1/receipt.md)列出三领域手写契约和回滚证据。[K2 回执](../proposal/evidence/2026-12-21-K2/receipt.md)记录外部算法的约束和拒绝。[K3 回执](../proposal/evidence/2026-12-21-K3/receipt.md)记录两种桌面尺寸下的 L2 审核和 1,000 行观测。[K3 性能复测](../proposal/evidence/2026-12-21-K3-perf/receipt.md)覆盖 1,000 和 10,000 行。浏览器验收需要 Playwright 与本机 Chrome。独立的 L0–L3 生成命令和预算见[内核说明](kernel/README.md)。[K4](../proposal/evidence/2026-12-21-K4/receipt.md)记录生成与绑定，[U1](../proposal/evidence/2026-12-21-U1/receipt.md)对比界面输出与截图，[K5](../proposal/evidence/2026-12-21-K5/receipt.md)核对副本试填、放弃和采用。[K5-check](../proposal/evidence/2026-12-21-K5-check/receipt.md)记录姊妹领域实测，[K6](../proposal/evidence/2026-12-21-K6/receipt.md)验证 Studio 原型与项目理解。
 
 在 `code/` 先运行非浏览器全量测试，再串行运行浏览器用例
 

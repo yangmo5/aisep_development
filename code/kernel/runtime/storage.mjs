@@ -16,6 +16,28 @@ function column(f) {
   return `${quote(f.id)} ${fieldType(f) === 'string' ? 'TEXT' : 'INTEGER'}${ref}`;
 }
 
+function createTables(db, entities) {
+  for (const e of entities) {
+    db.exec(`CREATE TABLE ${quote(e.id)} (
+      _id INTEGER PRIMARY KEY AUTOINCREMENT, _rev INTEGER NOT NULL, _createdAt TEXT NOT NULL, _createdBy TEXT NOT NULL,
+      ${e.fields.map(column).join(', ')}
+    ) STRICT`);
+  }
+}
+
+// Called only inside the checked trial transaction. No implicit migration on open.
+export function rebuildTrialTables(db, previous, next) {
+  if (!db.isTransaction) throw new Error('Trial transaction required');
+  const meta = db.prepare('SELECT * FROM _meta').get();
+  if (meta.hash !== digest(previous) || meta.layout !== digest(previous.entities)) throw new Error('Stale contract');
+  // Remove referencing rows before dropping tables, including mutually deferred references.
+  for (const e of previous.entities) db.exec(`DELETE FROM ${quote(e.id)}`);
+  for (const e of previous.entities) db.exec(`DROP TABLE ${quote(e.id)}`);
+  createTables(db, next.entities);
+  db.exec('DELETE FROM _requests');
+  db.prepare('UPDATE _meta SET version=?,hash=?,layout=?').run(next.version, digest(next), digest(next.entities));
+}
+
 function migrate(db, { entities, version }, hash) {
   const layout = digest(entities);
   const revision = db.prepare('PRAGMA user_version').get().user_version;
@@ -23,12 +45,7 @@ function migrate(db, { entities, version }, hash) {
     db.exec(`CREATE TABLE _meta(version TEXT, hash TEXT, layout TEXT) STRICT;
       CREATE TABLE _requests(actor TEXT, op TEXT, key TEXT, input TEXT, result TEXT, PRIMARY KEY(actor,op,key)) STRICT;`);
     db.prepare('INSERT INTO _meta VALUES(?,?,?)').run(version, hash, layout);
-    for (const e of entities) {
-      db.exec(`CREATE TABLE ${quote(e.id)} (
-        _id INTEGER PRIMARY KEY AUTOINCREMENT, _rev INTEGER NOT NULL, _createdAt TEXT NOT NULL, _createdBy TEXT NOT NULL,
-        ${e.fields.map(column).join(', ')}
-      ) STRICT`);
-    }
+    createTables(db, entities);
     db.exec('PRAGMA user_version = 1');
   } else {
     const meta = db.prepare('SELECT * FROM _meta').get();

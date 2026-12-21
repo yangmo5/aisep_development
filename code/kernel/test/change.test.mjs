@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { diffRules, needsUi, startTrial, previewChange, version } from '../gen/change.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
@@ -121,10 +122,9 @@ test('adoption persists the reviewed rules once, protects V1 history and never i
   reverse.discard();
 });
 
-test('failed migration, unmet invariant, gaps and unchanged rules leave no draft or version behind', t => {
+test('unmet invariant, gaps and unchanged rules leave no draft or version behind', t => {
   const opts = seed(t), data = readFileSync(opts.filename);
   for (const [mutate, error] of [
-    [s => { s.entities[0].fields[0].max = 30; }, /Migration required/],
     [s => { s.invariants[0].check = ['not', ['exists', 'item', ['gt', ['row', 'qty'], 5]]]; }, /INVARIANT/],
     [s => { s.gaps.push({ text: 'unavailable', sources: ['request'] }); }, /GAPS/],
     [s => { s.queries[0].where = example().queries[0].where; }, /NO_BUSINESS_CHANGE/],
@@ -146,4 +146,111 @@ test('an intervening trial write blocks adoption even when the business version 
   assert.equal(version(opts.filename).number, 1);
   assert.deepEqual(kernel.query('own', alice).rows.map(r => r._id), [1,3]);
   draft.discard();
+});
+
+
+function structural(t) {
+  const opts = seed(t);
+  opts.candidate.contract.entities[0].fields.push({ id: 'mode', type: 'enum', values: ['a','b'], default: 'a' });
+  opts.candidate.contract.commands[0].modifies.push('item.mode');
+  return opts;
+}
+
+test('new layout previews an empty trial, never assigns old rows and leaves the original bytes on discard', t => {
+  const opts = structural(t), { filename, candidate } = opts;
+  const data = readFileSync(filename);
+  assert.throws(() => openKernel(candidate.contract, { filename }), /Migration required/);
+  const draft = previewChange(opts);
+  assert.equal(draft.layoutChanged, true);
+  assert.equal(draft.clearedRows, 2);
+  assert.deepEqual(draft.impact, []);
+  assert.deepEqual(draft.visibility, []);
+  assert.deepEqual(rowHashes(draft.filename), { item: [] });
+  {
+    using trial = openKernel(candidate.contract, { filename: draft.filename, now });
+    assert.equal(trial.command('create', alice, { qty: 3 }).id, 1);
+  }
+  draft.discard();
+  assert.deepEqual(readFileSync(filename), data);
+  assert.equal(existsSync(draft.filename), false);
+});
+
+test('structural adoption clears every table, idempotency and preview data, retaining version history', t => {
+  const opts = structural(t), { filename, candidate } = opts;
+  const key = { idempotencyKey: 'previous' };
+  {
+    using kernel = openKernel(example(), { filename, now });
+    assert.equal(kernel.command('create', alice, { qty: 4 }, key).id, 3);
+  }
+  const draft = previewChange(opts);
+  assert.equal(draft.clearedRows, 3);
+  {
+    using trial = openKernel(candidate.contract, { filename: draft.filename, now });
+    assert.equal(trial.command('create', alice, { qty: 3 }).id, 1);
+  }
+  assert.equal(draft.adopt('swap').number, 2);
+  assert.equal(draft.adopt('swap').number, 2);
+  assert.deepEqual(version(filename, 1).contract, example());
+  assert.deepEqual(version(filename).contract, candidate.contract);
+  assert.deepEqual(rowHashes(filename), { item: [] });
+  assert.throws(() => openKernel(example(), { filename }), /Migration required/);
+  {
+    using kernel = openKernel(candidate.contract, { filename, now });
+    assert.equal(kernel.command('create', alice, { qty: 8 }, key).id, 1);
+  }
+  const back = previewChange({ ...opts, candidate: before() });
+  assert.equal(back.clearedRows, 1);
+  assert.equal(back.adopt('swap-back').number, 3);
+  assert.deepEqual(version(filename, 2).contract, candidate.contract);
+});
+
+test('a stale structural candidate cannot clear subsequent writes and failed history insertion rolls back DDL', t => {
+  const opts = structural(t), { filename } = opts;
+  using stale = previewChange(opts);
+  {
+    using kernel = openKernel(example(), { filename, now });
+    kernel.command('create', alice, { qty: 2 });
+  }
+  assert.throws(() => stale.adopt('stale'), /STALE/);
+  {
+    using db = new DatabaseSync(filename);
+    db.exec("CREATE TRIGGER stop BEFORE INSERT ON _versions BEGIN SELECT RAISE(ABORT,'rollback'); END");
+  }
+  const data = rowHashes(filename);
+  using draft = previewChange(opts);
+  assert.throws(() => draft.adopt('failed'), /rollback/);
+  assert.deepEqual(rowHashes(filename), data);
+  assert.equal(version(filename).number, 1);
+  using kernel = openKernel(example(), { filename, now });
+  assert.equal(kernel.query('own', alice).rows.length, 2);
+});
+
+test('same layout does not announce a reset, and changing an empty layout reports zero rows', t => {
+  const opts = seed(t);
+  using draft = previewChange(opts);
+  assert.equal(draft.layoutChanged, false);
+  assert.equal(draft.clearedRows, 0);
+  const filename = tempFile(t);
+  { using kernel = openKernel(example(), { filename, now }); }
+  startTrial(filename, before());
+  const empty = previewChange({ ...structural(t), filename });
+  assert.equal(empty.clearedRows, 0);
+  assert.equal(empty.layoutChanged, true);
+  assert.equal(empty.adopt('empty').number, 2);
+});
+
+
+test('a layout swap counts and clears rows from every table including deferred references', t => {
+  const contract = JSON.parse(readFileSync(new URL('./fixtures/signup/contract.json', import.meta.url)));
+  const filename = tempFile(t);
+  {
+    using kernel = openKernel(contract, { filename, now });
+    assert.equal(kernel.command('open', { id:'h', roles:['host'] }, {capacity:5}).id, 1);
+    assert.equal(kernel.command('join', alice, { id:1, people:2 }).status, 'ok');
+  }
+  startTrial(filename, { contract });
+  const draft = previewChange({ filename, actors, now, candidate: before() });
+  assert.equal(draft.clearedRows, 2);
+  assert.equal(draft.adopt('replace').number, 2);
+  assert.deepEqual(rowHashes(filename), { item: [] });
 });

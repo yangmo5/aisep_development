@@ -92,6 +92,20 @@ function impactOf(old, next) {
   });
 }
 
+// Changing which query returns an already-visible row is not a change in who can see it.
+function visibilityOf(impact) {
+  const groups = new Map();
+  for (const { actor, entity, before, after } of impact) {
+    const key = JSON.stringify([actor, entity]);
+    if (!groups.has(key)) groups.set(key, { actor, entity, before: new Set(), after: new Set() });
+    const group = groups.get(key);
+    for (const id of before) group.before.add(id);
+    for (const id of after) group.after.add(id);
+  }
+  return [...groups.values()].map(({ actor, entity, before, after }) => ({ actor, entity,
+    added: [...after.difference(before)], removed: [...before.difference(after)] }));
+}
+
 function migrateCopy(filename, contract, actors, now) {
   const { invariants } = compileContract(contract);
   const store = openStorage(contract, filename);
@@ -149,6 +163,6 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
       discard();
       return structuredClone(accepted);
     }
-    return { filename: copy, base: base.number, changes, impact, discard, adopt, [Symbol.dispose]: discard };
+    return { filename: copy, base: base.number, changes, impact, visibility: visibilityOf(impact), discard, adopt, [Symbol.dispose]: discard };
   } catch (error) { discard(); throw error; }
 }

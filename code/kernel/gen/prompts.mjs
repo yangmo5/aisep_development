@@ -19,6 +19,9 @@ export const contractPrompt = `你负责从用户原话生成可执行的 rdl-k/
 示例输出 ${read('./library.json')}
 Schema ${read('../runtime/contract.schema.json')}`;
 
+export const changePrompt = `${contractPrompt}
+本次为改口。previous 是当前工作版，selection 是用户选中记录的实体与编号，仅提供上下文，选择本身不执行写入。以本轮原话为准，只改涉及的规则。保留其他行为、来源、角色、接口编号与输入输出，保持现有实体及字段声明不变。新规则仅涉及今后操作时，用同一命令按身份或条件决定新写入的值，不重写历史记录。按新规则更新受影响的自测，沿用其余自测。仍输出完整契约。`;
+
 export const uiPrompt = `只输出一个完整的中文桌面网页。直接从 <!doctype html> 开始写纯 HTML，含 head，不要围栏、解释、注释或额外功能。按下方短例套用输入契约的实际字段、操作和业务名称，保留全部条件。样式与脚本紧凑，整页力求 600–900 token。收到 failure 时修正并返回完整页面。
 宿主已在 head 注入 aisep 和 aisep-base.css。用语义 HTML 和基础类，通常无需写 CSS。仅必要时在 head 的 style 内补页面特定布局，合计不超过 40 行，不写全局重置或颜色体系。直接用 header.app、main.stack、.toolbar、.stack-sm、.row、.row-between、button.primary、button.compact、ul.list > li、.item-main、.item-title、.item-actions、.tag 或 .notice（data-tone 为 ok/warn/danger/info）、.empty。只展示业务，不展示平台、身份选择或技术编号清单。
 仅普通内联 script。禁止外部资源、事件属性、网络请求和自存数据。按钮用 type="button" 和 click 监听，沙箱不触发原生表单提交。主输入带 label，name 取输入 id。用 textContent 显示业务值。先读 caps 并立即查询，按 commands 的 id 和 ids 显示可用操作。query 和 command 直接用契约字面 id，禁止别名、解构或动态 id。查询返回 rows，成功后刷新，失败抛出含 code 的错误，保留输入并提示恢复办法。每条记录同一容器设置 data-aisep-entity 和 data-aisep-id。

@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { validateContract } from '../runtime/contract.mjs';
 import { replay } from '../runtime/replay.mjs';
 import { validateUi } from '../ui-check.mjs';
-import { contractPrompt, questionRevisionPrompt, uiPrompt } from './prompts.mjs';
+import { needsUi } from './change.mjs';
+import { changePrompt, contractPrompt, questionRevisionPrompt, uiPrompt } from './prompts.mjs';
 
 const nonempty = s => typeof s === 'string' && s.trim().length > 0;
 const problem = (code, details) => Object.assign(new Error(code), { code, ...details });
@@ -90,9 +91,10 @@ async function checked({ ask, stage, prompt, dir, data, first, parse = JSON.pars
   }
 }
 
-export async function generateContract({ ask, text, previous, answer, dir, now }) {
-  const data = { text, previous };
-  let first = await receive(ask, 'contract', contractPrompt, data);
+export async function generateContract({ ask, text, previous, selection, answer, dir, now }) {
+  const prompt = selection ? changePrompt : contractPrompt;
+  const data = { text, previous, ...(selection && { selection }) };
+  let first = await receive(ask, 'contract', prompt, data);
   let decisions = [];
   if (isCard(first.raw)) {
     const card = await checked({ ask, stage: 'question', prompt: questionRevisionPrompt, data, dir, first,
@@ -105,8 +107,8 @@ export async function generateContract({ ask, text, previous, answer, dir, now }
     if (!nonempty(data.answer)) throw problem('ANSWER_REQUIRED');
     first = undefined;
   }
-  save(dir, 'request.json', { text, decisions, answer: data.answer });
-  const result = await checked({ ask, stage: 'contract', prompt: contractPrompt, data, dir, first,
+  save(dir, 'request.json', { text, decisions, answer: data.answer, selection });
+  const result = await checked({ ask, stage: 'contract', prompt, data, dir, first,
     check(value, attempt) {
       const contract = validateContract(value?.contract ?? value);
       if (!contract.scenarios.length) throw problem('EMPTY_SCENARIOS');
@@ -140,13 +142,16 @@ export function parseHtml(raw) {
   return html;
 }
 
-export async function generateUi({ ask, contract, dir, externDir, inspect = validateUi }) {
-  const result = await checked({ ask, stage: 'ui', prompt: uiPrompt, dir, data: { contract }, parse: parseHtml,
-    async check(html) {
-      const observed = await inspect(contract, html, { externDir });
-      save(dir, 'ui-check.json', observed);
-      return { html, controls: observed.controls };
-    } });
+export async function generateUi({ ask, contract, dir, externDir, inspect = validateUi, previous, uiRequested }) {
+  const reuse = previous && !needsUi(previous, { contract }, uiRequested);
+  async function check(html) {
+    const observed = await inspect(contract, html, { externDir });
+    save(dir, 'ui-check.json', observed);
+    return { html, controls: observed.controls };
+  }
+  const result = reuse ? { ...await check(previous.html), attempts: 0 } : await checked({
+    ask, stage: 'ui', prompt: uiPrompt, dir, data: { contract }, parse: parseHtml, check,
+  });
   mkdirSync(join(dir, 'ui'), { recursive: true });
   const uiFile = join(dir, 'ui', 'index.html');
   writeFileSync(uiFile, result.html);

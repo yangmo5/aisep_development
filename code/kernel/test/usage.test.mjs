@@ -12,11 +12,10 @@ function measure(t, respond) {
   let sent = 0;
   const meter = createMeter(dir, { chat(turns, tools, options) {
     sent++;
-    assert.equal(options.responseFormat, 'json_object');
     assert.ok(options.maxTokens > 0 && options.maxTokens < 400000);
     return respond(sent, options);
   } });
-  return { meter, sent: () => sent, ask: meter.forLevel('L0'),
+  return { dir, meter, sent: () => sent, ask: meter.forLevel('L0'),
     log: () => readFileSync(join(dir, 'usage.jsonl'), 'utf8').trim().split('\n').map(JSON.parse) };
 }
 
@@ -80,3 +79,31 @@ for (const [code, respond] of [['USAGE_UNKNOWN', () => ({ content: '{}' })],
     assert.doesNotMatch(JSON.stringify(log()), /do not persist/);
   });
 }
+
+test('only UI requests plain text at low effort and reasoning is a subset of completion tokens', async t => {
+  const options = [];
+  const { ask, meter, log } = measure(t, (n, request) => {
+    options.push(request);
+    const result = reply();
+    if (n === 1) result.usage.completion_tokens_details = { reasoning_tokens: 9 };
+    if (n === 2) result.usage.reasoning_tokens = 0;
+    if (n === 3) result.usage.output_tokens_details = { reasoning_tokens: 6 };
+    return result;
+  });
+  for (const stage of ['contract', 'question', 'ui', 'binding']) await ask(stage, 'a', {});
+  const json = { responseFormat: 'json_object', maxTokens: 32768 };
+  assert.deepEqual(options, [json, json, { maxTokens: 32768, reasoningEffort: 'low' }, json]);
+  assert.deepEqual(log().map(c => c.reasoningTokens), [9, 0, 6, null]);
+  assert.equal(meter.summary().tokens, 4 * 112);
+});
+
+test('length raises a specific diagnostic without discarding the prefix or stopping the meter', async t => {
+  const prefix = '  <!doctype html>\n<head>一';
+  const { dir, ask, meter, log } = measure(t, () => ({ ...reply(), content: prefix, finishReason: 'length' }));
+  await assert.rejects(ask('ui', 'a', {}), { code: 'OUTPUT_TRUNCATED', previousOutput: prefix });
+  assert.equal(log()[0].finish, 'length');
+  assert.equal(readFileSync(join(dir, log()[0].output), 'utf8'), prefix);
+  assert.equal(meter.summary().stopped, undefined);
+  await assert.rejects(ask('binding', 'b', {}), { code: 'OUTPUT_TRUNCATED' });
+  assert.equal(meter.summary().calls, 2);
+});

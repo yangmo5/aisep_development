@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { validateUi } from '../http.mjs';
 import { generateContract, generateUi } from '../gen/pipeline.mjs';
 import { contractPrompt } from '../gen/prompts.mjs';
+import { createMeter } from '../gen/usage.mjs';
 import { replay } from '../runtime/replay.mjs';
 import { tempFile } from './database.mjs';
 import { alice, example } from './example.mjs';
@@ -220,7 +221,7 @@ test('validateUi requires actual direct literal calls, an inline document and re
 });
 
 test('a single UI correction may be installed only after validateUi succeeds', async t => {
-  const opts = responses(t, { html: html.replace('aisepId', 'other') }, { html });
+  const opts = responses(t, html.replace('aisepId', 'other'), html);
   const result = await generateUi(opts);
   assert.equal(result.attempts, 2);
   assert.equal(readFileSync(result.uiFile, 'utf8'), html);
@@ -228,8 +229,95 @@ test('a single UI correction may be installed only after validateUi succeeds', a
   assert.equal(opts.calls[1].retry, 1);
   assert.match(opts.calls[0].instruction, /data-aisep-entity/);
   assert.match(opts.calls[0].instruction, /data-aisep-id/);
-  const twice = responses(t, { html: '' }, { html: '<script>aisep.query(id)</script>' });
+  const twice = responses(t, '', '<script>aisep.query(id)</script>');
   await assert.rejects(generateUi(twice), { code: 'UI_INVALID', attempts: 2 });
   assert.equal(twice.calls.length, 2);
+  assert.ok(!existsSync(join(twice.dir, 'ui/index.html')));
+});
+
+test('a broad request with no participants prompts for write eligibility before conditional read access', () => {
+  assert.match(contractPrompt, /宽泛.{0,24}未说明参与主体.{0,35}谁有资格.{0,20}核心写入.{0,35}对谁.{0,15}条件下可见/u);
+  assert.match(contractPrompt, /不要.{0,26}未提及的衍生/u);
+  const example = contractPrompt.split('\n').find(line => line.startsWith('示例输出 {"decisions":'));
+  const [write, read] = JSON.parse(example.slice('示例输出 '.length)).decisions;
+  assert.match(write.text, /谁.{0,10}登记/u);
+  assert.match(read.text, /谁.{0,12}条件.{0,8}查看/u);
+});
+
+test('validateUi accepts read-only presence checks including the observed typeof guard and direct window calls', () => {
+  const page = html.replaceAll('aisep.', 'window.aisep.').replace('async function list() {', `async function list() {
+    if (typeof aisep === 'undefined') { return; }
+    if (!aisep) return;
+    if (typeof window.aisep !== 'undefined' && window.aisep) await window.aisep.caps();
+    if (window.aisep && !window.aisep) return;
+    if (window.aisep == null || aisep === undefined) return;
+    if (aisep) window.aisep.onChange(list);
+  `);
+  assert.doesNotThrow(() => validateUi(spec, page));
+  assert.throws(() => validateUi(spec, html.replace("aisep.query('own')", 'typeof aisep')), /operation/i);
+});
+
+test('presence checks cannot disguise writes, aliasing, destructuring, computed or nonliteral calls', () => {
+  for (const target of ['aisep', 'window.aisep']) {
+    for (const statement of [`${target} = {};`, `if (${target} = {}) {}`, `const api = ${target};`,
+      `const api = ${target} || {};`, `const api = ${target}.command;`, `const {query} = ${target};`,
+      `typeof ${target}['query'];`, `if (!${target}[key]) {}`, `f(${target});`, `if (f(${target})) {}`,
+      `if (typeof ${target}.query(name)) {}`, `if (!${target}.command('create' + id)) {}`,
+      `if (${target}.query(id)) {}`, `${target}.query = () => {};`, `if (${target}?.caps()) {}`]) {
+      assert.throws(() => validateUi(spec, html.replace('<script>', `<script>${statement}`)), /operation/i, statement);
+    }
+  }
+  for (const statement of ["window['aisep'].caps()", "other.aisep.query('own')", "const {aisep} = window"]) {
+    assert.throws(() => validateUi(spec, html.replace('<script>', `<script>${statement};`)), /operation/i, statement);
+  }
+});
+
+test('UI accepts a bare HTML document or one complete surrounding code fence and rejects JSON or prose', async t => {
+  const doc = '<!DOCTYPE html>\n' + html;
+  for (const [raw, expected] of [[html, html], [' \n' + doc + '  ', doc], ['```html\n' + doc + '\n```', doc],
+    ['```\r\n' + html + '\r\n```', html]]) {
+    const opts = responses(t, raw);
+    const result = await generateUi(opts);
+    assert.equal(result.attempts, 1);
+    assert.equal(readFileSync(result.uiFile, 'utf8'), expected);
+    assert.match(opts.calls[0].instruction, /纯 HTML/);
+    assert.match(opts.calls[0].instruction, /样式.{0,6}脚本.{0,8}紧凑/);
+    assert.doesNotMatch(opts.calls[0].instruction, /JSON/);
+  }
+  for (const raw of [JSON.stringify({ html }), 'here\n' + html, '```html\n' + html, html + '\n```',
+    '```html\n' + html + '\n```\n```html\n' + html + '\n```', html.replace('<html>', '<htmlish>')]) {
+    const opts = responses(t, raw, raw);
+    await assert.rejects(generateUi(opts), { code: 'UI_INVALID', attempts: 2 });
+    assert.ok(!existsSync(join(opts.dir, 'ui/index.html')));
+  }
+});
+
+function clipped(t, prefix, correction, finishReason = 'stop') {
+  const dir = dirname(tempFile(t));
+  const calls = [];
+  const meter = createMeter(dir, { async chat(turns) {
+    calls.push(JSON.parse(turns[1].content));
+    return { content: calls.length === 1 ? prefix : correction, finishReason: calls.length === 1 ? 'length' : finishReason,
+      usage: { prompt_tokens: 80, completion_tokens: 20, total_tokens: 100 } };
+  } });
+  return { dir, calls, ask: meter.forLevel('L0'), contract: spec, text };
+}
+
+test('truncation takes priority over parsing, preserves exact prefixes and uses the existing revision per stage', async t => {
+  for (const [stage, prefix, correction] of [['contract', '{"contract":{', JSON.stringify(spec)],
+    ['question', '{"decisions":[', JSON.stringify({ decisions: [question] })], ['ui', html, html], ['ui', '', html]]) {
+    const opts = clipped(t, prefix, correction);
+    await (stage === 'ui' ? generateUi(opts) : generateContract(opts));
+    assert.equal(opts.calls.length, 2);
+    const { previousOutput, failure } = opts.calls[1];
+    assert.equal(previousOutput, prefix);
+    assert.equal(failure.code, 'OUTPUT_TRUNCATED');
+    assert.match(failure.reason, /大幅精简/u);
+    assert.deepEqual(JSON.parse(readFileSync(join(opts.dir, `${stage}-failure-1.json`))), { previousOutput, failure });
+  }
+  const twice = clipped(t, '<html>\n', '<html><head>', 'length');
+  await assert.rejects(generateUi(twice), e => e.code === 'UI_INVALID' && e.attempts === 2 && e.failure.code === 'OUTPUT_TRUNCATED');
+  assert.equal(twice.calls.length, 2);
+  assert.equal(JSON.parse(readFileSync(join(twice.dir, 'ui-failure-2.json'))).previousOutput, '<html><head>');
   assert.ok(!existsSync(join(twice.dir, 'ui/index.html')));
 });

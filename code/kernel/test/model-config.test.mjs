@@ -21,13 +21,14 @@ for (const scenario of ['normal', 'transport failure', 'reflected settings']) {
       return `DEEPSEEK_API_KEY=${marker}\nDEEPSEEK_BASE_URL=${endpoint}\nAISEP_V1_MODEL=file-choice\n`;
     });
     const simulated = simulation((v, stage) => stage === 'binding' ? { ...v, ambiguous: ['test'] } : v);
-    const replies = [];
+    const replies = [], formats = [];
     let configured = false;
     t.mock.method(globalThis, 'fetch', async (url, init) => {
       const data = JSON.parse(init.body);
       configured = url === `${endpoint}/chat/completions` && data.model === 'process-choice' &&
         init.headers.Authorization === `Bearer ${marker}` && !init.body.includes(marker);
       if (scenario === 'transport failure') throw new Error(marker);
+      formats.push([data.response_format?.type, data.reasoning_effort, data.max_tokens]);
       const { content, usage } = await simulated.chat(data.messages);
       const raw = scenario === 'reflected settings' ? JSON.stringify({ leaked: marker }) : ` ${content}\n`;
       replies.push(raw);
@@ -48,6 +49,8 @@ for (const scenario of ['normal', 'transport failure', 'reflected settings']) {
     if (scenario === 'normal') {
       assert.equal(report.stop, 'BINDING_INVALID');
       assert.equal(usage.length, 4);
+      const json = ['json_object', undefined, 32768];
+      assert.deepEqual(formats, [json, json, [undefined, 'low', 32768], json]);
       for (const [index, call] of usage.entries()) {
         assert.ok(call.output);
         assert.equal(read(join(out, call.output), 'utf8'), replies[index]);

@@ -33,13 +33,14 @@ export function simulation(transform = value => value) {
           ...(index === 1 && { 删除:{id:'remove',input:'id'} }), ...(index === 2 && { 通过:{id:'approve',input:'id'} }) },
         query: {id:'browse',field:'body'}, topics: index ? [] : ['谁能发','谁能看'], button: '提交' };
       index++;
-    } else if (stage === 'ui') value = { html: page };
+    } else if (stage === 'ui') value = page;
     else if (!index && !data.answer) value = { decisions: [question] };
     else {
       const spec = read(`./fixtures/board/${level.id}.json`);
       value = JSON.parse(JSON.stringify(spec).replaceAll('"post"', '"publish"').replaceAll('"feed"', '"browse"'));
     }
-    return { content: JSON.stringify(transform(value, stage, level.id, data)), finishReason: 'stop',
+    const output = transform(value, stage, level.id, data);
+    return { content: stage === 'ui' ? output : JSON.stringify(output), finishReason: 'stop',
       usage: { prompt_tokens: 90, completion_tokens: 10, total_tokens: 100 } };
   } };
 }

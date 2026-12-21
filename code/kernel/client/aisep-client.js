@@ -82,10 +82,72 @@
     }
     return typed;
   }
+  // A rule edit can reuse the HTML. Bind limits to the exact operation,
+  // including controls mounted by the page after its first read.
+  const numbers = 'input[type="number"]';
+  const hints = new WeakMap();
+  let bounds, observer, serial = 0;
+  function rangeText({ min, max }) {
+    const en = /^en(?:-|$)/i.test(document.documentElement.lang);
+    if (min === undefined) return en ? `At most ${max}` : `最多 ${max}`;
+    if (max === undefined) return en ? `At least ${min}` : `至少 ${min}`;
+    if (min === max) return en ? `Enter ${min}` : `请输入 ${min}`;
+    return en ? `Enter ${min} to ${max}` : `请输入 ${min} 到 ${max}`;
+  }
+  function bindNumber(field) {
+    const op = field.closest('[data-aisep-command]')?.dataset.aisepCommand;
+    const range = bounds.get(op)?.get(field.dataset.aisepInput ?? field.name);
+    let hint = hints.get(field);
+    if (!range && !hint) return;
+    for (const key of ['min','max']) {
+      const value = range?.[key];
+      if (value === undefined) field.removeAttribute(key);
+      else if (field[key] !== String(value)) field[key] = value;
+    }
+    const described = new Set((field.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean));
+    if (!range || (range.min === undefined && range.max === undefined)) {
+      if (!hint) return;
+      described.delete(hint.id);
+      hint.remove();
+      hints.delete(field);
+    } else {
+      if (!hint) {
+        hint = document.createElement('small');
+        do { hint.id = `aisep-range-${++serial}`; } while (document.getElementById(hint.id));
+        hint.dataset.aisepRange = '';
+        hint.setAttribute('aria-hidden','true');
+        hints.set(field,hint);
+      }
+      const text = rangeText(range);
+      if (hint.textContent !== text) hint.textContent = text;
+      if (field.nextElementSibling !== hint) field.after(hint);
+      described.add(hint.id);
+    }
+    if (described.size) field.setAttribute('aria-describedby',[...described].join(' '));
+    else field.removeAttribute('aria-describedby');
+  }
+  function bindBounds(commands) {
+    if (typeof document === 'undefined') return;
+    bounds = new Map(commands.filter(c => c.bounds).map(c => [c.id,new Map(Object.entries(c.bounds).map(([key,range]) => [key,{ ...range }]))]));
+    if (!bounds.size && !observer) return;
+    document.querySelectorAll(numbers).forEach(bindNumber);
+    if (observer) return;
+    observer = new MutationObserver(changes => {
+      for (const change of changes) {
+        for (const el of change.addedNodes) {
+          if (el.nodeType !== 1) continue;
+          if (el.matches(numbers)) bindNumber(el);
+          else el.querySelectorAll(numbers).forEach(bindNumber);
+        }
+      }
+    });
+    observer.observe(document.documentElement,{childList:true,subtree:true});
+  }
   window.aisep = Object.freeze({
     async caps() {
       const caps = await request('caps');
       signatures = new Map(caps.commands.map(op => [op.id, op.input.map(f => [f.id, f.type])]));
+      bindBounds(caps.commands);
       return caps;
     },
     query(id, params = {}) {

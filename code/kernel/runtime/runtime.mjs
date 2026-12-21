@@ -269,7 +269,8 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     const selections = new Map();
     const allowed = op => authorized(op, actor) && (!op.impl || sources.has(op.impl.extern));
     const projected = commands.filter(allowed).map(op => {
-      const { id, input, target } = op;
+      const { id, input, target, bounds } = op;
+      const form = bounds ? { id, input, bounds } : { id, input };
       // Any form input other than the row key can be changed, including an
       // optional value or a prefilled default. A bad default is not a denial.
       const editable = input.filter(f => f.id !== target?.by);
@@ -290,12 +291,12 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
         if (possible === undefined && !needsInput && attempt(id, () => op.guard(ctx)) !== true) needsInput = true;
         return true;
       }) === true;
-      if (!target) return { id, input, availability: !can() ? 'unavailable' : needsInput ? 'needs-input' : 'available' };
+      if (!target) return { ...form, availability: !can() ? 'unavailable' : needsInput ? 'needs-input' : 'available' };
       const ids = [];
       for (const row of scope.state[target.entity]) {
         if ((!selected || selected.has(row._id)) && can(row)) ids.push(row._id);
       }
-      return { id, input, ids, availability: !ids.length ? 'unavailable' : needsInput ? 'needs-input' : 'select-record' };
+      return { ...form, ids, availability: !ids.length ? 'unavailable' : needsInput ? 'needs-input' : 'select-record' };
     });
     return structuredClone({ commands: projected, queries: queries.filter(allowed).map(({ id, input }) => ({ id, input })) });
   }

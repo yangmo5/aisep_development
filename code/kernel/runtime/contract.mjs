@@ -56,6 +56,36 @@ export function validValue(field, value) {
   }
 }
 
+// Project only necessary integer limits. A branch or another record may
+// further restrict the operation. The original validation and guard still run.
+function inputBounds({ input, target, guard }) {
+  const ranges = new Map();
+  for (const { id, type, min, max } of input) {
+    if (type !== 'integer' || id === target?.by) continue;
+    ranges.set(id, { ...(min !== undefined && { min }), ...(max !== undefined && { max }) });
+  }
+  if (!ranges.size) return {};
+  function visit(term) {
+    if (!Array.isArray(term)) return;
+    let [op, field, value] = term;
+    if (op === 'and') return term.slice(1).forEach(visit);
+    if (Number.isSafeInteger(field)) {
+      [field, value] = [value, field];
+      op = { gt:'lt', gte:'lte', lt:'gt', lte:'gte', eq:'eq' }[op];
+    }
+    if (field?.[0] !== 'input' || !Number.isSafeInteger(value)) return;
+    const range = ranges.get(field[1]);
+    if (!range) return;
+    if (op === 'eq' || op === 'gte' || op === 'gt') range.min = Math.max(range.min ?? -Infinity, op === 'gt' ? value + 1 : value);
+    if (op === 'eq' || op === 'lte' || op === 'lt') range.max = Math.min(range.max ?? Infinity, op === 'lt' ? value - 1 : value);
+  }
+  visit(guard);
+  for (const [key, { min, max }] of ranges) {
+    if ((min ?? Number.MIN_SAFE_INTEGER) > (max ?? Number.MAX_SAFE_INTEGER)) ranges.set(key, {});
+  }
+  return { bounds: Object.fromEntries(ranges) };
+}
+
 function unique(items, path) {
   requireAt(new Set(items.map(item => item.id.toLowerCase())).size === items.length, path);
 }
@@ -162,7 +192,7 @@ export function compileContract(contract) {
     const written = [...new Set(c.modifies.map(key => key.split('.')[0]))];
     const after = { ...scope, row: target?.entity ?? effects?.at(-1).entity ?? (written.length === 1 ? written[0] : undefined) };
     const ensures = c.ensures.map((ast, i) => expression(ast, after, `${id}.ensures[${i}]`, 'boolean').read);
-    return { ...c, effects, guard, ensures };
+    return { ...c, effects, guard, ensures, ...inputBounds(c) };
   }
   return {
     entities, commands: commands.map(bindCommand), queries: queries.map(bindQuery),

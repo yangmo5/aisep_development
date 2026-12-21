@@ -57,11 +57,13 @@ for (const [reason, body] of [
     assert.equal(k.command('post', author, { body: '周五班会' }).id, 1);
     assert.equal(k.command('approve', moderator, { id: 1 }).status, 'ok');
     assert.equal(k.command('post', author, { body: '操场见' }).id, 2);
+    assert.equal(k.command('post', author, { body: '公开对照' }).id, 3);
+    assert.equal(k.command('approve', moderator, { id: 3 }).status, 'ok');
     const before = rowHashes(options.filename);
-    assert.equal(before.message.length, 2);
+    assert.equal(before.message.length, 3);
     assert.deepEqual(k.query('feed', reader), { status: 'denied', code: 'EXTERN_RESULT', ruleId: 'feed' });
     assert.deepEqual(rowHashes(options.filename), before);
-    assert.equal(k.command('post', author, { body: '图书馆见' }).id, 3);
+    assert.equal(k.command('post', author, { body: '图书馆见' }).id, 4);
   });
 }
 
@@ -146,4 +148,26 @@ test('extern insert and delete preserve defaults, ownership and rolled-back capa
   assert.deepEqual(rowHashes(options.filename), before);
   assert.deepEqual(k.command('change', alice, { id: 1 }), { status: 'ok', id: 1 });
   assert.deepEqual(k.query('own', alice).rows, []);
+});
+
+test('an insert patch must satisfy the same typed row postcondition as a native insert', t => {
+  const options = opts(t), c = example();
+  const create = c.commands[0];
+  create.ensures = [['eq', ['row', 'qty'], ['input', 'qty']]];
+  external(create, 'create');
+  install(options, 'create', `return {op:'insert', entity:'item', set:{qty:2}}`);
+  using k = openKernel(c, options);
+  const before = rowHashes(options.filename);
+  assert.deepEqual(k.command('create', alice, { qty: 1 }), { status: 'denied', code: 'ENSURES', ruleId: 'create' });
+  assert.deepEqual(rowHashes(options.filename), before);
+  assert.deepEqual(k.command('create', alice, { qty: 2 }), { status: 'ok', id: 1 });
+});
+
+test('an alternative tie order is valid and an extern filter also restricts command targets', t => {
+  const options = opts(t);
+  install(options, 'heat', `return ctx.queries.feed.filter(r => r._id !== 4).sort((a,b) => b.pinned - a.pinned || b.likes - a.likes)`);
+  using k = openKernel(ranking(), { now, externDir: options.externDir, scenarioId: 'heat' });
+  assert.deepEqual(k.query('feed', author).rows.map(r => r._id), [2, 1, 3]);
+  assert.equal(k.command('remove', author, { id: 4 }).code, 'TARGET');
+  assert.equal(k.command('remove', author, { id: 3 }).status, 'ok');
 });

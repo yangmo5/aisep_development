@@ -122,7 +122,7 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     if (result.code) deny(result.code, op.id, result.code === 'EXTERN_RESULT' ? 'denied' : 'error');
     return result.value;
   }
-  function visibleRows(q, ctx, id) {
+  function matchingRows(q, ctx, id) {
     let rows = ctx.state[q.entity].filter(row => (q.impl || id === undefined || row._id === id) && q.where({ ...ctx, row }));
     if (q.impl) {
       const result = invoke(q, ctx, { [q.id]: rows.map(r => project(q, r)) });
@@ -130,7 +130,10 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
       // Apply detail after selection, before limit. A filtered row stays filtered.
       if (id !== undefined) rows = rows.filter(row => row._id === id);
     } else if (q.order) rows.sort(compare(q.order));
-    return rows.slice(0, q.limit);
+    return rows;
+  }
+  function visibleRows(q, ctx, id) {
+    return matchingRows(q, ctx, id).slice(0, q.limit);
   }
   function query(ruleId, actor, rawInput = {}, { id } = {}) {
     return attempt(ruleId, () => store.transaction(() => {
@@ -147,16 +150,28 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     if (q.input.some(f => !validValue(f, Object.hasOwn(args, f.id) ? args[f.id] : f.default ?? null))) return;
     return { ...ctx, input: inputs(q, args) };
   }
-  function targetRow(op, ctx) {
-    const { entity, by } = op.target;
-    const row = ctx.state[entity].find(r => r._id === ctx.input[by]);
-    const visible = row && queries.some(q => {
+  function visibleTarget(entity, ctx, row, selections) {
+    return queries.some(q => {
       if (q.entity !== entity) return false;
       const related = relatedContext(q, ctx);
       if (!related) return false;
-      return q.impl ? visibleRows(q, related, row._id).length > 0 : q.where({ ...related, row });
+      if (!q.impl) return q.where({ ...related, row });
+      // Detail visibility precedes the list limit. Reuse only identical query inputs within one projection.
+      if (!selections) return visibleRows(q, related, row._id).length > 0;
+      const key = JSON.stringify([q.id, related.input]);
+      if (!selections.has(key)) {
+        const result = attempt(q.id, () => new Set(matchingRows(q, related).map(r => r._id)));
+        selections.set(key, result);
+      }
+      const ids = selections.get(key);
+      if (!(ids instanceof Set)) deny(ids.code, q.id, ids.status);
+      return ids.has(row._id);
     });
-    if (!visible) deny('TARGET', op.id);
+  }
+  function targetRow(op, ctx) {
+    const { entity, by } = op.target;
+    const row = ctx.state[entity].find(r => r._id === ctx.input[by]);
+    if (!row || !visibleTarget(entity, ctx, row)) deny('TARGET', op.id);
     return row;
   }
   function commandPatch(op, ctx) {
@@ -202,7 +217,7 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     for (const invariant of invariants) if (!invariant.check(after)) deny('INVARIANT', invariant.id);
     return { status: 'ok', id };
   }
-  function execute(ruleId, actor, rawInput, key, probe) {
+  function command(ruleId, actor, rawInput = {}, { idempotencyKey: key } = {}) {
     return attempt(ruleId, () => store.transaction(() => {
       const op = commands.find(c => c.id === ruleId);
       if (!op) deny('UNKNOWN', ruleId, 'invalid');
@@ -220,22 +235,29 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
       const result = apply(op, ctx);
       if (key !== undefined) store.remember(actor.id, op.id, key, ctx.input, result);
       return result;
-    }, { write: true, probe }));
+    }, { write: true }));
   }
-  function command(id, actor, input = {}, { idempotencyKey } = {}) {
-    return execute(id, actor, input, idempotencyKey, false);
-  }
-  function caps(actor) {
-    const state = store.transaction(store.snapshot);
+  function caps(actor, { ids: requested } = {}) {
+    const scope = { state: store.transaction(store.snapshot), actor, now: clock() };
+    const selected = requested === undefined ? undefined : new Set(requested);
+    const selections = new Map();
     const allowed = op => authorized(op, actor) && (!op.impl || sources.has(op.impl.extern));
     const projected = commands.filter(allowed).map(op => {
       const { id, input, target } = op;
       if (input.some(f => f.id !== target?.by && f.required && !('default' in f))) {
         return { id, input, availability: 'needs-input' };
       }
-      const can = values => execute(id, actor, values, undefined, true).status === 'ok';
-      if (!target) return { id, input, availability: can({}) ? 'available' : 'unavailable' };
-      const ids = state[target.entity].map(r => r._id).filter(key => can({ [target.by]: key }));
+      const can = row => attempt(id, () => {
+        const args = inputs(op, target ? { [target.by]: row._id } : {});
+        const ctx = { ...scope, input: args };
+        if (target && !visibleTarget(target.entity, ctx, row, selections)) return false;
+        return op.guard({ ...ctx, row });
+      }) === true;
+      if (!target) return { id, input, availability: can() ? 'available' : 'unavailable' };
+      const ids = [];
+      for (const row of scope.state[target.entity]) {
+        if ((!selected || selected.has(row._id)) && can(row)) ids.push(row._id);
+      }
       return { id, input, ids, availability: ids.length ? 'select-record' : 'unavailable' };
     });
     return structuredClone({ commands: projected, queries: queries.filter(allowed).map(({ id, input }) => ({ id, input })) });

@@ -60,11 +60,11 @@ function installAudit(db, entities) {
 export function openStorage(contract, filename) {
   const hash = digest(contract);
   const db = new DatabaseSync(filename, { timeout: 5000 });
-  function transaction(fn, { write = false, probe = false } = {}) {
+  function transaction(fn, { write = false } = {}) {
     db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
     try {
       const result = fn();
-      db.exec(probe ? 'ROLLBACK' : 'COMMIT');
+      db.exec('COMMIT');
       return result;
     } catch (error) {
       if (db.isTransaction) db.exec('ROLLBACK');

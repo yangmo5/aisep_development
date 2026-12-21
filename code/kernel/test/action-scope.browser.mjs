@@ -4,7 +4,8 @@ import { createRequire } from 'node:module';
 import { dirname,join } from 'node:path';
 import { readFileSync,writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { alice, example } from './example.mjs';
+import { alice, bob, example } from './example.mjs';
+import { openKernel } from '../runtime/runtime.mjs';
 import { desktop } from '../ladder/browser.mjs';
 import { tempFile } from './database.mjs';
 
@@ -41,14 +42,20 @@ test('the actual button scopes same-named controls even when another region uses
 
 // Each page gets a fresh real HTTP server, browser context and SQLite file. Check writes
 // after desktop() closes the server, including for actions that were supposed to fail.
-function scenario(t, { contract=example(), input={qty:7}, compare=[], enums, other='',
+function scenario(t, { contract=example(), input={qty:7}, compare=[], enums, other='', seed=[], readOnly=false, aliases={},
   controls='<input type="number" name="qty">', setup='', send='{qty:Number(form.querySelector("input").value)}',
-  after='const {rows}=await aisep.query("own"); for(const row of rows) draw(row.qty);' }={}) {
+  after='const {rows}=await aisep.query("own"); for(const row of rows) draw(row.qty,row._id);' }={}) {
   const dir=dirname(tempFile(t)), uiFile=join(dir,'index.html');
-  const identity=names=>Object.fromEntries(names.map(name=>[name,name]));
-  const level={browser:{by:'a',do:'write',input}};
-  const binding={actors:{a:alice},actions:{write:{id:'create',entity:'item',inputs:identity(Object.keys(input))}},
-    button:'Save',queries:[{id:'own',entity:'item',fields:identity(compare)}],compare,enums,outside:[]};
+  const mapping=names=>Object.fromEntries(names.map(name=>[name,aliases[name] ?? name]));
+  const trial=seed.length ? join(dir,'before.sqlite') : undefined;
+  if (trial) {
+    using kernel=openKernel(contract,{filename:trial});
+    for (const [actor,qty] of seed) assert.equal(kernel.command('create',actor,{qty}).status,'ok');
+  }
+  const level=readOnly ? {actors:{a:{}},checks:[{by:'a'}]} : {browser:{by:'a',do:'write',input,...(seed.length && {switchFrom:'b'})}};
+  const queries=contract.queries.map(({id,entity,fields})=>({id,entity,fields:mapping([...compare,...Object.keys(aliases)].filter(name=>fields.includes(aliases[name] ?? name)))}));
+  const binding={actors:{a:alice,b:bob},actions:{write:{id:'create',entity:'item',inputs:mapping(Object.keys(input))}},
+    button:'Save',queries,compare,enums,outside:[]};
   writeFileSync(uiFile,`<!doctype html><html><head></head><body>${other}
     <section data-aisep-command="create">${controls}<button type="button">Save</button></section><main></main><script>
     const form=document.querySelector('section'), button=form.querySelector('button'), main=document.querySelector('main');
@@ -56,14 +63,14 @@ function scenario(t, { contract=example(), input={qty:7}, compare=[], enums, oth
     aisep.caps().then(async()=>{${setup}});
     button.onclick=async()=>{
       const {id}=await aisep.command('create',${send});
-      function draw(value) {
-        const p=document.createElement('p'); p.dataset.aisepEntity='item'; p.dataset.aisepId=id;
+      function draw(value,rowId=id) {
+        const p=document.createElement('p'); p.dataset.aisepEntity='item'; p.dataset.aisepId=rowId;
         p.textContent=value; main.append(p); return p;
       }
       ${after}
     };</script></body></html>`);
   return {
-    run:()=>desktop({dir,level,contract,uiFile,binding,timezoneId:'Asia/Kathmandu'}),
+    run:()=>desktop({dir,level,contract,uiFile,binding,trial,timezoneId:'Asia/Kathmandu'}),
     rows:()=>{
       using db=new DatabaseSync(join(dir,'desktop.sqlite'),{readOnly:true});
       return db.prepare('SELECT * FROM item ORDER BY _id').all().map(row=>({...row}));
@@ -202,4 +209,107 @@ check('a different column or a numeric prefix is not evidence for the requested 
     p.innerHTML='<span data-aisep-field="qty">70</span><span data-aisep-field="other">7</span>';`});
   await assert.rejects(page.run(),/visible.*qty/i);
   assert.deepEqual(page.rows().map(r=>r.qty),[7]);
+});
+
+
+check('a complete re-read may include older rows alongside the new id after switching identity',async t=>{
+  const page=scenario(t,{seed:[[bob,8],[alice,2],[alice,5]],compare:['qty'],
+    after:`const {rows}=await aisep.query('own'); for(const r of rows.reverse()) draw(r.qty,r._id);`});
+  const result=await page.run();
+  assert.equal(result.id,4);
+  assert.equal(result.visible,true);
+  assert.deepEqual(page.rows().map(r=>r.qty),[8,2,5,7]);
+});
+
+check('old rows can remain visible while the newly submitted row is not readable',async t=>{
+  const contract=example();
+  contract.queries[0].where=['lt',['row','qty'],5];
+  const options={contract,seed:[[alice,2]]};
+  const good=scenario(t,options);
+  assert.equal((await good.run()).visible,false);
+  assert.deepEqual(good.rows().map(r=>r.qty),[2,7]);
+  const leaked=scenario(t,{...options,after:`await aisep.query('own'); draw(2,1); draw(7);`});
+  await assert.rejects(leaked.run(),/unexpected.*record/i);
+  await assert.rejects(scenario(t,{...options,compare:['qty']}).run(),/not readable/i);
+});
+
+check('filtered page re-reads cannot stand in for a complete authorized list, even with a plausible DOM',async t=>{
+  for (const selected of ['id','1']) {
+    const page=scenario(t,{seed:[[alice,2]],after:`await aisep.query('own',{_id:${selected}}); draw(2,1); draw(7);`});
+    await assert.rejects(page.run(),/page re-read.*own/i);
+    assert.deepEqual(page.rows().map(r=>r.qty),[2,7]);
+  }
+});
+
+check('missing, duplicated and extra rows in the rendered entity cannot pass a correct network re-read',async t=>{
+  for (const draw of ['draw(7);','draw(2,1);','draw(2,1); draw(7); draw(2,1);','draw(2,1); draw(7); draw(9,3);',
+    'draw(2,1).hidden=true; draw(7);']) {
+    const page=scenario(t,{seed:[[alice,2]],after:`await aisep.query('own'); ${draw}`});
+    await assert.rejects(page.run(),/rendered.*record/i);
+    assert.deepEqual(page.rows().map(r=>r.qty),[2,7]);
+  }
+});
+
+check('the right value on a different row cannot cover a wrong echo on the new row',async t=>{
+  const page=scenario(t,{seed:[[alice,2]],compare:['qty'],after:`await aisep.query('own'); draw(7,1); draw(2);`});
+  await assert.rejects(page.run(),/visible.*qty/i);
+});
+
+check('wait for a late complementary query, merge its overlap and skip only genuine ROLE denials',async t=>{
+  const contract=example(), first=contract.queries[0];
+  contract.queries.push({...first,id:'rest',where:['gt',['row','qty'],3]}, {...first,id:'other',roles:['viewer']});
+  first.where=['lt',['row','qty'],6];
+  const seed=[[alice,2],[alice,4]];
+  const page=scenario(t,{contract,seed,compare:['qty'],after:`const {rows}=await aisep.query('own');
+    await delay(610); const {rows:more}=await aisep.query('rest');
+    for (const [key,r] of new Map([...rows,...more].map(r=>[r._id,r]))) draw(r.qty,key);`});
+  assert.equal((await page.run()).visible,true);
+  assert.deepEqual(page.rows().map(r=>r.qty),[2,4,7]);
+  const incomplete=scenario(t,{contract,seed,after:`await aisep.query('own'); draw(2,1); draw(4,2); draw(7);`});
+  await assert.rejects(incomplete.run(),/did not re-read.*rest/i);
+});
+
+check('the verifier cannot supply a page read for an identity denied all bound queries',async t=>{
+  const contract=example();
+  contract.queries[0].roles=['viewer'];
+  const page=scenario(t,{contract,after:`await aisep.query('own').catch(()=>{});`});
+  await assert.rejects(page.run(),/denied|ROLE/);
+});
+
+check('read-only levels still exercise the page query on the adopted database with no writes',async t=>{
+  const page=scenario(t,{readOnly:true,seed:[[alice,2]],setup:`const {rows}=await aisep.query('own');
+    const p=document.createElement('p'); p.dataset.aisepEntity='item'; p.dataset.aisepId=rows[0]._id;
+    p.textContent=rows[0].qty; main.append(p);`});
+  assert.equal((await page.run()).query,'own');
+  assert.deepEqual(page.rows().map(r=>r.qty),[2]);
+});
+
+
+check('a detail read before the full page refresh cannot displace its later list',async t=>{
+  const page=scenario(t,{seed:[[alice,2]],compare:['qty'],after:`await aisep.query('own',{_id:id});
+    await delay(320); const {rows}=await aisep.query('own'); for(const r of rows) draw(r.qty,r._id);`});
+  assert.equal((await page.run()).visible,true);
+});
+
+check('check the projected field on the new row even when the input alias differs from its id',async t=>{
+  for (const compare of [['Amount'],[]]) {
+    const page=scenario(t,{input:{Amount:7},aliases:{Amount:'qty'},compare,seed:[[alice,2]],after:`
+      await aisep.query('own'); draw(2,1); const p=draw('');
+      p.innerHTML='<span data-aisep-field="qty">2</span><span data-aisep-field="other">7</span>';`});
+    await assert.rejects(page.run(),/visible.*Amount/i);
+    assert.deepEqual(page.rows().map(r=>r.qty),[2,7]);
+  }
+});
+
+check('two writes from a single click cannot manufacture extra legitimate rows',async t=>{
+  const page=scenario(t,{after:`await aisep.command('create',{qty:7});
+    const {rows}=await aisep.query('own'); for(const r of rows) draw(r.qty,r._id);`});
+  await assert.rejects(page.run(),/one command/i);
+  assert.deepEqual(page.rows().map(r=>r.qty),[7,7]);
+});
+
+check('a delayed render of the full list is awaited even after the last response',async t=>{
+  const page=scenario(t,{seed:[[alice,2]],compare:['qty'],after:`const {rows}=await aisep.query('own');
+    await delay(750); for (const r of rows) draw(r.qty,r._id);`});
+  assert.equal((await page.run()).visible,true);
 });

@@ -3,7 +3,7 @@ import { copyFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { commandInput, unionReads } from './checks.mjs';
-import { createKernelHttp } from '../http.mjs';
+import { createKernelHttp, queryArgs } from '../http.mjs';
 
 // A freshly swapped sandbox can render before Chrome routes pointer events to it.
 // Wait for a real hit inside the frame. Never retry a click or synthesize a submission.
@@ -94,72 +94,126 @@ function visibleValuePresent(texts,value) {
   return false;
 }
 
-async function installDesktopSettler(frame) {
-  await frame.evaluate(() => {
-    const state=window.__aisepDesktopSettle ?? {started:performance.now(),last:performance.now()};
-    if (!state.observer) {
-      state.observer=new MutationObserver(() => { state.last=performance.now(); });
-      state.observer.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
-    }
-    window.__aisepDesktopSettle=state;
-  });
-}
-
-async function startDesktopSettle(frame) {
-  await frame.evaluate(() => {
-    const state=window.__aisepDesktopSettle;
-    if (state) { state.started=performance.now(); state.last=state.started; }
-  });
-}
-
-async function waitForDesktopSettle(frame) {
-  await frame.waitForFunction(() => {
-    const state=window.__aisepDesktopSettle;
-    return state && performance.now()-state.started >= 500 && performance.now()-state.last >= 150;
-  }, undefined, {timeout:3000});
-}
-
-function watchPageReads(page,url,queryIds) {
-  const requests=new Map();
-  const reads=[];
-  let sequence=0, commandSequence=0, currentCommandId='', commandResponseSeen=false, resolveFirst;
-  const first=new Promise(resolve=>{ resolveFirst=resolve; });
-  const onRequest=request => {
-    const number=++sequence;
-    requests.set(request,number);
-    if (request.method()==='POST' && request.url()===`${url}/api/cmd/${currentCommandId}`) commandSequence=number;
+// Observe the browser's own reads, not the verifier's HTTP client. Mark the
+// request at its start so late responses from startup cannot satisfy the check.
+function watchPageReads(page,url,command,queries,contract) {
+  const ready=new Map(queries.map(({id},i)=>[id,{id,i,...Promise.withResolvers()}]));
+  const pending=new WeakMap();
+  let committed=false, writes=0;
+  const onRequest=request=>{
+    if (request.method()==='POST' && request.url().startsWith(`${url}/api/cmd/`)) writes++;
+    if (!committed || request.method()!=='GET') return;
+    const {origin,pathname,searchParams}=new URL(request.url());
+    const id=pathname.match(/^\/api\/q\/([A-Za-z][A-Za-z0-9_]*)$/u)?.[1];
+    const entry=ready.get(id);
+    if (origin!==url || !entry) return;
+    // A detail request may precede the list but cannot replace it.
+    if (queryArgs(contract.queries.find(q=>q.id===id),searchParams).id!==undefined) entry.detail=true;
+    else pending.set(request,entry);
   };
-  const onResponse=response => {
-    if (response.request().method()==='POST' && response.url()===`${url}/api/cmd/${currentCommandId}`) {
-      commandResponseSeen=true;
-      return;
-    }
-    const number=requests.get(response.request());
-    if (!commandResponseSeen || !number || number<=commandSequence || response.request().method()!=='GET') return;
-    const match=new URL(response.url());
-    const matchId=match.pathname.match(/^\/api\/q\/([A-Za-z][A-Za-z0-9_]*)$/u)?.[1];
-    if (!queryIds.has(matchId)) return;
-    response.json().then(value => {
-      reads.push({id:matchId,value});
-      resolveFirst();
-    }).catch(() => {});
+  const onResponse=response=>{
+    const request=response.request();
+    if (request.method()==='POST' && response.url()===`${url}/api/cmd/${command}`) committed=true;
+    pending.get(request)?.resolve(response);
   };
   page.on('request',onRequest);
   page.on('response',onResponse);
+  const checkWrites=()=>assert.equal(writes,1,'Expected exactly one command from the click');
   return {
-    arm(id) { currentCommandId=id; },
-    async wait() {
+    checkWrites,
+    async verify(reference) {
+      const allowed=[...ready.values()].filter(e=>reference[e.i].status==='ok');
+      // Only a genuine ROLE denial exempts a query. An outside identity with
+      // no readable queries still needs at least one real page response.
+      const required=allowed.length ? allowed : [...ready.values()];
+      const checks=required.map(async entry=>{
+        const response=await entry.promise;
+        const value=await response.json();
+        checkWrites();
+        assert.deepEqual(value,reference[entry.i],`Page re-read differs from full query ${entry.id}`);
+        entry.checked=true;
+      });
       let timer;
       try {
-        await Promise.race([first,new Promise((_,reject)=>{
-          timer=setTimeout(()=>reject(new Error('Browser page did not re-read the written record')),3000);
-        })]);
+        const deadline=new Promise((_,reject)=>{
+          timer=setTimeout(()=>{
+            const missing=required.filter(e=>!e.checked);
+            const reason=missing.some(e=>e.detail) ? 'Incomplete page re-read for' : 'Browser page did not re-read';
+            reject(new Error(`${reason} ${missing.map(e=>e.id).join(', ')}`));
+          },3000);
+        });
+        await Promise.race([allowed.length ? Promise.all(checks) : Promise.race(checks),deadline]);
       } finally { clearTimeout(timer); }
-      await new Promise(resolve=>setTimeout(resolve,150));
-      return reads.slice();
     },
     close() { page.off('request',onRequest); page.off('response',onResponse); },
   };
+}
+
+async function checkRenderedRows(frame,entity,rows,id,visible) {
+  const selector=`[data-aisep-entity="${entity}"][data-aisep-id]`;
+  const expected=rows.map(row=>String(row.id)).sort();
+  // Start the quiet interval at the last required page response. Also wait for
+  // the expected ids, since a quiet page may still have a deferred render.
+  await frame.evaluate(()=>{
+    const started=performance.now();
+    const state={started,last:started};
+    state.observer=new MutationObserver(()=>{state.last=performance.now();});
+    state.observer.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
+    window.__aisepDesktopSettle=state;
+  });
+  try {
+    await frame.waitForFunction(({selector,expected})=>{
+      const {started,last}=window.__aisepDesktopSettle;
+      if (performance.now()-started<500 || performance.now()-last<150) return false;
+      const found=new Set([...document.querySelectorAll(selector)].map(el=>el.dataset.aisepId));
+      return expected.every(key=>found.has(key));
+    },{selector,expected},{timeout:3000});
+  } catch (error) {
+    if (error.name!=='TimeoutError') throw error;
+    throw new Error('Rendered records did not settle to the authorized list',{cause:error});
+  } finally {
+    await frame.evaluate(()=>{window.__aisepDesktopSettle.observer.disconnect(); delete window.__aisepDesktopSettle;});
+  }
+  const ids=els=>els.map(el=>el.dataset.aisepId).sort();
+  const all=await frame.locator(selector).evaluateAll(ids);
+  if (!visible && all.includes(String(id))) throw new Error('Unexpected invisible record in the rendered page');
+  // Compare multisets, including any duplicate or hidden DOM copies.
+  assert.deepEqual(all,expected,'Rendered records differ from authorized query');
+  assert.deepEqual(await frame.locator(`${selector}:visible`).evaluateAll(ids),expected,'Rendered records are hidden');
+}
+
+function renderedValues(element) {
+  const fields=Object.create(null), unmarked=[];
+  for (const node of element.querySelectorAll('[data-aisep-field]')) fields[node.dataset.aisepField]=[];
+  const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
+  for(let node=walker.nextNode();node;node=walker.nextNode()) {
+    const parent=node.parentElement;
+    if (!parent?.getClientRects().length || getComputedStyle(parent).visibility==='hidden') continue;
+    if (parent.closest('[data-aisep-entity][data-aisep-id]')!==element) continue;
+    const field=parent.closest('[data-aisep-field]');
+    if (field && element.contains(field)) (fields[field.dataset.aisepField]??=[]).push(node.nodeValue);
+    else unmarked.push(node.nodeValue);
+  }
+  return {fields,unmarked};
+}
+
+async function checkEcho(row,created,entity,queries,binding,input) {
+  const projection=Object.fromEntries(queries.flatMap(q=>Object.entries(q.fields)));
+  const required=binding.compare ?? [];
+  // For ordinary tasks, only compare input terms explicitly mapped back to
+  // readable fields. Never infer a match between unrelated inputs and columns.
+  const names=new Set([...required,...Object.keys(input).filter(name=>Object.hasOwn(projection,name) && Object.hasOwn(created,name))]);
+  if (!names.size) return;
+  const {fields,unmarked}=await row.evaluate(renderedValues);
+  for (const name of names) {
+    const field=projection[name], value=input[name];
+    const words=binding.enums?.[entity]?.[field];
+    const translated=typeof value==='string' && words && Object.hasOwn(words,value) ? words[value] : value;
+    if (required.includes(name)) assert.equal(created[name],translated);
+    const texts=fields[field] ?? fields[name] ?? unmarked;
+    const echo=created[name]===translated ? value : created[name];
+    assert.ok(visibleValuePresent(texts,echo),`Visible record does not show ${name}`);
+  }
 }
 
 export async function desktop({ dir, level, contract, uiFile, externDir, binding, trial, browserNow, now, timezoneId }) {
@@ -216,7 +270,6 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
     await openAs(actors[by]);
     const uiFrame=page.frames().find(candidate=>candidate.url().startsWith(`${url}/ui/`));
     assert.ok(uiFrame,'The generated page frame must be present');
-    await installDesktopSettler(uiFrame);
     const {id,inputs,entity}=binding.actions[task.do];
     const expected=commandInput(binding,task);
     const button=frame.getByRole('button',{name:binding.button,exact:true});
@@ -230,9 +283,9 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
     }
     await aimAt(button);
     for (const check of verify) await check();
-    await startDesktopSettle(uiFrame);
-    pageReads=watchPageReads(page,url,new Set(binding.queries.filter(q=>q.entity===entity).map(q=>q.id)));
-    pageReads.arm(id);
+    const queries=binding.queries.filter(q=>q.entity===entity);
+    assert.ok(queries.length);
+    pageReads=watchPageReads(page,url,id,queries,contract);
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url() === `${url}/api/cmd/${id}` && r.request().method() === 'POST'),
       button.click(),
@@ -241,57 +294,25 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
     for (const [field,value] of Object.entries(expected)) assert.equal(submitted[field],value);
     const result = await response.json();
     assert.equal(result.status, 'ok');
-    const row = frame.locator(`[data-aisep-entity="${entity}"][data-aisep-id="${result.id}"]`);
     assert.ok(Number.isSafeInteger(result.id) && result.id>0);
-    const queries=binding.queries.filter(q=>q.entity===entity);
-    assert.ok(queries.length);
-    const readResults=await pageReads.wait();
-    pageReads.close();
-    pageReads=null;
-    const reads=queries.map(q=>readResults.find(read=>read.id===q.id)?.value ?? {status:'denied',code:'ROLE'});
-    const actual=unionReads(queries,reads,binding.outside?.includes(task.by)===true);
+    // This HTTP client shares the actor's cookies, but its reads are independent
+    // of the page's filters and do not trigger page request events.
+    const reference=await Promise.all(queries.map(async q=>{
+      const response=await page.request.get(`${url}/api/q/${q.id}`);
+      return response.json();
+    }));
+    const actual=unionReads(queries,reference,binding.outside?.includes(by)===true);
     assert.equal(actual.status,'ok');
-    await waitForDesktopSettle(uiFrame);
-    const visible=actual.rows.length>0;
-    const rowSelector=`[data-aisep-entity="${entity}"][data-aisep-id="${result.id}"]`;
-    if (visible || binding.compare?.length) {
-      assert.deepEqual(actual.rows.map(r=>r.id),[result.id]);
-      await row.waitFor({state:'visible'});
-      const visibleTexts=await row.evaluate((element,aliases)=>{
-        const texts=node=>{
-          const result=[];
-          const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
-          for(let current=walker.nextNode();current;current=walker.nextNode()) {
-            const parent=current.parentElement;
-            if (parent && parent.getClientRects().length && getComputedStyle(parent).visibility!=='hidden') result.push(current.nodeValue);
-          }
-          return result;
-        };
-        const fields=Object.fromEntries(aliases.map(alias=>[alias,[]]));
-        for (const node of element.querySelectorAll('[data-aisep-field]')) {
-          const field=node.getAttribute('data-aisep-field');
-          if (Object.hasOwn(fields,field) && node.getClientRects().length && getComputedStyle(node).visibility!=='hidden') fields[field].push(...texts(node));
-        }
-        return {all:texts(element),fields};
-      },[...new Set([
-        ...(binding.compare ?? []),
-        ...binding.queries.filter(q=>q.entity===entity).flatMap(q=>Object.values(q.fields)),
-      ])]);
-      for (const name of binding.compare ?? []) {
-        const query=binding.queries.find(q=>q.entity===entity && Object.hasOwn(q.fields,name));
-        const field=query?.fields[name];
-        const translated=binding.enums?.[entity]?.[field]?.[task.input[name]] ?? task.input[name];
-        assert.equal(actual.rows[0][name],translated);
-        if (Object.hasOwn(task.input,name)) {
-          const fieldTexts=visibleTexts.fields[name] ?? visibleTexts.fields[field];
-          assert.ok(visibleValuePresent(fieldTexts?.length ? fieldTexts : visibleTexts.all,task.input[name]),`Visible record does not show ${name}`);
-        }
-      }
-      assert.equal(await row.count(),1);
-    } else {
-      const count=await frame.locator(rowSelector).count();
-      if (count) throw new Error('Unexpected invisible record in the rendered page');
+    await pageReads.verify(reference);
+    const created=actual.rows.find(r=>r.id===result.id);
+    const visible=Boolean(created);
+    assert.ok(visible || !binding.compare?.length,'The written record is not readable');
+    await checkRenderedRows(uiFrame,entity,actual.rows,result.id,visible);
+    if (visible) {
+      const row=frame.locator(`[data-aisep-entity="${entity}"][data-aisep-id="${result.id}"]`);
+      await checkEcho(row,created,entity,queries,binding,task.input ?? {});
     }
+    pageReads.checkWrites();
     assert.deepEqual(errors, []);
     await page.screenshot({ path: join(dir, 'desktop.png') });
     return { passed: true, switchFrom, by, entity, id: result.id, visible, screenshot: 'desktop.png' };

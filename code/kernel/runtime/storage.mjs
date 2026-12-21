@@ -16,7 +16,7 @@ function column(f) {
   return `${quote(f.id)} ${fieldType(f) === 'string' ? 'TEXT' : 'INTEGER'}${ref}`;
 }
 
-function createTables(db, entities) {
+export function createTables(db, entities) {
   for (const e of entities) {
     db.exec(`CREATE TABLE ${quote(e.id)} (
       _id INTEGER PRIMARY KEY AUTOINCREMENT, _rev INTEGER NOT NULL, _createdAt TEXT NOT NULL, _createdBy TEXT NOT NULL,
@@ -78,6 +78,18 @@ function installAudit(db, entities) {
   }
 }
 
+export function readRows(db, entities) {
+  return Object.fromEntries(entities.map(({ id, fields }) => {
+    const rows = db.prepare(`SELECT * FROM ${quote(id)} ORDER BY _id`).all();
+    for (const row of rows) {
+      for (const f of fields) {
+        if (f.type === 'boolean' && [0, 1].includes(row[f.id])) row[f.id] = Boolean(row[f.id]);
+      }
+    }
+    return [id, rows];
+  }));
+}
+
 export function openStorage(contract, filename) {
   const hash = digest(contract);
   const db = new DatabaseSync(filename, { timeout: 5000 });
@@ -103,15 +115,7 @@ export function openStorage(contract, filename) {
   }
   function snapshot() {
     if (db.prepare('SELECT hash FROM _meta').get().hash !== hash) throw new Error('Stale contract');
-    return Object.fromEntries(contract.entities.map(({ id, fields }) => {
-      const rows = db.prepare(`SELECT * FROM ${quote(id)} ORDER BY _id`).all();
-      for (const row of rows) {
-        for (const f of fields) {
-          if (f.type === 'boolean' && [0, 1].includes(row[f.id])) row[f.id] = Boolean(row[f.id]);
-        }
-      }
-      return [id, rows];
-    }));
+    return readRows(db, contract.entities);
   }
   function write(op, entity, id, values) {
     const table = quote(entity), keys = Object.keys(values).map(quote), args = Object.values(values).map(sqlValue);

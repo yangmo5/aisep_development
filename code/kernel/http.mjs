@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { json as readJson } from 'node:stream/consumers';
 import { isDeepStrictEqual } from 'node:util';
-import { checkResources } from './ui-check.mjs';
+import { prototypeHtml } from './ui-check.mjs';
 export { validateUi } from './ui-check.mjs';
 import { openKernel } from './runtime/runtime.mjs';
 
@@ -17,8 +17,7 @@ const jsType = 'text/javascript; charset=utf-8';
 function pages(uiFile) {
   const client = asset('aisep-client.js');
   const source = readFileSync(uiFile, 'utf8').replaceAll('\r\n', '\n');
-  checkResources(source);
-  const ui = source.replace(/<head\b[^>]*>/iu, tag => `${tag}<script>${client}</script>`);
+  const ui = prototypeHtml(source, `<script>${client}</script>`);
   const hashes = re => [...ui.matchAll(re)].map(match => hash(match[1])).join(' ');
   const scripts = hashes(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/giu);
   const styles = hashes(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/giu);

@@ -23,6 +23,10 @@ test('gen cannot reference the hand-written test fixtures', () => {
 });
 
 function vocabulary(name, line) {
+  // Exempt only the browser transport syntax. Still check the handler, payload and remaining text.
+  if (/^client[\\/](?:aisep-client|host)\.js$/u.test(name)) {
+    line = line.replace(/\bwindow\.addEventListener\(['"]message['"],|\b(?:window\.parent|event\.source)\.postMessage\(/gu, '');
+  }
   return domain.exec(line);
 }
 

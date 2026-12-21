@@ -79,17 +79,18 @@ test('host serves a CSP page with a sandboxed UI and the UI references only cont
   assert.doesNotMatch(doc.body, /aisep_session/);
 });
 
-test('the prototype alone gets the reference CSS before its own styles, with both hashes in the CSP', async t => {
+test('the prototype alone gets the reference CSS before its own styles, with CSP hashes for every style', async t => {
   const reference = readFileSync(new URL('../../docs/ui/reference/aisep-base.css', import.meta.url));
   const base = reference.toString().replaceAll('\r\n', '\n');
   const app = await started(t);
   const doc = await request(app, actors.a, '/ui/index.html');
   const head = doc.body.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i)[1];
   const styles = [...head.matchAll(/<style>([\s\S]*?)<\/style>/gi)].map(m => m[1]);
-  assert.equal(styles.length, 2);
+  assert.equal(styles.length, 3);
+  assert.match(styles[1], /\[hidden\].*display:\s*none/);
   assert.ok(styles[0] === base);
   assert.ok(readFileSync(new URL('../client/aisep-base.css', import.meta.url)).equals(reference));
-  assert.ok(readFileSync(uiUrl, 'utf8').replaceAll('\r\n', '\n').includes(`<style>${styles[1]}</style>`));
+  assert.ok(readFileSync(uiUrl, 'utf8').replaceAll('\r\n', '\n').includes(`<style>${styles[2]}</style>`));
   const policy = doc.response.headers.get('content-security-policy');
   const hashes = styles.map(css => `'sha256-${createHash('sha256').update(css).digest('base64')}'`);
   assert.equal(policy.match(/style-src ([^;]+)/)[1], hashes.join(' '));

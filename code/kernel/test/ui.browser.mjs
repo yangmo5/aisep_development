@@ -99,7 +99,8 @@ test('the book loan example in the UI prompt initializes unchanged in Chrome', a
 
 test('the initialization probe sees the same primary button style as the hosted prototype', async t => {
   if (!available(t)) return;
-  const styled = page.replace('button.textContent', `button.className = 'primary'; button.textContent`)
+  const styled = page.replace('<div id="list">', '<div class="row" hidden><button>Hidden row</button></div><div id="list">')
+    .replace('button.textContent', `button.className = 'primary'; button.textContent`)
     .replace('document.body.append(button);', `document.body.append(button);
       if (getComputedStyle(button).backgroundColor !== 'rgb(28, 25, 23)') button.remove();`);
   assert.deepEqual((await validateUi(contract, styled)).controls, ['New item']);

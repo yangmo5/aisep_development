@@ -237,6 +237,24 @@ test('a broad request with no participants prompts for write eligibility before 
   assert.match(read.text, /谁.{0,12}条件.{0,8}查看/u);
 });
 
+test('UI requests semantic markup, short local styles and only the library example using built-in classes', async t => {
+  const opts = responses(t, html);
+  await generateUi(opts);
+  const prompt = opts.calls[0].instruction;
+  assert.match(prompt, /语义化? HTML/u);
+  assert.match(prompt, /aisep-base\.css/);
+  assert.match(prompt, /不超过\s*40\s*行/u);
+  assert.match(prompt, /不写全局重置.{0,8}颜色体系/u);
+  const library = JSON.parse(readFileSync(new URL('../gen/library.json', import.meta.url)));
+  const ids = [...prompt.matchAll(/aisep\.(query|command)\(['"](\w+)['"]/g)];
+  assert.ok(ids.some(m => m[1] === 'query') && ids.some(m => m[1] === 'command'));
+  for (const [, kind, id] of ids) assert.ok(library[kind === 'query' ? 'queries' : 'commands'].some(op => op.id === id));
+  assert.match(prompt, /图书借阅/);
+  assert.match(prompt, /<header class="app">/);
+  assert.match(prompt, /<ul [^>]*class="list"/);
+  assert.match(prompt, /<button [^>]*type="button"[^>]*class="primary"/);
+});
+
 test('UI accepts bare HTML or extracts exactly one html fence without billing a revision', async t => {
   const doc = '<!DOCTYPE html>\n' + html;
   for (const [raw, expected] of [[html, html], [' \n' + doc + '  ', doc], ['```html\n' + doc + '\n```', doc],

@@ -22,16 +22,33 @@ test('gen cannot reference the hand-written test fixtures', () => {
   assert.deepEqual(violations, []);
 });
 
-test('runtime and gen contain no fixture vocabulary', () => {
+function vocabulary(name, line) {
+  return domain.exec(line);
+}
+
+test('browser transport names do not excuse domain words on the same line or in other assets', () => {
+  for (const script of ['client/host.js', 'client/aisep-client.js']) {
+    assert.equal(vocabulary(script, "window.addEventListener('message', receive)"), null);
+    assert.equal(vocabulary(script, 'window.parent.postMessage(value)'), null);
+    assert.ok(vocabulary(script, "window.addEventListener('message', () => render('message'))"));
+    assert.ok(vocabulary(script, "event.source.postMessage({type:'messages'})"));
+    assert.ok(vocabulary(script, 'const message = 1;'));
+  }
+  assert.ok(vocabulary('client/aisep-base.css', '.message { color: red }'));
+  assert.ok(vocabulary('client/host.html', '<label>报名</label>'));
+  assert.ok(vocabulary('gen/prompts.mjs', "window.addEventListener('message', receive)"));
+});
+
+test('runtime, gen and client contain no fixture vocabulary', () => {
   const violations = [];
-  for (const dir of ['runtime', 'gen']) {
+  for (const dir of ['runtime', 'gen', 'client']) {
     for (const entry of readdirSync(join(root, dir), { recursive: true, withFileTypes: true })) {
       if (!entry.isFile()) continue;
       const path = join(entry.parentPath, entry.name);
       const name = relative(root, path);
       if (domain.test(name)) violations.push(name);
       readFileSync(path, 'utf8').split(/\r?\n/).forEach((line, index) => {
-        const match = domain.exec(line);
+        const match = vocabulary(name, line);
         if (match) violations.push(`${name}:${index + 1} ${match[0]}`);
       });
     }

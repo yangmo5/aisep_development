@@ -1,3 +1,4 @@
+import { trialFormAgent } from '../../ui/studio/kernel-drafts.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
@@ -97,7 +98,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     checkSession(key);
     const active = draft?.spec ?? working();
     if (!active) fail('NO_TRIAL');
-    return prototypePage(active.html);
+    return prototypePage(active.html, undefined, `<script>(${trialFormAgent})();</script>`);
   }
   function action({ method, session: key, actor, id, input, entity, confirmed, requestId, hash, number }) {
     checkSession(key);

@@ -8,7 +8,9 @@ import { createApp } from '../../agent-v1/server/index.mjs';
 import { tempFile } from './database.mjs';
 
 // A small independent view for exercising the sandbox bridge, including capture before a row action.
-const sample = `<html><head></head><body><input><button id="save">发布</button><ul></ul><script>
+const sample = `<html><head></head><body><section data-aisep-command="post"><input name="body"><button id="save">发布</button></section>
+<section data-aisep-command="filter"><input name="body" id="filter"></section>
+<input type="password" id="password"><input type="text" autocomplete="one-time-code" id="otp"><ul></ul><script>
 const field=document.querySelector('input');
 async function render(){
  const {rows}=await aisep.query('feed');
@@ -58,19 +60,28 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     assert.ok(await review.isDisabled());
     await page.getByTestId('studio-intake-submit').press('Enter');
     const iframe = page.frameLocator('iframe[data-kernel-frame]');
-    await iframe.locator('input').fill('未提交草稿');
+    const editor=iframe.locator('section[data-aisep-command=post] input');
+    await editor.fill('未提交草稿');
+    await iframe.locator('#filter').fill('保留另一组同名字段');
+    await iframe.locator('#password').fill('sample-private');
+    await iframe.locator('#otp').fill('sample-otp');
     await page.getByTestId('kernel-actor').selectOption('guest-2');
-    await iframe.locator('input').waitFor();
-    assert.equal(await iframe.locator('input').inputValue(), '');
+    await iframe.locator('section[data-aisep-command=post] input').waitFor();
+    assert.equal(await iframe.locator('section[data-aisep-command=post] input').inputValue(), '');
     await page.getByTestId('kernel-actor').selectOption('guest-1');
-    await iframe.locator('input').waitFor();
-    assert.equal(await iframe.locator('input').inputValue(), '未提交草稿');
+    await iframe.locator('section[data-aisep-command=post] input').waitFor();
+    assert.equal(await iframe.locator('section[data-aisep-command=post] input').inputValue(), '未提交草稿');
     await page.reload();
     const reloadedIframe = page.frameLocator('iframe[data-kernel-frame]');
-    await reloadedIframe.locator('input').waitFor();
-    assert.equal(await reloadedIframe.locator('input').inputValue(), '未提交草稿');
-    await reloadedIframe.locator('input').fill('试填一笔');
-    await reloadedIframe.locator('#save').click();    await iframe.getByText('试填一笔').waitFor();
+    assert.equal(await iframe.locator('#filter').inputValue(),'保留另一组同名字段');
+    assert.equal(await iframe.locator('#password').inputValue(),'');
+    assert.equal(await iframe.locator('#otp').inputValue(),'');
+    assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(sessionStorage)), /sample-private|sample-otp/);
+    await reloadedIframe.locator('section[data-aisep-command=post] input').waitFor();
+    assert.equal(await reloadedIframe.locator('section[data-aisep-command=post] input').inputValue(), '未提交草稿');
+    await reloadedIframe.locator('section[data-aisep-command=post] input').fill('试填一笔');
+    await reloadedIframe.locator('#save').click();
+    await iframe.getByText('试填一笔').waitFor();
     assert.equal(count, 5);
     const warning = page.locator('[data-kernel-current] [data-kernel-disagreements]');
     await warning.waitFor();
@@ -82,6 +93,13 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     await page.getByTestId('kernel-select').click();
     await iframe.getByText('试填一笔').press('Enter');
     await page.locator('#studio-trial-reference').getByText(/试填一笔/).waitFor();
+    await page.getByTestId('kernel-actor').selectOption('guest-2');
+    await iframe.getByText('试填一笔').waitFor();
+    assert.equal(await iframe.locator('#filter').inputValue(), '');
+    await page.getByTestId('kernel-actor').selectOption('guest-1');
+    await iframe.getByText('试填一笔').waitFor();
+    assert.equal(await editor.inputValue(),'');
+    assert.equal(await iframe.locator('#filter').inputValue(),'保留另一组同名字段');
     await page.getByTestId('kernel-actor').selectOption('guest-2');
     await iframe.getByText('试填一笔').waitFor();
     assert.equal(await page.locator('#studio-trial-reference').textContent(), '');
@@ -111,9 +129,12 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     await iframe.getByText('试填一笔').waitFor();
     await page.getByTestId('kernel-reset').click();
     await page.getByTestId('kernel-confirm-reset').press('Enter');
-    await iframe.locator('input').waitFor();
+    await iframe.locator('section[data-aisep-command=post] input').waitFor();
     await iframe.getByText('试填一笔').waitFor({ state: 'hidden' });
-    await page.locator('[data-kernel-current] > details > summary').click();
+    await page.getByTestId('kernel-actor').selectOption('guest-1');
+    await editor.waitFor();
+    assert.equal(await iframe.locator('#filter').inputValue(),'');
+    await page.locator('[data-kernel-current] > details > summary').first().click();
     assert.equal(count, 5);
     assert.deepEqual(errors, []);
   } catch (e) {

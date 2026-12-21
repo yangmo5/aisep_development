@@ -1,3 +1,4 @@
+import { trialDrafts } from './kernel-drafts.js';
 import { label, recordLabel } from './kernel-understanding.js';
 
 const node = (tag, text, cls) => {
@@ -30,31 +31,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     return {};
   }
   const zh = tr(true,false), stored = `aisep.kernel.actor.${project}`;
-  const draftRoot = `aisep.kernel.draft.${encodeURIComponent(project)}.${encodeURIComponent(kernel.working?.hash || `v${current.number}`)}`;
-  const draftKey = actorId => `${draftRoot}.${encodeURIComponent(actorId)}`;
-  function readDraft(actorId) {
-    try {
-      const value = sessionStorage.getItem(draftKey(actorId));
-      const draft = value ? JSON.parse(value) : null;
-      return draft?.version === 1 && draft.controls && typeof draft.controls === 'object' ? draft : null;
-    } catch { return null; }
-  }
-  function writeDraft(actorId, draft) {
-    if (!draft || draft.version !== 1 || !draft.controls || typeof draft.controls !== 'object') return;
-    try {
-      const value = JSON.stringify(draft);
-      if (value.length <= 120000) sessionStorage.setItem(draftKey(actorId), value);
-    } catch { /* Draft recovery is best effort and must never block the trial. */ }
-  }
-  function clearDraft(actorId) { try { sessionStorage.removeItem(draftKey(actorId)); } catch {} }
-  function clearDrafts() {
-    try {
-      for (let i = sessionStorage.length - 1; i >= 0; i--) {
-        const key = sessionStorage.key(i);
-        if (key?.startsWith(`${draftRoot}.`)) sessionStorage.removeItem(key);
-      }
-    } catch {}
-  }
+  const drafts = trialDrafts(project,kernel,sessionStorage);
   const labels = (preview ?? current).labels;
   const term = (group, id) => (zh && labels?.[group]?.[id]) || label(id, zh);
   const titleFor = id => {
@@ -88,9 +65,6 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     frame.dataset.kernelFrame = session;
     frame.title = tr('试用原型','Trial prototype');
     frame.sandbox = 'allow-scripts';
-    frame.addEventListener('load', () => {
-      frame?.contentWindow?.postMessage({ type: 'aisep:draft:restore', draft: readDraft(actor.value) }, '*');
-    }, { once: true });
     frame.src = base + '/kernel-frame?session=' + encodeURIComponent(session);
     host.append(frame);
   }
@@ -99,12 +73,13 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     const { type, seq, method, entity, id, input } = event.data ?? {};
     const source = event.source;
     const active = () => !destroyed && source === frame.contentWindow;
-    if (type === 'aisep:draft:ready') {
-      frame.contentWindow?.postMessage({ type: 'aisep:draft:restore', draft: readDraft(actor.value) }, '*');
+    const owner = actor.value;
+    if (type === 'aisep:form-ready') {
+      source.postMessage({type:'aisep:restore',entries:drafts.entries(owner)},'*');
       return;
     }
-    if (type === 'aisep:draft') {
-      writeDraft(actor.value, event.data.draft);
+    if (type === 'aisep:edit') {
+      drafts.edit(owner,event.data.key,event.data.entry);
       return;
     }
     if (type === 'aisep:picked' && picking) {
@@ -120,11 +95,14 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     const respond = result => { if (active()) source.postMessage({ type:'aisep:response', seq, ...result }, '*'); };
     if (method === 'command' && picking) return respond({ code:'PICKING' });
     try {
+      const committed = method === 'command' && drafts.submit(owner,id,input);
       const value = await request(method, { id, input, requestId: crypto.randomUUID() });
-      if (active() && method === 'command' && value.status === 'ok') {
-        setReference(null);
-        clearDraft(actor.value);
-        source.postMessage({ type: 'aisep:draft:clear' }, '*');
+      if (committed && value.status === 'ok') {
+        const keys = committed();
+        if (active()) {
+          setReference(null);
+          source.postMessage({type:'aisep:forget',keys},'*');
+        }
       }
       respond(value.status && value.status !== 'ok' ? { code: value.code } : { value });
     } catch (e) { respond({ code: e.code || 'HOST_UNAVAILABLE' }); }
@@ -135,7 +113,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     try {
       const view = await request(method, { confirmed });
       if (!destroyed) {
-        if (['preview', 'discard', 'adopt', 'reset'].includes(method)) clearDrafts();
+        if (method !== 'preview') drafts.clear(method !== 'discard');
         refresh(view);
       }
     } catch (e) { if (!destroyed) notice.textContent = e.message; }

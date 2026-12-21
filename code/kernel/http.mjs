@@ -14,9 +14,9 @@ const hostPolicy = "default-src 'none'; frame-src 'self'; script-src 'self'; sty
 const htmlType = 'text/html; charset=utf-8';
 const jsType = 'text/javascript; charset=utf-8';
 
-export function prototypePage(html, client = asset('aisep-client.js')) {
+export function prototypePage(html, client = asset('aisep-client.js'), extension = '') {
   const source = html.replaceAll('\r\n', '\n');
-  const ui = prototypeHtml(source, `<script>${client}</script>`);
+  const ui = prototypeHtml(source, `<script>${client}</script>${extension}`);
   const { scripts, styles } = policies(ui);
   const framePolicy = `default-src 'none'; script-src ${scripts}; style-src ${styles || "'none'"}; sandbox allow-scripts; frame-ancestors 'self'; form-action 'none'; base-uri 'none'`;
   return [ui, htmlType, framePolicy];

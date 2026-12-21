@@ -57,16 +57,17 @@ console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 
 在 `code/` 分别运行 `node kernel/test/observe-l2.mjs 1000` 和 `node kernel/test/observe-l2.mjs 10000`。脚本在独立临时 SQLite 库观测学生乙和老师的 `caps`、`feed`，核对返回编号和观测前后逐行哈希。[耗时测试](test/caps.test.mjs)只要求 1,000 行时老师的内核 `caps` 低于 200 毫秒。见 [K3 基线](../../proposal/evidence/2026-12-21-K3/receipt.md)和[复测回执](../../proposal/evidence/2026-12-21-K3-perf/receipt.md)。
 
-## 从原话运行 L0–L2
+## 从原话运行 L0–L3
 
-在仓库根目录执行下列命令。第一条用于单轮观察，第二条独立运行三次并汇总 K4 验收。每条命令都需要新的空输出目录。用本机已安装的 Playwright 和 Chrome，配置方法同上。真实运行与 [Studio](../studio-config.mjs) 共用[模型配置加载器](../agent-v1/server/model.mjs)。`loadEnvFile` 在进程环境的副本上从 `code/.env` 补齐缺项，再由 `resolveModelConfig` 解析。已有环境变量优先。注入模拟客户端时跳过加载。缺少配置会在发出请求前记录 `MODEL_NOT_CONFIGURED` 并退出。
+在仓库根目录执行下列命令。第一条用于单轮观察，第二条独立运行三次并汇总 K4 验收，第三条单轮运行至 K5 的 L3。每条命令都需要新的空输出目录。用本机已安装的 Playwright 和 Chrome，配置方法同上。真实运行与 [Studio](../studio-config.mjs) 共用[模型配置加载器](../agent-v1/server/model.mjs)。`loadEnvFile` 在进程环境的副本上从 `code/.env` 补齐缺项，再由 `resolveModelConfig` 解析。已有环境变量优先。注入模拟客户端时跳过加载。缺少配置会在发出请求前记录 `MODEL_NOT_CONFIGURED` 并退出。
 
 ```powershell
 node code/kernel/ladder/run.mjs --suite board --to L2 --out tmp/ladder-one
 node code/kernel/ladder/run.mjs --suite board --to L2 --runs 3 --out tmp/ladder-k4
+node code/kernel/ladder/run.mjs --suite board --to L3 --out tmp/ladder-k5
 ```
 
-- 每轮从空项目出发，[运行器](ladder/run.mjs)逐级发送[冻结原话](ladder/board/levels.json)，只在收到问题卡后提交本级自由回答。下一轮对话带上当前契约与外部实现。每级的检查和浏览器冒烟各用独立临时业务数据。L0 刷新在原库重开。跨版本数据迁移属于 K5。
+- 每轮从空项目出发，[运行器](ladder/run.mjs)逐级发送[冻结原话](ladder/board/levels.json)，只在收到问题卡后提交本级自由回答。下一轮对话带上当前契约与外部实现。L0–L2 各级检查和桌面操作隔离，L0 刷新在原库重开。[L3](ladder/board/L3.json) 从 L2 的真实检查库和记录编号继续，桌面操作使用采用后的工作库副本。
 - [生成管线](gen/pipeline.mjs)允许直接交契约，或先返回一至四题的 `decisions`，每题提供 `text`、`options` 和 `reason`。第一项为建议，可自由填写。系统将每题的 `source` 设为本轮完整原话。模型可省略来源。若给出 `source` 或 `quote`，仅将与本轮原话连续匹配的非空片段另存为 `quote`，其余忽略。`questions.json`、答题、契约生成与评测绑定共用这份问题卡。
 - [提示示例](gen/prompts.mjs)只用[图书借阅](gen/library.json)，[守卫测试](test/generation.test.mjs)将每段示例输出按对应原话直接送入生成管线。用户首句只有宽泛软件类别且未说明参与主体时，问题卡先分别确认核心写入资格和写入后的条件可见性，不先追问未提及的衍生功能。问题卡结构不合格时，模型根据原始输出和具体错误修正一次，用量记为 `stage=question`、`retry=1`。再次失败则停止，不计作契约样本。契约通过结构、类型与非空自带场景回放后才生成界面。宿主负责认证、会话切换与角色指派。`gaps` 只记录用户明确要求且 `rdl-k/1` 与 `extern` 都无法本地实现的承诺，非空时停止。
 - [界面提示](gen/prompts.mjs)用图书借阅页面示范语义 HTML、基础类和 `type="button"` 的点击事件。沙箱不允许原生表单提交。页面特定 CSS 只补布局，合计不超过 40 行，不重复全局重置或配色。此限制写在提示中，保留原运行校验与修复次数。[领域守卫](test/domain-guard.test.mjs)覆盖 `runtime/`、`gen/` 与 `client/`，只在两个通信脚本跳过浏览器消息事件与 API 名，仍检查载荷和回调。
@@ -77,6 +78,15 @@ node code/kernel/ladder/run.mjs --suite board --to L2 --runs 3 --out tmp/ladder-
 - 每轮 `raw/NN.txt` 只保存第 NN 次调用的模型回复正文。`usage.jsonl` 的 `output` 指向相对该轮目录的原文，结合 `level`、`stage` 和 `retry` 定位问题卡、候选、修复和绑定。配置对象、请求头与传输错误正文不写入证据。检测到密钥回显时记录 `PRIVATE_OUTPUT` 并停止，不保存该回复。
 - 每轮单独的 [usage.jsonl 记账逻辑](gen/usage.mjs)把产品与绑定分别计量，累计上限为 20 次调用和 400,000 token。传输层不自动重试。请求前按输入 UTF-8 字节和封装余量保守限制最大输出，单次最多保留 32,768 个输出 token。界面阶段请求 `reasoningEffort=low` 并使用纯文本，契约与绑定保持 JSON 模式。返回后按提供方用量记账，同时记录 `reasoningTokens`，它属于 completion token 的子集，不重复计费。预算不足、实报超限、用量无法核对或请求失败会记录原因并停止。未知 token 记为 `null`，已知小计为 `knownTokens`。
 - `summary.json` 保留每级检查数、问题数、耗时、人工干预、用量与连续最高级。三轮模式下，每轮证据在各自的 `run-N/`。首次契约通过率按实际取得的首份候选计，每级至多一次修正计在同一样本中。三次真实运行中至少两次连续通过 L2，用量完整，且首次契约通过率至少 80% 才达标。零样本记为 `null`。模拟和脚本操作均不能作为真实生成成绩或用户批准。
+
+### K5 改口与业务版本
+
+[改口模块](gen/change.mjs)只接收当前可试工作版与候选。`startTrial(filename, initial)` 在现有试用库建立 V1。`version(filename)` 读取当前业务版，传第二个数字参数可只读查看旧版。版本保存完整契约、界面、外部函数源码和选中引用。`rdl-k/1` 是契约格式，SQLite 的 `user_version` 是存储布局版本，两者都不随业务版本递增。
+
+1. [独立检查](ladder/change-checks.mjs)先以旧规则试发，记录选中元素的 `entity` 和 `id`。生成只接收原话、上一份契约与外部实现、当前引用及实际问答。`diffRules` 按稳定编号列出新增、删除和变更，不把来源或自测改写单独计为业务变化。仅命令或查询增删、用户明确要求修改界面时重新生成界面。其他情况沿用原 HTML 并在 Chrome 重新验证。
+2. `previewChange` 在 SQLite 一致副本上用同一时刻和各试用身份运行前后全部查询。`impact` 保留每条查询可见的编号及增减，`visibility` 按身份、实体合并后计算实际可见变化。`ROLE` 视为不可读，其他错误如缺失必填查询参数会停止预览。当前只支持现有存储可处理的同布局规则迁移。布局变化、未实现的承诺和存量不变量冲突均不得切换。
+3. 预览的 `filename` 只用于试填。`discard()` 删除副本。`adopt(request)` 在同一事务校验当前基版与数据、更新契约哈希并写入业务版本。预览期间其他写入会使候选过期。试填内容不带回工作库。旧版本只读，不通过旧契约重开当前库。预览、影响计算、放弃、采用和查看历史均不请求模型。
+4. 每轮 `L3/change.json` 记录差异、按身份的查询结果、两次预览前后工作库哈希和版本变化。`L3/checks.json` 逐项记录编号、完整存量行哈希、预览试发、放弃与采用后的独立实测。首次预览失败即停止，不采用未通过检查的候选。脚本点击与采用仅作为技术验收。
 
 ### K4 历史输出回放
 

@@ -1,0 +1,23 @@
+{
+  "version":"rdl-k/1",
+  "roles":["reader"],
+  "sources":[{"id":"request","text":"读者借阅时填写书名，只能查看和归还自己借的书。"}],
+  "entities":[{"id":"loan","fields":[{"id":"title","type":"text","required":true},{"id":"returned","type":"boolean","default":false}]}],
+  "commands":[
+    {"id":"borrow","sources":["request"],"roles":["reader"],"input":[{"id":"title","type":"text","required":true}],
+     "guard":["gt",["len",["input","title"]],0],"effects":[{"op":"insert","entity":"loan","set":{"title":["input","title"]}}],
+     "modifies":["loan.title","loan.returned"],"ensures":[["eq",["row","_createdBy"],["actor.id"]]]},
+    {"id":"giveBack","sources":["request"],"roles":["reader"],"input":[{"id":"loanId","type":"ref(loan)","required":true}],
+     "target":{"entity":"loan","by":"loanId"},"guard":["not",["row","returned"]],
+     "effects":[{"op":"update","entity":"loan","set":{"returned":true}}],"modifies":["loan.returned"],"ensures":[["row","returned"]]}
+  ],
+  "queries":[{"id":"loans","sources":["request"],"roles":["reader"],"entity":"loan","where":["eq",["row","_createdBy"],["actor.id"]],"fields":["_id","title","returned"]}],
+  "scenarios":[{"id":"circulation","sources":["request"],"steps":[
+    {"actor":{"id":"r1","roles":["reader"]},"command":"borrow","input":{"title":"诗经"},"expect":{"status":"ok","id":1}},
+    {"actor":{"id":"r2","roles":["reader"]},"query":"loans","expect":{"status":"ok","rows":[]}},
+    {"actor":{"id":"r2","roles":["reader"]},"command":"giveBack","input":{"loanId":1},"expect":{"status":"denied","code":"TARGET","ruleId":"giveBack"}},
+    {"actor":{"id":"r1","roles":["reader"]},"command":"giveBack","input":{"loanId":1},"expect":{"status":"ok","id":1}},
+    {"actor":{"id":"r1","roles":["reader"]},"query":"loans","id":1,"expect":{"status":"ok","rows":[{"_id":1,"title":"诗经","returned":true}]}}
+  ]}],
+  "invariants":[], "gaps":[]
+}

@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { json as readJson } from 'node:stream/consumers';
 import { isDeepStrictEqual } from 'node:util';
+import { Script } from 'node:vm';
 import { openKernel } from './runtime/runtime.mjs';
 
 const asset = name => readFileSync(new URL(`./client/${name}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -12,17 +13,53 @@ const jsonType = 'application/json; charset=utf-8';
 const htmlType = 'text/html; charset=utf-8';
 const jsType = 'text/javascript; charset=utf-8';
 
-// Check direct, literal client calls in inline scripts. Runtime authorization is
-// always enforced independently on the server, even for hand-edited pages.
+// Static authoring checks for inline pages. The browser also verifies the actual
+// record under test, and the server authorizes every operation independently.
+function checkRecords(html) {
+  const elements = new Map();
+  const mark = (name, attribute) => {
+    if (!elements.has(name)) elements.set(name, new Set());
+    elements.get(name).add(attribute.toLowerCase());
+  };
+  for (const [, name, key] of html.matchAll(/([\w$]+)\.dataset\.aisep(Entity|Id)\s*=/gu)) mark(name, key);
+  for (const [, name, key] of html.matchAll(/([\w$]+)\.setAttribute\(\s*['"]data-aisep-(entity|id)['"]\s*,/gu)) mark(name, key);
+  for (const tag of html.matchAll(/<[a-z][^<>]*\sdata-aisep-(?:entity|id)\s*=[^<>]*>/giu)) {
+    for (const [, key] of tag[0].matchAll(/\sdata-aisep-(entity|id)\s*=/giu)) mark(tag.index, key);
+  }
+  if (!elements.size || [...elements.values()].some(keys => keys.size !== 2)) {
+    throw new TypeError('Expected both data-aisep-entity and data-aisep-id on the same record element');
+  }
+}
+
 export function validateUi(contract, html) {
+  if (typeof html !== 'string' || /<link\b|\s(?:src|on\w+)\s*=\s*['"](?:https?:)?\/\//iu.test(html)) {
+    throw new TypeError('Expected self-contained HTML');
+  }
+  const used = new Set();
   for (const [, attrs, source] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/giu)) {
     if (/\bsrc\s*=/iu.test(attrs)) throw new TypeError('Expected inline script');
-    for (const match of source.matchAll(/\baisep\s*(?:\??\.\s*(query|command)\b|(?:\?\.)?\[)/gu)) {
-      const group = match[1] === 'query' ? contract.queries : contract.commands;
-      const call = source.slice(match.index + match[0].length).match(/^\s*\(\s*(['"])([A-Za-z][A-Za-z0-9_]*)\1\s*[,)]/u);
-      if (!match[1] || !call || !group.some(op => op.id === call[2])) throw new TypeError('Unknown or dynamic UI operation');
+    // Skip strings and comments so a sample or a commented call cannot satisfy the check.
+    const tokens = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\baisep\b/gu;
+    for (const match of source.matchAll(tokens)) {
+      if (match[0] !== 'aisep') {
+        if (match[0].startsWith('`') && /\$\{[^}]*\baisep\b/u.test(match[0])) throw new TypeError('Use a direct UI operation outside a template');
+        continue;
+      }
+      const tail = source.slice(match.index + match[0].length);
+      if (/^\s*\.\s*(caps|onChange)\s*\(/u.test(tail)) continue;
+      const call = tail.match(/^\s*\.\s*(query|command)\s*\(\s*(['"])([A-Za-z][A-Za-z0-9_]*)\2\s*[,)]/u);
+      if (!call || !contract[call[1] === 'query' ? 'queries' : 'commands'].some(op => op.id === call[3])) {
+        throw new TypeError('Unknown or dynamic UI operation');
+      }
+      used.add(call[1]);
     }
+    new Script(source); // Syntax only. Never evaluate generated code in this process.
   }
+  if (!/<head\b[^>]*>/iu.test(html)) throw new TypeError('Expected a head for the client');
+  if ((contract.queries.length && !used.has('query')) || (contract.commands.length && !used.has('command'))) {
+    throw new TypeError('Missing literal UI operation');
+  }
+  if (contract.queries.length) checkRecords(html);
 }
 
 function pages(contract, uiFile) {

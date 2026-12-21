@@ -111,7 +111,7 @@ test('declared extern source runs on replay, unbound file names never become pat
 test('validateUi requires actual direct literal calls, an inline document and record attributes', () => {
   assert.doesNotThrow(() => validateUi(spec, html));
   for (const wrong of ['<head></head>', html.replace('aisepId', 'other'), html.replace('aisepEntity', 'other'),
-    html.replace('aisepId=', 'aisepId=').replace('li.dataset.aisepId', 'other.dataset.aisepId'),
+    html.replace('li.dataset.aisepId', 'other.dataset.aisepId'),
     html.replace('aisep.query', 'alias.query'), html.replace("'create'", 'id'), html.replace('async function create', 'function create'),
     html.replace('aisep.command', '((a)=>a)(aisep).command'), html.replace('<head>', '<head><link rel="stylesheet" href="https://example.org">')]) {
     assert.throws(() => validateUi(spec, wrong));

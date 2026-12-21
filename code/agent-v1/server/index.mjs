@@ -4250,7 +4250,8 @@ ${templateGuidance}`;
       try {
         if (method === 'GET') {
           if (endpoint === 'workbench') return sendJson(res, 200, trial.view());
-          if (endpoint === 'conversation') return sendJson(res, 200, { turns: trial.turns() });
+          if (endpoint === 'conversation') return sendJson(res, 200, url.searchParams.has('progress')
+            ? trial.progress(url.searchParams.get('progress')) : { turns: trial.turns() });
           if (endpoint === 'kernel-frame') return sendKernelPage(res, 200, ...trial.frame(url.searchParams.get('session')));
         }
         if (method === 'POST' && endpoint === 'conversation') {

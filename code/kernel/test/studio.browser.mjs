@@ -22,6 +22,16 @@ async function render(){
 document.querySelector('#save').onclick=async()=>{await aisep.command('post',{body:field.value});field.value='';};
 aisep.onChange(render);render();</script></body></html>`;
 
+// A restored draft arrives through a cross-frame message after the field is mounted.
+async function restored(field, expected) {
+  const deadline=performance.now()+5000;
+  while (performance.now()<deadline) {
+    if (await field.inputValue()===expected) return;
+    await field.evaluate(el=>new Promise(resolve=>el.ownerDocument.defaultView.requestAnimationFrame(()=>resolve())));
+  }
+  assert.equal(await field.inputValue(),expected);
+}
+
 test('desktop Studio uses the real shell, trial bridge, keyboard selection, switching, reload and reset without model calls', async t => {
   let chromium;
   try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { return t.skip('Playwright not on NODE_PATH'); }
@@ -32,8 +42,12 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
   mismatch.scenarios[0].steps[1].expect.rows[0].body = '分歧样本';
   const responses = [JSON.stringify({ decisions: [{ text: '谁能发？', options: ['任何人都能发，所有人立即可见。','仅成员'], reason:'公开交流' }] }), JSON.stringify(contract), JSON.stringify(mismatch), JSON.stringify(contract), sample];
   let count = 0;
+  const independent=Promise.withResolvers();
   const app = createApp({ dataRoot, newTrialBackend: 'kernel', engine: 'v2', loadEnv:false,
-    modelClient: { chat: async () => ({ content: responses[count++], usage: { total_tokens: 10 } }) } });
+    modelClient: { chat: async () => {
+      if (count===2) await independent.promise;
+      return { content: responses[count++], usage: { total_tokens: 10 } };
+    } } });
   await app.listen();
   t.after(() => app.close());
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined) });
@@ -59,9 +73,19 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     const review = page.getByTestId('studio-review-open');
     assert.ok(await review.isDisabled());
     await page.getByTestId('studio-intake-submit').press('Enter');
+    try {
+      const live=page.locator('.studio-work-live');
+      await live.getByText('正在根据原话设计独立检查').waitFor();
+      assert.match(await live.locator('time').innerText(),/^\d{2}:\d{2}$/u);
+    } finally {independent.resolve();}
     const iframe = page.frameLocator('iframe[data-kernel-frame]');
     const editor=iframe.locator('section[data-aisep-command=post] input');
     await editor.fill('未提交草稿');
+    const receipt=page.locator('.studio-work-receipt').filter({hasText:'独立检查通过'});
+    await receipt.locator('summary').click();
+    assert.match(await receipt.innerText(),/回放或模拟.*4 次.*40 tokens/);
+    assert.match(await receipt.innerText(),/修正业务规则/);
+    await receipt.locator('summary').click();
     await iframe.locator('#filter').fill('保留另一组同名字段');
     await iframe.locator('#password').fill('sample-private');
     await iframe.locator('#otp').fill('sample-otp');
@@ -70,15 +94,15 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     assert.equal(await iframe.locator('section[data-aisep-command=post] input').inputValue(), '');
     await page.getByTestId('kernel-actor').selectOption('guest-1');
     await iframe.locator('section[data-aisep-command=post] input').waitFor();
-    assert.equal(await iframe.locator('section[data-aisep-command=post] input').inputValue(), '未提交草稿');
+    await restored(editor,'未提交草稿');
     await page.reload();
     const reloadedIframe = page.frameLocator('iframe[data-kernel-frame]');
-    assert.equal(await iframe.locator('#filter').inputValue(),'保留另一组同名字段');
+    await restored(reloadedIframe.locator('#filter'),'保留另一组同名字段');
     assert.equal(await iframe.locator('#password').inputValue(),'');
     assert.equal(await iframe.locator('#otp').inputValue(),'');
     assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(sessionStorage)), /sample-private|sample-otp/);
     await reloadedIframe.locator('section[data-aisep-command=post] input').waitFor();
-    assert.equal(await reloadedIframe.locator('section[data-aisep-command=post] input').inputValue(), '未提交草稿');
+    await restored(editor,'未提交草稿');
     await reloadedIframe.locator('section[data-aisep-command=post] input').fill('试填一笔');
     await reloadedIframe.locator('#save').click();
     await iframe.getByText('试填一笔').waitFor();

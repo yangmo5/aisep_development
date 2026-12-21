@@ -198,6 +198,12 @@ const phases={received:['已收到这条消息','Message received'],intake:['正
  draft:['正在整理原型里的数据和操作','Preparing records and actions'],review:['正在核对原型和原始要求','Checking the draft against the request'],
  install:['正在准备可试用的版本','Preparing the working prototype'],check:['正在回放操作并核对结果','Replaying operations and checking results'],
  preview:['正在用现有记录试验这次变更','Trying the change on a copy'],drawing:['正在设计你要的视图','Designing your custom view'],
+ independent:['正在根据原话设计独立检查','Designing independent checks from your request'],
+ reviseChecks:['正在修正独立检查的格式','Correcting the independent check format'],
+ reviseRules:['正在修正业务规则并重新检查','Revising the rules and checking again'],
+ clarify:['正在整理需要你确认的问题','Preparing questions for you'],
+ inspectView:['正在浏览器中检查原型','Checking the prototype in a browser'],
+ reviseView:['正在修正原型界面','Correcting the prototype interface'],
  submitting:['正在发送需求','Sending your message']};
 export function phaseLabel(key,locale){return (phases[key]??phases.received)[locale==='zh-CN'?0:1];}
 export function turnSummary(turn,locale){
@@ -209,6 +215,12 @@ export function turnSummary(turn,locale){
  if(r.readiness?.count)add(`回放了 ${r.readiness.count} 个场景，${r.readiness.passed} 个通过。`,`Replayed ${r.readiness.count} scenarios. ${r.readiness.passed} passed.`);
  if(c&&r.readiness?.status==='passed')add('检查了刚好达到上限、超额拒绝和另一组独立登记。','Checked the last available place, rejection without a write, and an independent group.');
  if(!lines.length)for(const {key} of turn.workSteps??[]){if(key!=='received')lines.push(phaseLabel(key,locale).replace(/^正在/u,''));}
+ if(r.trialWork){
+   const {mode,calls,retries,knownTokens,unknown}=r.trialWork;
+   if (r.verification) add(`独立检查通过 ${r.verification.passed}/${r.verification.total}。`,`${r.verification.passed}/${r.verification.total} independent scenarios passed.`);
+   const amount=unknown ? (zh?'用量不完整':'usage incomplete') : `${knownTokens.toLocaleString(zh?'zh-CN':'en-US')} tokens`;
+   add(`${mode==='simulated'?'回放或模拟 · ':''}模型调用 ${calls} 次${retries?`（含 ${retries} 次修正）`:''} · ${amount}`,`${mode==='simulated'?'Replay or simulation · ':''}${calls} model call${calls===1?'':'s'}${retries?` (${retries} correction${retries===1?'':'s'})`:''} · ${amount}`);
+ }
  return lines;
 }
 

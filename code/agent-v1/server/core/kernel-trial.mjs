@@ -11,7 +11,7 @@ import { createMeter } from '../../../kernel/gen/usage.mjs';
 import { diffRules, previewChange, startTrial, version } from '../../../kernel/gen/change.mjs';
 import { openKernel } from '../../../kernel/runtime/runtime.mjs';
 import { digest, rebuildTrialTables } from '../../../kernel/runtime/storage.mjs';
-import { prototypePage, queryArgs } from '../../../kernel/http.mjs';
+import { prototypePage, queryArgs, validateUi } from '../../../kernel/http.mjs';
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const basis = spec => spec && ({ revision: spec.number, hash: digest(spec.contract) });
@@ -45,7 +45,11 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
   // Persist the chosen front end on the first turn. Earlier projects keep their original protocol.
   const mode = state.authoring ?? 'rdl';
   const persist = () => writeJsonAtomic(journal, state);
-  let meter, draft, busy = false, session = randomUUID();
+  let meter, draft, active, session = randomUUID();
+  function progress(requestId) {
+    return active && active.requestId===requestId
+      ? {running:true,steps:structuredClone(active.workSteps)} : {running:false};
+  }
   const working = () => existsSync(file) ? version(file) : null;
   const externDir = spec => materialize(join(root, 'sources', digest(spec.contract)), spec.contract, spec.extern);
   // Pre-K9 projects have no saved verification. Recover only adopted turns from the conversation.
@@ -113,7 +117,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     const current = working();
     if (!current) fail('NO_TRIAL');
     if (method === 'export') {
-      if (busy) fail('BUSY');
+      if (active) fail('BUSY');
       if (draft) fail('PREVIEW_ACTIVE');
       if (confirmed !== true) fail('EXPORT_CONFIRMATION');
       if (current.number !== number || digest(current.contract) !== hash) fail('STALE_BASE');
@@ -122,7 +126,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       return exportApplication(current, join(exports, `V${current.number}-${randomUUID()}`));
     }
     if (['preview','discard','adopt','reset'].includes(method)) {
-      if (busy) fail('BUSY');
+      if (active) fail('BUSY');
       if (method === 'preview') {
         if (draft) fail('PREVIEW_ACTIVE');
         openPreview(current);
@@ -181,7 +185,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (typeof requestId !== 'string' || !requestId.trim()) fail('REQUEST_REQUIRED');
     const saved = state.turns.find(t => t.requestId === requestId);
     if (saved) return saved;
-    if (busy) fail('BUSY');
+    if (active) fail('BUSY');
     if (draft) fail('PREVIEW_ACTIVE');
     if (modelClient === null) fail('MODEL_NOT_CONFIGURED');
     if (body.images?.length || body.materials?.length) fail('TEXT_ONLY');
@@ -212,7 +216,11 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       turn.reference=selected;
     }
     const selection = reference && { entity: reference.entity, id: reference.id };
-    busy = true;
+    active=turn;
+    turn.workSteps=[{key:'received',at:turn.createdAt}];
+    const stage=key=>{
+      if (turn.workSteps.at(-1).key!==key) turn.workSteps.push({key,at:new Date().toISOString()});
+    };
     try {
       // An explicitly submitted turn can recover from a failed transport. Keep the
       // original stopped meter and its unknown usage on disk. Never replay automatically.
@@ -223,7 +231,16 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       }
       const dir = join(root, randomUUID());
       mkdirSync(dir);
-      const ask = meter.forLevel(requestId);
+      const send=meter.forLevel(requestId), before=meter.summary().product;
+      const ask=(kind,instruction,data,retry=0)=>{
+        if (kind==='ui') stage(retry?'reviseView':'drawing');
+        else if (kind==='expectation') stage(retry?'reviseChecks':'independent');
+        else if (kind==='question') stage('clarify');
+        else if (retry) stage('reviseRules');
+        else stage(current?'feedback':resume?'draft':'intake');
+        return send(kind,instruction,data,retry);
+      };
+      const inspectPage=(...args)=>{stage('inspectView');return (inspect ?? validateUi)(...args);};
       const generated = await generateContract({ ask, text, authoring:mode, sources:adoptedSources(current), previous: current && { contract: current.contract, extern: current.extern, ...(current.labels && {labels:current.labels}) }, selection, resume, dir });
       if (!generated.contract) {
         state.decisions = generated.decisions;
@@ -232,10 +249,11 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       } else {
         const { contract, extern, externDir, labels } = generated;
         if (contract.gaps.length) fail('GAPS');
-        const { html } = await generateUi({ ask, contract, labels, dir, externDir, inspect, previous: current });
+        const { html } = await generateUi({ ask, contract, labels, dir, externDir, inspect:inspectPage, previous: current });
         const spec = { contract, extern, html, labels, selection, verification:generated.verification };
         turn.result.verification = verificationSummary(spec.verification);
         if (!current) {
+          stage('install');
           const pending = join(dir, 'initial.sqlite');
           openKernel(contract, { filename: pending, externDir }).close();
           startTrial(pending, spec);
@@ -244,6 +262,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           turn.status = 'prototype';
           session = randomUUID();
         } else {
+          stage('preview');
           const priorCandidate = state.candidate;
           state.candidate = { spec, base: current.number, requestId, preserveRows:mode === 'thin' };
           try { openPreview(current); }
@@ -254,11 +273,14 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         delete state.decisions;
         if (resume && last.result.intake) last.result.intake.confirmedByRequestId = requestId;
       }
+      const {mode:usageMode,product:after}=meter.summary();
+      turn.result.trialWork={mode:usageMode,calls:after.calls-before.calls,retries:after.retries-before.retries,
+        knownTokens:after.knownTokens-before.knownTokens,unknown:after.unknown-before.unknown};
       turn.finishedAt = new Date().toISOString();
       state.turns.push(turn);
       persist();
       return turn;
-    } finally { busy = false; }
+    } finally { active = undefined; }
   }
-  return { submit, action, frame, view, turns: () => state.turns, close: () => draft?.change.discard() };
+  return { submit, action, frame, view, progress, turns: () => state.turns, close: () => draft?.change.discard() };
 }

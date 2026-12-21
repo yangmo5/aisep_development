@@ -66,12 +66,17 @@ async function checkEntry(page, contract, caps) {
   }
 }
 
-export async function validateUi(contract, html, { externDir, checkCreate = false } = {}) {
+export async function validateUi(contract, html, { externDir, checkCreate = false, sampleTargets = false } = {}) {
   const prototype = prototypeHtml(html);
   let caps;
   {
     using kernel = openKernel(contract, { externDir });
     caps = kernel.caps({ id: 'preview', roles: contract.roles });
+  }
+  if (sampleTargets) {
+    for (const op of caps.commands) {
+      if (contract.commands.find(c => c.id === op.id).target) op.ids = [1];
+    }
   }
   const rows = Object.fromEntries(contract.queries.map(q => [q.id, sample(contract, q)]));
   const { chromium } = createRequire(import.meta.url)('playwright');

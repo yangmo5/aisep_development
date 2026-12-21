@@ -5,6 +5,7 @@ import { generateContract, generateUi } from '../../gen/pipeline.mjs';
 import { createMeter, limits } from '../../gen/usage.mjs';
 import { validateUi } from '../../ui-check.mjs';
 import { digest } from '../../runtime/storage.mjs';
+import { bindRevision } from './binding.mjs';
 import level from '../board/L5.json' with { type: 'json' };
 
 // The only application inputs sent to the provider are the adopted specification and this turn.
@@ -25,6 +26,7 @@ export async function generate(base, dir) {
     const ui = await generateUi({ dir, ask, inspect, contract: spec.contract, externDir: spec.externDir });
     result.uiAttempts = ui.attempts;
     result.hash = digest(spec.contract);
+    await bindRevision({ ask, dir, contract: spec.contract, html: ui.html, externDir: spec.externDir });
     result.passed = true;
   } catch (error) {
     result.error = error.code ?? 'GENERATION_ERROR';

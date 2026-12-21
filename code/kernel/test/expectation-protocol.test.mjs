@@ -405,3 +405,40 @@ test('the same number of detail calls cannot hide an id swap during a public-for
   await assert.rejects(result,e=>e.code==='EXPECTATION_INVALID' && /不能减少/.test(e.failure));
   assert.equal(revisions.length,0);
 });
+
+
+test('a malformed list assertion retains each recoverable visible and hidden id through its only revision',async t=>{
+  for(const change of [{hiddenIds:[2,2]},{hiddenIds:[2],status:'ok'},{hiddenIds:[2],id:3}]) {
+    const malformed=compact(), step=malformed.scenarios[0].steps[1];
+    Object.assign(step.expect,change);
+    if (change.id) {delete step.expect.id;step.id=change.id;}
+    const loss=run(t,subject(),malformed,compact());
+    await assert.rejects(loss.result,e=>e.code==='EXPECTATION_INVALID' && /不能减少/.test(e.failure));
+    const fixed=compact();fixed.scenarios[0].steps[1].expect.hiddenIds=[2];
+    const corrected=run(t,subject(),malformed,fixed);
+    assert.ok((await corrected.result).verification.aligned);assert.equal(corrected.calls.length,2);
+  }
+});
+
+test('a missing list response is still correctable to empty without losing the hidden detail',async t=>{
+  const first=compact(),step=first.scenarios[0].steps[2];step.expect={hiddenIds:[1]};
+  const next=compact();next.scenarios[0].steps[2].expect.hiddenIds=[1];
+  const {result,calls}=run(t,subject(),first,next);
+  assert.ok((await result).verification.aligned);assert.equal(calls.length,2);
+});
+
+test('a bad id can become a real detail, but a named person and a valid target survive a format correction',async t=>{
+  for(const target of [1.5,0,-1,'1',null]) {
+    const first=compact();first.scenarios[0].steps[2].id=target;
+    const next=compact();next.scenarios[0].steps[2].id=1;
+    const {result}=run(t,subject(),first,next);
+    assert.ok((await result).verification.aligned);
+  }
+  for (const id of ['a.b','部门 2','users/7']) {
+    const doc=compact();doc.actors[id]=doc.actors.b;delete doc.actors.b;
+    Object.assign(doc.scenarios[0].steps[2],{actor:id,id:1});doc.scenarios[2].id='bad-name';
+    const substitute=compact();substitute.scenarios[0].steps[2].id=1;
+    const {result}=run(t,subject(),doc,substitute);
+    await assert.rejects(result,e=>e.code==='EXPECTATION_INVALID' && /不能减少/.test(e.failure));
+  }
+});

@@ -166,15 +166,30 @@ function coverage(value,input,detailed) {
         count('命令总数');
         if (detailed) count(`${command} ${denied?'拒绝':'写入'}`);
       } else if (query && input.queries.some(op=>op.id===query)) {
-        count('查询总数');
-        if (!detailed) continue;
         const reader=typeof actor==='string' ? actor : actor?.id;
-        const kind=denied ? '拒绝' : expect?.rows?.length===0 ? '空' : '可见';
-        const read=`${query} ${step.id===undefined?'列表':'详情'} ${kind}`;
-        count(read);
-        if (typeof reader==='string' && /^[\p{L}\d_-]+$/u.test(reader) && (!value.actors || Object.hasOwn(value.actors,reader))) {
-          const target=Number.isSafeInteger(step.id) && step.id>0 ? ` 编号 ${step.id}` : '';
-          count(`${read} 读者 ${reader}${target}`);
+        const named=typeof reader==='string' && reader.trim() && (!value.actors || Object.hasOwn(value.actors,reader));
+        const validId=id=>Number.isSafeInteger(id) && id>0;
+        function track(detail,id,kind) {
+          count('查询总数');
+          if (!detailed || !kind) return;
+          const read=`${query} ${detail?'详情':'列表'} ${kind}`;
+          count(read);
+          if (!named) return;
+          const who=`${read} 读者 ${JSON.stringify(reader)}`;
+          count(who);
+          if (detail && validId(id)) count(`${who} 编号 ${id}`);
+        }
+        const snapshot=detailed && record(expect) && Object.hasOwn(expect,'hiddenIds');
+        const rows=Array.isArray(expect?.rows) ? expect.rows : undefined;
+        const kind=denied && !snapshot ? '拒绝' : rows && (rows.length?'可见':'空');
+        track(!snapshot && step.id!==undefined,step.id,kind);
+        // Preserve every identifiable assertion even when another property of
+        // the same compact step needs correction. Duplicate ids have one meaning.
+        if (snapshot) {
+          const visible=new Set((rows??[]).map(row=>row?._id).filter(validId));
+          const hidden=new Set((Array.isArray(expect.hiddenIds)?expect.hiddenIds:[]).filter(validId));
+          for (const id of visible) track(true,id,'可见');
+          for (const id of hidden) track(true,id,'空');
         }
       }
     }
@@ -182,13 +197,13 @@ function coverage(value,input,detailed) {
   return counts;
 }
 
-function parse(value,contract,input) {
+function parse(value,contract,input,issues=[]) {
   const compact=record(value) && Object.hasOwn(value,'actors');
   if (!record(value) || !nonempty(value.scenarios) || Object.keys(value).length!==(compact?2:1)) {
     invalid([{path:'$',reason:'使用 actors 人员表和非空 scenarios 数组，不附加其他字段。'}]);
   }
   const {scenarios,actors}=value, {sources,roles}=input;
-  const issues=[], probes=[], ids=new Set();
+  const probes=[], ids=new Set();
   const add=(path,reason)=>issues.push({path,reason});
   if (compact) {
     if (!record(actors) || !Object.keys(actors).length) invalid([{path:'$.actors',reason:'必须按人员编号定义角色。'}]);
@@ -222,6 +237,7 @@ function parse(value,contract,input) {
       const list=step.command ? input.commands : input.queries;
       const op=list.find(r=>r.id===(step.command ?? step.query));
       if (!op || Boolean(step.command)===Boolean(step.query)) { add(path,'恰选一个已声明的 command 或 query。'); continue; }
+      if (step.query && 'id' in step && (!Number.isSafeInteger(step.id) || step.id<1)) add(`${path}.id`,'详情编号必须为正整数。');
       if ('input' in step) checkRow(step.input,op.input ?? [],null,`${path}.input`,add);
       checkResult(step,op,input,`${path}.expect`,add);
       if (issues.length===start) probes.push({step,op,path});
@@ -303,14 +319,13 @@ async function generate({ ask, dir, contract, input }) {
       try { value=parseUnique(raw); } catch { invalid([{path:'$',reason:'需要完整的 JSON 对象，键不能重复。'}]); }
       // In older documents malformed inline actors and envelopes may have no stable identity.
       // Still require the original number of recognizable command and query calls.
+      if (!retry && Array.isArray(value?.scenarios)) required=coverage(value,input,record(value.actors));
       let issues=[];
       if (record(value?.actors) && Array.isArray(value.scenarios)) {
         value.scenarios=value.scenarios.map(hoistSeed);
         issues=expandReads(value,input);
       }
-      if (!retry && Array.isArray(value?.scenarios)) required=coverage(value,input,record(value.actors));
-      if (issues.length) invalid(issues);
-      let plan=parse(value,contract,input);
+      let plan=parse(value,contract,input,issues);
       if (original) plan=retainProbes(original,plan,contract,input);
       if (retry && required?.size) {
         const next=coverage(plan,input,true);

@@ -92,7 +92,7 @@ npm run config
 
 ## 验证
 
-在 `code/` 用 `npm run test:kernel` 单独验证[新业务内核](kernel/README.md)。[K1 回执](../proposal/evidence/2026-12-21-K1/receipt.md)列出三领域手写契约和回滚证据。[K2 回执](../proposal/evidence/2026-12-21-K2/receipt.md)记录外部算法的约束和拒绝。[K3 回执](../proposal/evidence/2026-12-21-K3/receipt.md)记录两种桌面尺寸下的 L2 审核和 1,000 行观测。浏览器验收需要 Playwright 与本机 Chrome，运行方法见[内核说明](kernel/README.md)。新内核尚未接入 Studio。
+在 `code/` 用 `npm run test:kernel` 单独验证[新业务内核](kernel/README.md)。[K1 回执](../proposal/evidence/2026-12-21-K1/receipt.md)列出三领域手写契约和回滚证据。[K2 回执](../proposal/evidence/2026-12-21-K2/receipt.md)记录外部算法的约束和拒绝。[K3 回执](../proposal/evidence/2026-12-21-K3/receipt.md)记录两种桌面尺寸下的 L2 审核和 1,000 行观测。[K3 性能复测](../proposal/evidence/2026-12-21-K3-perf/receipt.md)覆盖 1,000 和 10,000 行。浏览器验收需要 Playwright 与本机 Chrome。独立的 L0–L2 生成命令和预算见[内核说明](kernel/README.md)。新内核尚未接入 Studio。
 
 在 `code/` 先运行非浏览器全量测试，再串行运行浏览器用例
 

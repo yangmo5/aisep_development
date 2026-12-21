@@ -1,6 +1,6 @@
 # AISEP 业务内核
 
-[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。这里的回放只执行契约，Studio 接入和从原话生成见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
+[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文，Studio 接入留到[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)的 K6。
 
 ## 跑一份契约
 
@@ -47,7 +47,7 @@ console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 
 ## 在浏览器复验 L2
 
-在 `code/` 运行 `npm run test:browser`，串行执行[内核 L2](test/http.browser.mjs)、原型视图和时间关系测试。[HTTP 接口用例](test/http.test.mjs)留在内核测试中。测试通过 Node 的 `createRequire` 查找 Playwright。使用已有安装时，可将 `NODE_PATH` 指向其所在的 `node_modules`，`CHROME_PATH` 指向本机 Chrome。Windows 默认尝试 `C:/Program Files/Google/Chrome/Application/chrome.exe`。浏览器条件不齐时会明确跳过，必须看见 `desktop Chrome runs the L2 flow` 通过才有页面证据。`KERNEL_SCREENSHOTS` 可指向存放截图的现有目录。
+在 `code/` 运行 `npm run test:browser`，串行执行[内核 L2](test/http.browser.mjs)、[模拟生成阶梯](test/ladder.browser.mjs)、原型视图和时间关系测试。[HTTP 接口用例](test/http.test.mjs)留在内核测试中。测试通过 Node 的 `createRequire` 查找 Playwright。使用已有安装时，可将 `NODE_PATH` 指向其所在的 `node_modules`，`CHROME_PATH` 指向本机 Chrome。Windows 默认尝试 `C:/Program Files/Google/Chrome/Application/chrome.exe`。浏览器条件不齐时会明确跳过，必须看见 `desktop Chrome runs the L2 flow` 通过才有页面证据。`KERNEL_SCREENSHOTS` 可指向存放截图的现有目录。
 
 - [HTTP 服务](http.mjs)由受信调用方用 `createKernelHttp({ contract, uiFile, actors, filename, now, externDir })` 创建，`await app.listen()` 监听本机随机端口，`app.url()` 返回宿主页地址，结束时 `await app.close()`。测试用 `app.sessionCookie(actor)` 为每个独立的浏览器上下文设置 HttpOnly 会话。服务没有供页面签发身份的接口。
 - `GET /api/caps` 返回本身份的命令、查询和可操作编号。`GET /api/q/:id` 从查询串读取契约参数，`_id` 指定详情。`POST /api/cmd/:id` 接受 JSON 输入。调用方可发送 `Idempotency-Key`。没有有效会话会收到 401，拒绝命令时保留错误码和规则编号。
@@ -56,9 +56,25 @@ console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 
 在 `code/` 分别运行 `node kernel/test/observe-l2.mjs 1000` 和 `node kernel/test/observe-l2.mjs 10000`。脚本在独立临时 SQLite 库观测学生乙和老师的 `caps`、`feed`，核对返回编号和观测前后逐行哈希。[耗时测试](test/caps.test.mjs)只要求 1,000 行时老师的内核 `caps` 低于 200 毫秒。见 [K3 基线](../../proposal/evidence/2026-12-21-K3/receipt.md)和[复测回执](../../proposal/evidence/2026-12-21-K3-perf/receipt.md)。
 
+## 从原话运行 L0–L2
+
+在仓库根目录执行下列命令。第一条用于单轮观察，第二条独立运行三次并汇总 K4 验收。每条命令都需要新的空输出目录。用本机已安装的 Playwright 和 Chrome，配置方法同上。模型由[现有客户端](../agent-v1/server/model.mjs)从启动进程取得配置，需要预先注入 `DEEPSEEK_API_KEY`。运行器不加载本地配置文件。缺少配置会在发出请求前记录 `MODEL_NOT_CONFIGURED` 并退出。
+
+```powershell
+node code/kernel/ladder/run.mjs --suite board --to L2 --out tmp/ladder-one
+node code/kernel/ladder/run.mjs --suite board --to L2 --runs 3 --out tmp/ladder-k4
+```
+
+- 每轮从空项目出发，[运行器](ladder/run.mjs)逐级发送[冻结原话](ladder/board/levels.json)，只在收到问题卡后提交本级自由回答。下一轮对话带上当前契约与外部实现。每级的检查和浏览器冒烟各用独立临时业务数据。L0 刷新在原库重开。跨版本数据迁移属于 K5。
+- [生成管线](gen/pipeline.mjs)允许直接交契约，或先返回一至四题的 `decisions`，各题含 `source`、`text`、`options`、`reason`。第一项为建议，可自由填写。提示示例只用[图书借阅](gen/library.json)。契约通过结构、类型与非空自带场景回放后才生成界面。契约与界面各最多修正一次，失败输出和诊断留在该级目录。存在未落实的 `gaps` 时停止。
+- `validateUi` 检查内联脚本语法、`aisep.query` 和 `aisep.command` 直接字面编号以及记录属性。建议对同一元素设置 `dataset.aisepEntity` 和 `dataset.aisepId`。静态检查只覆盖可识别的直接写法。[浏览器](ladder/browser.mjs)在 1440×900 窗口切换试用身份，实际填写和点击，核对命令响应、该条记录的属性与正文、服务端详情并截图。服务端仍独立授权。
+- [评测绑定](ladder/bind.mjs)每级独立调用一次，接口来自分角色 `caps`，补充查询投影、命令目标和按钮文字。绑定缺失或歧义均失败。`bindings.json` 保存绑定，`checks.json` 保存[冻结检查](ladder/checks.mjs)的预期与实际，`desktop.png` 保存截图。每轮在第一个失败级停止。
+- 每轮单独的 [usage.jsonl 记账逻辑](gen/usage.mjs)把产品与绑定分别计量，累计上限为 20 次调用和 400,000 token。传输层不自动重试。请求前按输入 UTF-8 字节和封装余量保守限制最大输出，返回后按提供方用量记账。预算不足、实报超限、用量无法核对或请求失败会记录原因并停止。未知 token 记为 `null`，已知小计为 `knownTokens`。
+- `summary.json` 保留每级检查数、问题数、耗时、人工干预、用量与连续最高级。三轮模式下，每轮证据在各自的 `run-N/`。首次契约通过率按实际取得的首份候选计，每级至多一次修正计在同一样本中。三次真实运行中至少两次连续通过 L2，用量完整，且首次契约通过率至少 80% 才达标。零样本记为 `null`。模拟和脚本操作均不能作为真实生成成绩或用户批准。
+
 ## 对照入口
 
-[手写契约](test/fixtures/)只供测试与对照。`gen/` 不得引用它们。[ladder/board/](ladder/board/) 留给 K4 的冻结话术和抽象检查。
+[手写契约](test/fixtures/)只供测试与对照。`gen/` 不得引用它们。[ladder/board/](ladder/board/) 只保存冻结话术、答题意图和抽象检查。
 
 | 夹具 | 重点 |
 | --- | --- |

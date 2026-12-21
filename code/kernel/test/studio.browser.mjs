@@ -38,9 +38,18 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
   page.on('pageerror', e => errors.push(e.message));
   try {
     await page.goto(app.baseUrl + '/?lang=zh-CN');
+    await page.getByTestId('studio-start-input').waitFor();
+    assert.equal((await page.locator('.studio-brand').innerText()).trim(), 'AISEP');
+    assert.equal(await page.locator('.studio-brand svg').count(), 0);
+    assert.equal(await page.locator('.studio-rail').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(247, 247, 245)');
+    assert.ok((await page.locator('.studio-hero').boundingBox()).x < 300);
     await page.getByTestId('studio-start-input').fill('我想做一个轻量的留言板软件。');
     await page.getByTestId('studio-start-submit').click();
     await page.getByTestId('studio-intake-card').getByRole('radio').first().check();
+    assert.equal(await page.locator('.studio-clarification').evaluate(el => getComputedStyle(el).boxShadow), 'none');
+    const empty = await page.locator('.kernel-empty').boundingBox();
+    assert.ok(empty.y < 160);
+    assert.equal(await page.locator('.studio-send').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(28, 25, 23)');
     await page.getByTestId('studio-intake-submit').press('Enter');
     const iframe = page.frameLocator('iframe[data-kernel-frame]');
     await iframe.locator('input').fill('试填一笔');

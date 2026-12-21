@@ -19,7 +19,14 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   const host = node('section', null, 'kernel-host');
   root.replaceChildren(host);
   if (!current) {
-    host.append(node('p', tr('确认需求后，原型会显示在这里。','Your prototype will appear here once the requirements are clear.'), 'kernel-empty'));
+    const tools = node('div', null, 'kernel-tools');
+    const choice = node('select');
+    choice.add(new Option(tr('未准备就绪','Not ready')));
+    const pick = control('select', tr('选择元素','Select element'), () => {});
+    const reset = control('reset', tr('重置试用数据','Reset trial data'), () => {});
+    choice.disabled = pick.disabled = reset.disabled = true;
+    tools.append(node('span', tr('试用身份','Try as')), choice, pick, reset);
+    host.append(tools, node('p', tr('确认需求后，原型会显示在这里。','Your prototype will appear here once the requirements are clear.'), 'kernel-empty'));
     return {};
   }
   const zh = tr(true,false), stored = `aisep.kernel.actor.${project}`;

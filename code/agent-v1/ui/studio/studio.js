@@ -565,7 +565,7 @@ function editableTextFields(){
 function displayChoice(choice) {
   currentChoice=choice?.projectId===state.projectId?choice:null;
   const insight=refs.choicePreview;
-  const visible=currentChoice?.optionId && (currentChoice.feedback || currentChoice.questionId!=='approval-equality');
+  const visible=!state.view?.kernel && currentChoice?.optionId && (currentChoice.feedback || currentChoice.questionId!=='approval-equality');
   insight.hidden=!visible;
   if(visible){
     const value=currentChoice.custom||currentChoice.impact;
@@ -884,7 +884,7 @@ function renderTopbar() {
     refs.chatProject.title = title;
   }
   updateComposerHint(projectFlow?.interactionPhase);
-  if(refs.reviewOpen.dataset.destination==='review')refs.reviewOpen.disabled=!canDiscussRequirements();
+  if(refs.reviewOpen.dataset.destination==='review')refs.reviewOpen.disabled=!!state.view?.kernel || !canDiscussRequirements();
   refs.reviewOpen.setAttribute('aria-expanded', String(Boolean(state.view && state.review)));
 }
 
@@ -1135,9 +1135,14 @@ function syncNavigation() {
   refs.more.hidden = !nav.more.length;
   syncPending();
   if (state.view?.kernel) {
-    refs.reviewOpen.hidden = true;
+    refs.reviewOpen.hidden = active !== 'prototype';
+    refs.reviewOpen.disabled = true;
+    refs.reviewOpen.title = tr('当前后端仅开放原型试用','This backend currently supports prototyping only');
     refs.iterate.hidden = true;
-  } else if(review) mountRelease();
+  } else {
+    refs.reviewOpen.removeAttribute('title');
+    if(review) mountRelease();
+  }
   return active;
 }
 

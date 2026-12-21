@@ -13,15 +13,15 @@ Windows 上使用 Node v24.15.0、npm 11.14.0，在 `code/` 执行。两个 npm 
 
 全量包含内核测试，不能相加。仅给全量测试进程设置 `NODE_PATH` 指向本机已有的 Playwright 依赖目录，Chrome 用例通过。Windows 拒绝创建测试用文件符号链接，既有 `rejects symlink artifacts even when their bytes have the expected hash` 跳过，未改系统权限。
 
-`node --test kernel/test/fixtures.test.mjs` 定向 12/12。[六份手写契约](../../../code/kernel/ladder/)经 [replay](../../../code/kernel/runtime/replay.mjs) 在独立内存库回放，时钟固定为 `2026-12-21T00:00:00.000Z`。期望与实测逐步分开比较，**83/83 步一致**，其中 13 步预期拒绝或输入无效。没有 `extern` 或 `gaps`。
+`node --test kernel/test/fixtures.test.mjs` 定向 12/12。[六份手写契约](../../../code/kernel/test/fixtures/)经 [replay](../../../code/kernel/runtime/replay.mjs) 在独立内存库回放，时钟固定为 `2026-12-21T00:00:00.000Z`。期望与实测逐步分开比较，**83/83 步一致**，其中 13 步预期拒绝或输入无效。没有 `extern` 或 `gaps`。
 
 | 场景 | 通过步骤 | 关键观察 |
 | --- | ---: | --- |
 | 留言板 L0 / L1 | 5/5、10/10 | 跨身份立即可见、空正文拒绝、本人删除、他人和班外拒绝。另测重开持久化与同文记录定位 |
-| [L2](../../../code/kernel/ladder/board/L2.json) | 20/20 | 构想 §2.2 六格和列表一致。只通过“图书馆见”后，“周五班会”仍在，“操场见”按编号仍不可读 |
-| [L3](../../../code/kernel/ladder/board/L3.json) | 16/16 | 构想 §2.3 老师新发立即可见，学生新发仍待审且作者可读。另用 L2 写入同一磁盘库，以 L3 重开，两条旧待审记录保持原状 |
-| [报修工单](../../../code/kernel/ladder/repair/contract.json) | 15/15 | 报修人与实际结单人仍可见。另一名维修员能看对照单，读不到已结单 |
-| [活动报名](../../../code/kernel/ladder/signup/contract.json) | 17/17 | 超额不改活动与明细。恰好满额成功，另一场仍有 6 个名额 |
+| [L2](../../../code/kernel/test/fixtures/board/L2.json) | 20/20 | 构想 §2.2 六格和列表一致。只通过“图书馆见”后，“周五班会”仍在，“操场见”按编号仍不可读 |
+| [L3](../../../code/kernel/test/fixtures/board/L3.json) | 16/16 | 构想 §2.3 老师新发立即可见，学生新发仍待审且作者可读。另用 L2 写入同一磁盘库，以 L3 重开，两条旧待审记录保持原状 |
+| [报修工单](../../../code/kernel/test/fixtures/repair/contract.json) | 15/15 | 报修人与实际结单人仍可见。另一名维修员能看对照单，读不到已结单 |
+| [活动报名](../../../code/kernel/test/fixtures/signup/contract.json) | 17/17 | 超额不改活动与明细。恰好满额成功，另一场仍有 6 个名额 |
 
 [七类拒绝](../../../code/kernel/test/runtime.test.mjs)逐项断言状态、错误码与规则编号。角色 `ROLE`、目标不可见 `TARGET`、前置条件 `GUARD`、写入越界 `MODIFIES`、不变量 `INVARIANT`、后置断言 `ENSURES`、类型 `TYPE` 全部通过。独立只读连接按 `_id` 对两张表各两行的所有列计算 SHA-256，前后逐行一致。后续成功写入编号连续。另验证幂等重试、能力试执行回滚及仅复制 `runtime/` 后回放三个领域。
 

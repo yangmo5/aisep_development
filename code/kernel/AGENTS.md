@@ -6,8 +6,8 @@
 
 - `runtime/`：零依赖业务内核（`rdl-k/1` 契约、表达式、SQLite 存储、命令与查询执行、`extern` 沙箱、能力投影、场景回放），可整体复制进导出应用。
 - `gen/`：生成管线（首轮理解、契约生成与修复、界面生成、改口预览、独立预期）。可 import `code/agent-v1/server/model.mjs` 的模型客户端。
-- `ladder/`：冻结的留言板阶梯话术、抽象检查步骤、姊妹领域夹具、运行器与绑定脚本。
-- `test/`：单元、集成、守卫测试（由 `code/package.json` 的 `npm run test:kernel` 运行）。
+- `ladder/`：冻结的留言板阶梯话术、抽象检查步骤、运行器与绑定脚本。`ladder/board/` 留给 K4。
+- `test/`：单元、集成、守卫测试（由 `code/package.json` 的 `npm run test:kernel` 运行）。手写契约保存在 `test/fixtures/`，`gen/` 不得引用，守卫测试强制检查。
 
 ## 工作方式
 

@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { validateUi } from '../http.mjs';
 import { generateContract, generateUi } from '../gen/pipeline.mjs';
+import { contractPrompt } from '../gen/prompts.mjs';
 import { replay } from '../runtime/replay.mjs';
 import { tempFile } from './database.mjs';
 import { alice, example } from './example.mjs';
@@ -38,6 +39,35 @@ test('the unrelated prompt example compiles and its complete scenarios run', () 
   assert.ok(c.scenarios.length && replay(c).passed);
 });
 
+test('every question and contract example in the actual prompt passes unchanged for its own input', async t => {
+  const kinds = new Set();
+  const lines = contractPrompt.split('\n');
+  for (const [i, line] of lines.entries()) {
+    if (line.startsWith('Schema ') || (!line.includes('{') && !line.startsWith('示例输出 '))) continue;
+    assert.match(line, /^示例输出 /, 'pair each complete JSON example with its own input');
+    assert.match(lines[i - 1], /^示例原话 /);
+    const input = lines[i - 1].slice('示例原话 '.length);
+    assert.ok(input.trim());
+    const raw = line.slice('示例输出 '.length);
+    const value = JSON.parse(raw);
+    const opts = responses(t, raw);
+    const result = await generateContract({ ...opts, text: input });
+    assert.equal(opts.calls.length, 1, 'no example may need a revision');
+    if (Object.hasOwn(value, 'decisions')) {
+      kinds.add('question');
+      assert.ok(value.decisions.length);
+      assert.deepEqual(result.decisions, value.decisions.map(q => ({ ...q, source: input })));
+      for (const q of value.decisions) assert.ok(!Object.hasOwn(q, 'source') && !Object.hasOwn(q, 'quote'));
+    } else {
+      kinds.add('contract');
+      assert.deepEqual(result.contract, value.contract ?? value);
+      assert.equal(result.report.passed, true);
+    }
+  }
+  assert.deepEqual(kinds, new Set(['question', 'contract']));
+  assert.doesNotMatch(contractPrompt, /本轮连续原文/);
+});
+
 test('direct contract needs no question, uses a neutral example, and saves independent replay evidence', async t => {
   const opts = responses(t, spec);
   const result = await generateContract(opts);
@@ -49,31 +79,100 @@ test('direct contract needs no question, uses a neutral example, and saves indep
   assert.equal(opts.calls.length, 1);
 });
 
-test('a question card waits for an answer, supports custom input, and sends it only on the follow-up', async t => {
-  const waiting = responses(t, { decisions: [question] });
-  const pending = await generateContract(waiting);
-  assert.deepEqual(pending.decisions, [question]);
-  assert.equal(pending.contract, undefined);
+test('source is always the complete user text and only verbatim nonblank fragments survive as quotes', async t => {
+  const { source, ...plain } = question;
+  const input = `  ${text}\n第二行。 `;
+  const opts = responses(t, { decisions: [plain, { ...plain, source: '本轮连续原文' },
+    { ...plain, source: 'request', quote: 'invented' }, { ...plain, source: '  ' }] });
+  const result = await generateContract({ ...opts, text: input });
+  const expected = Array(4).fill({ ...plain, source: input });
+  assert.deepEqual(result.decisions, expected);
+  assert.deepEqual(JSON.parse(readFileSync(join(opts.dir, 'questions.json'))), expected);
+  assert.equal(result.contract, undefined);
+  assert.equal(opts.calls.length, 1);
+  const more = responses(t, { decisions: [question, { ...plain, source: null },
+    { ...plain, source: 12 }, { ...plain, quote: '第二行' }] });
+  const normalized = await generateContract({ ...more, text: input });
+  assert.deepEqual(normalized.decisions, [{ ...expected[0], quote: source }, expected[0], expected[0],
+    { ...expected[0], quote: '第二行' }]);
+});
+
+test('a question card waits for the answer and saves and sends only the normalized questions', async t => {
+  const normalized = [{ ...question, source: text, quote: question.source }];
   const revised = structuredClone(spec);
   revised.sources.push({ id: 'choice', text: 'Only me' });
   const opts = responses(t, { decisions: [question] }, revised);
   const result = await generateContract({ ...opts, answer: questions => {
-    assert.deepEqual(questions, [question]);
+    assert.deepEqual(questions, normalized);
+    questions[0].source = 'changed';
     return 'Only me';
   } });
   assert.equal(result.attempts, 1);
   assert.equal(opts.calls.length, 2);
   assert.equal(opts.calls[0].data.answer, undefined);
   assert.equal(opts.calls[1].data.answer, 'Only me');
+  assert.deepEqual(opts.calls[1].data.decisions, normalized);
+  assert.deepEqual(result.decisions, normalized);
+  assert.deepEqual(JSON.parse(readFileSync(join(opts.dir, 'request.json'))).decisions, normalized);
 });
 
-for (const decisions of [[], Array(5).fill(question), [{ ...question, options: ['Yes'] }], [{ ...question, reason: '' }]]) {
-  test(`reject malformed card of size ${decisions.length} without submitting an invented choice`, async t => {
-    const opts = responses(t, { decisions });
-    await assert.rejects(generateContract(opts), { code: 'QUESTION_INVALID' });
-    assert.equal(opts.calls.length, 1);
+for (const [decisions, path] of [
+  [[], 'decisions'], [Array(5).fill(question), 'decisions'], [null, 'decisions'],
+  [[{ ...question, options: ['Yes'] }], 'decisions[0].options'],
+  [[{ ...question, reason: '' }], 'decisions[0].reason'],
+  [[question, { ...question, text: '  ' }], 'decisions[1].text'],
+  [[{ ...question, options: ['A', ' A '] }], 'decisions[0].options[1]'],
+  [[{ ...question, options: [null, 'B'] }], 'decisions[0].options[0]'],
+]) {
+  test(`two invalid cards stop at ${path} (size ${decisions?.length}) without answering`, async t => {
+    const raw = JSON.stringify({ decisions });
+    const opts = responses(t, raw, raw);
+    await assert.rejects(generateContract({ ...opts, answer: () => assert.fail('must not answer an invalid card') }),
+      { code: 'QUESTION_INVALID', attempts: 2 });
+    assert.equal(opts.calls.length, 2);
+    const revision = opts.calls[1];
+    assert.equal(revision.stage, 'question');
+    assert.equal(revision.retry, 1);
+    assert.equal(revision.data.previousOutput, raw);
+    assert.equal(revision.data.failure.path, path);
+    assert.ok(revision.data.failure.reason.trim());
+    for (const n of [1, 2]) assert.deepEqual(JSON.parse(readFileSync(join(opts.dir, `question-failure-${n}.json`))),
+      { failure: revision.data.failure, previousOutput: raw });
+    assert.equal(existsSync(join(opts.dir, 'questions.json')), false);
+    assert.equal(existsSync(join(opts.dir, 'contract.json')), false);
   });
 }
+
+test('a corrected card gets one answer and leaves the single contract revision available', async t => {
+  const fixed = structuredClone(spec);
+  fixed.sources.push({ id: 'choice', text: 'Only me' });
+  const opts = responses(t, { decisions: [{ ...question, reason: '' }] }, { decisions: [question] }, {}, fixed);
+  let answers = 0;
+  const result = await generateContract({ ...opts, answer: questions => {
+    answers++;
+    assert.equal(questions[0].source, text);
+    assert.equal(questions[0].reason, question.reason);
+    return 'Only me';
+  } });
+  assert.equal(answers, 1);
+  assert.deepEqual(opts.calls.map(c => [c.stage, c.retry]), [['contract', 0], ['question', 1], ['contract', 0], ['contract', 1]]);
+  assert.equal(opts.calls[1].data.failure.path, 'decisions[0].reason');
+  assert.equal(opts.calls[2].data.failure, undefined);
+  assert.equal(opts.calls[2].data.previousOutput, undefined);
+  assert.equal(result.attempts, 2);
+  assert.deepEqual(result.contract, fixed);
+});
+
+test('a truncated decisions object can be corrected once, but a revision cannot silently skip the card', async t => {
+  const truncated = '{"decisions":[';
+  const opts = responses(t, truncated, { decisions: [question] });
+  assert.equal((await generateContract(opts)).decisions[0].source, text);
+  assert.equal(opts.calls[1].stage, 'question');
+  assert.match(String(opts.calls[1].data.failure), /SyntaxError/);
+  const other = responses(t, { decisions: [] }, spec);
+  await assert.rejects(generateContract(other), { code: 'QUESTION_INVALID', attempts: 2 });
+  assert.equal(other.calls.length, 2);
+});
 
 for (const [reason, invalid] of Object.entries({ syntax: '{', fallback: { unsupported: true }, empty: { ...spec, scenarios: [] }, roles: { ...spec, roles: [] },
   expression: { ...spec, commands: [{ ...spec.commands[0], guard: 1 }] },

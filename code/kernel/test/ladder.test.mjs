@@ -41,6 +41,33 @@ test('one project evolves across L0–L2, preserving the previous contract but i
   await assert.rejects(runLadder(opts), /empty|exist/i);
 });
 
+test('a card revision consumes the shared product budget and never counts as a contract sample', async t => {
+  for (const corrected of [true, false]) {
+    const opts = options(t, (v, stage, id, data) => {
+      if (!v.decisions || (corrected && data.failure)) return v;
+      return { decisions: [{ ...v.decisions[0], options: ['duplicate', ' duplicate '] }] };
+    });
+    const report = await runLadder({ ...opts, to: 'L0' });
+    const log = readFileSync(join(opts.out, 'usage.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+    assert.equal(log[1].stage, 'question');
+    assert.equal(log[1].group, 'product');
+    assert.equal(log[1].retry, 1);
+    assert.equal(report.usage.product.retries, 1);
+    assert.equal(report.usage.product.calls, corrected ? 4 : 2);
+    assert.equal(report.usage.product.tokens, corrected ? 400 : 200);
+    assert.equal(report.usage.binding.calls, corrected ? 1 : 0);
+    assert.equal(report.levels[0].contractAccepted, corrected ? true : null);
+    assert.equal(assess([report]).attempted, corrected ? 1 : 0);
+    assert.equal(report.stop, corrected ? undefined : 'QUESTION_INVALID');
+    if (corrected) {
+      const saved = read(opts.out, 'L0/questions.json');
+      assert.equal(saved[0].source, levels[0].say);
+      assert.equal(saved[0].quote, '留言板');
+      assert.deepEqual(opts.client.calls.at(-1).data.decisions, saved);
+    }
+  }
+});
+
 for (const mistake of ['ambiguous', 'missing', 'unknown', 'wrong-input', 'unrelated-question']) {
   test(`binding ${mistake} fails the level and cannot be revised or advance`, async t => {
     const opts = options(t, (v, stage) => {

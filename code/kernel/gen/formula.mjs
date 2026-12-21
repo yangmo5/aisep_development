@@ -13,7 +13,7 @@ export function invalid(path, reason, offset) {
 }
 
 // Parse, never evaluate. Only the existing typed kernel can run the resulting expression.
-export function lowerFormula(value, path) {
+export function lowerFormula(value, path, hasRow = true) {
   if (value === null || typeof value === 'boolean' || Number.isSafeInteger(value)) return value;
   if (typeof value !== 'string' || !value.trim()) invalid(path, '这里需要一个 JS 表达式字符串、整数、布尔或 null。');
   let tree;
@@ -31,7 +31,7 @@ export function lowerFormula(value, path) {
     if (n.type === 'CallExpression' && prop(n.callee) === 'filter' && n.arguments.length === 1) {
       const base = collection(n.callee.object, scope);
       const [f] = n.arguments, [alias] = callback(f, 1);
-      const part = visit(f.body, alias);
+      const part = visit(f.body, {local:alias,parent:scope.local});
       return {entity:base.entity, where:base.where === true ? part : ['and',base.where,part]};
     }
     fail(n, '集合从 rows.实体 读取，可用 .filter(r => 条件) 筛选。');
@@ -45,11 +45,11 @@ export function lowerFormula(value, path) {
       if (args.length !== 2 || initial.type !== 'Literal' || initial.value !== 0) fail(n, hint);
       const [acc, alias] = callback(f, 2), {body} = f;
       if (body.type !== 'BinaryExpression' || body.operator !== '+' || name(body.left) !== acc) fail(f, hint);
-      return ['sum',entity,where,visit(body.right,alias)];
+      return ['sum',entity,where,visit(body.right,{local:alias,parent:scope.local === acc ? undefined : scope.local})];
     }
     if (args.length !== 1) fail(n, 'some 和 every 接受一个条件函数。');
     const [alias] = callback(f, 1);
-    const condition = visit(f.body,alias);
+    const condition = visit(f.body,{local:alias,parent:scope.local});
     const check = method === 'every' ? ['not',condition] : condition;
     const found = ['exists',entity,where === true ? check : ['and',where,check]];
     return method === 'every' ? ['not',found] : found;
@@ -65,9 +65,10 @@ export function lowerFormula(value, path) {
         const key = prop(n), owner = name(n.object);
         if (!key) break;
         if (owner === 'input') return ['input',key];
-        if (owner && owner === scope) return ['row',key];
+        if (owner && owner === scope.local) return ['row',key];
+        if (owner && owner === scope.parent) return ['row',key,1];
         if (owner === 'actor' && key === 'id') return ['actor.id'];
-        if (owner === 'row') fail(n, '集合回调内只能使用本次形参，不能捕获外层 row。');
+        if (owner === 'row') fail(n,'此处没有可引用的当前记录。只能使用本次形参和紧邻的上一层记录。');
         if (key === 'length') {
           if (name(n.object.object) === 'rows' || prop(n.object.callee) === 'filter') return aggregate(n,scope,'length',n.object);
           return ['len',child(n.object)];
@@ -104,7 +105,7 @@ export function lowerFormula(value, path) {
     }
     fail(n, `此表达式不能编译到内核。检查变量、严格相等比较和支持的函数。字符串常量需要单引号。出错片段 ${value.slice(n.start-1,Math.min(n.end-1,n.start+55))}`);
   }
-  const result = visit(tree.body[0].expression,'row');
+  const result = visit(tree.body[0].expression,{local:hasRow ? 'row' : undefined});
   // Expansion (especially nested rounding) must remain proportional to the authoring input.
   let budget = 64 + value.length * 8;
   function measure(ast) {

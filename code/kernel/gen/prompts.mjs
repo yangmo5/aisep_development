@@ -16,6 +16,7 @@ ${clarificationRules}
 已有正式数据时，保留原实体、原列与接口编号。需要保存不同版本的值时，可新增可空字段或提供兼容旧数据的默认值。公开值和待确认的私密值必须隔离，公共查询的投影不得包含私密字段。另设带行级可见条件的查询，只向有权人返回私密值，列表和详情同样受限。确认动作只替换指定行并清除待确认值。用自测覆盖另一人读取原值和确认后的新值。
 严格遵守 schema。用 ASCII 标识符。表达式为 JSON 标量或前缀数组，例如 ["actor.hasRole","reader"]、["count","loan",["not",["row","returned"]]]。命令写入时系统列自动生成。自测如需模拟既有数据，scenarios[].initial 按实体编号映射到行数组，每行必须给出全部业务列和四个系统列 _id（正整数）、_rev（正整数）、_createdAt（ISO 时间字符串）、_createdBy（创建人编号）。命令执行顺序为输入类型、角色、目标存在并可见、guard、写入、modifies、类型、ensures、不变量。新增与删除的 modifies 覆盖所有业务列。删除不带 set。目标 by 对应必填整数或引用输入。对空文本需要显式长度守卫。查询字段包含 _id，列表与按编号读取用同一查询。只读权限和操作守卫分别落实。
 sum 只用 ["sum", entityId, whereBooleanExpr, numberValueExpr]。实体编号之后先放布尔过滤条件（全部行用 true），再放数值表达式，取列用 ["row", field]，不可直接放字段名。顶层 invariants[].check 没有当前行，必须在 exists、count 或 sum 内使用 row。全表每行都要满足的条件写成 ["not", ["exists", entityId, violationExpr]]。
+集合内部 ["row",field] 是遍历行，["row",field,1] 只指紧邻的上一层记录。在有目标的操作中按目标创建人统计可用 ["sum","loan",["eq",["row","_createdBy"],["row","_createdBy",1]],["row","units"]]。目标已有的值不要让操作人重复填写。
 假设借阅记录另有整数列 units，统计未归还的总件数。
 示例表达式 ["sum","loan",["not",["row","returned"]],["row","units"]]
 非负整数 a 除以正整数 b 向下取整用 ["div", ["sub", a, ["mod", a, b]], b]，直接 div 可能产生小数。字符串、日期、时间区间等本地判断与计算用表达式或受限 extern 实现，不列入 gaps。

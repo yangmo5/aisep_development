@@ -88,14 +88,14 @@ function expression(ast, ctx, ref) {
   if (!Array.isArray(ast)) return ctx.value(ast,ref);
   const [op,x,y,z] = ast;
   const show = (v,column) => expression(v,ctx,column);
-  const column = v => is(v,'row') ? {entity:table,key:v[1]} : is(v,'input') ? ctx.destinations?.get(v[1]) : undefined;
+  const column = v => is(v,'row') ? {entity:v[2]===1 ? ctx.outer : table,key:v[1]} : is(v,'input') ? ctx.destinations?.get(v[1]) : undefined;
   const bracket = v => word(`（${v}）`,`(${v})`);
   const nested = v => {
     const part = show(v);
     return Array.isArray(v) && ['add','sub','mul','div','mod','if'].includes(v[0]) ? bracket(part) : part;
   };
   switch (op) {
-    case 'row': return field(table,x);
+    case 'row': return y===1 ? word(`本条${entity(ctx.outer)}的`,`this ${entity(ctx.outer)}’s `) + field(ctx.outer,x) : field(table,x);
     case 'input': return input(rule,x);
     case 'actor.id': return word('本人','me');
     case 'actor.hasRole': return role == null ? word(`身份为${ctx.name('roles',x)}`,`role is ${ctx.name('roles',x)}`) : role === x;
@@ -129,7 +129,7 @@ function expression(ast, ctx, ref) {
       return parts.length ? parts.join(any ? word(' 或 ',' or ') : word(' 且 ',' and ')) : !any;
     }
     case 'count': case 'exists': case 'sum': {
-      const inner = {...ctx,table:x};
+      const inner = {...ctx,outer:table,table:x};
       const filter = predicate(y,inner);
       if (filter === false) return op === 'exists' ? false : 0;
       const subject = filter === true ? entity(x) : ctx.compact

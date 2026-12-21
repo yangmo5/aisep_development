@@ -15,7 +15,8 @@ function records(value, path) {
 }
 function formulas(group, rule) {
   const path = `${group}.${rule.id}`;
-  const expr = (value, sub) => lowerFormula(value,`${path}.${sub}`);
+  const expr = (value, sub) => lowerFormula(value,`${path}.${sub}`,
+    group === 'queries' || Boolean(rule.target) || sub.startsWith('ensures['));
   if (group === 'entities') rule.fields = records(rule.fields,`${path}.fields`);
   if (group === 'queries' || group === 'commands') rule.input = records(own(rule,'input') ? rule.input : {},`${path}.input`);
   if (group === 'queries') rule.where = expr(rule.where,'where');

@@ -61,13 +61,16 @@ function bind(expr, scope, path) {
   const [key] = args;
   switch (op) {
     case 'row': case 'input': {
-      arity(1);
-      const entity = scope.entities.find(e => e.id === scope.row);
+      // An aggregate shadows row. Depth 1 denotes only its immediate enclosing row.
+      const outer = op === 'row' && args.length === 2 && args[1] === 1;
+      arity(outer ? 2 : 1);
+      if (outer && !scope.outer) invalid(path,op,'此处没有可引用的外层记录。');
+      const entity = scope.entities.find(e => e.id === (outer ? scope.outer : scope.row));
       const fields = op === 'input' ? scope.input : entity && [...entity.fields, ...systemFields];
       if (op === 'row' && !entity) invalid(path, op, '此处没有当前行。全局条件请在 exists、count 或 sum 内引用行字段。');
       const field = fields?.find(f => f.id === key);
       if (!field) invalid(at(0), op, `作用域内没有字段 ${JSON.stringify(key)}。`);
-      return node(fieldType(field), ctx => ctx[op]?.[key] ?? null);
+      return node(fieldType(field), ctx => ctx[outer ? 'outer' : op]?.[key] ?? null);
     }
     case 'now': arity(0); return node('string', ctx => ctx.now);
     case 'actor.id': arity(0); return node('string', ctx => ctx.actor.id);
@@ -86,13 +89,13 @@ function bind(expr, scope, path) {
     case 'count': case 'exists': case 'sum': {
       arity(op === 'sum' ? 3 : 2);
       if (!scope.entities.some(e => e.id === key)) invalid(at(0), op, '需要已声明的实体 id。');
-      const inner = { ...scope, row: key };
+      const inner = { ...scope, outer:scope.row, row: key };
       const where = child(1, 'boolean', inner);
       const term = op === 'sum' && child(2, 'number', inner);
       return node(op === 'exists' ? 'boolean' : 'number', ctx => {
         let total = 0;
         for (const row of ctx.state[key]) {
-          const local = { ...ctx, row };
+          const local = { ...ctx, outer:ctx.row, row };
           if (!where.read(local)) continue;
           if (op === 'exists') return true;
           total = checked(total + (term ? term.read(local) : 1));

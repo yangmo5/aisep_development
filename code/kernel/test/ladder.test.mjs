@@ -128,7 +128,7 @@ test('CLI reports unconfigured live runs with zero calls and no invented contrac
   const out = join(dirname(tempFile(t)), 'offline');
   const cli = fileURLToPath(new URL('../ladder/run.mjs', import.meta.url));
   const result = spawnSync(process.execPath,[cli,'--suite','board','--to','L2','--out',out,'--runs','3'],
-    { env: { SystemRoot: process.env.SystemRoot ?? '' }, encoding: 'utf8' });
+    { env: { SystemRoot: process.env.SystemRoot ?? '', DEEPSEEK_API_KEY: '' }, encoding: 'utf8' });
   assert.equal(result.status, 1);
   const report = read(out,'summary.json');
   assert.equal(report.stop,'MODEL_NOT_CONFIGURED');

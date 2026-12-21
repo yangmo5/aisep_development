@@ -2,21 +2,22 @@ import assert from 'node:assert/strict';
 import { copyFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { unionReads } from './checks.mjs';
+import { commandInput, unionReads } from './checks.mjs';
 import { createKernelHttp } from '../http.mjs';
 
-export async function desktop({ dir, level, contract, uiFile, externDir, binding, trial }) {
+export async function desktop({ dir, level, contract, uiFile, externDir, binding, trial, browserNow, now }) {
   const { chromium } = createRequire(import.meta.url)('playwright');
   const executablePath = process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined);
   const browser = await chromium.launch({ headless: true, executablePath });
-  const { actors, entity } = binding;
-  const { by, switchFrom, text, do: operation } = level.browser;
-  const { id, input } = binding.actions[operation];
+  const { actors } = binding;
+  const task = level.browser;
+  const by = task?.by ?? level.checks.find(s=>s.by && !level.actors[s.by].outside)?.by;
+  const switchFrom = task?.switchFrom;
   let app, page;
   try {
     const filename = join(dir, 'desktop.sqlite');
     if (trial) copyFileSync(trial, filename);
-    app = createKernelHttp({ contract, externDir, uiFile, actors, filename });
+    app = createKernelHttp({ contract, externDir, uiFile, actors, filename, now:task ? browserNow : now });
     await app.listen();
     const url = app.url();
     page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -39,26 +40,60 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
       assert.equal(read.status(), 200);
       await frame.locator('body').waitFor();
     }
-    await openAs(actors[switchFrom]);
+    if (switchFrom) await openAs(actors[switchFrom]);
+    if (!task) {
+      // A change may only affect reads. Exercise a real page query on the adopted database.
+      const [response] = await Promise.all([
+        page.waitForResponse(r=>r.url().startsWith(`${url}/api/q/`) && r.request().method()==='GET' && r.ok()),
+        openAs(actors[by]),
+      ]);
+      const result=await response.json();
+      assert.equal(result.status,'ok');
+      const query=contract.queries.find(q=>q.id===new URL(response.url()).pathname.split('/').at(-1));
+      assert.ok(query);
+      if (result.rows.length) await frame.locator(`[data-aisep-entity="${query.entity}"][data-aisep-id="${result.rows[0]._id}"]`).first().waitFor();
+      assert.deepEqual(errors,[]);
+      await page.screenshot({path:join(dir,'desktop.png')});
+      return {passed:true,by,query:query.id,screenshot:'desktop.png'};
+    }
     await openAs(actors[by]);
-    const box = frame.getByRole('textbox');
-    await box.first().waitFor();
-    await ((await box.count()) === 1 ? box : frame.locator(`[name="${input}"]`)).fill(text);
+    const {id,inputs,entity}=binding.actions[task.do];
+    const expected=commandInput(binding,task);
+    const boxes=frame.locator('input:visible:not([type=submit]):not([type=button]),textarea:visible,select:visible');
+    if (Object.keys(expected).length) await boxes.first().waitFor();
+    for (const [term,value] of Object.entries(task.input ?? {})) {
+      const field=inputs[term];
+      const named=frame.locator(`[name="${field}"]:visible, [id="${field}"]:visible`);
+      let box=await named.count() ? named : frame.getByLabel(term,{exact:true});
+      if (!await box.count() && Object.keys(expected).length===1) box=boxes;
+      assert.equal(await box.count(),1,`Non-unique control for ${field}`);
+      const type=await box.evaluate(el=>el.type);
+      if (type==='select-one') await box.selectOption({value:String(expected[field])});
+      else if (type==='checkbox') await box.setChecked(value);
+      else if (type==='datetime-local') await box.fill(String(value).replace(/Z$/u,''));
+      else await box.fill(String(value));
+    }
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url() === `${url}/api/cmd/${id}` && r.request().method() === 'POST'),
       frame.getByRole('button', { name: binding.button, exact: true }).click(),
     ]);
-    assert.equal(response.request().postDataJSON()[input], text);
+    const submitted=response.request().postDataJSON();
+    for (const [field,value] of Object.entries(expected)) assert.equal(submitted[field],value);
     const result = await response.json();
     assert.equal(result.status, 'ok');
     const row = frame.locator(`[data-aisep-entity="${entity}"][data-aisep-id="${result.id}"]`);
-    await row.filter({ hasText: text }).waitFor();
+    await row.waitFor();
+    for (const key of binding.compare ?? []) await row.filter({hasText:task.input[key]}).waitFor();
     assert.equal(await row.count(), 1);
-    const reads = await Promise.all(binding.queries.map(async q => {
+    const queries=binding.queries.filter(q=>q.entity===entity);
+    const reads = await Promise.all(queries.map(async q => {
       const response = await page.request.get(`${url}/api/q/${q.id}?_id=${result.id}`);
       return response.json();
     }));
-    assert.deepEqual(unionReads(binding.queries, reads), { status: 'ok', rows: [{ id: result.id, text }] });
+    const actual=unionReads(queries,reads);
+    assert.equal(actual.status,'ok');
+    assert.deepEqual(actual.rows.map(r=>r.id),[result.id]);
+    for (const name of binding.compare ?? []) assert.equal(actual.rows[0][name],task.input[name]);
     assert.deepEqual(errors, []);
     await page.screenshot({ path: join(dir, 'desktop.png') });
     return { passed: true, switchFrom, by, entity, id: result.id, screenshot: 'desktop.png' };

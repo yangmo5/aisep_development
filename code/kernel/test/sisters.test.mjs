@@ -90,8 +90,8 @@ test('a type error cannot masquerade as a quota refusal', t => {
   const filename = tempFile(t);
   const spec = read(new URL('../gen/library.json', import.meta.url));
   using kernel = openKernel(spec, { filename });
-  const binding = { actors: { a: { id: 'a', roles: ['reader'] } }, actions: { add: { id: 'borrow', input: 'title' } } };
-  const result = checkOperation({ kernel, filename, binding }, { by: 'a', do: 'add', text: 7, reject: 'rule' });
+  const binding = { actors: { a: { id: 'a', roles: ['reader'] } }, actions: { add: { id: 'borrow', inputs: { name:'title' } } } };
+  const result = checkOperation({ kernel, filename, binding }, { by: 'a', do: 'add', input:{name:7}, reject:'rule', codes:['GUARD','INVARIANT','ENSURES'] });
   assert.equal(result.actual.code, 'TYPE');
   assert.equal(result.unchanged, true);
   assert.equal(result.passed, false);

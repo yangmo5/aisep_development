@@ -1,14 +1,7 @@
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { generateContract, generateUi } from '../gen/pipeline.mjs';
-import { verificationSummary } from '../gen/expectation.mjs';
-import { createMeter } from '../gen/usage.mjs';
-import { bind } from './bind.mjs';
-import { verify } from './checks.mjs';
-import { beginChange } from './change-checks.mjs';
-import { desktop } from './browser.mjs';
-import { validateUi } from '../ui-check.mjs';
+import { empty, runLadder as execute, save } from './runner.mjs';
 
 const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
 const suites = new Map([
@@ -16,76 +9,8 @@ const suites = new Map([
   ['repair', read('./repair/levels.json')],
   ['signup', read('./signup/levels.json')],
 ]);
-const save = (dir, summary) => writeFileSync(join(dir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
-const fail = code => { throw Object.assign(new Error(code), { code }); };
-function empty(out) {
-  mkdirSync(out, { recursive: true });
-  if (readdirSync(out).length) throw new Error('Output directory must be empty');
-}
-function difference(after, before) {
-  return Object.fromEntries(Object.keys(after).map(key => [key, after[key] === null ? null : after[key] - before[key]]));
-}
-
-export async function runLadder({ out, suite = 'board', to = 'L2', client, smoke = desktop, inspect = validateUi }) {
-  const frozen = suites.get(suite);
-  if (!frozen?.some(l => l.id === to)) throw new Error('Expected board L0–L3, repair L0–L1 or signup L0–L1');
-  if (!client && (smoke !== desktop || inspect !== validateUi)) throw new Error('A live run requires desktop validation');
-  empty(out);
-  const meter = createMeter(out, client);
-  const report = { suite, to, mode: meter.summary().mode, highest: null, levels: [], interventions: 0 };
-  let previous, prior;
-  for (const level of frozen) {
-    const start = performance.now(), before = meter.summary();
-    const dir = join(out, level.id);
-    mkdirSync(dir);
-    const detail = { id: level.id, passed: false, questions: 0, contractAccepted: null,
-      checks: { passed: 0, total: level.checks.length } };
-    report.levels.push(detail);
-    const ask = meter.forLevel(level.id);
-    try {
-      const change = level.checks.some(step => step.preview) ? beginChange({ dir, level, prior }) : undefined;
-      if (change) detail.checks = change.initial;
-      const generated = await generateContract({ dir, ask, text: level.say, previous, sources:prior?.verification?.sources, selection: change?.selection,
-        answer: questions => { detail.questions = questions.length; return level.answer; } });
-      const { contract, extern, externDir, decisions, attempts } = generated;
-      detail.contractAttempts = attempts;
-      detail.verification = verificationSummary(generated.verification);
-      detail.contractAccepted = true;
-      if (contract.gaps.length) fail('GAPS');
-      if (level.topics?.length && !decisions.length) fail('MISSING_QUESTION');
-      const ui = await generateUi({ dir, ask, contract, externDir, inspect, previous: change && prior });
-      detail.uiAttempts = ui.attempts;
-      const binding = await bind({ dir, ask, level, contract, externDir, decisions, controls: ui.controls });
-      const context = { dir, level, contract, verification:generated.verification, extern, externDir, binding, uiFile: ui.uiFile, html: ui.html, saved: new Map() };
-      detail.checks = change ? change.verify(context) : verify(context);
-      if (change && detail.checks.passed !== detail.checks.total) fail('CHECK_FAILED');
-      if (change) context.trial = change.trial;
-      try { detail.browser = await smoke(context); }
-      catch (e) { detail.browser = { passed: false, reason: String(e).slice(0, 600) }; }
-      if (detail.checks.passed !== detail.checks.total) fail('CHECK_FAILED');
-      if (!detail.browser.passed) fail('BROWSER_FAILED');
-      detail.passed = true;
-      report.highest = level.id;
-      previous = { contract, extern };
-      prior = context;
-    } catch (e) {
-      if (e.checks) detail.checks = e.checks;
-      detail.error = e.code ?? 'RUN_ERROR';
-      if (e.code === 'CONTRACT_INVALID' || e.failedStage === 'contract') {
-        detail.contractAccepted = false;
-        detail.contractAttempts = e.attempts ?? 1;
-      }
-      if (e.code === 'UI_INVALID') detail.uiAttempts = e.attempts;
-      report.stop = detail.error;
-    }
-    detail.ms = Math.round(performance.now() - start);
-    report.usage = meter.summary();
-    detail.product = difference(report.usage.product, before.product);
-    detail.binding = difference(report.usage.binding, before.binding);
-    save(out, report);
-    if (!detail.passed || level.id === to) break;
-  }
-  return report;
+export function runLadder({suite='board', to='L2', ...options}) {
+  return execute({...options, suite, to, levels:suites.get(suite)});
 }
 
 // One sample per contract, including at most one correction. An unavailable model yields no sample.

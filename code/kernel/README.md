@@ -1,6 +1,6 @@
 # AISEP 业务内核
 
-[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试，并提供 K7 的独立应用导出和 K8 的正式库停服升级。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文。设置 `AISEP_STUDIO_TRIAL_BACKEND=kernel` 后可从 [Studio](../README.md) 新建内核项目，任务边界见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
+[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试，并提供 K7 的独立应用导出、K8 的正式库停服升级和 K9 的独立预期核对。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文。设置 `AISEP_STUDIO_TRIAL_BACKEND=kernel` 后可从 [Studio](../README.md) 新建内核项目，任务边界见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
 
 ## 跑一份契约
 
@@ -76,7 +76,7 @@ node code/kernel/ladder/run.mjs --suite board --to L3 --out tmp/ladder-k5
 - [评测绑定](ladder/bind.mjs)每级独立调用一次，读取分角色 `caps`、查询投影、命令目标和上述按钮名称。列表和按编号详情按 `queries: [{id, field}]` 实际执行同一实体的所有绑定查询，兼容旧 `query`。按 `_id` 合并读取结果，桌面操作后的详情复核也使用这一规则。仅跳过 `ROLE` 拒绝，普通身份至少有一条查询可用。标为 `outside` 的身份可对应无查询权限的角色或 `null`，每条查询都须返回空结果或 `ROLE`。其他绑定缺失或歧义均失败。`bindings.json` 保存处理后的绑定，模型原文另存。`checks.json` 保存[冻结检查](ladder/checks.mjs)的预期与实际。
 - [正式浏览器操作](ladder/browser.mjs)独立启动 1440×900 Chrome，使用真实内核、客户端与隔离数据库切换身份，实际填写和点击，核对命令响应、该条记录的属性与正文、服务端详情并截图到 `desktop.png`。每轮在第一个失败级停止。
 - 每轮 `raw/NN.txt` 只保存第 NN 次调用的模型回复正文。`usage.jsonl` 的 `output` 指向相对该轮目录的原文，结合 `level`、`stage` 和 `retry` 定位问题卡、候选、修复和绑定。配置对象、请求头与传输错误正文不写入证据。检测到密钥回显时记录 `PRIVATE_OUTPUT` 并停止，不保存该回复。
-- 每轮单独的 [usage.jsonl 记账逻辑](gen/usage.mjs)把产品与绑定分别计量，累计上限为 20 次调用和 400,000 token。传输层不自动重试。请求前按输入 UTF-8 字节和封装余量保守限制最大输出，单次最多保留 32,768 个输出 token。界面阶段请求 `reasoningEffort=low` 并使用纯文本，契约与绑定保持 JSON 模式。返回后按提供方用量记账，同时记录 `reasoningTokens`，它属于 completion token 的子集，不重复计费。预算不足、实报超限、用量无法核对或请求失败会记录原因并停止。未知 token 记为 `null`，已知小计为 `knownTokens`。
+- 每轮单独的 [usage.jsonl 记账逻辑](gen/usage.mjs)把产品与绑定分别计量，累计上限为 20 次调用和 400,000 token。传输层不自动重试。请求前按输入 UTF-8 字节和封装余量保守限制最大输出，单次最多保留 32,768 个输出 token。界面阶段请求 `reasoningEffort=low` 并使用纯文本，契约、独立预期与绑定保持 JSON 模式。返回后按提供方用量记账，同时记录 `reasoningTokens`，它属于 completion token 的子集，不重复计费。预算不足、实报超限、用量无法核对或请求失败会记录原因并停止。未知 token 记为 `null`，已知小计为 `knownTokens`。
 - `summary.json` 保留每级检查数、问题数、耗时、人工干预、用量与连续最高级。三轮模式下，每轮证据在各自的 `run-N/`。首次契约通过率按实际取得的首份候选计，每级至多一次修正计在同一样本中。三次真实运行中至少两次连续通过 L2，用量完整，且首次契约通过率至少 80% 才达标。零样本记为 `null`。模拟和脚本操作均不能作为真实生成成绩或用户批准。
 
 ### K5 改口与业务版本
@@ -101,7 +101,7 @@ node code/kernel/ladder/run.mjs --suite board --to L3 --out tmp/ladder-k5
 
 **使用独立目录。** 复制整个新目录后可关闭 Studio。按随包 [README](export/README.md) 里的角色列表建号，运行 `node app/cli.mjs add <账号> <角色>` 后在终端输入不回显的密码。用 `node app/server.mjs` 启动本机服务。首次使用时新建 `data/app.sqlite`，无试用记录和默认账号。只需 Node.js 24.15 或兼容版本，无需安装 npm 包。契约含原话和验收样例，备份含账号与业务数据，均应妥善保管。备份或恢复前停服并停止建号，恢复只适用于同一契约，会整库替换。
 
-登录后的业务接口与原型共用能力协议。除登录外，匿名访问 `/api/*` 被拒。会话身份由服务端绑定，Cookie 带 `HttpOnly`、`SameSite=Strict` 和 `Path=/`，POST 上限为 64 KiB。[服务](export/server.mjs)异步等待 [Worker](export/worker.mjs)，一条写入队列保证事务顺序，两条读取队列可在慢 `extern` 执行期间读取已提交记录。沙箱限时仍为 1 秒。`node tests/acceptance.mjs` 在临时库经 HTTP 回放契约场景，并另查匿名访问、角色能力、读取与退出。成功或失败都有机器可读结果。
+登录后的业务接口与原型共用能力协议。除登录外，匿名访问 `/api/*` 被拒。会话身份由服务端绑定，Cookie 带 `HttpOnly`、`SameSite=Strict` 和 `Path=/`，POST 上限为 64 KiB。[服务](export/server.mjs)异步等待 [Worker](export/worker.mjs)，一条写入队列保证事务顺序，两条读取队列可在慢 `extern` 执行期间读取已提交记录。沙箱限时仍为 1 秒。`node tests/acceptance.mjs` 在临时库经 HTTP 回放契约场景和通过的独立预期，并另查匿名访问、角色能力、读取与退出。成功或失败都有机器可读结果。
 
 **复验 L4。** 在仓库根目录指定新空目录，按上文配置 Playwright 与 Chrome。这些工具只供仓库内的桌面验收使用。
 
@@ -109,7 +109,7 @@ node code/kernel/ladder/run.mjs --suite board --to L3 --out tmp/ladder-k5
 node code/kernel/ladder/run.mjs --suite board --to L4 --out tmp/ladder-k7
 ```
 
-[运行器](ladder/l4/delivery.mjs)用 K6 `live-2` 的 8 条归档回复在独立 Studio 项目中复现 V1 至 V4，自动点击确认。该进程退出后，只复制导出包到仓库外。按[冻结检查](ladder/board/L4.json)和此版接口映射复验四个新账号、HTTP、1440×900 Chrome、重启、备份、恢复及随包验收。结果见 [K7 回执](../../proposal/evidence/2026-12-21-K7/receipt.md)。回放不产生新模型用量，自动点击无真人批准效力。
+[运行器](ladder/l4/delivery.mjs)用 K6 `live-2` 的 8 条回复和 K9 `independent-2` 的 5 条独立预期回复（含一次重试），在独立 Studio 项目中复现 V1 至 V4，自动点击确认。该进程退出后，只复制导出包到仓库外。按[冻结检查](ladder/board/L4.json)和此版接口映射复验四个新账号、HTTP、1440×900 Chrome、重启、备份、恢复及随包验收。结果见 [K7 回执](../../proposal/evidence/2026-12-21-K7/receipt.md)。回放不产生新模型用量，自动点击无真人批准效力。
 
 ### K8 正式库升级与 L5
 
@@ -125,6 +125,22 @@ node code/kernel/ladder/run.mjs --suite board --to L5 --out tmp/l5-live
 ```
 
 [冻结规格](ladder/board/L5.json)覆盖原编号逐条读回、历史审批、旧待审处理、原密码登录、修订保密、拒绝无写入及失败不切换。V4 接口固定，新增动作和读取由[独立绑定](ladder/l5/binding.mjs)对应到具体接口与按钮。结果与限制见 [K8 回执](../../proposal/evidence/2026-12-21-K8/receipt.md)。
+
+### K9 独立预期与三方对照
+
+每份无缺口、已通过自测的候选契约都会触发[独立预期](gen/expectation.mjs)。系统从已采用版本与本轮收集原话、已确认的问题和答案，重新编号为 `sources`。`expectation-input.json` 只附角色、实体字段、命令的 `id/roles/input/target` 和查询的 `id/roles/entity/input/fields`。不传契约自述、规则实现、自测、试用记录或建议选项。`stage=expectation` 计入 `product`，与其余调用共用预算。
+
+1. 模型写带依据的正反例。结构、角色或拒绝格式有误时，只给公开格式诊断，用相同输入重试一次。仍无效就报 `EXPECTATION_INVALID`。`expectations.json` 固定独立预期和时钟。每个场景在隔离内存库中运行，实测单存 `observations-1.json`。
+2. 系统对照原话、契约自测和独立回放。若实测不符，保存 `comparison-1.json`，把具体步骤、原话依据和场景交给契约生成器修正一次。修订仍须通过自测并保持公开签名，随后原样重放独立场景并保存 `observations-2.json`。无效修订保留原候选。最终结果在 `comparison.json` 和业务版本的 `verification` 中，独立于契约摘要和冻结阶梯得分。
+3. 分歧仍在时，Studio 项目理解及导出审阅显示「规则未对齐」，可展开看身份、操作、预期与实测。导出只带通过的独立场景和引用的依据。`node tests/acceptance.mjs` 用临时账号经 HTTP 逐项复核，有残留分歧时以 `UNRESOLVED_RULES` 非零退出。K9 前的版本没有独立场景，查看或导出时不会自动请求模型。
+
+从仓库根目录运行以下命令可重放[反例](test/expectation.test.mjs)、L0–L3 及带独立预期的 L5，均不发模型请求。L4 仍用上面的导出命令。完整实发与重放记录见 [K9 回执](../../proposal/evidence/2026-12-21-K9/receipt.md)。
+
+```powershell
+node --test code/kernel/test/expectation.test.mjs
+node code/kernel/ladder/expectation-replay.mjs k9-replay.json
+node code/kernel/ladder/run.mjs --suite board --to L5 --archive proposal/evidence/2026-12-21-K8/integrated --out tmp/k9-l5
+```
 
 ### 姊妹领域
 

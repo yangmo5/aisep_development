@@ -1,0 +1,222 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "visitor"
+  ],
+  "sources": [
+    {
+      "id": "request",
+      "text": "我想做一个轻量的留言板软件。"
+    },
+    {
+      "id": "answer",
+      "text": "任何人都能发，所有人立即可见。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "message",
+      "fields": [
+        {
+          "id": "body",
+          "type": "text",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "postMessage",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "roles": [
+        "visitor"
+      ],
+      "input": [
+        {
+          "id": "body",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "body"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "message",
+          "set": {
+            "body": [
+              "input",
+              "body"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "message.body"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "body"
+          ],
+          [
+            "input",
+            "body"
+          ]
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "messages",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "roles": [
+        "visitor"
+      ],
+      "entity": "message",
+      "where": [
+        "eq",
+        1,
+        1
+      ],
+      "fields": [
+        "_id",
+        "body"
+      ]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "anonymousPostPublicRead",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "anon1",
+            "roles": [
+              "visitor"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "body": "你好，世界"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "anon2",
+            "roles": [
+              "visitor"
+            ]
+          },
+          "query": "messages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "你好，世界"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "anon2",
+            "roles": [
+              "visitor"
+            ]
+          },
+          "query": "messages",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "你好，世界"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rejectEmptyBody",
+      "sources": [
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "anon1",
+            "roles": [
+              "visitor"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "body": ""
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "postMessage"
+          }
+        }
+      ]
+    },
+    {
+      "id": "rejectMissingBody",
+      "sources": [
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "anon1",
+            "roles": [
+              "visitor"
+            ]
+          },
+          "command": "postMessage",
+          "input": {},
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "postMessage"
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

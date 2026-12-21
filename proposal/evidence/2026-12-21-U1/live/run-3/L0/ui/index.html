@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>留言板</title>
+<style>
+.pane{max-width:720px;margin:0 auto}
+textarea{width:100%;min-height:5rem;resize:vertical;font:inherit}
+.counter{font-size:.85rem;opacity:.7}
+</style>
+</head><body>
+<header class="app"><h1 class="brand">留言板</h1></header>
+<main class="stack pane">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<textarea id="content" name="content" maxlength="500" placeholder="写下你想说的话（最多 500 字）"></textarea>
+<div class="row-between">
+<span class="counter" id="counter">0 / 500</span>
+<button type="button" class="primary" id="post">发布留言</button>
+</div>
+</section>
+<p role="status" id="tip" class="notice" data-tone="info" hidden></p>
+<h2>全部留言</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>还没有留言，来写第一条吧。</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),content=$('content'),tip=$('tip'),list=$('list'),postBtn=$('post'),counter=$('counter');
+function say(msg,tone){tip.hidden=false;tip.dataset.tone=tone;tip.textContent=msg}
+function errText(e){return e&&e.code?'（'+e.code+'）':''}
+content.addEventListener('input',()=>{counter.textContent=content.value.length+' / 500'})
+async function load(){
+ const {commands}=await aisep.caps();
+ postBtn.disabled=!commands.some(c=>c.id==='postMessage');
+ const {rows}=await aisep.query('messages',{});
+ list.replaceChildren();
+ for(const r of rows){
+  const li=document.createElement('li');
+  li.dataset.aisepEntity='message';li.dataset.aisepId=String(r._id);
+  const main=document.createElement('div');main.className='item-main';
+  const title=document.createElement('div');title.className='item-title';title.textContent=r.content;
+  const tag=document.createElement('span');tag.className='tag';tag.textContent='#'+r._id;
+  main.append(title,tag);li.append(main);list.append(li);
+ }
+ $('empty').hidden=rows.length>0;
+}
+async function post(){
+ const text=content.value;
+ if(text.length===0){say('留言内容不能为空，请填写后再发布','warn');return}
+ try{
+  await aisep.command('postMessage',{content:text});
+  content.value='';counter.textContent='0 / 500';
+ }catch(e){
+  say('发布失败'+errText(e)+'，已保留输入，请核对内容后重试','danger');return;
+ }
+ say('留言已发布，所有人立即可见','ok');
+ try{await load()}catch(e){say('刷新留言失败'+errText(e)+'，请稍后刷新页面重试','danger')}
+}
+postBtn.addEventListener('click',post);
+(async()=>{try{await load()}catch(e){say('加载留言失败'+errText(e)+'，请刷新页面重试','danger')}})();
+</script>
+</body></html>

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>留言板</title></head><body>
+<header class="app"><h1 class="brand">留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="body">留言内容</label>
+<div class="row">
+<input id="body" name="body" type="text" placeholder="写下你的留言">
+<button type="button" class="primary" id="post">发布</button>
+</div>
+</section>
+<p role="status" id="tip"></p>
+<h2>全部留言</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>还没有留言</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),body=$('body'),tip=$('tip'),list=$('list'),empty=$('empty')
+async function run(action){
+ try{await action();tip.textContent='已发布'}
+ catch(e){tip.textContent='操作失败，已保留输入，请核对后重试'+(e&&e.code?'（'+e.code+'）':'');return}
+ await load()
+}
+$('post').addEventListener('click',()=>run(async()=>{
+ await aisep.command('postMessage',{body:body.value});body.value=''
+}))
+async function load(){
+ const {commands}=await aisep.caps(),{rows}=await aisep.query('messages',{})
+ $('post').disabled=!commands.some(c=>c.id==='postMessage')
+ list.replaceChildren()
+ empty.hidden=rows.length>0
+ for(const r of rows){
+  const li=document.createElement('li');li.dataset.aisepEntity='message';li.dataset.aisepId=String(r._id)
+  const main=document.createElement('div');main.className='item-main'
+  const title=document.createElement('div');title.className='item-title';title.textContent=r.body
+  main.append(title);li.append(main);list.append(li)
+ }
+}
+load()
+</script></body></html>

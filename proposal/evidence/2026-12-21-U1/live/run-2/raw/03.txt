@@ -1,0 +1,94 @@
+这是可直接运行的留言板HTML代码，输入内容即可发布留言，所有人都能即时看到最新列表。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>留言板</title>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">轻量留言板</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm">
+    <label for="content">留言内容</label>
+    <div class="row">
+      <input id="content" name="content" placeholder="写点什么…">
+      <button type="button" class="primary" id="post">发布</button>
+    </div>
+  </section>
+  <p role="status" id="tip"></p>
+  <h2>全部留言</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const input = $('content'), tip = $('tip'), list = $('list'), postBtn = $('post');
+
+async function run(action){
+  tip.textContent = '';
+  try{
+    await action();
+    tip.textContent = '已发布';
+    input.value = '';
+    await load();
+  }catch(e){
+    tip.textContent = '操作失败（' + (e.code || 'ERROR') + '），已保留输入，请修改后重试';
+  }
+}
+
+postBtn.addEventListener('click', () => run(() =>
+  aisep.command('postMessage', { content: input.value })
+));
+
+async function load(){
+  let caps, rows;
+  try{
+    caps = await aisep.caps();
+    ({ rows } = await aisep.query('messages', {}));
+  }catch(e){
+    tip.textContent = '加载失败（' + (e.code || 'ERROR') + '），请刷新页面重试';
+    return;
+  }
+  const commands = caps.commands || [];
+  postBtn.disabled = !commands.some(c => c.id === 'postMessage');
+
+  list.replaceChildren();
+  if(!rows.length){
+    const empty = document.createElement('li');
+    empty.className = 'empty';
+    empty.textContent = '还没有留言，来发第一条吧。';
+    list.append(empty);
+    return;
+  }
+  for(const r of rows){
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'message';
+    li.dataset.aisepId = String(r._id);
+    const main = document.createElement('div');
+    main.className = 'item-main';
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = r.content;
+    main.append(title);
+    li.append(main);
+    list.append(li);
+  }
+}
+
+load();
+</script>
+</body>
+</html>
+```
+### 留言板发布与查看流程
+
+页面围绕发布留言和查看全部留言两个动作展开。
+
+- **发布留言**：输入框填写内容，点击“发布”后调用后端指令，成功会清空输入并刷新列表；失败则保留输入并提示错误码。
+- **状态反馈**：页面顶部有状态提示，操作成功显示“已发布”，异常时显示具体错误码和重试建议。
+- **列表展示**：下方“全部留言”区域按顺序列出每条留言，空列表时显示“还没有留言”的占位提示。
+---
+
+**优化建议：** 您可以将输入框的 `placeholder` 文案和空列表提示替换为更贴合语境的文字，无需改动其他逻辑。

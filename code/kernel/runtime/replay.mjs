@@ -2,6 +2,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { validateContract } from './contract.mjs';
 import { openKernel } from './runtime.mjs';
 
+// Independent evidence has its own source ids. Only an ephemeral replay sees this overlay.
+export function testContract(contract, { sources, scenarios }) {
+  const extra = sources.filter(s => !contract.sources.some(original => original.id === s.id));
+  return { ...contract, sources:[...contract.sources, ...extra], scenarios };
+}
+
 export function replay(contract, scenarios = contract.scenarios, { now, externDir } = {}) {
   const spec = validateContract({ ...contract, scenarios });
   const results = scenarios.map(scenario => {

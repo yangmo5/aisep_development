@@ -8,18 +8,36 @@ import { validateUi } from '../ui-check.mjs';
 import { verifyExpectations } from './expectation.mjs';
 import { displayLabels } from './labels.mjs';
 import { needsUi } from './change.mjs';
-import { changePrompt, contractPrompt, questionRevisionPrompt, uiPrompt } from './prompts.mjs';
+import { changePrompt, contractPrompt, intakePrompt, questionRevisionPrompt, uiPrompt } from './prompts.mjs';
 
 const nonempty = s => typeof s === 'string' && s.trim().length > 0;
 const problem = (code, details) => Object.assign(new Error(code), { code, ...details });
 const save = (dir, name, data) => writeFileSync(join(dir, name), JSON.stringify(data, null, 2) + '\n');
+
+// Only forward verbatim, complete clauses. A substring can remove a negation
+// or a unit. The full original request is always present and remains authoritative.
+function intakeEvidence(text, evidence) {
+  if (!Array.isArray(evidence)) return [];
+  const boundary = i => i<0 || i>=text.length || /[。，！？；、!?;\r\n]/u.test(text[i]) ||
+    (/[.,]/u.test(text[i]) && !(/\d/u.test(text[i-1]) && /\d/u.test(text[i+1])));
+  const whole = value => {
+    if (!nonempty(value)) return false;
+    const at=text.indexOf(value);
+    if (at<0) return false;
+    let start=at-1, end=at+value.length;
+    while (start>=0 && /[ \t]/u.test(text[start])) start--;
+    while (end<text.length && /[ \t]/u.test(text[end])) end++;
+    return boundary(start) && (boundary(at+value.length-1) || boundary(end));
+  };
+  return [...new Set(evidence.filter(whole))];
+}
 
 function isCard(raw) {
   try { return Object.hasOwn(JSON.parse(raw) ?? {}, 'decisions'); }
   catch { return /^\s*\{\s*"decisions"\s*:/u.test(raw); } // A truncated card still gets a card revision.
 }
 
-function checkCard(decisions, text) {
+function checkCard(decisions, text, saved = false) {
   function invalid(path, reason) {
     throw problem('QUESTION_INVALID', { diagnostic: { path, reason } });
   }
@@ -40,7 +58,7 @@ function checkCard(decisions, text) {
       seen.add(option.trim());
     }
     const card = { source: text, text: q.text, options: q.options, reason: q.reason };
-    const quote = [q.source, q.quote].find(s => nonempty(s) && text.includes(s));
+    const quote = (saved ? [q.quote] : [q.source, q.quote]).find(s => nonempty(s) && text.includes(s));
     if (quote) card.quote = quote;
     return card;
   });
@@ -154,7 +172,7 @@ function conversationResult(first) {
   throw problem('INVALID_FEEDBACK');
 }
 
-export async function generateCandidate({ ask, text, conversation = false, previous, selection, answer, resume, dir, now, sources = [], authoring = 'rdl' }) {
+export async function generateCandidate({ ask, text, intake = false, conversation = false, previous, selection, answer, resume, dir, now, sources = [], authoring = 'rdl' }) {
   if (!['rdl','thin'].includes(authoring)) throw problem('AUTHORING_UNKNOWN');
   const thin = authoring === 'thin';
   const interactive = conversation && !!previous;
@@ -162,10 +180,25 @@ export async function generateCandidate({ ask, text, conversation = false, previ
   const compiler = thin ? await import('./thin.mjs') : null;
   const basePrompt = thin ? (await import('./thin-prompt.mjs')).thinPrompt : selection || previous ? changePrompt : contractPrompt;
   const prompt = interactive && !resume ? basePrompt + followUp : basePrompt;
-  const context = thin && previous ? {previous:compiler.editableDraft(previous),history:previous.contract.sources.map(s=>s.text)} : {previous};
+  const context = !previous ? {} : thin ? {previous:compiler.editableDraft(previous),history:previous.contract.sources.map(s=>s.text)} : {previous};
   const data = { text, ...context, ...(selection && { selection }) };
   // The host may persist a validated question card across separate HTTP requests.
-  let first = resume ? undefined : await receive(ask, 'contract', prompt, data);
+  const cold = intake && !previous && !selection && !resume;
+  let first = resume ? undefined : cold ? await receive(ask,'intake',intakePrompt,{text}) : await receive(ask,'contract',prompt,data);
+  let ready=false;
+  if (cold && !first.truncation && !isCard(first.raw)) {
+    // A direct contract in an earlier recording still runs through all the normal
+    // checks. The new intake can only forward exact excerpts, never a synthetic answer.
+    let value;
+    try { value=parseUnique(first.raw); } catch { /* the checked attempt below retains the raw diagnostic */ }
+    if (value?.ready===true) {
+      const quotes=intakeEvidence(text,value.evidence);
+      if (quotes.length) data.evidence=quotes;
+      save(dir,'intake.json',{ready:true,evidence:quotes});
+      ready=true;
+      first=undefined;
+    }
+  }
   const intent = interactive && conversationResult(first);
   if (intent) {
     save(dir,'request.json',{text,selection});
@@ -173,11 +206,11 @@ export async function generateCandidate({ ask, text, conversation = false, previ
   }
   let decisions = [];
   if (resume) {
-    decisions = checkCard(resume.decisions, text);
+    decisions = checkCard(resume.decisions, text, true);
     if (!nonempty(resume.answer)) throw problem('ANSWER_REQUIRED');
     data.decisions = decisions;
     data.answer = resume.answer;
-  } else if (isCard(first.raw)) {
+  } else if (first && isCard(first.raw)) {
     const card = await checked({ ask, stage: 'question', prompt: questionRevisionPrompt, data, dir, first,
       check: value => ({ decisions: checkCard(value?.decisions, text) }) });
     decisions = card.decisions;
@@ -212,7 +245,8 @@ export async function generateCandidate({ ask, text, conversation = false, previ
     const labels = displayLabels(contract, previous?.labels, amendment?.labels, raw?.labels);
     return { contract, extern, report, externDir, ...(labels && {labels}) };
   }
-  const result = await checked({ ask, stage:'contract', prompt, data, dir, first, parse, check });
+  const drafting = ready ? prompt+'\n已完成首轮业务梳理。仅输出业务契约，依据完整 text 保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : prompt;
+  const result = await checked({ ask, stage:'contract', prompt:drafting, data, dir, first, parse, check });
   const history = [...sources, { text }];
   if (decisions.length) history.push(...decisions.map(({ text }) => ({ text })), { text:data.answer });
   const revise = async failure => {
@@ -234,7 +268,7 @@ export async function generateCandidate({ ask, text, conversation = false, previ
 }
 
 export async function generateContract(options) {
-  const candidate = await generateCandidate(options);
+  const candidate = await generateCandidate({ ...options, intake:true });
   if (!candidate.contract || candidate.contract.gaps.length) return candidate;
   const { ask, dir } = options;
   const { decisions, sources, revise, attempts, ...initial } = candidate;

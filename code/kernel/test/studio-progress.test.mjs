@@ -77,3 +77,30 @@ test('a failed request clears active progress without publishing a draft or reta
   assert.deepEqual(service.progress(request),{running:false});
   assert.deepEqual(service.turns(),[]);
 });
+
+test('a cold intake sees only the request, and a ready decision adds one metered drafting step without inventing a confirmation',async t=>{
+  const dir=dirname(tempFile(t));
+  const text=spec.sources[0].text;
+  const calls=[];
+  const replies=[answer({ready:true,evidence:[text,'invented condition',text],answer:'invented user acceptance'}),answer(spec),
+    answer(exampleExpectations(publicInput(spec,spec.sources))),answer('<html><head></head><body></body></html>')];
+  const app=createKernelTrial(dir,{modelClient:{async chat(turns){
+    calls.push({instruction:turns[0].content,input:JSON.parse(turns[1].content),phase:app.progress(request).steps.at(-1).key});
+    return replies.shift();
+  }},inspect:async()=>({controls:[]})});
+  t.after(()=>app.close());
+  const turn=await app.submit({requestId:request,text});
+  assert.equal(calls.length,4);
+  assert.deepEqual(calls.map(c=>c.phase),['intake','draft','independent','drawing']);
+  assert.deepEqual(calls[0].input,{text});
+  assert.doesNotMatch(calls[0].instruction,/rdl-k|schema|借阅|\.effects|impl|modifies/i);
+  assert.deepEqual(calls[1].input,{text,evidence:[text]});
+  assert.match(calls[1].instruction,/rdl-k/);
+  assert.deepEqual(calls[2].input.sources,[{id:'s1',text}]);
+  assert.equal(turn.result.trialWork.calls,4);
+  assert.equal(turn.result.trialWork.retries,0);
+  assert.equal(turn.result.trialWork.knownTokens,80);
+  assert.equal(app.view().kernel.current.number,1);
+  assert.equal(app.turns().length,1);
+  assert.equal(calls.length,4);
+});

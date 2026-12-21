@@ -37,7 +37,7 @@ export async function runLadder({ out, suite, to, levels:frozen, client, smoke =
     const send = meter.forLevel(level.id);
     const ask = (stage,...args) => {
       if (strict && stage==='expectation' && level.mustAsk?.length && !detail.questions) fail('MISSING_QUESTION');
-      layer=stage;
+      layer=stage==='intake' ? 'question' : stage;
       return send(stage,...args);
     };
     try {

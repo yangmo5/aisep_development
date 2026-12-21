@@ -243,6 +243,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         else if (kind==='expectation') stage(retry?'reviseChecks':'independent');
         else if (kind==='question') stage('clarify');
         else if (retry) stage('reviseRules');
+        else if (kind==='contract' && turn.workSteps.at(-1).key==='intake') stage('draft');
         else stage(current?'feedback':resume?'draft':'intake');
         return send(kind,instruction,data,retry);
       };

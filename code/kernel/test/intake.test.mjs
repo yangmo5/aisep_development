@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { dirname,join } from 'node:path';
+import { readFileSync,existsSync } from 'node:fs';
+import {generateContract} from '../gen/pipeline.mjs';
+import {tempFile} from './database.mjs';
+
+const text='我们想做个小工具登记物品转交，不要审核。';
+const question={text:'谁可以登记和接手？',options:['交出人登记，接手人确认','任一人都可登记和接手'],reason:'双方能核对经手记录。'};
+const card={decisions:[question]};
+const askFor=(t,values,extra={})=>{
+  const calls=[], dir=dirname(tempFile(t));
+  const ask=async(stage,prompt,data,retry=0)=>{
+    calls.push({stage,prompt,data:structuredClone(data),retry});
+    assert.ok(values.length,'unexpected call');
+    return JSON.stringify(values.shift());
+  };
+  return {dir,calls,run:()=>generateContract({dir,text,ask,...extra})};
+};
+
+test('both authoring modes wait for the person before any technical choices, even if a response also claims readiness',async t=>{
+  for(const authoring of ['rdl','thin']) {
+    const {run,dir,calls}=askFor(t,[{...card,ready:true,answer:question.options[0]}],{authoring});
+    const turn=await run();
+    assert.deepEqual(turn.decisions,[{source:text,...question}]);
+    assert.equal(turn.contract,undefined);
+    assert.deepEqual(calls.map(c=>c.stage),['intake']);
+    assert.deepEqual(calls[0].data,{text});
+    assert.doesNotMatch(calls[0].prompt,/rdl-k|借阅|modifies|guard|\.input|schema/i);
+    assert.ok(!existsSync(join(dir,'contract.json')));
+  }
+});
+
+test('a resumed intake sends the original question and actual answer, with no extra intent or practice call',async t=>{
+  const answer='一人可代办，须记录双方的名字。';
+  const initial=askFor(t,[card]);
+  const {decisions}=await initial.run();
+  const pending=askFor(t,[{},{}],{resume:{decisions,answer}});
+  await assert.rejects(pending.run(),{code:'CONTRACT_INVALID'});
+  assert.deepEqual(pending.calls.map(c=>[c.stage,c.retry]),[['contract',0],['contract',1]]);
+  assert.equal(pending.calls[0].data.answer,answer);
+  assert.deepEqual(pending.calls[0].data.decisions,decisions);
+  assert.equal(pending.calls[0].data.text,text);
+  const request=JSON.parse(readFileSync(join(pending.dir,'request.json')));
+  assert.equal(request.answer,answer);
+});
+
+test('missing evidence never discards the original negative constraint or supplies a model-written answer',async t=>{
+  const {run,calls}=askFor(t,[{ready:true,evidence:['','审核通过','不需要批准',1],answer:'审核通过'},{},{}]);
+  await assert.rejects(run(),{code:'CONTRACT_INVALID'});
+  assert.deepEqual(calls.map(c=>[c.stage,c.retry]),[['intake',0],['contract',0],['contract',1]]);
+  assert.deepEqual(calls[1].data,{text});
+  assert.equal(calls[2].data.answer,undefined);
+});
+
+test('a quoted fragment cannot drop a negation or truncate a unit or a condition',async t=>{
+  const request='个人自用。不要审核，不超过 100 元，提交后仅本人可见。';
+  const {run,calls}=askFor(t,[{ready:true,evidence:['要审核','超过 100','提交后','不要审核','不超过 100 元','提交后仅本人可见。']},{},{}],{text:request});
+  await assert.rejects(run(),{code:'CONTRACT_INVALID'});
+  assert.deepEqual(calls[1].data,{text:request,evidence:['不要审核','不超过 100 元','提交后仅本人可见。']});
+});
+
+test('numeric punctuation inside a business value never delimits an excerpt',async t=>{
+  const request='Keep the limit at 1,500.50 units. Do not round up.';
+  const {run,calls}=askFor(t,[{ready:true,evidence:['Keep the limit at 1','500','50 units.','Do not round up.']},{},{}],{text:request});
+  await assert.rejects(run(),{code:'CONTRACT_INVALID'});
+  assert.deepEqual(calls[1].data,{text:request,evidence:['Do not round up.']});
+});

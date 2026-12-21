@@ -70,7 +70,10 @@ function checkCard(decisions, text, saved = false) {
 function answeredQuestions(questions, answer, replies) {
   if (replies !== undefined && (!Array.isArray(replies) || replies.length !== questions.length ||
       !replies.every(nonempty) || replies.join('\n') !== answer)) throw problem('ANSWER_REQUIRED');
-  return questions.map(({text, quote, options}, index) => {
+  return questions.map(({text, source, quote:fragment, options}, index) => {
+    // A short UI anchor stays in the audit record. Only a complete clause
+    // can be offered as separate evidence when interpreting the reply.
+    const [quote] = intakeEvidence(source,[fragment]);
     const reply = replies?.[index] ?? (questions.length===1 ? answer : undefined);
     const refers = !options.includes(reply ?? answer) &&
       /(?:(?:^|选|按|用|就|照)\s*第\s*[一二三四1234]\s*(?:个|项|种|条|套|案)(?=选项|方案|建议|做法|[，。、,\s]|$)|选项\s*[一二三四1234ABCD]|按.{0,5}(?:建议|推荐)|\b(?:option|choice)\s*#?\s*[1-4a-d]\b|\b(?:first|second|third|fourth|recommended) (?:one|choice|option)\b)/iu.test(reply ?? answer);
@@ -224,7 +227,7 @@ export async function generateCandidate({ ask, text, intake = false, conversatio
     if (!nonempty(resume.answer)) throw problem('ANSWER_REQUIRED');
     data.answer = resume.answer;
   } else if (first && isCard(first.raw)) {
-    const card = await checked({ ask, stage: 'question', prompt: questionRevisionPrompt, data, dir, first,
+    const card = await checked({ ask, stage: 'question', prompt: questionRevisionPrompt, data, dir, first, parse:parseUnique,
       check: value => ({ decisions: checkCard(value?.decisions, text) }) });
     decisions = card.decisions;
     save(dir, 'questions.json', decisions);

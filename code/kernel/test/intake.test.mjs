@@ -13,7 +13,8 @@ const askFor=(t,values,extra={})=>{
   const ask=async(stage,prompt,data,retry=0)=>{
     calls.push({stage,prompt,data:structuredClone(data),retry});
     assert.ok(values.length,'unexpected call');
-    return JSON.stringify(values.shift());
+    const next=values.shift();
+    return typeof next==='string' ? next : JSON.stringify(next);
   };
   return {dir,calls,run:()=>generateTurn({dir,text,ask,...extra})};
 };
@@ -88,4 +89,45 @@ test('ordinary ordinal quantities do not turn rejected suggestions into instruct
   const {run,calls}=askFor(t,[{},{}],{resume:{decisions:[question],answer}});
   await assert.rejects(run(),{code:'CONTRACT_INVALID'});
   assert.deepEqual(calls[0].data.decisions,[{text:question.text,answer}]);
+});
+
+
+test('intake considers prerequisite records before downstream choices, without making any of them compulsory',async t=>{
+  for (const authoring of ['rdl','thin']) {
+    const {calls,run}=askFor(t,[{ready:true,evidence:[]},{},{}],{authoring,text:'我只记自己的日常开销，不用其他人参与。'});
+    await assert.rejects(run(),{code:'CONTRACT_INVALID'});
+    assert.deepEqual(calls.map(c=>c.stage),['intake','contract','contract']);
+    for(const {prompt} of calls.slice(0,2)) {
+      assert.match(prompt,/第一笔.*已有.*谁.*提供/);
+      assert.match(prompt,/原话.*可推知.*不.*追问/);
+      assert.match(prompt,/相互独立.*分开.*紧密相关.*同一题.*各自/);
+      assert.match(prompt,/不.*衍生.*挤掉/);
+    }
+    assert.deepEqual(calls[1].data,{text:'我只记自己的日常开销，不用其他人参与。'});
+  }
+});
+
+test('the full source survives a card, but a partial quote cannot reverse an instruction for either author',async t=>{
+  const request='不要审核，上限是 1,200.50 元。';
+  for (const authoring of ['rdl','thin']) {
+    for (const [quote,keep] of [['要审核',false],['200.50 元',false],['不要审核',true]]) {
+      const {run,calls}=askFor(t,[{decisions:[{...question,source:quote}]},{},{}],{text:request,authoring,answer:()=>question.options[0]});
+      await assert.rejects(run(),{code:'CONTRACT_INVALID'});
+      assert.equal(calls[1].data.text,request);
+      assert.deepEqual(calls[1].data.decisions,[{text:question.text,answer:question.options[0],...(keep&&{quote})}]);
+    }
+  }
+});
+
+test('a duplicate key cannot silently replace a question or the options before the user sees them',async t=>{
+  const valid=JSON.stringify([question]);
+  for (const bad of [`{"decisions":${valid},"decisions":${valid}}`, `{"decisions":[{"options":["X","Y"],${JSON.stringify(question).slice(1)}]}`]) {
+    const {run,calls}=askFor(t,[bad,card]);
+    assert.deepEqual((await run()).decisions,[{...question,source:text}]);
+    assert.deepEqual(calls.map(c=>[c.stage,c.retry]),[['intake',0],['question',1]]);
+    assert.match(calls[1].data.failure,/duplicate/i);
+    assert.equal(calls[1].data.previousOutput,bad);
+    const failed=askFor(t,[bad,bad]);
+    await assert.rejects(failed.run(),{code:'QUESTION_INVALID',attempts:2});
+  }
 });

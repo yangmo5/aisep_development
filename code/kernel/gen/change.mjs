@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { compileContract } from '../runtime/contract.mjs';
 import { loadExterns } from '../runtime/extern.mjs';
+import { transferLayout } from '../runtime/layout.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
 import { digest, openStorage, rebuildTrialTables } from '../runtime/storage.mjs';
 
@@ -123,7 +124,7 @@ function migrateCopy(filename, contract, actors, now) {
 }
 
 // One SQLite snapshot isolates both observations from live edits. The candidate and clock are fixed at preview time.
-export function previewChange({ filename, candidate, actors, nextActors = actors, externDir, now = new Date().toISOString() }) {
+export function previewChange({ filename, candidate, actors, nextActors = actors, externDir, preserveRows = false, now = new Date().toISOString() }) {
   const spec = snapshot(candidate);
   const copy = `${filename}.${randomUUID()}.sqlite`;
   const db = new DatabaseSync(filename, { timeout: 5000 });
@@ -140,8 +141,12 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
     const changes = diffRules(base, spec);
     const layoutChanged = digest(base.contract.entities) !== digest(spec.contract.entities);
     if (!layoutChanged && !changes.length) fail('NO_BUSINESS_CHANGE');
-    let clearedRows = 0, impact = [];
-    if (layoutChanged) {
+    const transfer = layoutChanged && preserveRows;
+    const migrateLayout = conn => transferLayout(conn,base.contract,spec.contract,{}, {
+      actors:Object.values(actors), nextActors:Object.values(nextActors), now, trial:true,
+    });
+    let clearedRows = 0, preservedRows, impact = [];
+    if (layoutChanged && !transfer) {
       for (const { id } of base.contract.entities) {
         clearedRows += db.prepare(`SELECT count(*) AS n FROM "${id}"`).get().n;
       }
@@ -156,7 +161,15 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
         draft.exec('DROP TABLE _versions');
       }
       const before = observations(base, copy, actors, externDir, now);
-      migrateCopy(copy, spec.contract, nextActors, now);
+      if (transfer) {
+        using isolated = new DatabaseSync(copy);
+        isolated.exec('BEGIN IMMEDIATE');
+        try {
+          const {rows} = migrateLayout(isolated);
+          preservedRows = Object.values(rows).reduce((sum,n) => sum+n,0);
+          isolated.exec('COMMIT');
+        } finally { if (isolated.isTransaction) isolated.exec('ROLLBACK'); }
+      } else migrateCopy(copy, spec.contract, nextActors, now);
       const after = observations(spec, copy, nextActors, candidate.externDir, now);
       impact = impactOf(before, after);
     }
@@ -170,7 +183,8 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
         if (db.prepare('SELECT 1 FROM _versions WHERE request=?').get(request)) fail('REQUEST_CONFLICT');
         if (revision() !== stamp || getVersion(db).number !== base.number) fail('STALE_BASE');
         // Only the reviewed rules travel back. Preview commands must never enter the working data.
-        if (layoutChanged) rebuildTrialTables(db, base.contract, spec.contract);
+        if (transfer) migrateLayout(db);
+        else if (layoutChanged) rebuildTrialTables(db, base.contract, spec.contract);
         else {
           const updated = db.prepare('UPDATE _meta SET hash=? WHERE hash=?').run(digest(spec.contract), digest(base.contract));
           if (updated.changes !== 1) fail('STALE_BASE');
@@ -183,6 +197,6 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
       discard();
       return structuredClone(accepted);
     }
-    return { filename: copy, base: base.number, changes, layoutChanged, clearedRows, impact, visibility: visibilityOf(impact), discard, adopt, [Symbol.dispose]: discard };
+    return { filename: copy, base: base.number, changes, layoutChanged, clearedRows, preservedRows, impact, visibility: visibilityOf(impact), discard, adopt, [Symbol.dispose]: discard };
   } catch (error) { discard(); throw error; }
 }

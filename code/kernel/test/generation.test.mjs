@@ -75,10 +75,10 @@ for (const decisions of [[], Array(5).fill(question), [{ ...question, options: [
   });
 }
 
-for (const invalid of ['{', { unsupported: true }, { ...spec, scenarios: [] }, { ...spec, roles: [] },
-  { ...spec, commands: [{ ...spec.commands[0], guard: 1 }] },
-  { ...spec, scenarios: [{ ...spec.scenarios[0], steps: [{ ...spec.scenarios[0].steps[0], expect: { status: 'ok', id: 2 } }] }] }]) {
-  test('contract gets one diagnostic revision for ' + JSON.stringify(invalid).slice(-65), async t => {
+for (const [reason, invalid] of Object.entries({ syntax: '{', fallback: { unsupported: true }, empty: { ...spec, scenarios: [] }, roles: { ...spec, roles: [] },
+  expression: { ...spec, commands: [{ ...spec.commands[0], guard: 1 }] },
+  replay: { ...spec, scenarios: [{ ...spec.scenarios[0], steps: [{ ...spec.scenarios[0].steps[0], expect: { status: 'ok', id: 2 } }] }] } })) {
+  test(`contract gets one diagnostic revision for ${reason}`, async t => {
     const opts = responses(t, invalid, { contract: spec });
     assert.equal((await generateContract(opts)).attempts, 2);
     assert.equal(opts.calls[1].retry, 1);
@@ -112,6 +112,8 @@ test('validateUi requires actual direct literal calls, an inline document and re
   assert.doesNotThrow(() => validateUi(spec, html));
   for (const wrong of ['<head></head>', html.replace('aisepId', 'other'), html.replace('aisepEntity', 'other'),
     html.replace('li.dataset.aisepId', 'other.dataset.aisepId'),
+    html.replace('<body>', '<body onload="list()">'), html.replace('<body>', '<body><img src="//example.org/x">'),
+    html.replace('async function list', `window['aisep'].command(id); async function list`),
     html.replace('aisep.query', 'alias.query'), html.replace("'create'", 'id'), html.replace('async function create', 'function create'),
     html.replace('aisep.command', '((a)=>a)(aisep).command'), html.replace('<head>', '<head><link rel="stylesheet" href="https://example.org">')]) {
     assert.throws(() => validateUi(spec, wrong));

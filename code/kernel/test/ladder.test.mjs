@@ -77,6 +77,22 @@ test('independent checks reject a contract whose own scenarios miss the author e
   assert.ok(read(opts.out, 'L2/checks.json').some(c => !c.passed && c.step.by === 'a'));
 });
 
+test('a transport failure during the only revision is counted as a failed first contract, not a fresh level', async t => {
+  const opts = options(t, (v, stage, id, data) => {
+    if (stage === 'contract' && v.version) {
+      if (data.failure) throw new Error('unavailable');
+      return {};
+    }
+    return v;
+  });
+  const result = await runLadder(opts);
+  assert.equal(result.stop, 'MODEL_ERROR');
+  assert.equal(result.usage.complete, false);
+  assert.equal(result.levels[0].contractAccepted, false);
+  assert.equal(result.levels[0].product.tokens, null);
+  assert.equal(assess([result]).attempted, 1);
+});
+
 test('a gap, second invalid contract or failed desktop smoke cannot be reported as success', async t => {
   for (const reason of ['GAPS', 'CONTRACT_INVALID', 'BROWSER_FAILED']) {
     const opts = options(t, (v, stage) => {
@@ -104,6 +120,8 @@ test('K4 requires two complete real runs, complete usage, and at least 80 percen
   assert.equal(assess([yes,yes]).accepted, false);
   assert.equal(assess([yes,yes,{...yes,mode:'simulated'}]).accepted, false);
   assert.equal(assess([]).rate, null);
+  assert.equal(assess([yes,yes,{...bad,stop:'TOKEN_LIMIT'}]).stop, 'TOKEN_LIMIT');
+  assert.equal(assess([yes,yes,{...bad,stop:'TOKEN_LIMIT'}]).accepted, false);
 });
 
 test('CLI reports unconfigured live runs with zero calls and no invented contract denominator', t => {

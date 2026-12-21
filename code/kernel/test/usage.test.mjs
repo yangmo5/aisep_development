@@ -75,6 +75,8 @@ for (const [code, respond] of [['USAGE_UNKNOWN', () => ({ content: '{}' })],
     assert.equal(sent(), 1);
     assert.equal(log()[0].tokens, null);
     assert.equal(meter.summary().complete, false);
+    assert.equal(meter.summary().tokens, null);
+    assert.equal(meter.summary().product.tokens, null);
     assert.doesNotMatch(JSON.stringify(log()), /do not persist/);
   });
 }

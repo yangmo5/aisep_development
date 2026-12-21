@@ -33,7 +33,7 @@ console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 - [Schema](runtime/contract.schema.json) 约束结构。[编译器](runtime/contract.mjs) 检查来源、字段、外键、操作引用和表达式类型。表达式用 JSON 标量或前缀数组，例如 `["eq",["row","_createdBy"],["actor.id"]]`。`count`、`exists` 在指定实体上计算条件，`sum` 再给出求和项。聚合内的 `row` 指向当前被统计的记录。
 - `command(id, actor, input, { idempotencyKey })` 成功返回 `{status:'ok', id}`。有目标时返回所选记录编号，否则返回最后插入的编号。同一身份、命令和幂等键重试会复用已提交的结果，参数改变会拒绝。失败返回 `{ status, code, ruleId }`。`modifies` 列出业务字段，新增和删除覆盖整行，包括带默认值的字段。`ensures` 读取写入后状态，全部通过才提交。
 - `query(id, actor, input, { id })` 在同一查询上加编号条件，按可见性过滤，再排序、限量和投影。目标命令须有至少一个授权查询能看到该行。
-- `caps(actor)` 提供**守卫级可用性，提交时内核仍完整检查**。一次读取一个快照，同一时刻按角色、目标可见性和 `guard` 在内存中判断。查询型 `extern` 仍限定可见范围。投影不执行命令效果、命令型 `extern`、`ensures` 或不变量。缺少必填参数时标记 `needs-input`。可用 `caps(actor, { ids: [2, 7] })` 仅计算指定编号，空数组不返回可操作编号。该可选参数只用于内核调用。
+- `caps(actor)` 提供**守卫级可用性，提交时内核仍完整检查**。一次读取一个快照，同一时刻按角色、目标可见性和 `guard` 在内存中判断。查询型 `extern` 仍限定可见范围。投影不执行命令效果、命令型 `extern`、`ensures` 或不变量。缺少必填参数时标记 `needs-input`。行级操作仍给出可见且已知守卫条件允许的候选 `ids`，依赖未填值的判断留到提交。无目标操作不看 `ids`。可用 `caps(actor, { ids: [2, 7] })` 仅计算指定编号，空数组不返回可操作编号。该可选参数只用于内核调用。
 - `replay(contract, scenarios, { now })` 每个场景使用独立内存库。可在 `initial` 中提供含系统列的完整初始记录。步骤逐个记录 `expected`、`actual`、`passed`，不改写期望。磁盘库不加载场景初始数据。已有表结构不兼容时停止打开，避免猜测迁移。
 
 ## 执行 extern

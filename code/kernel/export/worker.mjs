@@ -44,6 +44,7 @@ async function connect(kernel) {
   const exited = new Promise(resolve => worker.once('exit', () => { stop(); resolve(); }));
   await ready.promise;
   return {
+    get running() { return !stopped; },
     get size() { return pending.size; },
     call(method, args) {
       if (stopped || pending.size >= 128) throw new Error('Kernel unavailable');
@@ -61,7 +62,8 @@ async function connect(kernel) {
 
 export async function openWorkers(options) {
   const writer = await connect(options), readers = [];
-  const close = () => Promise.all([writer,...readers].map(w => w.close()));
+  let closing;
+  const close = () => closing ??= Promise.all([writer,...readers].map(w => w.close()));
   try {
     // A replay owns one in-memory connection. On disk reads observe committed snapshots.
     if (options.filename !== ':memory:') {
@@ -71,8 +73,12 @@ export async function openWorkers(options) {
     return {
       close,
       call(method, ...args) {
-        const target = method === 'command' || !readers.length ? writer : readers.reduce((a,b) => a.size <= b.size ? a : b);
-        return target.call(method,args);
+        if (closing) throw new Error('Kernel unavailable');
+        if (method === 'command' || !readers.length) return writer.call(method,args);
+        // Exit clears the queue. Only fresh reads may be routed to a surviving reader.
+        const live = readers.filter(reader => reader.running);
+        if (!live.length) throw new Error('Kernel unavailable');
+        return live.reduce((a,b) => a.size <= b.size ? a : b).call(method,args);
       },
     };
   } catch (error) { await close(); throw error; }

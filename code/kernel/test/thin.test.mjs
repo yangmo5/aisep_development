@@ -154,3 +154,53 @@ test('only the requested front end changes, independent expectations and desktop
   assert.equal(run.firstFailureLayer,'browser');
   assert.equal(run.passed,false);
 });
+
+test('sparse changes preserve unrelated fields and leave the original formula sources intact', async t=>{
+  const initial=draft();
+  initial.entities.entry.fields.note={type:'text'};
+  initial.commands.add.modifies.push('entry.note');
+  const old=await turn(t,initial);
+  const updated=structuredClone(initial.commands);
+  updated.add.modifies.push('entry.tag');
+  const next=await turn(t,{entities:{entry:{fields:{tag:{type:'text'}}}},commands:updated},
+    {previous:old,text:'Add an optional tag.'});
+  assert.deepEqual(next.contract.entities[0].fields.map(f=>f.id),['units','note','tag']);
+  assert.deepEqual(next.contract.queries,old.contract.queries);
+});
+
+test('switching from externally calculated effects stops shipping stale code but rejects unsolicited modules', async t=>{
+  const native=await turn(t,draft());
+  const prior=structuredClone(native.contract), op=prior.commands[0];
+  delete op.effects;
+  op.impl={extern:'old'};
+  const previous={contract:prior,extern:{old:'export default function(ctx) {return {op:"insert",entity:"entry",set:{units:13}}}'}};
+  const change={commands:draft().commands};
+  const next=await turn(t,change,{previous,text:'Use the new formula.'});
+  assert.deepEqual(next.extern,{});
+  assert.equal(typeof previous.extern.old,'string');
+  await assert.rejects(turn(t,{...change,extern:{unused:'export default ()=>null'}},{previous}),{code:'CONTRACT_INVALID'});
+});
+
+test('independent correction amends this draft without reverting adjacent rules or duplicating evidence', async t=>{
+  const old=await turn(t,draft());
+  const updated=draft();
+  updated.queries.mine.where=true;
+  updated.commands.add.guard=updated.commands.add.guard.replace('<= 20','<= 19');
+  const candidate=await turn(t,null,{previous:old,text:'Share reads and cap totals at 19.',ask:async (_s,_p,_data,revision)=>
+    JSON.stringify(revision?{commands:updated.commands}:{queries:updated.queries})});
+  const fixed=await candidate.revise({code:'EXPECTATION_MISMATCH'});
+  assert.ok(fixed.contract);
+  assert.equal(fixed.contract.queries[0].where,true);
+  assert.equal(fixed.contract.sources.length,2);
+  using app=openKernel(fixed.contract);
+  assert.equal(app.command('add',alice,{points:200}).code,'GUARD');
+});
+
+test('typed text attributes are not treated as collections and optional values can be explicitly defaulted', async t=>{
+  const value=draft();
+  value.commands.add.input.bonus={type:'integer'};
+  value.commands.add.effects[0].set.units='Math.floor((input.points + (input.bonus ?? 0)) / 10)';
+  value.queries.mine.where="actor.attr('team').length > 0 && row._createdBy === actor.id";
+  value.scenarios.first.steps[2].actor={...alice,attrs:{team:'A'}};
+  assert.equal((await turn(t,value)).report.passed,true);
+});

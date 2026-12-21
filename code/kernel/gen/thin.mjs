@@ -33,10 +33,11 @@ function formulas(group, rule) {
 }
 
 // Work on a detached candidate. A missing key has no authority to remove a rule, field or prior gap.
-export function compileDraft(raw, {previous, text, answer}) {
+export function compileDraft(raw, {previous, text, answer}, amendment) {
   if (!object(raw)) invalid('$','只返回一个以稳定编号组织的对象。');
   for (const key of Object.keys(raw)) if (!allowed.includes(key)) invalid(key,`顶层只接受 ${allowed.join(', ')}。`);
-  const base = structuredClone(previous?.contract);
+  const priorSpec = amendment ?? previous;
+  const base = structuredClone(priorSpec?.contract);
   const sources = base?.sources ?? [];
   const ids = new Set(sources.map(s=>s.id.toLowerCase()));
   function cite(value) {
@@ -46,15 +47,21 @@ export function compileDraft(raw, {previous, text, answer}) {
     sources.push({id,text:value}); ids.add(id);
     return id;
   }
-  const current = [text,answer].filter(Boolean).map(cite);
+  const values = [text,answer].filter(Boolean);
+  const current = amendment ? sources.slice(-values.length).map(s=>s.id) : values.map(cite);
   const contract = {version:'rdl-k/1',roles:own(raw,'roles') ? raw.roles : base?.roles,sources};
   for (const group of groups) {
     const original = new Map(base?.[group].map(item=>[item.id,item]));
     const next = new Map(original);
     for (const rule of records(own(raw,group) ? raw[group] : {},group)) {
       const prior = original.get(rule.id);
-      if (group !== 'entities') rule.sources = [...(prior?.sources ?? []), ...current];
+      if (group !== 'entities') rule.sources = [...new Set([...(prior?.sources ?? []), ...current])];
       formulas(group,rule);
+      if (prior && group === 'entities') {
+        const fields = new Map(prior.fields.map(f=>[f.id,f]));
+        for (const field of rule.fields) fields.set(field.id,field);
+        rule.fields = [...fields.values()];
+      }
       next.set(rule.id,rule);
     }
     contract[group] = [...next.values()];
@@ -67,6 +74,9 @@ export function compileDraft(raw, {previous, text, answer}) {
     if (!contract.gaps.some(g=>g.text===phrase)) contract.gaps.push({text:phrase,sources:[source.id]});
   }
   if (own(raw,'extern') && !object(raw.extern)) invalid('extern','需要函数名到模块源码的映射。');
-  const extern = {...previous?.extern,...raw.extern};
+  const referenced = new Set([...contract.commands,...contract.queries].map(op=>op.impl?.extern));
+  const inherited = Object.entries(priorSpec?.extern ?? {}).filter(([id])=>referenced.has(id));
+  // Only inherit still-referenced source. Explicit extras remain subject to materialize's exact check.
+  const extern = {...Object.fromEntries(inherited),...raw.extern};
   return {contract,extern};
 }

@@ -121,8 +121,8 @@ export async function generateCandidate({ ask, text, previous, selection, answer
   }
   save(dir, 'request.json', { text, decisions, answer: data.answer, selection });
   let submitted;
-  function check(raw, attempt) {
-    const value = thin ? compile(raw,data) : raw;
+  function check(raw, attempt, amendment) {
+    const value = thin ? compile(raw,data,amendment) : raw;
     submitted = raw;
     const contract = validateContract(value?.contract ?? value);
     if (!contract.scenarios.length) throw problem('EMPTY_SCENARIOS');
@@ -147,7 +147,7 @@ export async function generateCandidate({ ask, text, previous, selection, answer
     const response = await receive(ask, 'contract', prompt + '\n独立验收与原话有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。', request, 1);
     try {
       if (response.truncation) throw response.truncation;
-      return check(parse(response.raw), 'alignment');
+      return check(parse(response.raw), 'alignment', result);
     } catch (e) {
       if (e.syscall) throw e;
       const error = e.code ?? 'CONTRACT_INVALID';

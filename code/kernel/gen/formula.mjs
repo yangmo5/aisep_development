@@ -69,13 +69,17 @@ export function lowerFormula(value, path) {
         if (owner === 'actor' && key === 'id') return ['actor.id'];
         if (owner === 'row') fail(n, '集合回调内只能使用本次形参，不能捕获外层 row。');
         if (key === 'length') {
-          if (name(n.object.object) === 'rows' || n.object.type === 'CallExpression') return aggregate(n,scope,'length',n.object);
+          if (name(n.object.object) === 'rows' || prop(n.object.callee) === 'filter') return aggregate(n,scope,'length',n.object);
           return ['len',child(n.object)];
         }
         break;
       }
       case 'ConditionalExpression': return ['if',child(n.test),child(n.consequent),child(n.alternate)];
       case 'LogicalExpression': case 'BinaryExpression':
+        if (n.operator === '??') {
+          const first = child(n.left);
+          return ['if',['eq',first,null],child(n.right),first];
+        }
         if (binary.has(n.operator)) return [binary.get(n.operator),child(n.left),child(n.right)];
         break;
       case 'UnaryExpression':

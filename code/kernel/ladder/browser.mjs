@@ -73,10 +73,19 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
     const expected=commandInput(binding,task);
     const boxes=frame.locator('input:visible:not([type=submit]):not([type=button]),textarea:visible,select:visible');
     if (Object.keys(expected).length) await boxes.first().waitFor();
+    const button = frame.getByRole('button', { name: binding.button, exact: true });
+    assert.equal(await button.count(),1,'The bound action button must be unique');
+    let scope = frame.locator(`[data-aisep-command="${id}"]:visible`).first();
+    if (!await scope.count()) scope = button.locator('xpath=ancestor::form[1]');
+    if (!await scope.count()) scope = button.locator('xpath=ancestor::section[1]');
     for (const [term,value] of Object.entries(task.input ?? {})) {
       const field=inputs[term];
-      const named=frame.locator(`[name="${field}"]:visible, [id="${field}"]:visible`);
-      let box=await named.count() ? named : frame.getByLabel(term,{exact:true});
+      const local=scope.locator(`[data-aisep-input="${field}"]:visible, [name="${field}"]:visible, [id="${field}"]:visible`);
+      let box=await local.count() ? local : scope.getByLabel(term,{exact:true});
+      if (!await box.count()) {
+        const named=frame.locator(`[data-aisep-input="${field}"]:visible, [name="${field}"]:visible, [id="${field}"]:visible`);
+        box=await named.count() ? named : frame.getByLabel(term,{exact:true});
+      }
       if (!await box.count() && Object.keys(expected).length===1) box=boxes;
       assert.equal(await box.count(),1,`Non-unique control for ${field}`);
       const type=await box.evaluate(el=>el.type);
@@ -85,7 +94,7 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
       else if (type==='datetime-local') await box.fill(String(value).replace(/Z$/u,''));
       else await box.fill(String(value));
     }
-    const button = await aimAt(frame.getByRole('button', { name: binding.button, exact: true }));
+    await aimAt(button);
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url() === `${url}/api/cmd/${id}` && r.request().method() === 'POST'),
       button.click(),

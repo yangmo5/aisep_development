@@ -3,16 +3,42 @@ import { join } from 'node:path';
 import { validateContract } from '../runtime/contract.mjs';
 import { replay } from '../runtime/replay.mjs';
 import { validateUi } from '../http.mjs';
-import { contractPrompt, uiPrompt } from './prompts.mjs';
+import { contractPrompt, questionRevisionPrompt, uiPrompt } from './prompts.mjs';
 
 const nonempty = s => typeof s === 'string' && s.trim().length > 0;
 const problem = (code, details) => Object.assign(new Error(code), { code, ...details });
 const save = (dir, name, data) => writeFileSync(join(dir, name), JSON.stringify(data, null, 2) + '\n');
+
+function isCard(raw) {
+  try { return Object.hasOwn(JSON.parse(raw) ?? {}, 'decisions'); }
+  catch { return /^\s*\{\s*"decisions"\s*:/u.test(raw); } // A truncated card still gets a card revision.
+}
+
 function checkCard(decisions, text) {
-  if (!Array.isArray(decisions) || !decisions.length || decisions.length > 4 || decisions.some(q =>
-    !nonempty(q?.source) || !text.includes(q.source) || !nonempty(q.text) || !nonempty(q.reason) ||
-    !Array.isArray(q.options) || q.options.length < 2 || q.options.length > 4 || !q.options.every(nonempty) ||
-    new Set(q.options.map(s => s.trim())).size !== q.options.length)) throw problem('QUESTION_INVALID');
+  function invalid(path, reason) {
+    throw problem('QUESTION_INVALID', { diagnostic: { path, reason } });
+  }
+  if (!Array.isArray(decisions) || !decisions.length || decisions.length > 4) {
+    invalid('decisions', '问题卡必须是包含 1 到 4 道题的数组。');
+  }
+  return decisions.map((q, i) => {
+    const path = `decisions[${i}]`;
+    if (!nonempty(q?.text)) invalid(`${path}.text`, '问题必须是非空字符串。');
+    if (!nonempty(q.reason)) invalid(`${path}.reason`, '首选项的理由或影响必须是非空字符串。');
+    if (!Array.isArray(q.options) || q.options.length < 2 || q.options.length > 4) {
+      invalid(`${path}.options`, '每题必须有 2 到 4 个选项。');
+    }
+    const seen = new Set();
+    for (const [j, option] of q.options.entries()) {
+      if (!nonempty(option)) invalid(`${path}.options[${j}]`, '选项必须是非空字符串。');
+      if (seen.has(option.trim())) invalid(`${path}.options[${j}]`, '去除首尾空白后选项不能重复。');
+      seen.add(option.trim());
+    }
+    const card = { source: text, text: q.text, options: q.options, reason: q.reason };
+    const quote = [q.source, q.quote].find(s => nonempty(s) && text.includes(s));
+    if (quote) card.quote = quote;
+    return card;
+  });
 }
 
 // Stage only explicitly bound, schema-validated names. Each revision replays its own sources.
@@ -56,11 +82,11 @@ async function checked({ ask, stage, prompt, dir, data, first, check }) {
 export async function generateContract({ ask, text, previous, answer, dir, now }) {
   const data = { text, previous };
   let first = await ask('contract', contractPrompt, data);
-  let parsed;
-  try { parsed = JSON.parse(first); } catch { /* checked() supplies the syntax error for one revision. */ }
-  const decisions = parsed?.decisions ?? [];
-  if (parsed && Object.hasOwn(parsed, 'decisions')) {
-    checkCard(parsed.decisions, text);
+  let decisions = [];
+  if (isCard(first)) {
+    const card = await checked({ ask, stage: 'question', prompt: questionRevisionPrompt, data, dir, first,
+      check: value => ({ decisions: checkCard(value?.decisions, text) }) });
+    decisions = card.decisions;
     save(dir, 'questions.json', decisions);
     if (!answer) return { decisions };
     data.decisions = decisions;

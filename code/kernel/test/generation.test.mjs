@@ -43,7 +43,7 @@ test('every question and contract example in the actual prompt passes unchanged 
   const kinds = new Set();
   const lines = contractPrompt.split('\n');
   for (const [i, line] of lines.entries()) {
-    if (line.startsWith('Schema ') || (!line.includes('{') && !line.startsWith('示例输出 '))) continue;
+    if (line.startsWith('Schema ') || (!/\{\s*"/u.test(line) && !line.startsWith('示例输出 '))) continue;
     assert.match(line, /^示例输出 /, 'pair each complete JSON example with its own input');
     assert.match(lines[i - 1], /^示例原话 /);
     const input = lines[i - 1].slice('示例原话 '.length);

@@ -23,6 +23,7 @@
 - `runtime/` 与 `gen/` 不得出现阶梯与夹具的业务字面量（留言、公告、班级、老师、学生、维修、报名、`board`、`message`、`teacher`、`student`、`repair` 等），由守卫测试强制检查。
 - 表达不了的逻辑写 `extern` 或记入 `gaps[]`；禁止返回 `unsupported` 后降级，禁止删条件换取通过。
 - K6 之前不修改 `code/agent-v1/`（允许 import 其模型客户端）；不改变 `legacy`、`rdl-v2` 的行为。
+- 系统能确定的字段由系统填写，不要求模型输出。
 - 模型调用一律记入 `usage.jsonl`；脚本回放、自动点击不算产品用户确认。
 - 不打印、不提交、不手工打开或复制 .env 内容；运行时通过与 Studio 相同的 loadEnvFile（code/agent-v1/server/model.mjs）加载模型配置是允许的。
 - 任何日志、回执和输出文件都不得包含密钥或私有配置。

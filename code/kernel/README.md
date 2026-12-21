@@ -66,7 +66,8 @@ node code/kernel/ladder/run.mjs --suite board --to L2 --runs 3 --out tmp/ladder-
 ```
 
 - 每轮从空项目出发，[运行器](ladder/run.mjs)逐级发送[冻结原话](ladder/board/levels.json)，只在收到问题卡后提交本级自由回答。下一轮对话带上当前契约与外部实现。每级的检查和浏览器冒烟各用独立临时业务数据。L0 刷新在原库重开。跨版本数据迁移属于 K5。
-- [生成管线](gen/pipeline.mjs)允许直接交契约，或先返回一至四题的 `decisions`，各题含 `source`、`text`、`options`、`reason`。第一项为建议，可自由填写。提示示例只用[图书借阅](gen/library.json)。契约通过结构、类型与非空自带场景回放后才生成界面。契约与界面各最多修正一次，失败输出和诊断留在该级目录。存在未落实的 `gaps` 时停止。
+- [生成管线](gen/pipeline.mjs)允许直接交契约，或先返回一至四题的 `decisions`，每题提供 `text`、`options` 和 `reason`。第一项为建议，可自由填写。系统将每题的 `source` 设为本轮完整原话。模型可省略来源。若给出 `source` 或 `quote`，仅将与本轮原话连续匹配的非空片段另存为 `quote`，其余忽略。`questions.json`、答题、契约生成与评测绑定共用这份问题卡。
+- [提示示例](gen/prompts.mjs)只用[图书借阅](gen/library.json)，[守卫测试](test/generation.test.mjs)将每段示例输出按对应原话直接送入生成管线。问题卡结构不合格时，模型根据原始输出和具体错误修正一次，用量记为 `stage=question`、`retry=1`。再次失败则停止，不计作契约样本。契约通过结构、类型与非空自带场景回放后才生成界面。契约与界面也各最多修正一次，失败输出和诊断留在该级目录。存在未落实的 `gaps` 时停止。
 - `validateUi` 检查内联脚本语法、`aisep.query` 和 `aisep.command` 直接字面编号以及记录属性。建议对同一元素设置 `dataset.aisepEntity` 和 `dataset.aisepId`。静态检查只覆盖可识别的直接写法。[浏览器](ladder/browser.mjs)在 1440×900 窗口切换试用身份，实际填写和点击，核对命令响应、该条记录的属性与正文、服务端详情并截图。服务端仍独立授权。
 - [评测绑定](ladder/bind.mjs)每级独立调用一次，接口来自分角色 `caps`，补充查询投影、命令目标和按钮文字。绑定缺失或歧义均失败。`bindings.json` 保存绑定，`checks.json` 保存[冻结检查](ladder/checks.mjs)的预期与实际，`desktop.png` 保存截图。每轮在第一个失败级停止。
 - 每轮 `raw/NN.txt` 只保存第 NN 次调用的模型回复正文。`usage.jsonl` 的 `output` 指向相对该轮目录的原文，结合 `level`、`stage` 和 `retry` 定位问题卡、候选、修复和绑定。配置对象、请求头与传输错误正文不写入证据。检测到密钥回显时记录 `PRIVATE_OUTPUT` 并停止，不保存该回复。

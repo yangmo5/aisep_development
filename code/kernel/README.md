@@ -1,6 +1,6 @@
 # AISEP 业务内核
 
-[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试，并提供 K7 的独立应用导出。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文。设置 `AISEP_STUDIO_TRIAL_BACKEND=kernel` 后可从 [Studio](../README.md) 新建内核项目，任务边界见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
+[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试，并提供 K7 的独立应用导出和 K8 的正式库停服升级。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文。设置 `AISEP_STUDIO_TRIAL_BACKEND=kernel` 后可从 [Studio](../README.md) 新建内核项目，任务边界见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
 
 ## 跑一份契约
 
@@ -110,6 +110,21 @@ node code/kernel/ladder/run.mjs --suite board --to L4 --out tmp/ladder-k7
 ```
 
 [运行器](ladder/l4/delivery.mjs)用 K6 `live-2` 的 8 条归档回复在独立 Studio 项目中复现 V1 至 V4，自动点击确认。该进程退出后，只复制导出包到仓库外。按[冻结检查](ladder/board/L4.json)和此版接口映射复验四个新账号、HTTP、1440×900 Chrome、重启、备份、恢复及随包验收。结果见 [K7 回执](../../proposal/evidence/2026-12-21-K7/receipt.md)。回放不产生新模型用量，自动点击无真人批准效力。
+
+### K8 正式库升级与 L5
+
+从旧独立应用升到相邻新版时，在全新的新版目录内按[随包操作说明](export/README.md)先运行 `node app/cli.mjs preview ../previous`。检查返回的行数、序列、账号数、迁移映射与契约版本，确认后再运行 `node app/cli.mjs upgrade ../previous <proof>`。停服期间旧目录保留，新版在本目录原子发布已核验的 `data/`，升级后只启动新版。预演不引入试用数据，正式库不走试用库的清空逻辑。备份须用匹配的旧应用恢复，恢复前另存并处理新版增量。
+
+[迁移器](export/migration.mjs)复用 `rdl-k/1` 的字段校验与表达式。支持一对一实体映射、保留同名兼容列、新列取默认值或由旧行计算、空的新实体。原列改名、删除或改类型会被拒绝。[切换流程](export/upgrade.mjs)校验原库与候选库的摘要、版本、账号、记录、序列、引用和不变量。使用本机 SQLite DELETE 日志模式，存在日志文件或写锁时停止。预演与复验在内存中检查全表，尚未评估大库容量。
+
+在仓库根目录使用新空输出目录，按上文准备 Playwright 和桌面 Chrome。第一条重放已记录的回复，不发模型请求。第二条从已验证 V4 真正生成新版本，计入产品与评测调用。可用 `--base <目录>` 传入 K7 原包，否则须保留 `073af59` 的 Git 历史以重建原包。两条路径都以 [K7 的 24 份摘要](../../proposal/evidence/2026-12-21-K7/verified/files.json)逐一核对，只在仓库外临时库中建号和预置数据。
+
+```powershell
+node code/kernel/ladder/run.mjs --suite board --to L5 --archive proposal/evidence/2026-12-21-K8 --out tmp/l5-replay
+node code/kernel/ladder/run.mjs --suite board --to L5 --out tmp/l5-live
+```
+
+[冻结规格](ladder/board/L5.json)覆盖原编号逐条读回、历史审批、旧待审处理、原密码登录、修订保密、拒绝无写入及失败不切换。V4 接口固定，新增动作和读取由[独立绑定](ladder/l5/binding.mjs)对应到具体接口与按钮。结果与限制见 [K8 回执](../../proposal/evidence/2026-12-21-K8/receipt.md)。
 
 ### 姊妹领域
 

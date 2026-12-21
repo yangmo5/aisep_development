@@ -105,3 +105,32 @@ test('the initialization probe sees the same primary button style as the hosted 
       if (getComputedStyle(button).backgroundColor !== 'rgb(28, 25, 23)') button.remove();`);
   assert.deepEqual((await validateUi(contract, styled)).controls, ['New item']);
 });
+
+
+test('the prompt example respects empty target ids and distinguishes denial feedback without losing input', async t => {
+  if (!available(t)) return;
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const executablePath = process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined);
+  const browser = await chromium.launch({ headless: true, executablePath });
+  t.after(() => browser.close());
+  const tab = await browser.newPage();
+  await tab.evaluate(() => {
+    window.aisep = {
+      caps: async () => ({ commands: [{ id: 'borrow' }, { id: 'giveBack', ids: [] }] }),
+      query: async () => ({ rows: [{ _id: 1, title: '诗经' }] }),
+      command: async () => { throw { code: window.reason }; },
+    };
+  });
+  await tab.setContent(uiPrompt.match(/<!doctype html><html[\s\S]*?<\/html>/iu)[0]);
+  await tab.getByText('诗经').waitFor();
+  assert.equal(await tab.getByRole('button', { name: '归还' }).count(), 0);
+  const input = tab.getByRole('textbox');
+  await input.fill('春秋');
+  for (const [code, label] of Object.entries({ ROLE:'权限', GUARD:'业务规则', TYPE:'输入有误',
+    INVARIANT:'业务规则', TARGET:'不可见或不存在', ENSURES:'业务规则' })) {
+    await tab.evaluate(value => { window.reason = value; }, code);
+    await tab.getByRole('button', { name:'借阅' }).click();
+    assert.ok((await tab.getByRole('status').innerText()).includes(label), code);
+    assert.equal(await input.inputValue(), '春秋');
+  }
+});

@@ -41,7 +41,7 @@ test('UI instructions keep changeable policy out of labels, hints and the exampl
     assert.ok(rules.includes(term), term);
   }
   assert.match(sample, /借阅记录/);
-  assert.doesNotMatch(sample, /我的借阅|仅本人|可见|审核/);
+  assert.doesNotMatch(sample.replace('目标不可见或不存在', ''), /我的借阅|仅本人|可见|审核/);
 });
 
 test('a changed query projection calls the UI generator and inspects the new HTML', async t => {

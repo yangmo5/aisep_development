@@ -60,6 +60,7 @@ function checkCard(decisions, text, saved = false) {
     const card = { source: text, text: q.text, options: q.options, reason: q.reason };
     const quote = (saved ? [q.quote] : [q.source, q.quote]).find(s => nonempty(s) && text.includes(s));
     if (quote) card.quote = quote;
+    if (!saved && nonempty(q.tradeoff)) card.tradeoff = q.tradeoff;
     return card;
   });
 }

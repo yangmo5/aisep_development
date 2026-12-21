@@ -68,6 +68,22 @@ test('only the answers the person submitted travel with their questions, includi
   assert.deepEqual(k.turns()[1].answers,answers);
 });
 
+test('reviewed choices survive restart and a non-recommended answer wins without a second advice call',async t=>{
+  const text='我要改下订单计价，已有订单呢？', original='全部按新的价格计算', alternative='已有订单按原价结算';
+  const question={text:'调价前的订单如何处理？',options:[original,alternative],reason:'统一结算方便',tradeoff:'是否追溯已经约定的价格'};
+  const review={recommendations:[{question:'q0',option:alternative,practice:'change-history',basis:'preserve-existing',reason:'已确认的价格不会改变。'}]};
+  const {open,calls}=setup(t,[{decisions:[question]},review,{},{ }]);
+  const trial=open();const {result:{intake}}=await trial.submit({requestId:'first',text});trial.close();
+  assert.equal(intake.questions[0].options[0].text,alternative);
+  const next=open();
+  await assert.rejects(next.submit({requestId:'choose',intakeRequestId:'first',intakeHash:intake.hash,
+    answers:[{questionId:'q0',text:original}]}),{code:'CONTRACT_INVALID'});
+  assert.equal(calls.length,4);assert.equal(calls[2].answer,original);
+  assert.equal(calls[2].decisions[0].answer,original);
+  assert.doesNotMatch(JSON.stringify(calls.slice(2)),/原价结算|统一结算|change-history|追溯已经/);
+  assert.equal(next.turns().length,1);
+});
+
 test('Studio keeps one project from V1 to V4, isolates drafts, verifies visible references and logs no trial model calls', async t => {
   const { open, calls, usage } = setup(t, [spec(0), html, spec(1), html, spec(2), html, spec(3)]);
   const trial = open(), view = () => trial.view().kernel;

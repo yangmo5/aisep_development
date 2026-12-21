@@ -194,6 +194,7 @@ export function workTime(ms,locale,live=false){
   return zh?`${(ms/1000).toFixed(ms<10000?1:0)} 秒`:`${(ms/1000).toFixed(ms<10000?1:0)}s`;
 }
 const phases={received:['已收到这条消息','Message received'],intake:['正在梳理需求和需要确认的细节','Reviewing the request and open questions'],
+ advice:['正在核对建议的适用条件','Checking when each recommendation applies'],
  feedback:['正在核对这次修改会影响哪些记录和操作','Checking affected records and actions'],question:['正在查阅当前项目，准备回答','Reviewing this project to answer your question'],
  draft:['正在整理原型里的数据和操作','Preparing records and actions'],review:['正在核对原型和原始要求','Checking the draft against the request'],
  install:['正在准备可试用的版本','Preparing the working prototype'],check:['正在回放操作并核对结果','Replaying operations and checking results'],

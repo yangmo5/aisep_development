@@ -1,3 +1,4 @@
+import { adviseQuestions } from '../knowledge/decision-guidance.mjs';
 import { locateTrialAgent } from '../../ui/studio/kernel-locate.js';
 import { trialFormAgent } from '../../ui/studio/kernel-drafts.js';
 import { randomUUID } from 'node:crypto';
@@ -29,10 +30,11 @@ function recordExcerpt(contract,entity,row) {
   }
   return '';
 }
-function cardFor(requestId, decisions, current) {
-  const questions = decisions.map(({ text, reason, options }, i) => ({ id: `q${i}`, text, required: true,
+async function cardFor(requestId, decisions, current, text, ask) {
+  const original = decisions.map(({ text, reason, options }, i) => ({ id: `q${i}`, text, required: true,
     options: options.map((label, j) => ({ id: `o${j}`, label, text: label })),
     recommendation: { kind: 'ai', optionId: 'o0', reason } }));
+  const questions = await adviseQuestions(original, decisions, text, ask);
   const hash = digest({ requestId, questions, working: basis(current) });
   return current ? { clarification: { schema: 'aisep-recurring-feedback-clarification/2', requestId,
     questionnaireHash: hash, working: basis(current), revision: current.number, questions } }
@@ -240,7 +242,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       mkdirSync(dir);
       const send=meter.forLevel(requestId), before=meter.summary().product;
       const ask=(kind,instruction,data,retry=0)=>{
-        if (kind==='ui') stage(retry?'reviseView':'drawing');
+        if (kind==='advice') stage('advice');
+        else if (kind==='ui') stage(retry?'reviseView':'drawing');
         else if (kind==='expectation') stage(retry?'reviseChecks':'independent');
         else if (kind==='question') stage('clarify');
         else if (retry) stage('reviseRules');
@@ -255,9 +258,12 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         turn.status='answered';
         turn.result.message=generated.reply;
       } else if (!generated.contract && !presentationOnly) {
-        state.decisions = generated.decisions;
         turn.status = 'clarification';
-        turn.result = cardFor(requestId, generated.decisions, current);
+        turn.result = await cardFor(requestId, generated.decisions, current, text, ask);
+        const presented = turn.result.intake ?? turn.result.clarification;
+        // Ordinal replies refer to the choices in the order the person saw.
+        state.decisions = presented.questions.map((q,i) => ({...generated.decisions[i],
+          options:q.options.map(o=>o.text),reason:q.recommendation.reason}));
       } else {
         const source = presentationOnly ? current : generated;
         const { contract, extern, labels, verification } = source;

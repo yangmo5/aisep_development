@@ -2,7 +2,7 @@ import { labelInstructions } from './labels.mjs';
 import { readFileSync } from 'node:fs';
 
 const read = name => JSON.stringify(JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8')));
-const cardRules = `问题卡只返回含 decisions 数组的 JSON 对象。每题用 text 提出一个业务问题，options 列出 2 到 4 个不同的非空回答，reason 解释首选的理由或代价。首项是 AI 建议，用户也可自由填写。共 1 到 4 题。问题来源由系统记录，无需填写 source。`;
+const cardRules = `问题卡只返回含 decisions 数组的 JSON 对象。每题用 text 提出一个业务问题，options 列出 2 到 4 个不同的非空回答，reason 解释首选的理由或代价。首项是 AI 建议，用户也可自由填写。若取舍涉及沿用旧约定、保留已有数据、多人冲突或重复执行等具体风险，可在该题 tradeoff 中用一句话说明需权衡的实际后果。单纯询问偏好、角色分工或业务数值时省略。共 1 到 4 题。问题来源由系统记录，无需填写 source。`;
 
 // First look at the user's own business. No example application, implementation
 // language or preselected industry workflow is visible until the next turn.

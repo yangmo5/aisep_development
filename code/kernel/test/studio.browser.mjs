@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { createApp } from '../../agent-v1/server/index.mjs';
+import { tempFile } from './database.mjs';
+
+// A small independent view for exercising the sandbox bridge, including capture before a row action.
+const sample = `<html><head></head><body><input><button id="save">发布</button><ul></ul><script>
+const field=document.querySelector('input');
+async function render(){
+ const {rows}=await aisep.query('feed');
+ const list=document.querySelector('ul');list.replaceChildren();
+ for (const r of rows){const li=document.createElement('li'); li.dataset.aisepId=r._id;li.dataset.aisepEntity='message';
+ const button=document.createElement('button');button.textContent=r.body;
+ button.onclick=()=>aisep.command('post',{body:'不应执行'});li.append(button);list.append(li);}
+}
+document.querySelector('#save').onclick=async()=>{await aisep.command('post',{body:field.value});field.value='';};
+aisep.onChange(render);render();</script></body></html>`;
+
+test('desktop Studio uses the real shell, trial bridge, keyboard selection, switching, reload and reset without model calls', async t => {
+  let chromium;
+  try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { return t.skip('Playwright not on NODE_PATH'); }
+  const dataRoot = dirname(tempFile(t));
+  const contract = JSON.parse(readFileSync(new URL('fixtures/board/L0.json', import.meta.url)));
+  const responses = [JSON.stringify({ decisions: [{ text: '谁能发？', options: ['任何人都能发，所有人立即可见。','仅成员'], reason:'公开交流' }] }), JSON.stringify(contract), sample];
+  let count = 0;
+  const app = createApp({ dataRoot, newTrialBackend: 'kernel', engine: 'v2', loadEnv:false,
+    modelClient: { chat: async () => ({ content: responses[count++], usage: { total_tokens: 10 } }) } });
+  await app.listen();
+  t.after(() => app.close());
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined) });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  try {
+    await page.goto(app.baseUrl + '/?lang=zh-CN');
+    await page.getByTestId('studio-start-input').waitFor();
+    assert.equal((await page.locator('.studio-brand').innerText()).trim(), 'AISEP');
+    assert.equal(await page.locator('.studio-brand svg').count(), 0);
+    assert.equal(await page.locator('.studio-rail').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(247, 247, 245)');
+    assert.ok((await page.locator('.studio-hero').boundingBox()).x < 300);
+    await page.getByTestId('studio-start-input').fill('我想做一个轻量的留言板软件。');
+    await page.getByTestId('studio-start-submit').click();
+    await page.getByTestId('studio-intake-card').getByRole('radio').first().check();
+    assert.equal(await page.locator('.studio-clarification').evaluate(el => getComputedStyle(el).boxShadow), 'none');
+    const empty = await page.locator('.kernel-empty').boundingBox();
+    assert.ok(empty.y < 160);
+    assert.equal(await page.locator('.studio-send').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(28, 25, 23)');
+    await page.getByTestId('studio-intake-submit').press('Enter');
+    const iframe = page.frameLocator('iframe[data-kernel-frame]');
+    await iframe.locator('input').fill('试填一笔');
+    await iframe.locator('#save').click();
+    await iframe.getByText('试填一笔').waitFor();
+    assert.equal(count, 3);
+    await page.getByTestId('kernel-select').click();
+    await iframe.getByText('试填一笔').press('Enter');
+    await page.locator('#studio-trial-reference').getByText(/试填一笔/).waitFor();
+    await page.getByTestId('kernel-actor').selectOption('guest-2');
+    await iframe.getByText('试填一笔').waitFor();
+    assert.equal(await page.locator('#studio-trial-reference').textContent(), '');
+    await page.reload();
+    await iframe.getByText('试填一笔').waitFor();
+    assert.equal(await iframe.locator('li').count(), 1);
+    await page.getByTestId('kernel-reset').click();
+    await page.getByTestId('kernel-confirm-reset').press('Enter');
+    await iframe.locator('input').waitFor();
+    await iframe.getByText('试填一笔').waitFor({ state: 'hidden' });
+    await page.locator('[data-kernel-current] summary').click();
+    assert.equal(count, 3);
+    assert.deepEqual(errors, []);
+  } catch (e) {
+    t.diagnostic(JSON.stringify(errors));
+    t.diagnostic((await page.locator('body').innerText()).slice(-700));
+    throw e;
+  }
+});

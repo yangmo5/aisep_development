@@ -14,24 +14,28 @@ const jsonType = 'application/json; charset=utf-8';
 const htmlType = 'text/html; charset=utf-8';
 const jsType = 'text/javascript; charset=utf-8';
 
-function pages(uiFile) {
-  const client = asset('aisep-client.js');
-  const source = readFileSync(uiFile, 'utf8').replaceAll('\r\n', '\n');
+export function prototypePage(html, client = asset('aisep-client.js')) {
+  const source = html.replaceAll('\r\n', '\n');
   const ui = prototypeHtml(source, `<script>${client}</script>`);
   const hashes = re => [...ui.matchAll(re)].map(match => hash(match[1])).join(' ');
   const scripts = hashes(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/giu);
   const styles = hashes(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/giu);
   const framePolicy = `default-src 'none'; script-src ${scripts}; style-src ${styles || "'none'"}; sandbox allow-scripts; frame-ancestors 'self'; form-action 'none'; base-uri 'none'`;
+  return [ui, htmlType, framePolicy];
+}
+
+function pages(uiFile) {
+  const client = asset('aisep-client.js');
   return new Map([
     ['/', [asset('host.html'), htmlType, hostPolicy]],
-    ['/ui/index.html', [ui, htmlType, framePolicy]],
+    ['/ui/index.html', prototypePage(readFileSync(uiFile, 'utf8'), client)],
     ['/client/aisep-client.js', [client, jsType]],
     ['/client/host.js', [asset('host.js'), jsType]],
     ['/client/host.css', [asset('host.css'), 'text/css; charset=utf-8']],
   ]);
 }
 
-function send(response, status, value, type = jsonType, policy = "default-src 'none'") {
+export function send(response, status, value, type = jsonType, policy = "default-src 'none'") {
   response.writeHead(status, {
     'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': policy, 'Referrer-Policy': 'no-referrer',
@@ -39,7 +43,7 @@ function send(response, status, value, type = jsonType, policy = "default-src 'n
   response.end(type === jsonType ? JSON.stringify(value) : value);
 }
 function fail(response, status, code) { send(response, status, { error: { code } }); }
-function queryArgs(q, params) {
+export function queryArgs(q, params) {
   const input = Object.create(null);
   let id;
   for (const [key, value] of params) {

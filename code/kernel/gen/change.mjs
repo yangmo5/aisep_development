@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { compileContract } from '../runtime/contract.mjs';
 import { loadExterns } from '../runtime/extern.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
-import { digest, openStorage } from '../runtime/storage.mjs';
+import { digest, openStorage, rebuildTrialTables } from '../runtime/storage.mjs';
 
 function fail(code) { throw Object.assign(new Error(code), { code }); }
 
@@ -138,17 +138,29 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
   try {
     const stamp = revision(), base = getVersion(db);
     const changes = diffRules(base, spec);
-    if (!changes.length) fail('NO_BUSINESS_CHANGE');
-    db.prepare('VACUUM INTO ?').run(copy);
-    if (revision() !== stamp) fail('STALE_BASE');
-    {
-      using draft = new DatabaseSync(copy);
-      draft.exec('DROP TABLE _versions');
+    const layoutChanged = digest(base.contract.entities) !== digest(spec.contract.entities);
+    if (!layoutChanged && !changes.length) fail('NO_BUSINESS_CHANGE');
+    let clearedRows = 0, impact = [];
+    if (layoutChanged) {
+      for (const { id } of base.contract.entities) {
+        clearedRows += db.prepare(`SELECT count(*) AS n FROM "${id}"`).get().n;
+      }
+      // The candidate starts clean. No interpretation of historical values or fabricated removals.
+      migrateCopy(copy, spec.contract, nextActors, now);
+      const loaded = loadExterns([...spec.contract.commands, ...spec.contract.queries], candidate.externDir);
+      if (!isDeepStrictEqual(Object.fromEntries(loaded), spec.extern)) fail('EXTERN_MISMATCH');
+    } else {
+      db.prepare('VACUUM INTO ?').run(copy);
+      {
+        using draft = new DatabaseSync(copy);
+        draft.exec('DROP TABLE _versions');
+      }
+      const before = observations(base, copy, actors, externDir, now);
+      migrateCopy(copy, spec.contract, nextActors, now);
+      const after = observations(spec, copy, nextActors, candidate.externDir, now);
+      impact = impactOf(before, after);
     }
-    const before = observations(base, copy, actors, externDir, now);
-    migrateCopy(copy, spec.contract, nextActors, now);
-    const after = observations(spec, copy, nextActors, candidate.externDir, now);
-    const impact = impactOf(before, after);
+    if (revision() !== stamp) fail('STALE_BASE');
     function adopt(request) {
       if (accepted && request === accepted.request) return structuredClone(accepted);
       if (closed) fail('PREVIEW_CLOSED');
@@ -158,8 +170,11 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
         if (db.prepare('SELECT 1 FROM _versions WHERE request=?').get(request)) fail('REQUEST_CONFLICT');
         if (revision() !== stamp || getVersion(db).number !== base.number) fail('STALE_BASE');
         // Only the reviewed rules travel back. Preview commands must never enter the working data.
-        const updated = db.prepare('UPDATE _meta SET hash=? WHERE hash=?').run(digest(spec.contract), digest(base.contract));
-        if (updated.changes !== 1) fail('STALE_BASE');
+        if (layoutChanged) rebuildTrialTables(db, base.contract, spec.contract);
+        else {
+          const updated = db.prepare('UPDATE _meta SET hash=? WHERE hash=?').run(digest(spec.contract), digest(base.contract));
+          if (updated.changes !== 1) fail('STALE_BASE');
+        }
         db.prepare('INSERT INTO _versions VALUES(?,?,?)').run(base.number + 1, request, JSON.stringify(spec));
         const result = getVersion(db);
         db.exec('COMMIT');
@@ -168,6 +183,6 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
       discard();
       return structuredClone(accepted);
     }
-    return { filename: copy, base: base.number, changes, impact, visibility: visibilityOf(impact), discard, adopt, [Symbol.dispose]: discard };
+    return { filename: copy, base: base.number, changes, layoutChanged, clearedRows, impact, visibility: visibilityOf(impact), discard, adopt, [Symbol.dispose]: discard };
   } catch (error) { discard(); throw error; }
 }

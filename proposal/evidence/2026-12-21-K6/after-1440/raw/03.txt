@@ -1,0 +1,76 @@
+这是为您生成的一个留言板网页源码，打开即可发布留言并即时查看，操作反馈清晰。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>留言板</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">留言板</h1></header>
+<main class="stack">
+  <section class="stack-sm">
+    <label for="content">留言内容</label>
+    <div class="row">
+      <input id="content" name="content" type="text">
+      <button type="button" class="primary" id="postMessage">发布</button>
+    </div>
+  </section>
+  <p role="status" id="tip"></p>
+  <h2>留言记录</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),content=$('content'),tip=$('tip'),list=$('list');
+async function run(action){
+  try{await action();tip.textContent='已完成'}catch(e){
+    const rule='不满足业务规则，请核对条件';
+    const reason={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'};
+    tip.textContent=(reason[e.code]||'操作失败，请重试')+'。已保留输入';
+    return;
+  }
+  load();
+}
+$('postMessage').addEventListener('click',()=>run(async()=>{
+  await aisep.command('postMessage',{content:content.value});
+  content.value='';
+}));
+async function load(){
+  const {commands}=await aisep.caps();
+  const {rows}=await aisep.query('messages',{});
+  $('postMessage').disabled=!commands.some(c=>c.id==='postMessage');
+  list.replaceChildren();
+  if(!rows.length){
+    const li=document.createElement('li');
+    li.className='empty';
+    li.textContent='暂无留言';
+    list.append(li);
+    return;
+  }
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='message';
+    li.dataset.aisepId=String(r._id);
+    const main=document.createElement('div');
+    main.className='item-main';
+    const title=document.createElement('div');
+    title.className='item-title';
+    title.textContent=r.content;
+    main.append(title);
+    li.append(main);
+    list.append(li);
+  }
+}
+load();
+</script>
+</body>
+</html>
+```
+### 留言板发布与列表交互
+
+- **发布区**：输入框绑定“content”字段，点击“发布”按钮调用 postMessage 命令，成功后清空输入并重新加载列表。
+- **列表展示**：按顺序渲染每条留言的内容，数据条目带 data-aisep-entity 和 data-aisep-id 属性，空数据时展示“暂无留言”。
+- **状态反馈**：顶部状态区显示操作结果，遇到 ROLE、GUARD 等错误代码会给出对应提示，并保留当前输入。
+---
+
+**优化建议：**当前只读取了命令列表，没有额外处理权限不足场景；如果您希望区分访客权限或展示更详细的失败原因，可补充角色判断逻辑。

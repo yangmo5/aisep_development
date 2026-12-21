@@ -1,6 +1,6 @@
 # AISEP 业务内核
 
-[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文，Studio 接入留到[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)的 K6。
+[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文。设置 `AISEP_STUDIO_TRIAL_BACKEND=kernel` 后可从 [Studio](../README.md) 新建内核项目，任务边界见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
 
 ## 跑一份契约
 
@@ -84,9 +84,16 @@ node code/kernel/ladder/run.mjs --suite board --to L3 --out tmp/ladder-k5
 [改口模块](gen/change.mjs)只接收当前可试工作版与候选。`startTrial(filename, initial)` 在现有试用库建立 V1。`version(filename)` 读取当前业务版，传第二个数字参数可只读查看旧版。版本保存完整契约、界面、外部函数源码和选中引用。`rdl-k/1` 是契约格式，SQLite 的 `user_version` 是存储布局版本，两者都不随业务版本递增。
 
 1. [独立检查](ladder/change-checks.mjs)先以旧规则试发，记录选中元素的 `entity` 和 `id`。生成只接收原话、上一份契约与外部实现、当前引用及实际问答。`diffRules` 按稳定编号列出新增、删除和变更，不把来源或自测改写单独计为业务变化。实体结构、命令输入或目标、查询投影或输入变化，命令或查询增删，以及用户明确要求修改界面时，都重新生成界面。其他情况沿用原 HTML 并在 Chrome 重新验证。
-2. `previewChange` 在 SQLite 一致副本上用同一时刻和各试用身份运行前后全部查询。`impact` 保留每条查询可见的编号及增减，`visibility` 按身份、实体合并后计算实际可见变化。`ROLE` 视为不可读，其他错误如缺失必填查询参数会停止预览。当前只支持现有存储可处理的同布局规则迁移。布局变化、未实现的承诺和存量不变量冲突均不得切换。
-3. 预览的 `filename` 只用于试填。`discard()` 删除副本。`adopt(request)` 在同一事务校验当前基版与数据、更新契约哈希并写入业务版本。预览期间其他写入会使候选过期。试填内容不带回工作库。旧版本只读，不通过旧契约重开当前库。预览、影响计算、放弃、采用和查看历史均不请求模型。
+2. `previewChange` 在 SQLite 一致副本上用同一时刻和各试用身份运行前后全部查询。`impact` 保留每条查询可见的编号及增减，`visibility` 按身份、实体合并后计算实际可见变化。`ROLE` 视为不可读，其他错误如缺失必填查询参数会停止预览。实体布局摘要变化时，`layoutChanged` 为真，`clearedRows` 统计所有旧业务表的行数。预览按新契约初始化隔离空库，`impact`、`visibility` 为空。没有隐式旧值迁移。未实现的承诺和不变量冲突会阻止切换。
+3. 预览的 `filename` 只用于试填。`discard()` 删除副本。`adopt(request)` 在 `BEGIN IMMEDIATE` 中校验当前基版和数据戳。同结构只更新契约哈希，跨结构重建业务表、清空 `_requests` 并更新 `_meta`。两者都保留 `_versions` 并追加一版。预览期间其他写入会使候选过期。试填内容不带回工作库。旧版本只读，不通过旧契约重开当前库。预览、影响计算、放弃、采用和查看历史均不请求模型。
 4. 每轮 `L3/change.json` 记录差异、按身份的查询结果、两次预览前后工作库哈希和版本变化。`L3/checks.json` 逐项记录编号、完整存量行哈希、预览试发、放弃与采用后的独立实测。首次预览失败即停止，不采用未通过检查的候选。脚本点击与采用仅作为技术验收。
+
+### K6 的 Studio 入口
+
+- [服务](../agent-v1/server/core/kernel-trial.mjs)按项目复用对话和问题卡。项目目录下的 `kernel/working.sqlite` 保存工作数据与版本。`conversation.json` 保存问答和待决候选，独立运行目录记录 `usage.jsonl` 与模型原文。在同一服务进程内，一个项目共用一个计量器，限 20 次调用、400,000 token。卡片作答直接从保存的问题继续。
+- [宿主](../agent-v1/ui/studio/kernel-trial.js)在脚本沙箱内加载生成界面。每个契约角色提供甲、乙两个试用身份。页面不能选择身份，宿主验证窗口和会话后转发能力、查询与命令。引用按当前身份重查记录，选择本身不执行业务动作。重置只清空当前工作版的试用记录与幂等请求，保留契约和版本历史。
+- [项目理解](../agent-v1/ui/studio/kernel-understanding.js)根据角色、表达式、写入效果、查询投影和 `diffRules` 直接渲染。没有本地译词的标识符保留原名。旧版只读。跨结构预览须点击「清空并采用」。放弃后可重新预览同一候选，重新按工作库现状计算影响。浏览器刷新保留当前副本。服务正常关闭时释放副本，重启后可重新预览，试填不回写。
+- 项目工具 `node trial-backend.mjs --project <项目编号> --data-dir <数据目录>` 可只读核对执行器与业务版。`--contract` 输出当前契约，可能含私有原话，只在本机使用。验证方法与失败批次见 [K6 回执](../../proposal/evidence/2026-12-21-K6/receipt.md)。
 
 ### 姊妹领域
 

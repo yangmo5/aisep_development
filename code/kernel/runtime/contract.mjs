@@ -99,7 +99,13 @@ export function compileContract(contract) {
     for (const [id, rows] of Object.entries(scenario.initial ?? {})) {
       const path = `${scenario.id}.initial.${id}`;
       const columns = [...entity(id, path).fields, ...systemFields.map(f => ({ ...f, required: true }))];
-      for (const row of rows) {
+      for (const [i, row] of rows.entries()) {
+        const missing = columns.filter(f => !Object.hasOwn(row, f.id)).map(f => f.id);
+        if (missing.length) {
+          const location = `${path}[${i}]`;
+          throw Object.assign(new TypeError(`Invalid contract at ${location}`), { code: 'CONTRACT', path: location,
+            diagnostic: { path: location, missing, reason: 'Initial rows need every business and system column.' } });
+        }
         requireAt(Object.keys(row).length === columns.length && row._id > 0 && row._rev > 0, path);
         for (const f of columns) requireAt(Object.hasOwn(row, f.id) && validValue(f, row[f.id]), `${path}.${f.id}`);
       }

@@ -1,0 +1,52 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>留言板</title></head><body>
+<header class="app"><h1 class="brand">留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<div class="row"><input id="content" name="content"><button type="button" class="primary" id="post">发布</button></div>
+</section>
+<p role="status" id="tip"></p>
+<h2>留言</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),input=$('content'),tip=$('tip'),list=$('list')
+let cmds=[]
+const reasons={ROLE:'无权限，请切换身份',GUARD:'不满足业务规则，请核对条件',INVARIANT:'不满足业务规则，请核对条件',ENSURES:'不满足业务规则，请核对条件',TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'}
+function fail(e){tip.textContent=(reasons[e.code]||'操作失败，请重试')+'。已保留输入'}
+async function load(){
+ const {rows}=await aisep.query('messages',{})
+ list.replaceChildren()
+ if(!rows.length){const li=document.createElement('li');li.className='empty';li.textContent='暂无留言';list.append(li);return}
+ for(const r of rows){
+  const li=document.createElement('li');li.dataset.aisepEntity='message';li.dataset.aisepId=String(r._id)
+  const main=document.createElement('div');main.className='item-main'
+  const title=document.createElement('span');title.className='item-title';title.textContent=r.content;main.append(title)
+  li.append(main)
+  const actions=document.createElement('div');actions.className='item-actions'
+  const del=cmds.find(c=>c.id==='deleteMessage')
+  if(del&&Array.isArray(del.ids)&&del.ids.includes(r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='删除'
+   b.addEventListener('click',()=>run(()=>aisep.command('deleteMessage',{messageId:r._id})))
+   actions.append(b)
+  }
+  if(actions.childNodes.length)li.append(actions)
+  list.append(li)
+ }
+}
+async function run(action){
+ try{await action();tip.textContent='已完成';await load()}
+ catch(e){fail(e)}
+}
+async function boot(){
+ try{
+  const caps=await aisep.caps();cmds=caps.commands||[]
+  $('post').disabled=!cmds.some(c=>c.id==='postMessage')
+  await load()
+ }catch(e){fail(e)}
+}
+$('post').addEventListener('click',()=>run(async()=>{
+ await aisep.command('postMessage',{content:input.value});input.value=''
+}))
+boot()
+</script></body></html>

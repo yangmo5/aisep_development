@@ -1,3 +1,5 @@
+import { mountKernelTrial } from './kernel-trial.js';
+import { renderKernelSummary, understanding, kernelReply, recordLabel } from './kernel-understanding.js';
 import {publicationQuestion} from '../shared/publication.js';
 import {trialCaption} from './trial-caption.js';
 import {previewWorkspace,savedComparison} from './workspace-preview.js';
@@ -64,6 +66,7 @@ let conversation;
 let currentChoice=null;
 let pendingProjectLoad = null;
 let canvas;
+let kernelHost;
 let releaseSession;
 let selectedTask;
 let understandingView;
@@ -442,6 +445,7 @@ async function readProjectData(request) {
     if (!current()) return;
     if (work.status === 'rejected' && work.reason?.status !== 404) throw work.reason;
     state.view = work.value || null;
+    if (state.view?.kernel) state.review = false;
     if (translations.status === 'fulfilled') state.translation = createTranslator(translations.value, locale);
     if (chat.status === 'fulfilled') {
       const name = chat.value?.prototypeTitle;
@@ -498,6 +502,7 @@ function focusChat() {
 }
 
 function currentReference(reference) {
+  if (kernelHost) return reference === kernelHost.reference?.();
   const working = state.view?.workingDraft;
   const expectedSpecification = workingUnderstanding(state.view)?.basis?.specificationHash;
   return Boolean(working && reference?.projectId === state.projectId && reference.workingHash === working.hash
@@ -560,7 +565,7 @@ function editableTextFields(){
 function displayChoice(choice) {
   currentChoice=choice?.projectId===state.projectId?choice:null;
   const insight=refs.choicePreview;
-  const visible=currentChoice?.optionId && (currentChoice.feedback || currentChoice.questionId!=='approval-equality');
+  const visible=!state.view?.kernel && currentChoice?.optionId && (currentChoice.feedback || currentChoice.questionId!=='approval-equality');
   insight.hidden=!visible;
   if(visible){
     const value=currentChoice.custom||currentChoice.impact;
@@ -592,8 +597,10 @@ function mountChat() {
     refreshWorkbench: refreshFromChat,
     onSubmissionComplete: completeChatSubmission,
     canvas: {actions:refs.turnActions, notes:refs.turnNotes, events:refs.engineeringEvents, traces:refs.turnTraces,
+      reply:turn => kernelReply(turn, state.view?.kernel, tr),
+      recordLabel:ref => state.view?.kernel ? recordLabel(ref, locale === 'zh-CN') : undefined,
       onUpdate: () => syncPending(), onTranscript:syncProjectSummary, onDecision: () => showPending(), onChoice:displayChoice},
-    currentTrialReference:()=>!canvas?.rulePreview&&state.tab==='prototype' && !state.review && !state.comparison ? canvas?.prototype?.feedbackContext?.():null,
+    currentTrialReference:()=>kernelHost ? kernelHost.reference?.() : !canvas?.rulePreview&&state.tab==='prototype' && !state.review && !state.comparison ? canvas?.prototype?.feedbackContext?.():null,
     explainSelection:()=>canvas?.prototype?.explainSelection?.(),
     localQuestion:text=>{
       const trial=canvas?.trial;
@@ -838,6 +845,12 @@ async function recheckRules(project,working,subjectKey){
 }
 
 function syncProjectSummary(){
+  if (state.view?.kernel) {
+    const translate = document.querySelector('#studio-language option[value=translate-zh]');
+    if (translate) translate.hidden = true;
+    renderKernelSummary(refs.chat.querySelector('#hci-conversation-log'), state.view.kernel, tr);
+    return;
+  }
   const current=canvas?.project===state.projectId&&canvas?.context===state.projectContext?canvas:null;
   const fork=current?.rulePreview;
   const comparing=current&&state.comparison&&current.comparisonId===(state.comparison.result?.comparisonId||state.comparison.requestId);
@@ -875,7 +888,7 @@ function renderTopbar() {
     refs.chatProject.title = title;
   }
   updateComposerHint(projectFlow?.interactionPhase);
-  if(refs.reviewOpen.dataset.destination==='review')refs.reviewOpen.disabled=!canDiscussRequirements();
+  if(refs.reviewOpen.dataset.destination==='review')refs.reviewOpen.disabled=!!state.view?.kernel || !canDiscussRequirements();
   refs.reviewOpen.setAttribute('aria-expanded', String(Boolean(state.view && state.review)));
 }
 
@@ -942,6 +955,11 @@ function openRuleCopy(identity,text,onApplied,analyze,saved){
     update:(reset=false)=>{syncNavigation();syncProjectSummary();conversation?.syncTrialReference();if(reset)refs.canvasContent.scrollTop=0;}});
 }
 function destroyCanvas() {
+  if (kernelHost) {
+    kernelHost.destroy?.();
+    kernelHost = null;
+    clear(refs.prototype); clear(refs.dsl); clear(refs.understanding);
+  }
   if (!canvas) return;
   canvas.rulePreview?.close('leave');
   for (const instance of [canvas.prototype, canvas.dsl, canvas.candidate]) instance?.destroy?.();
@@ -950,6 +968,23 @@ function destroyCanvas() {
 }
 
 function syncCanvas() {
+  const kernel = state.view?.kernel;
+  if (kernel) {
+    if (kernelHost?.session === kernel.session) return;
+    destroyCanvas();
+    const project = state.projectId;
+    kernelHost = { session: kernel.session, ...mountKernelTrial({ root:refs.prototype, kernel, tr, project,
+      base:spaceBase(project), api:apiJson, onReference:() => conversation.syncTrialReference(),
+      refresh(view) {
+        if (state.projectId !== project || state.view?.kernel?.session !== kernel.session) return;
+        state.view = view;
+        conversation.setTurns(state.turns);
+        render();
+        refs.chat.querySelector('[data-kernel-current]')?.scrollIntoView({block:'nearest'});
+      },
+    }) };
+    return;
+  }
   const working = state.view?.workingDraft || null;
   if (canvas?.project === state.projectId && (sameStudioWorking(canvas.working, working) || !canvas.working && !working)) {
     if (!working && !state.previewRevision) renderNoSpace();
@@ -1104,7 +1139,15 @@ function syncNavigation() {
   }
   refs.more.hidden = !nav.more.length;
   syncPending();
-  if(review) mountRelease();
+  if (state.view?.kernel) {
+    refs.reviewOpen.hidden = active !== 'prototype';
+    refs.reviewOpen.disabled = true;
+    refs.reviewOpen.title = tr('当前后端仅开放原型试用','This backend currently supports prototyping only');
+    refs.iterate.hidden = true;
+  } else {
+    refs.reviewOpen.removeAttribute('title');
+    if(review) mountRelease();
+  }
   return active;
 }
 
@@ -1135,6 +1178,12 @@ function readCanvasDsl(identity) {
 }
 
 async function mountDsl() {
+  const kernel = state.view?.kernel;
+  if (kernel) {
+    const spec = kernel.preview ?? kernel.current;
+    refs.dsl.replaceChildren(el('pre', {text:spec ? JSON.stringify(spec.contract, null, 2) : tr('等待需求确认','Waiting for requirements')}));
+    return;
+  }
   const identity = canvas;
   if (!identity?.working || identity.dsl) return;
   if (identity.dslLoading) return identity.dslLoading;
@@ -1181,6 +1230,7 @@ async function renderDsl(identity) {
 }
 
 function openReview(trigger) {
+  if (state.view?.kernel) return;
   if (canvas?.rulePreview){setTab('prototype');return;}
   if (!canDiscussRequirements()||projectFlow?.previewSource) return;
   if (!state.review) reviewReturnFocus = trigger || document.activeElement;
@@ -1416,6 +1466,11 @@ function renderUnderstanding() {
   const view = state.view;
   if(state.tab!=='understanding' || state.review)return;
   const project = state.projects.find(item => item.id === state.projectId);
+  if (view?.kernel) {
+    const { preview, current, history } = view.kernel;
+    refs.understanding.replaceChildren(...(current ? [understanding(preview ?? current, tr, preview ? current : history.at(-1), !!preview)] : []));
+    return;
+  }
   if (view?.workingDraft) void loadProjectKnowledgeUsage();
   const usage = projectKnowledgeUsage && sameStudioWorking(projectKnowledgeUsage.working, view?.workingDraft)
     ? {...projectKnowledgeUsage, materials: projectUsageMaterials()}

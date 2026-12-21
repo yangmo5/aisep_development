@@ -41,6 +41,8 @@ import {isFullcaseProject,needsFullcaseConversation} from './core/case-artifacts
 import {enrichProjectWorkbenchSources} from './core/workbench-sources.mjs';
 import {historicalUnderstanding} from '../ui/studio/trial-guide.js';
 import {readBusinessVersion, listBusinessVersions} from './requirements/space/hci/business-versions.mjs';
+import { createKernelTrial } from './core/kernel-trial.mjs';
+import { send as sendKernelPage } from '../../kernel/http.mjs';
 import {configureTrialBackend,trialBackend} from './core/rdl-v2/storage.mjs';
 import { refreshBusinessEvidence, recheckBusinessEvidence, readPrototypeTrial, readPrototypeDetail, updatePrototypeTrial, checkPrototypeProcess } from './requirements/space/hci/prototype-trials.mjs';
 import { readWorkbenchDependencies } from './requirements/space/hci/dependencies.mjs';
@@ -380,6 +382,7 @@ export function createApp(options = {}) {
   const localApplication = createLocalApplicationService({dataRoot,
     configurationPath: offlineDemo ? false : options.localWorkspaceConfig ?? env.AISEP_LOCAL_WORKSPACE_CONFIG});
   const config = resolveModelConfig(env);
+  const kernelTrials = new Map();
   const injectedModelClient = Object.prototype.hasOwnProperty.call(options, 'modelClient');
   // 闭环（状态工具 + publish 后自动复验/修复）默认对真实模型开启；
   // 注入 fake modelClient 的测试/嵌入场景默认关闭，避免意外拉起 headless 浏览器。
@@ -1856,13 +1859,15 @@ ${templateGuidance}`;
       title: requestedTitle || "Untitled project",
       titleSource: !requestedTitle ? 'fallback' : body.titleSource === 'opening' ? 'opening' : 'user',
     });
-    if(options.newTrialBackend==='rdl-v2')configureTrialBackend(store.projectDir(project.id),'rdl-v2');
+    if (['rdl-v2', 'kernel'].includes(options.newTrialBackend)) {
+      configureTrialBackend(store.projectDir(project.id), options.newTrialBackend);
+    }
     const requestedMode = body && body.mode === 'fast' ? 'fast' : 'strict';
     const next = store.updateProject(project.id, (current) => ({ ...current, engine, irRequired: engine === 'v2', deliveryMode: requestedMode, updatedAt: nowIso() }));
     if (engine === 'v2') {
       try { workspaceService.ensure(project.id); } catch { /* 工作区创建失败不阻断建项目 */ }
     }
-    sendJson(res, 200, { project: next });
+    sendJson(res, 200, { project: options.newTrialBackend === 'kernel' ? { ...next, trialBackend: 'kernel' } : next });
   }
 
   function modelCatalogPayload() {
@@ -2009,6 +2014,7 @@ ${templateGuidance}`;
     const projects = store.listProjects().map((project) => ({
       id: project.id,
       title: project.title,
+      ...(trialBackend(store.projectDir(project.id)) === 'kernel' && { trialBackend: 'kernel' }),
       ...(['prototype','provider'].includes(project.titleSource)?{titleSource:project.titleSource,
         titleZh:/[a-z]/iu.test(project.title)?readDraftTranslations(store.projectDir(project.id)).entries.find(row=>row.text===project.title)?.translation:undefined}:{}),
       updatedAt: project.updatedAt,
@@ -4232,6 +4238,38 @@ ${templateGuidance}`;
       return;
     }
 
+    if (sub === 'requirement-space' && segments.length === 5 &&
+        ['workbench', 'conversation', 'kernel', 'kernel-frame'].includes(segments[4]) &&
+        trialBackend(store.projectDir(requireProject(pid).id)) === 'kernel') {
+      const endpoint = segments[4];
+      if (!kernelTrials.has(pid)) kernelTrials.set(pid, createKernelTrial(store.projectDir(pid), {
+        modelClient: offlineDemo ? null : injectedModelClient ? modelClient : undefined,
+      }));
+      const trial = kernelTrials.get(pid);
+      try {
+        if (method === 'GET') {
+          if (endpoint === 'workbench') return sendJson(res, 200, trial.view());
+          if (endpoint === 'conversation') return sendJson(res, 200, { turns: trial.turns() });
+          if (endpoint === 'kernel-frame') return sendKernelPage(res, 200, ...trial.frame(url.searchParams.get('session')));
+        }
+        if (method === 'POST' && endpoint === 'conversation') {
+          const turn = await trial.submit(await readJsonBody(req));
+          store.updateProject(pid, current => ({ ...current, updatedAt: nowIso() }));
+          return sendJson(res, 200, { turn });
+        }
+        if (method === 'POST' && endpoint === 'kernel') return sendJson(res, 200, trial.action(await readJsonBody(req)));
+        throw new HttpError(405, 'Method not allowed.', 'method-not-allowed');
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        const code = /^[A-Z_]+$/u.test(error.code) ? error.code : 'KERNEL_ERROR';
+        const hint = { STALE_BASE: '原型已更新，请刷新后重试。', STALE_CARD: '问题已更新，请刷新后重新作答。',
+          PREVIEW_ACTIVE: '请先采用或放弃右侧预览。', TARGET: '记录已不可用，请重新选择。',
+          GAPS: '有要求暂时无法在本地实现，工作版未改变。', TEXT_ONLY: '当前试用支持纯文字需求，请保留文字后重试。',
+          BUSY: '正在处理上一次修改，请稍后重试。' }[code];
+        throw new HttpError(409, hint ?? `本次操作未完成（${code}），请检查后重试。`, code);
+      }
+    }
+
     // /api/projects/:id/requirement-space/workbench（HCI 工作台视图；确定性投影，不调用 LLM）
     if (sub === 'requirement-space' && segments[4] === 'business-versions' && [5,6].includes(segments.length)) {
       if(method!=='GET')throw new HttpError(405,'method-not-allowed','method-not-allowed');
@@ -5048,6 +5086,7 @@ ${templateGuidance}`;
   async function close() {
     if (state.closed) return;
     state.closed = true;
+    for (const trial of kernelTrials.values()) trial.close();
     await projectDeployment.close();
     const active = runService.active;
     runService.active = null;

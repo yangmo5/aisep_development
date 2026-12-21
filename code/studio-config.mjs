@@ -38,7 +38,7 @@ export function readStudioConfig({root=import.meta.dirname,env=process.env,overr
   };
   const executor=choice('AISEP_GENERATION_EXECUTOR',['internal','deepseek'],'internal');
   const intake=choice('AISEP_STUDIO_INTAKE',['unified','classic','open','intent'],'unified');
-  const newTrialBackend=choice('AISEP_STUDIO_TRIAL_BACKEND',['legacy','rdl-v2'],'legacy');
+  const newTrialBackend=choice('AISEP_STUDIO_TRIAL_BACKEND',['legacy','rdl-v2','kernel'],'legacy');
   const summary={intake,newTrialBackend,host:'127.0.0.1',port,dataRoot,workflow:mode,narrativeGate,titleMode,
     requirementsMaxCalls:maxCalls,orchestration:requirementsWorkflow.orchestrationLimits,
     generation:loopConfig,executor};

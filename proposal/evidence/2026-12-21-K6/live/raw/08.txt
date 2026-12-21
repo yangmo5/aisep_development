@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>班级留言板</title></head><body>
+<header class="app"><h1 class="brand">班级留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<div class="row"><input id="content" name="content" placeholder="写点什么…"><button type="button" class="primary" id="post">发布</button></div>
+<p class="notice" data-tone="info" role="status" id="tip"></p>
+</section>
+<h2>留言</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>暂无留言</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),input=$('content'),tip=$('tip'),list=$('list'),empty=$('empty');
+const words={ROLE:'当前身份无权执行此操作，请换用其他身份',GUARD:'不满足业务规则，请核对条件',INVARIANT:'不满足业务规则，请核对条件',ENSURES:'不满足业务规则，请核对条件',TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新后重试'};
+function say(msg,tone){tip.textContent=msg;tip.dataset.tone=tone||'info'}
+function fail(e,keep){say((words[e.code]||'操作失败，请稍后重试')+(keep?'。已保留输入，可修改后重试':'。请刷新后重试'),'danger')}
+let caps={commands:[]};
+async function load(){
+ const res=await aisep.query('messages',{}),rows=res.rows||[];
+ list.replaceChildren();
+ empty.hidden=rows.length>0;
+ for(const r of rows){
+  const li=document.createElement('li');li.dataset.aisepEntity='message';li.dataset.aisepId=String(r._id);
+  const main=document.createElement('div');main.className='item-main';
+  const title=document.createElement('span');title.className='item-title';title.textContent=r.content;main.append(title);
+  const tag=document.createElement('span');tag.className='tag';tag.textContent=r.approved?'已通过':'待审核';main.append(tag);
+  const actions=document.createElement('div');actions.className='item-actions';
+  const approve=caps.commands.find(c=>c.id==='approveMessage');
+  if(approve&&approve.ids&&approve.ids.includes(r._id)){const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='通过';b.addEventListener('click',()=>run(()=>aisep.command('approveMessage',{messageId:r._id}),false));actions.append(b)}
+  const del=caps.commands.find(c=>c.id==='deleteMessage');
+  if(del&&del.ids&&del.ids.includes(r._id)){const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='删除';b.addEventListener('click',()=>run(()=>aisep.command('deleteMessage',{messageId:r._id}),false));actions.append(b)}
+  li.append(main,actions);list.append(li);
+ }
+}
+async function run(action,keep){
+ try{await action();say('操作已完成','ok');await load();}
+ catch(e){fail(e,keep)}
+}
+$('post').addEventListener('click',()=>run(async()=>{await aisep.command('postMessage',{content:input.value});input.value=''},true));
+async function init(){
+ try{
+  const res=await aisep.caps();caps={commands:res.commands||[]};
+  $('post').disabled=!caps.commands.some(c=>c.id==='postMessage');
+  await load();
+ }catch(e){fail(e,true)}
+}
+init();
+</script></body></html>

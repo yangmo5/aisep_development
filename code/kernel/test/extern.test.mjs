@@ -131,7 +131,7 @@ test('extern receives only projected related data and runs after input, role, ta
   assert.deepEqual(k.query('own', alice).rows, [{ _id: 1, qty: 5 }]);
 });
 
-test('extern insert and delete preserve defaults, ownership and rolled-back capability probes', t => {
+test('extern insert and delete preserve defaults, ownership and guard-level capabilities', t => {
   const options = opts(t), c = example();
   external(c.commands[0], 'create');
   install(options, 'create', `return {op:'insert', entity:'item', set:{qty:ctx.input.qty}}`);
@@ -170,4 +170,19 @@ test('an alternative tie order is valid and an extern filter also restricts comm
   assert.deepEqual(k.query('feed', author).rows.map(r => r._id), [2, 1, 3]);
   assert.equal(k.command('remove', author, { id: 4 }).code, 'TARGET');
   assert.equal(k.command('remove', author, { id: 3 }).status, 'ok');
+});
+
+test('caps respects extern selection before the query limit and never executes a command patch', t => {
+  const options = opts(t), c = example();
+  c.commands[1].input[1].default = 1;
+  external(c.commands[1], 'adjust');
+  install(options, 'adjust', 'throw Error()');
+  c.queries[0].impl = { extern: 'select' };
+  c.queries[0].limit = 1;
+  install(options, 'select', 'return [1, 3]');
+  using k = openKernel(c, options);
+  for (const qty of [1, 2, 3]) k.command('create', alice, { qty });
+  assert.deepEqual(k.caps(alice).commands[1].ids, [1, 3]);
+  assert.equal(k.command('change', alice, { id: 2 }).code, 'TARGET');
+  assert.equal(k.command('change', alice, { id: 3 }).code, 'EXTERN_THROW');
 });

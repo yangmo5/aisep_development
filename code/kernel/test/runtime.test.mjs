@@ -92,7 +92,7 @@ test('a detail adds the ID predicate before limit and still respects roles, filt
   assert.equal(k.query('own', alice, {}, { id: '1' }).code, 'TYPE');
 });
 
-test('caps omits unauthorized operations and computes allowed IDs without committing probes', t => {
+test('caps checks access and guard only, while submit still enforces postconditions', t => {
   const c = example(), filename = tempFile(t);
   const op = c.commands[1];
   op.input.pop();
@@ -103,7 +103,11 @@ test('caps omits unauthorized operations and computes allowed IDs without commit
   const before = rowHashes(filename);
   assert.deepEqual(k.caps(viewer), { commands: [], queries: [] });
   const caps = k.caps(alice);
-  assert.deepEqual(caps.commands.find(x => x.id === 'change').ids, [1]);
+  assert.equal(caps.commands[0].availability, 'needs-input');
+  assert.deepEqual(caps.commands.find(x => x.id === 'change').ids, [1, 4]);
+  assert.deepEqual(k.caps(alice, { ids: [4, 4, 3, 2, 99] }).commands[1].ids, [4]);
+  assert.deepEqual(k.caps(alice, { ids: [] }).commands[1].ids, []);
+  assert.equal(k.command('change', alice, { id: 4 }).code, 'ENSURES');
   assert.deepEqual(caps.queries.map(q => q.id), ['own']);
   assert.deepEqual(caps.commands[0].input, c.commands[0].input);
   caps.commands[0].input[0].type = 'text';
@@ -184,4 +188,24 @@ test('a side effect cannot transfer ownership while only a quantity change is au
   assert.deepEqual(rowHashes(filename), before);
   assert.equal(k.query('own', alice).rows[0].qty, 1);
   assert.deepEqual(k.query('own', bob).rows, []);
+});
+
+test('caps reads one snapshot in one read transaction and uses a single clock for every rule', t => {
+  let ticks = 0;
+  const c = example();
+  c.queries[0].limit = 1;
+  c.commands[0].input[0].default = 11;
+  c.commands[1].input[1].default = 1;
+  using k = openKernel(c, { now: () => { ticks++; return now; } });
+  for (const qty of [1, 2, 3]) k.command('create', alice, { qty });
+  ticks = 0;
+  const reads = t.mock.method(DatabaseSync.prototype, 'prepare');
+  const transactions = t.mock.method(DatabaseSync.prototype, 'exec');
+  const caps = k.caps(alice);
+  assert.equal(reads.mock.calls.filter(c => c.arguments[0].includes('SELECT * FROM "item"')).length, 1);
+  assert.deepEqual(transactions.mock.calls.map(c => c.arguments[0]), ['BEGIN', 'COMMIT']);
+  assert.equal(ticks, 1);
+  assert.equal(caps.commands[0].availability, 'available');
+  assert.deepEqual(caps.commands[1].ids, [1, 2, 3]);
+  assert.equal(k.command('create', alice).code, 'INVARIANT');
 });

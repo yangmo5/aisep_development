@@ -5,6 +5,18 @@ import { join } from 'node:path';
 import { commandInput, unionReads } from './checks.mjs';
 import { createKernelHttp } from '../http.mjs';
 
+// A freshly swapped sandbox can render before Chrome routes pointer events to it.
+// Wait for a real hit inside the frame. Never retry a click or synthesize a submission.
+export async function aimAt(control) {
+  const until = performance.now() + 3000;
+  do {
+    await control.hover();
+    // In quirks mode a bare :hover does not match non-links. Qualify the element type.
+    if (await control.evaluate(el=>el.matches(el.localName + ':hover'))) return control;
+  } while (performance.now() < until);
+  throw new Error('Desktop pointer did not reach the target in the frame');
+}
+
 export async function desktop({ dir, level, contract, uiFile, externDir, binding, trial, browserNow, now }) {
   const { chromium } = createRequire(import.meta.url)('playwright');
   const executablePath = process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined);
@@ -73,9 +85,10 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
       else if (type==='datetime-local') await box.fill(String(value).replace(/Z$/u,''));
       else await box.fill(String(value));
     }
+    const button = await aimAt(frame.getByRole('button', { name: binding.button, exact: true }));
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url() === `${url}/api/cmd/${id}` && r.request().method() === 'POST'),
-      frame.getByRole('button', { name: binding.button, exact: true }).click(),
+      button.click(),
     ]);
     const submitted=response.request().postDataJSON();
     for (const [field,value] of Object.entries(expected)) assert.equal(submitted[field],value);

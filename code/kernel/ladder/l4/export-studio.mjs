@@ -6,6 +6,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../../../agent-v1/server/index.mjs';
 import { digest } from '../../runtime/storage.mjs';
+import { aimAt } from '../browser.mjs';
 import { rowHashes } from '../../row-hashes.mjs';
 
 const [dataRoot, out] = process.argv.slice(2);
@@ -54,7 +55,8 @@ const call = async trigger=>{
 };
 async function post(text) {
   await frame.locator('input[name=content]').fill(text);
-  await frame.getByRole('button',{name:/发布/}).first().click();
+  const submit = await aimAt(frame.getByRole('button',{name:/发布/}).first());
+  await submit.click();
   await row(text).waitFor();
 }
 try {

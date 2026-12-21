@@ -5,7 +5,8 @@ import { parseUnique } from './format.mjs';
 
 const prompt = `只做接口绑定。根据 actors、checks 和 browser 的业务名词、各角色 caps 和字段定义，输出 JSON
 {"roles":{"身份代号":"角色id"},"entities":{"对象名":"实体id"},"actions":{"动作名":{"id":"命令id","inputs":{"业务输入名":"输入id"}}},"queries":[{"id":"查询id","fields":{"业务字段名":"投影字段id"}}],"enums":{"实体id":{"字段id":{"业务枚举名":"契约枚举值"}}},"topics":["问题或选项中的连续原文"],"button":"可见按钮名","ambiguous":[]}。
-不得编造规则、检查或结论。命令 target 由系统提供，不写入 inputs。每个对象、动作、输入、字段及枚举值必须唯一对应，无法确定的放进 ambiguous，禁止猜测。仅当枚举文案与契约值不同才写 enums，其他值不能转换。queries 给出各对象对应的全部读取接口，每条必须投影 _id（系统自动读取），按实体合并同编号结果。不同角色和范围的互补查询可以同时列出。fields 覆盖 read、sum 和 compare 所需字段。outside 身份可绑定无权限角色或 null，此时空列表、详情不可见和 ROLE 拒绝不算歧义。其他身份必须是合法角色。topics 按顺序逐项给出问题卡确实涉及该选择的原文，未问到的填 null。若 browser 有动作，button 只能选 controls 中唯一对应的可见名称。`;
+以本关必绑清单为准，保留业务名词原文，不能缩写、换同义词或改用接口名。entities 的键必须恰好等于 requiredEntities。requiredActions 按动作名列出本关实际输入名数组。actions 只含这些动作，各自 inputs 只含所列输入名，空映射也要给出。本关未用的旧动作、未传的输入都不放进 actions 或 ambiguous。queries 的 fields 按对象覆盖 requiredFields。records 是已保存记录的引用，不是新的对象名。无法唯一绑定的必绑项必须列入 ambiguous。
+不得编造规则、检查或结论。命令 target 由系统提供，不写入 inputs。每个对象、动作、输入、字段及枚举值必须唯一对应，无法确定的放进 ambiguous，禁止猜测。仅当枚举文案与契约值不同才写 enums，其他值不能转换。queries 给出各对象对应的全部读取接口，每条必须投影 _id（系统自动读取），按实体合并同编号结果。不同角色和范围的互补查询可以同时列出。outside 身份可绑定无权限角色或 null，此时空列表、详情不可见和 ROLE 拒绝不算歧义。其他身份必须是合法角色。topics 按顺序逐项给出问题卡确实涉及该选择的原文，未问到的填 null。若 browser 有动作，button 只能选 controls 中唯一对应的可见名称。`;
 
 const valid = ok => { if (!ok) throw Object.assign(new Error('BINDING_INVALID'), { code:'BINDING_INVALID' }); };
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -13,6 +14,31 @@ const unique = values => new Set(values).size === values.length;
 function mapping(value) {
   valid(object(value) && Object.values(value).every(v=>typeof v==='string' && v.trim()) && unique(Object.values(value)));
   return value;
+}
+
+function requiredNames({checks, browser, compare = []}) {
+  const entities = new Set(), actions = new Map(), fields = new Set();
+  for (const step of [...checks, browser]) {
+    if (!step) continue;
+    const entity = step.list ?? step.count ?? step.sum?.of;
+    if (entity) entities.add(entity);
+    if (step.do) {
+      if (!actions.has(step.do)) actions.set(step.do, new Set());
+      for (const key of Object.keys(step.input ?? {})) actions.get(step.do).add(key);
+    }
+    if (step.read) for (const key of Object.keys(step.fields)) fields.add(key);
+    if (step.sum) fields.add(step.sum.field);
+  }
+  for (const key of compare) fields.add(key);
+  return {
+    requiredEntities:[...entities],
+    requiredActions:Object.fromEntries([...actions].map(([name, inputs]) => [name,[...inputs]])),
+    requiredFields:[...fields],
+  };
+}
+
+function exactKeys(value, names) {
+  valid(object(value) && Object.keys(value).length === names.length && names.every(name => Object.hasOwn(value,name)));
 }
 
 // Matches the kernel's returned command id: the target, or the final insert. No rule bodies go to the binder.
@@ -42,8 +68,10 @@ function adaptSingle(raw, level, contract) {
   return {entities:{[noun]:source}, actions, queries:queries.map(({id})=>({id,fields:{[term]:column}}))};
 }
 
-function bindInterfaces(raw, level, contract, saved, actors) {
+function bindInterfaces(raw, level, contract, saved, actors, names) {
   const {entities, actions, queries} = raw.entities === undefined && level.compare ? adaptSingle(raw, level, contract) : raw;
+  exactKeys(entities, names.requiredEntities);
+  exactKeys(actions, Object.keys(names.requiredActions));
   const definitions = new Map(contract.entities.map(e=>[e.id,e.fields]));
   for (const entity of Object.values(mapping(entities))) valid(definitions.has(entity));
   valid(Array.isArray(queries) && queries.length && unique(queries.map(q=>q?.id)));
@@ -79,6 +107,7 @@ function bindInterfaces(raw, level, contract, saved, actors) {
   for (const [term, action] of Object.entries(actions)) {
     const op = contract.commands.find(c=>c.id===action?.id);
     valid(op && action.target === undefined);
+    exactKeys(action.inputs, names.requiredActions[term]);
     const inputs = mapping(action.inputs);
     const entity = resultEntity(op);
     valid(entity && Object.values(inputs).every(id=>id!==op.target?.by && op.input.some(f=>f.id===id)));
@@ -132,7 +161,8 @@ export async function bind({ ask, level, contract, externDir, dir, decisions=[],
       caps[role]=view;
     }
   }
-  const text = await ask('binding',prompt,{actors,checks,browser,topics,compare,decisions,caps,controls,entities:contract.entities,
+  const names = requiredNames(level);
+  const text = await ask('binding',prompt,{actors,checks,browser,topics,compare,...names,decisions,caps,controls,entities:contract.entities,
     records:Object.fromEntries([...saved].map(([key,row])=>[key,row.entity]))});
   let raw;
   try { raw=parseUnique(text); } catch { raw={invalid:text}; }
@@ -162,5 +192,5 @@ export async function bind({ ask, level, contract, externDir, dir, decisions=[],
     valid(contract.roles.includes(role) || (outside && role===null));
     return [id,{id,roles:role===null ? [] : [role]}];
   }));
-  return bindInterfaces(raw,level,contract,saved,identities);
+  return bindInterfaces(raw,level,contract,saved,identities,names);
 }

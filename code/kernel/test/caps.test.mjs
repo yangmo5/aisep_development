@@ -42,3 +42,31 @@ test('unknown inputs under negation cannot hide valid targets or reveal invisibl
   assert.deepEqual(k.caps(alice).commands[1].ids,[1]);
   assert.deepEqual(k.caps(alice).commands[0].availability,'needs-input');
 });
+
+for (const [name,overrides] of [['optional',{required:false}],['editable default',{default:0}]]) {
+  test(`${name} values do not suppress valid targets while identity and state still constrain them`,()=>{
+    const c=example();
+    Object.assign(c.commands[1].input[1],overrides);
+    c.commands[1].guard=['and',['eq',['row','_createdBy'],['actor.id']],['lt',['row','qty'],4],['gt',['input','delta'],0]];
+    c.queries[0].where=true;
+    using k=openKernel(c);
+    for (const [actor,qty] of [[alice,2],[alice,4],[bob,2]]) k.command('create',actor,{qty});
+    const op=k.caps(alice).commands[1];
+    assert.deepEqual(op.ids,[1]);
+    assert.equal(op.availability,'needs-input');
+    assert.deepEqual(k.caps(bob).commands[1].ids,[3]);
+    assert.deepEqual(k.caps(alice,{ids:[2,3]}).commands[1].ids,[]);
+    for (const [id,delta] of [[1,0],[2,1],[3,1]]) assert.equal(k.command('change',alice,{id,delta}).code,'GUARD');
+    assert.deepEqual(k.query('own',alice).rows.map(r=>r.qty),[2,4,2]);
+    assert.equal(k.command('change',alice,{id:1,delta:1}).status,'ok');
+  });
+}
+
+test('unfilled values defer only dependent predicates, even on insert and optional fields',()=>{
+  for (const [guard,availability] of [[['gt',['input','qty'],0],'needs-input'],
+    [['and',false,['gt',['input','qty'],0]],'unavailable'],[['or',true,['gt',['input','qty'],0]],'available']]) {
+    const c=example();c.commands[0].input[0].required=false;c.commands[0].guard=guard;
+    using k=openKernel(c);
+    assert.equal(k.caps(alice).commands[0].availability,availability);
+  }
+});

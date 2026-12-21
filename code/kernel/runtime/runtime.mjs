@@ -267,23 +267,32 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     const allowed = op => authorized(op, actor) && (!op.impl || sources.has(op.impl.extern));
     const projected = commands.filter(allowed).map(op => {
       const { id, input, target } = op;
-      const missing = new Set(input.filter(f => f.id !== target?.by && f.required && !('default' in f)).map(f => f.id));
-      if (missing.size && !target) return { id, input, availability: 'needs-input' };
-      const known = missing.size ? { ...op, input: input.filter(f => !missing.has(f.id)) } : op;
-      const guard = missing.size ? candidateGuard(contract.commands.find(c => c.id === id).guard, missing,
-        { entities, roles: contract.roles, input, row: target.entity }) : op.guard;
+      // Any form input other than the row key can be changed, including an
+      // optional value or a prefilled default. A bad default is not a denial.
+      const editable = input.filter(f => f.id !== target?.by);
+      const unknown = new Set(editable.map(f => f.id));
+      const required = editable.some(f => f.required && !('default' in f));
+      const known = required ? { ...op, input: input.filter(f => !f.required || 'default' in f || f.id === target?.by) } : op;
+      const guard = unknown.size ? candidateGuard(contract.commands.find(c => c.id === id).guard, unknown,
+        { entities, roles: contract.roles, input, row: target?.entity }) : op.guard;
+      let needsInput = required;
       const can = row => attempt(id, () => {
         const args = inputs(known, target ? { [target.by]: row._id } : {});
-        const ctx = { ...scope, input: args };
+        const ctx = { ...scope, input: args, row };
         if (target && !visibleTarget(target.entity, ctx, row, selections)) return false;
-        return guard({ ...ctx, row }) !== false;
+        const possible = guard(ctx);
+        if (possible === false) return false;
+        // Evaluate the normal default values only to distinguish ready-to-use
+        // actions from candidates. An edit still runs every check on submission.
+        if (possible === undefined && !needsInput && attempt(id, () => op.guard(ctx)) !== true) needsInput = true;
+        return true;
       }) === true;
-      if (!target) return { id, input, availability: can() ? 'available' : 'unavailable' };
+      if (!target) return { id, input, availability: !can() ? 'unavailable' : needsInput ? 'needs-input' : 'available' };
       const ids = [];
       for (const row of scope.state[target.entity]) {
         if ((!selected || selected.has(row._id)) && can(row)) ids.push(row._id);
       }
-      return { id, input, ids, availability: missing.size ? 'needs-input' : ids.length ? 'select-record' : 'unavailable' };
+      return { id, input, ids, availability: !ids.length ? 'unavailable' : needsInput ? 'needs-input' : 'select-record' };
     });
     return structuredClone({ commands: projected, queries: queries.filter(allowed).map(({ id, input }) => ({ id, input })) });
   }

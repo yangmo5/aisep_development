@@ -1,9 +1,12 @@
 // Display vocabulary only. Rule membership, conditions and outcomes always come from the contract.
+const legacyActions = {
+  post:'发布', send:'发送', create:'新增', insert:'新增', add:'添加', delete:'删除', remove:'删除', update:'更新',
+  approve:'通过', reject:'拒绝', review:'审核', publish:'发布', list:'查看', view:'查看', read:'查看',
+};
 const names = {
   visitor:'访问者', guest:'访客', member:'成员', outsider:'外部人员', outside:'外部人员', user:'用户', admin:'管理员',
   student:'学生', teacher:'老师', classmate:'同学', author:'作者', reader:'读者', librarian:'馆员',
-  post:'发布', send:'发送', create:'新增', insert:'新增', add:'添加', delete:'删除', remove:'删除', update:'更新',
-  approve:'通过', reject:'拒绝', review:'审核', publish:'发布', list:'查看', view:'查看', read:'查看',
+  ...legacyActions,
   message:'留言', messages:'留言', note:'记录', entry:'记录', book:'图书', loan:'借阅', title:'标题',
   status:'状态', state:'状态', text:'正文', body:'正文', content:'内容', pending:'待审核', approved:'已通过',
   published:'已发布', rejected:'已拒绝', _createdBy:'创建人', _createdAt:'创建时间', _id:'编号', _rev:'修订号',
@@ -14,12 +17,17 @@ export function label(value, zh) {
   return id.replace(/([a-z])([A-Z])/gu, '$1 $2').split(/[ _]+/u).map(part => {
     const key = part.toLowerCase();
     return zh && Object.hasOwn(names, key) ? names[key] : part;
-  }).join(zh ? '' : ' ');
+  }).join(zh ? '' : ' ').trim();
 }
-const operators = { eq:'=', ne:'≠', gt:'>', gte:'≥', lt:'<', lte:'≤', add:'+', sub:'−', mul:'×', div:'÷' };
-export function recordLabel(reference, zh) {
+// Labels are optional display data. They must never change quoted business values or rule ids.
+function term(labels, group, key, zh, fallback) {
+  const text = labels?.[group]?.[key];
+  return zh && typeof text === 'string' && /^\p{Script=Han}{1,40}$/u.test(text) ? text : fallback;
+}
+export function recordLabel(reference, zh, labels) {
   const { quote, entity } = reference;
-  return entity && quote?.startsWith(`${entity} #`) ? label(entity, zh) + quote.slice(entity.length) : quote;
+  if (!zh || !entity || !quote?.startsWith(`${entity} #`)) return quote;
+  return term(labels, 'entities', entity, zh, label(entity,zh)) + quote.slice(entity.length);
 }
 export function kernelReply(turn, kernel, tr) {
   if (!kernel || turn.status !== 'note') return;
@@ -31,74 +39,297 @@ export function kernelReply(turn, kernel, tr) {
 }
 function flag(name, value, zh) {
   if (zh && name === '已通过') return value ? name : '未通过';
-  return `${name} ${zh ? value ? '是' : '否' : value ? 'yes' : 'no'}`;
-}
-function expression(value, role, zh) {
-  if (!Array.isArray(value)) return typeof value === 'string' ? label(value, zh) : value;
-  const [op, ...args] = value;
-  const word = (cn, en) => zh ? cn : en;
-  const parts = args.map(v => expression(v, role, zh));
-  const [a,b,c] = parts;
-  switch (op) {
-    case 'row': case 'input': return a;
-    case 'actor.id': return word('本人','self');
-    case 'actor.hasRole': return args[0] === role;
-    case 'actor.attr': return word('本人','my ') + a;
-    case 'now': return word('现在','now');
-    case 'not': return args[0]?.[0] === 'row' ? flag(a, false, zh) : typeof a === 'boolean' ? !a : word('不满足','not ') + `(${a})`;
-    case 'if': return typeof a === 'boolean' ? a ? b : c : word(`若${a}则${b}，否则${c}`,`if ${a} then ${b}, else ${c}`);
-    case 'and': case 'or': {
-      const any = op === 'or';
-      if (parts.includes(any)) return any;
-      const conditions = parts.filter(p => p !== !any);
-      return conditions.length ? conditions.join(any ? word(' 或 ',' or ') : word(' 且 ',' and ')) : !any;
-    }
-    case 'eq':
-      if (args[0]?.[0] === 'row' && args[0][1] === '_createdBy' && args[1]?.[0] === 'actor.id') return word('本人创建','Created by me');
-      return `${a} = ${b}`;
-    case 'gt':
-      if (args[0]?.[0] === 'len' && b === 0) return expression(args[0][1], role, zh) + word('非空',' is not empty');
-      return `${a} > ${b}`;
-    case 'len': return word(`${a}长度`,`length of ${a}`);
-    case 'count': case 'exists': case 'sum': {
-      const verb = zh ? { count:'数量', exists:'存在', sum:'合计' }[op] : op;
-      return `${verb}(${a}${b === true ? '' : `, ${b}`}${c === undefined ? '' : `, ${c}`})`;
-    }
-    case 'in': return `${a} ${word('属于','in')} ${parts.slice(1).join(' / ')}`;
-    default: return Object.hasOwn(operators, op) ? `${a} ${operators[op]} ${b}` : `${op}(${parts.join(', ')})`;
-  }
+  return `${name} ${zh ? value ? '是' : '否' : value ? 'yes' : 'no'}`.trim();
 }
 
-export function ruleRows({ contract, changes = [] }, zh = true, previous) {
-  const prior = previous && ruleRows(previous, zh);
-  const word = (cn, en) => zh ? cn : en;
-  const rows = [];
-  for (const role of contract.roles) {
-    const expr = v => expression(v, role, zh);
-    for (const group of ['commands','queries']) for (const rule of contract[group]) {
-      if (!rule.roles.includes(role)) continue;
-      const read = group === 'queries';
-      const condition = expr((read ? rule.where : rule.guard) ?? true);
-      const action = read ? word('查看','View ') + label(rule.entity, zh) : label(rule.id, zh);
-      const effects = (rule.effects ?? []).map(effect => {
-        const values = Object.entries(effect.set ?? {}).filter(([,v]) => !(Array.isArray(v) && v[0] === 'input'))
-          .map(([field, value]) => {
-            const result = expr(value), name = label(field, zh);
-            return typeof result === 'boolean' ? flag(name, result, zh) : `${name} ${result}`;
-          });
-        return [label(effect.op, zh) + word('', ' ') + label(effect.entity, zh), ...values].join(' · ');
-      });
-      const result = read ? rule.fields.filter(f => !f.startsWith('_')).map(f => label(f,zh)).join(' / ') || word('记录编号','IDs')
-        : effects.join('、') || word('按自定义规则处理','Custom rule');
-      rows.push({ id: rule.id, role, action, result, condition: condition === true ? read ? word('全部记录','All records') : word('无额外条件','No other condition')
-        : condition === false ? word('不可用','Unavailable') : condition,
-        changed: changes.some(c => c.group === group && c.id === rule.id), sources: rule.sources });
+const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+const is = (value, op) => Array.isArray(value) && value[0] === op;
+const verbs = {
+  eq:['为','is'], ne:['不是','is not'], gt:['大于','is greater than'], gte:['至少为','is at least'],
+  lt:['小于','is less than'], lte:['不超过','is at most'], add:['加上','plus'], sub:['减去','minus'],
+  mul:['乘以','times'], div:['除以','divided by'],
+};
+
+// Only collapse the complete lowering, including the correction for negative fractions.
+function rounded(ast) {
+  if (!is(ast,'sub') || !is(ast[1],'sub') || !is(ast[1][2],'mod')) return;
+  const x = ast[1][1], fraction = ['mod',x,1];
+  if (same(ast[1][2],fraction) && same(ast[2],['if',['lt',fraction,0],1,0])) return {x};
+}
+
+function vocabulary(spec, zh) {
+  const word = (cn,en) => zh ? cn : en;
+  const name = (group, key, fallback) => {
+    // A legacy noun may have a different meaning as a verb. Keep ambiguous action ids intact.
+    if (group==='commands' && !Object.hasOwn(legacyActions,key)) fallback ??= label(key,false);
+    return term(spec.labels,group,key,zh,fallback ?? label(key,zh));
+  };
+  const entity = id => name('entities',id);
+  const field = (id,key) => name('fields',`${id}.${key}`,label(key,zh));
+  const input = (id,key) => name('inputs',`${id}.${key}`,label(key,zh));
+  const value = (v, ref) => {
+    if (v === null) return word('未填写','empty');
+    if (v === '') return word('空文本','empty text');
+    if (typeof v !== 'string') return v;
+    const column = ref && spec.contract.entities.find(e => e.id===ref.entity)?.fields.find(f => f.id===ref.key);
+    return column?.values?.includes(v) ? name('values',`${ref.entity}.${ref.key}.${v}`,label(v,zh)) : v;
+  };
+  return {contract:spec.contract,zh,word,name,entity,field,input,value,join:word('、',', '),space:word('',' ')};
+}
+
+// Plain boolean fields in predicates need an explicit value. As operands they remain field names.
+function predicate(ast,ctx) {
+  const text=expression(ast,ctx);
+  return is(ast,'row') || is(ast,'input') || is(ast,'actor.attr') ? flag(text,true,ctx.zh) : text;
+}
+
+function expression(ast, ctx, ref) {
+  const {zh,word,role,field,input,entity,space,table,rule} = ctx;
+  if (!Array.isArray(ast)) return ctx.value(ast,ref);
+  const [op,x,y,z] = ast;
+  const show = (v,column) => expression(v,ctx,column);
+  const column = v => is(v,'row') ? {entity:table,key:v[1]} : is(v,'input') ? ctx.destinations?.get(v[1]) : undefined;
+  const bracket = v => word(`（${v}）`,`(${v})`);
+  const nested = v => {
+    const part = show(v);
+    return Array.isArray(v) && ['add','sub','mul','div','mod','if'].includes(v[0]) ? bracket(part) : part;
+  };
+  switch (op) {
+    case 'row': return field(table,x);
+    case 'input': return input(rule,x);
+    case 'actor.id': return word('本人','me');
+    case 'actor.hasRole': return role == null ? word(`身份为${ctx.name('roles',x)}`,`role is ${ctx.name('roles',x)}`) : role === x;
+    case 'actor.attr': return word('本人的','my ') + label(x,zh);
+    case 'now': return word('当前时间','current time');
+    case 'not': {
+      const a = show(x);
+      if (typeof a === 'boolean') return !a;
+      if (is(x,'row') || is(x,'input')) return flag(a,false,zh);
+      if (is(x,'exists')) return word('不','not ') + a;
+      return word('不满足','not ') + bracket(a);
     }
+    case 'if': {
+      const a = predicate(x,ctx);
+      if (typeof a === 'boolean') return show(a ? y : z,ref);
+      const branch = v => {
+        const part = show(v,ref);
+        if (typeof part === 'boolean') return part ? word('是','yes') : word('否','no');
+        return is(v,'if') ? bracket(part) : part;
+      };
+      const yes = branch(y), no = branch(z);
+      return word(`若${a}则为${yes}，否则为${no}`,`if ${a} then ${yes}, otherwise ${no}`);
+    }
+    case 'and': case 'or': {
+      const any = op === 'or', parts=[];
+      for (const v of ast.slice(1)) {
+        const part = predicate(v,ctx);
+        if (part === any) return any;
+        if (part !== !any) parts.push(is(v, any ? 'and':'or') ? bracket(part) : part);
+      }
+      return parts.length ? parts.join(any ? word(' 或 ',' or ') : word(' 且 ',' and ')) : !any;
+    }
+    case 'count': case 'exists': case 'sum': {
+      const inner = {...ctx,table:x};
+      const filter = predicate(y,inner);
+      if (filter === false) return op === 'exists' ? false : 0;
+      const subject = filter === true ? entity(x) : ctx.compact
+        ? word('符合条件的','matching ') + entity(x) : entity(x) + bracket(filter);
+      if (op === 'count') return word(`${subject}的条数`,`number of ${subject}`);
+      if (op === 'exists') return word(`存在${subject}`,`there are ${subject}`);
+      const amount = expression(z,inner);
+      return word(`${subject}的${amount}合计`,`total ${amount} for ${subject}`);
+    }
+    case 'len': {
+      const text=show(x);
+      return word(`${text}的长度`,`length of ${text}`);
+    }
+    case 'in': {
+      const value=show(x), options=ast.slice(2).map(v=>show(v,column(x)));
+      if (typeof value==='boolean' && options.every(o=>typeof o==='boolean')) return options.includes(value);
+      const display=v=>typeof v==='boolean' ? flag('',v,zh) : v;
+      return display(value)+word('是以下之一',' is one of ')+options.map(display).join(ctx.join);
+    }
+    case 'min': case 'max': {
+      const a=nested(x), b=nested(y);
+      return op==='min' ? word(`${a}与${b}中的较小值`,`the lesser of ${a} and ${b}`)
+        : word(`${a}与${b}中的较大值`,`the greater of ${a} and ${b}`);
+    }
+    case 'mod': {
+      const a=nested(x), b=nested(y);
+      return word(`${a}除以${b}的余数`,`remainder of ${a} divided by ${b}`);
+    }
+    case 'sub': {
+      const floor = rounded(ast);
+      if (floor) {
+        const value=nested(floor.x);
+        return word(`${value}向下取整`,`round ${value} down`);
+      }
+      break;
+    }
+    case 'div':
+      if (is(x,'sub') && same(x[2],['mod',x[1],y])) {
+        const a=nested(x[1]), b=nested(y);
+        return word(`${a}除以${b}后取整数部分`,`whole part of ${a} divided by ${b}`);
+      }
+      break;
+    case 'eq': case 'ne': {
+      if ((same(x,['row','_createdBy']) && is(y,'actor.id')) || (same(y,['row','_createdBy']) && is(x,'actor.id'))) {
+        return op === 'eq' ? word('本人创建','Created by me') : word('他人创建','Created by someone else');
+      }
+      if (typeof y === 'boolean' || typeof x === 'boolean') {
+        const [value, expected] = typeof y === 'boolean' ? [show(x),y] : [show(y),x];
+        const wanted = op==='eq' ? expected : !expected;
+        return typeof value === 'boolean' ? value===wanted : flag(value,wanted,zh);
+      }
+      break;
+    }
+    case 'gt': case 'gte':
+      if (is(x,'len') && y === (op==='gt' ? 0 : 1)) return show(x[1])+word('不能为空',' cannot be empty');
+      break;
   }
-  // A shared operation can change for just one role. Only highlight changed projections.
-  if (prior) for (const row of rows) {
-    const old = prior.find(r => r.role === row.role && r.id === row.id);
-    if (old && old.action === row.action && old.result === row.result && old.condition === row.condition) row.changed = false;
+  const pair = verbs[op];
+  if (!pair) return word('按其他业务条件判断','Additional rule applies');
+  const side = (v,other) => {
+    if (is(v,'input') && is(other,'row')) return word('本次填写的','entered ') + show(v);
+    const result=Array.isArray(v) ? nested(v) : show(v,column(other));
+    return typeof result==='boolean' ? flag('',result,zh) : result;
+  };
+  return [side(x,y),word(...pair),side(y,x)].join(space);
+}
+
+// A form input has enum labels only when its direct assignment identifies a unique column.
+function destinations(rule) {
+  const mapped = new Map();
+  for (const effect of rule.effects ?? []) for (const [key,ast] of Object.entries(effect.set ?? {})) {
+    if (!is(ast,'input')) continue;
+    const id=ast[1], destination={entity:effect.entity,key};
+    mapped.set(id, mapped.has(id) && !same(mapped.get(id),destination) ? null : destination);
+  }
+  return mapped;
+}
+
+function describeField(f,ctx,table) {
+  const {word,join} = ctx, name = table ? ctx.field(table,f.id) : ctx.input(ctx.rule,f.id);
+  const ref = table ? {entity:table,key:f.id} : ctx.destinations.get(f.id);
+  const parts=[];
+  if (f.required) parts.push(word('必填','required'));
+  if (f.type === 'integer') parts.push(word('整数','integer'));
+  if (f.type === 'time') parts.push(word('日期和时间','date and time'));
+  if (f.type?.startsWith('ref(')) parts.push(ctx.entity(f.type.slice(4,-1))+word('编号',' number'));
+  if (f.min != null && f.max != null) parts.push(word(`${f.min} 至 ${f.max}（含）`,`${f.min} to ${f.max} inclusive`));
+  else if (f.min != null) parts.push(word(`至少 ${f.min}`,`at least ${f.min}`));
+  else if (f.max != null) parts.push(word(`最多 ${f.max}`,`at most ${f.max}`));
+  if (f.maxLength != null) parts.push(word(`最多 ${f.maxLength} 个字符`,`up to ${f.maxLength} characters`));
+  if (f.values) parts.push(f.values.map(v => ctx.value(v,ref)).join(' / '));
+  if (Object.hasOwn(f,'default')) {
+    const v = typeof f.default === 'boolean' ? flag('',f.default,ctx.zh) : ctx.value(f.default,ref);
+    parts.push(word(`默认${v}`,`default ${v}`));
+  }
+  return parts.length ? word(`${name}（${parts.join(join)}）`,`${name} (${parts.join(join)})`) : name;
+}
+
+function outcome(rule, ctx, details) {
+  const {word,entity,field,join,zh} = ctx;
+  if (rule.entity) {
+    const columns = rule.fields.map(key => field(rule.entity,key));
+    if (!rule.impl && rule.order?.length) details.push(word('排序依据','Sort by ') + rule.order.map(o => field(rule.entity,o.field) +
+      (o.direction==='desc' ? word('降序',' descending') : word('升序',' ascending'))).join(join));
+    const limit = rule.limit != null ? word(`，最多 ${rule.limit} 条`,`, up to ${rule.limit} records`) : '';
+    return { result:word('显示','Show ') + columns.join(join) + limit,
+      brief:word(`显示${entity(rule.entity)}的 ${columns.length} 项内容`,`Show ${columns.length} fields for ${entity(rule.entity)}`) + limit };
+  }
+  const actions=[];
+  const effects = (rule.effects ?? []).map(effect => {
+    const verb = {insert:word('新增','Create '),update:word('更新','Update '),delete:word('删除','Delete ')}[effect.op];
+    const values=[];
+    const assignments=new Map(Object.entries(effect.set ?? {}));
+    if (effect.op==='insert') {
+      const fields=ctx.contract.entities.find(e=>e.id===effect.entity).fields;
+      for (const f of fields) if (!assignments.has(f.id) && Object.hasOwn(f,'default')) assignments.set(f.id,f.default);
+    }
+    for (const [key,ast] of assignments) {
+      const result=expression(ast,ctx,{entity:effect.entity,key}), title=field(effect.entity,key);
+      if (is(ast,'input')) {
+        if (result !== title) details.push(word(`将${result}记为${title}`,`Save ${result} as ${title}`));
+      } else values.push(typeof result === 'boolean' ? flag(title,result,zh) : title + word('为',' is ') + result);
+    }
+    const action=verb+entity(effect.entity);
+    actions.push(action);
+    return [action,...values].join(word('，',', '));
+  });
+  const result=effects.join(join) || word('按自定义业务规则处理','Custom business rule applies');
+  return {result,brief:actions.join(join) || result};
+}
+
+// A synopsis may summarize a filter, but never replace the complete condition in the disclosure.
+function compactCheck(ast,ctx) {
+  const {word,zh}=ctx, limit=zh ? 48 : 96;
+  const short=v=>predicate(v,{...ctx,compact:true});
+  const result=short(ast);
+  if (typeof result!=='string' || result.length<=limit) return result;
+  if (is(ast,'and') || is(ast,'or')) {
+    const alternatives=ast.slice(1).map(short).filter(t=>typeof t==='string' && t.length<=limit);
+    const example=alternatives.at(-1);
+    if (example) return is(ast,'and') ? word(`${example}，还需满足其他条件`,`${example} and other requirements`)
+      : word(`满足任一条件，如${example}`,`One condition is enough, e.g. ${example}`);
+  }
+  return word('展开查看完整条件','Expand for full conditions');
+}
+
+function project(spec,zh) {
+  const v=vocabulary(spec,zh), {contract,changes=[]}=spec;
+  const {word,join,name}=v;
+  const rows=[];
+  for (const role of contract.roles) for (const group of ['commands','queries']) for (const rule of contract[group]) {
+    if (!rule.roles.includes(role)) continue;
+    const read=group==='queries', table=read ? rule.entity : rule.target?.entity;
+    const ctx={...v,role,rule:rule.id,table,destinations:destinations(rule)}, details=[];
+    const ast=(read ? rule.where : rule.guard) ?? true, test=predicate(ast,ctx);
+    const conditions=[], controls=[];
+    if (rule.target) conditions.push(word('目标记录可见','The record is visible'));
+    for (const f of rule.input ?? []) {
+      if (f.id===rule.target?.by && f.min==null && f.max==null && !Object.hasOwn(f,'default')) continue;
+      controls.push(describeField(f,ctx));
+    }
+    const checks=[];
+    if (test !== true) checks.push(test===false ? word('不可用','Unavailable') : test);
+    if (rule.impl) checks.push(word('还需按自定义规则判断','Additional business checks apply'));
+    const separator=word('，',', ');
+    const condition=[...conditions,...controls,...checks].join(separator) ||
+      (read ? word('全部记录','All records') : word('无额外条件','No other condition'));
+    if (typeof test==='string' && test.length>(zh?48:96)) checks[0]=compactCheck(ast,ctx);
+    const briefCondition=[...conditions,...checks,...(controls.length?[word('有填写要求','Input requirements apply')]:[])].join(separator);
+    const sameEntity=read && contract.queries.some(q=>q!==rule && q.entity===table);
+    const action=read ? name('queries',rule.id,word('查看','View ')+v.entity(table)+(sameEntity?' · '+label(rule.id,false):'')) : name('commands',rule.id);
+    const {result,brief:briefResult}=outcome(rule,ctx,details);
+    const affected = new Set((rule.modifies ?? []).map(x=>x.split('.')[0]));
+    for (const e of rule.effects ?? []) affected.add(e.entity);
+    const after = table ?? rule.effects?.at(-1)?.entity ?? (affected.size===1 ? [...affected][0] : undefined);
+    for (const ensure of rule.ensures ?? []) {
+      const check=predicate(ensure,{...ctx,table:after});
+      if (check!==true) details.push(check===false ? word('操作无法完成','Cannot complete this action') : word('完成后须满足','Afterwards, require ') + check);
+    }
+    for (const id of affected) {
+      if (rule.effects && !rule.effects.some(e=>e.entity===id && e.op!=='delete')) continue;
+      const columns=contract.entities.find(e=>e.id===id)?.fields ?? [];
+      if (columns.length) details.push(v.entity(id)+word('的字段要求为',' fields are ')+columns.map(f=>describeField(f,ctx,id)).join(join));
+    }
+    const changed=changes.some(c => (c.group===group && c.id===rule.id) || (c.group==='extern' && c.id===rule.impl?.extern) ||
+      (c.group==='entities' && (affected.has(c.id) || c.id===table)));
+    rows.push({id:rule.id,role,roleName:name('roles',role),group,action,condition,result,briefCondition,briefResult,unavailable:test===false,details,changed,sources:rule.sources});
+  }
+  return rows;
+}
+
+export function ruleRows(spec, zh=true, previous) {
+  const rows=project(spec,zh);
+  if (!previous) return rows;
+  const prior=project({...previous,labels:spec.labels},zh);
+  for (const row of rows) {
+    const old=prior.find(r=>r.role===row.role && r.group===row.group && r.id===row.id);
+    if (!old || !row.changed) continue;
+    row.changed = !['action','condition','result','details'].every(k=>same(old[k],row[k])) ||
+      spec.changes.some(c=>c.group==='extern' && spec.contract[row.group].find(op=>op.id===row.id)?.impl?.extern===c.id);
   }
   return rows;
 }
@@ -109,83 +340,231 @@ const node = (tag, text, cls) => {
   if (text != null) el.textContent = text;
   return el;
 };
-function disagreementPanel(check, tr) {
-  const zh = tr(true,false);
+function measured(check) {
+  return Number.isSafeInteger(check?.total) && check.total>0 && Number.isSafeInteger(check.passed)
+    && check.passed>=0 && check.passed<=check.total;
+}
+function rejection(code,tr) {
+  return {
+    ROLE:tr('该身份无权限','Role is not allowed'), TARGET:tr('记录不可见或不存在','Record hidden or missing'),
+    TYPE:tr('输入不符合要求','Invalid input'), GUARD:tr('操作条件不满足','Action conditions not met'),
+    ENSURES:tr('操作结果不符合要求','Result conditions not met'), INVARIANT:tr('不符合整体限制','Shared constraint not met'),
+  }[code] ?? tr('操作失败','Operation failed');
+}
+function disagreementPanel(check, view) {
+  const {word:tr,name}=view;
   const warning = node('section', null, 'kernel-changes');
   warning.dataset.kernelDisagreements = '';
-  warning.append(node('strong',tr('规则未对齐','Unresolved rules') + ' · ' +
-    tr(`独立验收通过 ${check.passed}/${check.total} 项`, `${check.passed}/${check.total} independent cases passed`)));
-  const quotes = new Set(check.disagreements.flatMap(d => d.sources));
+  const count = measured(check) ? tr(` · 独立验收通过 ${check.passed}/${check.total} 项`, ` · ${check.passed}/${check.total} independent cases passed`) : '';
+  warning.append(node('strong',tr('规则未对齐','Unresolved rules') + count));
+  const issues=check.disagreements ?? [];
+  const quotes = new Set(issues.flatMap(d => d.sources ?? []));
   for (const quote of quotes) warning.append(node('p', quote));
+  if (!issues.length) return warning;
   const details = node('details');
   details.append(node('summary', tr('核对预期与实测','Compare expected and observed results')));
-  function outcome(value) {
-    if (value.rows) return value.rows.length ? value.rows.map(row => Object.entries(row)
-      .map(([k,v]) => `${label(k,zh)} ${v}`).join(' · ')).join(' / ') : tr('无可见记录','No visible records');
-    if (value.code) return tr('拒绝或失败','Rejected or failed') + ` (${value.code})`;
-    if (value.status === 'ok') return tr('成功','Succeeded') + ` #${value.id}`;
+  function observation(value,entity) {
+    if (value?.rows) return value.rows.length ? value.rows.map(row => Object.entries(row)
+      .map(([key,v]) => {
+        const field=view.field(entity,key);
+        return typeof v==='boolean' ? flag(field,v,view.zh) : `${field} ${view.value(v,{entity,key})}`;
+      }).join(' · ')).join(' / ') : tr('无可见记录','No visible records');
+    if (value?.code) return rejection(value.code,tr);
+    if (value?.status === 'ok') return tr('成功','Succeeded') + (value.id!=null ? ` #${value.id}` : '');
     return tr('载入初始记录','Load initial records');
   }
-  for (const item of check.disagreements) {
-    const actor = item.actor ? `${item.actor.roles.map(r => label(r,zh)).join('/')} ${item.actor.id}` : '';
-    const action = item.query ? tr('查看','Read ') + label(item.query,zh) : label(item.command ?? '',zh);
+  for (const item of issues) {
+    const actor = item.actor ? `${item.actor.roles.map(r => name('roles',r)).join('/')} ${item.actor.id}` : '';
+    const entity = view.contract.queries.find(q=>q.id===item.query)?.entity;
+    const action = item.query ? name('queries',item.query) : name('commands',item.command ?? '');
     const step = item.step ? tr(`第 ${item.step} 步`, `Step ${item.step}`) : tr('初始状态','Initial state');
     details.append(node('strong',`${item.scenario} · ${step} · ${actor} ${action}`),
-      node('p',tr('预期','Expected') + ' · ' + outcome(item.expected)),
-      node('p',tr('实测','Observed') + ' · ' + outcome(item.actual)));
+      node('p',tr('预期','Expected') + ' · ' + observation(item.expected,entity)),
+      node('p',tr('实测','Observed') + ' · ' + observation(item.actual,entity)));
   }
   warning.append(details);
   return warning;
 }
 
+function ruleItem(row, before, contract, view) {
+  const {word,zh} = view;
+  const item=node('div',null,'kernel-rule'+(row.changed?' changed':''));
+  const toggle=node('button');
+  toggle.type='button';
+  const evidence=node('div',null,'kernel-proof');
+  evidence.hidden=true;
+  toggle.setAttribute('aria-expanded','false');
+  toggle.addEventListener('click',()=>{
+    evidence.hidden=!evidence.hidden;
+    toggle.setAttribute('aria-expanded',String(!evidence.hidden));
+  });
+  if (row.changed) toggle.append(node('span',word('本次改变','Changed'),'kernel-delta'));
+  toggle.append(node('span',row.roleName ? row.roleName+' · '+row.action : row.action,'kernel-action'));
+  const read=row.group==='queries';
+  const longCondition=row.condition.length>(zh?56:112), longResult=row.result.length>(zh?52:104);
+  const simple = row.condition === word('无额外条件','No other condition');
+  const shortCondition=longCondition ? row.briefCondition : row.condition;
+  const shortResult=longResult ? row.briefResult : row.result;
+  // The primary line tells who can do what. A long expression is always available verbatim in business wording.
+  const line=read ? [shortCondition, shortResult] : [shortResult,...(!simple ? [shortCondition] : [])];
+  toggle.append(node('span',row.unavailable || row.group==='invariants' ? shortCondition : line.join(' · '),'kernel-outcome'));
+  if (row.changed && before) {
+    const old=[];
+    if (row.condition!==before.condition) old.push(before.condition);
+    if (row.result!==before.result) old.push(before.result);
+    for (const part of before.details) if (!row.details.includes(part)) old.push(part);
+    if (old.length) evidence.append(node('p',word('上版','Previously')+' · '+old.join(' · '),'kernel-before'));
+  }
+  if (longCondition) evidence.append(node('p',word('条件','When')+' · '+row.condition));
+  if (longResult || row.unavailable) evidence.append(node('p',word('结果','Outcome')+' · '+row.result));
+  for (const detail of row.details) evidence.append(node('p',detail));
+  const quotes=new Set((contract.sources ?? []).filter(s=>row.sources?.includes(s.id)).map(s=>s.text));
+  for (const text of quotes) evidence.append(node('p',word('依据','Source')+' · '+text,'kernel-source'));
+  if (!evidence.children.length) evidence.append(node('p',word('暂无其他依据','No additional sources')));
+  item.append(toggle,evidence);
+  return item;
+}
+
+function roleTable(contract, rows, view) {
+  const {word,join,name} = view;
+  const wrapper=node('div',null,'kernel-roles'), details=node('details'), table=node('table');
+  details.open=true;
+  details.append(node('summary',word('角色权限速览','Access by role')));
+  const head=table.createTHead().insertRow();
+  for (const title of [word('角色','Role'),word('可见范围','Visibility'),word('可用操作','Actions')]) head.append(node('th',title));
+  const body=table.createTBody();
+  for (const role of contract.roles) {
+    const rules=rows.filter(r=>r.role===role);
+    const line=body.insertRow();
+    line.dataset.kernelRole=role;
+    if (rules.some(row=>row.changed)) line.className='changed';
+    const title=node('th',name('roles',role));
+    title.setAttribute('scope','row');
+    line.append(title);
+    const reads=rules.filter(r=>r.group==='queries' && !r.unavailable);
+    const scopes=reads.map(r=>r.condition.length>(view.zh?28:58) ? r.action+word('（见上方条件）',' (see conditions)')
+      : reads.length>1 ? r.action+' · '+r.condition : r.condition);
+    const writes=rules.filter(r=>r.group==='commands' && !r.unavailable).map(r=>r.action);
+    line.insertCell().textContent=scopes.join(join) || word('无可读记录','No access');
+    line.insertCell().textContent=writes.join(join) || word('无','None');
+  }
+  details.append(table);
+  wrapper.append(details);
+  return wrapper;
+}
+
+function changesPanel(panel, spec, previous, rows, view) {
+  const {word,name}=view;
+  for (const before of previous) {
+    if (!rows.some(r=>r.id===before.id && r.group===before.group && r.role===before.role)) {
+      panel.append(node('p',word('本次移除','Removed')+' · '+before.roleName+' · '+before.action,'kernel-changes'));
+    }
+  }
+  for (const c of spec.changes ?? []) {
+    if (c.group==='invariants' && c.kind!=='removed') continue;
+    if (['commands','queries'].includes(c.group) && (rows.some(r=>r.changed && r.group===c.group && r.id===c.id)
+      || previous.some(r=>r.group===c.group && r.id===c.id && !rows.some(n=>n.group===r.group && n.id===r.id && n.role===r.role)))) continue;
+    const verb={added:word('本次新增','Added'),removed:word('本次移除','Removed'),changed:word('本次改变','Changed')}[c.kind];
+    const what=c.group==='extern' ? word('自定义业务规则','Custom business rule') : c.group==='invariants'
+      ? word('整体限制','Shared constraints') : name(c.group,c.id);
+    panel.append(node('p',verb+' · '+what,'kernel-changes'));
+  }
+}
+
+function sharedConstraint(rule,view,changed) {
+  const text=predicate(rule.check,view);
+  const condition=typeof text==='boolean' ? flag('',text,view.zh) : text;
+  return {group:'invariants',action:view.word('整体限制','Shared constraint'),condition,result:'',details:[],
+    briefCondition:compactCheck(rule.check,view),sources:rule.sources,changed};
+}
+
 export function understanding(spec, tr, old, preview = false) {
-  const zh = tr(true,false);
-  const panel = node('section', null, 'kernel-summary');
-  const heading = tr('项目理解','Project understanding') + ' · ' + (preview ? tr('预览','Preview') : `V${spec.number}`);
-  panel.setAttribute('aria-label', heading);
-  panel.append(node('h3', heading));
-  if (spec.verification?.aligned === false) panel.append(disagreementPanel(spec.verification, tr));
-  const rows = ruleRows(spec, zh, old), previous = old ? ruleRows(old, zh) : [];
-  const changes = [];
-  for (const row of rows) {
-    const before = previous.find(r => r.role === row.role && r.id === row.id);
-    if (!row.changed || !before) continue;
-    const delta = [];
-    if (before.condition !== row.condition) delta.push(`${before.condition} → ${row.condition}`);
-    if (before.result !== row.result) delta.push(`${before.result} → ${row.result}`);
-    if (delta.length) changes.push(`${label(row.role, zh)} · ${row.action} — ${delta.join(' · ')}`);
+  const zh=tr(true,false), view=vocabulary(spec,zh), {contract,verification:check}=spec;
+  const panel=node('section',null,'kernel-summary');
+  const heading=tr('项目理解','Project understanding')+' · '+(preview ? tr('预览','Preview') : `V${spec.number}`);
+  panel.setAttribute('aria-label',heading);
+  const header=node('div',null,'kernel-heading');
+  header.append(node('h3',heading));
+  const differences=check?.denialDifferences ?? [];
+  const unresolved=check?.aligned===false || check?.disagreements?.length || (measured(check) && check.passed<check.total);
+  if (!unresolved && measured(check) && check.aligned===true && check.strictAligned!==false && !differences.length) {
+    const count=`${check.passed}/${check.total}`;
+    header.append(node('span',tr(`独立验收 ${count}`,`Independent cases ${count}`)));
   }
-  const changed = spec.changes.map(c => ({added:tr('新增','Added '), removed:tr('移除','Removed '), changed:tr('调整','Changed ')}[c.kind] + label(c.id, zh)));
-  if (changed.length) panel.append(node('p', tr('本轮变化','Changes') + ' · ' + (changes.length ? changes : changed).join('、'), 'kernel-changes'));
-  const table = node('table');
-  const head = table.createTHead().insertRow();
-  for (const title of [tr('角色','Role'),tr('动作','Action'),tr('条件','When'),tr('结果','Result')]) head.append(node('th', title));
-  const body = table.createTBody();
-  for (const row of rows) {
-    const line = body.insertRow();
-    if (row.changed) line.className = 'changed';
-    for (const text of [label(row.role,zh), row.action, row.condition, row.result]) line.insertCell().textContent = text;
+  panel.append(header);
+  if (unresolved) panel.append(disagreementPanel(check,view));
+  if (differences.length) panel.append(node('p',tr(`有 ${differences.length} 处拒绝原因存在差异，详见规则依据。`,
+    `${differences.length} rejection reasons differed. See sources.`),'kernel-changes'));
+  if (preview && (spec.preservedRows != null || spec.clearedRows>0)) {
+    const count=spec.preservedRows ?? spec.clearedRows;
+    const text=spec.preservedRows != null ? tr(`采用后保留 ${count} 条试用记录。`,`Adoption keeps ${count} trial records.`)
+      : tr(`采用后将清空 ${count} 条试用记录。`,`Adoption clears ${count} trial records.`);
+    panel.append(node('p',text,'kernel-changes'));
   }
-  const details = node('details');
+  const rows=ruleRows(spec,zh,old), previous=old ? ruleRows(old,zh) : [];
+  changesPanel(panel,spec,previous,rows,view);
+  const multi=contract.roles.length>=2;
+  // Keep the single-role action list tabular for the read-only export review. No redundant role matrix.
+  const list=node(multi?'div':'table',null,'kernel-rules');
+  const body=multi ? list : list.createTBody();
+  for (const row of rows.sort((a,b)=>Number(b.changed)-Number(a.changed))) {
+    const before=previous.find(r=>r.role===row.role && r.group===row.group && r.id===row.id);
+    const host=multi ? body : body.insertRow().insertCell();
+    host.append(ruleItem(row,before,contract,view));
+  }
+  panel.append(list);
+  for (const invariant of contract.invariants ?? []) {
+    const changed=spec.changes?.some(c=>c.group==='invariants' && c.id===invariant.id);
+    const prior=old?.contract.invariants?.find(r=>r.id===invariant.id);
+    const before=prior && sharedConstraint(prior,vocabulary(old,zh));
+    panel.append(ruleItem(sharedConstraint(invariant,view,changed),before,contract,view));
+  }
+  if (multi) panel.append(roleTable(contract,rows,view));
+  const details=node('details',null,'kernel-sources');
   details.append(node('summary',tr('查看规则依据','View sources')));
-  for (const item of spec.contract.sources) details.append(node('p', item.text));
-  panel.append(table, details);
+  for (const {scenario,step,expected,actual,unchanged} of differences) {
+    const outcome=tr(`预期${rejection(expected.code,tr)}，实测${rejection(actual.code,tr)}`,
+      `Expected ${rejection(expected.code,tr)}, observed ${rejection(actual.code,tr)}`);
+    details.append(node('p',[scenario,tr(`第 ${step} 步`,`Step ${step}`),outcome,
+      unchanged && tr('业务记录未写入','No records written')].filter(Boolean).join(' · ')));
+  }
+  for (const item of contract.sources ?? []) details.append(node('p',item.text));
+  panel.append(details);
   return panel;
+}
+
+// A role switch only changes row emphasis. The prototype owns the selected identity and its lifecycle.
+const stopReflecting = new WeakMap();
+function reflectIdentity(log, panel, actors) {
+  const select=document.querySelector('[data-testid="kernel-actor"]');
+  if (!select || !actors) return;
+  const reflect=()=>{
+    const actor=actors.find(a=>a.id===select.value);
+    for (const line of panel.querySelectorAll('[data-kernel-role]')) {
+      if (actor?.roles.includes(line.dataset.kernelRole)) line.setAttribute('aria-current','true');
+      else line.removeAttribute('aria-current');
+    }
+  };
+  reflect();
+  select.addEventListener('change',reflect);
+  stopReflecting.set(log,()=>select.removeEventListener('change',reflect));
 }
 
 export function renderKernelSummary(log, kernel, tr) {
   const active = kernel.preview ?? kernel.current;
-  if (!active) return;
-  const history = [...kernel.history, ...(kernel.preview ? [kernel.current] : [])];
   const existing = log.querySelector('[data-kernel-current]');
-  if (existing?.dataset.kernelCurrent === kernel.session && existing.lang === tr('zh','en') && existing === log.lastElementChild) return;
+  if (active && existing && existing.dataset.kernelCurrent === kernel.session && existing.lang === tr('zh','en') && existing === log.lastElementChild) return;
+  stopReflecting.get(log)?.();
+  stopReflecting.delete(log);
   const expanded = new Set([...log.querySelectorAll('[data-kernel-history][open]')].map(e => e.dataset.kernelHistory));
   for (const entry of log.querySelectorAll('[data-kernel-history],[data-kernel-current]')) entry.remove();
+  if (!active) return;
+  const history = [...kernel.history, ...(kernel.preview ? [kernel.current] : [])];
   for (const [i, spec] of history.entries()) {
     const detail = node('details', null, 'kernel-history');
     detail.dataset.kernelHistory = String(spec.number);
     detail.open = expanded.has(detail.dataset.kernelHistory);
-    detail.append(node('summary', `V${spec.number} · ${tr('历史版本','History')}`), understanding(spec, tr, history[i-1]));
+    detail.append(node('summary', tr(`项目理解 V${spec.number} · 只读对比`, `Project understanding V${spec.number} · Read only`)), understanding(spec, tr, history[i-1]));
     const owner = document.getElementById(`turn-${spec.request}`);
     (owner && log.contains(owner) ? owner : log).append(detail);
   }
@@ -193,4 +572,5 @@ export function renderKernelSummary(log, kernel, tr) {
   panel.dataset.kernelCurrent = kernel.session;
   panel.lang = tr('zh','en');
   log.append(panel);
+  queueMicrotask(()=>{ if (log.contains(panel)) reflectIdentity(log,panel,kernel.actors); });
 }

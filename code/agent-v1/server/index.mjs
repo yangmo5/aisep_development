@@ -4264,6 +4264,7 @@ ${templateGuidance}`;
         if (error instanceof HttpError) throw error;
         const code = /^[A-Z_]+$/u.test(error.code) ? error.code : 'KERNEL_ERROR';
         const hint = { STALE_BASE: '原型已更新，请刷新后重试。', STALE_CARD: '问题已更新，请刷新后重新作答。',
+          STALE_REFERENCE: '这条记录已变更，请在原型中重新选择并发送修改要求。', MODEL_ERROR: '模型请求未完成，工作版已保留。请稍后重试。',
           PREVIEW_ACTIVE: '请先采用或放弃右侧预览。', TARGET: '记录已不可用，请重新选择。',
           GAPS: '有要求暂时无法在本地实现，工作版未改变。', TEXT_ONLY: '当前试用支持纯文字需求，请保留文字后重试。',
           BUSY: '正在处理上一次修改，请稍后重试。' }[code];

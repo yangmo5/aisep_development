@@ -19,6 +19,14 @@ const actors = ({ contract }) => Object.fromEntries(contract.roles.flatMap(role 
   const id = `${role}-${i}`;
   return [id, { id, roles: [role] }];
 })));
+function recordExcerpt(contract,entity,row) {
+  const fields=contract.entities.find(e=>e.id===entity).fields;
+  for (const type of ['text','integer','enum','time']) {
+    const field=fields.find(f=>f.type===type && row[f.id]!=null && String(row[f.id]).trim());
+    if (field) return ` · ${[...String(row[field.id])].slice(0,60).join('')}`;
+  }
+  return '';
+}
 function cardFor(requestId, decisions, current) {
   const questions = decisions.map(({ text, reason, options }, i) => ({ id: `q${i}`, text, required: true,
     options: options.map((label, j) => ({ id: `o${j}`, label, text: label })),
@@ -125,6 +133,9 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         db.exec('BEGIN IMMEDIATE');
         try {
           rebuildTrialTables(db, current.contract, current.contract);
+          // A reset can reuse a record number even if its displayed values are identical.
+          state.resetId=randomUUID();
+          persist();
           db.exec('COMMIT');
         } finally { if (db.isTransaction) db.exec('ROLLBACK'); }
       } else {
@@ -153,7 +164,15 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (method !== 'select' || !Number.isSafeInteger(id)) fail('TARGET');
     for (const q of spec.contract.queries.filter(q => q.entity === entity)) {
       const row = kernel.query(q.id, identity, {}, { id }).rows?.find(r => r._id === id);
-      if (row) return { actor, session, entity, id, quote: `${entity} #${id} · ${String(Object.values(row).find(v => typeof v === 'string') ?? '').slice(0, 60)}` };
+      if (row) {
+        // Only after an authorized read, pin the server's identity and revision. Never
+        // send hidden columns or presenter text to the generation model.
+        using db=new DatabaseSync(draft?.change.filename ?? file,{readOnly:true});
+        const stamp=db.prepare(`SELECT _createdAt, _rev FROM "${q.entity}" WHERE _id=?`).get(id);
+        if (!stamp) fail('TARGET');
+        const binding=digest({actor,entity,id,stamp,version:basis(spec),reset:state.resetId});
+        return {actor,session,entity,id,binding,revision:spec.number,quote:`${entity} #${id}${recordExcerpt(spec.contract,entity,row)}`};
+      }
     }
     fail('TARGET');
   }
@@ -184,11 +203,20 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       reference = last.reference;
     }
     if (typeof text !== 'string' || !text.trim()) fail('TEXT_REQUIRED');
-    if (reference) turn.reference = action({ ...reference, method: 'select' });
+    if (reference) {
+      // Only the server's previously saved question can outlive the iframe session.
+      // Recheck the same role's visibility, version and physical record before reuse.
+      const restore = resume && reference.binding;
+      const selected=action({ ...reference, method:'select', ...(restore && {session}) });
+      if (reference.binding && reference.binding!==selected.binding) fail('STALE_REFERENCE');
+      turn.reference=selected;
+    }
     const selection = reference && { entity: reference.entity, id: reference.id };
     busy = true;
     try {
-      if (!meter) {
+      // An explicitly submitted turn can recover from a failed transport. Keep the
+      // original stopped meter and its unknown usage on disk. Never replay automatically.
+      if (!meter || meter.summary().stopped === 'MODEL_ERROR') {
         const run = join(root, randomUUID());
         mkdirSync(run);
         meter = createMeter(run, modelClient);

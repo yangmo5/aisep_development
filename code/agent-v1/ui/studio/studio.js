@@ -599,7 +599,12 @@ function mountChat() {
     onSubmissionComplete: completeChatSubmission,
     canvas: {actions:refs.turnActions, notes:refs.turnNotes, events:refs.engineeringEvents, traces:refs.turnTraces,
       reply:turn => kernelReply(turn, state.view?.kernel, tr),
-      recordLabel:ref => state.view?.kernel ? recordLabel(ref, locale === 'zh-CN') : undefined,
+      recordLabel:ref => {
+        const kernel=state.view?.kernel;
+        if (!kernel) return;
+        const source=kernel.history?.find(v=>v.number===ref.revision) ?? kernel.current;
+        return recordLabel(ref, locale === 'zh-CN',source?.labels);
+      },
       onUpdate: () => syncPending(), onTranscript:syncProjectSummary, onDecision: () => showPending(), onChoice:displayChoice},
     currentTrialReference:()=>kernelHost ? kernelHost.reference?.() : !canvas?.rulePreview&&state.tab==='prototype' && !state.review && !state.comparison ? canvas?.prototype?.feedbackContext?.():null,
     explainSelection:()=>canvas?.prototype?.explainSelection?.(),

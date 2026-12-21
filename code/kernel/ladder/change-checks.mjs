@@ -14,6 +14,8 @@ const compare = (expected, actual) => ({ expected, actual, passed: isDeepStrictE
 // Continue with the actual previous trial rows. The selection must exist before requesting a new contract.
 export function beginChange({ dir, level, prior }) {
   const work = join(dir, 'checks.sqlite');
+  // A frozen browser task may need the state just after adoption, before later checks fill it.
+  const trial = level.browser.from === 'adopt' ? join(dir, 'adopted.sqlite') : work;
   copyFileSync(join(prior.dir, 'checks.sqlite'), work);
   startTrial(work, prior);
   const results = [], saved = new Map(prior.saved);
@@ -40,12 +42,14 @@ export function beginChange({ dir, level, prior }) {
       return compare(step.preview, `V${draft.base}`);
     }
     if (step.impact) {
-      const actual = {};
+      const actual = {}, expected = {};
+      const byId = (a, b) => a - b;
       for (const by of Object.keys(level.actors)) {
         const reads = draft.visibility.filter(r => r.actor === by);
-        actual[by] = [...new Set(reads.flatMap(r => [...r.added, ...r.removed]))];
+        actual[by] = [...new Set(reads.flatMap(r => [...r.added, ...r.removed]))].sort(byId);
+        expected[by] = step.impact[by].map(key => saved.get(key).id).sort(byId);
       }
-      return compare(step.impact, actual);
+      return compare(expected, actual);
     }
     if (step.unchanged) {
       last.after = hash(work);
@@ -58,6 +62,7 @@ export function beginChange({ dir, level, prior }) {
         last.outcome = 'discard';
       } else {
         const adopted = draft.adopt(level.id);
+        if (trial !== work) copyFileSync(work, trial);
         report.versions.push(adopted.number);
         last.outcome = 'adopt';
       }
@@ -96,7 +101,7 @@ export function beginChange({ dir, level, prior }) {
   if (initial.passed !== begin) throw Object.assign(new Error('CHECK_FAILED'), { code: 'CHECK_FAILED', checks: initial });
   const selected = saved.get(level.checks[begin].select);
   const selection = { entity: prior.binding.entity, id: selected.id };
-  return { selection, initial, verify(context) {
+  return { selection, initial, trial, verify(context) {
     candidate = { ...context, selection };
     try { return run(level.checks.slice(begin)); }
     finally { draft?.discard(); }

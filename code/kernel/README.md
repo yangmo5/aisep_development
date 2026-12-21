@@ -88,6 +88,15 @@ node code/kernel/ladder/run.mjs --suite board --to L3 --out tmp/ladder-k5
 3. 预览的 `filename` 只用于试填。`discard()` 删除副本。`adopt(request)` 在同一事务校验当前基版与数据、更新契约哈希并写入业务版本。预览期间其他写入会使候选过期。试填内容不带回工作库。旧版本只读，不通过旧契约重开当前库。预览、影响计算、放弃、采用和查看历史均不请求模型。
 4. 每轮 `L3/change.json` 记录差异、按身份的查询结果、两次预览前后工作库哈希和版本变化。`L3/checks.json` 逐项记录编号、完整存量行哈希、预览试发、放弃与采用后的独立实测。首次预览失败即停止，不采用未通过检查的候选。脚本点击与采用仅作为技术验收。
 
+### 姊妹领域
+
+[冻结说明](ladder/sisters.md)与[报修](ladder/repair/levels.json)、[报名](ladder/signup/levels.json)的输入和检查独立于手写夹具。各从空目录运行一轮，首轮与改口共用存量数据。每级需通过全部独立检查和桌面冒烟。下列命令会产生真实模型用量。
+
+```powershell
+node code/kernel/ladder/run.mjs --suite repair --to L1 --runs 1 --out tmp/repair
+node code/kernel/ladder/run.mjs --suite signup --to L1 --runs 1 --out tmp/signup
+```
+
 ### K4 历史输出回放
 
 在仓库根目录执行下列命令，输出文件须为新文件。[回放器](ladder/replay-outputs.mjs)按前三批 `usage.jsonl` 逐项读取原始回复及结束原因，仅对旧版界面解码 JSON 包装。它使用同一套 Chrome 校验与绑定逻辑，不请求模型，不回写旧目录。24 条预期包括 14 份有效界面、5 份有效绑定和 5 份应拒绝的反例。缺项、重复或结果偏离都会失败。第三批第 1 轮还须从动态按钮读出原来的名称。回放达标后才运行第四批真实阶梯。

@@ -17,6 +17,10 @@ export function label(value, zh) {
   }).join(zh ? '' : ' ');
 }
 const operators = { eq:'=', ne:'≠', gt:'>', gte:'≥', lt:'<', lte:'≤', add:'+', sub:'−', mul:'×', div:'÷' };
+function flag(name, value, zh) {
+  if (zh && name === '已通过') return value ? name : '未通过';
+  return `${name} ${zh ? value ? '是' : '否' : value ? 'yes' : 'no'}`;
+}
 function expression(value, role, zh) {
   if (!Array.isArray(value)) return typeof value === 'string' ? label(value, zh) : value;
   const [op, ...args] = value;
@@ -29,7 +33,7 @@ function expression(value, role, zh) {
     case 'actor.hasRole': return args[0] === role;
     case 'actor.attr': return word('本人','my ') + a;
     case 'now': return word('现在','now');
-    case 'not': return typeof a === 'boolean' ? !a : word('不满足','not ') + `(${a})`;
+    case 'not': return args[0]?.[0] === 'row' ? flag(a, false, zh) : typeof a === 'boolean' ? !a : word('不满足','not ') + `(${a})`;
     case 'if': return typeof a === 'boolean' ? a ? b : c : word(`若${a}则${b}，否则${c}`,`if ${a} then ${b}, else ${c}`);
     case 'and': case 'or': {
       const any = op === 'or';
@@ -59,7 +63,10 @@ export function ruleRows({ contract, changes = [] }, zh = true) {
       const action = read ? word('查看','View ') + label(rule.entity, zh) : label(rule.id, zh);
       const effects = (rule.effects ?? []).map(effect => {
         const values = Object.entries(effect.set ?? {}).filter(([,v]) => !(Array.isArray(v) && v[0] === 'input'))
-          .map(([field, value]) => `${label(field, zh)} ${expr(value)}`);
+          .map(([field, value]) => {
+            const result = expr(value), name = label(field, zh);
+            return typeof result === 'boolean' ? flag(name, result, zh) : `${name} ${result}`;
+          });
         return [label(effect.op, zh) + word('', ' ') + label(effect.entity, zh), ...values].join(' · ');
       });
       const result = read ? rule.fields.filter(f => !f.startsWith('_')).map(f => label(f,zh)).join(' / ') || word('记录编号','IDs')

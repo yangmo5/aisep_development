@@ -23,3 +23,14 @@ test('project understanding follows role-specific conditions, effects and actual
   assert.equal(ruleRows({ contract }).find(r => r.id === 'feed').condition, '全部记录');
   assert.match(ruleRows({ contract }, false).find(r => r.id === 'post').result, /pending/);
 });
+
+test('boolean decisions and negations use business language, including conditional assignments', () => {
+  const contract = load(3);
+  contract.commands[0].effects[0].set = { approved: ['actor.hasRole','teacher'] };
+  contract.commands[2].guard = ['not',['row','approved']];
+  const rows = ruleRows({ contract });
+  assert.match(rows.find(r => r.role === 'student').result,/未通过/);
+  assert.match(rows.find(r => r.role === 'teacher').result,/已通过/);
+  assert.match(rows.find(r => r.id === 'approve').condition,/未通过/);
+  assert.doesNotMatch(JSON.stringify(rows),/\b(true|false)\b"/);
+});

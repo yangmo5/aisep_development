@@ -143,7 +143,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       const changes = node('div', null, 'kernel-impact-changes');
       changes.setAttribute('aria-live','polite');
       const effects = [ ...actionImpact, ...visibility.map(row=>({ ...row, added:row.added.length, removed:row.removed.length })) ]
-        .filter(row=>row.added || row.removed);
+        .filter(row=>row.added || row.removed || row.inputChange);
       function renderImpact() {
         const own = effects.filter(row=>row.actor===actor.value);
         const rest = effects.filter(row=>row.actor!==actor.value);
@@ -161,15 +161,22 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
           changes.append(details);
         }
       }
-      function renderEffect({ actor:id, entity, command, added, removed, needsInput }) {
+      function renderEffect({ actor:id, entity, command, added, removed, needsInput, inputChange }) {
         const verb = command ? term('commands',command) : tr('查看','view');
         const object = term('entities',entity);
         const delta = [added && tr(`增加 ${added} 条`,`${added} more`), removed && tr(`减少 ${removed} 条`,`${removed} fewer`)].filter(Boolean).join(tr('、',', '));
         const change = command ? tr(`可选${object}${delta}`,`${delta} selectable records (${object})`)
           : tr(`可见${object}${delta}`,`${delta} visible records (${object})`);
         const line = node('p');
-        line.append(node('b',`${titleFor(id)} · ${verb}`),node('span',change));
-        if (needsInput) line.append(node('small',tr('填好后再判断能否提交','Submission depends on the values you enter')));
+        line.append(node('b',`${titleFor(id)} · ${verb}`));
+        if (delta) line.append(node('span',change));
+        if (added && needsInput) line.append(node('small',tr('填好后再判断能否提交','Submission depends on the values you enter')));
+        if (inputChange) {
+          const {required,ready} = inputChange;
+          const rows = n => `${n} ${n === 1 ? 'record' : 'records'}`;
+          if (required) line.append(node('span',tr(`${required} 条${object}现在需要补填`,`${rows(required)} now require${required===1?'s':''} input`)));
+          if (ready) line.append(node('span',tr(`${ready} 条${object}无需再补填`,`${rows(ready)} no longer need${ready===1?'s':''} input`)));
+        }
         return line;
       }
       renderImpact();

@@ -261,6 +261,21 @@ test('desktop shows permission-only preview effects for the selected person in b
     assert.equal(await actor.inputValue(),'student-2');assert.equal(await banner.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
     await page.getByTestId('kernel-discard').click();await frame.getByText('第二条').waitFor();
     assert.equal(await banner.count(),0);assert.deepEqual(writes,['post','post']);assert.equal(replies.length,0);assert.deepEqual(errors,[]);
+    const changed=structuredClone(before), note='删除自己的留言前必须填写原因。';
+    changed.sources.push({id:'reason',text:note});
+    changed.commands[1].sources.push('reason');
+    changed.commands[1].input.push({id:'reason',type:'text',required:true});
+    changed.scenarios[0].sources.push('reason');
+    for(const step of changed.scenarios[0].steps) if(step.command==='remove') step.input.reason='录错了';
+    replies.push(changed,sample);
+    await actor.selectOption('student-1');await input.fill(note);await input.press('Enter');await banner.waitFor();
+    assert.match(await primary.innerText(),/remove.*2 .*require.*input/is);
+    await page.locator('#studio-language').selectOption('zh-CN');await page.locator('html[lang=zh-CN]').waitFor();
+    assert.match(await primary.innerText(),/删除.*2 条.*补填/s);
+    assert.doesNotMatch(await primary.innerText(),/增加|减少|第一条|第二条/);
+    await actor.selectOption('student-2');assert.equal(await primary.count(),0);
+    await page.getByTestId('kernel-discard').click();await frame.getByText('第二条').waitFor();
+    assert.deepEqual(writes,['post','post']);assert.equal(replies.length,0);assert.deepEqual(errors,[]);
   } catch(e) {
     t.diagnostic(JSON.stringify(errors));t.diagnostic((await page.locator('body').innerText()).slice(-640));throw e;
   } finally { await browser.close();await app.close(); }

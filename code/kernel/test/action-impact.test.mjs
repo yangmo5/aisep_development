@@ -164,3 +164,44 @@ test('an invalid role list stays denied by the projection, without affecting leg
   using draft = previewChange({ ...opts, actors: mixed });
   assert.deepEqual(draft.actionImpact, [delta('first', 2, 0), delta('second', 1, 0)]);
 });
+
+test('a retained target can start or stop requiring input without a membership change', t => {
+  using opts = trial(t);
+  const next = opts.candidate.contract;
+  next.commands[2].input.push({id:'reason',type:'text',required:true});
+  next.commands[1].input[1].default = 1;
+  using draft = previewChange(opts);
+  const effect = (actor,command,required,ready) => ({...delta(actor,0,0,command,Boolean(required)),inputChange:{required,ready}});
+  assert.deepEqual(draft.actionImpact, [effect('first','change',0,3),effect('first','mark',1,0),
+    effect('second','change',0,3),effect('second','mark',2,0)]);
+  assert.ok(draft.visibility.every(v=>!v.added.length && !v.removed.length));
+});
+
+test('the new side determines extra input for additions even when other targets disappear', t => {
+  const c = shared();
+  c.commands[2].input.push({id:'reason',type:'text',required:true});
+  using opts = trial(t,c);
+  const next = opts.candidate.contract.commands[2];
+  next.input.pop();next.guard=['not',owner];
+  using draft = previewChange(opts);
+  assert.deepEqual(draft.actionImpact,[delta('first',2,1),delta('second',1,2)]);
+});
+
+test('default-dependent input changes compare individual shared ids even when counts stay equal', t => {
+  const c = shared(), cmd = c.commands[1];
+  cmd.input[1].default = 7;
+  cmd.guard = ['eq',['row','qty'],['input','delta']];
+  using opts = trial(t,c);
+  opts.candidate.contract.commands[1].input[1].default = 8;
+  using draft = previewChange(opts);
+  assert.deepEqual(draft.actionImpact,['first','second'].map(actor=>({
+    ...delta(actor,0,0,'change',true),inputChange:{required:1,ready:1},
+  })));
+  using db = openKernel(opts.candidate.contract,{filename:draft.filename});
+  const caps = db.caps(alice).commands[1];
+  assert.deepEqual(caps.ids,[1,2,3]);
+  assert.deepEqual(caps.needsInputIds,[1,2]);
+  assert.equal(db.caps(alice,{ids:[3]}).commands[1].availability,'select-record');
+  assert.equal(db.caps(alice,{ids:[1]}).commands[1].availability,'needs-input');
+  assert.deepEqual(db.caps(alice,{ids:[4]}).commands[1].ids,[]);
+});

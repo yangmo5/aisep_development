@@ -104,12 +104,12 @@ function observations(spec, filename, actors, externDir, now) {
     // One guard projection for all target actions, independent of how many
     // lists show the same row. Never exercise an effect to estimate availability.
     if (!Array.isArray(identity?.roles) || !identity.roles.some(role => targetRoles.has(role))) continue;
-    for (const { id: command, input, availability, ids } of kernel.caps(identity).commands) {
+    for (const { id: command, availability, ids, needsInputIds } of kernel.caps(identity).commands) {
       const target = targets.get(command);
       if (!target || !ids.length) continue;
-      const { entity, by } = target;
-      const needsInput = availability !== 'select-record' || input.some(f => f.id !== by && f.required && !('default' in f));
-      actions.set(JSON.stringify([actor, entity, command]), { actor, entity, command, ids: new Set(ids), needsInput });
+      const { entity } = target;
+      const pending = new Set(needsInputIds ?? (availability === 'needs-input' ? ids : []));
+      actions.set(JSON.stringify([actor, entity, command]), { actor, entity, command, ids: new Set(ids), pending });
     }
   }
   return { reads, actions };
@@ -120,16 +120,20 @@ function actionImpactOf(old, next) {
   for (const key of new Set([...old.keys(), ...next.keys()])) {
     const before = old.get(key), after = next.get(key);
     const { actor, entity, command } = before ?? after;
-    let common = 0;
-    if (before && after) {
-      for (const id of after.ids) if (before.ids.has(id)) common++;
+    const previous = before?.ids ?? new Set(), current = after?.ids ?? new Set();
+    const more = current.difference(previous), less = previous.difference(current);
+    const added = more.size, removed = less.size;
+    let required = 0, ready = 0;
+    for (const id of current.intersection(previous)) {
+      if (before.pending.has(id) === after.pending.has(id)) continue;
+      if (after.pending.has(id)) required++;
+      else ready++;
     }
-    const added = (after?.ids.size ?? 0) - common, removed = (before?.ids.size ?? 0) - common;
-    if (!added && !removed) continue;
-    // Removed candidates carry their previous input requirement, even when
-    // their command or role no longer exists in the proposed version.
-    const needsInput = (added > 0 && after.needsInput) || (removed > 0 && before.needsInput);
-    changes.push({ actor, entity, command, added, removed, needsInput });
+    if (!added && !removed && !required && !ready) continue;
+    // Preserve removed-only metadata for history. Never use it to describe new targets.
+    const needsInput = added ? !more.isDisjointFrom(after.pending) : required > 0 || (removed > 0 && !less.isDisjointFrom(before.pending));
+    changes.push({ actor, entity, command, added, removed, needsInput,
+      ...((required || ready) && { inputChange: { required, ready } }) });
   }
   return changes;
 }

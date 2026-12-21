@@ -279,24 +279,32 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
       const known = required ? { ...op, input: input.filter(f => !f.required || 'default' in f || f.id === target?.by) } : op;
       const guard = unknown.size ? candidateGuard(contract.commands.find(c => c.id === id).guard, unknown,
         { entities, roles: contract.roles, input, row: target?.entity }) : op.guard;
-      let needsInput = required;
-      const can = row => attempt(id, () => {
-        const args = inputs(known, target ? { [target.by]: row._id } : {});
-        const ctx = { ...scope, input: args, row };
-        if (target && !visibleTarget(target.entity, ctx, row, selections)) return false;
-        const possible = guard(ctx);
-        if (possible === false) return false;
-        // Evaluate the normal default values only to distinguish ready-to-use
-        // actions from candidates. An edit still runs every check on submission.
-        if (possible === undefined && !needsInput && attempt(id, () => op.guard(ctx)) !== true) needsInput = true;
-        return true;
-      }) === true;
-      if (!target) return { ...form, availability: !can() ? 'unavailable' : needsInput ? 'needs-input' : 'available' };
-      const ids = [];
+      const readiness = row => {
+        const result = attempt(id, () => {
+          const args = inputs(known, target ? { [target.by]: row._id } : {});
+          const ctx = { ...scope, input: args, row };
+          if (target && !visibleTarget(target.entity, ctx, row, selections)) return 'unavailable';
+          const possible = guard(ctx);
+          if (possible === false) return 'unavailable';
+          // The same editable default may work for one visible row and fail
+          // for a different row. Submission still evaluates all constraints.
+          const fill = required || (possible === undefined && attempt(id, () => op.guard(ctx)) !== true);
+          return fill ? 'needs-input' : 'available';
+        });
+        return typeof result === 'string' ? result : 'unavailable';
+      };
+      if (!target) return { ...form, availability: readiness() };
+      const ids = [], needsInputIds = [];
       for (const row of scope.state[target.entity]) {
-        if ((!selected || selected.has(row._id)) && can(row)) ids.push(row._id);
+        if (selected && !selected.has(row._id)) continue;
+        const status = readiness(row);
+        if (status === 'unavailable') continue;
+        ids.push(row._id);
+        if (status === 'needs-input') needsInputIds.push(row._id);
       }
-      return { ...form, ids, availability: !ids.length ? 'unavailable' : needsInput ? 'needs-input' : 'select-record' };
+      const mixed = needsInputIds.length > 0 && needsInputIds.length < ids.length;
+      return { ...form, ids, ...(mixed && { needsInputIds }),
+        availability: !ids.length ? 'unavailable' : needsInputIds.length ? 'needs-input' : 'select-record' };
     });
     return structuredClone({ commands: projected, queries: queries.filter(allowed).map(({ id, input }) => ({ id, input })) });
   }

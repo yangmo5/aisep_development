@@ -1,5 +1,5 @@
 import { compileContract, validValue } from './contract.mjs';
-import { fieldType } from './expression.mjs';
+import { compileExpression, fieldType } from './expression.mjs';
 import { loadExterns, runExtern } from './extern.mjs';
 import { openStorage } from './storage.mjs';
 
@@ -88,6 +88,29 @@ function patchEffect(op, ctx, entities, patch) {
     return [key, () => value];
   });
   return { op: action, entity, set: assignments };
+}
+
+// Unknown form values defer only the predicates that use them. The real guard is unchanged.
+function candidateGuard(ast, missing, scope) {
+  const depends = part => Array.isArray(part) && (part[0] === 'input' ? missing.has(part[1]) : part.some(depends));
+  if (!depends(ast)) return compileExpression(ast, scope, 'boolean').read;
+  const [op, ...args] = ast;
+  if (op === 'not') {
+    const child = candidateGuard(args[0], missing, scope);
+    return ctx => { const value = child(ctx); return value === undefined ? undefined : !value; };
+  }
+  if (op !== 'and' && op !== 'or') return () => undefined;
+  const terms = args.map(arg => candidateGuard(arg, missing, scope));
+  const decisive = op === 'or';
+  return ctx => {
+    let result = !decisive;
+    for (const term of terms) {
+      const value = term(ctx);
+      if (value === decisive) return value;
+      if (value === undefined) result = undefined;
+    }
+    return result;
+  };
 }
 
 export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, now = () => new Date().toISOString() } = {}) {
@@ -244,21 +267,23 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     const allowed = op => authorized(op, actor) && (!op.impl || sources.has(op.impl.extern));
     const projected = commands.filter(allowed).map(op => {
       const { id, input, target } = op;
-      if (input.some(f => f.id !== target?.by && f.required && !('default' in f))) {
-        return { id, input, availability: 'needs-input' };
-      }
+      const missing = new Set(input.filter(f => f.id !== target?.by && f.required && !('default' in f)).map(f => f.id));
+      if (missing.size && !target) return { id, input, availability: 'needs-input' };
+      const known = missing.size ? { ...op, input: input.filter(f => !missing.has(f.id)) } : op;
+      const guard = missing.size ? candidateGuard(contract.commands.find(c => c.id === id).guard, missing,
+        { entities, roles: contract.roles, input, row: target.entity }) : op.guard;
       const can = row => attempt(id, () => {
-        const args = inputs(op, target ? { [target.by]: row._id } : {});
+        const args = inputs(known, target ? { [target.by]: row._id } : {});
         const ctx = { ...scope, input: args };
         if (target && !visibleTarget(target.entity, ctx, row, selections)) return false;
-        return op.guard({ ...ctx, row });
+        return guard({ ...ctx, row }) !== false;
       }) === true;
       if (!target) return { id, input, availability: can() ? 'available' : 'unavailable' };
       const ids = [];
       for (const row of scope.state[target.entity]) {
         if ((!selected || selected.has(row._id)) && can(row)) ids.push(row._id);
       }
-      return { id, input, ids, availability: ids.length ? 'select-record' : 'unavailable' };
+      return { id, input, ids, availability: missing.size ? 'needs-input' : ids.length ? 'select-record' : 'unavailable' };
     });
     return structuredClone({ commands: projected, queries: queries.filter(allowed).map(({ id, input }) => ({ id, input })) });
   }

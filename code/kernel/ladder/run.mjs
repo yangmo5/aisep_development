@@ -102,10 +102,19 @@ export function assess(runs) {
 async function main() {
   const { values } = parseArgs({ options: {
     suite: { type: 'string', default: 'board' }, to: { type: 'string', default: 'L2' },
+    base: { type: 'string' }, archive: { type: 'string' },
     out: { type: 'string' }, runs: { type: 'string', default: '1' },
   } });
   if (!values.out || !['1', '3'].includes(values.runs)) throw new Error('Use --out <empty-directory> [--runs 1|3]');
   const out = resolve(values.out);
+  if (values.suite === 'board' && values.to === 'L5' && values.runs === '1') {
+    empty(out);
+    const { verifyUpgrade } = await import('./l5/upgrade.mjs');
+    const result = await verifyUpgrade({ ...values, out });
+    console.log(JSON.stringify({ highest:result.highest, checks:result.checks.length, acceptance:result.acceptance }));
+    return;
+  }
+  if (values.base || values.archive) throw new Error('--base and --archive require board L5');
   if (values.suite === 'board' && values.to === 'L4' && values.runs === '1') {
     empty(out);
     const { verifyDelivery } = await import('./l4/delivery.mjs');

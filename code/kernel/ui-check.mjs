@@ -51,12 +51,32 @@ async function buttonNames(page) {
   return controls;
 }
 
-export async function validateUi(contract, html, { externDir } = {}) {
+// Optional desktop smoke check for a single text-entry action on an empty list.
+async function checkEntry(page, contract, caps) {
+  const entries = contract.commands.filter(op => !op.target);
+  if (entries.length !== 1 || entries[0].input.length !== 1 || entries[0].input[0].type !== 'text') return;
+  const command = caps.commands.find(c => c.id === entries[0].id);
+  if (command?.availability !== 'needs-input') return;
+  const input = page.getByRole('textbox');
+  if (await input.count() !== 1) return;
+  await input.fill('示例');
+  const buttons = page.getByRole('button');
+  if (await buttons.count() === 1 && await buttons.first().isDisabled()) {
+    throw new TypeError(`填写后唯一提交按钮仍不可用。${command.id} 无 target，needs-input 只需填写输入，不提供 ids。请按命令是否存在启用，写入后重新获取 caps 和查询结果。`);
+  }
+}
+
+export async function validateUi(contract, html, { externDir, checkCreate = false, sampleTargets = false } = {}) {
   const prototype = prototypeHtml(html);
   let caps;
   {
     using kernel = openKernel(contract, { externDir });
     caps = kernel.caps({ id: 'preview', roles: contract.roles });
+  }
+  if (sampleTargets) {
+    for (const op of caps.commands) {
+      if (contract.commands.find(c => c.id === op.id).target) op.ids = [1];
+    }
   }
   const rows = Object.fromEntries(contract.queries.map(q => [q.id, sample(contract, q)]));
   const { chromium } = createRequire(import.meta.url)('playwright');
@@ -93,6 +113,7 @@ export async function validateUi(contract, html, { externDir } = {}) {
     if (scriptError) throw new TypeError('Uncaught script error during initialization');
     if (!queries.length) throw new TypeError('Expected at least one query during initialization');
     if (!records) throw new TypeError('Expected data-aisep-entity and data-aisep-id on the same rendered record');
+    if (checkCreate) await checkEntry(page, contract, caps);
     return { queries, commands, records, controls: await buttonNames(page) };
   } finally { await browser.close(); }
 }

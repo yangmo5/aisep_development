@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
+import { preview, upgrade } from './upgrade.mjs';
 import { addAccount } from './accounts.mjs';
 import { contract, filename, initialize, verifyDatabase } from './local.mjs';
 
@@ -23,7 +24,11 @@ async function password() {
 
 const [op, name, ...roles] = process.argv.slice(2);
 try {
-  if (op === 'add' && name?.trim() && roles.length && new Set(roles).size === roles.length && roles.every(r => contract.roles.includes(r))) {
+  if (op === 'preview' && name && roles.length <= 1) {
+    console.log(JSON.stringify(preview(name,roles[0])));
+  } else if (op === 'upgrade' && name && roles.length === 1) {
+    console.log(JSON.stringify(upgrade(name,roles[0])));
+  } else if (op === 'add' && name?.trim() && roles.length && new Set(roles).size === roles.length && roles.every(r => contract.roles.includes(r))) {
     initialize(filename);
     await addAccount(filename, name, await password(), { id:name, roles });
     console.log('账号已创建。');
@@ -45,7 +50,10 @@ try {
     }
     console.log(op === 'backup' ? '备份完成。' : '恢复完成。');
   } else throw new Error();
-} catch {
-  console.error(op === 'add' ? '建号失败。请检查账号是否重复、角色和密码是否有效。' : '操作失败。请先停服，检查命令、备份路径和契约版本。');
+} catch (error) {
+  if (op === 'preview' || op === 'upgrade') {
+    const code = /^[A-Z_]+$/.test(error.code) ? error.code : 'INVALID';
+    console.error(JSON.stringify({op,code,ok:false}));
+  } else console.error(op === 'add' ? '建号失败。请检查账号是否重复、角色和密码是否有效。' : '操作失败。请先停服，检查命令、备份路径和契约版本。');
   process.exitCode = 1;
 }

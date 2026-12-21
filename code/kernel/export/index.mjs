@@ -7,7 +7,7 @@ import { checkResources } from '../client/page.mjs';
 // Only source artifacts listed here can enter a release. The caller supplies the adopted snapshot.
 const runtime = ['contract.mjs','contract.schema.json','expression.mjs','extern.mjs','extern-worker.mjs','replay.mjs','runtime.mjs','storage.mjs'];
 const ui = ['aisep-base.css','aisep-client.js','page.mjs','protocol.mjs'];
-const app = ['server.mjs','worker.mjs','accounts.mjs','local.mjs','cli.mjs','pages.mjs','login.html'];
+const app = ['server.mjs','worker.mjs','accounts.mjs','local.mjs','cli.mjs','pages.mjs','login.html','migration.mjs','upgrade.mjs'];
 export function exportApplication({ number, contract, html, extern = {} }, destination) {
   validateContract(contract);
   checkResources(html);

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>留言板</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<div class="row">
+<input id="content" name="content">
+<button type="button" class="primary" id="post">发布留言</button>
+</div>
+</section>
+<p role="status" id="tip"></p>
+<h2>留言列表</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>暂无留言</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),input=$('content'),tip=$('tip'),list=$('list'),empty=$('empty'),post=$('post');
+let caps={commands:[],queries:[]};
+const cmds=()=>(caps.commands||[]).map(c=>typeof c==='string'?{id:c}:c);
+const getCmd=id=>cmds().find(c=>c.id===id);
+const allow=(row,id)=>{const c=getCmd(id);return !!(c&&Array.isArray(c.ids)&&c.ids.includes(row._id))};
+const canQuery=id=>{const qs=caps.queries||[];if(Array.isArray(qs))return qs.some(q=>(typeof q==='string'?q:q.id)===id);return !!qs[id]};
+const errors={ROLE:'无权限，请切换身份',GUARD:'不满足业务规则，请核对条件',INVARIANT:'不满足业务规则，请核对条件',ENSURES:'不满足业务规则，请核对条件',TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'};
+function button(text,cls,fn){const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=text;b.addEventListener('click',fn);return b}
+async function run(action){
+ try{await action()}
+ catch(e){tip.textContent=(errors[e.code]||'操作失败，请重试')+'。已保留输入';return}
+ tip.textContent='已完成';
+ await load();
+}
+post.addEventListener('click',()=>run(async()=>{
+ await aisep.command('postMessage',{content:input.value});
+ input.value='';
+}));
+async function load(){
+ try{
+  caps=await aisep.caps();
+  post.disabled=!getCmd('postMessage');
+  const msgs=[],edits=[];
+  if(canQuery('messages'))msgs.push(...(await aisep.query('messages',{})).rows);
+  if(canQuery('pendingEdits'))edits.push(...(await aisep.query('pendingEdits',{})).rows);
+  const map=new Map();
+  for(const r of msgs)map.set(r._id,{...r});
+  for(const r of edits){const m=map.get(r._id)||{_id:r._id};m.pendingContent=r.pendingContent;map.set(r._id,m)}
+  const rows=[...map.values()].sort((a,b)=>a._id-b._id);
+  list.replaceChildren();
+  empty.hidden=rows.length>0;
+  for(const r of rows){
+   const li=document.createElement('li');
+   li.dataset.aisepEntity='message';
+   li.dataset.aisepId=String(r._id);
+   const main=document.createElement('div');main.className='item-main';
+   const title=document.createElement('div');title.className='item-title';title.textContent=r.content??'';
+   const meta=document.createElement('div');meta.className='row';
+   const state=document.createElement('span');state.className='tag';state.textContent=r.approved?'已通过':'待审核';
+   meta.append(state);main.append(title,meta);
+   if(r.pendingContent!=null){const p=document.createElement('div');p.textContent='待确认修改：'+r.pendingContent;main.append(p)}
+   li.append(main);
+   const acts=document.createElement('div');acts.className='item-actions';
+   if(allow(r,'approveMessage'))acts.append(button('通过','compact',()=>run(()=>aisep.command('approveMessage',{messageId:r._id}))));
+   if(allow(r,'approveEdit'))acts.append(button('通过修改','compact',()=>run(()=>aisep.command('approveEdit',{messageId:r._id}))));
+   if(allow(r,'deleteMessage'))acts.append(button('删除','compact',()=>run(()=>aisep.command('deleteMessage',{messageId:r._id}))));
+   if(allow(r,'editMessage')){
+    const form=document.createElement('div');form.className='stack-sm';
+    const lab=document.createElement('label');lab.htmlFor='edit-'+r._id;lab.textContent='修改内容';
+    const row=document.createElement('div');row.className='row';
+    const inp=document.createElement('input');inp.id='edit-'+r._id;inp.name='content';
+    const b=button('提交修改','compact',()=>run(()=>aisep.command('editMessage',{messageId:r._id,content:inp.value})));
+    row.append(inp,b);form.append(lab,row);acts.append(form);
+   }
+   if(acts.childNodes.length)li.append(acts);
+   list.append(li);
+  }
+ }catch(e){tip.textContent=errors[e.code]||'查询失败，请刷新重试'}
+}
+load();
+</script>
+</body>
+</html>

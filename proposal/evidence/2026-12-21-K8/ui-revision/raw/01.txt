@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>留言板</title>
+<style>
+.item-edit{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:.4rem}
+.item-edit input{flex:1;min-width:8rem}
+</style></head><body>
+<header class="app"><h1 class="brand">留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<div class="row"><input id="content" name="content"><button type="button" class="primary" id="post">发布</button></div>
+</section>
+<p role="status" id="tip"></p>
+<h2>留言</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),content=$('content'),tip=$('tip'),list=$('list');
+let caps={commands:[],queries:[]};
+const hasQuery=id=>(caps.queries||[]).some(q=>q.id===id);
+const cmd=id=>(caps.commands||[]).find(c=>c.id===id);
+const can=id=>!!cmd(id);
+const canRow=(id,rid)=>{const c=cmd(id);return !!(c&&c.ids&&c.ids.includes(rid))};
+
+async function run(action){
+ try{await action();tip.textContent='已完成'}catch(e){
+  const rule='不满足业务规则，请核对条件',reason={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'};
+  tip.textContent=(reason[e.code]||'操作失败，请重试')+'。已保留输入';return;
+ }
+ load().catch(()=>{tip.textContent='刷新失败，请重新加载页面'});
+}
+
+$('post').addEventListener('click',()=>run(()=>aisep.command('postMessage',{content:content.value})));
+
+function tag(text){const s=document.createElement('span');s.className='tag';s.textContent=text;return s}
+
+async function refreshCaps(){
+ try{caps=await aisep.caps();}catch(e){caps={commands:[],queries:[]};}
+ $('post').disabled=!can('postMessage');
+}
+
+async function load(){
+ await refreshCaps();
+ const map=new Map();
+ if(hasQuery('messages')){const {rows}=await aisep.query('messages',{});for(const r of rows)map.set(r._id,{...r});}
+ if(hasQuery('pendingEdits')){const {rows}=await aisep.query('pendingEdits',{});for(const r of rows){const o=map.get(r._id)||{_id:r._id};o.pendingContent=r.pendingContent;map.set(r._id,o);}}
+ list.replaceChildren();
+ if(!map.size){const li=document.createElement('li');li.className='empty';li.textContent='暂无留言';list.append(li);return;}
+ for(const r of map.values()){
+  const li=document.createElement('li');li.dataset.aisepEntity='message';li.dataset.aisepId=String(r._id);
+  const main=document.createElement('div');main.className='item-main';
+  const title=document.createElement('div');title.className='item-title';title.textContent=r.content==null?'':r.content;
+  main.append(title);
+  if(r.approved===true)main.append(tag('已展示'));else if(r.approved===false)main.append(tag('待审'));
+  if(r.pendingContent!=null&&r.pendingContent!==''){
+   main.append(tag('待确认修改'));
+   const p=document.createElement('div');p.textContent=r.pendingContent;main.append(p);
+  }
+  const actions=document.createElement('div');actions.className='item-actions';
+  if(canRow('approveMessage',r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='审核通过';
+   b.addEventListener('click',()=>run(()=>aisep.command('approveMessage',{messageId:r._id})));actions.append(b);
+  }
+  if(canRow('approveEdit',r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='通过修改';
+   b.addEventListener('click',()=>run(()=>aisep.command('approveEdit',{messageId:r._id})));actions.append(b);
+  }
+  if(canRow('deleteMessage',r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='删除';
+   b.addEventListener('click',()=>run(()=>aisep.command('deleteMessage',{messageId:r._id})));actions.append(b);
+  }
+  if(actions.children.length)li.append(main,actions);else li.append(main);
+  if(canRow('editMessage',r._id)){
+   const form=document.createElement('div');form.className='item-edit';
+   const fid='edit-'+r._id;
+   const lab=document.createElement('label');lab.htmlFor=fid;lab.textContent='修改内容';
+   const inp=document.createElement('input');inp.id=fid;inp.name=fid;
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='提交修改';
+   b.addEventListener('click',()=>run(()=>aisep.command('editMessage',{messageId:r._id,newContent:inp.value})));
+   form.append(lab,inp,b);li.append(form);
+  }
+  list.append(li);
+ }
+}
+
+load().catch(()=>{tip.textContent='加载失败，请刷新页面重试'});
+</script></body></html>

@@ -27,7 +27,7 @@ export const uiPrompt = `只输出一个完整的中文桌面网页。直接从 
 宿主已在 head 注入 aisep 和 aisep-base.css。用语义 HTML 和基础类，通常无需写 CSS。仅必要时在 head 的 style 内补页面特定布局，合计不超过 40 行，不写全局重置或颜色体系。直接用 header.app、main.stack、.toolbar、.stack-sm、.row、.row-between、button.primary、button.compact、ul.list > li、.item-main、.item-title、.item-actions、.tag 或 .notice（data-tone 为 ok/warn/danger/info）、.empty。只展示业务，不展示平台、身份选择或技术编号清单。
 固定文案只用中性的字段标签、状态名称和动作按钮。不要在 placeholder、页头副标题、状态标签或其他文案中写死可能随改口变化的权限范围、审核流程或数值上限。记录内容和状态来自查询结果，操作是否可用由 caps 决定。
 仅普通内联 script。禁止外部资源、事件属性、网络请求和自存数据。按钮用 type="button" 和 click 监听，沙箱不触发原生表单提交。主输入带 label，name 取输入 id。用 textContent 显示业务值。先读 caps 并立即查询，按 commands 的 id 显示操作。带 target 的行级按钮仅在 cmd.ids?.includes(row._id) 为真时显示或启用，空数组或缺失都不可用。query 和 command 直接用契约字面 id，禁止别名、解构或动态 id。查询返回 rows，成功后刷新，失败抛出含 code 的错误，保留输入并提示恢复办法。命令失败时 catch (e) 按 e.code 区分 ROLE 无权限、GUARD / INVARIANT / ENSURES 不满足业务规则、TYPE 输入有误、TARGET 目标不可见或不存在。保留原输入，规则拒绝不得提示格式或姓名错误。每条记录同一容器设置 data-aisep-entity 和 data-aisep-id。
-同一实体如有多个查询，先检查 caps.queries，仅调用有权的查询，按 _id 合并补充信息，在同一行同时展示当前值及有权看到的待确认值。需补充输入的行级命令也用 ids 选行，使用带标签的行内表单编辑并显式提交，不使用系统弹窗。
+没有 target 的命令不提供 ids，needs-input 表示需要用户填写，不可因此禁用提交按钮。每次写入成功后重新获取 caps 与查询结果。同一实体如有多个查询，先检查 caps.queries，仅调用有权的查询，按 _id 合并补充信息，在同一行同时展示当前值及有权看到的待确认值。需补充输入的行级命令也用 ids 选行，使用带标签的行内表单编辑并显式提交，不使用系统弹窗。
 图书借阅示例
 <!doctype html><html lang="zh"><head><meta charset="utf-8"><title>图书借阅</title></head><body>
 <header class="app"><h1 class="brand">图书借阅</h1></header>

@@ -3,10 +3,12 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { generateContract, generateUi } from '../../gen/pipeline.mjs';
 import { createMeter, limits } from '../../gen/usage.mjs';
+import { validateUi } from '../../ui-check.mjs';
 import { digest } from '../../runtime/storage.mjs';
 import level from '../board/L5.json' with { type: 'json' };
 
 // The only application inputs sent to the provider are the adopted specification and this turn.
+export const inspect = (c, html, options) => validateUi(c, html, { ...options, checkCreate: true });
 export async function generate(base, dir) {
   const contract = JSON.parse(readFileSync(join(base, 'contract.json')));
   assert.equal(digest(contract), level.base.hash);
@@ -20,7 +22,7 @@ export async function generate(base, dir) {
       answer: questions => { result.questions = questions.length; return level.intent; } });
     result.contractAttempts = spec.attempts;
     assert.deepEqual(spec.contract.gaps, []);
-    const ui = await generateUi({ dir, ask, contract: spec.contract, externDir: spec.externDir });
+    const ui = await generateUi({ dir, ask, inspect, contract: spec.contract, externDir: spec.externDir });
     result.uiAttempts = ui.attempts;
     result.hash = digest(spec.contract);
     result.passed = true;

@@ -3,6 +3,8 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { json as readJson } from 'node:stream/consumers';
 import { isDeepStrictEqual } from 'node:util';
+import { checkResources } from './ui-check.mjs';
+export { validateUi } from './ui-check.mjs';
 import { openKernel } from './runtime/runtime.mjs';
 
 const asset = name => readFileSync(new URL(`./client/${name}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -12,23 +14,10 @@ const jsonType = 'application/json; charset=utf-8';
 const htmlType = 'text/html; charset=utf-8';
 const jsType = 'text/javascript; charset=utf-8';
 
-// Check direct, literal client calls in inline scripts. Runtime authorization is
-// always enforced independently on the server, even for hand-edited pages.
-export function validateUi(contract, html) {
-  for (const [, attrs, source] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/giu)) {
-    if (/\bsrc\s*=/iu.test(attrs)) throw new TypeError('Expected inline script');
-    for (const match of source.matchAll(/\baisep\s*(?:\??\.\s*(query|command)\b|(?:\?\.)?\[)/gu)) {
-      const group = match[1] === 'query' ? contract.queries : contract.commands;
-      const call = source.slice(match.index + match[0].length).match(/^\s*\(\s*(['"])([A-Za-z][A-Za-z0-9_]*)\1\s*[,)]/u);
-      if (!match[1] || !call || !group.some(op => op.id === call[2])) throw new TypeError('Unknown or dynamic UI operation');
-    }
-  }
-}
-
-function pages(contract, uiFile) {
+function pages(uiFile) {
   const client = asset('aisep-client.js');
   const source = readFileSync(uiFile, 'utf8').replaceAll('\r\n', '\n');
-  validateUi(contract, source);
+  checkResources(source);
   const ui = source.replace(/<head\b[^>]*>/iu, tag => `${tag}<script>${client}</script>`);
   const hashes = re => [...ui.matchAll(re)].map(match => hash(match[1])).join(' ');
   const scripts = hashes(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/giu);
@@ -69,7 +58,7 @@ function queryArgs(q, params) {
 
 // Only the trusted host receives sessionCookie. No HTTP route issues an identity.
 export function createKernelHttp({ contract, filename, uiFile, actors = {}, now, externDir }) {
-  const files = pages(contract, uiFile);
+  const files = pages(uiFile);
   const kernel = openKernel(contract, { filename, now, externDir });
   const sessions = new Map();
   const identities = new Map();

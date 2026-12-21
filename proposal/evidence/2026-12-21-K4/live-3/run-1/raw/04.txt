@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>留言板</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:#f4f5f7;color:#1f2328}
+header{max-width:640px;margin:0 auto;padding:20px 16px 0}
+h1{margin:0 0 4px;font-size:22px}
+h2{margin:0 0 10px;font-size:16px;color:#4a515a}
+.sub{margin:0;color:#6b7280;font-size:13px}
+main{max-width:640px;margin:0 auto;padding:16px 16px 48px}
+section{margin-top:20px}
+#compose{background:#fff;border:1px solid #e3e6ea;border-radius:10px;padding:16px}
+label{display:block;font-weight:600;margin-bottom:6px;font-size:14px}
+input[type=text]{width:100%;padding:9px 11px;border:1px solid #cfd4da;border-radius:8px;font:inherit;background:#fff}
+input[type=text]:focus{outline:2px solid #2563eb33;border-color:#2563eb}
+.actions{margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+button{padding:8px 18px;border:0;border-radius:8px;background:#2563eb;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+.err{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:#fdecec;color:#a32323;font-size:13px}
+.hint{font-size:12px;color:#6b7280}
+ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+li{background:#fff;border:1px solid #e3e6ea;border-radius:10px;padding:12px 14px;display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.content{white-space:pre-wrap;word-break:break-word;flex:1}
+.idTag{flex:none;font-size:12px;color:#8b929c;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<header>
+<h1>留言板</h1>
+<p class="sub">任何人可留言，所有人立即可见。</p>
+</header>
+<main>
+<section id="compose">
+<div id="formHost"><span class="hint">正在加载可用操作…</span></div>
+<p id="err" class="err" role="alert" hidden></p>
+</section>
+<section>
+<h2>留言列表</h2>
+<ul id="list"></ul>
+<p id="empty" class="sub" hidden>暂无留言。</p>
+</section>
+</main>
+<script>
+(function(){
+  var formHost=document.getElementById('formHost');
+  var errBox=document.getElementById('err');
+  var listEl=document.getElementById('list');
+  var emptyEl=document.getElementById('empty');
+  var canQuery=false;
+
+  function showError(msg){
+    errBox.textContent=msg;
+    errBox.hidden=false;
+  }
+  function clearError(){
+    errBox.textContent='';
+    errBox.hidden=true;
+  }
+
+  function buildForm(){
+    formHost.textContent='';
+    var label=document.createElement('label');
+    label.htmlFor='content';
+    label.textContent='留言内容';
+
+    var input=document.createElement('input');
+    input.type='text';
+    input.id='content';
+    input.name='content';
+    input.required=true;
+    input.autocomplete='off';
+    input.placeholder='写下你的留言…';
+
+    var btn=document.createElement('button');
+    btn.type='button';
+    btn.id='postBtn';
+    btn.textContent='发布留言';
+
+    var hint=document.createElement('span');
+    hint.className='hint';
+    hint.textContent='发布后立即对所有人可见';
+
+    var actions=document.createElement('div');
+    actions.className='actions';
+    actions.appendChild(btn);
+    actions.appendChild(hint);
+
+    formHost.appendChild(label);
+    formHost.appendChild(input);
+    formHost.appendChild(actions);
+
+    btn.addEventListener('click',submit);
+    input.addEventListener('keydown',function(e){
+      if(e.key==='Enter'){ e.preventDefault(); submit(); }
+    });
+  }
+
+  async function submit(){
+    var input=document.getElementById('content');
+    var btn=document.getElementById('postBtn');
+    if(!input||!btn||btn.disabled) return;
+    var value=input.value;
+    clearError();
+    btn.disabled=true;
+    btn.textContent='发布中…';
+    try{
+      var res=await aisep.command('post',{content:value});
+      if(res&&res.status==='ok'){
+        input.value='';
+        await load();
+      }
+    }catch(e){
+      var code=(e&&e.code)||'ERROR';
+      if(code==='GUARD'){
+        showError('留言内容不能为空：请输入至少一个字符后再点“发布留言”。输入内容已保留，可直接修改后重试。');
+      }else if(code==='TYPE'){
+        showError('内容格式不正确：请以纯文本填写后再点“发布留言”。输入内容已保留。');
+      }else{
+        showError('发布失败（'+code+'）：输入内容已保留，请稍后再次点击“发布留言”重试，或刷新页面。');
+      }
+      if(input){ input.focus(); }
+    }finally{
+      btn.disabled=false;
+      btn.textContent='发布留言';
+    }
+  }
+
+  async function load(){
+    if(!canQuery) return;
+    try{
+      var res=await aisep.query('messages',{});
+      var rows=(res&&res.rows)||[];
+      listEl.textContent='';
+      for(var i=0;i<rows.length;i++){
+        var row=rows[i];
+        var li=document.createElement('li');
+        li.dataset.aisepEntity='message';
+        li.dataset.aisepId=String(row._id);
+
+        var content=document.createElement('span');
+        content.className='content';
+        content.textContent=row.content;
+
+        var tag=document.createElement('span');
+        tag.className='idTag';
+        tag.textContent='#'+row._id;
+
+        li.appendChild(content);
+        li.appendChild(tag);
+        listEl.appendChild(li);
+      }
+      emptyEl.hidden=rows.length>0;
+    }catch(e){
+      var code=(e&&e.code)||'ERROR';
+      showError('加载留言失败（'+code+'）：请刷新页面重试。');
+    }
+  }
+
+  async function init(){
+    var caps;
+    try{
+      caps=await aisep.caps();
+    }catch(e){
+      formHost.textContent='';
+      showError('无法获取可用操作，请刷新页面重试。');
+      return;
+    }
+    var commands=(caps&&caps.commands)||[];
+    var queries=(caps&&caps.queries)||[];
+    var hasPost=false;
+    for(var i=0;i<commands.length;i++){
+      if(commands[i].id==='post'&&commands[i].availability!=='unavailable'){ hasPost=true; }
+    }
+    for(var j=0;j<queries.length;j++){
+      if(queries[j].id==='messages'){ canQuery=true; }
+    }
+    if(hasPost){
+      buildForm();
+    }else{
+      formHost.textContent='';
+      var hint=document.createElement('span');
+      hint.className='hint';
+      hint.textContent='当前不可发布留言。';
+      formHost.appendChild(hint);
+    }
+    if(canQuery){
+      await load();
+    }else{
+      emptyEl.hidden=false;
+      emptyEl.textContent='当前不可查看留言。';
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

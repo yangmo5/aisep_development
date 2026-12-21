@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>班级留言板</title>
+<style>
+body{margin:0;font:14px/1.6 system-ui,"Segoe UI",sans-serif;background:#f4f6f8;color:#222}
+main{max-width:760px;margin:0 auto;padding:18px}
+h1{font-size:19px;margin:0 0 2px}
+.sub{color:#667;font-size:12px;margin:0 0 14px}
+section{background:#fff;border:1px solid #dde2e7;border-radius:8px;padding:12px 14px;margin-bottom:14px}
+h2{font-size:14px;margin:0 0 8px;color:#334}
+label{display:block;font-size:12px;color:#556;margin-bottom:4px}
+textarea{width:100%;box-sizing:border-box;font:inherit;padding:7px 9px;border:1px solid #c8d0d8;border-radius:6px;background:#fff;min-height:64px;resize:vertical}
+button{font:inherit;padding:6px 12px;border:1px solid #c8d0d8;border-radius:6px;background:#f7f9fb;color:#223;cursor:pointer}
+button:hover{background:#eef2f6}
+button.primary{background:#2b6cb0;border-color:#2b6cb0;color:#fff}
+button.primary:hover{background:#255d99}
+button.danger{color:#b03a2e;border-color:#e6bdba}
+.row{border-top:1px solid #eef1f4;padding:9px 0;display:flex;gap:8px;align-items:flex-start}
+.row:first-child{border-top:0}
+.id{font-size:12px;color:#889;min-width:38px}
+.body{flex:1;min-width:0}
+.txt{white-space:pre-wrap;word-break:break-word}
+.tags{margin-top:3px}
+.tag{font-size:11px;padding:1px 7px;border-radius:10px;background:#e8f0fe;color:#2b6cb0}
+.tag.wait{background:#fff3cd;color:#8a6d1a}
+.act{display:flex;gap:6px;flex-shrink:0}
+.msg{padding:8px 10px;border-radius:6px;font-size:13px;margin-bottom:10px}
+.msg.ok{background:#e6f6ea;color:#1e6b32;border:1px solid #b7e0c1}
+.msg.err{background:#fdeceb;color:#8e2c20;border:1px solid #f0c2bd}
+.empty{color:#889;font-size:13px;padding:6px 0}
+.hide{display:none}
+.bar{margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+<h1>班级留言板</h1>
+<p class="sub">学生和老师都可以发布留言；留言需老师审核后全班可见，作者本人可看到并删除自己的待审留言。</p>
+<div id="status" class="msg hide" role="status" aria-live="polite"></div>
+
+<section id="secPost" class="hide">
+  <h2>发布留言</h2>
+  <label for="fText">留言内容</label>
+  <textarea id="fText" name="text" placeholder="请输入留言内容"></textarea>
+  <div class="bar"><button type="button" class="primary" id="btnPost">发布留言</button></div>
+</section>
+
+<section id="secList" class="hide">
+  <h2>留言列表</h2>
+  <div id="list"></div>
+  <div class="bar"><button type="button" id="btnRefresh">刷新列表</button></div>
+</section>
+</main>
+<script>
+(function(){
+  var caps={commands:[],queries:[]};
+  var elStatus=document.getElementById('status');
+  var listEl=document.getElementById('list');
+  var fText=document.getElementById('fText');
+  var secPost=document.getElementById('secPost');
+  var secList=document.getElementById('secList');
+
+  var REASON={
+    ROLE:'当前身份无权执行此操作。',
+    GUARD:'条件不满足（如内容为空、已审核或非本人留言）。',
+    TARGET:'目标留言不存在，可能已被删除。',
+    TYPE:'输入类型不正确。',
+    AUTH:'未登录或身份已失效。'
+  };
+
+  function describe(e){
+    var code=(e&&e.code)?String(e.code):'ERROR';
+    var base=REASON[code]||'操作未能完成。';
+    var fix='请刷新列表确认最新状态后重试。';
+    if(code==='ROLE'){fix='请切换为有权限的身份（老师可审核，作者本人可删除）后再试。';}
+    else if(code==='GUARD'){fix='请修改内容（不能为空）或确认该留言尚未审核且属于本人，再重新提交。';}
+    else if(code==='TARGET'){fix='请先点击“刷新列表”，再选择仍然存在的留言编号。';}
+    else if(code==='TYPE'){fix='请填写正确的留言内容后重新提交。';}
+    return code+'：'+base+' 恢复办法：'+fix;
+  }
+
+  function flash(kind,text){
+    elStatus.className='msg '+kind;
+    elStatus.textContent=text;
+  }
+
+  function cmdInfo(id){
+    for(var i=0;i<caps.commands.length;i++){
+      if(caps.commands[i].id===id){return caps.commands[i];}
+    }
+    return null;
+  }
+  function can(id){
+    var c=cmdInfo(id);
+    if(!c){return false;}
+    var a=c.availability;
+    return !(a===false||a==='false'||a==='hidden'||a==='disabled'||a==='denied'||a==='unavailable');
+  }
+  function canQuery(id){
+    for(var i=0;i<caps.queries.length;i++){
+      if(caps.queries[i].id===id){return true;}
+    }
+    return false;
+  }
+
+  function buildRow(row){
+    var wrap=document.createElement('div');
+    wrap.className='row';
+    wrap.dataset.aisepEntity='message';
+    wrap.dataset.aisepId=String(row._id);
+
+    var idEl=document.createElement('div');
+    idEl.className='id';
+    idEl.textContent='#'+String(row._id);
+
+    var body=document.createElement('div');
+    body.className='body';
+
+    var txt=document.createElement('div');
+    txt.className='txt';
+    txt.textContent=row.text==null?'':String(row.text);
+
+    var tags=document.createElement('div');
+    tags.className='tags';
+    var tag=document.createElement('span');
+    tag.className='tag'+(row.approved?'':' wait');
+    tag.textContent=row.approved?'已发布':'待审核';
+    tags.appendChild(tag);
+
+    body.appendChild(txt);
+    body.appendChild(tags);
+
+    var act=document.createElement('div');
+    act.className='act';
+
+    if(can('approveMessage')&&!row.approved){
+      var bApprove=document.createElement('button');
+      bApprove.type='button';
+      bApprove.textContent='审核通过';
+      bApprove.addEventListener('click',function(){doApprove(row._id);});
+      act.appendChild(bApprove);
+    }
+    if(can('deleteMessage')){
+      var bDelete=document.createElement('button');
+      bDelete.type='button';
+      bDelete.className='danger';
+      bDelete.textContent='删除';
+      bDelete.addEventListener('click',function(){doDelete(row._id);});
+      act.appendChild(bDelete);
+    }
+
+    wrap.appendChild(idEl);
+    wrap.appendChild(body);
+    wrap.appendChild(act);
+    return wrap;
+  }
+
+  function render(rows){
+    listEl.textContent='';
+    if(!rows.length){
+      var e=document.createElement('div');
+      e.className='empty';
+      e.textContent='暂无可见留言。';
+      listEl.appendChild(e);
+      return;
+    }
+    for(var i=0;i<rows.length;i++){
+      if(rows[i]&&rows[i]._id!==undefined){listEl.appendChild(buildRow(rows[i]));}
+    }
+  }
+
+  async function load(){
+    try{
+      var r=await aisep.query('messages',{});
+      render((r&&r.rows)||[]);
+    }catch(e){
+      listEl.textContent='';
+      var d=document.createElement('div');
+      d.className='empty';
+      d.textContent='无法读取留言列表：'+describe(e);
+      listEl.appendChild(d);
+    }
+  }
+
+  async function doPost(){
+    var value=fText.value;
+    try{
+      var r=await aisep.command('postMessage',{text:value});
+      fText.value='';
+      flash('ok','已提交留言 #'+String(r.id)+'，等待老师审核后全班可见。');
+      await load();
+    }catch(e){
+      flash('err','发布失败：'+describe(e));
+    }
+  }
+
+  async function doApprove(id){
+    try{
+      var r=await aisep.command('approveMessage',{messageId:id});
+      flash('ok','已审核通过留言 #'+String(r.id)+'。');
+      await load();
+    }catch(e){
+      flash('err','审核失败：'+describe(e));
+    }
+  }
+
+  async function doDelete(id){
+    try{
+      var r=await aisep.command('deleteMessage',{messageId:id});
+      flash('ok','已删除留言 #'+String(r.id)+'。');
+      await load();
+    }catch(e){
+      flash('err','删除失败：'+describe(e));
+    }
+  }
+
+  document.getElementById('btnPost').addEventListener('click',doPost);
+  document.getElementById('btnRefresh').addEventListener('click',function(){
+    flash('ok','正在刷新留言列表…');
+    load();
+  });
+
+  async function init(){
+    try{
+      var c=await aisep.caps();
+      caps={commands:(c&&c.commands)||[],queries:(c&&c.queries)||[]};
+    }catch(e){
+      flash('err','无法加载可用能力：'+describe(e));
+      return;
+    }
+    if(can('postMessage')){
+      secPost.classList.remove('hide');
+    }
+    if(canQuery('messages')){
+      secList.classList.remove('hide');
+      await load();
+    }
+    if(!can('postMessage')&&!canQuery('messages')){
+      flash('err','当前身份没有可用的留言功能。恢复办法：请改用学生或老师身份后重新进入。');
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

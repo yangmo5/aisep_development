@@ -1,0 +1,176 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "visitor"
+  ],
+  "sources": [
+    {
+      "id": "request",
+      "text": "我想做一个轻量的留言板软件。"
+    },
+    {
+      "id": "answer",
+      "text": "任何人都能发，所有人立即可见。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "message",
+      "fields": [
+        {
+          "id": "text",
+          "type": "text",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "postMessage",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "roles": [
+        "visitor"
+      ],
+      "input": [
+        {
+          "id": "text",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "text"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "message",
+          "set": {
+            "text": [
+              "input",
+              "text"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "message.text"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "text"
+          ],
+          [
+            "input",
+            "text"
+          ]
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "messages",
+      "sources": [
+        "answer"
+      ],
+      "roles": [
+        "visitor"
+      ],
+      "entity": "message",
+      "where": true,
+      "fields": [
+        "_id",
+        "text"
+      ]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "post_and_view",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "v1",
+            "roles": [
+              "visitor"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "text": "第一条留言"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "v2",
+            "roles": [
+              "visitor"
+            ]
+          },
+          "query": "messages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "text": "第一条留言"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reject_empty_message",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "v1",
+            "roles": [
+              "visitor"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "text": ""
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "postMessage"
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

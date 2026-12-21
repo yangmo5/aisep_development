@@ -1,6 +1,6 @@
 # AISEP 业务内核
 
-[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。这里的回放只执行契约，Studio 接入和从原话生成见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
+[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文，Studio 接入留到[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)的 K6。
 
 ## 跑一份契约
 
@@ -47,18 +47,46 @@ console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 
 ## 在浏览器复验 L2
 
-在 `code/` 运行 `npm run test:browser`，串行执行[内核 L2](test/http.browser.mjs)、原型视图和时间关系测试。[HTTP 接口用例](test/http.test.mjs)留在内核测试中。测试通过 Node 的 `createRequire` 查找 Playwright。使用已有安装时，可将 `NODE_PATH` 指向其所在的 `node_modules`，`CHROME_PATH` 指向本机 Chrome。Windows 默认尝试 `C:/Program Files/Google/Chrome/Application/chrome.exe`。浏览器条件不齐时会明确跳过，必须看见 `desktop Chrome runs the L2 flow` 通过才有页面证据。`KERNEL_SCREENSHOTS` 可指向存放截图的现有目录。
+在 `code/` 运行 `npm run test:browser`，串行执行[内核 L2](test/http.browser.mjs)、[模拟生成阶梯](test/ladder.browser.mjs)、[生成界面校验](test/ui.browser.mjs)、[配置隔离](test/model-config.browser.mjs)、原型视图和时间关系测试。[HTTP 接口用例](test/http.test.mjs)留在内核测试中。测试通过 Node 的 `createRequire` 查找 Playwright。使用已有安装时，可将 `NODE_PATH` 指向其所在的 `node_modules`，`CHROME_PATH` 指向本机 Chrome。Windows 默认尝试 `C:/Program Files/Google/Chrome/Application/chrome.exe`。浏览器条件不齐时会明确跳过，必须看见 `desktop Chrome runs the L2 flow` 通过才有页面证据。`KERNEL_SCREENSHOTS` 可指向存放截图的现有目录。
 
 - [HTTP 服务](http.mjs)由受信调用方用 `createKernelHttp({ contract, uiFile, actors, filename, now, externDir })` 创建，`await app.listen()` 监听本机随机端口，`app.url()` 返回宿主页地址，结束时 `await app.close()`。测试用 `app.sessionCookie(actor)` 为每个独立的浏览器上下文设置 HttpOnly 会话。服务没有供页面签发身份的接口。
 - `GET /api/caps` 返回本身份的命令、查询和可操作编号。`GET /api/q/:id` 从查询串读取契约参数，`_id` 指定详情。`POST /api/cmd/:id` 接受 JSON 输入。调用方可发送 `Idempotency-Key`。没有有效会话会收到 401，拒绝命令时保留错误码和规则编号。
 - [客户端](client/aisep-client.js)提供 `aisep.caps()`、`aisep.query(id, params)`、`aisep.command(id, input)` 和 `aisep.onChange(fn)`。订阅函数返回取消订阅的函数。当前页面成功提交后通知订阅者，其他页面刷新后读取新状态。沙箱页面通过 `postMessage` 与[宿主](client/host.js)通信，顶层客户端走同源 `fetch`。
-- [手写 L2 页面](test/fixtures/board/ui/index.html)使用内联脚本和样式。宿主装载时检查直接调用的操作编号，注入客户端，按实际内容生成 CSP 哈希。记录元素同时带 `data-aisep-entity`、`data-aisep-id`。静态检查的范围是直接调用，服务端仍逐次核对权限。
+- [手写 L2 页面](test/fixtures/board/ui/index.html)使用内联脚本和样式。宿主装载时检查外部资源，注入客户端，按实际内容生成 CSP 哈希。记录元素同时带 `data-aisep-entity`、`data-aisep-id`。服务端逐次核对权限。
 
 在 `code/` 分别运行 `node kernel/test/observe-l2.mjs 1000` 和 `node kernel/test/observe-l2.mjs 10000`。脚本在独立临时 SQLite 库观测学生乙和老师的 `caps`、`feed`，核对返回编号和观测前后逐行哈希。[耗时测试](test/caps.test.mjs)只要求 1,000 行时老师的内核 `caps` 低于 200 毫秒。见 [K3 基线](../../proposal/evidence/2026-12-21-K3/receipt.md)和[复测回执](../../proposal/evidence/2026-12-21-K3-perf/receipt.md)。
 
+## 从原话运行 L0–L2
+
+在仓库根目录执行下列命令。第一条用于单轮观察，第二条独立运行三次并汇总 K4 验收。每条命令都需要新的空输出目录。用本机已安装的 Playwright 和 Chrome，配置方法同上。真实运行与 [Studio](../studio-config.mjs) 共用[模型配置加载器](../agent-v1/server/model.mjs)。`loadEnvFile` 在进程环境的副本上从 `code/.env` 补齐缺项，再由 `resolveModelConfig` 解析。已有环境变量优先。注入模拟客户端时跳过加载。缺少配置会在发出请求前记录 `MODEL_NOT_CONFIGURED` 并退出。
+
+```powershell
+node code/kernel/ladder/run.mjs --suite board --to L2 --out tmp/ladder-one
+node code/kernel/ladder/run.mjs --suite board --to L2 --runs 3 --out tmp/ladder-k4
+```
+
+- 每轮从空项目出发，[运行器](ladder/run.mjs)逐级发送[冻结原话](ladder/board/levels.json)，只在收到问题卡后提交本级自由回答。下一轮对话带上当前契约与外部实现。每级的检查和浏览器冒烟各用独立临时业务数据。L0 刷新在原库重开。跨版本数据迁移属于 K5。
+- [生成管线](gen/pipeline.mjs)允许直接交契约，或先返回一至四题的 `decisions`，每题提供 `text`、`options` 和 `reason`。第一项为建议，可自由填写。系统将每题的 `source` 设为本轮完整原话。模型可省略来源。若给出 `source` 或 `quote`，仅将与本轮原话连续匹配的非空片段另存为 `quote`，其余忽略。`questions.json`、答题、契约生成与评测绑定共用这份问题卡。
+- [提示示例](gen/prompts.mjs)只用[图书借阅](gen/library.json)，[守卫测试](test/generation.test.mjs)将每段示例输出按对应原话直接送入生成管线。用户首句只有宽泛软件类别且未说明参与主体时，问题卡先分别确认核心写入资格和写入后的条件可见性，不先追问未提及的衍生功能。问题卡结构不合格时，模型根据原始输出和具体错误修正一次，用量记为 `stage=question`、`retry=1`。再次失败则停止，不计作契约样本。契约通过结构、类型与非空自带场景回放后才生成界面。存在未落实的 `gaps` 时停止。
+- 界面直接返回以 `<!doctype html` 或 `<html` 开头的纯 HTML 文档，样式与脚本保持紧凑精简，不使用 JSON 字符串包装。系统直接提取回复中唯一的 `html` 代码块，即使围栏外有文字也不占修复次数。仍接受只包一层无标签围栏的整页。多个 HTML 块不猜选。问题卡、契约和界面各最多修正一次。`finishReason=length` 时保留正文前缀，记录 `OUTPUT_TRUNCATED` 并提示大幅精简，消耗该阶段已有的修正机会。评测绑定仍只调用一次。失败输出和诊断留在该级目录。
+- [界面校验](ui-check.mjs)只用正则预检外部资源。无头 Chrome 在无会话的新页面中拦截外部请求，先注入 `aisep` 替身再初始化。`caps` 使用空内存库和契约全部角色的能力，查询只返回按投影合成的一行数据，命令只记录调用，不写业务库。加载后等待查询、记录元素和 150 毫秒的稳定期，最多观察 3 秒。实际调用的查询与命令编号必须分别属于契约，至少查询一次，并出现同时有 `data-aisep-entity`、`data-aisep-id` 的元素。通过后，`ui-check.json` 保存调用编号、记录元素数量和渲染后可见按钮的无障碍名称。初始化未触发的操作仍由后续检查验证。
+- [评测绑定](ladder/bind.mjs)每级独立调用一次，读取分角色 `caps`、查询投影、命令目标和上述按钮名称。标为 `outside` 的身份可对应无查询权限的角色或 `null`。这时对应的列表与详情无法读取或收到 `ROLE` 拒绝属于预期结果，仍按原冻结检查实际执行。其他绑定缺失或歧义均失败。`bindings.json` 保存处理后的绑定，模型原文另存。`checks.json` 保存[冻结检查](ladder/checks.mjs)的预期与实际。
+- [正式浏览器操作](ladder/browser.mjs)独立启动 1440×900 Chrome，使用真实内核、客户端与隔离数据库切换身份，实际填写和点击，核对命令响应、该条记录的属性与正文、服务端详情并截图到 `desktop.png`。每轮在第一个失败级停止。
+- 每轮 `raw/NN.txt` 只保存第 NN 次调用的模型回复正文。`usage.jsonl` 的 `output` 指向相对该轮目录的原文，结合 `level`、`stage` 和 `retry` 定位问题卡、候选、修复和绑定。配置对象、请求头与传输错误正文不写入证据。检测到密钥回显时记录 `PRIVATE_OUTPUT` 并停止，不保存该回复。
+- 每轮单独的 [usage.jsonl 记账逻辑](gen/usage.mjs)把产品与绑定分别计量，累计上限为 20 次调用和 400,000 token。传输层不自动重试。请求前按输入 UTF-8 字节和封装余量保守限制最大输出，单次最多保留 32,768 个输出 token。界面阶段请求 `reasoningEffort=low` 并使用纯文本，契约与绑定保持 JSON 模式。返回后按提供方用量记账，同时记录 `reasoningTokens`，它属于 completion token 的子集，不重复计费。预算不足、实报超限、用量无法核对或请求失败会记录原因并停止。未知 token 记为 `null`，已知小计为 `knownTokens`。
+- `summary.json` 保留每级检查数、问题数、耗时、人工干预、用量与连续最高级。三轮模式下，每轮证据在各自的 `run-N/`。首次契约通过率按实际取得的首份候选计，每级至多一次修正计在同一样本中。三次真实运行中至少两次连续通过 L2，用量完整，且首次契约通过率至少 80% 才达标。零样本记为 `null`。模拟和脚本操作均不能作为真实生成成绩或用户批准。
+
+### K4 历史输出回放
+
+在仓库根目录执行下列命令，输出文件须为新文件。[回放器](ladder/replay-outputs.mjs)按前三批 `usage.jsonl` 逐项读取原始回复及结束原因，仅对旧版界面解码 JSON 包装。它使用同一套 Chrome 校验与绑定逻辑，不请求模型，不回写旧目录。24 条预期包括 14 份有效界面、5 份有效绑定和 5 份应拒绝的反例。缺项、重复或结果偏离都会失败。第三批第 1 轮还须从动态按钮读出原来的名称。回放达标后才运行第四批真实阶梯。
+
+```powershell
+node code/kernel/ladder/replay-outputs.mjs --evidence proposal/evidence/2026-12-21-K4 --out tmp/k4-replay.json
+```
+
 ## 对照入口
 
-[手写契约](test/fixtures/)只供测试与对照。`gen/` 不得引用它们。[ladder/board/](ladder/board/) 留给 K4 的冻结话术和抽象检查。
+[手写契约](test/fixtures/)只供测试与对照。`gen/` 不得引用它们。[ladder/board/](ladder/board/) 只保存冻结话术、答题意图和抽象检查。
 
 | 夹具 | 重点 |
 | --- | --- |

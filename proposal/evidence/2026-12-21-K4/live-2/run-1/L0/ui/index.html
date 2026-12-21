@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang='zh-CN'>
+<head>
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>轻量留言板</title>
+<style>
+:root { color-scheme: light; --bg: #f5f7fa; --panel: #ffffff; --text: #1f2937; --muted: #6b7280; --line: #e5e7eb; --primary: #2563eb; --primary-strong: #1d4ed8; --danger: #b91c1c; --success: #047857; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans SC', sans-serif; line-height: 1.6; }
+.page { width: min(100% - 32px, 760px); margin: 0 auto; padding: 28px 0 48px; }
+.hero { padding: 8px 0 20px; }
+.hero h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: .02em; }
+.hero p { margin: 0; color: var(--muted); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; box-shadow: 0 8px 24px rgba(15, 23, 42, .04); margin-top: 16px; }
+.panel h2 { margin: 0 0 12px; font-size: 18px; }
+label { display: block; font-weight: 600; margin-bottom: 6px; }
+textarea { width: 100%; min-height: 110px; resize: vertical; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; font: inherit; color: inherit; background: #fff; }
+textarea:focus { outline: 3px solid rgba(37, 99, 235, .18); border-color: var(--primary); }
+textarea:disabled { background: #f3f4f6; color: #9ca3af; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+button { font: inherit; border-radius: 10px; padding: 9px 14px; cursor: pointer; border: 1px solid transparent; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+.primary { background: var(--primary); color: #fff; }
+.primary:hover:not(:disabled) { background: var(--primary-strong); }
+.secondary { background: #fff; color: var(--text); border-color: #cbd5e1; }
+.secondary:hover:not(:disabled) { background: #f8fafc; }
+.hint { color: var(--muted); font-size: 13px; }
+.status { min-height: 24px; margin: 12px 0 0; color: var(--muted); }
+.status.error { color: var(--danger); }
+.status.success { color: var(--success); }
+.status.info { color: var(--muted); }
+.list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.list-head h2 { margin: 0; }
+.message-list { display: grid; gap: 10px; }
+.message-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: #fbfdff; }
+.message-meta { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.message-content { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.empty { margin: 0; padding: 18px; text-align: center; color: var(--muted); border: 1px dashed #cbd5e1; border-radius: 12px; }
+.empty.error { color: var(--danger); border-color: #fecaca; background: #fef2f2; }
+@media (max-width: 520px) { .page { width: min(100% - 20px, 760px); padding-top: 18px; } .panel { padding: 14px; } .hero h1 { font-size: 24px; } }
+</style>
+</head>
+<body>
+<main class='page'>
+<header class='hero'>
+<h1>留言板</h1>
+<p>任何人都能发，所有人立即可见。</p>
+</header>
+<section class='panel' id='composerPanel' aria-labelledby='composerTitle'>
+<h2 id='composerTitle'>发布留言</h2>
+<label for='content'>留言内容</label>
+<textarea id='content' name='content' rows='4' placeholder='写点什么……' autocomplete='off'></textarea>
+<div class='actions'>
+<button id='postButton' type='button' class='primary'>发布留言</button>
+<span class='hint' id='composerHint'>内容不能为空。</span>
+</div>
+<p id='status' class='status' role='status' aria-live='polite'></p>
+</section>
+<section class='panel' aria-labelledby='listTitle'>
+<div class='list-head'>
+<h2 id='listTitle'>全部留言</h2>
+<button id='refreshButton' type='button' class='secondary'>刷新留言</button>
+</div>
+<div id='messageList' class='message-list' aria-live='polite'></div>
+</section>
+</main>
+<script>
+(function () {
+  var contentInput = document.getElementById('content');
+  var postButton = document.getElementById('postButton');
+  var refreshButton = document.getElementById('refreshButton');
+  var statusEl = document.getElementById('status');
+  var messageList = document.getElementById('messageList');
+  var composerHint = document.getElementById('composerHint');
+  var busy = false;
+  var readAvailable = false;
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text || '';
+    statusEl.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  function isCapabilityUsable(list, id) {
+    if (!Array.isArray(list)) return false;
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (item && item.id === id) {
+        if (item.availability === false) return false;
+        if (item.availability === 'unavailable') return false;
+        if (item.availability === 'disabled') return false;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function renderMessages(rows) {
+    messageList.textContent = '';
+    if (!rows || rows.length === 0) {
+      var empty = document.createElement('p');
+      empty.className = 'empty';
+      empty.textContent = '还没有留言，来发第一条吧。';
+      messageList.appendChild(empty);
+      return;
+    }
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var card = document.createElement('article');
+      card.className = 'message-card';
+      card.dataset.aisepEntity = 'message';
+      card.dataset.aisepId = String(row._id);
+      var meta = document.createElement('div');
+      meta.className = 'message-meta';
+      meta.textContent = '编号 ' + String(row._id);
+      var content = document.createElement('p');
+      content.className = 'message-content';
+      content.textContent = row.content == null ? '' : String(row.content);
+      card.appendChild(meta);
+      card.appendChild(content);
+      messageList.appendChild(card);
+    }
+  }
+
+  async function loadMessages() {
+    try {
+      var result = await aisep.query('messages', {});
+      if (!result || result.status !== 'ok') {
+        throw new Error('查询失败');
+      }
+      renderMessages(result.rows);
+    } catch (err) {
+      messageList.textContent = '';
+      var errBox = document.createElement('p');
+      errBox.className = 'empty error';
+      errBox.textContent = '留言加载失败' + (err && err.code ? '（' + err.code + '）' : '') + '。请点击“刷新留言”重试。';
+      messageList.appendChild(errBox);
+    }
+  }
+
+  async function initialize() {
+    try {
+      var caps = await aisep.caps();
+      var canPost = isCapabilityUsable(caps.commands, 'postMessage');
+      readAvailable = isCapabilityUsable(caps.queries, 'messages');
+
+      if (!canPost) {
+        postButton.disabled = true;
+        contentInput.disabled = true;
+        composerHint.textContent = '当前环境暂不支持发布留言。';
+      }
+      if (!readAvailable) {
+        refreshButton.disabled = true;
+        messageList.textContent = '';
+        var unavailable = document.createElement('p');
+        unavailable.className = 'empty';
+        unavailable.textContent = '当前环境暂不支持查看留言。';
+        messageList.appendChild(unavailable);
+      } else {
+        await loadMessages();
+      }
+    } catch (err) {
+      setStatus('初始化失败' + (err && err.code ? '（' + err.code + '）' : '') + '。请稍后刷新页面重试。', 'error');
+      composerHint.textContent = '若无法发布，请稍后重试。';
+    }
+  }
+
+  postButton.addEventListener('click', async function () {
+    if (busy) return;
+    var value = contentInput.value;
+    busy = true;
+    postButton.disabled = true;
+    setStatus('正在发布……', 'info');
+    try {
+      var result = await aisep.command('postMessage', {content: value});
+      if (!result || result.status !== 'ok') {
+        throw new Error('发布失败');
+      }
+      contentInput.value = '';
+      setStatus('留言已发布。', 'success');
+      if (readAvailable) {
+        await loadMessages();
+      }
+    } catch (err) {
+      var code = err && err.code ? err.code : '';
+      var message = '发布失败';
+      if (code) message += '（' + code + '）';
+      message += '。';
+      if (code === 'GUARD') {
+        message += '留言内容不能为空，请填写后再试。';
+      } else if (code === 'TYPE') {
+        message += '留言内容格式不正确，请检查后重试。';
+      } else {
+        message += '请保留当前输入，稍后重试；如仍失败可刷新页面。';
+      }
+      setStatus(message, 'error');
+    } finally {
+      busy = false;
+      postButton.disabled = false;
+    }
+  });
+
+  refreshButton.addEventListener('click', async function () {
+    if (busy) return;
+    busy = true;
+    refreshButton.disabled = true;
+    setStatus('正在刷新留言……', 'info');
+    try {
+      await loadMessages();
+      setStatus('留言已刷新。', 'success');
+    } finally {
+      busy = false;
+      refreshButton.disabled = false;
+    }
+  });
+
+  initialize();
+})();
+</script>
+</body>
+</html>

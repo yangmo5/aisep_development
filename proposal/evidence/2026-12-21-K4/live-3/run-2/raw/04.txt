@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>留言板</title>
+<style>
+  :root{color-scheme:light}
+  *{box-sizing:border-box}
+  body{margin:0;background:#f4f6f8;color:#1f2328;font:15px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  main{max-width:720px;margin:0 auto;padding:24px 16px 48px}
+  h1{font-size:20px;margin:0 0 4px}
+  .sub{color:#6b7280;font-size:13px;margin:0 0 20px}
+  section{background:#fff;border:1px solid #e3e6ea;border-radius:10px;padding:16px;margin-bottom:16px}
+  label{display:block;font-weight:600;font-size:14px;margin-bottom:8px}
+  textarea{width:100%;min-height:96px;resize:vertical;padding:10px 12px;border:1px solid #cfd4da;border-radius:8px;font:inherit;color:inherit;background:#fff}
+  textarea:focus{outline:2px solid #2563eb;outline-offset:1px;border-color:#2563eb}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}
+  .count{font-size:12px;color:#6b7280}
+  button{padding:9px 20px;border:0;border-radius:8px;background:#2563eb;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+  button:hover:not(:disabled){background:#1d4ed8}
+  button:disabled{background:#9aa8bd;cursor:not-allowed}
+  #notice{min-height:22px;font-size:13px;margin:0 0 12px;padding:0}
+  #notice.info{color:#374151}
+  #notice.ok{color:#166534}
+  #notice.err{color:#b42318;background:#fef3f2;border:1px solid #fbd5d0;border-radius:8px;padding:8px 10px}
+  h2{font-size:15px;margin:0 0 12px}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+  .item{border:1px solid #e3e6ea;border-radius:8px;padding:10px 12px;background:#fafbfc}
+  .body{margin:0;white-space:pre-wrap;word-break:break-word}
+  .meta{display:block;margin-top:6px;font-size:12px;color:#6b7280}
+  .empty{color:#6b7280;font-size:14px;padding:4px 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>留言板</h1>
+  <p class="sub">任何人都能发布，所有人立即可见。</p>
+
+  <section id="compose" hidden>
+    <label for="content">留言内容</label>
+    <textarea id="content" name="content" maxlength="2000" rows="4" placeholder="写下你的留言…"></textarea>
+    <div class="row">
+      <span class="count" id="count">0 / 2000</span>
+      <button type="button" id="post">发布留言</button>
+    </div>
+  </section>
+
+  <p id="notice" role="status" aria-live="polite"></p>
+
+  <section id="listSection" hidden>
+    <h2>全部留言</h2>
+    <ul id="list"></ul>
+  </section>
+</main>
+
+<script>
+(function () {
+  var contentEl = document.getElementById('content');
+  var postBtn = document.getElementById('post');
+  var noticeEl = document.getElementById('notice');
+  var listEl = document.getElementById('list');
+  var composeEl = document.getElementById('compose');
+  var listSectionEl = document.getElementById('listSection');
+  var countEl = document.getElementById('count');
+  var canPost = false;
+  var canList = false;
+
+  function setNotice(text, kind) {
+    noticeEl.textContent = text;
+    noticeEl.className = kind || '';
+  }
+
+  function updateCount() {
+    countEl.textContent = contentEl.value.length + ' / 2000';
+  }
+
+  function advice(err) {
+    var code = err && err.code ? String(err.code) : '';
+    if (code === 'GUARD') return '留言内容不能为空，请填写内容后重新发布。';
+    if (code === 'TYPE') return '内容格式不正确，请输入文字内容。';
+    if (code === 'LEN' || code === 'LENGTH' || code === 'MAXLEN') return '内容超过 2000 字，请精简后重新发布。';
+    return '请保留已填写的内容，检查后重新发布。';
+  }
+
+  function render(rows) {
+    listEl.textContent = '';
+    if (!rows || !rows.length) {
+      var empty = document.createElement('li');
+      empty.className = 'empty';
+      empty.textContent = '还没有留言，来写第一条吧。';
+      listEl.appendChild(empty);
+      return;
+    }
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var li = document.createElement('li');
+      li.className = 'item';
+      li.dataset.aisepEntity = 'message';
+      li.dataset.aisepId = String(row._id);
+      var body = document.createElement('p');
+      body.className = 'body';
+      body.textContent = row.content == null ? '' : String(row.content);
+      var meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = '编号 #' + String(row._id);
+      li.appendChild(body);
+      li.appendChild(meta);
+      listEl.appendChild(li);
+    }
+  }
+
+  async function refresh() {
+    if (!canList) return;
+    try {
+      var res = await aisep.query('messages', {});
+      render(res && res.rows);
+    } catch (e) {
+      setNotice('加载留言失败：' + (e && e.message ? e.message : '未知错误') + '。请刷新页面重试。', 'err');
+    }
+  }
+
+  postBtn.addEventListener('click', async function () {
+    var value = contentEl.value;
+    postBtn.disabled = true;
+    setNotice('正在发布…', 'info');
+    try {
+      await aisep.command('postMessage', { content: value });
+      contentEl.value = '';
+      updateCount();
+      setNotice('发布成功，列表已刷新。', 'ok');
+      await refresh();
+    } catch (e) {
+      setNotice('发布失败：' + (e && e.message ? e.message : '未知错误') + '。' + advice(e), 'err');
+    } finally {
+      postBtn.disabled = false;
+    }
+  });
+
+  contentEl.addEventListener('input', updateCount);
+
+  async function init() {
+    try {
+      var caps = await aisep.caps();
+      var cmds = (caps && caps.commands) || [];
+      var qs = (caps && caps.queries) || [];
+      for (var i = 0; i < cmds.length; i++) {
+        if (cmds[i].id === 'postMessage') {
+          var av = cmds[i].availability;
+          canPost = av !== false && av !== 'unavailable' && av !== 'denied';
+        }
+      }
+      for (var j = 0; j < qs.length; j++) {
+        if (qs[j].id === 'messages') canList = true;
+      }
+    } catch (e) {
+      setNotice('无法读取可用功能：' + (e && e.message ? e.message : '未知错误') + '。请刷新页面重试。', 'err');
+    }
+
+    if (canPost) {
+      composeEl.hidden = false;
+      updateCount();
+    } else {
+      setNotice('当前不可发布留言，请刷新页面重试。', 'err');
+    }
+    if (canList) listSectionEl.hidden = false;
+    await refresh();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

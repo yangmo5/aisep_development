@@ -1,0 +1,210 @@
+这是可直接运行的班级留言板 HTML 代码，内部只有成员才能访问，填写内容后即可发布留言，并支持删除自己的留言。
+```html
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>班级留言板</title>
+<style>
+:root{color-scheme:light}
+[hidden]{display:none!important}
+body{margin:0;background:#f4f6f8;color:#1c2530;font:15px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:640px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:20px;margin:0 0 4px}
+.sub{margin:0 0 16px;color:#5b6a79;font-size:13px}
+.card{background:#fff;border:1px solid #dbe2e9;border-radius:10px;padding:14px;margin-bottom:16px}
+.head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+h2{font-size:15px;margin:0}
+label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+textarea{width:100%;box-sizing:border-box;min-height:78px;padding:8px;font:inherit;border:1px solid #c3ced9;border-radius:8px;resize:vertical}
+textarea:focus{outline:2px solid #a9c6ef;outline-offset:1px}
+button{cursor:pointer;font:inherit;border-radius:8px;border:1px solid #2f6fd0;background:#2f6fd0;color:#fff;padding:6px 14px}
+button:hover{background:#255bb0}
+button:disabled{opacity:.55;cursor:not-allowed}
+.ghost{background:#fff;color:#2f6fd0;border-color:#b9cfe9;padding:4px 10px;font-size:13px}
+.ghost:hover{background:#eef4fc}
+#post{margin-top:8px}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #e2e8ee;border-radius:8px;margin-bottom:8px}
+.txt{flex:1;white-space:pre-wrap;word-break:break-word}
+.id{color:#8a97a4;font-size:12px;white-space:nowrap}
+li button{background:#fff;color:#c0392b;border-color:#e3b5ae;font-size:13px;padding:4px 10px}
+li button:hover{background:#fdf0ee}
+.empty{color:#8a97a4;font-size:14px;margin:4px 2px}
+#msg{margin:0;font-size:14px;min-height:1.4em}
+#msg.ok{color:#1a7f4b}
+#msg.err{color:#b3261e}
+</style>
+</head>
+<body>
+<main>
+  <h1>班级留言板</h1>
+  <p class="sub">仅班级成员可进入。任何人都能发，所有人立即可见；作者可以删除自己的留言，不能删除别人的。</p>
+
+  <section class="card" id="compose" hidden>
+    <label for="content">留言内容</label>
+    <textarea id="content" name="content" placeholder="写下你的留言…"></textarea>
+    <button id="post" type="button">发布留言</button>
+  </section>
+
+  <section class="card">
+    <div class="head">
+      <h2>留言列表</h2>
+      <button id="reload" type="button" class="ghost" hidden>刷新列表</button>
+    </div>
+    <ul id="list"></ul>
+  </section>
+
+  <p id="msg" role="status" aria-live="polite"></p>
+</main>
+<script>
+(function(){
+  var listEl=document.getElementById('list');
+  var msgEl=document.getElementById('msg');
+  var composeEl=document.getElementById('compose');
+  var contentEl=document.getElementById('content');
+  var postBtn=document.getElementById('post');
+  var reloadBtn=document.getElementById('reload');
+  var can={post:false,del:false,view:false};
+
+  function avail(a){
+    if(a===undefined||a===null) return true;
+    if(a===false) return false;
+    if(typeof a==='string') return !/^(deny|denied|no|false|none|unavailable|forbidden)/i.test(a);
+    if(typeof a==='object') return a.available!==false && a.allowed!==false && a.ok!==false;
+    return true;
+  }
+  function say(text,kind){ msgEl.textContent=text; msgEl.className=kind||''; }
+  function advice(err){
+    var c=(err&&err.code)||'';
+    if(c==='ROLE') return '当前身份无权执行该操作，请确认以班级成员身份进入后再试。';
+    if(c==='GUARD') return '发布留言的内容不能为空；删除留言只能删除自己发布的那条。请修改后重试。';
+    if(c==='TYPE') return '留言内容必须是文本，请修改后重试。';
+    if(c==='NOT_FOUND') return '这条留言可能已被删除，请点“刷新列表”后再操作。';
+    return '请检查输入后重试；若仍失败可刷新页面。';
+  }
+  function fail(what,err){
+    var c=(err&&err.code)||'ERROR';
+    say(what+'失败（'+c+'）：'+advice(err),'err');
+  }
+
+  function renderRow(row){
+    var li=document.createElement('li');
+    li.dataset.aisepEntity='message';
+    li.dataset.aisepId=String(row._id);
+
+    var txt=document.createElement('span');
+    txt.className='txt';
+    txt.textContent=String(row.content);
+    li.appendChild(txt);
+
+    var idEl=document.createElement('span');
+    idEl.className='id';
+    idEl.textContent='编号 '+String(row._id);
+    li.appendChild(idEl);
+
+    if(can.del){
+      var btn=document.createElement('button');
+      btn.type='button';
+      btn.textContent='删除留言 '+String(row._id);
+      btn.addEventListener('click', function(){ removeMessage(row._id, btn); });
+      li.appendChild(btn);
+    }
+    return li;
+  }
+
+  async function removeMessage(id, btn){
+    btn.disabled=true;
+    try{
+      await aisep.command('deleteMessage', {messageId: id});
+      say('已删除留言 '+String(id)+'。','ok');
+      await refresh();
+    }catch(err){
+      btn.disabled=false;
+      fail('删除留言', err);
+    }
+  }
+
+  async function refresh(){
+    listEl.textContent='';
+    if(!can.view){
+      var p=document.createElement('p');
+      p.className='empty';
+      p.textContent='当前身份无法查看留言列表。';
+      listEl.appendChild(p);
+      return;
+    }
+    try{
+      var res=await aisep.query('messages', {});
+      var rows=(res&&res.rows)||[];
+      if(!rows.length){
+        var e=document.createElement('p');
+        e.className='empty';
+        e.textContent='还没有留言。';
+        listEl.appendChild(e);
+        return;
+      }
+      rows.forEach(function(row){ listEl.appendChild(renderRow(row)); });
+    }catch(err){
+      fail('读取留言列表', err);
+    }
+  }
+
+  postBtn.addEventListener('click', async function(){
+    var value=contentEl.value;
+    postBtn.disabled=true;
+    try{
+      await aisep.command('postMessage', {content: value});
+      contentEl.value='';
+      say('留言已发布。','ok');
+      await refresh();
+    }catch(err){
+      fail('发布留言', err);
+    }finally{
+      postBtn.disabled=false;
+    }
+  });
+
+  reloadBtn.addEventListener('click', function(){
+    say('','');
+    refresh();
+  });
+
+  async function init(){
+    try{
+      var caps=await aisep.caps();
+      var cmds=(caps&&caps.commands)||[];
+      var qs=(caps&&caps.queries)||[];
+      cmds.forEach(function(c){
+        if(c.id==='postMessage') can.post=avail(c.availability);
+        if(c.id==='deleteMessage') can.del=avail(c.availability);
+      });
+      qs.forEach(function(q){
+        if(q.id==='messages') can.view=avail(q.availability);
+      });
+    }catch(err){
+      fail('读取可用功能', err);
+    }
+    composeEl.hidden=!can.post;
+    reloadBtn.hidden=!can.view;
+    if(can.post) contentEl.focus();
+    await refresh();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
+```
+### 留言板功能与操作流程
+
+页面围绕“查看留言、发布留言、删除留言”三个动作展开，所有校验都由服务端完成，前端只负责收集和呈现。
+
+- **留言列表**：打开页面后，会自动查询 `messages` 记录，每条留言放在带 `data-aisep-entity` 和 `data-aisep-id` 的容器里，显示留言内容和编号。
+- **发布留言**：在输入框写下内容，点击“发布留言”，服务端会检查内容不能为空。成功后输入框清空并自动刷新列表。
+- **删除留言**：每条自己的留言旁有“删除留言”按钮，删除时服务端会核对作者身份，只有作者本人能删除，否则提示权限不足。
+---
+
+**优化建议：** 如果后续想调整留言内容长度或允许删除的条件，可以改服务端的规则配置，不需要改这个页面里的逻辑。

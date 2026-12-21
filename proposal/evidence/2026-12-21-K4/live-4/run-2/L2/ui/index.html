@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>班级留言板</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f8;color:#1c2430;font:15px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:720px;margin:0 auto;padding:18px 16px 48px}
+h1{font-size:19px;margin:0 0 4px}
+.sub{margin:0 0 14px;color:#5c6b7a;font-size:13px}
+.card{background:#fff;border:1px solid #e2e8ef;border-radius:10px;padding:14px;margin-bottom:14px}
+label{display:block;font-weight:600;margin-bottom:6px;font-size:14px}
+textarea{width:100%;font:inherit;padding:9px 10px;border:1px solid #cfd8e3;border-radius:8px;resize:vertical;background:#fff;color:inherit}
+textarea:focus,button:focus{outline:2px solid #2f6fed;outline-offset:1px}
+.btn{font:inherit;font-size:13px;padding:7px 12px;border-radius:8px;border:1px solid #2f6fed;background:#2f6fed;color:#fff;cursor:pointer;white-space:nowrap}
+.btn:hover{filter:brightness(1.06)}
+.btn.ghost{background:#fff;color:#2f6fed}
+.btn.danger{background:#fff;color:#c0392b;border-color:#e2b6b1}
+.btn:disabled{opacity:.55;cursor:default}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.row h2{font-size:15px;margin:0}
+ul{list-style:none;margin:0;padding:0}
+.item{border:1px solid #e2e8ef;border-radius:10px;padding:12px;background:#fff;margin-bottom:10px}
+.head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.id{font-size:12px;color:#8b98a6;font-variant-numeric:tabular-nums}
+.badge{font-size:12px;padding:1px 8px;border-radius:99px}
+.badge.ok{background:#e6f5ec;color:#1f7a4d}
+.badge.wait{background:#fdf2d8;color:#916400}
+.content{margin:0;white-space:pre-wrap;word-break:break-word}
+.notice{margin:0 0 12px;padding:10px 12px;border-radius:8px;font-size:13.5px;border:1px solid #cfd8e3;background:#f0f4fa;color:#31445a}
+.notice.ok{background:#eaf7ef;border-color:#bfe3cd;color:#1f7a4d}
+.notice.err{background:#fdeceb;border-color:#f0c4c0;color:#a33126}
+.empty{color:#8b98a6;font-size:13.5px;text-align:center;padding:16px 0;margin:0;list-style:none}
+.hint{color:#5c6b7a;font-size:13.5px;margin:0 0 12px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>班级留言板</h1>
+  <p class="sub">学生和老师都可以发布留言；留言经老师审核后全班可见，作者能看到自己的待审留言，也可以删除自己的留言。</p>
+  <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
+
+  <section id="compose" class="card" hidden>
+    <label for="content">留言内容</label>
+    <textarea id="content" name="content" rows="3" maxlength="500" placeholder="输入留言内容，例如：明天数学课带练习册"></textarea>
+    <div class="acts">
+      <button id="postBtn" class="btn" type="button">发布留言（提交后等待老师审核）</button>
+    </div>
+  </section>
+  <p id="composeHint" class="card hint" hidden>当前身份不能发布留言。</p>
+  <p id="noList" class="card hint" hidden>当前身份无法查看留言列表。</p>
+
+  <div id="headerRow" class="row" hidden>
+    <h2>留言列表</h2>
+    <button id="refreshBtn" class="btn ghost" type="button">刷新列表</button>
+  </div>
+  <div id="listWrap" hidden>
+    <ul id="list"></ul>
+    <p id="empty" class="empty" hidden>暂无留言。</p>
+  </div>
+</main>
+<script>
+(function () {
+  var noticeEl = document.getElementById('notice');
+  var composeEl = document.getElementById('compose');
+  var composeHintEl = document.getElementById('composeHint');
+  var noListEl = document.getElementById('noList');
+  var headerRowEl = document.getElementById('headerRow');
+  var listWrapEl = document.getElementById('listWrap');
+  var listEl = document.getElementById('list');
+  var emptyEl = document.getElementById('empty');
+  var contentEl = document.getElementById('content');
+  var postBtn = document.getElementById('postBtn');
+  var refreshBtn = document.getElementById('refreshBtn');
+
+  var can = { post: false, approve: false, del: false, list: false };
+
+  function setNotice(msg, kind) {
+    noticeEl.textContent = msg || '';
+    noticeEl.className = 'notice' + (kind ? ' ' + kind : '');
+    noticeEl.hidden = !msg;
+  }
+
+  function isAllowed(a) {
+    if (a === undefined || a === null) return true;
+    if (typeof a === 'boolean') return a;
+    var s = String(a).toLowerCase();
+    return !(s === 'denied' || s === 'false' || s === 'no' || s === 'none' || s === 'disabled');
+  }
+
+  function failText(label, err) {
+    var code = err && err.code ? String(err.code) : '';
+    var rule = err && err.ruleId ? String(err.ruleId) : '';
+    var tip = '请稍后重试。';
+    if (code === 'ROLE') tip = '当前身份没有该操作权限，请改用老师或有权限的账号登录后重试。';
+    else if (code === 'GUARD') tip = '条件不满足：可能内容为空，或该留言不是本人发布、已经审核过，请检查后重试。';
+    else if (code === 'TARGET') tip = '目标留言不存在或已被删除，请点击“刷新列表”后重试。';
+    else if (code === 'TYPE') tip = '输入格式不正确，请按输入框要求填写后重试。';
+    var tail = (code ? '（' + code + (rule ? ' · ' + rule : '') + '）' : '');
+    return label + '失败' + tail + '：' + tip;
+  }
+
+  function renderRows(rows) {
+    listEl.textContent = '';
+    emptyEl.hidden = rows.length > 0;
+    for (var i = 0; i < rows.length; i++) {
+      listEl.appendChild(buildRow(rows[i]));
+    }
+  }
+
+  function buildRow(row) {
+    var item = document.createElement('li');
+    item.className = 'item';
+    item.dataset.aisepEntity = 'message';
+    item.dataset.aisepId = String(row._id);
+
+    var head = document.createElement('div');
+    head.className = 'head';
+
+    var idEl = document.createElement('span');
+    idEl.className = 'id';
+    idEl.textContent = '编号 #' + String(row._id);
+    head.appendChild(idEl);
+
+    var statusEl = document.createElement('span');
+    statusEl.className = 'badge ' + (row.status === 'approved' ? 'ok' : 'wait');
+    statusEl.textContent = row.status === 'approved' ? '已通过审核' : '待审核';
+    head.appendChild(statusEl);
+
+    item.appendChild(head);
+
+    var body = document.createElement('p');
+    body.className = 'content';
+    body.textContent = String(row.content);
+    item.appendChild(body);
+
+    if (can.approve || can.del) {
+      var acts = document.createElement('div');
+      acts.className = 'acts';
+      if (can.approve && row.status === 'pending') {
+        var approveBtn = document.createElement('button');
+        approveBtn.type = 'button';
+        approveBtn.className = 'btn';
+        approveBtn.textContent = '通过审核（# ' + String(row._id) + '）';
+        approveBtn.addEventListener('click', function () { approve(row._id, approveBtn); });
+        acts.appendChild(approveBtn);
+      }
+      if (can.del) {
+        var delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn danger';
+        delBtn.textContent = '删除留言（# ' + String(row._id) + '）';
+        delBtn.addEventListener('click', function () { remove(row._id, delBtn); });
+        acts.appendChild(delBtn);
+      }
+      item.appendChild(acts);
+    }
+    return item;
+  }
+
+  async function refresh() {
+    if (!can.list) return false;
+    try {
+      var res = await aisep.query('messages', {});
+      renderRows((res && res.rows) ? res.rows : []);
+      return true;
+    } catch (e) {
+      renderRows([]);
+      emptyEl.hidden = true;
+      setNotice(failText('读取留言列表', e), 'err');
+      return false;
+    }
+  }
+
+  async function post() {
+    postBtn.disabled = true;
+    try {
+      var res = await aisep.command('postMessage', { content: contentEl.value });
+      if (!res || res.status !== 'ok') throw new Error('unexpected');
+      contentEl.value = '';
+      var done = '留言已提交（编号 #' + String(res.id) + '），等待老师审核后全班可见。';
+      var ok = await refresh();
+      setNotice(ok ? done : done + ' 但列表刷新失败，请点击“刷新列表”重试。', 'ok');
+    } catch (e) {
+      setNotice(failText('发布留言', e) + ' 已保留你输入的内容。', 'err');
+    } finally {
+      postBtn.disabled = false;
+    }
+  }
+
+  async function approve(messageId, btn) {
+    btn.disabled = true;
+    try {
+      var res = await aisep.command('approveMessage', { messageId: messageId });
+      if (!res || res.status !== 'ok') throw new Error('unexpected');
+      var done = '已通过留言 #' + String(messageId) + ' 的审核，全班现在可见。';
+      var ok = await refresh();
+      setNotice(ok ? done : done + ' 但列表刷新失败，请点击“刷新列表”重试。', 'ok');
+    } catch (e) {
+      btn.disabled = false;
+      setNotice(failText('通过审核', e), 'err');
+    }
+  }
+
+  async function remove(messageId, btn) {
+    if (!window.confirm('确定删除留言 #' + String(messageId) + ' 吗？删除后无法恢复。')) return;
+    btn.disabled = true;
+    try {
+      var res = await aisep.command('deleteMessage', { messageId: messageId });
+      if (!res || res.status !== 'ok') throw new Error('unexpected');
+      var done = '已删除留言 #' + String(messageId) + '。';
+      var ok = await refresh();
+      setNotice(ok ? done : done + ' 但列表刷新失败，请点击“刷新列表”重试。', 'ok');
+    } catch (e) {
+      btn.disabled = false;
+      setNotice(failText('删除留言', e), 'err');
+    }
+  }
+
+  postBtn.addEventListener('click', function () { post(); });
+  refreshBtn.addEventListener('click', async function () {
+    var ok = await refresh();
+    if (ok) setNotice('列表已刷新。', 'ok');
+  });
+
+  async function boot() {
+    if (typeof aisep === 'undefined' || !aisep) {
+      setNotice('页面没有连接到服务，请刷新本页重试。', 'err');
+      composeHintEl.hidden = false;
+      noListEl.hidden = false;
+      return;
+    }
+    try {
+      var caps = await aisep.caps();
+      var cmds = (caps && caps.commands) ? caps.commands : [];
+      var qs = (caps && caps.queries) ? caps.queries : [];
+      for (var i = 0; i < cmds.length; i++) {
+        var c = cmds[i];
+        if (!c || !isAllowed(c.availability)) continue;
+        if (c.id === 'postMessage') can.post = true;
+        else if (c.id === 'approveMessage') can.approve = true;
+        else if (c.id === 'deleteMessage') can.del = true;
+      }
+      for (var j = 0; j < qs.length; j++) {
+        var q = qs[j];
+        if (q && q.id === 'messages' && isAllowed(q.availability)) can.list = true;
+      }
+    } catch (e) {
+      setNotice('读取可用功能失败，请刷新本页重试。', 'err');
+      return;
+    }
+
+    composeEl.hidden = !can.post;
+    composeHintEl.hidden = can.post;
+    headerRowEl.hidden = !can.list;
+    listWrapEl.hidden = !can.list;
+    noListEl.hidden = can.list;
+
+    if (can.list) await refresh();
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

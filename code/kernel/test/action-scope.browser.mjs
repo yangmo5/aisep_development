@@ -85,6 +85,13 @@ function check(name, body) {
   });
 }
 
+check('a numeric text input is submitted as its declared integer and read back by the original page',async t=>{
+  const page=scenario(t,{controls:'<input type="text" inputmode="numeric" name="qty">',
+    send:`{qty:form.querySelector('input').value}`,compare:['qty']});
+  assert.equal((await page.run()).passed,true);
+  assert.deepEqual(page.rows().map(r=>r.qty),[7]);
+});
+
 check('a late input in the active form is awaited even when another form already has the same name',async t=>{
   const page=scenario(t,{
     other:'<form data-aisep-command="create"><input name="qty" value="2"></form>', controls:'<input name="unrelated">',

@@ -64,11 +64,39 @@
   }
   window.addEventListener('click', capture, true);
   window.addEventListener('keydown', capture, true);
+  // Native form controls yield strings. Only the input signature already
+  // returned to this page determines the conversion. The kernel checks the
+  // resulting request, including unrecognised fields and invalid values.
+  let signatures = new Map();
+  function formInput(id, input) {
+    const fields = signatures.get(id);
+    if (!fields || !input || typeof input !== 'object' || Array.isArray(input)) return input;
+    const typed = { ...input };
+    for (const [key, type] of fields) {
+      if (!Object.hasOwn(typed, key) || typeof typed[key] !== 'string') continue;
+      const value = typed[key];
+      if (type === 'boolean' && (value === 'true' || value === 'false')) typed[key] = value === 'true';
+      if ((type === 'integer' || type.startsWith('ref(')) && /^-?\d+$/u.test(value) && Number.isSafeInteger(Number(value))) {
+        typed[key] = Number(value);
+      }
+    }
+    return typed;
+  }
   window.aisep = Object.freeze({
-    caps: () => request('caps'),
-    query: (id, params = {}) => request('query', id, params),
+    async caps() {
+      const caps = await request('caps');
+      signatures = new Map(caps.commands.map(op => [op.id, op.input.map(f => [f.id, f.type])]));
+      return caps;
+    },
+    query(id, params = {}) {
+      // Do not turn an absent optional filter into the literal text "undefined".
+      // An invalid record key must still be rejected rather than fetching a list.
+      if (params == null || typeof params !== 'object' || Symbol.iterator in params) return request('query', id, params);
+      const entries = Object.entries(params).filter(([key,v]) => v != null || key === 'id' || key === '_id');
+      return request('query', id, Object.fromEntries(entries));
+    },
     async command(id, input = {}) {
-      const value = await request('command', id, input);
+      const value = await request('command', id, formInput(id, input));
       for (const fn of listeners) queueMicrotask(() => fn());
       return value;
     },

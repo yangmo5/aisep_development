@@ -144,7 +144,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (!active) fail('NO_TRIAL');
     return prototypePage(active.html, undefined, `<script>(${trialFormAgent})();(${locateTrialAgent})();</script>`);
   }
-  function action({ method, session: key, actor, id, input, entity, confirmed, requestId, hash, number }) {
+  function action({ method, session: key, actor, id, input, entity, read, confirmed, requestId, hash, number }) {
     checkSession(key);
     const current = working();
     if (!current) fail('NO_TRIAL');
@@ -199,15 +199,25 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     }
     if (method !== 'select' || !Number.isSafeInteger(id)) fail('TARGET');
     for (const q of spec.contract.queries.filter(q => q.entity === entity)) {
-      const row = kernel.query(q.id, identity, {}, { id }).rows?.find(r => r._id === id);
+      // A scoped selection cannot fall through to another, broader query.
+      // Decode it like the original page read, then check this actor anew.
+      let scope;
+      if (read!==undefined) {
+        if (q.id!==read?.query) continue;
+        let args;
+        try { args=queryArgs(q,new URLSearchParams(read.input)); } catch { fail('TARGET'); }
+        if (args.id!==undefined && args.id!==id) fail('TARGET');
+        scope={query:q.id,input:{...args.input}};
+      }
+      const row = kernel.query(q.id, identity, scope?.input ?? {}, { id }).rows?.find(r => r._id === id);
       if (row) {
         // Only after an authorized read, pin the server's identity and revision. Never
         // send hidden columns or presenter text to the generation model.
         using db=new DatabaseSync(draft?.change.filename ?? file,{readOnly:true});
         const stamp=db.prepare(`SELECT _createdAt, _rev FROM "${q.entity}" WHERE _id=?`).get(id);
         if (!stamp) fail('TARGET');
-        const binding=digest({actor,entity,id,stamp,version:basis(spec),reset:state.resetId});
-        return {actor,session,entity,id,binding,revision:spec.number,quote:`${entity} #${id}${recordExcerpt(spec.contract,entity,row)}`};
+        const binding=digest({actor,entity,id,stamp,version:basis(spec),reset:state.resetId,scope});
+        return {actor,session,entity,id,binding,...(scope && {read:scope}),revision:spec.number,quote:`${entity} #${id}${recordExcerpt(spec.contract,entity,row)}`};
       }
     }
     fail('TARGET');
@@ -226,7 +236,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     // clears decisions and a replacement card gets its own id and hash.
     const last = state.decisions && state.turns.findLast(t=>t.result.intake || t.result.clarification);
     const turn = { requestId, intent, createdAt: new Date().toISOString(), text: body.text ?? '', result: {} };
-    let resume, text = turn.text, reference = body.reference;
+    let resume, text = turn.text, reference = body.reference, pendingRead;
     if (body.answers || intent.startsWith('confirm-')) {
       const card = last?.result?.intake ?? last?.result?.clarification;
       const { answers } = body;
@@ -240,14 +250,15 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       const replies = turn.answers.map(a => a.text);
       resume = { decisions: state.decisions, replies, answer: replies.join('\n') };
       text = last.text;
-      reference = last.reference;
+      reference = last.reference && {...last.reference,read:state.pendingRead};
     }
     if (typeof text !== 'string' || !text.trim()) fail('TEXT_REQUIRED');
     if (reference) {
       // Only the server's previously saved question can outlive the iframe session.
       // Recheck the same role's visibility, version and physical record before reuse.
       const restore = resume && reference.binding;
-      const selected=action({ ...reference, method:'select', ...(restore && {session}) });
+      const {read,...selected}=action({ ...reference, method:'select', ...(restore && {session}) });
+      pendingRead=read;
       if (reference.binding && reference.binding!==selected.binding) fail('STALE_REFERENCE');
       turn.reference=selected;
     }
@@ -297,6 +308,9 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         turn.status = 'clarification';
         turn.result = await cardFor(requestId, generated.decisions, current, text, ask);
         const presented = turn.result.intake ?? turn.result.clarification;
+        // Only an open card needs a private read context across restarts.
+        // Keep filters out of the public transcript and the authoring prompt.
+        state.pendingRead=pendingRead;
         // Ordinal replies refer to the choices in the order the person saw.
         state.decisions = presented.questions.map((q,i) => ({...generated.decisions[i],
           options:q.options.map(o=>o.text),reason:q.recommendation.reason}));
@@ -335,6 +349,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           turn.result.message = '改动已生成，可在右侧试用并决定是否采用。';
         }
         delete state.decisions;
+        delete state.pendingRead;
         if (resume && last.result.intake) last.result.intake.confirmedByRequestId = requestId;
       }
       return finish();

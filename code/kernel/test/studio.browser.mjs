@@ -397,3 +397,59 @@ for (const edit of ['before-retry','while-waiting','unchanged']) test(`${edit} c
     assert.equal(await input.inputValue(),draft);await page.reload();await page.getByTestId('studio-intake-card').waitFor();await restored(input,draft);
   } finally {finish.resolve();}
 });
+
+test('an actual filtered read can be quoted by keyboard and pointer, without submitting the row action or leaking the filter',async t=>{
+  let chromium;
+  try {({chromium}=createRequire(import.meta.url)('playwright'));} catch {return t.skip('Playwright not on NODE_PATH');}
+  const {openKernel}=await import('../runtime/runtime.mjs'),{startTrial}=await import('../gen/change.mjs');
+  const {join}=await import('node:path'),{mkdirSync}=await import('node:fs');
+  const calls=[];
+  const app=createApp({dataRoot:dirname(tempFile(t)),newTrialBackend:'kernel',engine:'v2',loadEnv:false,modelClient:{async chat(turns){
+    calls.push(JSON.parse(turns.at(-1).content));
+    return {content:JSON.stringify({feedback:'answer',reply:'这是你选的那条记录。'}),usage:{total_tokens:3}};
+  }}});
+  await app.listen();t.after(()=>app.close());
+  const {project}=await fetch(app.baseUrl+'/api/projects',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:'筛选后选择'})}).then(r=>r.json());
+  const dir=join(app.store.projectDir(project.id),'kernel');mkdirSync(dir,{recursive:true});
+  const filename=join(dir,'working.sqlite');
+  const contract=JSON.parse(readFileSync(new URL('fixtures/board/L0.json',import.meta.url)));
+  contract.scenarios=[];
+  const [q]=contract.queries;
+  q.input=[{id:'n',type:'integer',required:true},{id:'category',type:'text',required:true}];
+  q.where=['and',['gte',['row','_id'],['input','n']],['eq',['row','_createdBy'],['actor.id']]];
+  {
+    using db=openKernel(contract,{filename});
+    for(const [role,body] of [[1,'首条'],[1,'同名记录'],[1,'同名记录'],[2,'另一人的结果']]){
+      assert.equal(db.command('post',{id:`guest-${role}`,roles:['guest']},{body}).status,'ok');
+    }
+  }
+  const html=sample.replace("query('feed')", "query('feed',new URLSearchParams([['n','2'],['category','saved private term']]))");
+  startTrial(filename,{contract,html});
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || (process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined)});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(5200);
+  const errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));
+  page.on('request',r=>{if(r.url().endsWith('/kernel') && r.method()==='POST' && r.postDataJSON().method==='command')writes.push(r.postDataJSON().id);});
+  const frame=page.frameLocator('iframe[data-kernel-frame]'),pick=page.getByTestId('kernel-select');
+  const chip=page.locator('#studio-trial-reference'),actor=page.getByTestId('kernel-actor');
+  const row=id=>frame.locator(`[data-aisep-id="${id}"] button`);
+  try {
+    await page.goto(`${app.baseUrl}/?project=${project.id}&lang=zh-CN`);
+    await row(3).waitFor();assert.equal(await frame.locator('li').count(),2);
+    await pick.click();await row(3).press('Enter');await chip.getByText(/3.*同名记录/).waitFor();
+    assert.equal(calls.length,0);assert.deepEqual(writes,[]);
+    await actor.selectOption('guest-2');await row(4).waitFor();assert.equal(await chip.innerText(),'');
+    assert.equal(await frame.locator('li').count(),1);
+    await pick.click();await row(4).click();await chip.getByText(/4.*另一人的结果/).waitFor();
+    await page.reload();await row(4).waitFor();assert.equal(await chip.innerText(),'');
+    await actor.selectOption('guest-1');await row(2).waitFor();await pick.click();await row(2).click();
+    await chip.getByText(/2.*同名记录/).waitFor();
+    const input=page.locator('#hci-conversation-form textarea[name=message]');await input.fill('这条记录可以做什么？');await input.press('Enter');
+    await page.getByText('这是你选的那条记录。',{exact:true}).waitFor();
+    assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert.equal(calls.length,1);
+    assert.deepEqual(calls[0].selection,{entity:'message',id:2});
+    const transcript=await fetch(`${app.baseUrl}/api/projects/${project.id}/requirement-space/conversation`).then(r=>r.json());
+    assert.doesNotMatch(JSON.stringify([transcript,calls[0]]),/saved private term/);
+    assert.equal(transcript.turns.at(-1).reference.id,2);
+  } catch(e){t.diagnostic(JSON.stringify(errors));t.diagnostic((await page.locator('body').innerText()).slice(-720));throw e;}
+});

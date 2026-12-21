@@ -34,6 +34,10 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   const zh = tr(true,false), stored = `aisep.kernel.actor.${project}`;
   const drafts = trialDrafts(project,kernel,sessionStorage);
   const labels = (preview ?? current).labels;
+  // Match a visible row to an actual successful read from this iframe. Keep
+  // only parameters, never a second copy of the business records.
+  const filtered=new Map((preview ?? current).contract.queries.filter(q=>q.input?.length).map(q=>[q.id,q.entity]));
+  const readFor=new Map();
   const term = (group, id) => (zh && (labels?.[group]?.[id] || current.labels?.[group]?.[id])) || label(id, zh);
   const titleFor = id => {
     const role = id.slice(0,-2);
@@ -65,6 +69,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     locator.reset();
     toggle(false);
     setReference(null);
+    readFor.clear();
     frame?.remove();
     frame = node('iframe');
     frame.dataset.kernelFrame = session;
@@ -93,7 +98,8 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       toggle(false);
       if (!entity) return;
       try {
-        const ref = await request('select', { entity, id });
+        const read=readFor.get(`${entity}:${id}`);
+        const ref = await request('select', { entity, id, ...(read && {read}) });
         if (active()) setReference({ ...ref, quote: recordLabel(ref, zh, labels) });
       } catch (e) { if (active()) notice.textContent = e.message; }
       return;
@@ -104,6 +110,10 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     try {
       const committed = method === 'command' && drafts.submit(owner,id,input);
       const value = await request(method, { id, input, requestId: crypto.randomUUID() });
+      if (active() && method==='query' && value.status==='ok' && filtered.has(id)) {
+        const read={query:id,input};
+        for(const row of value.rows) if(Number.isSafeInteger(row._id)) readFor.set(`${filtered.get(id)}:${row._id}`,read);
+      }
       if (committed && value.status === 'ok') {
         const keys = committed();
         if (active()) {

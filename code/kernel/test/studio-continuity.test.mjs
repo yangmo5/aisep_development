@@ -101,3 +101,58 @@ test('a non-transport stop still blocks the next request and is not cleared by a
   }
   assert.equal(calls,1);
 });
+
+function filteredProject(t,{extra=false}={}) {
+  const test=subject(t,[card,offline()]),app=test.open();
+  const filename=join(test.dir,'kernel','working.sqlite');
+  const contract=example(),q=contract.queries[0];
+  contract.entities[0].fields.push({id:'privateText',type:'text',default:'not projected'});
+  contract.commands[0].modifies.push('item.privateText');
+  q.fields=['_id','qty'];
+  q.input=[{id:'minQty',type:'integer',required:true},{id:'active',type:'boolean',required:true},{id:'category',type:'text',required:true}];
+  q.where=['and',q.where,['gte',['row','qty'],['input','minQty']],['eq',['row','active'],['input','active']]];
+  if(extra)contract.queries.push({...q,id:'public',where:true,input:[],fields:['_id']});
+  openKernel(contract,{filename}).close();
+  startTrial(filename,{contract,html:'<html><head></head><body></body></html>'});
+  const action=(method,fields={})=>app.action({method,session:app.view().kernel.session,actor:'member-1',...fields});
+  for (const qty of [3,7])assert.equal(action('command',{id:'create',input:{qty}}).status,'ok');
+  const read={query:'own',input:[['minQty','5'],['active','true'],['category','private search term']]};
+  const selection={read,entity:'item',id:2};
+  return {...test,app,action,read,selection};
+}
+
+test('a quote rechecks exactly the query and filter that displayed it, even alongside a broader projection',t=>{
+  for(const extra of [false,true]) {
+    const {action,read,selection,calls}=filteredProject(t,{extra});
+    assert.deepEqual(action('query',{id:read.query,input:read.input}).rows,[{_id:2,qty:7}]);
+    const ref=action('select',selection);
+    assert.equal(ref.quote,'item #2 · 7');
+    assert.ok(ref.binding);
+    for(const wrong of [{id:1},{actor:'member-2'},{actor:'viewer-1'},
+      {read:{...read,query:'unknown'}},{read:{...read,input:[...read.input,['_id','1']]}},
+      {read:{...read,input:[...read.input,['active','false']]}},{read:{...read,input:[]}},
+      {read:{...read,input:[...read.input,['_id',2],['_id',2]]}},
+    ])assert.throws(()=>action('select',{...selection,...wrong}),{code:'TARGET'});
+    assert.equal(calls.length,0);
+  }
+});
+
+test('a question keeps a filtered reference through restart without leaking the search text into chat or model context',async t=>{
+  const {action,read,selection,app,open,calls}=filteredProject(t);
+  const reference=action('select',selection);
+  const changed={...reference,read:{...read,input:[...read.input,['minQty','2']]}};
+  await assert.rejects(app.submit({requestId:'wrong',text:'update',reference:changed}),{code:'STALE_REFERENCE'});
+  assert.equal(calls.length,0);
+  const {result:{clarification}}=await app.submit({requestId:'ask',text:'update',reference});
+  assert.doesNotMatch(JSON.stringify(app.turns()),/private search term|not projected/);
+  assert.deepEqual(calls[0].selection,{entity:'item',id:2});
+  app.close();const after=open();
+  const reply={requestId:'after',intent:'confirm-feedback',feedbackRequestId:'ask',questionnaireHash:clarification.questionnaireHash,answers:[{questionId:'q0',text:'本人'}]};
+  await assert.rejects(after.submit(reply),{code:'MODEL_ERROR'});
+  assert.deepEqual(calls[1].selection,calls[0].selection);
+  assert.doesNotMatch(JSON.stringify(calls),/private search term/);
+  assert.doesNotMatch(JSON.stringify(after.turns()),/private search term|not projected/);
+  after.action({method:'reset',session:after.view().kernel.session,confirmed:true});
+  await assert.rejects(after.submit({...reply,requestId:'reset'}),{code:'TARGET'});
+  assert.equal(calls.length,2);
+});

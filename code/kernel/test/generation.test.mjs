@@ -355,3 +355,16 @@ test('user-requested questions come first in either dialect without forcing a fi
   }
   assert.doesNotMatch(uiPrompt,/600–900/u);
 });
+
+test('both authors cover unresolved handoffs and reversals without inventing a default questionnaire',()=>{
+  for(const prompt of [contractPrompt,thinPrompt]) {
+    assert.match(prompt,/发起.{0,30}处理.{0,30}撤销/u);
+    assert.match(prompt,/同一题.{0,50}分别/u);
+    assert.match(prompt,/未要求.{0,50}不.{0,10}增加/u);
+    assert.match(prompt,/已明确.{0,25}不.{0,10}问/u);
+  }
+  const example=contractPrompt.split('\n').find(line=>line.startsWith('示例输出 {"decisions":'));
+  const [action]=JSON.parse(example.slice('示例输出 '.length)).decisions;
+  assert.match(action.text,/登记.*归还/);
+  assert.ok(action.options.every(option=>/登记/.test(option) && /归还/.test(option)));
+});

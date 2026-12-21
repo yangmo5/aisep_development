@@ -14,6 +14,9 @@ test('project understanding follows role-specific conditions, effects and actual
   assert.match(find('teacher', 'post').result, /已发布/);
   assert.match(find('student', 'post').result, /待审/);
   assert.ok(find('teacher', 'post').changed);
+  const perRole = ruleRows({ contract, changes }, true, { contract:previous });
+  assert.equal(perRole.find(r => r.id === 'post' && r.role === 'student').changed, false);
+  assert.equal(perRole.find(r => r.id === 'post' && r.role === 'teacher').changed, true);
   assert.ok(!find('student', 'remove').changed);
   assert.match(find('student', 'remove').condition, /本人/);
   assert.match(find('student', 'feed').condition, /已发布.*或.*本人/);

@@ -53,6 +53,12 @@ function expression(value, role, zh) {
       const conditions = parts.filter(p => p !== !any);
       return conditions.length ? conditions.join(any ? word(' 或 ',' or ') : word(' 且 ',' and ')) : !any;
     }
+    case 'eq':
+      if (args[0]?.[0] === 'row' && args[0][1] === '_createdBy' && args[1]?.[0] === 'actor.id') return word('本人创建','Created by me');
+      return `${a} = ${b}`;
+    case 'gt':
+      if (args[0]?.[0] === 'len' && b === 0) return expression(args[0][1], role, zh) + word('非空',' is not empty');
+      return `${a} > ${b}`;
     case 'len': return word(`${a}长度`,`length of ${a}`);
     case 'count': case 'exists': case 'sum': {
       const verb = zh ? { count:'数量', exists:'存在', sum:'合计' }[op] : op;
@@ -63,7 +69,8 @@ function expression(value, role, zh) {
   }
 }
 
-export function ruleRows({ contract, changes = [] }, zh = true) {
+export function ruleRows({ contract, changes = [] }, zh = true, previous) {
+  const prior = previous && ruleRows(previous, zh);
   const word = (cn, en) => zh ? cn : en;
   const rows = [];
   for (const role of contract.roles) {
@@ -88,6 +95,11 @@ export function ruleRows({ contract, changes = [] }, zh = true) {
         changed: changes.some(c => c.group === group && c.id === rule.id), sources: rule.sources });
     }
   }
+  // A shared operation can change for just one role. Only highlight changed projections.
+  if (prior) for (const row of rows) {
+    const old = prior.find(r => r.role === row.role && r.id === row.id);
+    if (old && old.action === row.action && old.result === row.result && old.condition === row.condition) row.changed = false;
+  }
   return rows;
 }
 
@@ -103,11 +115,15 @@ export function understanding(spec, tr, old, preview = false) {
   const heading = tr('项目理解','Project understanding') + ' · ' + (preview ? tr('预览','Preview') : `V${spec.number}`);
   panel.setAttribute('aria-label', heading);
   panel.append(node('h3', heading));
-  const rows = ruleRows(spec, zh), previous = old ? ruleRows(old, zh) : [];
+  const rows = ruleRows(spec, zh, old), previous = old ? ruleRows(old, zh) : [];
   const changes = [];
   for (const row of rows) {
     const before = previous.find(r => r.role === row.role && r.id === row.id);
-    if (row.changed && before && before.result !== row.result) changes.push(`${label(row.role, zh)} · ${row.action} — ${before.result} → ${row.result}`);
+    if (!row.changed || !before) continue;
+    const delta = [];
+    if (before.condition !== row.condition) delta.push(`${before.condition} → ${row.condition}`);
+    if (before.result !== row.result) delta.push(`${before.result} → ${row.result}`);
+    if (delta.length) changes.push(`${label(row.role, zh)} · ${row.action} — ${delta.join(' · ')}`);
   }
   const changed = spec.changes.map(c => ({added:tr('新增','Added '), removed:tr('移除','Removed '), changed:tr('调整','Changed ')}[c.kind] + label(c.id, zh)));
   if (changed.length) panel.append(node('p', tr('本轮变化','Changes') + ' · ' + (changes.length ? changes : changed).join('、'), 'kernel-changes'));

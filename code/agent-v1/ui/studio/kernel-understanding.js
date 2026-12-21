@@ -24,9 +24,20 @@ function term(labels, group, key, zh, fallback) {
     ? text.trim() : fallback;
 }
 export function recordLabel(reference, zh, labels) {
-  const { quote, entity } = reference;
-  if (!zh || !entity || !quote?.startsWith(`${entity} #`)) return quote;
-  return term(labels, 'entities', entity, zh, label(entity,zh)) + quote.slice(entity.length);
+  const { entity, id, command, query } = reference ?? {};
+  const quote=typeof reference?.quote==='string' ? reference.quote : '';
+  if (entity) {
+    const name=term(labels,'entities',entity,zh,zh ? label(entity,true) : entity);
+    if (!quote) return name+(id==null ? '' : ` #${id}`);
+    return zh && quote.startsWith(`${entity} #`) ? name+quote.slice(entity.length) : quote;
+  }
+  for (const [group,key] of [['commands',command],['queries',query]]) {
+    if (typeof key!=='string' || !key.trim()) continue;
+    const fallback=zh && Object.hasOwn(legacyActions,key) ? legacyActions[key] : key;
+    const name=term(labels,group,key,zh,fallback);
+    return quote.startsWith(`${key} · `) ? name+quote.slice(key.length) : name;
+  }
+  return quote;
 }
 export function kernelReply(turn, kernel, tr) {
   if (!kernel || turn.status !== 'note') return;
@@ -486,7 +497,7 @@ function disagreementPanel(check, view) {
   return warning;
 }
 
-function ruleItem(row, before, contract, view) {
+function ruleItem(row, before, contract, view, chat) {
   const {word,zh} = view;
   const item=node('div',null,'kernel-rule'+(row.changed?' changed':''));
   const toggle=node('button');
@@ -522,7 +533,22 @@ function ruleItem(row, before, contract, view) {
   const quotes=new Set((contract.sources ?? []).filter(s=>row.sources?.includes(s.id)).map(s=>s.text));
   for (const text of quotes) evidence.append(node('p',word('依据','Source')+' · '+text,'kernel-source'));
   if (!evidence.children.length) evidence.append(node('p',word('暂无其他依据','No additional sources')));
-  item.append(toggle,evidence);
+  item.append(toggle);
+  if (chat?.onLocate && (row.group==='commands' || row.group==='queries')) {
+    const {group,id,role}=row;
+    const locate=node('button','⌖','kernel-locate');
+    locate.type='button';
+    locate.dataset.kernelLocate=`${group}.${id}`;
+    const title=word(`在原型中定位「${row.roleName} · ${row.action}」`,`Locate ${row.roleName} · ${row.action} in the prototype`);
+    locate.setAttribute('aria-label',title);
+    locate.setAttribute('title',title);
+    const follow=()=>chat.onLocate?.({group,id,role});
+    locate.addEventListener('click',follow);
+    chat.disconnect.push(()=>locate.removeEventListener('click',follow));
+    item.className+=' locatable';
+    item.append(locate);
+  }
+  item.append(evidence);
   return item;
 }
 
@@ -579,7 +605,12 @@ function sharedConstraint(rule,view,changed) {
     briefCondition:is(rule.check,'not') && is(rule.check[1],'exists') ? '' : compactCheck(rule.check,view),sources:rule.sources,changed};
 }
 
+// History, export review and standalone rule panels never hold a live prototype callback.
 export function understanding(spec, tr, old, preview = false, {history=false, review=false} = {}) {
+  return buildCard(spec,tr,old,preview,history || review);
+}
+
+function buildCard(spec,tr,old,preview,expandRoles,chat) {
   const zh=tr(true,false), view=vocabulary(spec,zh), {contract,verification:check}=spec;
   const panel=node('section',null,'kernel-summary');
   const heading=tr('项目理解','Project understanding')+' · '+(preview ? tr('预览','Preview') : `V${spec.number}`);
@@ -619,7 +650,7 @@ export function understanding(spec, tr, old, preview = false, {history=false, re
   const hasChanges=entries.some(e=>e.row.changed);
   const rest=[];
   for (const {row,before} of entries) {
-    const item=ruleItem(row,before,contract,view);
+    const item=ruleItem(row,before,contract,view,chat);
     if (hasChanges && !row.changed) rest.push(item);
     else host().append(item);
   }
@@ -629,7 +660,7 @@ export function understanding(spec, tr, old, preview = false, {history=false, re
     host().append(other);
   }
   panel.append(list);
-  if (multi) panel.append(roleTable(contract,rows,view,history || review));
+  if (multi) panel.append(roleTable(contract,rows,view,expandRoles));
   const details=node('details',null,'kernel-sources');
   details.append(node('summary',tr('查看规则依据','View sources')));
   for (const {scenario,step,expected,actual,unchanged} of differences) {
@@ -644,8 +675,7 @@ export function understanding(spec, tr, old, preview = false, {history=false, re
 }
 
 // A role switch only changes row emphasis. The prototype owns the selected identity and its lifecycle.
-const stopReflecting = new WeakMap();
-function reflectIdentity(log, panel, actors) {
+function reflectIdentity(chat, panel, actors) {
   const select=document.querySelector('[data-testid="kernel-actor"]');
   if (!select || !actors) return;
   const reflect=()=>{
@@ -657,40 +687,57 @@ function reflectIdentity(log, panel, actors) {
   };
   reflect();
   select.addEventListener('change',reflect);
-  stopReflecting.set(log,()=>select.removeEventListener('change',reflect));
+  chat.disconnect.push(()=>select.removeEventListener('change',reflect));
 }
 
-// Conversation rendering detaches the old turn nodes before this callback. Read their final open
-// state, including a manual close, and never carry it across unrelated requests with the same V number.
-const previousHistory = new WeakMap();
-export function renderKernelSummary(log, kernel, tr) {
+const summaries=new WeakMap();
+export function releaseKernelSummary(log) {
+  const chat=summaries.get(log);
+  if (!chat) return;
+  summaries.delete(log);
+  chat.onLocate=undefined;
+  for (const disconnect of chat.disconnect) disconnect();
+  chat.panel.remove();
+  for (const detail of chat.history.values()) detail.remove();
+}
+
+export function renderKernelSummary(log, kernel, tr, onLocate) {
   const active = kernel.preview ?? kernel.current;
   const existing = log.querySelector('[data-kernel-current]');
-  const prior=previousHistory.get(log) ?? new Map();
-  if (active && existing && existing.dataset.kernelCurrent === kernel.session && existing.lang === tr('zh','en') &&
-    existing === log.lastElementChild && [...prior.values()].every(detail=>log.contains(detail))) return;
-  stopReflecting.get(log)?.();
-  stopReflecting.delete(log);
-  previousHistory.delete(log);
-  for (const entry of log.querySelectorAll('[data-kernel-history],[data-kernel-current]')) entry.remove();
+  const previous=summaries.get(log);
+  const locate=typeof onLocate==='function' ? onLocate : undefined;
+  const revision=active && JSON.stringify([!!kernel.preview,active.number,active.request]);
+  if (active && existing && previous?.panel===existing && previous.revision===revision && existing.dataset.kernelCurrent===kernel.session &&
+    existing.lang===tr('zh','en') && existing===log.lastElementChild && !!previous.onLocate===!!locate &&
+    [...previous.history.values()].every(detail=>log.contains(detail))) {
+    previous.onLocate=locate;
+    return;
+  }
+  // Conversation rendering may have already detached the turns. Preserve their final open state
+  // when this same revision is re-rendered, and forget it when the project is released.
+  const prior=previous?.history;
+  releaseKernelSummary(log);
   if (!active) return;
   const history = [...kernel.history, ...(kernel.preview ? [kernel.current] : [])];
-  const next=new Map();
-  previousHistory.set(log,next);
+  const chat={revision,history:new Map(),onLocate:locate,disconnect:[]};
   for (const [i, spec] of history.entries()) {
     const detail = node('details', null, 'kernel-history');
     detail.dataset.kernelHistory = String(spec.number);
     const key=JSON.stringify([spec.request ?? kernel.session,spec.number]);
-    detail.open = prior.get(key)?.open ?? false;
-    next.set(key,detail);
+    detail.open = prior?.get(key)?.open ?? false;
+    chat.history.set(key,detail);
     detail.append(node('summary', tr(`项目理解 V${spec.number} · 只读对比`, `Project understanding V${spec.number} · Read only`)),
       understanding(spec,tr,history[i-1],false,{history:true}));
     const owner = document.getElementById(`turn-${spec.request}`);
     (owner && log.contains(owner) ? owner : log).append(detail);
   }
-  const panel = understanding(active, tr, history.at(-1), !!kernel.preview);
+  const panel=buildCard(active,tr,history.at(-1),!!kernel.preview,false,chat);
+  chat.panel=panel;
+  summaries.set(log,chat);
   panel.dataset.kernelCurrent = kernel.session;
   panel.lang = tr('zh','en');
   log.append(panel);
-  queueMicrotask(()=>{ if (log.contains(panel)) reflectIdentity(log,panel,kernel.actors); });
+  queueMicrotask(()=>{
+    if (summaries.get(log)===chat && log.contains(panel)) reflectIdentity(chat,panel,kernel.actors);
+  });
 }

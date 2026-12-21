@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { lowerFormula } from '../gen/formula.mjs';
 import { diffRules } from '../gen/change.mjs';
-import { ruleRows, recordLabel, understanding, renderKernelSummary } from '../../agent-v1/ui/studio/kernel-understanding.js';
+import { ruleRows, recordLabel, understanding, renderKernelSummary, releaseKernelSummary } from '../../agent-v1/ui/studio/kernel-understanding.js';
 
 const zh = (cn,en) => cn;
 const en = (cn,english) => english;
@@ -568,4 +568,136 @@ test('the export review and read-only history show the role table immediately wh
     assert.equal(tables[0].parent.open,expanded);
     assert.equal(panel.visible.includes('可见范围'),expanded);
   }
+});
+
+test('references name an operation only without an entity and keep record text intact in both languages',()=>{
+  const terms={...labels,commands:{add:'登记（A）'},queries:{mine:'我的登记 2.0'}};
+  assert.equal(recordLabel({command:'add'},true,terms),'登记（A）');
+  assert.equal(recordLabel({query:'mine',quote:'mine'},true,terms),'我的登记 2.0');
+  assert.equal(recordLabel({command:'add'},false,terms),'add');
+  assert.equal(recordLabel({query:'mine'},false,terms),'mine');
+  assert.equal(recordLabel({query:'recentItems'},true,terms),'recentItems');
+  assert.equal(recordLabel({command:'add',quote:'add · 原话 add'},true,terms),'登记（A） · 原话 add');
+  const ref={entity:'entry',command:'add',query:'mine',quote:'entry #7 · add · mine'};
+  assert.equal(recordLabel(ref,true,terms),'登记项 #7 · add · mine');
+  assert.equal(recordLabel(ref,false,terms),ref.quote);
+  assert.equal(recordLabel({entity:'entry',command:'add',id:7},true,terms),'登记项 #7');
+  for(const unknown of [{},{query:undefined},{command:3},{query:' '},{command:null,quote:null}]) {
+    assert.equal(recordLabel(unknown,true,terms),'');
+  }
+});
+
+const locators=panel=>panel.querySelectorAll('[data-kernel-locate]');
+
+test('locating uses an independent native button per role and only an explicit click reaches the prototype',async t=>{
+  const doc=dom(t), log=doc.add('div'), select=doc.add('select');
+  select.dataset.testid='kernel-actor'; select.value='first';
+  const current=editExample(), calls=[];
+  current.contract.invariants=[{id:'limit',check:['lte',['count','entry',true],20],sources:['s']}];
+  const kernel={session:'active',current,history:[],actors:[{id:'first',roles:['writer']},{id:'second',roles:['observer']}]};
+  renderKernelSummary(log,kernel,zh,ref=>calls.push(ref));
+  await Promise.resolve();
+  const panel=log.querySelector('[data-kernel-current]');
+  const buttons=locators(panel);
+  assert.deepEqual(buttons.map(b=>b.dataset.kernelLocate),['commands.add','queries.mine','commands.add']);
+  const [write,query,other]=buttons;
+  for (const button of buttons) {
+    assert.equal(button.tagName,'button');
+    assert.equal(button.type,'button');
+    assert.equal(button.parent.tagName,'div');
+    assert.equal(button.attributes.title,button.attributes['aria-label']);
+    assert.match(button.attributes.title,/定位.*(?:撰写人|旁观者).*(?:调整|我的登记)/);
+  }
+  const toggle=write.parent.children.find(el=>'aria-expanded' in el.attributes);
+  toggle.listeners.click();
+  select.value='second'; select.listeners.change();
+  assert.deepEqual(calls,[]);
+  assert.equal(panel.querySelectorAll('[data-kernel-role]').find(r=>r.attributes['aria-current']==='true').dataset.kernelRole,'observer');
+  other.listeners.click(); query.listeners.click(); write.listeners.click();
+  assert.deepEqual(calls,[{group:'commands',id:'add',role:'observer'},{group:'queries',id:'mine',role:'writer'},
+    {group:'commands',id:'add',role:'writer'}]);
+  assert.equal(toggle.attributes['aria-expanded'],'true');
+  toggle.listeners.click();
+  assert.equal(calls.length,3);
+});
+
+test('only the active chat card has locators, including preview and never history, review or detached versions',async t=>{
+  const doc=dom(t), log=doc.add('div'), calls=[];
+  const old={...specimen(),number:1,request:'old'},current={...specimen(),request:'current'};
+  const kernel={session:'v2',current,history:[old]};
+  const onLocate=ref=>calls.push(ref);
+  renderKernelSummary(log,kernel,zh);
+  assert.equal(locators(log).length,0);
+  renderKernelSummary(log,kernel,zh,onLocate);
+  const [retired]=locators(log);
+  assert.ok(retired);
+  kernel.preview={...specimen(),request:'preview'};
+  kernel.preview.contract.commands[0].id='amend';
+  kernel.preview.changes=diffRules(current,kernel.preview);
+  kernel.session='preview';
+  renderKernelSummary(log,kernel,en,onLocate);
+  await Promise.resolve();
+  assert.equal(log.querySelectorAll('[data-kernel-history]').length,2);
+  for (const history of log.querySelectorAll('[data-kernel-history]')) assert.equal(locators(history).length,0);
+  for(const options of [{onLocate},{review:true,onLocate},{history:true,onLocate}]) {
+    assert.equal(locators(understanding(current,zh,old,false,options)).length,0);
+  }
+  const buttons=locators(log);
+  assert.deepEqual(buttons.map(e=>e.dataset.kernelLocate),['commands.amend','queries.mine']);
+  assert.match(buttons[0].attributes['aria-label'],/Locate.*writer.*amend/);
+  retired.listeners.click?.();
+  assert.deepEqual(calls,[]);
+  buttons[0].listeners.click();
+  assert.deepEqual(calls,[{group:'commands',id:'amend',role:'writer'}]);
+  renderKernelSummary(log,kernel,en);
+  assert.equal(locators(log).length,0);
+});
+
+test('a replacement callback keeps disclosures open and release clears identity, location and history state',async t=>{
+  const doc=dom(t), log=doc.add('div'), select=doc.add('select');
+  select.dataset.testid='kernel-actor'; select.value='first';
+  const kernel={session:'s',current:specimen(),history:[{...specimen(),number:1,request:'first'}],actors:[{id:'first',roles:['writer']}]};
+  const calls=[];
+  renderKernelSummary(log,kernel,zh,()=>calls.push('stale'));
+  releaseKernelSummary(log);
+  await Promise.resolve();
+  assert.equal(select.listeners.change,undefined);
+  renderKernelSummary(log,kernel,zh,()=>calls.push('old'));
+  await Promise.resolve();
+  const [button]=locators(log), toggle=button.parent.children.find(el=>'aria-expanded' in el.attributes);
+  toggle.listeners.click();
+  log.querySelector('[data-kernel-history]').open=true;
+  renderKernelSummary(log,kernel,zh,()=>calls.push('new'));
+  assert.equal(locators(log)[0],button);
+  assert.equal(toggle.attributes['aria-expanded'],'true');
+  button.listeners.click();
+  assert.deepEqual(calls,['new']);
+  assert.equal(typeof select.listeners.change,'function');
+  releaseKernelSummary(log);
+  releaseKernelSummary(log);
+  assert.equal(select.listeners.change,undefined);
+  assert.equal(button.listeners.click,undefined);
+  renderKernelSummary(log,kernel,zh,()=>calls.push('fresh'));
+  assert.equal(log.querySelector('[data-kernel-history]').open,false);
+  locators(log)[0].listeners.click();
+  assert.deepEqual(calls,['new','fresh']);
+  releaseKernelSummary(log);
+});
+
+test('a working version replaced by a preview in the same render session cannot retain old targets',t=>{
+  const log=dom(t).add('div'), calls=[], locate=ref=>calls.push(ref);
+  const kernel={session:'persistent',current:{...specimen(),request:'current'},history:[]};
+  renderKernelSummary(log,kernel,zh,locate);
+  const initial=locators(log)[0];
+  kernel.preview={...specimen(),request:'candidate'};
+  kernel.preview.contract.commands[0].id='revise';
+  kernel.preview.changes=diffRules(kernel.current,kernel.preview);
+  renderKernelSummary(log,kernel,zh,locate);
+  assert.equal(locators(log)[0].dataset.kernelLocate,'commands.revise');
+  initial.listeners.click?.();
+  assert.deepEqual(calls,[]);
+  delete kernel.preview;
+  renderKernelSummary(log,kernel,zh,locate);
+  assert.equal(locators(log)[0].dataset.kernelLocate,'commands.add');
+  releaseKernelSummary(log);
 });

@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { generateContract, generateUi } from '../gen/pipeline.mjs';
+import { verificationSummary } from '../gen/expectation.mjs';
 import { createMeter } from '../gen/usage.mjs';
 import { bind } from './bind.mjs';
 import { verify } from './checks.mjs';
@@ -44,17 +45,18 @@ export async function runLadder({ out, suite = 'board', to = 'L2', client, smoke
     try {
       const change = level.checks.some(step => step.preview) ? beginChange({ dir, level, prior }) : undefined;
       if (change) detail.checks = change.initial;
-      const generated = await generateContract({ dir, ask, text: level.say, previous, selection: change?.selection,
+      const generated = await generateContract({ dir, ask, text: level.say, previous, sources:prior?.verification?.sources, selection: change?.selection,
         answer: questions => { detail.questions = questions.length; return level.answer; } });
       const { contract, extern, externDir, decisions, attempts } = generated;
       detail.contractAttempts = attempts;
+      detail.verification = verificationSummary(generated.verification);
       detail.contractAccepted = true;
       if (contract.gaps.length) fail('GAPS');
       if (level.topics?.length && !decisions.length) fail('MISSING_QUESTION');
       const ui = await generateUi({ dir, ask, contract, externDir, inspect, previous: change && prior });
       detail.uiAttempts = ui.attempts;
       const binding = await bind({ dir, ask, level, contract, externDir, decisions, controls: ui.controls });
-      const context = { dir, level, contract, extern, externDir, binding, uiFile: ui.uiFile, html: ui.html, saved: new Map() };
+      const context = { dir, level, contract, verification:generated.verification, extern, externDir, binding, uiFile: ui.uiFile, html: ui.html, saved: new Map() };
       detail.checks = change ? change.verify(context) : verify(context);
       if (change && detail.checks.passed !== detail.checks.total) fail('CHECK_FAILED');
       if (change) context.trial = change.trial;

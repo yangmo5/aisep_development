@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readJsonFile, writeJsonAtomic } from '../store.mjs';
 import { generateContract, generateUi, materialize } from '../../../kernel/gen/pipeline.mjs';
 import { exportApplication } from '../../../kernel/export/index.mjs';
+import { verificationSummary } from '../../../kernel/gen/expectation.mjs';
 import { createMeter } from '../../../kernel/gen/usage.mjs';
 import { diffRules, previewChange, startTrial, version } from '../../../kernel/gen/change.mjs';
 import { openKernel } from '../../../kernel/runtime/runtime.mjs';
@@ -36,6 +37,25 @@ export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
   let meter, draft, busy = false, session = randomUUID();
   const working = () => existsSync(file) ? version(file) : null;
   const externDir = spec => materialize(join(root, 'sources', digest(spec.contract)), spec.contract, spec.extern);
+  // Pre-K9 projects have no saved verification. Recover only adopted turns from the conversation.
+  function adoptedSources(current) {
+    if (!current) return [];
+    if (current.verification) return current.verification.sources;
+    const sources = [];
+    for (let n = 1; n <= current.number; n++) {
+      const request = version(file, n).request;
+      const turn = state.turns.find(t => request ? t.requestId === request : t.initial);
+      if (!turn) continue;
+      if (!turn.answers) sources.push({ text:turn.text });
+      else {
+        const owner = state.turns.find(t => t.requestId === (turn.intakeRequestId ?? turn.feedbackRequestId));
+        const card = owner.result.intake ?? owner.result.clarification;
+        sources.push({ text:owner.text }, ...card.questions.map(q => ({ text:q.text })),
+          { text:turn.answers.map(a => a.text).join('\n') });
+      }
+    }
+    return sources;
+  }
   function openPreview(current) {
     if (!state.candidate || current.number !== state.candidate.base) fail('STALE_BASE');
     const { spec } = state.candidate;
@@ -53,7 +73,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
         const { number, contract } = spec;
         const changes = last ? diffRules(last, spec).map(({ group, id, kind }) => ({ group, id, kind })) : [];
         last = spec;
-        return { number, request, contract, changes };
+        return { number, request, contract, changes, verification:verificationSummary(spec.verification) };
       }
       const requestOf = v => v.request ?? state.turns.find(r => r.initial)?.requestId;
       for (let n = 1; n < current.number; n++) {
@@ -173,7 +193,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
       const dir = join(root, randomUUID());
       mkdirSync(dir);
       const ask = meter.forLevel(requestId);
-      const generated = await generateContract({ ask, text, previous: current && { contract: current.contract, extern: current.extern }, selection, resume, dir });
+      const generated = await generateContract({ ask, text, sources:adoptedSources(current), previous: current && { contract: current.contract, extern: current.extern }, selection, resume, dir });
       if (!generated.contract) {
         state.decisions = generated.decisions;
         turn.status = 'clarification';
@@ -182,7 +202,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
         const { contract, extern, externDir } = generated;
         if (contract.gaps.length) fail('GAPS');
         const { html } = await generateUi({ ask, contract, dir, externDir, inspect, previous: current });
-        const spec = { contract, extern, html, selection };
+        const spec = { contract, extern, html, selection, verification:generated.verification };
+        turn.result.verification = verificationSummary(spec.verification);
         if (!current) {
           const pending = join(dir, 'initial.sqlite');
           openKernel(contract, { filename: pending, externDir }).close();

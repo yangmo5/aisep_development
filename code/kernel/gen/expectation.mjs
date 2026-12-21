@@ -108,6 +108,12 @@ function observe({ contract, externDir }, plan, dir, attempt) {
   return { aligned:!disagreements.length, passedIds, disagreements };
 }
 
+export function verificationSummary(verification) {
+  if (!verification) return undefined;
+  const { aligned, passedIds, scenarios, disagreements, revisionError } = verification;
+  return { aligned, passed:passedIds.length, total:scenarios.length, disagreements, ...(revisionError && { revisionError }) };
+}
+
 export async function verifyExpectations({ ask, dir, candidate, sources, revise }) {
   const input = publicInput(candidate.contract, sources);
   save(dir, 'expectation-input.json', input);

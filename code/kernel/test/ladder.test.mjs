@@ -21,18 +21,18 @@ test('one project evolves across L0–L2, preserving the previous contract but i
   assert.deepEqual(summary.levels.map(l => l.questions), [1,0,0]);
   assert.deepEqual(summary.levels.map(l => l.checks.passed), [6,9,17]);
   assert.deepEqual(summary.levels.map(l => l.contractAccepted), [true,true,true]);
-  assert.equal(summary.usage.product.calls, 7);
+  assert.equal(summary.usage.product.calls, 10);
   assert.equal(summary.usage.binding.calls, 3);
-  assert.equal(summary.usage.tokens, 1000);
+  assert.equal(summary.usage.tokens, 1300);
   assert.equal(read(opts.out, 'summary.json').highest, 'L2');
   assert.equal(read(opts.out, 'L2/bindings.json').query.id, 'browse');
   assert.equal(read(opts.out, 'L2/checks.json').filter(c => c.step.by === 'b' && c.step.detail && c.passed).length, 7);
-  assert.equal(readFileSync(join(opts.out, 'usage.jsonl'), 'utf8').trim().split('\n').length, 10);
+  assert.equal(readFileSync(join(opts.out, 'usage.jsonl'), 'utf8').trim().split('\n').length, 13);
   const calls = opts.client.calls;
   assert.deepEqual(calls[0].data, { text: levels[0].say });
   assert.equal(calls[1].data.answer, levels[0].answer);
-  assert.deepEqual(calls[4].data.previous.contract, read(opts.out, 'L0/contract.json'));
-  assert.deepEqual(calls[7].data.previous.contract, read(opts.out, 'L1/contract.json'));
+  assert.deepEqual(calls[5].data.previous.contract, read(opts.out, 'L0/contract.json'));
+  assert.deepEqual(calls[9].data.previous.contract, read(opts.out, 'L1/contract.json'));
   for (const {stage, data} of calls) {
     if (stage === 'binding') {
       assert.ok(data.caps && data.checks);
@@ -55,8 +55,8 @@ test('a card revision consumes the shared product budget and never counts as a c
     assert.equal(log[1].group, 'product');
     assert.equal(log[1].retry, 1);
     assert.equal(report.usage.product.retries, 1);
-    assert.equal(report.usage.product.calls, corrected ? 4 : 2);
-    assert.equal(report.usage.product.tokens, corrected ? 400 : 200);
+    assert.equal(report.usage.product.calls, corrected ? 5 : 2);
+    assert.equal(report.usage.product.tokens, corrected ? 500 : 200);
     assert.equal(report.usage.binding.calls, corrected ? 1 : 0);
     assert.equal(report.levels[0].contractAccepted, corrected ? true : null);
     assert.equal(assess([report]).attempted, corrected ? 1 : 0);
@@ -203,10 +203,12 @@ test('L3 uses the selected V1 record, reuses UI, discards on the copy and adopts
   assert.equal(result.highest, 'L3', JSON.stringify(result.levels.at(-1)));
   assert.deepEqual(result.levels.map(l => l.checks.passed), [6,9,17,41]);
   assert.equal(result.levels[3].uiAttempts, 0);
-  assert.equal(result.usage.product.calls, 8);
+  assert.equal(result.usage.product.calls, 12);
   assert.equal(result.usage.binding.calls, 4);
   const calls = opts.client.calls.filter(c => c.level === 'L3');
-  assert.deepEqual(calls.map(c => c.stage), ['contract', 'binding']);
+  assert.deepEqual(calls.map(c => c.stage), ['contract', 'expectation', 'binding']);
+  assert.deepEqual(calls[1].data.sources.map(s=>s.text),[levels[0].say, '谁能发，谁能看？', levels[0].answer, ...levels.slice(1).map(l=>l.say)]);
+  assert.equal(result.levels[3].verification.aligned,true);
   assert.deepEqual(calls[0].data.selection, { entity: 'message', id: 4 });
   assert.equal(calls[0].data.text, levels[3].say);
   assert.equal(calls[0].data.checks, undefined);
@@ -243,5 +245,5 @@ test('L3 adds a UI call when a query is added', async t => {
   const result = await runLadder({ ...opts, to: 'L3' });
   assert.equal(result.highest, 'L3');
   assert.equal(result.levels[3].uiAttempts, 1);
-  assert.equal(result.usage.product.calls, 9);
+  assert.equal(result.usage.product.calls, 13);
 });

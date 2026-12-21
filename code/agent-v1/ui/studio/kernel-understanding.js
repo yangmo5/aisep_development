@@ -109,12 +109,42 @@ const node = (tag, text, cls) => {
   if (text != null) el.textContent = text;
   return el;
 };
+function disagreementPanel(check, tr) {
+  const zh = tr(true,false);
+  const warning = node('section', null, 'kernel-changes');
+  warning.dataset.kernelDisagreements = '';
+  warning.append(node('strong',tr('规则未对齐','Unresolved rules') + ' · ' +
+    tr(`独立验收通过 ${check.passed}/${check.total} 项`, `${check.passed}/${check.total} independent cases passed`)));
+  const quotes = new Set(check.disagreements.flatMap(d => d.sources));
+  for (const quote of quotes) warning.append(node('p', quote));
+  const details = node('details');
+  details.append(node('summary', tr('核对预期与实测','Compare expected and observed results')));
+  function outcome(value) {
+    if (value.rows) return value.rows.length ? value.rows.map(row => Object.entries(row)
+      .map(([k,v]) => `${label(k,zh)} ${v}`).join(' · ')).join(' / ') : tr('无可见记录','No visible records');
+    if (value.code) return tr('拒绝或失败','Rejected or failed') + ` (${value.code})`;
+    if (value.status === 'ok') return tr('成功','Succeeded') + ` #${value.id}`;
+    return tr('载入初始记录','Load initial records');
+  }
+  for (const item of check.disagreements) {
+    const actor = item.actor ? `${item.actor.roles.map(r => label(r,zh)).join('/')} ${item.actor.id}` : '';
+    const action = item.query ? tr('查看','Read ') + label(item.query,zh) : label(item.command ?? '',zh);
+    const step = item.step ? tr(`第 ${item.step} 步`, `Step ${item.step}`) : tr('初始状态','Initial state');
+    details.append(node('strong',`${item.scenario} · ${step} · ${actor} ${action}`),
+      node('p',tr('预期','Expected') + ' · ' + outcome(item.expected)),
+      node('p',tr('实测','Observed') + ' · ' + outcome(item.actual)));
+  }
+  warning.append(details);
+  return warning;
+}
+
 export function understanding(spec, tr, old, preview = false) {
   const zh = tr(true,false);
   const panel = node('section', null, 'kernel-summary');
   const heading = tr('项目理解','Project understanding') + ' · ' + (preview ? tr('预览','Preview') : `V${spec.number}`);
   panel.setAttribute('aria-label', heading);
   panel.append(node('h3', heading));
+  if (spec.verification?.aligned === false) panel.append(disagreementPanel(spec.verification, tr));
   const rows = ruleRows(spec, zh, old), previous = old ? ruleRows(old, zh) : [];
   const changes = [];
   for (const row of rows) {

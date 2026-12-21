@@ -57,9 +57,9 @@ for (const scenario of ['normal', 'transport failure', 'reflected settings']) {
     const usage = read(join(out, 'usage.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
     if (scenario === 'normal') {
       assert.equal(report.stop, 'BINDING_INVALID');
-      assert.equal(usage.length, 4);
+      assert.equal(usage.length, 5);
       const json = ['json_object', undefined, 32768];
-      assert.deepEqual(formats, [json, json, [undefined, 'low', 32768], json]);
+      assert.deepEqual(formats, [json, json, json, [undefined, 'low', 32768], json]);
       for (const [index, call] of usage.entries()) {
         assert.ok(call.output);
         assert.equal(read(join(out, call.output), 'utf8'), replies[index]);

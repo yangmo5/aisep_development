@@ -1,3 +1,4 @@
+import { exampleExpectations } from './expectation-simulation.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -21,6 +22,7 @@ function simulate(suite, mutate) {
     queries: [{ id: 'loans', field: 'title' }],
   };
   function reply(data) {
+    if (data.sources) return JSON.stringify(exampleExpectations(data));
     if (data.caps) return JSON.stringify({ ...binding, button: '提交', ambiguous: [] });
     if (data.contract) return '<html><head></head><body></body></html>';
     const spec = read(new URL(repair ? './fixtures/repair/contract.json' : '../gen/library.json', import.meta.url));
@@ -64,7 +66,7 @@ for (const suite of ['repair', 'signup']) {
     assert.equal(result.highest, 'L1', JSON.stringify(result.levels));
     assert.deepEqual(result.levels.map(l => l.checks.passed), suite === 'repair' ? [19, 35] : [10, 30]);
     assert.deepEqual(result.levels.map(l => l.uiAttempts), [1, 0]);
-    const calls = opts.client.calls.filter(d => !d.caps);
+    const calls = opts.client.calls.filter(d => !d.caps && !d.sources);
     assert.deepEqual(calls[0], { text: levels[0].say });
     assert.ok(calls.every(d => !d.checks && !d.answer));
     assert.equal(calls[2].selection.id, suite === 'repair' ? 1 : 2);

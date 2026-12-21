@@ -1,0 +1,192 @@
+这是为您准备的班级留言板HTML代码，包含发布留言、查看列表和删除自己留言的交互界面。
+```html
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>班级留言板</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:#f4f6f8;color:#1f2933;line-height:1.6}
+main{max-width:720px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:#667085;font-size:13px;margin:0 0 18px}
+.card{background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:16px;margin-bottom:16px}
+label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
+textarea{width:100%;min-height:84px;padding:10px;border:1px solid #cbd2d9;border-radius:8px;font:inherit;resize:vertical}
+textarea:focus{outline:2px solid #2f6fed;outline-offset:1px;border-color:#2f6fed}
+button{cursor:pointer;border:none;border-radius:8px;padding:9px 16px;font:inherit;font-weight:600}
+#post{background:#2f6fed;color:#fff;margin-top:10px}
+#post:hover{background:#2559c4}
+.del{background:#fff;color:#b42318;border:1px solid #f0b4ae;padding:5px 12px;font-size:13px;flex:none}
+.del:hover{background:#fef3f2}
+.status{border-radius:8px;padding:10px 12px;font-size:14px;margin:0 0 16px;border:1px solid}
+.status.info{background:#eff6ff;border-color:#b7d4fb;color:#1e4e8c}
+.status.ok{background:#eefaf1;border-color:#a9dfba;color:#186a3b}
+.status.err{background:#fef3f2;border-color:#f3b9b3;color:#a32217}
+h2{font-size:15px;margin:0 0 12px;color:#475467}
+ul{list-style:none;margin:0;padding:0}
+li{border-top:1px solid #eef0f3;padding:12px 0;display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+li:first-child{border-top:none;padding-top:0}
+.msg-text{margin:0;white-space:pre-wrap;word-break:break-word;flex:1}
+.empty{color:#8a94a6;font-size:14px;margin:0}
+</style>
+</head>
+<body>
+<main>
+  <h1>班级留言板</h1>
+  <p class="sub">班级成员发布的留言，所有人立即可见；只能删除自己发布的留言。</p>
+
+  <section class="card" id="compose" hidden>
+    <label for="text">留言内容</label>
+    <textarea id="text" name="text" placeholder="写下你的留言…"></textarea>
+    <button type="button" id="post">发布留言</button>
+  </section>
+
+  <p class="status" id="status" role="status" hidden></p>
+
+  <section class="card">
+    <h2>全部留言</h2>
+    <p class="empty" id="empty" hidden>还没有留言。</p>
+    <ul id="list"></ul>
+  </section>
+</main>
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id);};
+  var canPost=false, canDelete=false;
+
+  var ERR={
+    ROLE:'当前身份无权执行此操作（只有班级成员可以发言）。',
+    GUARD:'操作被规则拒绝（只能删除自己发布的留言，且留言内容不能为空）。',
+    TARGET:'目标留言不存在，可能已被删除。',
+    TYPE:'输入类型不正确。'
+  };
+  function describe(e){
+    var c=(e&&(e.code||e.message))||'';
+    var k=String(c).toUpperCase();
+    return ERR[k]||('操作失败（'+(c||'未知错误')+'）。');
+  }
+  function setStatus(text,kind){
+    var el=$('status');
+    el.textContent=text;
+    el.className='status '+(kind||'info');
+    el.hidden=false;
+  }
+  function available(c){
+    var a=c&&c.availability;
+    if(a===undefined||a===null)return true;
+    if(typeof a==='boolean')return a;
+    if(typeof a==='string')return a!=='unavailable'&&a!=='denied'&&a!=='false';
+    if(typeof a==='object'){
+      if('available' in a)return !!a.available;
+      if('ok' in a)return !!a.ok;
+      if('enabled' in a)return !!a.enabled;
+    }
+    return true;
+  }
+
+  function render(rows){
+    var list=$('list');
+    list.textContent='';
+    rows.forEach(function(row){
+      var li=document.createElement('li');
+      li.dataset.aisepEntity='message';
+      li.dataset.aisepId=String(row._id);
+      var p=document.createElement('p');
+      p.className='msg-text';
+      p.textContent=row.text;
+      li.appendChild(p);
+      if(canDelete){
+        var btn=document.createElement('button');
+        btn.type='button';
+        btn.className='del';
+        btn.textContent='删除这条留言';
+        var mid=row._id;
+        btn.addEventListener('click',function(){doDelete(mid);});
+        li.appendChild(btn);
+      }
+      list.appendChild(li);
+    });
+    $('empty').hidden=rows.length>0;
+  }
+
+  async function loadMessages(){
+    try{
+      var res=await aisep.query('messages', {});
+      render((res&&res.rows)||[]);
+    }catch(e){
+      $('list').textContent='';
+      $('empty').hidden=true;
+      setStatus('无法读取留言：'+describe(e)+' 请确认你已以班级成员身份进入，然后刷新页面重试。','err');
+    }
+  }
+
+  async function doDelete(id){
+    try{
+      await aisep.command('deleteMessage', {messageId:id});
+      setStatus('已删除该留言。','ok');
+    }catch(e){
+      setStatus('删除失败：'+describe(e)+' 请刷新页面查看最新留言后重试。','err');
+    }
+    await loadMessages();
+  }
+
+  async function init(){
+    var caps;
+    try{
+      caps=await aisep.caps();
+    }catch(e){
+      setStatus('无法获取可用操作：'+describe(e)+' 请刷新页面重试。','err');
+      return;
+    }
+    var cmds=(caps&&caps.commands)||[];
+    var qs=(caps&&caps.queries)||[];
+    var post=null, del=null, q=null;
+    cmds.forEach(function(c){
+      if(c.id==='postMessage')post=c;
+      if(c.id==='deleteMessage')del=c;
+    });
+    qs.forEach(function(c){ if(c.id==='messages')q=c; });
+
+    canPost=!!post&&available(post);
+    canDelete=!!del&&available(del);
+    $('compose').hidden=!canPost;
+    if(!canPost){
+      setStatus('当前身份不能发布留言（只有班级成员可以发言），你仍可查看下方留言。','info');
+    }
+    if(!q){
+      setStatus('当前身份无法查看留言列表。','info');
+      return;
+    }
+    await loadMessages();
+  }
+
+  $('post').addEventListener('click', async function(){
+    var input=$('text');
+    try{
+      await aisep.command('postMessage', {text:input.value});
+      input.value='';
+      setStatus('留言已发布，所有人立即可见。','ok');
+    }catch(e){
+      setStatus('发布失败：'+describe(e)+' 你输入的内容已保留，请修改后重试。','err');
+    }
+    await loadMessages();
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>
+```
+### 留言板核心功能与限制
+
+- **发布留言**：班级成员在文本框输入内容后点击“发布留言”，新留言会立即出现在列表顶部。
+- **查看列表**：所有班级成员都能看到全部留言，每条留言只显示正文内容，没有多余装饰。
+- **删除控制**：每条留言右侧都有“删除这条留言”按钮，但只有留言作者本人能成功删除，其他人尝试删除会被规则拒绝并看到提示。
+- **规则反馈**：身份不足、内容为空、留言不存在等情况会显示中文错误提示，保留您已输入的内容，方便修改后重试。
+---
+
+**优化建议：** 如果班级实际人数较多，可以调整留言列表的展示顺序或增加滚动加载，避免一次性显示过多内容。

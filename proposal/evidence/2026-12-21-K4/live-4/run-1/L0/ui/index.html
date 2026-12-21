@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>留言板</title>
+<style>
+  :root{color-scheme:light}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.6 system-ui,"Segoe UI","Microsoft YaHei",sans-serif;background:#f4f6f8;color:#1f2933}
+  main{max-width:640px;margin:0 auto;padding:24px 16px 48px}
+  h1{font-size:20px;margin:0 0 16px}
+  h2{font-size:15px;margin:0 0 10px;color:#52606d;font-weight:600}
+  .card{background:#fff;border:1px solid #dde3e8;border-radius:8px;padding:16px;margin-bottom:20px}
+  label{display:block;font-size:13px;color:#3e4c59;margin-bottom:6px}
+  input[type=text]{width:100%;padding:9px 10px;font:inherit;border:1px solid #cbd2d9;border-radius:6px;background:#fff}
+  input[type=text]:focus{outline:2px solid #2f80ed;outline-offset:1px;border-color:#2f80ed}
+  button{margin-top:12px;padding:9px 18px;font:inherit;font-weight:600;color:#fff;background:#2f80ed;border:0;border-radius:6px;cursor:pointer}
+  button:hover{background:#1c6dd0}
+  button:disabled{background:#9aa5b1;cursor:not-allowed}
+  .err{margin:10px 0 0;font-size:13px;color:#b42318;min-height:0}
+  .hint{margin:10px 0 0;font-size:13px;color:#7b8794}
+  ul{list-style:none;margin:0;padding:0}
+  li{background:#fff;border:1px solid #dde3e8;border-radius:8px;padding:12px 14px;margin-bottom:10px;white-space:pre-wrap;word-break:break-word}
+  .empty{background:#fff;border:1px dashed #cbd2d9;border-radius:8px;padding:18px;text-align:center;color:#7b8794}
+</style>
+</head>
+<body>
+<main>
+  <h1>留言板</h1>
+
+  <section class="card" id="compose" hidden>
+    <label for="text">留言内容</label>
+    <input type="text" id="text" name="text" autocomplete="off" placeholder="写下你想说的话">
+    <button type="button" id="submit">发布留言</button>
+    <p class="err" id="err" role="alert"></p>
+  </section>
+
+  <section>
+    <h2>全部留言</h2>
+    <ul id="list"></ul>
+    <p class="empty" id="empty" hidden>还没有留言，发布第一条吧。</p>
+  </section>
+</main>
+
+<script>
+(function () {
+  var composeEl = document.getElementById('compose');
+  var inputEl = document.getElementById('text');
+  var btnEl = document.getElementById('submit');
+  var errEl = document.getElementById('err');
+  var listEl = document.getElementById('list');
+  var emptyEl = document.getElementById('empty');
+
+  function showError(text) {
+    errEl.textContent = text;
+  }
+
+  async function load() {
+    var result;
+    try {
+      result = await aisep.query('messages', {});
+    } catch (e) {
+      listEl.textContent = '';
+      emptyEl.hidden = true;
+      showError('留言加载失败，请稍后刷新页面重试。');
+      return;
+    }
+    listEl.textContent = '';
+    var rows = result && result.rows ? result.rows : [];
+    if (rows.length === 0) {
+      emptyEl.hidden = false;
+      return;
+    }
+    emptyEl.hidden = true;
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var li = document.createElement('li');
+      li.dataset.aisepEntity = 'message';
+      li.dataset.aisepId = String(row._id);
+      li.textContent = row.text;
+      listEl.appendChild(li);
+    }
+  }
+
+  async function setup() {
+    try {
+      var caps = await aisep.caps();
+      var commands = caps && caps.commands ? caps.commands : [];
+      var found = null;
+      for (var i = 0; i < commands.length; i++) {
+        if (commands[i].id === 'postMessage') { found = commands[i]; break; }
+      }
+      if (found && found.availability !== 'unavailable') {
+        composeEl.hidden = false;
+      }
+    } catch (e) {
+      composeEl.hidden = true;
+    }
+    await load();
+  }
+
+  btnEl.addEventListener('click', async function () {
+    showError('');
+    btnEl.disabled = true;
+    try {
+      await aisep.command('postMessage', { text: inputEl.value });
+      inputEl.value = '';
+      await load();
+      inputEl.focus();
+    } catch (e) {
+      var code = e && e.code ? e.code : 'ERROR';
+      if (code === 'GUARD') {
+        showError('留言内容不能为空。请填写文字后再次点击“发布留言”。');
+      } else {
+        showError('发布未成功（' + code + '）。你的内容已保留，请检查后重试。');
+      }
+      inputEl.focus();
+    } finally {
+      btnEl.disabled = false;
+    }
+  });
+
+  setup();
+})();
+</script>
+</body>
+</html>

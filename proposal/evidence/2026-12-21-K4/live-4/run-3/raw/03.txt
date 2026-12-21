@@ -1,0 +1,167 @@
+这是一份可直接运行的 HTML 文档，实现了一个轻量留言板：任何人发布的内容会立即出现在列表中，并带有基本的输入校验与状态提示。
+```html
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>留言板</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#1c2430;background:#f4f6f8}
+main{max-width:680px;margin:0 auto;padding:32px 20px 56px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{margin:0 0 20px;color:#6b7684;font-size:13px}
+section{background:#fff;border:1px solid #e2e6ea;border-radius:10px;padding:18px;margin-bottom:16px}
+h2{font-size:15px;margin:0 0 12px;display:flex;justify-content:space-between;align-items:center}
+h2 span{color:#6b7684;font-weight:400;font-size:13px}
+label{display:block;font-size:13px;color:#40505f;margin-bottom:6px}
+textarea{width:100%;min-height:82px;padding:10px 12px;font:inherit;border:1px solid #cdd5dd;border-radius:8px;resize:vertical}
+textarea:focus{outline:2px solid #2b6cb0;outline-offset:-1px;border-color:#2b6cb0}
+button{margin-top:10px;padding:9px 20px;font:inherit;color:#fff;background:#2b6cb0;border:0;border-radius:8px;cursor:pointer}
+button:hover{background:#255a91}
+button:disabled{background:#9fb3c8;cursor:not-allowed}
+#tip{margin:10px 0 0;font-size:13px;min-height:20px;color:#40505f}
+#tip.ok{color:#1f7a45}
+#tip.err{color:#b3261e}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;gap:10px;padding:11px 0;border-top:1px solid #eef1f4;word-break:break-word}
+li:first-child{border-top:0}
+.no{flex:none;min-width:44px;color:#8b96a3;font-size:12px;font-variant-numeric:tabular-nums;padding-top:2px}
+.body{flex:1;white-space:pre-wrap}
+.empty{color:#8b96a3;font-size:13px;margin:0}
+#caps{margin:0;color:#8b96a3;font-size:12px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>留言板</h1>
+<p class="sub">任何人都能发，所有人立即可见。</p>
+
+<section id="compose" hidden>
+  <form id="form">
+    <label for="content">留言内容</label>
+    <textarea id="content" name="content" rows="3" placeholder="写下你的留言…"></textarea>
+    <button type="submit" id="send">发布留言</button>
+  </form>
+</section>
+<p id="tip" role="status" aria-live="polite"></p>
+
+<section>
+  <h2>全部留言 <span id="count"></span></h2>
+  <ul id="list"></ul>
+  <p id="empty" class="empty">暂无留言。</p>
+</section>
+
+<p id="caps"></p>
+</main>
+
+<script>
+(function(){
+  var list=document.getElementById('list'),
+      tip=document.getElementById('tip'),
+      empty=document.getElementById('empty'),
+      count=document.getElementById('count'),
+      compose=document.getElementById('compose'),
+      capsEl=document.getElementById('caps'),
+      form=document.getElementById('form'),
+      ta=document.getElementById('content'),
+      btn=document.getElementById('send'),
+      canPost=false;
+
+  function setTip(msg,kind){ tip.textContent=msg; tip.className=kind||''; }
+  function codeOf(e){ return (e && e.code) ? String(e.code) : 'ERROR'; }
+
+  function render(rows){
+    list.textContent='';
+    empty.hidden = rows.length>0;
+    count.textContent = rows.length ? '(' + rows.length + ')' : '';
+    rows.forEach(function(row){
+      var li=document.createElement('li');
+      li.dataset.aisepEntity='message';
+      li.dataset.aisepId=String(row._id);
+      var no=document.createElement('span');
+      no.className='no';
+      no.textContent='#'+row._id;
+      var body=document.createElement('span');
+      body.className='body';
+      body.textContent=String(row.content);
+      li.appendChild(no);
+      li.appendChild(body);
+      list.appendChild(li);
+    });
+  }
+
+  function refresh(){
+    return aisep.query('messages', {}).then(function(res){
+      if(res && res.status==='ok' && Array.isArray(res.rows)){ render(res.rows); }
+    }).catch(function(e){
+      empty.hidden=false;
+      empty.textContent='留言加载失败（'+codeOf(e)+'），请刷新页面重试。';
+    });
+  }
+
+  function hintFor(e){
+    var c=codeOf(e);
+    if(c==='GUARD'||c==='EMPTY') return '留言内容不能为空，请填写内容后再发布。';
+    if(c==='TYPE') return '输入类型不正确，请填写文本内容后重试。';
+    if(c==='ROLE'||c==='DENIED') return '当前身份无法发布留言。';
+    return '发布失败（'+c+'），请检查内容后重试。';
+  }
+
+  form.addEventListener('submit', function(ev){
+    ev.preventDefault();
+    if(!canPost) return;
+    if(ta.value.length===0){ setTip('留言内容不能为空，请填写内容后再发布。','err'); ta.focus(); return; }
+    btn.disabled=true;
+    setTip('正在发布…','');
+    aisep.command('postMessage', {content: ta.value}).then(function(res){
+      if(res && res.status==='ok'){
+        ta.value='';
+        setTip('发布成功，留言编号 #'+res.id+'。','ok');
+      } else {
+        setTip('发布未成功，请检查内容后重试。','err');
+      }
+      return refresh();
+    }).catch(function(e){
+      setTip(hintFor(e),'err');
+      ta.focus();
+    }).then(function(){ btn.disabled=false; });
+  });
+
+  aisep.caps().then(function(caps){
+    var cmds=(caps&&caps.commands)||[];
+    var qs=(caps&&caps.queries)||[];
+    var cmd=null, i;
+    for(i=0;i<cmds.length;i++){ if(cmds[i].id==='postMessage'){ cmd=cmds[i]; break; } }
+    var av=cmd?cmd.availability:null;
+    canPost = !!cmd && av!==false && av!=='disabled' && av!=='denied' && av!=='unavailable';
+    compose.hidden = !canPost;
+    if(!canPost){ setTip('当前环境不支持发布留言，仅可查看已有留言。','err'); }
+
+    var names=[];
+    for(i=0;i<cmds.length;i++){ names.push('命令 '+cmds[i].id); }
+    for(i=0;i<qs.length;i++){ names.push('查询 '+qs[i].id); }
+    capsEl.textContent = names.length ? '可用操作：' + names.join(' · ') : '';
+    return refresh();
+  }).catch(function(e){
+    setTip('初始化失败（'+codeOf(e)+'），请刷新页面重试。','err');
+    empty.hidden=false;
+    empty.textContent='暂时无法显示留言。';
+  });
+})();
+</script>
+</body>
+</html>
+```
+### 留言板的交互与展示逻辑
+
+页面围绕“发布即见”的流程展开，操作直接、反馈清晰。
+
+- **发布与校验**：表单提交时，若内容为空会先在前端拦截并提示“留言内容不能为空”；非空则调用 `aisep.command('postMessage')` 提交，成功后清空输入框并用编号提示。
+- **列表渲染**：通过 `aisep.query('messages')` 拉取全部留言，按 `_id` 升序显示。每条留言的 `<li>` 都绑定了 `data-aisep-entity="message"` 和 `data-aisep-id`，方便后续定位或扩展。
+- **状态与能力反馈**：页面顶部会根据 `aisep.caps()` 判断是否显示输入区；若命令不可用，则只展示已有留言。提交失败、加载失败等场景都会显示对应错误提示，并保留用户输入。
+---
+
+**优化建议：** 若需调整留言字数限制或修改发布成功后的提示语，可以找到脚本中 `setTip` 调用处的文字内容进行替换。

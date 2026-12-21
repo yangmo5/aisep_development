@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>轻量留言板</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#f4f6f9;color:#1f2937}
+main{max-width:640px;margin:0 auto;padding:26px 16px 48px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:#6b7280;font-size:13px;margin:0 0 18px}
+section{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:14px 16px;margin-bottom:14px}
+label{display:block;font-weight:600;font-size:13px;margin-bottom:6px}
+textarea{width:100%;resize:vertical;min-height:76px;padding:9px 11px;font:inherit;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:inherit}
+textarea:focus{outline:2px solid #bfdbfe;border-color:#3b82f6}
+.row{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+button{font:inherit;font-weight:600;padding:8px 16px;border-radius:8px;border:1px solid #2563eb;background:#2563eb;color:#fff;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+button.ghost{background:#fff;color:#2563eb;border-color:#cbd5e1;font-weight:500;padding:5px 12px;font-size:13px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
+h2{font-size:15px;margin:0}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.item{background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:9px 12px}
+.content{margin:0;white-space:pre-wrap;word-break:break-word}
+.no{display:block;color:#9ca3af;font-size:11px;margin-top:4px}
+.status{min-height:20px;font-size:13px;margin:0 0 12px;color:#6b7280}
+.status.err{color:#b91c1c}
+.status.ok{color:#047857}
+.empty{color:#9ca3af;font-size:13px;margin:6px 0 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>轻量留言板</h1>
+  <p class="sub">任何人都能发布，所有人立即可见。</p>
+
+  <section id="compose" hidden>
+    <label for="content">留言内容</label>
+    <textarea id="content" name="content" rows="3" placeholder="写点什么……"></textarea>
+    <div class="row">
+      <button id="send" type="button">发布留言</button>
+      <span class="hint" id="hint">发布后将立即对所有访客可见。</span>
+    </div>
+  </section>
+
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+
+  <section>
+    <div class="head">
+      <h2>全部留言</h2>
+      <button id="reload" type="button" class="ghost">刷新</button>
+    </div>
+    <ul id="list" class="list"></ul>
+    <p id="empty" class="empty" hidden>还没有留言，来写第一条吧。</p>
+  </section>
+</main>
+
+<script>
+(function () {
+  var compose = document.getElementById('compose');
+  var input = document.getElementById('content');
+  var sendBtn = document.getElementById('send');
+  var reloadBtn = document.getElementById('reload');
+  var list = document.getElementById('list');
+  var empty = document.getElementById('empty');
+  var statusEl = document.getElementById('status');
+  var canPost = false;
+
+  function showStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  function available(cmd) {
+    var a = cmd && cmd.availability;
+    if (a === undefined || a === null) return true;
+    if (typeof a === 'boolean') return a;
+    if (typeof a === 'number') return a > 0;
+    if (typeof a === 'string') {
+      var s = a.toLowerCase();
+      return !(s === 'false' || s === 'none' || s === 'denied' || s === 'disabled' || s === 'unavailable' || s === 'no');
+    }
+    return true;
+  }
+
+  function render(rows) {
+    list.textContent = '';
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i] || {};
+      var li = document.createElement('li');
+      li.className = 'item';
+      li.dataset.aisepEntity = 'message';
+      li.dataset.aisepId = String(row._id);
+
+      var p = document.createElement('p');
+      p.className = 'content';
+      p.textContent = row.content == null ? '' : String(row.content);
+
+      var no = document.createElement('span');
+      no.className = 'no';
+      no.textContent = '#' + String(row._id);
+
+      li.appendChild(p);
+      li.appendChild(no);
+      list.appendChild(li);
+    }
+    empty.hidden = rows.length > 0;
+  }
+
+  async function loadMessages() {
+    try {
+      var res = await aisep.query('messages', {});
+      if (res && res.status === 'ok' && Object.prototype.toString.call(res.rows) === '[object Array]') {
+        render(res.rows);
+      } else {
+        showStatus('读取留言失败，请点击“刷新”重试。', 'err');
+      }
+    } catch (e) {
+      var code = e && e.code ? String(e.code) : 'ERROR';
+      showStatus('读取留言失败（错误码：' + code + '），请点击“刷新”重试。', 'err');
+    }
+  }
+
+  function errorText(code) {
+    if (code === 'GUARD') return '留言内容不能为空。';
+    if (code === 'TYPE') return '内容格式不正确，需为文本。';
+    if (code === 'DENIED' || code === 'FORBIDDEN') return '当前无法发布留言。';
+    return '发布未成功。';
+  }
+
+  async function postMessage() {
+    var value = input.value;
+    sendBtn.disabled = true;
+    try {
+      var res = await aisep.command('postMessage', { content: value });
+      if (res && res.status === 'ok') {
+        input.value = '';
+        showStatus('留言已发布。', 'ok');
+        await loadMessages();
+      } else {
+        showStatus('发布未成功。你输入的内容已保留，请修改后再次点击“发布留言”。', 'err');
+        input.focus();
+      }
+    } catch (e) {
+      var code = e && e.code ? String(e.code) : 'ERROR';
+      showStatus(errorText(code) + '（错误码：' + code + '）你输入的内容已保留，请修改后再次点击“发布留言”。', 'err');
+      input.focus();
+    } finally {
+      sendBtn.disabled = false;
+    }
+  }
+
+  async function init() {
+    sendBtn.addEventListener('click', postMessage);
+    reloadBtn.addEventListener('click', loadMessages);
+
+    var capsError = false;
+    try {
+      var caps = await aisep.caps();
+      var cmds = caps && Object.prototype.toString.call(caps.commands) === '[object Array]' ? caps.commands : [];
+      for (var i = 0; i < cmds.length; i++) {
+        var c = cmds[i];
+        if (c && c.id === 'postMessage' && available(c)) { canPost = true; break; }
+      }
+    } catch (e) {
+      capsError = true;
+    }
+
+    if (canPost) {
+      compose.hidden = false;
+    } else if (capsError) {
+      showStatus('未能读取可用操作，暂时无法发布。请刷新页面重试；留言列表仍可查看。', 'err');
+    } else {
+      showStatus('当前身份不可发布留言，仅可查看。', 'err');
+    }
+
+    await loadMessages();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

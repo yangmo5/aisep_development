@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>班级留言板</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">班级留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<div class="row">
+<input id="content" name="content" placeholder="写下要发到班级留言板的内容">
+<button type="button" class="primary" id="post">发布</button>
+</div>
+<p class="notice" role="status" id="tip" data-tone="info">学生和老师均可发布，留言经老师审核后全班可见；待审留言仅作者本人可见。</p>
+</section>
+<section class="stack-sm">
+<h2>留言板</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="emptyList" hidden>暂无留言</p>
+</section>
+<section class="stack-sm" id="reviewSec" hidden>
+<h2>待审核</h2>
+<ul class="list" id="queue"></ul>
+<p class="empty" id="emptyQueue" hidden>暂无待审留言</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const content=$('content'),tip=$('tip'),list=$('list'),queue=$('queue');
+let commands=[];
+const cmd=id=>commands.find(c=>c.id===id);
+
+async function run(fn,msg){
+ try{await fn();tip.dataset.tone='ok';tip.textContent=msg;}
+ catch(e){tip.dataset.tone='danger';tip.textContent='操作失败（'+(e.code||'ERR')+'），已保留输入，请核对后重试';}
+ await load();
+}
+
+$('post').addEventListener('click',()=>run(async()=>{
+ await aisep.command('post',{content:content.value});
+ content.value='';
+},'已提交，等待老师审核'));
+
+function item(r,actions){
+ const li=document.createElement('li');
+ li.dataset.aisepEntity='message';
+ li.dataset.aisepId=String(r._id);
+ const main=document.createElement('div');
+ main.className='item-main';
+ const t=document.createElement('span');
+ t.className='item-title';
+ t.textContent=r.content;
+ const tag=document.createElement('span');
+ tag.className='tag';
+ tag.textContent=r.approved?'已通过':'待审核';
+ main.append(t,tag);
+ li.append(main);
+ if(actions.length){
+  const box=document.createElement('div');
+  box.className='item-actions';
+  for(const a of actions){
+   const b=document.createElement('button');
+   b.type='button';
+   b.className='compact';
+   b.textContent=a.label;
+   b.addEventListener('click',a.onClick);
+   box.append(b);
+  }
+  li.append(box);
+ }
+ return li;
+}
+
+async function load(){
+ try{
+  const caps=await aisep.caps();
+  commands=caps.commands||[];
+ }catch(e){
+  tip.dataset.tone='danger';
+  tip.textContent='无法读取当前权限，请刷新页面后重试';
+  return;
+ }
+ $('post').disabled=!cmd('post');
+ const del=cmd('deleteMessage'),rev=cmd('review');
+
+ list.replaceChildren();
+ try{
+  const {rows}=await aisep.query('messages',{});
+  for(const r of rows){
+   const acts=[];
+   if(del&&del.ids&&del.ids.includes(r._id)){
+    acts.push({label:'删除',onClick:()=>run(()=>aisep.command('deleteMessage',{messageId:r._id}),'已删除')});
+   }
+   list.append(item(r,acts));
+  }
+  $('emptyList').hidden=rows.length>0;
+  $('emptyList').textContent='暂无留言';
+ }catch(e){
+  $('emptyList').hidden=false;
+  $('emptyList').textContent='当前身份无法查看留言（'+(e.code||'')+'），请联系老师或刷新重试';
+ }
+
+ queue.replaceChildren();
+ if(rev){
+  $('reviewSec').hidden=false;
+  try{
+   const {rows}=await aisep.query('reviewQueue',{});
+   for(const r of rows){
+    const acts=[];
+    if(rev.ids&&rev.ids.includes(r._id)){
+     acts.push({label:'审核通过',onClick:()=>run(()=>aisep.command('review',{messageId:r._id}),'已审核通过，全班可见')});
+    }
+    queue.append(item(r,acts));
+   }
+   $('emptyQueue').hidden=rows.length>0;
+   $('emptyQueue').textContent='暂无待审留言';
+  }catch(e){
+   $('emptyQueue').hidden=false;
+   $('emptyQueue').textContent='当前身份无法查看待审核队列（'+(e.code||'')+'）';
+  }
+ }else{
+  $('reviewSec').hidden=true;
+ }
+}
+
+load();
+</script>
+</body>
+</html>

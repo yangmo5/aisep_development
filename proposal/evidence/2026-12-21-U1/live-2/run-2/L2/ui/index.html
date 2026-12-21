@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>留言板</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">班级留言板</h1></header>
+<main class="stack">
+  <section class="stack-sm">
+    <label for="content">留言内容</label>
+    <div class="row">
+      <input id="content" name="content" type="text" placeholder="写下你的留言">
+      <button type="button" class="primary" id="post">发布</button>
+    </div>
+    <p class="notice" data-tone="info" id="tip">学生和老师的留言都需要老师审核后，全班才能看到。</p>
+  </section>
+  <h2>留言</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),input=$('content'),tip=$('tip'),list=$('list');
+let commands=[];
+function msg(text,tone){tip.dataset.tone=tone||'info';tip.textContent=text;}
+async function run(action,okText){
+  try{await action();msg(okText,'ok');}catch(e){
+    msg('操作失败（'+(e&&e.code?e.code:'未知')+'），已保留输入，请核对后重试。','danger');
+    return;
+  }
+  await load();
+}
+$('post').addEventListener('click',()=>run(async()=>{await aisep.command('postMessage',{content:input.value});input.value='';},'留言已发布，等待老师审核'));
+async function load(){
+  const caps=await aisep.caps();
+  commands=(caps.commands||[]).slice();
+  $('post').disabled=!commands.some(c=>c.id==='postMessage');
+  const approve=commands.find(c=>c.id==='approveMessage');
+  const del=commands.find(c=>c.id==='deleteMessage');
+  let rows=[];
+  try{
+    rows=(await aisep.query('messages',{})).rows||[];
+  }catch(e){
+    msg('读取留言失败（'+(e&&e.code?e.code:'未知')+'），请稍后刷新重试。','danger');
+    return;
+  }
+  list.replaceChildren();
+  if(!rows.length){
+    const p=document.createElement('li');p.className='empty';p.textContent='暂时还没有可见的留言。';
+    list.append(p);return;
+  }
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='message';
+    li.dataset.aisepId=String(r._id);
+    const main=document.createElement('div');main.className='item-main';
+    const title=document.createElement('div');title.className='item-title';title.textContent=r.content;
+    const tag=document.createElement('span');tag.className='tag';
+    tag.textContent=r.approved?'已通过':'待审核';
+    main.append(title,tag);
+    const actions=document.createElement('div');actions.className='item-actions';
+    if(approve&&Array.isArray(approve.ids)&&approve.ids.includes(r._id)&&!r.approved){
+      const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='通过审核';
+      b.addEventListener('click',()=>run(()=>aisep.command('approveMessage',{messageId:r._id}),'已通过审核'));
+      actions.append(b);
+    }
+    if(del&&Array.isArray(del.ids)&&del.ids.includes(r._id)){
+      const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='删除';
+      b.addEventListener('click',()=>run(()=>aisep.command('deleteMessage',{messageId:r._id}),'留言已删除'));
+      actions.append(b);
+    }
+    li.append(main,actions);
+    list.append(li);
+  }
+}
+load();
+</script>
+</body>
+</html>

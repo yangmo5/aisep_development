@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>班级留言板</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">班级留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<div class="row">
+<input id="content" name="content" type="text" placeholder="写下你的留言">
+<button type="button" class="primary" id="post">发布</button>
+</div>
+</section>
+<p role="status" id="tip"></p>
+<h2>全部留言</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),input=$('content'),tip=$('tip'),list=$('list'),postBtn=$('post');
+let commands=[];
+async function load(){
+ commands=await aisep.caps();
+ postBtn.disabled=!commands.some(c=>c.id==='postMessage');
+ const {rows}=await aisep.query('messages',{});
+ list.replaceChildren();
+ if(!rows.length){
+  const li=document.createElement('li');li.className='empty';li.textContent='暂无留言';list.append(li);return;
+ }
+ for(const r of rows){
+  const li=document.createElement('li');
+  li.dataset.aisepEntity='message';
+  li.dataset.aisepId=String(r._id);
+  const main=document.createElement('div');main.className='item-main';
+  const title=document.createElement('div');title.className='item-title';title.textContent=r.content;
+  main.append(title);
+  const actions=document.createElement('div');actions.className='item-actions';
+  const del=commands.find(c=>c.id==='deleteMessage');
+  if(del&&Array.isArray(del.ids)&&del.ids.includes(r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='删除';
+   b.addEventListener('click',()=>run(()=>aisep.command('deleteMessage',{messageId:r._id})));
+   actions.append(b);
+  }
+  li.append(main,actions);
+  list.append(li);
+ }
+}
+async function run(action,clearInput){
+ try{
+  await action();
+  if(clearInput)input.value='';
+  tip.textContent='操作成功';
+  await load();
+ }catch(e){
+  tip.textContent='操作失败（'+(e&&e.code?e.code:'未知')+'），已保留输入。请核对内容或权限后重试';
+ }
+}
+postBtn.addEventListener('click',()=>run(()=>aisep.command('postMessage',{content:input.value}),true));
+load().catch(e=>{tip.textContent='加载失败（'+(e&&e.code?e.code:'未知')+'），请刷新页面重试';});
+</script>
+</body>
+</html>

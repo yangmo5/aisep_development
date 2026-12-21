@@ -1,0 +1,105 @@
+{
+  "version": "rdl-k/1",
+  "roles": ["visitor"],
+  "sources": [
+    {"id": "request", "text": "我想做一个轻量的留言板软件。"},
+    {"id": "answer", "text": "任何人都能发，所有人立即可见。"}
+  ],
+  "entities": [
+    {
+      "id": "message",
+      "fields": [
+        {"id": "content", "type": "text", "required": true}
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "post",
+      "sources": ["request", "answer"],
+      "roles": ["visitor"],
+      "input": [
+        {"id": "content", "type": "text", "required": true}
+      ],
+      "guard": ["gt", ["len", ["input", "content"]], 0],
+      "effects": [
+        {"op": "insert", "entity": "message", "set": {"content": ["input", "content"]}}
+      ],
+      "modifies": ["message.content"],
+      "ensures": [["eq", ["row", "content"], ["input", "content"]]]
+    }
+  ],
+  "queries": [
+    {
+      "id": "messages",
+      "sources": ["request", "answer"],
+      "roles": ["visitor"],
+      "entity": "message",
+      "where": ["gt", ["len", ["row", "content"]], 0],
+      "fields": ["_id", "content"],
+      "order": [{"field": "_id", "direction": "asc"}]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "publicBoard",
+      "sources": ["request", "answer"],
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["visitor"]},
+          "command": "post",
+          "input": {"content": "早上好"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "a2", "roles": ["visitor"]},
+          "command": "post",
+          "input": {"content": "欢迎来访"},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "a2", "roles": ["visitor"]},
+          "query": "messages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "content": "早上好"},
+              {"_id": 2, "content": "欢迎来访"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "a1", "roles": ["visitor"]},
+          "query": "messages",
+          "id": 2,
+          "expect": {"status": "ok", "rows": [{"_id": 2, "content": "欢迎来访"}]}
+        }
+      ]
+    },
+    {
+      "id": "rejections",
+      "sources": ["request", "answer"],
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["visitor"]},
+          "command": "post",
+          "input": {"content": ""},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "post"}
+        },
+        {
+          "actor": {"id": "a2", "roles": ["visitor"]},
+          "command": "post",
+          "input": {"content": 123},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "post"}
+        },
+        {
+          "actor": {"id": "a3", "roles": ["visitor"]},
+          "query": "messages",
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

@@ -1,5 +1,6 @@
 import { compileContract, validValue } from './contract.mjs';
 import { fieldType } from './expression.mjs';
+import { loadExterns, runExtern } from './extern.mjs';
 import { openStorage } from './storage.mjs';
 
 class Rejection extends Error {
@@ -29,20 +30,70 @@ function inputs(op, raw) {
     return [f.id, value];
   }));
 }
-function compare(order) {
+function compare(order, tieBreak = true) {
   return (a, b) => {
     for (const { field, direction } of order) {
       const x = a[field], y = b[field];
       if (x === y) continue;
       return (x === null || (y !== null && x < y) ? -1 : 1) * (direction === 'asc' ? 1 : -1);
     }
-    return a._id - b._id;
+    return tieBreak ? a._id - b._id : 0;
   };
 }
 
-export function openKernel(raw, { filename = ':memory:', scenarioId, now = () => new Date().toISOString() } = {}) {
+function project(q, row) {
+  return Object.fromEntries(q.fields.map(key => [key, row[key]]));
+}
+function requireResult(ok, op) {
+  if (!ok) deny('EXTERN_RESULT', op.id);
+}
+function record(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+// Match against the original rows, never return data supplied by the algorithm.
+function selectedRows(q, visible, result) {
+  requireResult(Array.isArray(result) && result.length <= visible.length, q);
+  const byId = new Map(visible.map(r => [r._id, r]));
+  const ids = Number.isSafeInteger(result[0]);
+  const ordered = compare(q.order ?? [], false);
+  const selected = [];
+  for (const item of result) {
+    let row;
+    if (ids) row = byId.get(item);
+    else {
+      requireResult(record(item) && Object.keys(item).length === q.fields.length, q);
+      const matches = r => q.fields.every(key => Object.hasOwn(item, key) && r[key] === item[key]);
+      row = Object.hasOwn(item, '_id') ? byId.get(item._id) : visible.find(r => byId.has(r._id) && matches(r));
+      requireResult(row && matches(row), q);
+    }
+    requireResult(row && (!selected.length || ordered(selected.at(-1), row) <= 0), q);
+    byId.delete(row._id);
+    selected.push(row);
+  }
+  return selected;
+}
+
+function patchEffect(op, ctx, entities, patch) {
+  requireResult(record(patch) && Object.keys(patch).every(k => ['op', 'entity', 'id', 'set'].includes(k)), op);
+  const { op: action, entity, id, set } = patch;
+  const schema = entities.find(e => e.id === entity);
+  requireResult(schema && ['insert', 'update', 'delete'].includes(action), op);
+  if (action === 'insert') requireResult(!Object.hasOwn(patch, 'id'), op);
+  else requireResult(op.target?.entity === entity && id === ctx.row._id, op);
+  if (action === 'delete') requireResult(set === undefined || (record(set) && !Object.keys(set).length), op);
+  else requireResult(record(set) && (action === 'insert' || Object.keys(set).length), op);
+  const assignments = Object.entries(set ?? {}).map(([key, value]) => {
+    requireResult(schema.fields.some(f => f.id === key), op);
+    return [key, () => value];
+  });
+  return { op: action, entity, set: assignments };
+}
+
+export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, now = () => new Date().toISOString() } = {}) {
   const contract = structuredClone(raw);
   const { entities, commands, queries, invariants } = compileContract(contract);
+  const sources = loadExterns([...commands, ...queries], externDir);
   const scenario = contract.scenarios.find(s => s.id === scenarioId);
   if (scenarioId !== undefined && (!scenario || filename !== ':memory:')) throw new Error('Invalid replay context');
   const store = openStorage(contract, filename);
@@ -64,8 +115,22 @@ export function openKernel(raw, { filename = ':memory:', scenarioId, now = () =>
   function context(op, actor, rawInput) {
     const input = inputs(op, rawInput);
     if (!authorized(op, actor)) deny('ROLE', op.id);
-    if (op.impl) deny('EXTERN', op.id, 'error');
     return { actor, input, now: clock(), state: store.snapshot() };
+  }
+  function invoke(op, ctx, projected) {
+    const result = runExtern(sources.get(op.impl.extern), ctx, projected);
+    if (result.code) deny(result.code, op.id, result.code === 'EXTERN_RESULT' ? 'denied' : 'error');
+    return result.value;
+  }
+  function visibleRows(q, ctx, id) {
+    let rows = ctx.state[q.entity].filter(row => (q.impl || id === undefined || row._id === id) && q.where({ ...ctx, row }));
+    if (q.impl) {
+      const result = invoke(q, ctx, { [q.id]: rows.map(r => project(q, r)) });
+      rows = selectedRows(q, rows, result);
+      // Apply detail after selection, before limit. A filtered row stays filtered.
+      if (id !== undefined) rows = rows.filter(row => row._id === id);
+    } else if (q.order) rows.sort(compare(q.order));
+    return rows.slice(0, q.limit);
   }
   function query(ruleId, actor, rawInput = {}, { id } = {}) {
     return attempt(ruleId, () => store.transaction(() => {
@@ -73,29 +138,42 @@ export function openKernel(raw, { filename = ':memory:', scenarioId, now = () =>
       if (!q) deny('UNKNOWN', ruleId, 'invalid');
       if (id !== undefined) typeCheck(Number.isSafeInteger(id) && id > 0, ruleId);
       const ctx = context(q, actor, rawInput);
-      const visible = ctx.state[q.entity].filter(row => (id === undefined || row._id === id) && q.where({ ...ctx, row }));
-      if (q.order) visible.sort(compare(q.order));
-      const rows = visible.slice(0, q.limit).map(row => Object.fromEntries(q.fields.map(key => [key, row[key]])));
-      return { status: 'ok', rows };
+      return { status: 'ok', rows: visibleRows(q, ctx, id).map(row => project(q, row)) };
     }));
+  }
+  function relatedContext(q, ctx) {
+    if (!authorized(q, ctx.actor)) return;
+    const args = Object.fromEntries(q.input.filter(f => Object.hasOwn(ctx.input, f.id)).map(f => [f.id, ctx.input[f.id]]));
+    if (q.input.some(f => !validValue(f, Object.hasOwn(args, f.id) ? args[f.id] : f.default ?? null))) return;
+    return { ...ctx, input: inputs(q, args) };
   }
   function targetRow(op, ctx) {
     const { entity, by } = op.target;
     const row = ctx.state[entity].find(r => r._id === ctx.input[by]);
-    // A matching authorized query must expose this row. Do not distinguish hidden from absent.
     const visible = row && queries.some(q => {
-      if (q.entity !== entity || q.impl || !authorized(q, ctx.actor)) return false;
-      const args = Object.fromEntries(q.input.filter(f => Object.hasOwn(ctx.input, f.id)).map(f => [f.id, ctx.input[f.id]]));
-      if (q.input.some(f => !validValue(f, Object.hasOwn(args, f.id) ? args[f.id] : f.default ?? null))) return false;
-      return q.where({ ...ctx, input: inputs(q, args), row });
+      if (q.entity !== entity) return false;
+      const related = relatedContext(q, ctx);
+      if (!related) return false;
+      return q.impl ? visibleRows(q, related, row._id).length > 0 : q.where({ ...related, row });
     });
     if (!visible) deny('TARGET', op.id);
     return row;
   }
+  function commandPatch(op, ctx) {
+    const related = new Set([op.target?.entity, ...op.modifies.map(key => key.split('.')[0])]);
+    const projected = Object.create(null);
+    for (const q of queries) {
+      if (!related.has(q.entity)) continue;
+      const scope = relatedContext(q, ctx);
+      if (scope) projected[q.id] = visibleRows(q, scope).map(row => project(q, row));
+    }
+    return patchEffect(op, ctx, entities, invoke(op, ctx, projected));
+  }
   function apply(op, ctx) {
     store.clearWrites();
     let lastId;
-    for (const effect of op.effects) {
+    const effects = op.impl ? [commandPatch(op, ctx)] : op.effects;
+    for (const effect of effects) {
       const fields = entities.find(e => e.id === effect.entity).fields;
       const values = Object.fromEntries(effect.set.map(([key, read]) => [key, read(ctx)]));
       if (effect.op === 'insert') {
@@ -118,7 +196,7 @@ export function openKernel(raw, { filename = ':memory:', scenarioId, now = () =>
       typeCheck(state[e.id].every(row => e.fields.every(f => validValue(f, row[f.id]))), op.id);
     }
     const id = ctx.row?._id ?? lastId;
-    const entity = op.target?.entity ?? op.effects.at(-1).entity;
+    const entity = op.target?.entity ?? effects.at(-1).entity;
     const after = { ...ctx, state, row: state[entity].find(r => r._id === id) };
     for (const ensure of op.ensures) if (!ensure(after)) deny('ENSURES', op.id);
     for (const invariant of invariants) if (!invariant.check(after)) deny('INVARIANT', invariant.id);
@@ -149,7 +227,7 @@ export function openKernel(raw, { filename = ':memory:', scenarioId, now = () =>
   }
   function caps(actor) {
     const state = store.transaction(store.snapshot);
-    const allowed = op => !op.impl && authorized(op, actor);
+    const allowed = op => authorized(op, actor) && (!op.impl || sources.has(op.impl.extern));
     const projected = commands.filter(allowed).map(op => {
       const { id, input, target } = op;
       if (input.some(f => f.id !== target?.by && f.required && !('default' in f))) {

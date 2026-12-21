@@ -275,7 +275,9 @@ export async function generateCandidate({ ask, text, intake = false, conversatio
   }
   const revise = async failure => {
     const request = { ...data, previousOutput:JSON.stringify(thin ? submitted : {contract:result.contract,extern:result.extern}), failure };
-    const response = await receive(ask, 'contract', drafting + '\n独立验收与原话有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。', request, 1);
+    const ordering=failure.disagreements.some(d=>d.kind==='order')
+      ? '标记 order 的分歧仅列表顺序不同，行与值完全一致。保留用户明确要求的排序和旧版排序。新列表无排序要求时按默认编号升序返回，核对自测顺序，不要改动权限、值或过滤条件来消除顺序差异。' : '';
+    const response = await receive(ask, 'contract', drafting + '\n独立验收与试运行有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。' + ordering, request, 1);
     try {
       if (response.truncation) throw response.truncation;
       return check(parse(response.raw), 'alignment', result);

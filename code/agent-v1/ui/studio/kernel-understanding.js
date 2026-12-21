@@ -640,10 +640,15 @@ function disagreementPanel(check, view) {
   warning.append(node('strong',tr('规则未对齐','Unresolved rules') + count));
   const issues=check.disagreements ?? [];
   const quotes = new Set(issues.flatMap(d => d.sources ?? []));
-  for (const quote of quotes) warning.append(node('p', quote));
+  const ordering=issues.filter(item=>item.kind==='order');
+  if (ordering.length) warning.append(node('p',ordering.length===issues.length
+    ? tr('记录和字段值一致，列表顺序与预期不同。','The records and field values match, but the list order differs.')
+    : tr(`其中 ${ordering.length} 处只涉及列表顺序。`,`${ordering.length} mismatches concern only the list order.`)));
   if (!issues.length) return warning;
   const details = node('details');
   details.append(node('summary', tr('核对预期与实测','Compare expected and observed results')));
+  const sourceHost=ordering.length===issues.length || [...quotes].join('').length>200 ? details : warning;
+  for (const quote of quotes) sourceHost.append(node('p',quote));
   function observation(value,entity) {
     if (value?.rows) return value.rows.length ? value.rows.map(row => Object.entries(row)
       .map(([key,v]) => {

@@ -161,3 +161,45 @@ test('a real archived model output catches the missing L2 author rule by replay 
   assert.deepEqual(issue.actual.rows,[]);
   assert.ok(result.verification.aligned);
 });
+
+
+test('a permutation is diagnosed without granting a pass or disclosing the candidate order to the independent check',async t=>{
+  const c=fixture();
+  const otherPost={...post,input:{body:'另一条'},expect:{status:'ok',id:2}};
+  const first=own.expect.rows[0],second={...first,_id:2,body:'另一条'};
+  for(const [rows,orderOnly] of [
+    [[second,first],true],[[{...second,body:'错值'},first],false],[[second],false],
+  ]) {
+    const probe={scenarios:[{id:'list',sources:['s2'],steps:[post,otherPost,refuse,{actor,query:'feed',expect:{status:'ok',rows}}]}]};
+    const opts=simulation(t,c,probe,c);
+    const {verification}=await generateContract(opts);
+    assert.equal(verification.aligned,false);
+    assert.deepEqual(verification.passedIds,[]);
+    const [mismatch]=verification.disagreements;
+    assert.equal(mismatch?.kind,orderOnly?'order':undefined);
+    assert.equal(opts.calls[2].data.failure.disagreements[0].kind,mismatch.kind);
+    assert.deepEqual(mismatch.expected.rows,rows);
+    assert.deepEqual(mismatch.actual.rows,[first,second]);
+    assert.doesNotMatch(JSON.stringify(opts.calls[1].data),/"order"/);
+    assert.match(opts.calls[1].instruction,/未.*指定.*排序.*_id.*升序/);
+    assert.match(opts.calls[0].instruction,/未.*指定.*排序.*_id.*升序/);
+    if(orderOnly)assert.match(opts.calls[2].instruction,/仅.*顺序.*保留.*明确/);
+  }
+});
+
+test('explicit ordering is still verified exactly with the original independent results',async t=>{
+  const c=fixture(), next=structuredClone(c);
+  next.queries[0].order[0].direction='desc';
+  for(const scenario of next.scenarios) for(const step of scenario.steps) if(step.query==='feed') step.expect.rows?.reverse();
+  const request='新记录排在最前面。';
+  for(const spec of [c,next])spec.sources.push({id:'order',text:request});
+  const first=own.expect.rows[0],second={...first,_id:2,body:'另一条'};
+  const probe={scenarios:[{id:'list',sources:['s2'],steps:[post,{...post,input:{body:'另一条'},expect:{status:'ok',id:2}},refuse,
+    {actor,query:'feed',expect:{status:'ok',rows:[second,first]}}]}]};
+  const opts=simulation(t,c,probe,next);
+  const result=await generateContract({...opts,text:request});
+  assert.equal(result.verification.aligned,true);
+  assert.equal(opts.calls.length,3);
+  assert.deepEqual(result.verification.scenarios,probe.scenarios);
+  assert.equal(result.contract.queries[0].order[0].direction,'desc');
+});

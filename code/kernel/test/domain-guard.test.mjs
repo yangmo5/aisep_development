@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const development = /健身|千卡|储物箱|收纳物品|零星采购|调休|羽毛球|耗材|申领单|甜品|泡芙|咖啡|积分|兑换单|卤肉饭|晚餐预订|琴房|展位|恒温箱|机时/u;
 const domain = /留言|公告|班级|老师|学生|维修|报修|工单|报名|board|message|teacher|student|repair|ticket|signup|enrollment/iu;
 
 // Detect literal paths and adjacent components in join/resolve calls, including Windows paths.
@@ -30,7 +31,7 @@ function vocabulary(name, line) {
   if (/^export[\\/]worker\.mjs$/u.test(name)) {
     line = line.replace(/\b(?:worker|parentPort)\.(?:on\('message',|postMessage\()/gu, '');
   }
-  return domain.exec(line);
+  return domain.exec(line) ?? development.exec(line);
 }
 
 test('browser transport names do not excuse domain words on the same line or in other assets', () => {
@@ -48,6 +49,14 @@ test('browser transport names do not excuse domain words on the same line or in 
   assert.ok(vocabulary('gen/prompts.mjs', "window.addEventListener('message', receive)"));
 });
 
+test('development topics are forbidden in product code and every top-level ladder module', () => {
+  assert.ok(vocabulary('gen/prompts.mjs', '零星采购'));
+  for (const file of readdirSync(join(root,'ladder')).filter(name => name.endsWith('.mjs'))) {
+    assert.doesNotMatch(file, development);
+    assert.doesNotMatch(readFileSync(join(root,'ladder',file), 'utf8'), development, file);
+  }
+});
+
 test('runtime, gen, client and export contain no fixture vocabulary', () => {
   const violations = [];
   for (const dir of ['runtime', 'gen', 'client', 'export']) {
@@ -55,7 +64,7 @@ test('runtime, gen, client and export contain no fixture vocabulary', () => {
       if (!entry.isFile()) continue;
       const path = join(entry.parentPath, entry.name);
       const name = relative(root, path);
-      if (domain.test(name)) violations.push(name);
+      if (domain.test(name) || development.test(name)) violations.push(name);
       readFileSync(path, 'utf8').split(/\r?\n/).forEach((line, index) => {
         const match = vocabulary(name, line);
         if (match) violations.push(`${name}:${index + 1} ${match[0]}`);

@@ -20,51 +20,64 @@ export function fieldType({ type }) {
 function checked(value) {
   return Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER ? value : fail();
 }
-function commonType(parts) {
-  const types = new Set(parts.map(p => p.type).filter(t => t !== 'attr' && t !== 'null'));
-  if (types.size > 1) fail();
-  return [...types][0] ?? parts.find(p => p.type === 'attr')?.type ?? 'null';
+function invalid(path, op, reason) {
+  const hint = op === 'sum' ? ' 使用 ["sum", entityId, whereBooleanExpr, numberValueExpr]，前者为布尔条件，后者为数值表达式。' : '';
+  throw Object.assign(new TypeError('Invalid expression'), { code:'EXPRESSION', path,
+    diagnostic:{ path, reason:`${op} ${reason}${hint}` } });
+}
+
+function commonType(parts, path, op, offset = 1) {
+  const type = parts.find(p => p.type !== 'attr' && p.type !== 'null')?.type;
+  const other = parts.findIndex(p => p.type !== 'attr' && p.type !== 'null' && p.type !== type);
+  if (other !== -1) invalid(`${path}[${other+offset}]`, op, `需要 ${type}，实际为 ${parts[other].type}。`);
+  return type ?? (parts.some(p => p.type === 'attr') ? 'attr' : 'null');
 }
 
 // Compile the whole tree, including inactive branches. Only evaluation short-circuits.
-export function compileExpression(expr, scope, expected) {
-  const part = bind(expr, scope);
+export function compileExpression(expr, scope, expected, path = '$', parent = '表达式') {
+  const part = bind(expr, scope, path);
   if (!expected) return part;
-  if (part.type !== expected && part.type !== 'attr') fail();
+  if (part.type !== expected && part.type !== 'attr') invalid(path, parent, `需要 ${expected}，实际为 ${part.type}。`);
   return node(expected, ctx => {
     const value = part.read(ctx);
     return typeof value === expected ? value : fail();
   });
 }
 
-function bind(expr, scope) {
+function bind(expr, scope, path) {
   if (expr === null || typeof expr === 'string' || typeof expr === 'boolean' || Number.isSafeInteger(expr)) {
     return node(expr === null ? 'null' : typeof expr, () => expr);
   }
-  if (!Array.isArray(expr)) fail();
+  if (!Array.isArray(expr)) invalid(path, '表达式', '需要前缀数组、字符串、安全整数、布尔值或 null。');
   const [op, ...args] = expr;
-  if (typeof op !== 'string') fail();
-  const arity = n => { if (args.length !== n) fail(); };
-  const child = (index, type) => compileExpression(args[index], scope, type);
+  if (typeof op !== 'string') invalid(`${path}[0]`, '运算符', '应为字符串，请检查是否多套一层数组。');
+  const arity = (n, minimum = false) => {
+    if (minimum ? args.length < n : args.length !== n) {
+      invalid(path, op, `需要${minimum ? '至少' : ''} ${n} 个参数，实际为 ${args.length} 个。`);
+    }
+  };
+  const at = index => `${path}[${index+1}]`;
+  const child = (index, type, context = scope) => compileExpression(args[index], context, type, at(index), op);
   const [key] = args;
   switch (op) {
     case 'row': case 'input': {
       arity(1);
       const entity = scope.entities.find(e => e.id === scope.row);
       const fields = op === 'input' ? scope.input : entity && [...entity.fields, ...systemFields];
+      if (op === 'row' && !entity) invalid(path, op, '此处没有当前行。全局条件请在 exists、count 或 sum 内引用行字段。');
       const field = fields?.find(f => f.id === key);
-      if (!field) fail();
+      if (!field) invalid(at(0), op, `作用域内没有字段 ${JSON.stringify(key)}。`);
       return node(fieldType(field), ctx => ctx[op]?.[key] ?? null);
     }
     case 'now': arity(0); return node('string', ctx => ctx.now);
     case 'actor.id': arity(0); return node('string', ctx => ctx.actor.id);
     case 'actor.hasRole':
       arity(1);
-      if (!scope.roles.includes(key)) fail();
+      if (!scope.roles.includes(key)) invalid(at(0), op, '角色未声明。');
       return node('boolean', ctx => ctx.actor.roles.includes(key));
     case 'actor.attr':
       arity(1);
-      if (typeof key !== 'string' || !key) fail();
+      if (typeof key !== 'string' || !key) invalid(at(0), op, '属性名必须是非空字符串。');
       return node('attr', ({ actor }) => {
         if (!Object.hasOwn(actor.attrs ?? {}, key)) fail();
         const value = actor.attrs[key];
@@ -72,10 +85,10 @@ function bind(expr, scope) {
       });
     case 'count': case 'exists': case 'sum': {
       arity(op === 'sum' ? 3 : 2);
-      if (!scope.entities.some(e => e.id === key)) fail();
+      if (!scope.entities.some(e => e.id === key)) invalid(at(0), op, '需要已声明的实体 id。');
       const inner = { ...scope, row: key };
-      const where = compileExpression(args[1], inner, 'boolean');
-      const term = op === 'sum' && compileExpression(args[2], inner, 'number');
+      const where = child(1, 'boolean', inner);
+      const term = op === 'sum' && child(2, 'number', inner);
       return node(op === 'exists' ? 'boolean' : 'number', ctx => {
         let total = 0;
         for (const row of ctx.state[key]) {
@@ -90,10 +103,10 @@ function bind(expr, scope) {
     case 'if': {
       arity(3);
       const condition = child(0, 'boolean'), yes = child(1), no = child(2);
-      return node(commonType([yes, no]), ctx => (condition.read(ctx) ? yes : no).read(ctx));
+      return node(commonType([yes, no], path, op, 2), ctx => (condition.read(ctx) ? yes : no).read(ctx));
     }
     case 'and': case 'or': {
-      if (args.length < 2) fail();
+      arity(2, true);
       const terms = args.map((_, i) => child(i, 'boolean'));
       return node('boolean', ctx => op === 'and' ? terms.every(t => t.read(ctx)) : terms.some(t => t.read(ctx)));
     }
@@ -108,9 +121,9 @@ function bind(expr, scope) {
       return node('number', ctx => [...value.read(ctx)].length);
     }
     case 'in': {
-      if (args.length < 2) fail();
+      arity(2, true);
       const terms = args.map((_, i) => child(i));
-      commonType(terms);
+      commonType(terms, path, op);
       const [value, ...choices] = terms;
       return node('boolean', ctx => {
         const actual = value.read(ctx);
@@ -118,21 +131,24 @@ function bind(expr, scope) {
       });
     }
   }
-  arity(2);
   if (Object.hasOwn(arithmetic, op)) {
+    arity(2);
     const left = child(0, 'number'), right = child(1, 'number');
     return node('number', ctx => checked(arithmetic[op](left.read(ctx), right.read(ctx))));
   }
   if (Object.hasOwn(comparisons, op)) {
+    arity(2);
     const left = child(0), right = child(1);
     const ordered = op !== 'eq' && op !== 'ne';
-    const type = commonType([left, right]);
-    if (ordered && (type === 'boolean' || [left.type, right.type].includes('null'))) fail();
+    commonType([left, right], path, op);
+    if (ordered) for (const [i, part] of [left, right].entries()) {
+      if (part.type === 'boolean' || part.type === 'null') invalid(at(i), op, `需要 number 或 string，实际为 ${part.type}。`);
+    }
     return node('boolean', ctx => {
       const a = left.read(ctx), b = right.read(ctx);
       if (ordered && (typeof a !== typeof b || !['number', 'string'].includes(typeof a))) fail();
       return comparisons[op](a, b);
     });
   }
-  fail();
+  invalid(`${path}[0]`, op, '未知运算符。');
 }

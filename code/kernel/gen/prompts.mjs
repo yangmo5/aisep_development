@@ -12,6 +12,11 @@ export const contractPrompt = `你负责从用户原话生成可执行的 rdl-k/
 宿主已负责身份认证、会话切换与角色指派。用角色和当前身份落实权限。gaps 仅记录用户原话明确要求、但 rdl-k/1 和 extern 都无法在本地实现的承诺，例如外部消息真实送达、硬件检测，逐条保留原话与来源。用户未要求构建的账号或名单维护流程、常规建模假设均不得写入 gaps。没有这类承诺时 gaps 为空数组。
 已有正式数据时，保留原实体、原列与接口编号。需要保存不同版本的值时，可新增可空字段或提供兼容旧数据的默认值。公开值和待确认的私密值必须隔离，公共查询的投影不得包含私密字段。另设带行级可见条件的查询，只向有权人返回私密值，列表和详情同样受限。确认动作只替换指定行并清除待确认值。用自测覆盖另一人读取原值和确认后的新值。
 严格遵守 schema。用 ASCII 标识符。表达式为 JSON 标量或前缀数组，例如 ["actor.hasRole","reader"]、["count","loan",["not",["row","returned"]]]。命令写入时系统列自动生成。自测如需模拟既有数据，scenarios[].initial 按实体编号映射到行数组，每行必须给出全部业务列和四个系统列 _id（正整数）、_rev（正整数）、_createdAt（ISO 时间字符串）、_createdBy（创建人编号）。命令执行顺序为输入类型、角色、目标存在并可见、guard、写入、modifies、类型、ensures、不变量。新增与删除的 modifies 覆盖所有业务列。删除不带 set。目标 by 对应必填整数或引用输入。对空文本需要显式长度守卫。查询字段包含 _id，列表与按编号读取用同一查询。只读权限和操作守卫分别落实。
+sum 只用 ["sum", entityId, whereBooleanExpr, numberValueExpr]。实体编号之后先放布尔过滤条件（全部行用 true），再放数值表达式，取列用 ["row", field]，不可直接放字段名。顶层 invariants[].check 没有当前行，必须在 exists、count 或 sum 内使用 row。全表每行都要满足的条件写成 ["not", ["exists", entityId, violationExpr]]。
+假设借阅记录另有整数列 units，统计未归还的总件数。
+示例表达式 ["sum","loan",["not",["row","returned"]],["row","units"]]
+非负整数 a 除以正整数 b 向下取整用 ["div", ["sub", a, ["mod", a, b]], b]，直接 div 可能产生小数。字符串、日期、时间区间等本地判断与计算用表达式或受限 extern 实现，不列入 gaps。
+示例表达式 ["div",["sub",10,["mod",10,3]],3]
 生成非空的自测场景，涵盖真实操作及拒绝，场景互相独立。逐步给出精确 expect，查询返回投影全部字段，拒绝包含 status、code、ruleId。角色、目标、守卫拒绝分别用 denied 及 ROLE、TARGET、GUARD，输入类型错误用 invalid 和 TYPE。若有 failure，请根据失败路径或期望与实测修正完整输出，保留所有业务要求与测试意图。
 以下是互相独立的示例。仅参考输出格式。
 示例原话 我想做一个图书借阅登记工具。
@@ -21,7 +26,7 @@ export const contractPrompt = `你负责从用户原话生成可执行的 rdl-k/
 Schema ${read('../runtime/contract.schema.json')}`;
 
 export const changePrompt = `${contractPrompt}
-本次为改口。previous 是当前工作版，selection 是用户选中记录的实体与编号，仅提供上下文，选择本身不执行写入。以本轮原话为准，只改涉及的规则。保留其他行为、来源、角色、接口编号与输入输出，保持现有实体及字段声明不变。新规则仅涉及今后操作时，用同一命令按身份或条件决定新写入的值，不重写历史记录。按新规则更新受影响的自测，沿用其余自测。仍输出完整契约。`;
+本次为改口。previous 是当前工作版，selection 是用户选中记录的实体与编号，仅提供上下文，选择本身不执行写入。以本轮原话为准，只改涉及的规则。保留其他行为、来源、角色、接口编号与输入输出，保持现有实体及字段声明不变。禁止为区分新旧规则新增版本列或标记列。仅对今后新记录生效的计算规则只写入创建命令的 effects 与 ensures，entities 与 previous.contract.entities 完全一致，不重算历史记录，不用新公式约束旧行。按新规则更新受影响的自测，沿用其余自测。仍输出完整契约。`;
 
 export const uiPrompt = `只输出一个完整的中文桌面网页。直接从 <!doctype html> 开始写纯 HTML，含 head，不要围栏、解释、注释或额外功能。按下方短例套用输入契约的实际字段、操作和业务名称，保留全部条件。样式与脚本紧凑，整页力求 600–900 token。收到 failure 时修正并返回完整页面。
 宿主已在 head 注入 aisep 和 aisep-base.css。用语义 HTML 和基础类，通常无需写 CSS。仅必要时在 head 的 style 内补页面特定布局，合计不超过 40 行，不写全局重置或颜色体系。直接用 header.app、main.stack、.toolbar、.stack-sm、.row、.row-between、button.primary、button.compact、ul.list > li、.item-main、.item-title、.item-actions、.tag 或 .notice（data-tone 为 ok/warn/danger/info）、.empty。只展示业务，不展示平台、身份选择或技术编号清单。

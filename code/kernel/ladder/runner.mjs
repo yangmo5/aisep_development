@@ -19,12 +19,12 @@ function difference(after, before) {
   return Object.fromEntries(Object.keys(after).map(key => [key, after[key] === null ? null : after[key] - before[key]]));
 }
 
-export async function runLadder({ out, suite, to, levels:frozen, client, smoke = desktop, inspect = validateUi, strict = false }) {
+export async function runLadder({ out, suite, to, levels:frozen, client, smoke = desktop, inspect = validateUi, strict = false, authoring = 'rdl' }) {
   if (!frozen?.some(l => l.id === to)) throw new Error('A non-empty level list with the target id is required');
   if (!client && (smoke !== desktop || inspect !== validateUi)) throw new Error('A live run requires desktop validation');
   empty(out);
   const meter = createMeter(out, client);
-  const report = { suite, to, mode: meter.summary().mode, highest: null, levels: [], interventions: 0 };
+  const report = { suite, to, authoring, mode: meter.summary().mode, highest: null, levels: [], interventions: 0 };
   let previous, prior;
   for (const level of frozen) {
     const start = performance.now(), before = meter.summary();
@@ -43,7 +43,7 @@ export async function runLadder({ out, suite, to, levels:frozen, client, smoke =
     try {
       const change = level.change || level.checks.some(step => step.preview) ? beginChange({ dir, level, prior }) : undefined;
       if (change) detail.checks = change.initial;
-      const generated = await generateContract({ dir, ask, text: level.say, previous, sources:prior?.verification?.sources, selection: change?.selection,
+      const generated = await generateContract({ dir, ask, authoring, text: level.say, previous, sources:prior?.verification?.sources, selection: change?.selection,
         answer: questions => { detail.questions = questions.length; return level.answer; } });
       const { contract, extern, externDir, decisions, attempts } = generated;
       detail.contractAttempts = attempts;

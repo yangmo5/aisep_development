@@ -51,7 +51,8 @@ function metrics(runs) {
     ...totals(runs),product:totals(runs.map(r=>r.product)),binding:totals(runs.map(r=>r.binding))};
 }
 
-export async function bench({set,out,runs=3,adapterFactory}) {
+export async function bench({set,out,runs=3,adapterFactory,authoring='rdl'}) {
+  if (!['rdl','thin'].includes(authoring)) throw new Error('Unknown authoring mode. Use rdl or thin.');
   if (!set || !out || !Number.isSafeInteger(runs) || runs<1) throw new Error('Use --set <directory> --runs 3 --out <empty-directory>');
   out=resolve(out);
   // Only the offline test harness supplies already frozen level sequences. CLI input always goes through topicLevels.
@@ -74,7 +75,7 @@ export async function bench({set,out,runs=3,adapterFactory}) {
       const {client,inspect,smoke}=adapters;
       const started=performance.now();
       const report=await runLadder({suite:topic.id,levels:structuredClone(topic.levels),to:topic.levels.at(-1).id,
-        out:folder,strict:true,client,inspect,smoke});
+        out:folder,strict:true,client,inspect,smoke,authoring});
       const sample=summarizeRun(report,run,Math.round(performance.now()-started));
       samples.push(sample);
       writeFileSync(join(folder,'bench.json'),JSON.stringify(sample,null,2)+'\n');
@@ -84,7 +85,7 @@ export async function bench({set,out,runs=3,adapterFactory}) {
     save(dir,summary);
   }
   const stable=runs===3 ? summaries.filter(s=>s.threeRunPassRate===1).length : null;
-  const result={format:'aisep-bench/1',mode:adapterFactory?'simulated':'live',runs,limits,topics:summaries,
+  const result={format:'aisep-bench/1',authoring,mode:adapterFactory?'simulated':'live',runs,limits,topics:summaries,
     overall:{topics:topics.length,...metrics(summaries.flatMap(s=>s.runs)),threeRunPassedTopics:stable,
       threeRunPassRate:stable===null ? null : stable/topics.length}};
   save(out,result);
@@ -92,7 +93,7 @@ export async function bench({set,out,runs=3,adapterFactory}) {
 }
 
 if (import.meta.main) {
-  const {values}=parseArgs({options:{set:{type:'string'},runs:{type:'string',default:'3'},out:{type:'string'}}});
+  const {values}=parseArgs({options:{authoring:{type:'string'},set:{type:'string'},runs:{type:'string',default:'3'},out:{type:'string'}}});
   const result=await bench({...values,runs:Number(values.runs)});
   console.log(JSON.stringify(result.overall));
   if (result.overall.passedRuns!==result.overall.totalRuns) process.exitCode=1;

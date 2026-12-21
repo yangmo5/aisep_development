@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseUnique } from '../parse-unique.mjs';
 import { validateContract } from '../runtime/contract.mjs';
 import { replay } from '../runtime/replay.mjs';
 import { validateUi } from '../ui-check.mjs';
@@ -92,8 +93,12 @@ async function checked({ ask, stage, prompt, dir, data, first, parse = JSON.pars
   }
 }
 
-export async function generateCandidate({ ask, text, previous, selection, answer, resume, dir, now, sources = [] }) {
-  const prompt = selection ? changePrompt : contractPrompt;
+export async function generateCandidate({ ask, text, previous, selection, answer, resume, dir, now, sources = [], authoring = 'rdl' }) {
+  if (!['rdl','thin'].includes(authoring)) throw problem('AUTHORING_UNKNOWN');
+  const thin = authoring === 'thin';
+  const parse = thin ? parseUnique : JSON.parse;
+  const compile = thin ? (await import('./thin.mjs')).compileDraft : null;
+  const prompt = thin ? (await import('./thin-prompt.mjs')).thinPrompt : selection || previous ? changePrompt : contractPrompt;
   const data = { text, previous, ...(selection && { selection }) };
   // The host may persist a validated question card across separate HTTP requests.
   let first = resume ? undefined : await receive(ask, 'contract', prompt, data);
@@ -115,7 +120,10 @@ export async function generateCandidate({ ask, text, previous, selection, answer
     first = undefined;
   }
   save(dir, 'request.json', { text, decisions, answer: data.answer, selection });
-  function check(value, attempt) {
+  let submitted;
+  function check(raw, attempt) {
+    const value = thin ? compile(raw,data) : raw;
+    submitted = raw;
     const contract = validateContract(value?.contract ?? value);
     if (!contract.scenarios.length) throw problem('EMPTY_SCENARIOS');
     for (const quote of [text, data.answer].filter(Boolean)) {
@@ -131,15 +139,15 @@ export async function generateCandidate({ ask, text, previous, selection, answer
     }
     return { contract, extern, report, externDir };
   }
-  const result = await checked({ ask, stage:'contract', prompt, data, dir, first, check });
+  const result = await checked({ ask, stage:'contract', prompt, data, dir, first, parse, check });
   const history = [...sources, { text }];
   if (decisions.length) history.push(...decisions.map(({ text }) => ({ text })), { text:data.answer });
   const revise = async failure => {
-    const request = { ...data, previousOutput:JSON.stringify({contract:result.contract,extern:result.extern}), failure };
+    const request = { ...data, previousOutput:JSON.stringify(thin ? submitted : {contract:result.contract,extern:result.extern}), failure };
     const response = await receive(ask, 'contract', prompt + '\n独立验收与原话有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。', request, 1);
     try {
       if (response.truncation) throw response.truncation;
-      return check(JSON.parse(response.raw), 'alignment');
+      return check(parse(response.raw), 'alignment');
     } catch (e) {
       if (e.syscall) throw e;
       const error = e.code ?? 'CONTRACT_INVALID';

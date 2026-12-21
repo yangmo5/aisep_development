@@ -77,7 +77,7 @@ const change = { id: 1, delta: 2 };
 for (const [reason, body, code, status = 'denied', ruleId = 'change'] of [
   ['undeclared field', patch('{active:false}'), 'MODIFIES'],
   ['timeout', 'while (true) {}', 'EXTERN_TIMEOUT', 'error'],
-  ['exception', 'throw new Error("private detail")', 'EXTERN', 'error'],
+  ['exception', 'throw new Error("private detail")', 'EXTERN_THROW', 'error'],
   ['invalid patch structure', 'return [{op:"delete", entity:"item", id:1}]', 'EXTERN_RESULT'],
   ['wrong target', 'return {op:"update", entity:"item", id:2, set:{qty:1}}', 'EXTERN_RESULT'],
   ['system field', patch('{_createdBy:"b"}'), 'EXTERN_RESULT'],

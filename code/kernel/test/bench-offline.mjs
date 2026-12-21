@@ -1,6 +1,6 @@
 // Reproduce G1/G2 evidence offline. The adapter is mandatory and has no network fallback.
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bench } from '../ladder/bench.mjs';
 import { archivedAdapters, archivedTopics, compareArchive } from './ladder-archives.mjs';
@@ -44,4 +44,31 @@ for (const [mode,adapterFactory] of [['simulation',simulated],['archive',args=>a
   }
   evidence[mode]=result.overall;
 }
+
+// Also exercise the public directory loader with the brief's first-round + change format.
+// This is a separate smoke sample. The full historical step sequences above stay untouched.
+const input=join(out,'input');
+mkdirSync(input);
+const batch=archivedTopics.map(({id,levels:[first,next]})=>{
+  const {say,answer,mustAsk,actors,checks}=first;
+  // The historical first two levels used separate databases. With continuity, keep the original row visible.
+  const after=id==='board' ? [checks.at(-1), ...next.checks.filter(s=>Object.hasOwn(actors,s.by) && !s.list)] :
+    next.checks.slice(next.checks.findIndex(s=>s.adopt)+1).filter(s=>s.by || s.reopen);
+  const plain=rows=>rows.map(({codes,...step})=>step);
+  return {id,category:id==='signup'?'C':'B',say,answer,mustAsk,actors,checks:plain(checks),
+    change:{say:next.say,answer:next.answer,checks:plain(after)}};
+});
+writeFileSync(join(input,'batch.json'),JSON.stringify(batch));
+const disk=await bench({set:input,out:join(out,'from-disk'),runs:3,adapterFactory:simulated});
+console.log('from-disk',JSON.stringify(disk.overall));
+assert.equal(disk.overall.passedRuns,9);
+assert.equal(disk.overall.threeRunPassRate,1);
+for (const item of disk.topics) for (const run of item.runs) {
+  const path=join(out,'from-disk',item.id,`run-${run.run}`,'L1/change.json');
+  const change=JSON.parse(readFileSync(path,'utf8'));
+  assert.deepEqual(change.versions,[1,2]);
+  assert.equal(change.previews[0].clearedRows,0);
+}
+evidence.directorySmoke={...disk.overall,checksPerRun:Object.fromEntries(disk.topics.map(t=>
+  [t.id,t.runs[0].levels.map(l=>l.checks.passed)]))};
 writeFileSync(join(out,'offline.json'),JSON.stringify(evidence,null,2)+'\n',{flag:'wx'});

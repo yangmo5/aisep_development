@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>班级留言板</title>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">班级留言板</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm">
+    <label for="content">留言内容</label>
+    <div class="row">
+      <input id="content" name="content" placeholder="写下想说的话">
+      <button type="button" class="primary" id="post">发布</button>
+    </div>
+  </section>
+  <p class="notice" data-tone="info" role="status" id="tip">所有人都能发布，留言立即可见。</p>
+  <h2>全部留言</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const content = $('content');
+const tip = $('tip');
+const list = $('list');
+let allowPost = false;
+
+function showTip(text, tone) {
+  tip.textContent = text;
+  tip.dataset.tone = tone || 'info';
+}
+
+function render(rows, commands) {
+  list.replaceChildren();
+  if (!rows.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '暂无留言';
+    list.append(li);
+    return;
+  }
+  const del = commands.find(c => c.id === 'deleteMessage');
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'message';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+    const title = document.createElement('div');
+    title.className = 'item-title';
+    title.textContent = r.content;
+    main.append(title);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+    if (del && Array.isArray(del.ids) && del.ids.includes(r._id)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'compact';
+      b.textContent = '删除';
+      b.addEventListener('click', () =>
+        run(() => aisep.command('deleteMessage', { messageId: r._id }))
+      );
+      actions.append(b);
+    }
+
+    li.append(main, actions);
+    list.append(li);
+  }
+}
+
+async function load() {
+  try {
+    const { commands } = await aisep.caps();
+    allowPost = commands.some(c => c.id === 'postMessage');
+    $('post').disabled = !allowPost;
+    if (!allowPost) {
+      showTip('当前身份不可发布留言，请确认已加入班级后刷新重试。', 'warn');
+    }
+    const { rows } = await aisep.query('messages', {});
+    render(rows, commands);
+  } catch (e) {
+    list.replaceChildren();
+    showTip('读取失败（' + (e.code || 'ERR') + '），请确认已加入班级后刷新重试。', 'danger');
+  }
+}
+
+async function run(action) {
+  try {
+    await action();
+    showTip('已完成', 'ok');
+  } catch (e) {
+    showTip('操作失败（' + (e.code || 'ERR') + '），已保留输入，请核对后重试。', 'danger');
+    return;
+  }
+  await load();
+}
+
+$('post').addEventListener('click', () => {
+  run(async () => {
+    await aisep.command('postMessage', { content: content.value });
+    content.value = '';
+  });
+});
+
+load();
+</script>
+</body>
+</html>

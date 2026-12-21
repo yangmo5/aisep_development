@@ -1,0 +1,55 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>班级留言板</title></head><body>
+<header class="app"><h1 class="brand">班级留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<div class="row"><input id="content" name="content" placeholder="写下想对全班说的话"><button type="button" class="primary" id="post">发布留言</button></div>
+</section>
+<p role="status" id="tip" class="notice" data-tone="info">仅本班成员可发布与查看，作者可删除自己的留言。</p>
+<h2>全部留言</h2>
+<p class="empty" id="empty" hidden>还没有留言，来写第一条吧。</p>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),content=$('content'),tip=$('tip'),list=$('list'),empty=$('empty')
+function say(msg,tone){tip.textContent=msg;tip.dataset.tone=tone}
+async function load(){
+ let commands,rows
+ try{const c=await aisep.caps();commands=c.commands;const q=await aisep.query('messages',{});rows=q.rows}
+ catch(e){say('读取留言失败（'+(e.code||'ERR')+'），请刷新页面重试',e.code==='ROLE'?'warn':'danger');return}
+ const postOk=commands.some(c=>c.id==='post')
+ $('post').disabled=!postOk
+ if(!postOk)say('当前身份无法发布留言，请切换为本班成员后再试','warn')
+ const del=commands.find(c=>c.id==='deleteMessage')
+ list.replaceChildren()
+ for(const r of rows){
+  const li=document.createElement('li')
+  li.dataset.aisepEntity='message';li.dataset.aisepId=String(r._id)
+  const main=document.createElement('div');main.className='item-main'
+  const title=document.createElement('span');title.className='item-title';title.textContent=r.content
+  main.append(title)
+  const actions=document.createElement('div');actions.className='item-actions'
+  const canDelete=del&&(!Array.isArray(del.ids)||del.ids.includes(r._id))
+  if(canDelete){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='删除'
+   b.addEventListener('click',async()=>{
+    try{await aisep.command('deleteMessage',{messageId:r._id})}
+    catch(e){say('删除失败（'+(e.code||'ERR')+'），只能删除自己的留言，请重试',e.code==='GUARD'?'warn':'danger');return}
+    await load();say('已删除该留言','ok')
+   })
+   actions.append(b)
+  }
+  li.append(main,actions)
+  list.append(li)
+ }
+ empty.hidden=rows.length>0
+}
+$('post').addEventListener('click',async()=>{
+ const text=content.value
+ try{await aisep.command('post',{content:text})}
+ catch(e){say('发布失败（'+(e.code||'ERR')+'），内容已保留，请核对后重试',e.code==='GUARD'?'warn':'danger');return}
+ content.value=''
+ await load();say('留言已发布，全班立即可见','ok')
+})
+load()
+</script></body></html>

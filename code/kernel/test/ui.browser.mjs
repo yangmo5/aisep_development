@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { validateUi } from '../http.mjs';
+import { uiPrompt } from '../gen/prompts.mjs';
 import { generateUi } from '../gen/pipeline.mjs';
 import { tempFile } from './database.mjs';
 import { example } from './example.mjs';
@@ -83,4 +84,24 @@ test('a runtime failure uses the same single correction and never publishes a fa
   assert.match(requests[1].data.failure, /query.*absent/i);
   assert.equal(requests[1].data.previousOutput, bad);
   assert.ok(!existsSync(join(dir, 'ui/index.html')));
+});
+
+test('the book loan example in the UI prompt initializes unchanged in Chrome', async t => {
+  if (!available(t)) return;
+  const sample = uiPrompt.match(/<!doctype html><html[\s\S]*?<\/html>/iu)?.[0];
+  assert.ok(sample, 'include one executable book loan example');
+  const library = JSON.parse(readFileSync(new URL('../gen/library.json', import.meta.url)));
+  const result = await validateUi(library, sample);
+  assert.deepEqual(result.queries, ['loans']);
+  assert.equal(result.records, 1);
+  assert.ok(result.controls.includes('借阅'));
+});
+
+test('the initialization probe sees the same primary button style as the hosted prototype', async t => {
+  if (!available(t)) return;
+  const styled = page.replace('<div id="list">', '<div class="row" hidden><button>Hidden row</button></div><div id="list">')
+    .replace('button.textContent', `button.className = 'primary'; button.textContent`)
+    .replace('document.body.append(button);', `document.body.append(button);
+      if (getComputedStyle(button).backgroundColor !== 'rgb(28, 25, 23)') button.remove();`);
+  assert.deepEqual((await validateUi(contract, styled)).controls, ['New item']);
 });

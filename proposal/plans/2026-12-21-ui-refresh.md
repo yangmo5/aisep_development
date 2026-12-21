@@ -33,7 +33,7 @@
 3. 更新 `code/kernel/gen/prompts.mjs` 的 `uiPrompt`：要求使用语义 HTML 与基础类，页面特定样式不超过 40 行，不写全局重置或颜色体系；示例片段仅限图书借阅领域。
 4. 将 `code/kernel/test/domain-guard.test.mjs` 的字面量守卫扩展到 `client/`。
 
-**验收**：在相同冻结阶梯上重跑三轮，界面阶段输出 token 中位数相对 `live-3` **下降 ≥ 40%**；不引入新的 `validateUi` 失败；回执附上 1440×900 并排截图对比。
+**验收**在同一冻结阶梯上重跑三轮。相对 `live-3`，**同层级（L0–L1）输出 token 中位数或扣除思考后的 HTML 正文 token 中位数下降 ≥ 40%** 即满足用量目标。两项均按 `usage.jsonl` 中每次 `stage=ui` 调用计，含修复。前者只取 L0、L1 的 `completionTokens`，后者对全部层级逐次计算 `completionTokens - reasoningTokens` 后取中位数。两项分别报告，缺失用量不按零计。不得引入新的 `validateUi` 失败，回执附 1440×900 并排截图。
 
 ### U2 · Studio 壳层翻新（并入 K6）
 

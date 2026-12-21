@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>班级留言板</title>
+<style>.item-title{white-space:pre-wrap;word-break:break-word}</style>
+</head><body>
+<header class="app"><h1 class="brand">班级留言板</h1></header>
+<main class="stack">
+  <p class="notice" data-tone="info">留言发布后需老师审核，通过后全班可见；待审核时作者本人可见；作者可删除自己的留言。</p>
+  <section class="stack-sm">
+    <label for="content">留言内容</label>
+    <div class="row">
+      <input id="content" name="content" placeholder="写下想说的内容">
+      <button type="button" class="primary" id="post">发布留言</button>
+    </div>
+    <p role="status" id="tip"></p>
+  </section>
+  <section id="pendingSec" class="stack-sm" hidden>
+    <h2>待审核留言</h2>
+    <ul class="list" id="pendingList"></ul>
+  </section>
+  <section class="stack-sm">
+    <h2>留言板</h2>
+    <ul class="list" id="list"></ul>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id),content=$('content'),tip=$('tip'),list=$('list'),pendingSec=$('pendingSec'),pendingList=$('pendingList')
+let cmds=[],canReview=false
+const errText=e=>e&&e.code?e.code:(e&&e.message?e.message:'UNKNOWN')
+const allows=(c,id)=>c&&Array.isArray(c.ids)&&c.ids.map(String).includes(String(id))
+async function run(action){
+  try{await action()}catch(e){tip.textContent='操作失败（'+errText(e)+'），已保留输入，请核对后重试';return}
+  try{await load();tip.textContent='已完成'}catch(e){tip.textContent='操作已提交，但刷新失败（'+errText(e)+'），请刷新页面查看最新内容'}
+}
+$('post').addEventListener('click',()=>run(()=>aisep.command('postMessage',{content:content.value}).then(()=>{content.value=''})))
+function render(ul,rows){
+  ul.replaceChildren()
+  if(!rows.length){const li=document.createElement('li');li.className='empty';li.textContent='暂无留言';ul.append(li);return}
+  for(const r of rows){
+    const li=document.createElement('li');li.dataset.aisepEntity='message';li.dataset.aisepId=String(r._id)
+    const main=document.createElement('div');main.className='item-main'
+    const title=document.createElement('div');title.className='item-title';title.textContent=r.content
+    const tag=document.createElement('span');tag.className='tag';tag.textContent=r.status==='approved'?'已通过':'待审核'
+    main.append(title,tag);li.append(main)
+    const acts=document.createElement('div');acts.className='item-actions'
+    const ap=cmds.find(c=>c.id==='approveMessage')
+    if(allows(ap,r._id)){
+      const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='审核通过'
+      b.addEventListener('click',()=>run(()=>aisep.command('approveMessage',{messageId:r._id})));acts.append(b)
+    }
+    const del=cmds.find(c=>c.id==='deleteMessage')
+    if(allows(del,r._id)){
+      const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='删除'
+      b.addEventListener('click',()=>run(()=>aisep.command('deleteMessage',{messageId:r._id})));acts.append(b)
+    }
+    if(acts.childNodes.length)li.append(acts)
+    ul.append(li)
+  }
+}
+async function load(){
+  const caps=await aisep.caps()
+  cmds=caps.commands||[]
+  canReview=(caps.queries||[]).some(q=>q.id==='pendingForReview')
+  $('post').disabled=!cmds.some(c=>c.id==='postMessage')
+  const m=await aisep.query('messages',{})
+  render(list,m.rows)
+  pendingSec.hidden=!canReview
+  if(canReview){const p=await aisep.query('pendingForReview',{});render(pendingList,p.rows)}
+  else pendingList.replaceChildren()
+}
+load().catch(e=>{tip.textContent='加载失败（'+errText(e)+'），请确认你是本班成员后刷新页面重试'})
+</script>
+</body></html>

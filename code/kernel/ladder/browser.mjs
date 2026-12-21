@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { unionReads } from './checks.mjs';
 import { createKernelHttp } from '../http.mjs';
 
 export async function desktop({ dir, level, contract, uiFile, externDir, binding }) {
@@ -50,10 +51,11 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
     const row = frame.locator(`[data-aisep-entity="${entity}"][data-aisep-id="${result.id}"]`);
     await row.filter({ hasText: text }).waitFor();
     assert.equal(await row.count(), 1);
-    const detail = await page.request.get(`${url}/api/q/${binding.query.id}?_id=${result.id}`);
-    const visible = await detail.json();
-    assert.equal(visible.rows?.length, 1);
-    assert.equal(visible.rows[0][binding.query.field], text);
+    const reads = await Promise.all(binding.queries.map(async q => {
+      const response = await page.request.get(`${url}/api/q/${q.id}?_id=${result.id}`);
+      return response.json();
+    }));
+    assert.deepEqual(unionReads(binding.queries, reads), { status: 'ok', rows: [{ id: result.id, text }] });
     assert.deepEqual(errors, []);
     await page.screenshot({ path: join(dir, 'desktop.png') });
     return { passed: true, switchFrom, by, entity, id: result.id, screenshot: 'desktop.png' };

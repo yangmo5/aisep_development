@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>班级留言板</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">班级留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<div class="row">
+<input id="content" name="content" maxlength="500" placeholder="写下想对班级说的话">
+<button type="button" class="primary" id="post">发布留言</button>
+</div>
+</section>
+<p role="status" class="notice" id="tip" data-tone="info">仅本班成员可查看和发布，作者可删除自己的留言。</p>
+<h2>全部留言</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>还没有留言</p>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const content=$('content'),tip=$('tip'),list=$('list'),empty=$('empty')
+let commands=[]
+function say(text,tone){
+ tip.textContent=text
+ tip.dataset.tone=tone||'info'
+}
+function render(rows){
+ list.replaceChildren()
+ empty.hidden=rows.length>0
+ for(const r of rows){
+  const li=document.createElement('li')
+  li.dataset.aisepEntity='message'
+  li.dataset.aisepId=String(r._id)
+  const main=document.createElement('div')
+  main.className='item-main'
+  const title=document.createElement('div')
+  title.className='item-title'
+  title.textContent=r.content
+  main.append(title)
+  const actions=document.createElement('div')
+  actions.className='item-actions'
+  const del=commands.find(c=>c.id==='deleteMessage')
+  if(del&&Array.isArray(del.ids)&&del.ids.includes(r._id)){
+   const b=document.createElement('button')
+   b.type='button'
+   b.className='compact'
+   b.textContent='删除'
+   b.addEventListener('click',()=>run(()=>aisep.command('deleteMessage',{messageId:r._id})))
+   actions.append(b)
+  }
+  li.append(main,actions)
+  list.append(li)
+ }
+}
+async function run(action){
+ try{
+  await action()
+  say('操作成功','ok')
+ }catch(e){
+  const code=e&&e.code?e.code:'ERROR'
+  say('操作失败（'+code+'）：已保留输入，请核对内容与权限后重试','danger')
+ }
+ await load()
+}
+async function load(){
+ try{
+  const caps=await aisep.caps()
+  commands=caps.commands||[]
+  $('post').disabled=!commands.some(c=>c.id==='postMessage')
+  const res=await aisep.query('messages',{})
+  render(res.rows||[])
+ }catch(e){
+  commands=[]
+  $('post').disabled=true
+  render([])
+  empty.hidden=false
+  empty.textContent='暂时无法查看留言'
+  const code=e&&e.code?e.code:'ERROR'
+  say('无法读取留言（'+code+'）：请确认你是本班成员，或刷新页面后重试','danger')
+ }
+}
+$('post').addEventListener('click',()=>run(async()=>{
+ await aisep.command('postMessage',{content:content.value})
+ content.value=''
+}))
+load()
+</script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+这是可直接运行的HTML代码，实现了一个轻量留言板，打开后就能输入并发布留言，所有留言会立即显示在下方。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>留言板</title>
+<style>
+.board{display:flex;gap:.5rem;align-items:center}
+.board input{flex:1;min-width:12rem}
+.item-main{flex:1}
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">轻量留言板</h1></header>
+<main class="stack">
+  <section class="stack-sm">
+    <label for="content">留言内容</label>
+    <div class="board">
+      <input id="content" name="content" type="text" placeholder="写下想说的话…">
+      <button type="button" class="primary" id="post">发布</button>
+    </div>
+  </section>
+  <p role="status" id="tip"></p>
+  <h2>全部留言</h2>
+  <ul class="list" id="list"></ul>
+  <p class="empty" id="empty" hidden>还没有留言，来写第一条吧。</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),input=$('content'),tip=$('tip'),list=$('list'),empty=$('empty'),postBtn=$('post')
+let caps={commands:[]}
+async function run(action){
+  try{await action();tip.textContent='已发布';input.value=''}catch(e){tip.textContent='发布失败（'+e.code+'），已保留输入，请检查内容后重试';return}
+  await load()
+}
+postBtn.addEventListener('click',()=>run(()=>aisep.command('post',{content:input.value})))
+async function load(){
+  const {commands}=await aisep.caps()
+  caps.commands=commands
+  postBtn.disabled=!commands.some(c=>c.id==='post')
+  const {rows}=await aisep.query('messages',{})
+  list.replaceChildren()
+  empty.hidden=rows.length>0
+  for(const r of rows){
+    const li=document.createElement('li')
+    li.dataset.aisepEntity='message';li.dataset.aisepId=String(r._id)
+    const main=document.createElement('div');main.className='item-main'
+    const title=document.createElement('span');title.className='item-title';title.textContent=r.content
+    main.append(title);li.append(main);list.append(li)
+  }
+}
+load()
+</script>
+</body>
+</html>
+```
+### 留言板的功能与交互
+
+从输入到发布，整个流程都收拢在卡片里，用起来很直接。
+
+- **输入与发布**：在“留言内容”输入框写下文字，点击“发布”按钮就会提交。按钮根据当前权限自动启用或禁用。
+- **即时反馈**：发布成功会显示“已发布”并清空输入框；如果失败，会保留你写的内容，同时提示错误代码，方便核对后重试。
+- **留言列表**：发布后的留言会按顺序出现在下方列表中，每条都带有稳定的标识。列表为空时会显示引导文案。

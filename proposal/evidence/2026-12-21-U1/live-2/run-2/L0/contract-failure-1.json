@@ -1,0 +1,17 @@
+{
+  "failure": {
+    "scenario": "rejectInvalidInput",
+    "step": 0,
+    "expected": {
+      "status": "invalid",
+      "code": "TYPE"
+    },
+    "actual": {
+      "status": "invalid",
+      "code": "TYPE",
+      "ruleId": "postMessage"
+    },
+    "passed": false
+  },
+  "previousOutput": "{\n  \"version\": \"rdl-k/1\",\n  \"roles\": [\"user\"],\n  \"sources\": [\n    {\"id\": \"request\", \"text\": \"我想做一个轻量的留言板软件。\"},\n    {\"id\": \"answer\", \"text\": \"任何人都能发，所有人立即可见。\"}\n  ],\n  \"entities\": [\n    {\n      \"id\": \"message\",\n      \"fields\": [\n        {\"id\": \"content\", \"type\": \"text\", \"required\": true}\n      ]\n    }\n  ],\n  \"commands\": [\n    {\n      \"id\": \"postMessage\",\n      \"sources\": [\"request\", \"answer\"],\n      \"roles\": [\"user\"],\n      \"input\": [\n        {\"id\": \"content\", \"type\": \"text\", \"required\": true}\n      ],\n      \"guard\": [\"gt\", [\"len\", [\"input\", \"content\"]], 0],\n      \"effects\": [\n        {\"op\": \"insert\", \"entity\": \"message\", \"set\": {\"content\": [\"input\", \"content\"]}}\n      ],\n      \"modifies\": [\"message.content\"],\n      \"ensures\": [\n        [\"eq\", [\"row\", \"content\"], [\"input\", \"content\"]]\n      ]\n    }\n  ],\n  \"queries\": [\n    {\n      \"id\": \"messages\",\n      \"sources\": [\"request\", \"answer\"],\n      \"roles\": [\"user\"],\n      \"entity\": \"message\",\n      \"where\": true,\n      \"fields\": [\"_id\", \"content\", \"_createdBy\"]\n    }\n  ],\n  \"invariants\": [],\n  \"scenarios\": [\n    {\n      \"id\": \"postAndImmediatelyVisible\",\n      \"sources\": [\"request\", \"answer\"],\n      \"steps\": [\n        {\n          \"actor\": {\"id\": \"u1\", \"roles\": [\"user\"]},\n          \"command\": \"postMessage\",\n          \"input\": {\"content\": \"第一条留言\"},\n          \"expect\": {\"status\": \"ok\", \"id\": 1}\n        },\n        {\n          \"actor\": {\"id\": \"u2\", \"roles\": [\"user\"]},\n          \"query\": \"messages\",\n          \"expect\": {\n            \"status\": \"ok\",\n            \"rows\": [\n              {\"_id\": 1, \"content\": \"第一条留言\", \"_createdBy\": \"u1\"}\n            ]\n          }\n        }\n      ]\n    },\n    {\n      \"id\": \"rejectEmptyContent\",\n      \"sources\": [\"request\", \"answer\"],\n      \"steps\": [\n        {\n          \"actor\": {\"id\": \"u1\", \"roles\": [\"user\"]},\n          \"command\": \"postMessage\",\n          \"input\": {\"content\": \"\"},\n          \"expect\": {\"status\": \"denied\", \"code\": \"GUARD\", \"ruleId\": \"postMessage\"}\n        }\n      ]\n    },\n    {\n      \"id\": \"rejectInvalidInput\",\n      \"sources\": [\"request\", \"answer\"],\n      \"steps\": [\n        {\n          \"actor\": {\"id\": \"u1\", \"roles\": [\"user\"]},\n          \"command\": \"postMessage\",\n          \"input\": {\"content\": 123},\n          \"expect\": {\"status\": \"invalid\", \"code\": \"TYPE\"}\n        }\n      ]\n    }\n  ],\n  \"gaps\": []\n}"
+}

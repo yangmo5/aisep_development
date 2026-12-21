@@ -13,7 +13,16 @@ test('synthetic generation exercises the real three-level Chrome runner and scre
     return t.skip('Set CHROME_PATH to a local desktop Chrome.');
   }
   const out = join(dirname(tempFile(t)), 'desktop');
-  const result = await runLadder({out, client:simulation()});
+  const result = await runLadder({out, client: simulation((v, stage, level) => {
+    if (level === 'L2' && stage === 'contract') {
+      v.queries.push({ ...v.queries[0], id: 'restricted', roles: ['teacher'] });
+    }
+    if (level === 'L2' && stage === 'binding') {
+      v.queries = [{ ...v.query, id: 'restricted' }, v.query];
+      delete v.query;
+    }
+    return v;
+  })});
   assert.equal(result.mode, 'simulated');
   assert.equal(result.highest, 'L2', JSON.stringify(result));
   for (const level of result.levels) {

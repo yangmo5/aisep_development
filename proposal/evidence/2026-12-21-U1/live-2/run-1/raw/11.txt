@@ -1,0 +1,84 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>班级留言板</title></head><body>
+<header class="app"><h1 class="brand">班级留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<div class="row"><input id="content" name="content"><button type="button" class="primary" id="post">发布留言</button></div>
+<p class="notice" data-tone="info" id="tip" role="status">留言提交后需老师审核，通过后全班可见。</p>
+</section>
+<section class="stack-sm" id="pendingSection" hidden><h2>待审核留言</h2><ul class="list" id="pending"></ul></section>
+<section class="stack-sm"><h2>留言板</h2><ul class="list" id="messages"></ul></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const content=$('content'),tip=$('tip'),post=$('post'),list=$('messages'),pendingList=$('pending'),pendingSection=$('pendingSection');
+let commands=[];
+function showError(err,prefix){
+ const code=err&&err.code?err.code:'ERROR';
+ tip.dataset.tone='danger';
+ tip.textContent=prefix+'（'+code+'）；已保留输入，请核对后重试或刷新页面恢复。';
+}
+function setInfo(text){tip.dataset.tone='info';tip.textContent=text}
+async function load(){
+ try{
+  const caps=await aisep.caps();
+  commands=caps.commands||[];
+  post.disabled=!commands.some(c=>c.id==='postMessage');
+  const hasPending=(caps.queries||[]).some(q=>q.id==='pendingMessages');
+  pendingSection.hidden=!hasPending;
+  let res;
+  try{res=await aisep.query('messages',{})}catch(e){const err=new Error('查询留言失败：'+e.code);err.code=e.code;throw err}
+  const rows=res.rows||[];
+  list.replaceChildren();
+  if(!rows.length){const li=document.createElement('li');li.className='empty';li.textContent='暂无可见留言';list.append(li)}
+  for(const r of rows){
+   const li=document.createElement('li');
+   li.dataset.aisepEntity='message';li.dataset.aisepId=String(r._id);
+   const main=document.createElement('div');main.className='item-main';
+   const title=document.createElement('div');title.className='item-title';title.textContent=r.content;
+   const tag=document.createElement('span');tag.className='tag';tag.textContent=r.approved?'已通过':'待审核';
+   main.append(title,tag);
+   const actions=document.createElement('div');actions.className='item-actions';
+   const delCmd=commands.find(c=>c.id==='deleteMessage');
+   if(delCmd&&delCmd.ids&&delCmd.ids.includes(r._id)){
+    const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='删除';
+    b.addEventListener('click',()=>run(async()=>{await aisep.command('deleteMessage',{messageId:r._id})},'已删除留言'));
+    actions.append(b);
+   }
+   li.append(main,actions);list.append(li);
+  }
+  if(hasPending){
+   let pr;
+   try{pr=await aisep.query('pendingMessages',{})}catch(e){const err=new Error('查询待审核留言失败：'+e.code);err.code=e.code;throw err}
+   const prows=pr.rows||[];
+   pendingList.replaceChildren();
+   if(!prows.length){const li=document.createElement('li');li.className='empty';li.textContent='暂无待审核留言';pendingList.append(li)}
+   for(const r of prows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='message';li.dataset.aisepId=String(r._id);
+    const main=document.createElement('div');main.className='item-main';
+    const title=document.createElement('div');title.className='item-title';title.textContent=r.content;
+    main.append(title);
+    const actions=document.createElement('div');actions.className='item-actions';
+    const ap=commands.find(c=>c.id==='approveMessage');
+    if(ap&&ap.ids&&ap.ids.includes(r._id)){
+     const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='通过审核';
+     b.addEventListener('click',()=>run(async()=>{await aisep.command('approveMessage',{messageId:r._id})},'已通过审核'));
+     actions.append(b);
+    }
+    li.append(main,actions);pendingList.append(li);
+   }
+  }else{pendingList.replaceChildren();pendingSection.hidden=true}
+ }catch(e){showError(e,'加载留言失败')}
+}
+async function run(action,okText){
+ try{await action();setInfo(okText);await load()}
+ catch(e){showError(e,'操作失败')}
+}
+post.addEventListener('click',async()=>{
+ const value=content.value;
+ try{await aisep.command('postMessage',{content:value});content.value='';setInfo('留言已提交，等待老师审核');await load()}
+ catch(e){showError(e,'发布失败')}
+});
+load();
+</script></body></html>

@@ -4,6 +4,21 @@ import { writeFileSync } from 'node:fs';
 import { openKernel } from '../runtime/runtime.mjs';
 import { rowHashes } from '../row-hashes.mjs';
 
+// Callers execute every read under the same identity, including queries that may return ROLE.
+export function unionReads(queries, results, outside = false) {
+  const rows = new Map();
+  let allowed = false;
+  for (const [index, result] of results.entries()) {
+    if (result.status === 'denied' && result.code === 'ROLE') continue;
+    if (result.status !== 'ok') return result;
+    allowed = true;
+    const { field } = queries[index];
+    for (const row of result.rows) rows.set(row._id, { id: row._id, text: row[field] });
+  }
+  if (!allowed && !outside) return results[0];
+  return { status: 'ok', rows: [...rows.values()].sort((a, b) => a.id - b.id) };
+}
+
 // Expected records come only from frozen text and IDs returned by successful creates.
 export function verify({ dir, level, contract, externDir, binding }) {
   const filename = join(dir, 'checks.sqlite');
@@ -41,11 +56,10 @@ export function verify({ dir, level, contract, externDir, binding }) {
     const id = step.detail ? lookup(step.detail).id : undefined;
     const byId = (a, b) => a.id - b.id;
     const expected = (step.list ?? (step.visible ? [step.detail] : [])).map(lookup).sort(byId);
-    const { query } = binding;
-    const result = kernel.query(query.id, actor, {}, { id });
-    if (step.outside && result.status === 'denied' && result.code === 'ROLE') return { passed: true, actual: result };
+    const results = binding.queries.map(q => kernel.query(q.id, actor, {}, { id }));
+    const result = unionReads(binding.queries, results, step.outside);
     if (result.status !== 'ok') return { passed: false, expected, actual: result };
-    const actual = result.rows.map(r => ({ id: r._id, text: r[query.field] })).sort(byId);
+    const actual = result.rows;
     return { expected, actual, passed: isDeepStrictEqual(expected, actual) };
   }
   try {

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>班级留言板</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">班级留言板</h1></header>
+<main class="stack">
+  <p class="notice" data-tone="info">学生和老师都可以发布留言，但需老师审核通过后全班可见；作者可以删除自己的留言。</p>
+  <section class="stack-sm">
+    <label for="content">留言内容</label>
+    <textarea id="content" name="content" rows="3" maxlength="500" placeholder="写下你想对全班说的话"></textarea>
+    <div class="row-between">
+      <span class="tag" id="counter">0/500</span>
+      <button type="button" class="primary" id="post">发布留言</button>
+    </div>
+  </section>
+  <p class="notice" data-tone="info" id="tip" role="status" hidden></p>
+  <div class="row-between">
+    <h2>班级留言</h2>
+    <span class="tag" id="count"></span>
+  </div>
+  <p class="empty" id="empty" hidden>暂无留言</p>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const content=$('content'),tip=$('tip'),list=$('list'),post=$('post'),empty=$('empty'),count=$('count'),counter=$('counter');
+let commands=[];
+
+function showTip(text,tone='info'){
+  tip.textContent=text;
+  tip.dataset.tone=tone;
+  tip.hidden=false;
+}
+function hideTip(){
+  tip.hidden=true;
+  tip.textContent='';
+}
+function errWithCode(e){
+  const err=new Error(e&&e.message?e.message:'操作失败');
+  err.code=e&&e.code?e.code:'UNKNOWN';
+  return err;
+}
+function failText(code){
+  if(code==='ROLE') return '当前无法进入班级留言板。请确认是本班成员后重新进入。';
+  if(code==='TARGET') return '这条留言已不可见或不存在，请刷新后重新选择。';
+  if(code==='GUARD') return '当前操作不符合规则：留言内容不能为空，或该留言已经审核。请核对后重试。';
+  if(code==='TYPE') return '输入不完整，请填写留言内容后重试。';
+  return '操作未完成，请稍后重试；若持续失败，请重新进入班级留言板。';
+}
+function updateCounter(){
+  counter.textContent=content.value.length+'/500';
+}
+function render(rows){
+  list.replaceChildren();
+  count.textContent='共 '+rows.length+' 条';
+  empty.hidden=rows.length>0;
+  const approveCmd=commands.find(c=>c.id==='approveMessage');
+  const deleteCmd=commands.find(c=>c.id==='deleteMessage');
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='message';
+    li.dataset.aisepId=String(r._id);
+    const main=document.createElement('div');
+    main.className='item-main';
+    const title=document.createElement('div');
+    title.className='item-title';
+    title.textContent=r.content;
+    const status=document.createElement('span');
+    status.className='tag';
+    status.textContent=r.approved?'已审核':'待审核';
+    main.append(title,status);
+    const actions=document.createElement('div');
+    actions.className='item-actions';
+    if(approveCmd&&Array.isArray(approveCmd.ids)&&approveCmd.ids.includes(r._id)){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='compact';
+      b.textContent='通过审核';
+      b.addEventListener('click',()=>run(()=>aisep.command('approveMessage',{messageId:r._id})));
+      actions.append(b);
+    }
+    if(deleteCmd&&Array.isArray(deleteCmd.ids)&&deleteCmd.ids.includes(r._id)){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='compact';
+      b.textContent='删除';
+      b.addEventListener('click',()=>run(()=>aisep.command('deleteMessage',{messageId:r._id})));
+      actions.append(b);
+    }
+    li.append(main,actions);
+    list.append(li);
+  }
+}
+async function load(){
+  try{
+    const caps=await aisep.caps();
+    commands=caps&&Array.isArray(caps.commands)?caps.commands:[];
+    post.disabled=!commands.some(c=>c.id==='postMessage');
+    let rows;
+    try{
+      const res=await aisep.query('messages',{});
+      rows=res&&Array.isArray(res.rows)?res.rows:[];
+    }catch(e){
+      throw errWithCode(e);
+    }
+    render(rows);
+  }catch(e){
+    const err=errWithCode(e);
+    list.replaceChildren();
+    count.textContent='';
+    empty.hidden=true;
+    post.disabled=true;
+    showTip(failText(err.code),'danger');
+  }
+}
+async function run(action){
+  try{
+    await action();
+    hideTip();
+    await load();
+  }catch(e){
+    const err=errWithCode(e);
+    if(err.code==='TARGET'){
+      try{await load();}catch(_){}
+    }
+    showTip(failText(err.code),'danger');
+  }
+}
+post.addEventListener('click',async()=>{
+  const text=content.value.trim();
+  if(!text){
+    showTip('请先填写留言内容。','warn');
+    return;
+  }
+  await run(async()=>{
+    await aisep.command('postMessage',{content:text});
+    content.value='';
+    updateCounter();
+  });
+});
+content.addEventListener('input',updateCounter);
+updateCounter();
+load();
+</script>
+</body>
+</html>

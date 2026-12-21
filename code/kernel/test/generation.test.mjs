@@ -237,6 +237,24 @@ test('a broad request with no participants prompts for write eligibility before 
   assert.match(read.text, /谁.{0,12}条件.{0,8}查看/u);
 });
 
+test('UI requests semantic markup, short local styles and only the library example using built-in classes', async t => {
+  const opts = responses(t, html);
+  await generateUi(opts);
+  const prompt = opts.calls[0].instruction;
+  assert.match(prompt, /语义化? HTML/u);
+  assert.match(prompt, /aisep-base\.css/);
+  assert.match(prompt, /不超过\s*40\s*行/u);
+  assert.match(prompt, /不写全局重置.{0,8}颜色体系/u);
+  const library = JSON.parse(readFileSync(new URL('../gen/library.json', import.meta.url)));
+  const ids = [...prompt.matchAll(/aisep\.(query|command)\(['"](\w+)['"]/g)];
+  assert.ok(ids.some(m => m[1] === 'query') && ids.some(m => m[1] === 'command'));
+  for (const [, kind, id] of ids) assert.ok(library[kind === 'query' ? 'queries' : 'commands'].some(op => op.id === id));
+  assert.match(prompt, /图书借阅/);
+  assert.match(prompt, /<header class="app">/);
+  assert.match(prompt, /<ul [^>]*class="list"/);
+  assert.match(prompt, /<button [^>]*type="button"[^>]*class="primary"/);
+});
+
 test('UI accepts bare HTML or extracts exactly one html fence without billing a revision', async t => {
   const doc = '<!DOCTYPE html>\n' + html;
   for (const [raw, expected] of [[html, html], [' \n' + doc + '  ', doc], ['```html\n' + doc + '\n```', doc],
@@ -287,4 +305,10 @@ test('truncation takes priority over parsing, preserves exact prefixes and uses 
   assert.equal(twice.calls.length, 2);
   assert.equal(JSON.parse(readFileSync(join(twice.dir, 'ui-failure-2.json'))).previousOutput, '<html><head>');
   assert.ok(!existsSync(join(twice.dir, 'ui/index.html')));
+});
+
+test('gaps are restricted to explicit promises that neither local execution path can fulfill', () => {
+  assert.match(contractPrompt, /宿主.{0,12}身份认证、会话切换.{0,3}角色指派/u);
+  assert.match(contractPrompt, /gaps 仅.{0,12}用户原话明确要求.{0,12}rdl-k\/1 和 extern 都无法在本地实现/u);
+  assert.match(contractPrompt, /未要求.{0,10}账号.{0,6}名单维护.{0,12}常规建模假设.{0,10}不得写入 gaps/u);
 });

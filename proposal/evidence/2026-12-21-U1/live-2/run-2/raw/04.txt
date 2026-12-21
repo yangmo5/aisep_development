@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>留言板</title></head><body>
+<header class="app"><h1 class="brand">留言板</h1></header>
+<main class="stack">
+  <section class="stack-sm">
+    <label for="content">留言内容</label>
+    <div class="row">
+      <input id="content" name="content" type="text" placeholder="写下你想说的话">
+      <button type="button" class="primary" id="postMessage">发布留言</button>
+    </div>
+  </section>
+  <p class="notice" data-tone="info" role="status" id="tip">任何人都能发布，所有人立即可见。</p>
+  <h2>全部留言</h2>
+  <ul class="list" id="list"><li class="empty">加载中…</li></ul>
+</main>
+<script>
+(async function () {
+  const contentEl = document.getElementById('content');
+  const tipEl = document.getElementById('tip');
+  const listEl = document.getElementById('list');
+  const postBtn = document.getElementById('postMessage');
+
+  function setTip(text, tone) {
+    tipEl.textContent = text;
+    tipEl.dataset.tone = tone || 'info';
+  }
+
+  async function loadMessages() {
+    try {
+      const caps = await aisep.caps();
+      const canPost = caps.commands.some(function (cmd) { return cmd.id === 'postMessage'; });
+      postBtn.disabled = !canPost;
+      const result = await aisep.query('messages', {});
+      listEl.replaceChildren();
+      if (!result.rows || result.rows.length === 0) {
+        const empty = document.createElement('li');
+        empty.className = 'empty';
+        empty.textContent = '还没有留言，来写第一条吧。';
+        listEl.append(empty);
+        return;
+      }
+      for (const row of result.rows) {
+        const li = document.createElement('li');
+        li.dataset.aisepEntity = 'message';
+        li.dataset.aisepId = String(row._id);
+        const main = document.createElement('div');
+        main.className = 'item-main';
+        const title = document.createElement('span');
+        title.className = 'item-title';
+        title.textContent = row.content;
+        main.append(title);
+        li.append(main);
+        listEl.append(li);
+      }
+    } catch (err) {
+      setTip('加载失败（' + (err.code || 'ERROR') + '），请稍后点击刷新或重新进入页面重试。', 'danger');
+      listEl.replaceChildren();
+      const fail = document.createElement('li');
+      fail.className = 'empty';
+      fail.textContent = '暂时无法加载留言';
+      listEl.append(fail);
+      throw err;
+    }
+  }
+
+  postBtn.addEventListener('click', async function () {
+    const text = contentEl.value;
+    if (text.length === 0) {
+      setTip('请输入留言内容后再发布。', 'warn');
+      contentEl.focus();
+      return;
+    }
+    postBtn.disabled = true;
+    try {
+      const result = await aisep.command('postMessage', { content: text });
+      if (result && result.status && result.status !== 'ok') {
+        const error = new Error('发布失败');
+        error.code = result.code || 'COMMAND';
+        throw error;
+      }
+      contentEl.value = '';
+      setTip('留言已发布，所有人立即可见。', 'ok');
+      await loadMessages();
+    } catch (err) {
+      setTip('发布失败（' + (err.code || 'ERROR') + '），已保留输入，请核对后重试。', 'danger');
+    } finally {
+      try {
+        const caps = await aisep.caps();
+        postBtn.disabled = !caps.commands.some(function (cmd) { return cmd.id === 'postMessage'; });
+      } catch (e) {
+        postBtn.disabled = false;
+      }
+    }
+  });
+
+  loadMessages().catch(function () {});
+})();
+</script>
+</body></html>

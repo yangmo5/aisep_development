@@ -89,17 +89,49 @@ function observations(spec, filename, actors, externDir, now) {
   const loaded = loadExterns([...contract.commands, ...contract.queries], externDir);
   if (!isDeepStrictEqual(Object.fromEntries(loaded), extern)) fail('EXTERN_MISMATCH');
   using kernel = openKernel(contract, { filename, externDir, now });
-  const result = new Map();
+  const reads = new Map(), actions = new Map();
+  const targeted = contract.commands.filter(op => op.target);
+  const targets = new Map(targeted.map(op => [op.id, op.target]));
+  const targetRoles = new Set(targeted.flatMap(op => op.roles));
   for (const [actor, identity] of Object.entries(actors)) {
     for (const { id: query, entity, fields } of contract.queries) {
       const read = kernel.query(query, identity);
       if (read.status !== 'ok' && !(read.status === 'denied' && read.code === 'ROLE')) fail(read.code);
       if (!fields.includes('_id')) fail('MISSING_RECORD_ID');
       const ids = (read.rows ?? []).map(r => r._id);
-      result.set(JSON.stringify([actor, entity, query]), { actor, entity, query, ids });
+      reads.set(JSON.stringify([actor, entity, query]), { actor, entity, query, ids });
+    }
+    // One guard projection for all target actions, independent of how many
+    // lists show the same row. Never exercise an effect to estimate availability.
+    if (!Array.isArray(identity?.roles) || !identity.roles.some(role => targetRoles.has(role))) continue;
+    for (const { id: command, input, availability, ids } of kernel.caps(identity).commands) {
+      const target = targets.get(command);
+      if (!target || !ids.length) continue;
+      const { entity, by } = target;
+      const needsInput = availability !== 'select-record' || input.some(f => f.id !== by && f.required && !('default' in f));
+      actions.set(JSON.stringify([actor, entity, command]), { actor, entity, command, ids: new Set(ids), needsInput });
     }
   }
-  return result;
+  return { reads, actions };
+}
+
+function actionImpactOf(old, next) {
+  const changes = [];
+  for (const key of new Set([...old.keys(), ...next.keys()])) {
+    const before = old.get(key), after = next.get(key);
+    const { actor, entity, command } = before ?? after;
+    let common = 0;
+    if (before && after) {
+      for (const id of after.ids) if (before.ids.has(id)) common++;
+    }
+    const added = (after?.ids.size ?? 0) - common, removed = (before?.ids.size ?? 0) - common;
+    if (!added && !removed) continue;
+    // Removed candidates carry their previous input requirement, even when
+    // their command or role no longer exists in the proposed version.
+    const needsInput = (added > 0 && after.needsInput) || (removed > 0 && before.needsInput);
+    changes.push({ actor, entity, command, added, removed, needsInput });
+  }
+  return changes;
 }
 
 function impactOf(old, next) {
@@ -161,7 +193,7 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
     const migrateLayout = conn => transferLayout(conn,base.contract,spec.contract,{}, {
       actors:Object.values(actors), nextActors:Object.values(nextActors), now, trial:true,
     });
-    let clearedRows = 0, preservedRows, impact = [];
+    let clearedRows = 0, preservedRows, impact = [], actionImpact = [];
     if (layoutChanged && !transfer) {
       for (const { id } of base.contract.entities) {
         clearedRows += db.prepare(`SELECT count(*) AS n FROM "${id}"`).get().n;
@@ -176,7 +208,7 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
         using draft = new DatabaseSync(copy);
         draft.exec('DROP TABLE _versions; DROP TABLE IF EXISTS _appearances');
       }
-      const before = presentationOnly ? [] : observations(base, copy, actors, externDir, now);
+      const before = presentationOnly ? undefined : observations(base, copy, actors, externDir, now);
       if (transfer) {
         using isolated = new DatabaseSync(copy);
         isolated.exec('BEGIN IMMEDIATE');
@@ -186,8 +218,11 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
           isolated.exec('COMMIT');
         } finally { if (isolated.isTransaction) isolated.exec('ROLLBACK'); }
       } else migrateCopy(copy, spec.contract, nextActors, now);
-      const after = presentationOnly ? [] : observations(spec, copy, nextActors, candidate.externDir, now);
-      impact = impactOf(before, after);
+      if (before) {
+        const after = observations(spec, copy, nextActors, candidate.externDir, now);
+        impact = impactOf(before.reads, after.reads);
+        actionImpact = actionImpactOf(before.actions, after.actions);
+      }
     }
     if (revision() !== stamp) fail('STALE_BASE');
     function adopt(request) {
@@ -220,6 +255,7 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
       discard();
       return structuredClone(accepted);
     }
-    return { filename: copy, base: base.number, changes, layoutChanged, clearedRows, preservedRows, impact, visibility: visibilityOf(impact), discard, adopt, [Symbol.dispose]: discard };
+    return { filename: copy, base: base.number, changes, layoutChanged, clearedRows, preservedRows,
+      impact, visibility: visibilityOf(impact), actionImpact, discard, adopt, [Symbol.dispose]: discard };
   } catch (error) { discard(); throw error; }
 }

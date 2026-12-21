@@ -106,6 +106,13 @@ async function main() {
   } });
   if (!values.out || !['1', '3'].includes(values.runs)) throw new Error('Use --out <empty-directory> [--runs 1|3]');
   const out = resolve(values.out);
+  if (values.suite === 'board' && values.to === 'L4' && values.runs === '1') {
+    empty(out);
+    const { verifyDelivery } = await import('./board/delivery.mjs');
+    const result = await verifyDelivery(out);
+    console.log(JSON.stringify({ highest:result.highest, checks:result.checks.length, acceptance:result.acceptance }));
+    return;
+  }
   if (values.runs === '1') {
     const report = await runLadder({ ...values, out });
     console.log(JSON.stringify(report));

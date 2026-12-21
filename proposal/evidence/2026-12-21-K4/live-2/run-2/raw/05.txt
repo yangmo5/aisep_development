@@ -1,0 +1,197 @@
+{
+  "version": "rdl-k/1",
+  "roles": ["member", "guest"],
+  "sources": [
+    {"id": "request", "text": "我想做一个轻量的留言板软件。"},
+    {"id": "answer", "text": "任何人都能发，所有人立即可见。"},
+    {"id": "classRules", "text": "我们班用的，只有班里的人能进。作者可以删自己的留言，不能删别人的。"}
+  ],
+  "entities": [
+    {
+      "id": "message",
+      "fields": [
+        {"id": "content", "type": "text", "required": true}
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "postMessage",
+      "sources": ["request", "answer", "classRules"],
+      "roles": ["member"],
+      "input": [
+        {"id": "content", "type": "text", "required": true}
+      ],
+      "guard": ["gt", ["len", ["input", "content"]], 0],
+      "effects": [
+        {"op": "insert", "entity": "message", "set": {"content": ["input", "content"]}}
+      ],
+      "modifies": ["message.content"],
+      "ensures": [
+        ["eq", ["row", "content"], ["input", "content"]]
+      ]
+    },
+    {
+      "id": "deleteMessage",
+      "sources": ["classRules"],
+      "roles": ["member"],
+      "input": [
+        {"id": "messageId", "type": "ref(message)", "required": true}
+      ],
+      "target": {"entity": "message", "by": "messageId"},
+      "guard": ["eq", ["row", "_createdBy"], ["actor.id"]],
+      "effects": [
+        {"op": "delete", "entity": "message"}
+      ],
+      "modifies": ["message.content"],
+      "ensures": []
+    }
+  ],
+  "queries": [
+    {
+      "id": "listMessages",
+      "sources": ["request", "answer", "classRules"],
+      "roles": ["member"],
+      "entity": "message",
+      "where": true,
+      "fields": ["_id", "content"],
+      "order": [{"field": "_id", "direction": "asc"}]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "publicPosting",
+      "sources": ["request", "answer", "classRules"],
+      "steps": [
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "command": "postMessage",
+          "input": {"content": "第一条留言"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "m2", "roles": ["member"]},
+          "command": "postMessage",
+          "input": {"content": "第二条留言"},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "m3", "roles": ["member"]},
+          "query": "listMessages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "content": "第一条留言"},
+              {"_id": 2, "content": "第二条留言"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "outsiderDenied",
+      "sources": ["classRules"],
+      "steps": [
+        {
+          "actor": {"id": "g1", "roles": ["guest"]},
+          "query": "listMessages",
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "listMessages"}
+        },
+        {
+          "actor": {"id": "g1", "roles": ["guest"]},
+          "command": "postMessage",
+          "input": {"content": "试图发言"},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "postMessage"}
+        },
+        {
+          "actor": {"id": "g1", "roles": ["guest"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "deleteMessage"}
+        }
+      ]
+    },
+    {
+      "id": "deleteOwn",
+      "sources": ["classRules"],
+      "steps": [
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "command": "postMessage",
+          "input": {"content": "甲的留言"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "m2", "roles": ["member"]},
+          "command": "postMessage",
+          "input": {"content": "乙的留言"},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "m2", "roles": ["member"]},
+          "query": "listMessages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "content": "甲的留言"},
+              {"_id": 2, "content": "乙的留言"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "m2", "roles": ["member"]},
+          "query": "listMessages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 2, "content": "乙的留言"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rejectInvalid",
+      "sources": ["request", "answer", "classRules"],
+      "steps": [
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "command": "postMessage",
+          "input": {"content": ""},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "postMessage"}
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "command": "postMessage",
+          "input": {"content": 123},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "postMessage"}
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "command": "deleteMessage",
+          "input": {"messageId": 999},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "deleteMessage"}
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "listMessages",
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

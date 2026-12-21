@@ -1,0 +1,251 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "guest"
+  ],
+  "sources": [
+    {
+      "id": "request",
+      "text": "我想做一个轻量的留言板软件。"
+    },
+    {
+      "id": "answer",
+      "text": "任何人都能发，所有人立即可见。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "message",
+      "fields": [
+        {
+          "id": "content",
+          "type": "text",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "postMessage",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "roles": [
+        "guest"
+      ],
+      "input": [
+        {
+          "id": "content",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "content"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "message",
+          "set": {
+            "content": [
+              "input",
+              "content"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "message.content"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "content"
+          ],
+          [
+            "input",
+            "content"
+          ]
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "listMessages",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "roles": [
+        "guest"
+      ],
+      "entity": "message",
+      "where": true,
+      "fields": [
+        "_id",
+        "content"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "publicPosting",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "guest"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "content": "第一条留言"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u2",
+            "roles": [
+              "guest"
+            ]
+          },
+          "query": "listMessages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "content": "第一条留言"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u2",
+            "roles": [
+              "guest"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "content": "第二条留言"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "u3",
+            "roles": [
+              "guest"
+            ]
+          },
+          "query": "listMessages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "content": "第一条留言"
+              },
+              {
+                "_id": 2,
+                "content": "第二条留言"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rejectInvalid",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "guest"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "content": ""
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "postMessage"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "guest"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "content": 123
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "postMessage"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "guest"
+            ]
+          },
+          "query": "listMessages",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

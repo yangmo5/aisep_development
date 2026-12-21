@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang='zh-CN'>
+<head>
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>轻量留言板</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;line-height:1.55;color:#1f2937;background:linear-gradient(160deg,#f7f9fc 0%,#eef4fb 100%);min-height:100vh}
+.page{max-width:900px;margin:0 auto;padding:28px 18px 56px}
+.hero{margin-bottom:20px}
+.eyebrow{font-size:12px;letter-spacing:.12em;color:#2563eb;font-weight:700}
+h1{font-size:30px;line-height:1.2;margin:6px 0 8px;color:#111827}
+.hero p{margin:0;color:#4b5563;font-size:15px}
+.panel{background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 10px 30px rgba(15,23,42,.06);padding:20px;margin-top:18px}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+h2{font-size:18px;margin:0;color:#111827}
+.pill{font-size:12px;border-radius:999px;padding:4px 10px;background:#eff6ff;color:#1d4ed8;white-space:nowrap}
+.pill[data-tone='ok']{background:#ecfdf5;color:#047857}
+.pill[data-tone='warn']{background:#fffbeb;color:#b45309}
+.pill[data-tone='error']{background:#fef2f2;color:#b91c1c}
+label{display:block;font-weight:600;margin-bottom:8px;color:#1f2937}
+.hint{font-weight:400;color:#6b7280;font-size:13px}
+textarea{width:100%;min-height:112px;resize:vertical;border:1px solid #cbd5e1;border-radius:12px;padding:12px 14px;font:inherit;color:#111827;background:#fff;outline:none}
+textarea:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+textarea:disabled{background:#f3f4f6;cursor:not-allowed}
+.helper{font-size:13px;color:#6b7280;margin:8px 0 14px}
+.actions{display:flex;justify-content:flex-end;gap:10px}
+button{font:inherit;border:0;border-radius:10px;padding:10px 16px;cursor:pointer;font-weight:600;background:#2563eb;color:#fff;transition:background .15s,opacity .15s}
+button:hover{background:#1d4ed8}
+button:focus-visible{outline:3px solid rgba(37,99,235,.28);outline-offset:2px}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.secondary{background:#fff;color:#1d4ed8;border:1px solid #bfdbfe}
+button.secondary:hover{background:#eff6ff}
+.status{min-height:22px;margin-top:12px;font-size:14px;color:#4b5563;white-space:pre-wrap}
+.status[data-tone='ok']{color:#047857}
+.status[data-tone='error']{color:#b91c1c}
+.status[data-tone='pending']{color:#1d4ed8}
+.status[data-tone='empty']{color:#6b7280}
+.notice{border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:10px;padding:12px 14px;font-size:14px}
+.loading{color:#6b7280;font-size:14px}
+.messages{display:grid;gap:12px;margin-top:12px}
+.message-item{border:1px solid #e5e7eb;border-radius:12px;padding:14px;background:#fbfdff}
+.message-meta{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.message-id{font-size:12px;color:#64748b;font-weight:600}
+.message-content{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:#111827}
+[hidden]{display:none!important}
+@media (max-width:560px){.page{padding:18px 12px 40px}h1{font-size:25px}.panel{padding:16px}.panel-head{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+<main class='page'>
+<header class='hero'>
+<div class='eyebrow'>公共留言板</div>
+<h1>轻量留言板</h1>
+<p>任何人都能发布，所有人立即可见。无需选择身份。</p>
+</header>
+<section class='panel' aria-labelledby='compose-title'>
+<div class='panel-head'>
+<h2 id='compose-title'>发布留言</h2>
+<span id='compose-state' class='pill' data-tone='pending'>正在检查可用操作…</span>
+</div>
+<div id='compose-loading' class='loading'>正在检查可用操作…</div>
+<div id='compose-unavailable' class='notice' hidden></div>
+<div id='compose-area' hidden>
+<label for='content'>留言内容 <span class='hint'>（必填）</span></label>
+<textarea id='content' name='content' rows='4' placeholder='写下你想说的话…' aria-describedby='content-help'></textarea>
+<p id='content-help' class='helper'>内容会立即对所有访客可见。提交时由服务器完整检查。</p>
+<div class='actions'>
+<button type='button' id='post-btn'>发布留言</button>
+</div>
+</div>
+<div id='op-status' class='status' role='status' aria-live='polite'></div>
+</section>
+<section class='panel' aria-labelledby='feed-title'>
+<div class='panel-head'>
+<h2 id='feed-title'>全部留言</h2>
+<button type='button' id='refresh-btn' class='secondary' disabled>刷新留言</button>
+</div>
+<div id='feed-state' class='status' role='status' aria-live='polite'>正在加载留言…</div>
+<div id='messages-list' class='messages' aria-live='polite'></div>
+</section>
+</main>
+<script>
+(function () {
+  'use strict';
+
+  var contentInput = document.getElementById('content');
+  var postBtn = document.getElementById('post-btn');
+  var composeLoading = document.getElementById('compose-loading');
+  var composeUnavailable = document.getElementById('compose-unavailable');
+  var composeArea = document.getElementById('compose-area');
+  var composeState = document.getElementById('compose-state');
+  var opStatus = document.getElementById('op-status');
+  var messagesList = document.getElementById('messages-list');
+  var feedState = document.getElementById('feed-state');
+  var refreshBtn = document.getElementById('refresh-btn');
+
+  var queryAvailable = false;
+  var posting = false;
+
+  function clearElement(element) {
+    while (element.firstChild) {
+      element.removeChild(element.firstChild);
+    }
+  }
+
+  function setOpStatus(text, tone) {
+    opStatus.textContent = text;
+    opStatus.dataset.tone = tone || '';
+  }
+
+  function setFeedState(text, tone) {
+    feedState.textContent = text;
+    feedState.dataset.tone = tone || '';
+  }
+
+  function setComposeState(text, tone) {
+    composeState.textContent = text;
+    composeState.dataset.tone = tone || '';
+  }
+
+  function isAvailable(value) {
+    if (value === false || value === 0) {
+      return false;
+    }
+    if (typeof value === 'string') {
+      var normalized = value.toLowerCase();
+      if (normalized === 'unavailable' || normalized === 'disabled' || normalized === 'denied' || normalized === 'forbidden' || normalized === 'false') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  async function loadMessages(isRefresh) {
+    if (!queryAvailable) {
+      return;
+    }
+
+    refreshBtn.disabled = true;
+    messagesList.setAttribute('aria-busy', 'true');
+    if (isRefresh === true) {
+      setFeedState('正在刷新留言…', 'pending');
+    } else {
+      setFeedState('正在加载留言…', 'pending');
+    }
+
+    try {
+      var response = await aisep.query('messages', {});
+      if (!response || response.status !== 'ok') {
+        var queryError = new Error('query not ok');
+        queryError.code = 'QUERY';
+        throw queryError;
+      }
+
+      var rows = Array.isArray(response.rows) ? response.rows : [];
+      clearElement(messagesList);
+
+      if (rows.length === 0) {
+        setFeedState('还没有留言，发布第一条吧。', 'empty');
+      } else {
+        setFeedState('共 ' + rows.length + ' 条留言。', 'ok');
+      }
+
+      var fragment = document.createDocumentFragment();
+      var index;
+      for (index = 0; index < rows.length; index++) {
+        var row = rows[index];
+        var item = document.createElement('article');
+        item.className = 'message-item';
+        item.dataset.aisepEntity = 'message';
+        item.dataset.aisepId = String(row._id);
+
+        var meta = document.createElement('div');
+        meta.className = 'message-meta';
+
+        var idLabel = document.createElement('span');
+        idLabel.className = 'message-id';
+        idLabel.textContent = '留言编号 #' + String(row._id);
+
+        var body = document.createElement('p');
+        body.className = 'message-content';
+        body.textContent = row.content == null ? '' : String(row.content);
+
+        meta.appendChild(idLabel);
+        item.appendChild(meta);
+        item.appendChild(body);
+        fragment.appendChild(item);
+      }
+      messagesList.appendChild(fragment);
+    } catch (error) {
+      var errorCode = error && error.code ? String(error.code) : 'UNKNOWN';
+      setFeedState('留言加载失败（代码：' + errorCode + '）。请点击“刷新留言”重试；若持续失败，请刷新整页。', 'error');
+    } finally {
+      messagesList.setAttribute('aria-busy', 'false');
+      refreshBtn.disabled = !queryAvailable;
+    }
+  }
+
+  function applyCapabilities(caps) {
+    var commandSeen = false;
+    var commandAvailable = false;
+    var querySeen = false;
+    var i;
+
+    if (caps && Array.isArray(caps.commands)) {
+      for (i = 0; i < caps.commands.length; i++) {
+        var commandInfo = caps.commands[i];
+        if (commandInfo && commandInfo.id === 'postMessage') {
+          commandSeen = true;
+          commandAvailable = isAvailable(commandInfo.availability);
+          break;
+        }
+      }
+    }
+
+    if (caps && Array.isArray(caps.queries)) {
+      for (i = 0; i < caps.queries.length; i++) {
+        var queryInfo = caps.queries[i];
+        if (queryInfo && queryInfo.id === 'messages') {
+          querySeen = true;
+          break;
+        }
+      }
+    }
+
+    composeLoading.hidden = true;
+
+    if (!commandSeen) {
+      composeArea.hidden = true;
+      composeUnavailable.hidden = false;
+      composeUnavailable.textContent = '当前环境未提供发布留言能力。请回到宿主页面后重新进入，或联系管理员检查能力配置。';
+      setComposeState('不可用', 'warn');
+    } else if (!commandAvailable) {
+      composeArea.hidden = true;
+      composeUnavailable.hidden = false;
+      composeUnavailable.textContent = '发布留言当前不可用。请稍后刷新整页，或回到宿主页面检查权限后重试。';
+      setComposeState('不可用', 'warn');
+    } else {
+      composeArea.hidden = false;
+      composeUnavailable.hidden = true;
+      setComposeState('可发布', 'ok');
+      postBtn.disabled = false;
+    }
+
+    queryAvailable = querySeen;
+    if (!queryAvailable) {
+      refreshBtn.disabled = true;
+      setFeedState('当前环境未提供留言查询能力。请回到宿主页面重试或联系管理员。', 'error');
+    } else {
+      refreshBtn.disabled = false;
+      loadMessages(false);
+    }
+  }
+
+  postBtn.addEventListener('click', async function () {
+    if (posting) {
+      return;
+    }
+
+    posting = true;
+    postBtn.disabled = true;
+    setOpStatus('正在发布…', 'pending');
+
+    try {
+      var contentValue = contentInput.value;
+      var result = await aisep.command('postMessage', {content: contentValue});
+      if (result && result.status === 'ok') {
+        contentInput.value = '';
+        setOpStatus('发布成功，留言已刷新。', 'ok');
+        await loadMessages(true);
+      } else {
+        setOpStatus('发布未完成。请检查内容后再次点击“发布留言”；若仍失败，请刷新整页重试。', 'error');
+      }
+    } catch (error) {
+      var code = error && error.code ? String(error.code) : 'UNKNOWN';
+      if (code === 'GUARD') {
+        setOpStatus('未发布：留言内容不能为空（代码：GUARD）。请填写至少 1 个字符后再次点击“发布留言”。', 'error');
+      } else if (code === 'TYPE') {
+        setOpStatus('未发布：提交的内容缺失或格式无效（代码：TYPE）。请在“留言内容”输入框中填写内容后重试。', 'error');
+      } else {
+        setOpStatus('发布失败（代码：' + code + '）。输入已保留，请检查后重试；若持续失败，请刷新整页。', 'error');
+      }
+      contentInput.focus();
+    } finally {
+      posting = false;
+      postBtn.disabled = false;
+    }
+  });
+
+  refreshBtn.addEventListener('click', function () {
+    loadMessages(true);
+  });
+
+  async function initialize() {
+    try {
+      var caps = await aisep.caps();
+      applyCapabilities(caps);
+    } catch (error) {
+      var code = error && error.code ? String(error.code) : 'UNKNOWN';
+      composeLoading.hidden = true;
+      composeArea.hidden = true;
+      composeUnavailable.hidden = false;
+      composeUnavailable.textContent = '无法读取当前可用能力（代码：' + code + '）。请刷新整页重试；若仍失败，请回到宿主页面重新进入。';
+      setComposeState('检查失败', 'error');
+      refreshBtn.disabled = true;
+      setFeedState('无法读取留言查询能力（代码：' + code + '）。请刷新整页重试。', 'error');
+    }
+  }
+
+  initialize();
+})();
+</script>
+</body>
+</html>

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { copyFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { unionReads } from './checks.mjs';
 import { createKernelHttp } from '../http.mjs';
 
-export async function desktop({ dir, level, contract, uiFile, externDir, binding }) {
+export async function desktop({ dir, level, contract, uiFile, externDir, binding, trial }) {
   const { chromium } = createRequire(import.meta.url)('playwright');
   const executablePath = process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined);
   const browser = await chromium.launch({ headless: true, executablePath });
@@ -13,7 +14,9 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
   const { id, input } = binding.actions[operation];
   let app, page;
   try {
-    app = createKernelHttp({ contract, externDir, uiFile, actors, filename: join(dir, 'desktop.sqlite') });
+    const filename = join(dir, 'desktop.sqlite');
+    if (trial) copyFileSync(trial, filename);
+    app = createKernelHttp({ contract, externDir, uiFile, actors, filename });
     await app.listen();
     const url = app.url();
     page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

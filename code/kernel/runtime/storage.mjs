@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { fieldType } from './expression.mjs';
 
-function digest(value) {
+export function digest(value) {
   const json = JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
     ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
   return createHash('sha256').update(json).digest('hex');
@@ -33,7 +33,11 @@ function migrate(db, { entities, version }, hash) {
   } else {
     const meta = db.prepare('SELECT * FROM _meta').get();
     if (revision !== 1 || meta.version !== version || meta.layout !== layout) throw new Error('Migration required');
-    if (meta.hash !== hash) db.prepare('UPDATE _meta SET hash=?').run(hash);
+    if (meta.hash !== hash) {
+      // A versioned trial switches its contract only in the adoption transaction.
+      if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='_versions'").get()) throw new Error('Stale contract');
+      db.prepare('UPDATE _meta SET hash=?').run(hash);
+    }
   }
 }
 

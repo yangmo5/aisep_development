@@ -1,7 +1,7 @@
 // Deliberately synthetic. Rename the interface so that an evaluator coupled to the old IDs fails.
 import { readFileSync } from 'node:fs';
 const read = url => JSON.parse(readFileSync(new URL(url, import.meta.url), 'utf8'));
-export const levels = read('../ladder/board/levels.json');
+export const levels = [...read('../ladder/board/levels.json'), read('../ladder/board/L3.json')];
 const question = { source: '留言板', text: '谁能发，谁能看？', options: ['所有人', '仅自己'], reason: '方便分享。' };
 const page = `<!doctype html><html lang="zh"><head><title>试用</title></head><body>
 <label>正文<textarea name="body"></textarea></label><button>提交</button><section></section>
@@ -29,8 +29,8 @@ export function simulation(transform = value => value) {
     let value;
     if (stage === 'binding') {
       value = { roles: [{a:'guest', b:'guest'}, {a:'student',b:'student',x:'outside'},
-        {a:'student',b:'student',t:'teacher'}][index], actions: { 发布:{id:'publish',input:'body'},
-          ...(index === 1 && { 删除:{id:'remove',input:'id'} }), ...(index === 2 && { 通过:{id:'approve',input:'id'} }) },
+        {a:'student',b:'student',t:'teacher'}][Math.min(index, 2)], actions: { 发布:{id:'publish',input:'body'},
+          ...(index === 1 && { 删除:{id:'remove',input:'id'} }), ...(index >= 2 && { 通过:{id:'approve',input:'id'} }) },
         query: {id:'browse',field:'body'}, topics: index ? [] : ['谁能发','谁能看'], button: '提交' };
       index++;
     } else if (stage === 'ui') value = page;

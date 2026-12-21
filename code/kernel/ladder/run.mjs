@@ -5,10 +5,12 @@ import { generateContract, generateUi } from '../gen/pipeline.mjs';
 import { createMeter } from '../gen/usage.mjs';
 import { bind } from './bind.mjs';
 import { verify } from './checks.mjs';
+import { beginChange } from './change-checks.mjs';
 import { desktop } from './browser.mjs';
 import { validateUi } from '../ui-check.mjs';
 
-const frozen = JSON.parse(readFileSync(new URL('./board/levels.json', import.meta.url), 'utf8'));
+const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
+const frozen = [...read('./board/levels.json'), read('./board/L3.json')];
 const save = (dir, summary) => writeFileSync(join(dir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 function empty(out) {
@@ -20,12 +22,12 @@ function difference(after, before) {
 }
 
 export async function runLadder({ out, suite = 'board', to = 'L2', client, smoke = desktop, inspect = validateUi }) {
-  if (suite !== 'board' || !frozen.some(l => l.id === to)) throw new Error('Expected board and L0, L1 or L2');
+  if (suite !== 'board' || !frozen.some(l => l.id === to)) throw new Error('Expected board and L0, L1, L2 or L3');
   if (!client && (smoke !== desktop || inspect !== validateUi)) throw new Error('A live run requires desktop validation');
   empty(out);
   const meter = createMeter(out, client);
   const report = { suite, to, mode: meter.summary().mode, highest: null, levels: [], interventions: 0 };
-  let previous;
+  let previous, prior;
   for (const level of frozen) {
     const start = performance.now(), before = meter.summary();
     const dir = join(out, level.id);
@@ -35,18 +37,22 @@ export async function runLadder({ out, suite = 'board', to = 'L2', client, smoke
     report.levels.push(detail);
     const ask = meter.forLevel(level.id);
     try {
-      const generated = await generateContract({ dir, ask, text: level.say, previous,
+      const change = level.checks.some(step => step.preview) ? beginChange({ dir, level, prior }) : undefined;
+      if (change) detail.checks = change.initial;
+      const generated = await generateContract({ dir, ask, text: level.say, previous, selection: change?.selection,
         answer: questions => { detail.questions = questions.length; return level.answer; } });
       const { contract, extern, externDir, decisions, attempts } = generated;
       detail.contractAttempts = attempts;
       detail.contractAccepted = true;
       if (contract.gaps.length) fail('GAPS');
       if (level.topics?.length && !decisions.length) fail('MISSING_QUESTION');
-      const ui = await generateUi({ dir, ask, contract, externDir, inspect });
+      const ui = await generateUi({ dir, ask, contract, externDir, inspect, previous: change && prior });
       detail.uiAttempts = ui.attempts;
       const binding = await bind({ dir, ask, level, contract, externDir, decisions, controls: ui.controls });
-      const context = { dir, level, contract, externDir, binding, uiFile: ui.uiFile };
-      detail.checks = verify(context);
+      const context = { dir, level, contract, extern, externDir, binding, uiFile: ui.uiFile, html: ui.html, saved: new Map() };
+      detail.checks = change ? change.verify(context) : verify(context);
+      if (change && detail.checks.passed !== detail.checks.total) fail('CHECK_FAILED');
+      if (change) context.trial = join(dir, 'checks.sqlite');
       try { detail.browser = await smoke(context); }
       catch (e) { detail.browser = { passed: false, reason: String(e).slice(0, 600) }; }
       if (detail.checks.passed !== detail.checks.total) fail('CHECK_FAILED');
@@ -54,7 +60,9 @@ export async function runLadder({ out, suite = 'board', to = 'L2', client, smoke
       detail.passed = true;
       report.highest = level.id;
       previous = { contract, extern };
+      prior = context;
     } catch (e) {
+      if (e.checks) detail.checks = e.checks;
       detail.error = e.code ?? 'RUN_ERROR';
       if (e.code === 'CONTRACT_INVALID' || e.failedStage === 'contract') {
         detail.contractAccepted = false;

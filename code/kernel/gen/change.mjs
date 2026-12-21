@@ -1,0 +1,168 @@
+import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { isDeepStrictEqual } from 'node:util';
+import { compileContract } from '../runtime/contract.mjs';
+import { loadExterns } from '../runtime/extern.mjs';
+import { openKernel } from '../runtime/runtime.mjs';
+import { digest, openStorage } from '../runtime/storage.mjs';
+
+function fail(code) { throw Object.assign(new Error(code), { code }); }
+
+// Stable ids match rules. Source citations and test rewrites alone do not change business behaviour.
+export function diffRules(previous, candidate) {
+  const changes = [];
+  for (const group of ['roles', 'entities', 'commands', 'queries', 'invariants', 'extern']) {
+    function rules(spec) {
+      if (group === 'extern') return new Map(Object.entries(spec.extern ?? {}));
+      if (group === 'roles') return new Map(spec.contract.roles.map(id => [id, true]));
+      return new Map(spec.contract[group].map(({ id, sources, ...rule }) => [id, rule]));
+    }
+    const old = rules(previous), next = rules(candidate);
+    for (const id of new Set([...old.keys(), ...next.keys()])) {
+      const before = old.get(id), after = next.get(id);
+      if (isDeepStrictEqual(before, after)) continue;
+      const kind = !old.has(id) ? 'added' : !next.has(id) ? 'removed' : 'changed';
+      changes.push({ group, id, kind, before, after });
+    }
+  }
+  return changes;
+}
+
+export function needsUi(previous, candidate, requested = false) {
+  return requested || diffRules(previous, candidate).some(c =>
+    (c.group === 'commands' || c.group === 'queries') && c.kind !== 'changed');
+}
+
+function snapshot({ contract, extern = {}, html, selection }) {
+  if (contract.gaps.length) fail('GAPS');
+  compileContract(contract);
+  return structuredClone({ contract, extern, html, selection });
+}
+
+function getVersion(db, number) {
+  const row = number === undefined ? db.prepare('SELECT * FROM _versions ORDER BY number DESC LIMIT 1').get()
+    : db.prepare('SELECT * FROM _versions WHERE number=?').get(number);
+  if (!row) fail('VERSION_MISSING');
+  return { number: row.number, request: row.request, ...JSON.parse(row.spec) };
+}
+
+export function version(filename, number) {
+  using db = new DatabaseSync(filename, { readOnly: true });
+  return getVersion(db, number);
+}
+
+// Initialise history on an already playable trial. Never backfill earlier versions from a new spec.
+export function startTrial(filename, initial) {
+  const spec = snapshot(initial);
+  using db = new DatabaseSync(filename);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (db.prepare('SELECT hash FROM _meta').get().hash !== digest(spec.contract)) fail('STALE_BASE');
+    db.exec('CREATE TABLE _versions(number INTEGER PRIMARY KEY, request TEXT UNIQUE, spec TEXT NOT NULL) STRICT');
+    db.prepare('INSERT INTO _versions VALUES(1, NULL, ?)').run(JSON.stringify(spec));
+    db.exec('COMMIT');
+  } finally { if (db.isTransaction) db.exec('ROLLBACK'); }
+}
+
+function observations(spec, filename, actors, externDir, now) {
+  const { contract, extern } = spec;
+  const loaded = loadExterns([...contract.commands, ...contract.queries], externDir);
+  if (!isDeepStrictEqual(Object.fromEntries(loaded), extern)) fail('EXTERN_MISMATCH');
+  using kernel = openKernel(contract, { filename, externDir, now });
+  const result = new Map();
+  for (const [actor, identity] of Object.entries(actors)) {
+    for (const { id: query, entity, fields } of contract.queries) {
+      const read = kernel.query(query, identity);
+      if (read.status !== 'ok' && !(read.status === 'denied' && read.code === 'ROLE')) fail(read.code);
+      if (!fields.includes('_id')) fail('MISSING_RECORD_ID');
+      const ids = (read.rows ?? []).map(r => r._id);
+      result.set(JSON.stringify([actor, entity, query]), { actor, entity, query, ids });
+    }
+  }
+  return result;
+}
+
+function impactOf(old, next) {
+  return [...new Set([...old.keys(), ...next.keys()])].map(key => {
+    const { actor, entity, query } = old.get(key) ?? next.get(key);
+    const before = old.get(key)?.ids ?? [], after = next.get(key)?.ids ?? [];
+    const had = new Set(before), has = new Set(after);
+    return { actor, entity, query, before, after, added: after.filter(id => !had.has(id)), removed: before.filter(id => !has.has(id)) };
+  });
+}
+
+// Changing which query returns an already-visible row is not a change in who can see it.
+function visibilityOf(impact) {
+  const groups = new Map();
+  for (const { actor, entity, before, after } of impact) {
+    const key = JSON.stringify([actor, entity]);
+    if (!groups.has(key)) groups.set(key, { actor, entity, before: new Set(), after: new Set() });
+    const group = groups.get(key);
+    for (const id of before) group.before.add(id);
+    for (const id of after) group.after.add(id);
+  }
+  return [...groups.values()].map(({ actor, entity, before, after }) => ({ actor, entity,
+    added: [...after.difference(before)], removed: [...before.difference(after)] }));
+}
+
+function migrateCopy(filename, contract, actors, now) {
+  const { invariants } = compileContract(contract);
+  const store = openStorage(contract, filename);
+  try {
+    const state = store.transaction(store.snapshot);
+    for (const actor of Object.values(actors)) {
+      for (const rule of invariants) if (!rule.check({ state, actor, now })) fail('INVARIANT');
+    }
+  } finally { store.close(); }
+}
+
+// One SQLite snapshot isolates both observations from live edits. The candidate and clock are fixed at preview time.
+export function previewChange({ filename, candidate, actors, nextActors = actors, externDir, now = new Date().toISOString() }) {
+  const spec = snapshot(candidate);
+  const copy = `${filename}.${randomUUID()}.sqlite`;
+  const db = new DatabaseSync(filename, { timeout: 5000 });
+  const revision = () => db.prepare('PRAGMA data_version').get().data_version;
+  let closed = false, accepted;
+  function discard() {
+    if (closed) return;
+    db.close();
+    closed = true;
+    rmSync(copy, { force: true });
+  }
+  try {
+    const stamp = revision(), base = getVersion(db);
+    const changes = diffRules(base, spec);
+    if (!changes.length) fail('NO_BUSINESS_CHANGE');
+    db.prepare('VACUUM INTO ?').run(copy);
+    if (revision() !== stamp) fail('STALE_BASE');
+    {
+      using draft = new DatabaseSync(copy);
+      draft.exec('DROP TABLE _versions');
+    }
+    const before = observations(base, copy, actors, externDir, now);
+    migrateCopy(copy, spec.contract, nextActors, now);
+    const after = observations(spec, copy, nextActors, candidate.externDir, now);
+    const impact = impactOf(before, after);
+    function adopt(request) {
+      if (accepted && request === accepted.request) return structuredClone(accepted);
+      if (closed) fail('PREVIEW_CLOSED');
+      if (typeof request !== 'string' || !request.trim()) fail('REQUEST_REQUIRED');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        if (db.prepare('SELECT 1 FROM _versions WHERE request=?').get(request)) fail('REQUEST_CONFLICT');
+        if (revision() !== stamp || getVersion(db).number !== base.number) fail('STALE_BASE');
+        // Only the reviewed rules travel back. Preview commands must never enter the working data.
+        const updated = db.prepare('UPDATE _meta SET hash=? WHERE hash=?').run(digest(spec.contract), digest(base.contract));
+        if (updated.changes !== 1) fail('STALE_BASE');
+        db.prepare('INSERT INTO _versions VALUES(?,?,?)').run(base.number + 1, request, JSON.stringify(spec));
+        const result = getVersion(db);
+        db.exec('COMMIT');
+        accepted = result;
+      } finally { if (db.isTransaction) db.exec('ROLLBACK'); }
+      discard();
+      return structuredClone(accepted);
+    }
+    return { filename: copy, base: base.number, changes, impact, visibility: visibilityOf(impact), discard, adopt, [Symbol.dispose]: discard };
+  } catch (error) { discard(); throw error; }
+}

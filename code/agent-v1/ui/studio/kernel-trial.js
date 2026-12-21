@@ -1,4 +1,4 @@
-import { label } from './kernel-understanding.js';
+import { label, recordLabel } from './kernel-understanding.js';
 
 const node = (tag, text, cls) => {
   const el = document.createElement(tag);
@@ -74,7 +74,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       if (!entity) return;
       try {
         const ref = await request('select', { entity, id });
-        if (active()) setReference({ ...ref, quote: ref.quote.replace(/^\S+ /u, label(entity, zh) + ' ') });
+        if (active()) setReference({ ...ref, quote: recordLabel(ref, zh) });
       } catch (e) { if (active()) notice.textContent = e.message; }
       return;
     }

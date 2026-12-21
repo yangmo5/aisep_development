@@ -17,6 +17,18 @@ export function label(value, zh) {
   }).join(zh ? '' : ' ');
 }
 const operators = { eq:'=', ne:'≠', gt:'>', gte:'≥', lt:'<', lte:'≤', add:'+', sub:'−', mul:'×', div:'÷' };
+export function recordLabel(reference, zh) {
+  const { quote, entity } = reference;
+  return entity && quote?.startsWith(`${entity} #`) ? label(entity, zh) + quote.slice(entity.length) : quote;
+}
+export function kernelReply(turn, kernel, tr) {
+  if (!kernel || turn.status !== 'note') return;
+  const accepted = [kernel.current, ...kernel.history].find(v => v?.request === turn.requestId);
+  if (accepted) return tr(`已采用改动，保存为 V${accepted.number}。`, `Changes adopted as V${accepted.number}.`);
+  return kernel.preview?.request === turn.requestId
+    ? tr('请在右侧预览改动，试用后选择采用或放弃。','Try the preview on the right, then adopt or discard it.')
+    : tr('这次改动未采用。','These changes were not adopted.');
+}
 function flag(name, value, zh) {
   if (zh && name === '已通过') return value ? name : '未通过';
   return `${name} ${zh ? value ? '是' : '否' : value ? 'yes' : 'no'}`;

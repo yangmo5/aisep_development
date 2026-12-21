@@ -1,5 +1,5 @@
 import { mountKernelTrial } from './kernel-trial.js';
-import { renderKernelSummary, understanding } from './kernel-understanding.js';
+import { renderKernelSummary, understanding, kernelReply, recordLabel } from './kernel-understanding.js';
 import {publicationQuestion} from '../shared/publication.js';
 import {trialCaption} from './trial-caption.js';
 import {previewWorkspace,savedComparison} from './workspace-preview.js';
@@ -597,6 +597,8 @@ function mountChat() {
     refreshWorkbench: refreshFromChat,
     onSubmissionComplete: completeChatSubmission,
     canvas: {actions:refs.turnActions, notes:refs.turnNotes, events:refs.engineeringEvents, traces:refs.turnTraces,
+      reply:turn => kernelReply(turn, state.view?.kernel, tr),
+      recordLabel:ref => state.view?.kernel ? recordLabel(ref, locale === 'zh-CN') : undefined,
       onUpdate: () => syncPending(), onTranscript:syncProjectSummary, onDecision: () => showPending(), onChoice:displayChoice},
     currentTrialReference:()=>kernelHost ? kernelHost.reference?.() : !canvas?.rulePreview&&state.tab==='prototype' && !state.review && !state.comparison ? canvas?.prototype?.feedbackContext?.():null,
     explainSelection:()=>canvas?.prototype?.explainSelection?.(),
@@ -844,6 +846,8 @@ async function recheckRules(project,working,subjectKey){
 
 function syncProjectSummary(){
   if (state.view?.kernel) {
+    const translate = document.querySelector('#studio-language option[value=translate-zh]');
+    if (translate) translate.hidden = true;
     renderKernelSummary(refs.chat.querySelector('#hci-conversation-log'), state.view.kernel, tr);
     return;
   }
@@ -974,6 +978,7 @@ function syncCanvas() {
       refresh(view) {
         if (state.projectId !== project || state.view?.kernel?.session !== kernel.session) return;
         state.view = view;
+        conversation.setTurns(state.turns);
         render();
         refs.chat.querySelector('[data-kernel-current]')?.scrollIntoView({block:'nearest'});
       },

@@ -802,7 +802,7 @@ export function mountRequirementsConversation({root, canvas = null, getProject, 
       for (const image of turn.images ?? []) entry.append(renderImagePreview(image));
       const ref = turn.reference;
       if (ref?.quote || ref?.objectId || ref?.presentation) {
-        const quote = node('blockquote', referenceDisplayLabel(ref));
+        const quote = node('blockquote', canvas?.recordLabel?.(ref) ?? referenceDisplayLabel(ref));
         if (!canvas && ref.messageId) quote.append(button('Locate original source', () => {
           const target = document.getElementById(`turn-${ref.messageId}`);
           target?.querySelector('.requirement-message-detail')?.setAttribute('open', '');
@@ -823,7 +823,7 @@ export function mountRequirementsConversation({root, canvas = null, getProject, 
         const plan = turn.status==='prototype' && result.meta?.collection;
         const process = turn.status==='prototype' && result.meta?.process;
         const localApp = result.proposal?.operation==='application-environment' && result.authoring?.source==='deterministic-direct-compiler';
-        const concise = canvas && studioReply(turn,t.locale,text=>t.narrative(text));
+        const concise = canvas && (canvas.reply?.(turn) ?? studioReply(turn,t.locale,text=>t.narrative(text)));
         if(canvas&&(concise||kind))workReceipt(kind?entry:body,turn,t.locale);
         if (canvas && concise) body.append(node('p',concise,'requirement-reply'));
         if (plan) {

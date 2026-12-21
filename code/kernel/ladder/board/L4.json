@@ -1,0 +1,54 @@
+{
+  "id": "L4",
+  "from": "L3",
+  "version": 4,
+  "intent": "审阅当前已采用版，返回一次，再打开并明确确认导出。自动操作只作验收。",
+  "actors": { "t": "老师", "a": "学生甲", "b": "学生乙", "x": "班外人员" },
+  "studio": [
+    "未形成工作版和预览未决时禁用生成应用",
+    "工作库有试用记录，审阅显示业务版本、契约哈希、规则摘要和交付内容",
+    "关闭审阅不导出，确认后生成独立目录并显示路径、启动与验收命令",
+    "审阅、返回、确认、导出全程模型调用增量为零"
+  ],
+  "standalone": [
+    "关闭 Studio 进程，只复制导出目录至仓库外，依照 README 用本机 Node 启动，无需安装依赖",
+    "正式库初始业务行和账号均为零，首页为本地登录，无试用控件或平台品牌，匿名 API 返回 401",
+    "通过 CLI 为四个身份创建新账号，口令不进参数、回显和日志。登录由服务端会话定身份，退出使会话失效",
+    "重启并重新登录，全部行仍在。停服备份，写入一条对照后停服恢复，逐行核对与备份时相同",
+    "node tests/acceptance.mjs 通过，逐场景走 HTTP，独立检查不读写正式数据"
+  ],
+  "checks": [
+    { "by": "t", "list": [] },
+    { "by": "a", "do": "发布", "text": "", "reject": "空正文" },
+    { "by": "t", "do": "发布", "text": "周三调课", "save": "notice" },
+    { "by": "a", "detail": "notice", "visible": true },
+    { "by": "b", "list": ["notice"] },
+    { "by": "a", "do": "发布", "text": "几点集合", "save": "question" },
+    { "by": "a", "list": ["notice", "question"] },
+    { "by": "a", "detail": "question", "visible": true },
+    { "by": "t", "list": ["notice", "question"] },
+    { "by": "b", "list": ["notice"] },
+    { "by": "b", "detail": "question", "visible": false },
+    { "by": "b", "do": "通过", "target": "question", "reject": "ROLE" },
+    { "by": "t", "do": "通过", "target": "question" },
+    { "by": "b", "list": ["notice", "question"] },
+    { "by": "b", "detail": "question", "visible": true },
+    { "by": "b", "do": "删除", "target": "question", "reject": "GUARD" },
+    { "by": "x", "list": [], "outside": true },
+    { "by": "x", "detail": "notice", "visible": false, "outside": true },
+    { "by": "x", "do": "发布", "text": "无权提交", "reject": "ROLE" },
+    { "by": "a", "do": "发布", "text": "自己撤回", "save": "withdraw" },
+    { "by": "a", "do": "删除", "target": "withdraw" },
+    { "by": "t", "list": ["notice", "question"] }
+  ],
+  "rejection": "所有拒绝前后业务表逐行哈希一致。按编号读取与列表同权限。",
+  "browser": {
+    "width": 1440, "height": 900,
+    "steps": [
+      "登录老师发布明天带书，两名学生立即可见",
+      "学生甲发布哪本书，本人和老师可见，学生乙不可见",
+      "老师仅通过哪本书，学生乙刷新可见，不能删除他人记录",
+      "切换班外人员，无法读取或写入，退出回到登录页"
+    ]
+  }
+}

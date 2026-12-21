@@ -6,7 +6,7 @@ AISEP Studio 是面向软件工程需求的桌面浏览器 Web 工具。用户�
 
 ## 当前依据
 
-- [主提案 2026-12-21 v04](../proposal/2026-12-21-aisep-proposal-v04.md) · [论文](../paper/AISEP.pdf)
+- [主提案 2026-12-21 v05](../proposal/2026-12-21-aisep-proposal-v05.md) · [论文](../paper/AISEP.pdf)
 - [内核与留言板阶梯方案](../proposal/plans/2026-12-21-kernel-and-board-ladder.md)（当前开发顺序） · [完整构想](../proposal/plans/2026-12-20-aisep-complete-vision.md)
 - [2026-12-18 开发技术方案](../proposal/plans/2026-12-18-aisep-v2-development.md)（历史参考）
 - [业务版本与 RDL 方案](../proposal/plans/2026-12-18-business-versions-and-rdl.md)
@@ -43,7 +43,7 @@ $env:AISEP_STUDIO_TRIAL_BACKEND = 'kernel'
 node code/studio.mjs --port 4399 --data-dir ../tmp/studio-kernel
 ```
 
-开关只影响新项目。用纯文字提出需求，必要时回答问题卡。右侧可以换试用身份、选择记录引用、重置数据和预览改动。采用跨结构改动会清空明确列出的试用记录，放弃保留工作库。预览试填不随采用带回。中栏的当前规则与只读历史来自同一项目的契约。正式应用导出留到 K7。见 [K6 桌面验收](../proposal/evidence/2026-12-21-K6/receipt.md)。
+开关只影响新项目。用纯文字提出需求，必要时回答问题卡。右侧可以换试用身份、选择记录引用、重置数据和预览改动。采用跨结构改动会清空明确列出的试用记录，放弃保留工作库。预览试填不随采用带回。中栏的当前规则与只读历史来自同一项目的契约。已采用的 `kernel` 工作版可以打开“生成应用”审阅。关闭或返回不导出，用户明确确认后才生成独立目录。导出位置为项目目录下的 `exports/V<版本号>-<UUID>/`。在该目录按 README 建立账号，再运行 `node app/server.mjs`。应用从空库启动，不复制试用记录。见 [K6 桌面验收](../proposal/evidence/2026-12-21-K6/receipt.md) 和 [K7 独立应用验收](../proposal/evidence/2026-12-21-K7/receipt.md)。
 
 ## 试用 RDL v2
 
@@ -103,7 +103,7 @@ npm run config
 
 ## 验证
 
-在 `code/` 用 `npm run test:kernel` 单独验证[新业务内核](kernel/README.md)。[K1 回执](../proposal/evidence/2026-12-21-K1/receipt.md)列出三领域手写契约和回滚证据。[K2 回执](../proposal/evidence/2026-12-21-K2/receipt.md)记录外部算法的约束和拒绝。[K3 回执](../proposal/evidence/2026-12-21-K3/receipt.md)记录两种桌面尺寸下的 L2 审核和 1,000 行观测。[K3 性能复测](../proposal/evidence/2026-12-21-K3-perf/receipt.md)覆盖 1,000 和 10,000 行。浏览器验收需要 Playwright 与本机 Chrome。独立的 L0–L3 生成命令和预算见[内核说明](kernel/README.md)。[K4](../proposal/evidence/2026-12-21-K4/receipt.md)记录生成与绑定，[U1](../proposal/evidence/2026-12-21-U1/receipt.md)对比界面输出与截图，[K5](../proposal/evidence/2026-12-21-K5/receipt.md)核对副本试填、放弃和采用。[K5-check](../proposal/evidence/2026-12-21-K5-check/receipt.md)记录姊妹领域实测，[K6](../proposal/evidence/2026-12-21-K6/receipt.md)验证 Studio 原型与项目理解。
+在 `code/` 用 `npm run test:kernel` 单独验证[新业务内核](kernel/README.md)。[K1 回执](../proposal/evidence/2026-12-21-K1/receipt.md)列出三领域手写契约和回滚证据。[K2 回执](../proposal/evidence/2026-12-21-K2/receipt.md)记录外部算法的约束和拒绝。[K3 回执](../proposal/evidence/2026-12-21-K3/receipt.md)记录两种桌面尺寸下的 L2 审核和 1,000 行观测。[K3 性能复测](../proposal/evidence/2026-12-21-K3-perf/receipt.md)覆盖 1,000 和 10,000 行。浏览器验收需要 Playwright 与本机 Chrome。独立的 L0–L3 生成命令和预算见[内核说明](kernel/README.md)。[K4](../proposal/evidence/2026-12-21-K4/receipt.md)记录生成与绑定，[U1](../proposal/evidence/2026-12-21-U1/receipt.md)对比界面输出与截图，[K5](../proposal/evidence/2026-12-21-K5/receipt.md)核对副本试填、放弃和采用。[K5-check](../proposal/evidence/2026-12-21-K5-check/receipt.md)记录姊妹领域实测，[K6](../proposal/evidence/2026-12-21-K6/receipt.md)验证 Studio 原型与项目理解。[K7](../proposal/evidence/2026-12-21-K7/receipt.md)验证独立应用、认证、Chrome、重启和 SQLite 备份恢复。
 
 在 `code/` 先运行非浏览器全量测试，再串行运行浏览器用例
 

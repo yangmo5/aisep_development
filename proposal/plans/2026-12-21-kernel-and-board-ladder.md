@@ -1,6 +1,6 @@
 # AISEP 开发方案 · 一个业务内核，两个出口，用留言板阶梯检验进步
 
-2026-12-21 · 取代 [2026-12-18 开发技术方案](2026-12-18-aisep-v2-development.md) 的开发顺序 · 依据 [完整构想](2026-12-20-aisep-complete-vision.md) 与 [主提案](../2026-12-21-aisep-proposal-v04.md) · 新代码目录 `code/kernel/`，另见 [code/kernel/AGENTS.md](../../code/kernel/AGENTS.md)
+2026-12-21 · 取代 [2026-12-18 开发技术方案](2026-12-18-aisep-v2-development.md) 的开发顺序 · 依据 [完整构想](2026-12-20-aisep-complete-vision.md) 与 [主提案](../2026-12-21-aisep-proposal-v05.md) · 新代码目录 `code/kernel/`，另见 [code/kernel/AGENTS.md](../../code/kernel/AGENTS.md)
 
 ## 0. 一句话
 
@@ -19,7 +19,7 @@
 
 ## 2. 留言板阶梯
 
-规则：每级只新增一类能力；同一项目从 L0 连续走到当前级；用户话术、问题卡回答意图、验收检查事先冻结在 `code/kernel/ladder/board/`；系统代码不得出现阶梯业务字面量（见 §6）。阶梯成绩 = 连续通过的最高级，同时报告每级检查通过数、模型调用、token、耗时、问题数、人工干预。**当前最高连续通过 L3。** [K5 单轮实测](../evidence/2026-12-21-K5/receipt.md)保留改口前后记录、两次预览隔离和界面提示偏差。
+规则：每级只新增一类能力；同一项目从 L0 连续走到当前级；用户话术、问题卡回答意图、验收检查事先冻结在 `code/kernel/ladder/board/`；系统代码不得出现阶梯业务字面量（见 §6）。阶梯成绩 = 连续通过的最高级，同时报告每级检查通过数、模型调用、token、耗时、问题数、人工干预。**当前已验证至 L4。** [K6](../evidence/2026-12-21-K6/receipt.md) 在 Studio 真实生成至 L3。[K7](../evidence/2026-12-21-K7/receipt.md) 在同一项目回放这批回复形成 V4，再经确认导出并关闭 Studio，独立应用通过 L4。L4 无新增生成样本。 [K5 单轮实测](../evidence/2026-12-21-K5/receipt.md)保留改口前后记录、两次预览隔离和界面提示偏差。
 
 | 级 | 用户新说的话（冻结话术示意） | 新能力 | 关键验收（全部要过） |
 | --- | --- | --- | --- |
@@ -98,7 +98,8 @@ flowchart LR
 
 ## 4. 阶梯怎么跑
 
-- 命令：`node code/kernel/ladder/run.mjs --suite board --to L3 --out <dir>`，从空项目按冻结话术逐轮调用生成管线；问题卡按冻结意图作答。
+- 在仓库根目录运行 `node code/kernel/ladder/run.mjs --suite board --to L3 --out <dir>`，从空项目按冻结话术逐轮请求模型，问题卡按冻结意图作答。以下模型绑定与逐级冒烟适用于生成阶梯。
+- 单独复验导出时运行 `node code/kernel/ladder/run.mjs --suite board --to L4 --out <dir>`，输出目录须为空。[L4 运行器](../../code/kernel/ladder/l4/delivery.mjs)使用 K6 `live-2` 归档和固定的 V4 接口映射，脚本确认后停止本次 Studio 进程。只将导出目录带到仓库外，按随包 README 验证空库、四个新账号、HTTP、桌面 Chrome、重启与备份恢复。审阅、返回和导出均不请求模型。
 - 检查用抽象步骤书写（“学生甲发布‘图书馆见’”“学生乙按编号读取它”），不依赖模型起的 id。运行器用一次独立模型调用把抽象步骤绑定到 `caps` 中的具体命令/查询，存 `bindings.json`，计入评测成本（与产品成本分开）。绑定不唯一或找不到，记该检查失败。
 - 每级一次浏览器冒烟（Playwright，1440×900）：打开界面、切身份、通过界面完成一个动作、截图。
 - 输出 `summary.json`。每张任务卡只写一份简短回执 `proposal/evidence/<日期>-<卡号>/receipt.md`（结果、命令、失败、未完成项）。

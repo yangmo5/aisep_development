@@ -1,0 +1,51 @@
+import { copyFileSync, constants, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { dirname, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { Writable } from 'node:stream';
+import { addAccount } from './accounts.mjs';
+import { contract, filename, initialize, verifyDatabase } from './local.mjs';
+
+async function password() {
+  const terminal = !!process.stdin.isTTY;
+  const silent = new Writable({ write(_chunk, _encoding, done) { done(); } });
+  const lines = createInterface({ input:process.stdin, output:silent, terminal, historySize:0 });
+  if (terminal) process.stderr.write('密码（输入不回显） ');
+  lines.once('SIGINT', () => lines.close());
+  try {
+    for await (const line of lines) return line;
+    throw new Error();
+  } finally {
+    lines.close();
+    if (terminal) process.stderr.write('\n');
+  }
+}
+
+const [op, name, ...roles] = process.argv.slice(2);
+try {
+  if (op === 'add' && name?.trim() && roles.length && new Set(roles).size === roles.length && roles.every(r => contract.roles.includes(r))) {
+    initialize(filename);
+    await addAccount(filename, name, await password(), { id:name, roles });
+    console.log('账号已创建。');
+  } else if (['backup','restore'].includes(op) && name && !roles.length) {
+    const path = resolve(name);
+    if (path === filename || ['-journal','-wal','-shm'].some(s => existsSync(filename+s) || existsSync(path+s))) throw new Error();
+    if (op === 'backup') {
+      verifyDatabase(filename);
+      copyFileSync(filename, path, constants.COPYFILE_EXCL);
+      verifyDatabase(path);
+    } else {
+      mkdirSync(dirname(filename), { recursive:true });
+      const pending = `${filename}.${randomUUID()}`;
+      try {
+        copyFileSync(path, pending, constants.COPYFILE_EXCL);
+        verifyDatabase(pending);
+        renameSync(pending, filename);
+      } finally { rmSync(pending, { force:true }); }
+    }
+    console.log(op === 'backup' ? '备份完成。' : '恢复完成。');
+  } else throw new Error();
+} catch {
+  console.error(op === 'add' ? '建号失败。请检查账号是否重复、角色和密码是否有效。' : '操作失败。请先停服，检查命令、备份路径和契约版本。');
+  process.exitCode = 1;
+}

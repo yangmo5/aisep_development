@@ -1,3 +1,4 @@
+import { reviewKernelExport } from './kernel-export.js';
 import { mountKernelTrial } from './kernel-trial.js';
 import { renderKernelSummary, understanding, kernelReply, recordLabel } from './kernel-understanding.js';
 import {publicationQuestion} from '../shared/publication.js';
@@ -888,7 +889,7 @@ function renderTopbar() {
     refs.chatProject.title = title;
   }
   updateComposerHint(projectFlow?.interactionPhase);
-  if(refs.reviewOpen.dataset.destination==='review')refs.reviewOpen.disabled=!!state.view?.kernel || !canDiscussRequirements();
+  if(refs.reviewOpen.dataset.destination==='review')refs.reviewOpen.disabled=state.view?.kernel ? !canExportKernel() : !canDiscussRequirements();
   refs.reviewOpen.setAttribute('aria-expanded', String(Boolean(state.view && state.review)));
 }
 
@@ -1141,8 +1142,10 @@ function syncNavigation() {
   syncPending();
   if (state.view?.kernel) {
     refs.reviewOpen.hidden = active !== 'prototype';
-    refs.reviewOpen.disabled = true;
-    refs.reviewOpen.title = tr('当前后端仅开放原型试用','This backend currently supports prototyping only');
+    refs.reviewOpen.dataset.destination = 'review';
+    refs.reviewOpen.disabled = !canExportKernel();
+    refs.reviewOpen.title = state.view.kernel.preview ? tr('请先采用或放弃预览','Adopt or discard the preview first') :
+      state.view.kernel.current ? tr('审阅当前版本','Review current version') : tr('请先生成工作版','Create a working version first');
     refs.iterate.hidden = true;
   } else {
     refs.reviewOpen.removeAttribute('title');
@@ -1229,8 +1232,19 @@ async function renderDsl(identity) {
   }
 }
 
+function canExportKernel() {
+  const kernel = state.view?.kernel;
+  return Boolean(kernel?.current && !kernel.preview && state.view.workingDraft && !state.loading);
+}
+
 function openReview(trigger) {
-  if (state.view?.kernel) return;
+  if (state.view?.kernel) {
+    if (!canExportKernel()) return;
+    const {kernel, workingDraft} = state.view, project = state.projectId;
+    return reviewKernelExport({ kernel, hash:workingDraft.hash, tr, trigger,
+      confirm: body => apiJson(spaceBase(project)+'/kernel', {method:'POST', body}),
+      active: () => project === state.projectId && kernel.session === state.view?.kernel?.session && canExportKernel() });
+  }
   if (canvas?.rulePreview){setTab('prototype');return;}
   if (!canDiscussRequirements()||projectFlow?.previewSource) return;
   if (!state.review) reviewReturnFocus = trigger || document.activeElement;

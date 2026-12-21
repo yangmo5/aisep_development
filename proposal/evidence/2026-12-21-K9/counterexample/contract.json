@@ -1,0 +1,1600 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "student",
+    "teacher",
+    "outside"
+  ],
+  "sources": [
+    {
+      "id": "public",
+      "text": "我想做一个轻量的留言板软件。任何人都能发，所有人立即可见。"
+    },
+    {
+      "id": "class",
+      "text": "我们班用的，只有班里的人能进。作者可以删自己的留言，不能删别人的。"
+    },
+    {
+      "id": "review",
+      "text": "学生和老师都可以发，都得老师审过全班才能看到。作者自己能看到待审的。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "message",
+      "fields": [
+        {
+          "id": "body",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "pending",
+            "published"
+          ],
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "post",
+      "roles": [
+        "student",
+        "teacher"
+      ],
+      "sources": [
+        "public",
+        "class",
+        "review"
+      ],
+      "input": [
+        {
+          "id": "body",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "body"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "message",
+          "set": {
+            "body": [
+              "input",
+              "body"
+            ],
+            "status": "pending"
+          }
+        }
+      ],
+      "modifies": [
+        "message.body",
+        "message.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "remove",
+      "sources": [
+        "class"
+      ],
+      "roles": [
+        "student",
+        "teacher"
+      ],
+      "input": [
+        {
+          "id": "id",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "message",
+        "by": "id"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "_createdBy"
+        ],
+        [
+          "actor.id"
+        ]
+      ],
+      "effects": [
+        {
+          "op": "delete",
+          "entity": "message"
+        }
+      ],
+      "modifies": [
+        "message.body",
+        "message.status"
+      ],
+      "ensures": []
+    },
+    {
+      "id": "approve",
+      "roles": [
+        "teacher"
+      ],
+      "sources": [
+        "review"
+      ],
+      "input": [
+        {
+          "id": "id",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "message",
+        "by": "id"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "pending"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "message",
+          "set": {
+            "status": "published"
+          }
+        }
+      ],
+      "modifies": [
+        "message.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "published"
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "feed",
+      "roles": [
+        "student",
+        "teacher"
+      ],
+      "sources": [
+        "class",
+        "review"
+      ],
+      "entity": "message",
+      "where": [
+        "or",
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "published"
+        ],
+        [
+          "or",
+          [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ],
+          [
+            "actor.hasRole",
+            "teacher"
+          ]
+        ]
+      ],
+      "fields": [
+        "_id",
+        "body",
+        "status"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "invariants": [],
+  "gaps": [],
+  "scenarios": [
+    {
+      "id": "vision_2_2",
+      "sources": [
+        "class",
+        "review"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "t",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": "周五班会"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "t",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": "图书馆见"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": "操场见"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          }
+        },
+        {
+          "actor": {
+            "id": "t",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "周五班会",
+                "status": "published"
+              },
+              {
+                "_id": 2,
+                "body": "图书馆见",
+                "status": "pending"
+              },
+              {
+                "_id": 3,
+                "body": "操场见",
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "周五班会",
+                "status": "published"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "周五班会",
+                "status": "published"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "id": 3,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "id": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "remove",
+          "input": {
+            "id": 3
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "remove"
+          }
+        },
+        {
+          "actor": {
+            "id": "t",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "id": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "周五班会",
+                "status": "published"
+              },
+              {
+                "_id": 2,
+                "body": "图书馆见",
+                "status": "published"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "周五班会",
+                "status": "published"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "body": "图书馆见",
+                "status": "published"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "id": 3,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "t",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "id": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approve"
+          }
+        }
+      ]
+    },
+    {
+      "id": "author_sees_own_pending",
+      "sources": [
+        "class",
+        "review"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": "notice"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "notice",
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "notice",
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "notice",
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "notice",
+                "status": "published"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "notice",
+                "status": "published"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "notice",
+                "status": "published"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "notice",
+                "status": "published"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "author_removes_own_pending",
+      "sources": [
+        "class",
+        "review"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": "draft"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-b",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "remove",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "remove"
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "draft",
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "remove",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "teacher_post_is_pending_until_reviewed",
+      "sources": [
+        "class",
+        "review"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": "teacher note"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "teacher note",
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-b",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "teacher note",
+                "status": "published"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "non_authors_cannot_delete_published_message",
+      "sources": [
+        "class",
+        "review"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": "owned"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-b",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "remove",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "remove"
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "owned",
+                "status": "published"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "remove",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "remove"
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "owned",
+                "status": "published"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "remove",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-b",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "student_cannot_approve",
+      "sources": [
+        "review"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": "waiting"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "waiting",
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "waiting",
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "outside_user_denied_all_access",
+      "sources": [
+        "class",
+        "review"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": "class only"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "out-a",
+            "roles": [
+              "outside"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "feed"
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "class only",
+                "status": "published"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "out-a",
+            "roles": [
+              "outside"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": "intrusion"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "post"
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "class only",
+                "status": "published"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "out-a",
+            "roles": [
+              "outside"
+            ]
+          },
+          "command": "remove",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "remove"
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "class only",
+                "status": "published"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "out-a",
+            "roles": [
+              "outside"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "id": 999
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "class only",
+                "status": "published"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalid_input_and_empty_text",
+      "sources": [
+        "review"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "out-a",
+            "roles": [
+              "outside"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": 123
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "post"
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": "   "
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": ""
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "post"
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": 456
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "post"
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "   ",
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "missing_target_denied_and_state_unchanged",
+      "sources": [
+        "class",
+        "review"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "post",
+          "input": {
+            "body": "existing"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "command": "remove",
+          "input": {
+            "id": 99
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "remove"
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "existing",
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "tea-a",
+            "roles": [
+              "teacher"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "id": 99
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "stu-a",
+            "roles": [
+              "student"
+            ]
+          },
+          "query": "feed",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "existing",
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

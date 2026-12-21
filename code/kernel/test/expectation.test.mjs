@@ -128,3 +128,36 @@ test('a role invented for a negative case is corrected using only public vocabul
   assert.match(opts.calls[2].instruction,/第 2 个场景第 2 步.*roles/);
   assert.deepEqual(opts.calls[1].data,opts.calls[2].data);
 });
+
+test('public denial status and empty-only probes are syntax issues, never contract revisions', async t => {
+  const wrongStatus = { ...refuse, command:'post', input:{}, expect:{status:'denied',code:'TYPE',ruleId:'post'} };
+  for (const steps of [[post,own,wrongStatus], [other]]) {
+    const opts = simulation(t,fixture(),{scenarios:[{id:'format',sources:['s2'],steps}]},expected);
+    const {verification} = await generateContract(opts);
+    assert.deepEqual(opts.log().map(c=>c.stage),['contract','expectation','expectation']);
+    assert.ok(verification.aligned);
+  }
+});
+
+test('source IDs in the contract and in the black-box plan are separate namespaces', async t => {
+  const c = fixture();
+  c.sources.push({id:'S2',text:'unconfirmed prose'});
+  const opts = simulation(t,c,expected);
+  assert.equal((await generateContract(opts)).verification.aligned,true);
+  assert.equal(opts.log().length,2);
+  assert.doesNotMatch(JSON.stringify(opts.calls[1]),/unconfirmed prose/);
+});
+
+test('a real archived model output catches the missing L2 author rule by replay without a new model call', async t => {
+  const dir = new URL('../../../proposal/evidence/2026-12-21-K9/counterexample/',import.meta.url);
+  const opts = simulation(t,defect(),load(new URL('raw/01.txt',dir)),load(new URL('raw/02.txt',dir)));
+  opts.sources = [levels[0].say,levels[0].answer,levels[1].say].map(text=>({text}));
+  const result = await generateContract(opts);
+  assert.deepEqual(opts.calls[1].data, load(new URL('expectation-input.json',dir)));
+  const issue = opts.calls[2].data.failure.disagreements[0];
+  assert.ok(issue.sources.includes(levels[2].say));
+  assert.equal(issue.step,2);
+  assert.equal(issue.expected.rows[0].status,'pending');
+  assert.deepEqual(issue.actual.rows,[]);
+  assert.ok(result.verification.aligned);
+});

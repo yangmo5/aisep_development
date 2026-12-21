@@ -42,26 +42,33 @@ function parse(raw, contract, sources) {
     const at = location ? `第 ${Number(location[1])+1} 个场景第 ${Number(location[2])+1} 步的结构不合法。` : '';
     throw new Error(at + '核对场景、步骤、身份、来源和接口编号以及初始行的全部字段。');
   }
-  let read = false, negative = false;
+  let read = false, positive = false, negative = false;
   for (const s of scenarios) {
     if (!s.sources.every(id => sources.some(item => item.id === id))) throw new Error('场景只能引用输入中的来源编号。');
     for (const [i, { query, command, expect }] of s.steps.entries()) {
       const { status, rows, id, code, ruleId } = expect;
       let valid;
       if (status !== 'ok') {
-        valid = ['denied','invalid'].includes(status) && code && ruleId && Object.keys(expect).length === 3;
+        if ((code === 'TYPE' && status !== 'invalid') || (code !== 'TYPE' && status !== 'denied')) {
+          throw new Error(`第 ${i+1} 步的 status 与 code 不匹配。TYPE 对应 invalid，权限和业务条件拒绝对应 denied。`);
+        }
+        valid = code && ruleId && Object.keys(expect).length === 3;
         negative = true;
       } else if (query) {
         const fields = contract.queries.find(q => q.id === query).fields;
         valid = rows && Object.keys(expect).length === 2 && rows.every(row =>
           Object.keys(row).length === fields.length && fields.every(key => Object.hasOwn(row,key)));
         read = true;
+        positive ||= rows?.length > 0;
         negative ||= rows?.length === 0;
-      } else valid = command && id > 0 && Object.keys(expect).length === 2;
+      } else {
+        valid = command && id > 0 && Object.keys(expect).length === 2;
+        positive = true;
+      }
       if (!valid) throw new Error(`第 ${i+1} 步的 expect 结构或字段不完整，请按接口精确填写。`);
     }
   }
-  if (!read || !negative) throw new Error('需要成功查询及反例。');
+  if (!read || !positive || !negative) throw new Error('需要成功查询、正例（成功写入或读到记录）及反例。');
   return plan;
 }
 
@@ -87,10 +94,10 @@ async function generate({ ask, dir, contract, input }) {
 function observe({ contract, externDir }, plan, dir, attempt) {
   const spec = testContract(contract, plan);
   const passedIds = [], disagreements = [];
-  const observations = plan.scenarios.map(s => {
+  const observations = plan.scenarios.map((s, index) => {
     const sources = s.sources.map(id => plan.sources.find(item => item.id === id).text);
     let result;
-    try { [result] = replay(spec, [s], { now:plan.now, externDir }).scenarios; }
+    try { [result] = replay(spec, [spec.scenarios[index]], { now:plan.now, externDir }).scenarios; }
     catch (error) {
       const actual = { code:error.result?.code ?? error.code ?? 'INITIAL_INVALID' };
       disagreements.push({scenario:s.id,step:0,expected:s.initial,actual,sources});

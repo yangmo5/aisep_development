@@ -68,7 +68,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
   }
   function view() {
     const current = working();
-    const kernel = { session, history: [] };
+    const kernel = { session, history: [], working: current && basis(current) };
     if (current) {
       let last;
       function present(spec, request) {

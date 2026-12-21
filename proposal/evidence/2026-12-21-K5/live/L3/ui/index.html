@@ -1,0 +1,81 @@
+<html lang="zh"><head><meta charset="utf-8"><title>班级留言板</title></head><body>
+<header class="app"><h1 class="brand">班级留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<div class="row"><input id="content" name="content" placeholder="写点什么，提交后需老师审核"><button type="button" class="primary" id="post">发布留言</button></div>
+<p role="status" id="tip">学生和老师都可以留言，老师审核后全班可见。</p>
+</section>
+<h2>留言列表</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const content=$('content'),tip=$('tip'),list=$('list')
+let cmds=[]
+
+function can(id,rid){
+  const c=cmds.find(x=>x.id===id)
+  return !!(c&&c.ids&&c.ids.includes(rid))
+}
+
+async function run(action){
+  try{
+    await action()
+    await load()
+    tip.textContent='已完成'
+  }catch(e){
+    tip.textContent='操作失败'+(e&&e.code?'（'+e.code+'）':'')+'，已保留输入，请核对内容后重试或刷新页面'
+  }
+}
+
+$('post').addEventListener('click',async()=>{
+  if(!content.value.trim()){ tip.textContent='请输入留言内容，不能为空'; return }
+  await run(async()=>{
+    await aisep.command('postMessage',{content:content.value})
+    content.value=''
+  })
+})
+
+async function load(){
+  const caps=await aisep.caps()
+  cmds=(caps&&caps.commands)||[]
+  $('post').disabled=!cmds.some(c=>c.id==='postMessage')
+  const {rows}=await aisep.query('messages',{})
+  list.replaceChildren()
+  if(!rows||!rows.length){
+    const li=document.createElement('li')
+    li.className='empty'
+    li.textContent='暂无留言'
+    list.append(li)
+    return
+  }
+  for(const r of rows){
+    const li=document.createElement('li')
+    li.dataset.aisepEntity='message'
+    li.dataset.aisepId=String(r._id)
+    const main=document.createElement('div'); main.className='item-main'
+    const title=document.createElement('div'); title.className='item-title'; title.textContent=r.content
+    const tag=document.createElement('span'); tag.className='tag'
+    tag.textContent=r.status==='approved'?'已通过 · 全班可见':'待审核 · 仅本人可见'
+    main.append(title,tag)
+    const actions=document.createElement('div'); actions.className='item-actions'
+    if(can('approveMessage',r._id)){
+      const b=document.createElement('button'); b.type='button'; b.className='compact'; b.textContent='审核通过'
+      b.addEventListener('click',()=>run(()=>aisep.command('approveMessage',{messageId:r._id})))
+      actions.append(b)
+    }
+    if(can('deleteMessage',r._id)){
+      const b=document.createElement('button'); b.type='button'; b.className='compact'; b.textContent='删除'
+      b.addEventListener('click',()=>run(()=>aisep.command('deleteMessage',{messageId:r._id})))
+      actions.append(b)
+    }
+    li.append(main,actions)
+    list.append(li)
+  }
+}
+
+load().catch(e=>{
+  tip.textContent='留言加载失败'+(e&&e.code?'（'+e.code+'）':'')+'，请刷新页面重试'
+})
+</script></body></html>

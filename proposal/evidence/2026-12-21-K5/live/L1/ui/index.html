@@ -1,0 +1,44 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>班级留言板</title></head><body>
+<header class="app"><h1 class="brand">班级留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<div class="row"><input id="content" name="content" placeholder="写点想告诉全班的话"><button type="button" class="primary" id="post">发布</button></div>
+</section>
+<p class="notice" data-tone="info" role="status" id="tip">仅本班成员可见；作者可删除自己的留言。</p>
+<h2>班级留言</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),content=$('content'),tip=$('tip'),list=$('list')
+function say(msg,tone){tip.textContent=msg;tip.dataset.tone=tone}
+async function run(action,okMsg){
+ try{await action()}catch(e){say('操作失败（'+(e.code||'未知')+'），已保留输入，请核对后重试','danger');return false}
+ say(okMsg,'ok');load();return true
+}
+$('post').addEventListener('click',async()=>{
+ const v=content.value
+ if(await run(()=>aisep.command('postMessage',{content:v}),'留言已发布'))content.value=''
+})
+async function load(){
+ let commands,rows
+ try{({commands}=await aisep.caps());({rows}=await aisep.query('messages',{}))}
+ catch(e){list.replaceChildren();$('post').disabled=true;say('暂时无法进入留言板（'+(e.code||'未知')+'），请确认自己是本班成员后刷新页面','warn');return}
+ $('post').disabled=!commands.some(c=>c.id==='postMessage')
+ const del=commands.find(c=>c.id==='deleteMessage')
+ list.replaceChildren()
+ if(!rows.length){const li=document.createElement('li');li.className='empty';li.textContent='还没有留言，来发第一条吧';list.append(li);return}
+ for(const r of rows){
+  const li=document.createElement('li');li.dataset.aisepEntity='message';li.dataset.aisepId=String(r._id)
+  const main=document.createElement('div');main.className='item-main';main.textContent=r.content;li.append(main)
+  if(del&&Array.isArray(del.ids)&&del.ids.includes(r._id)){
+   const act=document.createElement('div');act.className='item-actions'
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='删除'
+   b.addEventListener('click',()=>run(()=>aisep.command('deleteMessage',{messageId:r._id}),'留言已删除'))
+   act.append(b);li.append(act)
+  }
+  list.append(li)
+ }
+}
+load()
+</script></body></html>

@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>轻量留言板</title></head><body>
+<header class="app"><h1 class="brand">轻量留言板</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="content">留言内容</label>
+<div class="row">
+<input id="content" name="content" placeholder="写点什么，所有人立即可见">
+<button type="button" class="primary" id="post">发布留言</button>
+</div>
+</section>
+<p class="notice" role="status" id="tip" data-tone="info">输入留言后点击发布。</p>
+<div class="row-between"><h2>全部留言</h2><span class="tag" id="count">0 条</span></div>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>还没有留言，来写下第一条吧。</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),content=$('content'),tip=$('tip'),list=$('list')
+let commands=[]
+function say(msg,tone){tip.textContent=msg;tip.dataset.tone=tone}
+async function refresh(){
+ try{
+  commands=(await aisep.caps()).commands||[]
+  const {rows}=await aisep.query('messages',{})
+  const canPost=commands.some(c=>c.id==='postMessage')
+  $('post').disabled=!canPost
+  $('count').textContent=rows.length+' 条'
+  $('empty').hidden=rows.length>0
+  list.replaceChildren()
+  for(const r of rows){
+   const li=document.createElement('li')
+   li.dataset.aisepEntity='message'
+   li.dataset.aisepId=String(r._id)
+   const main=document.createElement('div');main.className='item-main'
+   const title=document.createElement('div');title.className='item-title';title.textContent=r.content
+   main.append(title);li.append(main)
+   list.append(li)
+  }
+ }catch(e){
+  say('读取失败（'+(e&&e.code||'ERROR')+'）：请稍后重试刷新，输入内容已保留。','danger')
+ }
+}
+async function post(){
+ if(!commands.some(c=>c.id==='postMessage')){say('当前不可发布留言，请稍后重试。','warn');return}
+ try{
+  await aisep.command('postMessage',{content:content.value})
+  content.value=''
+  say('留言已发布，所有访客立即可见。','ok')
+ }catch(e){
+  const code=e&&e.code||'ERROR'
+  if(code==='GUARD'){say('留言不能为空，请填写内容后重试。','warn')}
+  else if(code==='TYPE'){say('内容格式不正确，请填写文字后重试。','warn')}
+  else{say('发布失败（'+code+'）：已保留输入，请核对后重试。','danger')}
+  return
+ }
+ await refresh()
+}
+$('post').addEventListener('click',post)
+refresh()
+</script></body></html>

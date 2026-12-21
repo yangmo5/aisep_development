@@ -147,7 +147,10 @@ export function compileContract(contract) {
       });
       return { ...effect, set };
     });
-    const after = { ...scope, row: target?.entity ?? effects?.at(-1).entity };
+    // An insert patch has no static effects. A single modified entity still
+    // gives its postcondition a concrete row type without changing the schema.
+    const written = [...new Set(c.modifies.map(key => key.split('.')[0]))];
+    const after = { ...scope, row: target?.entity ?? effects?.at(-1).entity ?? (written.length === 1 ? written[0] : undefined) };
     const ensures = c.ensures.map((ast, i) => expression(ast, after, `${id}.ensures[${i}]`, 'boolean').read);
     return { ...c, effects, guard, ensures };
   }

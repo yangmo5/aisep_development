@@ -27,6 +27,9 @@ function denialControl(spec, scenario, index, now) {
     // The same actor already executed this operation on this exact record. The oracle must
     // independently require it hidden from that actor but still present for another reader.
     if (index===0 && !invalid.length && expect.code==='GUARD') return seededTransition(spec,scenario,op,reads,now);
+    if (!invalid.length && expect.code==='GUARD' && scenario.steps[index-1]?.query) {
+      return tracedTransition(spec,scenario.steps,index,op);
+    }
     const prior = scenario.steps[index-1], id = input[op.target.by];
     if (invalid.length || expect.code !== 'GUARD' || prior?.command !== command || prior.expect.status !== 'ok'
       || prior.expect.id !== id || !isDeepStrictEqual(prior.actor,actor) || !isDeepStrictEqual(prior.input,input)) return;
@@ -50,6 +53,49 @@ function denialControl(spec, scenario, index, now) {
     const sample = positives.find(step => step.input?.[key] !== value && validValue(field,step.input?.[key]));
     if (sample) return {code:typeError ? 'TYPE' : 'GUARD', controlField:key, value:sample.input[key]};
   }
+}
+
+// An independent lifecycle can instead show this actor the exact target before
+// the action, its disappearance, and a second unchanged record in all three states.
+// Check every accessible projection. A filtered page alone proves nothing.
+function tracedTransition(spec, steps, index, op) {
+  const {actor, command, input} = steps[index];
+  const {entity,by} = op.target, id = input[by];
+  const previous = end => steps.slice(0,end).findLastIndex(s=>s.command);
+  const start = previous(index), prior = steps[start];
+  if (prior?.command!==command || prior.expect.status!=='ok' || prior.expect.id!==id ||
+    !isDeepStrictEqual(prior.actor,actor) || !isDeepStrictEqual(prior.input,input)) return;
+  const queries = spec.queries.filter(q=>q.entity===entity && q.roles.some(r=>actor.roles.includes(r)));
+  if (!queries.length || queries.some(q=>q.limit || q.input?.length || !q.fields.includes('_id'))) return;
+  const end = steps.findIndex((s,i)=>i>index && s.command);
+  const phases = [steps.slice(previous(start)+1,start), steps.slice(start+1,index), steps.slice(index+1,end<0 ? undefined : end)];
+  let controlId;
+  for (const q of queries) {
+    const [before, after, final] = phases.map(phase=>phase.filter(s=>s.query===q.id && s.expect.status==='ok' &&
+      isDeepStrictEqual(s.actor,actor) && !Object.keys(s.input ?? {}).length && Number.isSafeInteger(s.id)));
+    const seen = s=>s.expect.rows.length===1 && s.expect.rows[0]._id===s.id;
+    if (!before.some(s=>s.id===id && seen(s)) || ![after,final].every(list=>list.some(s=>s.id===id && !s.expect.rows.length))) return;
+    const control = before.find(s=>s.id!==id && seen(s) && (controlId===undefined || s.id===controlId) &&
+      [after,final].every(list=>list.some(r=>r.id===s.id && isDeepStrictEqual(s.expect,r.expect))));
+    if (!control) return;
+    controlId=control.id;
+  }
+  return {code:'TARGET',transition:{entity,id,controlId,commandStep:start+1}};
+}
+
+// Read both snapshots from the isolated replay, including every hidden row. Only
+// the original owner's one state field and its revision may differ after success.
+function retainedState(spec, transition, actor, before, after) {
+  const {entity,id} = transition;
+  const row = before[entity].find(r=>r._id===id), next = after[entity].find(r=>r._id===id);
+  if (!row || !next || row._createdBy!==actor.id) return false;
+  const fields = spec.entities.find(e=>e.id===entity).fields.filter(f=>row[f.id]!==next[f.id]);
+  if (fields.length!==1 || !['boolean','enum'].includes(fields[0].type)) return false;
+  const field=fields[0].id;
+  row[field]=next[field]; row._rev++;
+  if (!isDeepStrictEqual(before,after)) return false;
+  transition.field=field;
+  return true;
 }
 
 // Two independently seeded cases can describe the same transition. Change only one state
@@ -128,15 +174,22 @@ function proveDenial(spec, scenario, index, result, control, now) {
     seedRows(store,scenario.initial);
   } finally { store.close(); }
   using kernel = openKernel(spec,{filename,now});
+  const snapshot=() => {
+    const reader=openStorage(spec,filename);
+    try { return reader.transaction(reader.snapshot); } finally { reader.close(); }
+  };
   for (const [i,step] of scenario.steps.slice(0,index+1).entries()) {
     const {command, actor, input, query, id} = step;
+    const transition=control.transition?.commandStep===i+1 ? control.transition : undefined;
+    const original=transition && snapshot();
     const before = step.command && step.expect.status !== 'ok' && rowHashes(filename);
     const actual = command ? kernel.command(command,actor,input) : kernel.query(query,actor,input,{id});
     if (!isDeepStrictEqual(result.steps[i].actual,actual)) return false;
     if (before && !isDeepStrictEqual(before,rowHashes(filename))) return false;
+    if (transition && !retainedState(spec,transition,actor,original,snapshot())) return false;
   }
   if (control.stateControl) return confirmTransition(spec,scenario,control,now,join(scratch.path,'positive.sqlite'));
-  if (control.repeatedTarget !== undefined) return true;
+  if (control.repeatedTarget !== undefined || control.transition?.field) return true;
   const {command,actor,input} = scenario.steps[index];
   return kernel.command(command,actor,{...input,[control.controlField]:control.value}).status === 'ok';
 }
@@ -153,7 +206,7 @@ export function checkLayers(spec, scenario, result, now) {
     const prediction = {status:code==='TYPE' ? 'invalid' : 'denied',code,ruleId:scenario.steps[i].command};
     if (!isDeepStrictEqual(actual,prediction) || !proveDenial(spec,scenario,i,result,control,now)) return;
     differences.push({scenario:scenario.id,step:i+1,expected,actual,unchanged:true,
-      ...(control.stateControl ? {stateControl:control.stateControl} : controlField ? {controlField} : {repeatedTarget})});
+      ...(control.transition ? {transition:control.transition} : control.stateControl ? {stateControl:control.stateControl} : controlField ? {controlField} : {repeatedTarget})});
     revised.steps[i].expect = prediction;
   }
   // The exported version must itself pass unmodified, strict replay on a fresh in-memory kernel.

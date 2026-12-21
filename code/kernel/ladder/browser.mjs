@@ -71,25 +71,36 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
     await openAs(actors[by]);
     const {id,inputs,entity}=binding.actions[task.do];
     const expected=commandInput(binding,task);
-    const boxes=frame.locator('input:visible:not([type=submit]):not([type=button]),textarea:visible,select:visible');
-    if (Object.keys(expected).length) await boxes.first().waitFor();
-    const button = frame.getByRole('button', { name: binding.button, exact: true });
+    const button=frame.getByRole('button',{name:binding.button,exact:true});
+    await button.waitFor({state:'visible'});
     assert.equal(await button.count(),1,'The bound action button must be unique');
-    let scope = frame.locator(`[data-aisep-command="${id}"]:visible`).first();
-    if (!await scope.count()) scope = button.locator('xpath=ancestor::form[1]');
-    if (!await scope.count()) scope = button.locator('xpath=ancestor::section[1]');
-    for (const [term,value] of Object.entries(task.input ?? {})) {
-      const field=inputs[term];
-      const local=scope.locator(`[data-aisep-input="${field}"]:visible, [name="${field}"]:visible, [id="${field}"]:visible`);
-      let box=await local.count() ? local : scope.getByLabel(term,{exact:true});
-      if (!await box.count()) {
-        const named=frame.locator(`[data-aisep-input="${field}"]:visible, [name="${field}"]:visible, [id="${field}"]:visible`);
-        box=await named.count() ? named : frame.getByLabel(term,{exact:true});
-      }
+    // Anchor search to the chosen button. A second form can legitimately use the same
+    // command and input names, and an id might also belong to a heading or a label.
+    let scope=button.locator('xpath=ancestor::*[@data-aisep-command][1]');
+    if (await scope.count()) assert.equal(await scope.getAttribute('data-aisep-command'),id);
+    else scope=button.locator('xpath=ancestor::*[self::form or self::section][1]');
+    const controls=':is(input:not([type=submit]):not([type=button]):not([type=hidden]),textarea,select):visible';
+    const boxes=frame.locator(controls);
+    if (Object.keys(expected).length) await boxes.first().waitFor();
+    async function find(parent,field,term) {
+      const named=parent.locator(`${controls}:is([data-aisep-input="${field}"],[name="${field}"],[id="${field}"])`);
+      return await named.count() ? named : parent.getByLabel(term,{exact:true}).and(parent.locator(controls));
+    }
+    for (const term of Object.keys(task.input ?? {})) {
+      const field=inputs[term], value=expected[field];
+      let box=await find(scope,field,term);
+      if (!await box.count()) box=await find(frame,field,term);
       if (!await box.count() && Object.keys(expected).length===1) box=boxes;
-      assert.equal(await box.count(),1,`Non-unique control for ${field}`);
-      const type=await box.evaluate(el=>el.type);
-      if (type==='select-one') await box.selectOption({value:String(expected[field])});
+      const types=await box.evaluateAll(elements=>elements.map(el=>el.type));
+      if (types.length && types.every(type=>type==='radio')) {
+        const match=await box.evaluateAll((elements,value)=>elements.flatMap((el,i)=>el.value===value ? [i] : []),String(value));
+        assert.equal(match.length,1,`Non-unique radio choice for ${field}`);
+        await box.nth(match[0]).check();
+        continue;
+      }
+      assert.equal(types.length,1,`Non-unique control for ${field}`);
+      const [type]=types;
+      if (type==='select-one') await box.selectOption({value:String(value)});
       else if (type==='checkbox') await box.setChecked(value);
       else if (type==='datetime-local') await box.fill(String(value).replace(/Z$/u,''));
       else await box.fill(String(value));

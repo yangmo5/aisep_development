@@ -113,3 +113,30 @@ test('prior mappings cannot fill a missing key, duplicate an id, bypass ambiguit
     await assert.rejects(apply(opts,history),{code:'BINDING_INVALID'},String(mutate));
   }
 });
+
+const questions=[
+  {text:'谁能录入和撤回？',options:['仅本人','由负责人代办']},
+  {text:'什么时候公开？',options:['马上','确认后']},
+  {text:'如何计算？',options:['逐条四舍五入','汇总后取整']},
+];
+async function clarify(topics) {
+  const {contract,level,response}=setup();
+  level.mustAsk=['换算方式','操作人'];
+  return bind({contract,level,decisions:questions,controls:['调整'],ask:async(stage,prompt,data)=>{
+    assert.deepEqual(data.topics,level.mustAsk);
+    return JSON.stringify({...response,topics});
+  }});
+}
+
+test('named clarification evidence follows required topics, independent of card order and extra questions',async()=>{
+  await clarify({操作人:'谁能录入和撤回？',换算方式:'汇总后取整'});
+  await clarify(['如何计算？','谁能录入和撤回？']); // archived replies
+});
+
+test('missing, substituted, invented or positionally shifted evidence is still a question failure',async()=>{
+  for(const topics of [null,{}, {操作人:'仅本人'}, {登记人:'仅本人',换算方式:'如何计算？'},
+    {操作人:'仅本人',换算方式:null}, {操作人:'仅本人',换算方式:'向上取整'},
+    {操作人:'仅本人',换算方式:'如何计算？',额外:'马上'}, ['谁能录入和撤回？','什么时候公开？','如何计算？']]) {
+    await assert.rejects(clarify(topics),{code:'BINDING_INVALID',layer:'question'});
+  }
+});

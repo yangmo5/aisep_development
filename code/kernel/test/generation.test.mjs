@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { generateCandidate, generateUi } from '../gen/pipeline.mjs';
 import { contractPrompt, uiPrompt } from '../gen/prompts.mjs';
+import { thinPrompt } from '../gen/thin-prompt.mjs';
 import { createMeter } from '../gen/usage.mjs';
 import { replay } from '../runtime/replay.mjs';
 import { tempFile } from './database.mjs';
@@ -343,4 +344,14 @@ test('a partial historical seed tells the one revision exactly which columns are
   assert.equal(failure.path, 'first.initial.item[0]');
   for (const column of ['_rev','_createdAt']) assert.ok(failure.missing.includes(column));
   assert.match(contractPrompt,/initial.*_id.*_rev.*_createdAt.*_createdBy/);
+});
+
+test('user-requested questions come first in either dialect without forcing a fixed questionnaire',()=>{
+  for(const prompt of [contractPrompt,thinPrompt]) {
+    assert.match(prompt,/先问.{0,65}计算/u);
+    assert.doesNotMatch(prompt,/必须先分两题/u);
+    assert.match(prompt,/每个核心动作/u);
+    assert.match(prompt,/格式示例/u);
+  }
+  assert.doesNotMatch(uiPrompt,/600–900/u);
 });

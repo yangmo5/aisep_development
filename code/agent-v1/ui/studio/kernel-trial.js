@@ -30,9 +30,11 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     return {};
   }
   const zh = tr(true,false), stored = `aisep.kernel.actor.${project}`;
+  const labels = (preview ?? current).labels;
+  const term = (group, id) => (zh && labels?.[group]?.[id]) || label(id, zh);
   const titleFor = id => {
     const role = id.slice(0,-2);
-    return label(role, zh) + (zh ? id.endsWith('-1') ? '甲' : '乙' : ' ' + id.at(-1));
+    return term('roles',role) + (zh ? id.endsWith('-1') ? '甲' : '乙' : ' ' + id.at(-1));
   };
   const tools = node('div', null, 'kernel-tools');
   const actor = node('select');
@@ -74,7 +76,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       if (!entity) return;
       try {
         const ref = await request('select', { entity, id });
-        if (active()) setReference({ ...ref, quote: recordLabel(ref, zh) });
+        if (active()) setReference({ ...ref, quote: recordLabel(ref, zh, labels) });
       } catch (e) { if (active()) notice.textContent = e.message; }
       return;
     }
@@ -113,7 +115,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       details.append(node('summary', tr('各身份的可见范围变化','Visibility by identity')));
       for (const row of visibility) {
         const delta = [row.added.length && `+ ${row.added.join(', ')}`,row.removed.length && `− ${row.removed.join(', ')}`].filter(Boolean);
-        details.append(node('div', `${titleFor(row.actor)} · ${label(row.entity,zh)} · ${delta.join(' / ') || tr('不变','Unchanged')}`));
+        details.append(node('div', `${titleFor(row.actor)} · ${term('entities',row.entity)} · ${delta.join(' / ') || tr('不变','Unchanged')}`));
       }
       banner.append(details);
     }

@@ -3,7 +3,7 @@ import { invalid, lowerFormula } from './formula.mjs';
 const groups = ['entities','commands','queries','invariants','scenarios'];
 const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const own = (o,k) => Object.hasOwn(o,k);
-const allowed = ['roles',...groups,'gaps','extern'];
+const allowed = ['roles',...groups,'gaps','extern','labels'];
 function records(value, path) {
   if (!object(value)) invalid(path, '需要用稳定编号为键的对象。');
   return Object.entries(value).map(([id, item]) => {

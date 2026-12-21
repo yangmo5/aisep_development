@@ -40,10 +40,10 @@ export function needsUi(previous, candidate, requested = false) {
   });
 }
 
-function snapshot({ contract, extern = {}, html, selection, verification }) {
+function snapshot({ contract, extern = {}, html, selection, verification, labels }) {
   if (contract.gaps.length) fail('GAPS');
   compileContract(contract);
-  return structuredClone({ contract, extern, html, selection, verification });
+  return structuredClone({ contract, extern, html, selection, verification, ...(labels && {labels}) });
 }
 
 function getVersion(db, number) {

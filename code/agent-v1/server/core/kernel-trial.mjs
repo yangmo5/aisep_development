@@ -75,7 +75,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         const { number, contract } = spec;
         const changes = last ? diffRules(last, spec).map(({ group, id, kind }) => ({ group, id, kind })) : [];
         last = spec;
-        return { number, request, contract, changes, verification:verificationSummary(spec.verification) };
+        return { number, request, contract, changes, labels:spec.labels, verification:verificationSummary(spec.verification) };
       }
       const requestOf = v => v.request ?? state.turns.find(r => r.initial)?.requestId;
       for (let n = 1; n < current.number; n++) {
@@ -195,16 +195,16 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       const dir = join(root, randomUUID());
       mkdirSync(dir);
       const ask = meter.forLevel(requestId);
-      const generated = await generateContract({ ask, text, authoring:mode, sources:adoptedSources(current), previous: current && { contract: current.contract, extern: current.extern }, selection, resume, dir });
+      const generated = await generateContract({ ask, text, authoring:mode, sources:adoptedSources(current), previous: current && { contract: current.contract, extern: current.extern, ...(current.labels && {labels:current.labels}) }, selection, resume, dir });
       if (!generated.contract) {
         state.decisions = generated.decisions;
         turn.status = 'clarification';
         turn.result = cardFor(requestId, generated.decisions, current);
       } else {
-        const { contract, extern, externDir } = generated;
+        const { contract, extern, externDir, labels } = generated;
         if (contract.gaps.length) fail('GAPS');
-        const { html } = await generateUi({ ask, contract, dir, externDir, inspect, previous: current });
-        const spec = { contract, extern, html, selection, verification:generated.verification };
+        const { html } = await generateUi({ ask, contract, labels, dir, externDir, inspect, previous: current });
+        const spec = { contract, extern, html, labels, selection, verification:generated.verification };
         turn.result.verification = verificationSummary(spec.verification);
         if (!current) {
           const pending = join(dir, 'initial.sqlite');

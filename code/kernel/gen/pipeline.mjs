@@ -5,6 +5,7 @@ import { validateContract } from '../runtime/contract.mjs';
 import { replay } from '../runtime/replay.mjs';
 import { validateUi } from '../ui-check.mjs';
 import { verifyExpectations } from './expectation.mjs';
+import { displayLabels } from './labels.mjs';
 import { needsUi } from './change.mjs';
 import { changePrompt, contractPrompt, questionRevisionPrompt, uiPrompt } from './prompts.mjs';
 
@@ -137,7 +138,8 @@ export async function generateCandidate({ ask, text, previous, selection, answer
       const step = scenario.steps.findIndex(s => !s.passed);
       throw problem('REPLAY_FAILED', { diagnostic: { scenario: scenario.id, step, ...scenario.steps[step] } });
     }
-    return { contract, extern, report, externDir };
+    const labels = displayLabels(contract, previous?.labels, amendment?.labels, raw?.labels);
+    return { contract, extern, report, externDir, ...(labels && {labels}) };
   }
   const result = await checked({ ask, stage:'contract', prompt, data, dir, first, parse, check });
   const history = [...sources, { text }];
@@ -187,7 +189,7 @@ export function parseHtml(raw) {
   return html;
 }
 
-export async function generateUi({ ask, contract, dir, externDir, inspect = validateUi, previous, uiRequested }) {
+export async function generateUi({ ask, contract, labels, dir, externDir, inspect = validateUi, previous, uiRequested }) {
   const reuse = previous && !needsUi(previous, { contract }, uiRequested);
   async function check(html) {
     const observed = await inspect(contract, html, { externDir });
@@ -195,7 +197,7 @@ export async function generateUi({ ask, contract, dir, externDir, inspect = vali
     return { html, controls: observed.controls };
   }
   const result = reuse ? { ...await check(previous.html), attempts: 0 } : await checked({
-    ask, stage: 'ui', prompt: uiPrompt, dir, data: { contract }, parse: parseHtml, check,
+    ask, stage: 'ui', prompt: uiPrompt, dir, data: { contract, ...(labels && {labels}) }, parse: parseHtml, check,
   });
   mkdirSync(join(dir, 'ui'), { recursive: true });
   const uiFile = join(dir, 'ui', 'index.html');

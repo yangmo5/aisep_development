@@ -24,12 +24,13 @@ export const changePrompt = `${contractPrompt}
 
 export const uiPrompt = `只输出一个完整的中文桌面网页。直接从 <!doctype html> 开始写纯 HTML，含 head，不要围栏、解释、注释或额外功能。按下方短例套用输入契约的实际字段、操作和业务名称，保留全部条件。样式与脚本紧凑，整页力求 600–900 token。收到 failure 时修正并返回完整页面。
 宿主已在 head 注入 aisep 和 aisep-base.css。用语义 HTML 和基础类，通常无需写 CSS。仅必要时在 head 的 style 内补页面特定布局，合计不超过 40 行，不写全局重置或颜色体系。直接用 header.app、main.stack、.toolbar、.stack-sm、.row、.row-between、button.primary、button.compact、ul.list > li、.item-main、.item-title、.item-actions、.tag 或 .notice（data-tone 为 ok/warn/danger/info）、.empty。只展示业务，不展示平台、身份选择或技术编号清单。
+固定文案只用中性的字段标签、状态名称和动作按钮。不要在 placeholder、页头副标题、状态标签或其他文案中写死可能随改口变化的权限范围、审核流程或数值上限。记录内容和状态来自查询结果，操作是否可用由 caps 决定。
 仅普通内联 script。禁止外部资源、事件属性、网络请求和自存数据。按钮用 type="button" 和 click 监听，沙箱不触发原生表单提交。主输入带 label，name 取输入 id。用 textContent 显示业务值。先读 caps 并立即查询，按 commands 的 id 和 ids 显示可用操作。query 和 command 直接用契约字面 id，禁止别名、解构或动态 id。查询返回 rows，成功后刷新，失败抛出含 code 的错误，保留输入并提示恢复办法。每条记录同一容器设置 data-aisep-entity 和 data-aisep-id。
 图书借阅示例
 <!doctype html><html lang="zh"><head><meta charset="utf-8"><title>图书借阅</title></head><body>
 <header class="app"><h1 class="brand">图书借阅</h1></header>
 <main class="stack"><section class="stack-sm"><label for="book">书名</label><div class="row"><input id="book" name="title"><button type="button" class="primary" id="lend">借阅</button></div></section>
-<p role="status" id="tip"></p><h2>我的借阅</h2><ul class="list" id="list"></ul></main>
+<p role="status" id="tip"></p><h2>借阅记录</h2><ul class="list" id="list"></ul></main>
 <script>
 const $=id=>document.getElementById(id),book=$('book'),tip=$('tip'),list=$('list')
 async function run(action){

@@ -34,7 +34,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   const zh = tr(true,false), stored = `aisep.kernel.actor.${project}`;
   const drafts = trialDrafts(project,kernel,sessionStorage);
   const labels = (preview ?? current).labels;
-  const term = (group, id) => (zh && labels?.[group]?.[id]) || label(id, zh);
+  const term = (group, id) => (zh && (labels?.[group]?.[id] || current.labels?.[group]?.[id])) || label(id, zh);
   const titleFor = id => {
     const role = id.slice(0,-2);
     return term('roles',role) + (zh ? id.endsWith('-1') ? '甲' : '乙' : ' ' + id.at(-1));
@@ -55,6 +55,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   function setReference(value) { reference = value; onReference(); }
   function toggle(active) {
     picking = active;
+    if (active) locator.cancel();
     select.setAttribute('aria-pressed', String(active));
     select.textContent = active ? tr('取消选择','Cancel selection') : tr('选择元素','Select element');
     notice.textContent = active ? tr('点选一条记录或用 Tab 和回车引用，按 Esc 取消。','Click a record or press Tab and Enter to quote it. Esc cancels.') : '';
@@ -131,7 +132,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   host.append(tools);
   if (preview) {
     const banner = node('section', null, 'kernel-impact');
-    const { layoutChanged, clearedRows, preservedRows, visibility } = preview;
+    const { layoutChanged, clearedRows, preservedRows, visibility, actionImpact = [] } = preview;
     const clears = layoutChanged && preservedRows === undefined;
     const title = preview.presentationOnly ? tr(`界面预览 · 业务仍为 V${current.number}`,`Design preview · Business rules stay at V${current.number}`)
       : preservedRows !== undefined ? tr(`预览 · 保留 ${preservedRows} 条试用记录`, `Preview · Keep ${preservedRows} trial records`)
@@ -139,13 +140,41 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       : tr(`预览 · 保留 V${current.number} 的试用记录`, `Preview · Keep records from V${current.number}`);
     banner.append(node('strong', title), node('small', tr('预览中的试填不会带回工作版。','Preview entries stay in this copy.')));
     if (!clears && !preview.presentationOnly) {
-      const details = node('details');
-      details.append(node('summary', tr('各身份的可见范围变化','Visibility by identity')));
-      for (const row of visibility) {
-        const delta = [row.added.length && `+ ${row.added.join(', ')}`,row.removed.length && `− ${row.removed.join(', ')}`].filter(Boolean);
-        details.append(node('div', `${titleFor(row.actor)} · ${term('entities',row.entity)} · ${delta.join(' / ') || tr('不变','Unchanged')}`));
+      const changes = node('div', null, 'kernel-impact-changes');
+      changes.setAttribute('aria-live','polite');
+      const effects = [ ...actionImpact, ...visibility.map(row=>({ ...row, added:row.added.length, removed:row.removed.length })) ]
+        .filter(row=>row.added || row.removed);
+      function renderImpact() {
+        const own = effects.filter(row=>row.actor===actor.value);
+        const rest = effects.filter(row=>row.actor!==actor.value);
+        changes.replaceChildren();
+        if (own.length) {
+          const group = node('div');
+          group.dataset.impact = 'current';
+          group.append(...own.map(renderEffect));
+          changes.append(group);
+        }
+        if (rest.length) {
+          const details = node('details');
+          const n = new Set(rest.map(row=>row.actor)).size;
+          details.append(node('summary',tr(`另有 ${n} 个身份受影响`, `Changes for ${n} other ${n===1?'identity':'identities'}`)), ...rest.map(renderEffect));
+          changes.append(details);
+        }
       }
-      banner.append(details);
+      function renderEffect({ actor:id, entity, command, added, removed, needsInput }) {
+        const verb = command ? term('commands',command) : tr('查看','view');
+        const object = term('entities',entity);
+        const delta = [added && tr(`增加 ${added} 条`,`${added} more`), removed && tr(`减少 ${removed} 条`,`${removed} fewer`)].filter(Boolean).join(tr('、',', '));
+        const change = command ? tr(`可选${object}${delta}`,`${delta} selectable records (${object})`)
+          : tr(`可见${object}${delta}`,`${delta} visible records (${object})`);
+        const line = node('p');
+        line.append(node('b',`${titleFor(id)} · ${verb}`),node('span',change));
+        if (needsInput) line.append(node('small',tr('填好后再判断能否提交','Submission depends on the values you enter')));
+        return line;
+      }
+      renderImpact();
+      actor.addEventListener('change',renderImpact);
+      banner.append(changes);
     }
     const actions = node('div', null, 'kernel-actions');
     const adopt = control('adopt', clears ? tr('清空并采用','Clear and adopt') : tr('采用','Adopt'), () => apply('adopt', clears));

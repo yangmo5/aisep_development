@@ -3,7 +3,13 @@
 export function locateTrialAgent() {
   let marks=[];
   window.addEventListener('message',event=>{
-    if (event.source!==window.parent || event.data?.type!=='aisep:locate') return;
+    if (event.source!==window.parent) return;
+    if (event.data?.type==='aisep:pick' && event.data.active) {
+      for (const mark of marks) mark.cancel();
+      marks=[];
+      return;
+    }
+    if (event.data?.type!=='aisep:locate') return;
     const {group,id,entity,seq}=event.data;
     if (!['queries','commands'].includes(group) || !id || !Number.isSafeInteger(seq)) return;
     for (const mark of marks) mark.cancel();
@@ -16,9 +22,10 @@ export function locateTrialAgent() {
       if (targets.length) match='records';
     }
     targets[0]?.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
-    marks=targets.map(el=>el.animate([{outline:'2px solid #337965',outlineOffset:'2px'},
-      {outline:'2px solid #337965',outlineOffset:'2px',offset:0.75},
-      {outline:'2px solid transparent',outlineOffset:'2px'}],1800));
+    const outline={outline:'2px solid #337965',outlineOffset:'2px'};
+    const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const keyframes=reduced ? [outline,outline] : [outline,{...outline,offset:0.75},{...outline,outlineColor:'transparent'}];
+    marks=targets.map(el=>el.animate(keyframes,1800));
     window.parent.postMessage({type:'aisep:located',seq,match,count:targets.length},'*');
   });
 }
@@ -38,6 +45,7 @@ export function trialLocator({kernel,actor,term,tr,send,say}) {
   const contract=(kernel.preview ?? kernel.current).contract;
   return {
     reset() { ready=false;pending=undefined; },
+    cancel() { pending=undefined; },
     ready() { if (!ready && pending) send(pending); ready=true; },
     locate({group,id,role}) {
       pending=undefined;

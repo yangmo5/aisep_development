@@ -1,4 +1,4 @@
-import { exampleExpectations } from './expectation-simulation.mjs';
+import { broadenRemoval, exampleExpectations } from './expectation-simulation.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -194,12 +194,19 @@ test('desktop follows chat locations, questions and appearance edits without a b
     await editor.fill('草稿');await card.locator('[data-kernel-locate="commands.post"]').press('Enter');
     await page.locator('.kernel-notice').filter({hasText:'已标出'}).waitFor();
     assert.equal(await editor.inputValue(),'草稿');assert.deepEqual(commands,[]);
+    const highlighted=()=>editor.evaluate(el=>el.closest('[data-aisep-command]').getAnimations().length);
+    assert.equal(await highlighted(),1);
+    await page.getByTestId('kernel-select').click();
+    await editor.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    assert.equal(await highlighted(),0);
+    await page.getByTestId('kernel-select').click();
     await editor.fill('已登记');await frame.locator('#save').click();await frame.locator('li').waitFor();
     await editor.fill('暂存');await send('现在是谁能发布？');
     await page.getByText('按现行规则可以直接发布。',{exact:true}).first().waitFor();
     assert.equal(await editor.inputValue(),'暂存');assert.equal(await page.getByTestId('kernel-adopt').count(),0);
     await send('把标题放大');await frame.locator('h1').waitFor();
     await page.locator('.kernel-impact').filter({hasText:'界面预览'}).waitFor();
+    assert.equal(await page.locator('.kernel-impact [data-impact]').count(),0);
     assert.equal(await page.locator('[data-kernel-history]').count(),0);
     assert.equal(await editor.inputValue(),'');
     await page.getByTestId('kernel-discard').click();await page.getByTestId('kernel-preview').waitFor();
@@ -212,5 +219,49 @@ test('desktop follows chat locations, questions and appearance edits without a b
     assert.equal(queue.length,0);assert.deepEqual(commands,['post']);assert.deepEqual(errors,[]);
   } catch(e) {
     t.diagnostic(JSON.stringify(errors));t.diagnostic((await page.locator('body').innerText()).slice(-550));throw e;
+  } finally { await browser.close();await app.close(); }
+});
+
+test('desktop shows permission-only preview effects for the selected person in both languages',async t=>{
+  let chromium;
+  try { ({chromium}=createRequire(import.meta.url)('playwright')); } catch { return t.skip('Playwright not on NODE_PATH'); }
+  const before=JSON.parse(readFileSync(new URL('fixtures/board/L1.json',import.meta.url)));
+  const after=broadenRemoval(before), replies=[before,sample,after];
+  const app=createApp({dataRoot:dirname(tempFile(t)),newTrialBackend:'kernel',engine:'v2',loadEnv:false,
+    modelClient:{async chat(turns){
+      const data=JSON.parse(turns.at(-1).content);
+      const next=data.sources ? exampleExpectations(data) : replies.shift();
+      assert.ok(next);return {content:typeof next==='string'?next:JSON.stringify(next),usage:{total_tokens:10}};
+    }}});
+  await app.listen();
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || (process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined)});
+  const page=await browser.newPage({viewport:{width:1280,height:800}});page.setDefaultTimeout(6000);
+  const errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));
+  page.on('request',r=>{if(r.url().endsWith('/kernel') && r.method()==='POST' && r.postDataJSON().method==='command')writes.push(r.postDataJSON().id);});
+  const frame=page.frameLocator('iframe[data-kernel-frame]'), actor=page.getByTestId('kernel-actor');
+  const banner=page.locator('.kernel-impact'), primary=banner.locator('[data-impact=current]');
+  try {
+    await page.goto(app.baseUrl+'/?lang=zh-CN');
+    await page.getByTestId('studio-start-input').fill(before.sources.at(-1).text);
+    await page.getByTestId('studio-start-submit').click();
+    for(const text of ['第一条','第二条']) {
+      await frame.locator('[data-aisep-command=post] input').fill(text);await frame.locator('#save').click();
+      await frame.getByText(text,{exact:true}).waitFor();
+    }
+    await actor.selectOption('student-2');await frame.getByText('第二条').waitFor();
+    const input=page.locator('#hci-conversation-form textarea[name=message]');
+    await input.fill(after.sources.at(-1).text);await input.press('Enter');await banner.waitFor();
+    assert.match(await primary.innerText(),/学生乙.*删除.*2 条/s);
+    assert.doesNotMatch(await banner.innerText(),/老师|不变|student|#1|第二条/);
+    await banner.locator('summary').click();assert.match(await banner.innerText(),/老师甲.*删除.*2 条/s);
+    await actor.selectOption('teacher-2');assert.match(await primary.innerText(),/老师乙.*删除.*2 条/s);
+    await actor.selectOption('student-1');assert.equal(await primary.count(),0);
+    await actor.selectOption('student-2');await page.locator('#studio-language').selectOption('en');
+    await page.locator('html[lang=en]').waitFor();assert.match(await primary.innerText(),/student 2.*remove.*2 (more|additional)/is);
+    assert.equal(await actor.inputValue(),'student-2');assert.equal(await banner.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+    await page.getByTestId('kernel-discard').click();await frame.getByText('第二条').waitFor();
+    assert.equal(await banner.count(),0);assert.deepEqual(writes,['post','post']);assert.equal(replies.length,0);assert.deepEqual(errors,[]);
+  } catch(e) {
+    t.diagnostic(JSON.stringify(errors));t.diagnostic((await page.locator('body').innerText()).slice(-640));throw e;
   } finally { await browser.close();await app.close(); }
 });

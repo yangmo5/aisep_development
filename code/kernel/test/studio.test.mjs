@@ -1,4 +1,4 @@
-import { exampleExpectations } from './expectation-simulation.mjs';
+import { broadenRemoval, exampleExpectations } from './expectation-simulation.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -185,6 +185,30 @@ test('only explicit confirmation for the current adopted version exports and tri
   assert.equal(existsSync(join(result.directory,'data')),false);
   assert.equal(calls.length,6);
   assert.equal(usage().length,6);
+});
+
+test('preview shows action changes even if all reads stay identical and never tries the operation on the original rows',async t=>{
+  const before=spec(1), after=broadenRemoval(before);
+  const {open,calls}=setup(t,[before,html,after]);
+  const trial=open(), view=()=>trial.view().kernel;
+  const act=(method,args={})=>trial.action({method,session:view().session,actor:'student-2',...args});
+  await trial.submit({requestId:'before',text:source(1)});
+  for(const body of ['one','two']) assert.equal(act('command',{actor:'student-1',id:'post',input:{body}}).status,'ok');
+  await trial.submit({requestId:'after',text:after.sources.at(-1).text});
+  const {preview}=view(), callCount=calls.length;
+  assert.ok(preview.visibility.every(v=>!v.added.length && !v.removed.length));
+  assert.deepEqual(preview.actionImpact,['student-2','teacher-1','teacher-2'].map(actor=>({
+    actor,entity:'message',command:'remove',added:2,removed:0,needsInput:false
+  })));
+  assert.equal(act('command',{id:'remove',input:{id:1}}).status,'ok');
+  act('discard');
+  assert.equal(act('command',{id:'remove',input:{id:1}}).status,'denied');
+  assert.deepEqual(act('query',{id:'feed'}).rows.map(row=>row.body),['one','two']);
+  act('preview');assert.deepEqual(view().preview.actionImpact,preview.actionImpact);
+  act('adopt');assert.equal(act('query',{id:'feed'}).rows.length,2);
+  assert.equal(act('command',{id:'remove',input:{id:1}}).status,'ok');
+  assert.deepEqual(act('query',{id:'feed'}).rows.map(row=>row.body),['two']);
+  assert.equal(calls.length,callCount);
 });
 
 test('unresolved rules follow preview, discard, adoption, restart and history, independent of trial rows', async t => {

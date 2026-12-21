@@ -101,8 +101,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       kernel.actors = Object.values(actors(draft?.spec ?? current));
       kernel.canPreview = !draft && state.candidate?.base === current.number;
       if (draft) {
-        const { layoutChanged, clearedRows, preservedRows, visibility } = draft.change;
-        kernel.preview = { ...present(draft.spec, state.candidate.requestId), layoutChanged, clearedRows, preservedRows, visibility };
+        const { layoutChanged, clearedRows, preservedRows, visibility, actionImpact } = draft.change;
+        kernel.preview = { ...present(draft.spec, state.candidate.requestId), layoutChanged, clearedRows, preservedRows, visibility, actionImpact };
         if (state.candidate.presentationOnly) {
           kernel.preview.presentationOnly=true;
           kernel.preview.number=current.number;

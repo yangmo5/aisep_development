@@ -102,11 +102,13 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   host.append(tools);
   if (preview) {
     const banner = node('section', null, 'kernel-impact');
-    const { layoutChanged, clearedRows, visibility } = preview;
-    const title = layoutChanged ? tr(`结构变化，采用后将清空 ${clearedRows} 条试用记录。`, `Layout changed. Adopting clears ${clearedRows} trial records.`)
+    const { layoutChanged, clearedRows, preservedRows, visibility } = preview;
+    const clears = layoutChanged && preservedRows === undefined;
+    const title = preservedRows !== undefined ? tr(`预览 · 保留 ${preservedRows} 条试用记录`, `Preview · Keep ${preservedRows} trial records`)
+      : clears ? tr(`结构变化，采用后将清空 ${clearedRows} 条试用记录。`, `Layout changed. Adopting clears ${clearedRows} trial records.`)
       : tr(`预览 · 保留 V${current.number} 的试用记录`, `Preview · Keep records from V${current.number}`);
     banner.append(node('strong', title), node('small', tr('预览中的试填不会带回工作版。','Preview entries stay in this copy.')));
-    if (!layoutChanged) {
+    if (!clears) {
       const details = node('details');
       details.append(node('summary', tr('各身份的可见范围变化','Visibility by identity')));
       for (const row of visibility) {
@@ -116,7 +118,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       banner.append(details);
     }
     const actions = node('div', null, 'kernel-actions');
-    const adopt = control('adopt', layoutChanged ? tr('清空并采用','Clear and adopt') : tr('采用','Adopt'), () => apply('adopt', layoutChanged));
+    const adopt = control('adopt', clears ? tr('清空并采用','Clear and adopt') : tr('采用','Adopt'), () => apply('adopt', clears));
     adopt.className = 'btn small primary';
     actions.append(control('discard', tr('放弃','Discard'), () => apply('discard')), adopt);
     banner.append(actions);

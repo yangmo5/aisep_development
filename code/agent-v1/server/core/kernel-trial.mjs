@@ -29,10 +29,12 @@ function cardFor(requestId, decisions, current) {
 }
 
 // The SQLite version is authoritative. Discarded candidate files are only for an explicit re-preview.
-export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
+export function createKernelTrial(projectDir, { modelClient, inspect, authoring = 'rdl' } = {}) {
   const root = join(projectDir, 'kernel'), file = join(root, 'working.sqlite'), journal = join(root, 'conversation.json');
   mkdirSync(root, { recursive: true });
-  const state = readJsonFile(journal, { turns: [] });
+  const state = readJsonFile(journal, { turns: [], authoring });
+  // Persist the chosen front end on the first turn. Earlier projects keep their original protocol.
+  const mode = state.authoring ?? 'rdl';
   const persist = () => writeJsonAtomic(journal, state);
   let meter, draft, busy = false, session = randomUUID();
   const working = () => existsSync(file) ? version(file) : null;
@@ -60,7 +62,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
     if (!state.candidate || current.number !== state.candidate.base) fail('STALE_BASE');
     const { spec } = state.candidate;
     const change = previewChange({ filename: file, candidate: { ...spec, externDir: externDir(spec) },
-      actors: actors(current), nextActors: actors(spec), externDir: externDir(current) });
+      actors: actors(current), nextActors: actors(spec), externDir: externDir(current), preserveRows: state.candidate.preserveRows === true });
     draft = { spec, change };
     session = randomUUID();
   }
@@ -84,8 +86,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
       kernel.actors = Object.values(actors(draft?.spec ?? current));
       kernel.canPreview = !draft && state.candidate?.base === current.number;
       if (draft) {
-        const { layoutChanged, clearedRows, visibility } = draft.change;
-        kernel.preview = { ...present(draft.spec, state.candidate.requestId), layoutChanged, clearedRows, visibility };
+        const { layoutChanged, clearedRows, preservedRows, visibility } = draft.change;
+        kernel.preview = { ...present(draft.spec, state.candidate.requestId), layoutChanged, clearedRows, preservedRows, visibility };
       }
     }
     return { kernel, workingDraft: basis(current) };
@@ -127,7 +129,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
       } else {
         if (!draft) fail('NO_PREVIEW');
         if (method === 'adopt') {
-          if (draft.change.layoutChanged && confirmed !== true) fail('CLEAR_CONFIRMATION');
+          if (draft.change.layoutChanged && draft.change.preservedRows === undefined && confirmed !== true) fail('CLEAR_CONFIRMATION');
           draft.change.adopt(state.candidate.requestId);
           delete state.candidate;
         } else draft.change.discard();
@@ -193,7 +195,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
       const dir = join(root, randomUUID());
       mkdirSync(dir);
       const ask = meter.forLevel(requestId);
-      const generated = await generateContract({ ask, text, sources:adoptedSources(current), previous: current && { contract: current.contract, extern: current.extern }, selection, resume, dir });
+      const generated = await generateContract({ ask, text, authoring:mode, sources:adoptedSources(current), previous: current && { contract: current.contract, extern: current.extern }, selection, resume, dir });
       if (!generated.contract) {
         state.decisions = generated.decisions;
         turn.status = 'clarification';
@@ -213,8 +215,10 @@ export function createKernelTrial(projectDir, { modelClient, inspect } = {}) {
           turn.status = 'prototype';
           session = randomUUID();
         } else {
-          state.candidate = { spec, base: current.number, requestId };
-          openPreview(current);
+          const priorCandidate = state.candidate;
+          state.candidate = { spec, base: current.number, requestId, preserveRows:mode === 'thin' };
+          try { openPreview(current); }
+          catch (error) { state.candidate = priorCandidate; throw error; }
           turn.status = 'note';
           turn.result.message = '改动已生成，可在右侧试用并决定是否采用。';
         }

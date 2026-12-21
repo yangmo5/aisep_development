@@ -4243,6 +4243,7 @@ ${templateGuidance}`;
         trialBackend(store.projectDir(requireProject(pid).id)) === 'kernel') {
       const endpoint = segments[4];
       if (!kernelTrials.has(pid)) kernelTrials.set(pid, createKernelTrial(store.projectDir(pid), {
+        authoring: options.kernelAuthoring,
         modelClient: offlineDemo ? null : injectedModelClient ? modelClient : undefined,
       }));
       const trial = kernelTrials.get(pid);

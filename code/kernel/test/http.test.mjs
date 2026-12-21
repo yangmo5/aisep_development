@@ -78,16 +78,6 @@ test('host serves a CSP page with a sandboxed UI and the UI references only cont
   assert.doesNotMatch(doc.body, /aisep_session/);
 });
 
-test('UI validation refuses unknown and computed operation references before serving the page', async () => {
-  const { validateUi } = await import('../http.mjs');
-  assert.doesNotThrow(() => validateUi(contract, readFileSync(uiUrl, 'utf8')));
-  for (const source of ["aisep.command('feed', {})", "aisep.query('approve')", "aisep.query(id)",
-    "aisep.query('feed' + name)", "aisep['command']('unknown')", "aisep.query(`unknown`)",
-    "aisep?.command('missing')", "const q = aisep.query; q('missing')"]) {
-    assert.throws(() => validateUi(contract, `<script>${source}</script>`), /operation/i, source);
-  }
-});
-
 test('a caller cannot approve with an identity supplied in the URL, headers or command input', async t => {
   const app = await started(t);
   const post = (id, input) => request(app, actors.b, `/api/cmd/${id}?actorId=t`, {

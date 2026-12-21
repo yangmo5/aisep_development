@@ -9,7 +9,8 @@ import { tempFile } from './database.mjs';
 import { levels, simulation } from './ladder-simulation.mjs';
 
 const options = (t, transform) => ({ out: join(dirname(tempFile(t)), 'trial'),
-  client: simulation(transform), smoke: async () => ({ passed: true, simulated: true }) });
+  client: simulation(transform), inspect: async () => ({ controls: ['提交'], queries: ['browse'], commands: [], records: 1 }),
+  smoke: async () => ({ passed: true, simulated: true }) });
 const read = (out, name) => JSON.parse(readFileSync(join(out, name), 'utf8'));
 
 test('one project evolves across L0–L2, preserving the previous contract but isolating future input and checks', async t => {
@@ -35,6 +36,7 @@ test('one project evolves across L0–L2, preserving the previous contract but i
   for (const {stage, data} of calls) {
     if (stage === 'binding') {
       assert.ok(data.caps && data.checks);
+      assert.deepEqual(data.controls, ['提交']);
       assert.doesNotMatch(JSON.stringify(data), /"(?:effects|guard|where|scenarios)":/);
     } else assert.equal(data.checks, undefined);
   }
@@ -163,4 +165,33 @@ test('CLI reports unconfigured live runs with zero calls and no invented contrac
   assert.equal(report.runs.length,1);
   assert.equal(report.runs[0].usage.calls,0);
   assert.equal(report.accepted,false);
+});
+
+test('outside read denials by an unprivileged role or null are expected, with all unrelated ambiguity preserved', async t => {
+  for (const [role, ambiguous, success] of [
+    ['outside', ['x:list', 'x:detail'], true], [null, ['x:list', 'x:detail'], true],
+    ['outside', ['x:list', 'x:detail', 'other'], false], ['outside', ['x:write'], false],
+    ['student', ['x:list'], false], ['outside', ['a:list'], false], ['absent', ['x:detail'], false],
+  ]) {
+    const opts = options(t, (value, stage, level) => {
+      if (stage === 'binding' && level === 'L1') { value.roles.x = role; value.ambiguous = ambiguous; }
+      return value;
+    });
+    const report = await runLadder({ ...opts, to: 'L1' });
+    assert.equal(report.stop, success ? undefined : 'BINDING_INVALID', JSON.stringify({role, ambiguous}));
+    if (success) {
+      assert.equal(report.levels[1].checks.passed, 9);
+      assert.deepEqual(read(opts.out, 'L1/bindings.json').ambiguous, []);
+      assert.deepEqual(read(opts.out, 'L1/bindings.json').roles.x, role);
+    }
+  }
+});
+
+test('binding sees only rendered control names, and a missing name cannot be guessed', async t => {
+  const opts = options(t);
+  opts.inspect = async () => ({ controls: ['另一个按钮'], queries: ['browse'], commands: [], records: 1 });
+  const result = await runLadder({ ...opts, to: 'L0' });
+  assert.deepEqual(opts.client.calls.at(-1).data.controls, ['另一个按钮']);
+  assert.equal(result.stop, 'BINDING_INVALID');
+  await assert.rejects(runLadder({ out: opts.out, inspect: opts.inspect }), /desktop validation/);
 });

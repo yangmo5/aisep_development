@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { validateUi } from '../http.mjs';
 import { generateContract, generateUi } from '../gen/pipeline.mjs';
 import { contractPrompt } from '../gen/prompts.mjs';
 import { createMeter } from '../gen/usage.mjs';
@@ -22,7 +21,9 @@ const html = `<html><head></head><body><script>
     const li=document.createElement('li'); li.dataset.aisepEntity='item'; li.dataset.aisepId=String(row._id);
     document.body.append(li);
   } }
+  list();
 </script></body></html>`;
+const inspect = async () => ({ queries: ['own'], commands: [], controls: [], records: 1 });
 function responses(t, ...queue) {
   const calls = [];
   const ask = async (stage, instruction, data, retry = 0) => {
@@ -31,7 +32,7 @@ function responses(t, ...queue) {
     const value = queue.shift();
     return typeof value === 'string' ? value : JSON.stringify(value);
   };
-  return { dir: dirname(tempFile(t)), ask, calls, text, contract: spec };
+  return { dir: dirname(tempFile(t)), inspect, ask, calls, text, contract: spec };
 }
 
 test('the unrelated prompt example compiles and its complete scenarios run', () => {
@@ -208,20 +209,12 @@ test('declared extern source runs on replay, unbound file names never become pat
   assert.ok(!existsSync(join(opts.dir, 'escape.mjs')));
 });
 
-test('validateUi requires actual direct literal calls, an inline document and record attributes', () => {
-  assert.doesNotThrow(() => validateUi(spec, html));
-  for (const wrong of ['<head></head>', html.replace('aisepId', 'other'), html.replace('aisepEntity', 'other'),
-    html.replace('li.dataset.aisepId', 'other.dataset.aisepId'),
-    html.replace('<body>', '<body onload="list()">'), html.replace('<body>', '<body><img src="//example.org/x">'),
-    html.replace('async function list', `window['aisep'].command(id); async function list`),
-    html.replace('aisep.query', 'alias.query'), html.replace("'create'", 'id'), html.replace('async function create', 'function create'),
-    html.replace('aisep.command', '((a)=>a)(aisep).command'), html.replace('<head>', '<head><link rel="stylesheet" href="https://example.org">')]) {
-    assert.throws(() => validateUi(spec, wrong));
-  }
-});
-
 test('a single UI correction may be installed only after validateUi succeeds', async t => {
   const opts = responses(t, html.replace('aisepId', 'other'), html);
+  opts.inspect = async (contract, value) => {
+    if (value !== html) throw new TypeError('Missing record element');
+    return inspect();
+  };
   const result = await generateUi(opts);
   assert.equal(result.attempts, 2);
   assert.equal(readFileSync(result.uiFile, 'utf8'), html);
@@ -244,42 +237,15 @@ test('a broad request with no participants prompts for write eligibility before 
   assert.match(read.text, /谁.{0,12}条件.{0,8}查看/u);
 });
 
-test('validateUi accepts read-only presence checks including the observed typeof guard and direct window calls', () => {
-  const page = html.replaceAll('aisep.', 'window.aisep.').replace('async function list() {', `async function list() {
-    if (typeof aisep === 'undefined') { return; }
-    if (!aisep) return;
-    if (typeof (window.aisep) === 'undefined' || !Boolean(aisep)) return;
-    if (typeof window.aisep !== 'undefined' && window.aisep) await window.aisep.caps();
-    if (window.aisep && !window.aisep) return;
-    if (window.aisep == null || aisep === undefined) return;
-    if (aisep) window.aisep.onChange(list);
-  `);
-  assert.doesNotThrow(() => validateUi(spec, page));
-  assert.throws(() => validateUi(spec, html.replace("aisep.query('own')", 'typeof aisep')), /operation/i);
-});
-
-test('presence checks cannot disguise writes, aliasing, destructuring, computed or nonliteral calls', () => {
-  for (const target of ['aisep', 'window.aisep']) {
-    for (const statement of [`${target} = {};`, `if (${target} = {}) {}`, `const api = ${target};`,
-      `const api = ${target} || {};`, `const api = ${target}.command;`, `const {query} = ${target};`,
-      `typeof ${target}['query'];`, `if (!${target}[key]) {}`, `f(${target});`, `if (f(${target})) {}`,
-      `if (typeof (${target}).query(name)) {}`, `if (typeof ${target}.query(name)) {}`, `if (!${target}.command('create' + id)) {}`,
-      `if (${target}.query(id)) {}`, `${target}.query = () => {};`, `if (${target}?.caps()) {}`]) {
-      assert.throws(() => validateUi(spec, html.replace('<script>', `<script>${statement}`)), /operation/i, statement);
-    }
-  }
-  for (const statement of ["window['aisep'].caps()", "other.aisep.query('own')", "const {aisep} = window"]) {
-    assert.throws(() => validateUi(spec, html.replace('<script>', `<script>${statement};`)), /operation/i, statement);
-  }
-});
-
-test('UI accepts a bare HTML document or one complete surrounding code fence and rejects JSON or prose', async t => {
+test('UI accepts bare HTML or extracts exactly one html fence without billing a revision', async t => {
   const doc = '<!DOCTYPE html>\n' + html;
   for (const [raw, expected] of [[html, html], [' \n' + doc + '  ', doc], ['```html\n' + doc + '\n```', doc],
-    ['```\r\n' + html + '\r\n```', html]]) {
+    ['```\r\n' + html + '\r\n```', html], ['Here\n```HTML\r\n' + doc + '\r\n```\nNotes', doc],
+    ['```text\nnot a page\n```\n```html\n' + html + '\n```\nDone.', html]]) {
     const opts = responses(t, raw);
     const result = await generateUi(opts);
     assert.equal(result.attempts, 1);
+    assert.equal(opts.calls.length, 1);
     assert.equal(readFileSync(result.uiFile, 'utf8'), expected);
     assert.match(opts.calls[0].instruction, /纯 HTML/);
     assert.match(opts.calls[0].instruction, /样式.{0,6}脚本.{0,8}紧凑/);
@@ -301,7 +267,7 @@ function clipped(t, prefix, correction, finishReason = 'stop') {
     return { content: calls.length === 1 ? prefix : correction, finishReason: calls.length === 1 ? 'length' : finishReason,
       usage: { prompt_tokens: 80, completion_tokens: 20, total_tokens: 100 } };
   } });
-  return { dir, calls, ask: meter.forLevel('L0'), contract: spec, text };
+  return { dir, calls, inspect, ask: meter.forLevel('L0'), contract: spec, text };
 }
 
 test('truncation takes priority over parsing, preserves exact prefixes and uses the existing revision per stage', async t => {

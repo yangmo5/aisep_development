@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { runLadder } from '../ladder/run.mjs';
@@ -9,11 +10,19 @@ import { simulation } from './ladder-simulation.mjs';
 // Exercise the actual loader/client boundary using synthetic settings and no network.
 for (const scenario of ['normal', 'transport failure', 'reflected settings']) {
   test(`Studio config is private in every output file including raw replies and usage (${scenario})`, async t => {
+    if (scenario === 'normal') {
+      try { createRequire(import.meta.url).resolve('playwright'); } catch { return t.skip('Playwright not on NODE_PATH.'); }
+      if (process.platform === 'win32' && !fs.existsSync(process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe')) {
+        return t.skip('Set CHROME_PATH to a local desktop Chrome.');
+      }
+    }
     const out = join(dirname(tempFile(t)), 'run');
     const marker = 'private-test-only-value';
     const endpoint = 'https://config-only.invalid';
     const loaded = [];
-    t.mock.property(process, 'env', { AISEP_V1_MODEL: 'process-choice' });
+    const system = Object.fromEntries(['SystemRoot','TEMP','TMP','PATH','USERPROFILE','LOCALAPPDATA','CHROME_PATH']
+      .filter(k => process.env[k]).map(k => [k, process.env[k]]));
+    t.mock.property(process, 'env', { ...system, AISEP_V1_MODEL: 'process-choice' });
     const read = fs.readFileSync;
     t.mock.method(fs, 'readFileSync', (path, ...args) => {
       if (!String(path).endsWith('.env')) return read(path, ...args);

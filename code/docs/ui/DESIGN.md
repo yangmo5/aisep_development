@@ -1,5 +1,7 @@
 # AISEP Shared UI Design
 
+> 2026-12-21 起，视觉与组件以[参考模板](reference/README.md)为准，改进计划见[界面改进方案](../../../proposal/plans/2026-12-21-ui-refresh.md)。下文为历史约定，冲突时以参考模板为准。
+
 ## Current desktop experience · 2026-12-19
 
 Studio runs in a desktop Web browser. Generated software currently targets computers. The single-table HTML export is an offline copy of the trial prototype. Use [task acceptance](acceptance.md) for Studio and [business application design](generated-app.md) for generated interfaces. The older preview decisions below describe their own scope. They do not prescribe extra steps for a simple request.

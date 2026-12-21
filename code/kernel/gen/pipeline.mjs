@@ -64,6 +64,19 @@ function checkCard(decisions, text, saved = false) {
   });
 }
 
+// Preserve the whole card as evidence, but keep rejected suggestions out of
+// authoring. A person can still refer to a choice by position in a custom reply.
+function answeredQuestions(questions, answer, replies) {
+  if (replies !== undefined && (!Array.isArray(replies) || replies.length !== questions.length ||
+      !replies.every(nonempty) || replies.join('\n') !== answer)) throw problem('ANSWER_REQUIRED');
+  return questions.map(({text, quote, options}, index) => {
+    const reply = replies?.[index] ?? (questions.length===1 ? answer : undefined);
+    const refers = !options.includes(reply ?? answer) &&
+      /(?:(?:^|选|按|用|就|照)\s*第\s*[一二三四1234]\s*(?:个|项|种|条|套|案)(?=选项|方案|建议|做法|[，。、,\s]|$)|选项\s*[一二三四1234ABCD]|按.{0,5}(?:建议|推荐)|\b(?:option|choice)\s*#?\s*[1-4a-d]\b|\b(?:first|second|third|fourth|recommended) (?:one|choice|option)\b)/iu.test(reply ?? answer);
+    return {text,...(quote && {quote}),...(reply && {answer:reply}),...(refers && {options})};
+  });
+}
+
 // Stage only explicitly bound, schema-validated names. Each revision replays its own sources.
 export function materialize(dir, contract, files) {
   const names = new Set([...contract.commands, ...contract.queries].flatMap(op => op.impl ? [op.impl.extern] : []));
@@ -208,7 +221,6 @@ export async function generateCandidate({ ask, text, intake = false, conversatio
   if (resume) {
     decisions = checkCard(resume.decisions, text, true);
     if (!nonempty(resume.answer)) throw problem('ANSWER_REQUIRED');
-    data.decisions = decisions;
     data.answer = resume.answer;
   } else if (first && isCard(first.raw)) {
     const card = await checked({ ask, stage: 'question', prompt: questionRevisionPrompt, data, dir, first,
@@ -216,12 +228,12 @@ export async function generateCandidate({ ask, text, intake = false, conversatio
     decisions = card.decisions;
     save(dir, 'questions.json', decisions);
     if (!answer) return { decisions };
-    data.decisions = decisions;
     data.answer = await answer(structuredClone(decisions));
     if (!nonempty(data.answer)) throw problem('ANSWER_REQUIRED');
     first = undefined;
   }
-  save(dir, 'request.json', { text, decisions, answer: data.answer, selection });
+  if (decisions.length) data.decisions=answeredQuestions(decisions,data.answer,resume?.replies);
+  save(dir, 'request.json', { text, decisions, answer: data.answer, selection, ...(resume?.replies && {replies:resume.replies}) });
   let submitted,refreshUi=false;
   function check(raw, attempt, amendment) {
     if (interactive && raw?.refreshUi===true) {
@@ -245,13 +257,21 @@ export async function generateCandidate({ ask, text, intake = false, conversatio
     const labels = displayLabels(contract, previous?.labels, amendment?.labels, raw?.labels);
     return { contract, extern, report, externDir, ...(labels && {labels}) };
   }
-  const drafting = ready ? prompt+'\n已完成首轮业务梳理。仅输出业务契约，依据完整 text 保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : prompt;
+  const answered = decisions.length ? '\ndecisions 按原顺序给出问题和用户实际回答。options 仅用来解读明确的选项引用。未选方案不生效。保留完整 answer 原文。' : '';
+  const drafting = ready ? prompt+'\n已完成首轮业务梳理。仅输出业务契约，依据完整 text 保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : prompt+answered;
   const result = await checked({ ask, stage:'contract', prompt:drafting, data, dir, first, parse, check });
   const history = [...sources, { text }];
-  if (decisions.length) history.push(...decisions.map(({ text }) => ({ text })), { text:data.answer });
+  if (decisions.length) {
+    for (const {text,options,answer} of data.decisions) {
+      history.push({text,...(options && {options})});
+      if (answer) history.push({text:answer});
+    }
+    // A single free-form answer to several questions has no reliable line boundaries.
+    if (!data.decisions[0].answer) history.push({text:data.answer});
+  }
   const revise = async failure => {
     const request = { ...data, previousOutput:JSON.stringify(thin ? submitted : {contract:result.contract,extern:result.extern}), failure };
-    const response = await receive(ask, 'contract', prompt + '\n独立验收与原话有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。', request, 1);
+    const response = await receive(ask, 'contract', drafting + '\n独立验收与原话有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。', request, 1);
     try {
       if (response.truncation) throw response.truncation;
       return check(parse(response.raw), 'alignment', result);

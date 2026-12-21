@@ -49,6 +49,25 @@ test('Studio resumes an exact card after reload without repeating intake, reject
   assert.deepEqual(calls[2].sources.map(s=>s.text),[text,questions.decisions[0].text,reply.answers[0].text]);
 });
 
+test('only the answers the person submitted travel with their questions, including custom answers containing newlines',async t=>{
+  const first=spec(0), text=source(0);
+  const card={decisions:[
+    {text:'谁可以发？',options:['指定人先核准','任何人都可以发'],reason:'第一项便于统一把关'},
+    {text:'何时可以查看？',options:['三天后可看','立即显示'],reason:'第一项便于提前准备'},
+  ]};
+  const picked=['任何人都可以发','发布后立即显示\n不做延时'];
+  first.sources.push({id:'answer',text:picked.join('\n')});
+  const {open,calls}=setup(t,[card,first,html]);
+  const k=open();const {result:{intake}}=await k.submit({requestId:'pick',text});
+  const answers=picked.map((text,i)=>({questionId:intake.questions[i].id,text}));
+  await k.submit({requestId:'send',intakeRequestId:'pick',intakeHash:intake.hash,answers});
+  assert.deepEqual(calls[1].decisions,card.decisions.map((q,i)=>({text:q.text,answer:picked[i]})));
+  assert.deepEqual(calls[2].sources.map(s=>s.text),[text,card.decisions[0].text,picked[0],card.decisions[1].text,picked[1]]);
+  assert.doesNotMatch(JSON.stringify(calls.slice(1)),/先核准|统一把关|三天后可看|提前准备/);
+  assert.equal(k.turns()[0].result.intake.questions[1].options[0].text,'三天后可看');
+  assert.deepEqual(k.turns()[1].answers,answers);
+});
+
 test('Studio keeps one project from V1 to V4, isolates drafts, verifies visible references and logs no trial model calls', async t => {
   const { open, calls, usage } = setup(t, [spec(0), html, spec(1), html, spec(2), html, spec(3)]);
   const trial = open(), view = () => trial.view().kernel;

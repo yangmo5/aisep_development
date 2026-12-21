@@ -121,7 +121,7 @@ test('source is always the complete user text and only verbatim nonblank fragmen
     { ...expected[0], quote: '第二行' }]);
 });
 
-test('a question card waits for the answer and saves and sends only the normalized questions', async t => {
+test('a question card keeps the normalized questions on disk and sends only the actual decision', async t => {
   const normalized = [{ ...question, source: text, quote: question.source }];
   const revised = structuredClone(spec);
   revised.sources.push({ id: 'choice', text: 'Only me' });
@@ -135,7 +135,8 @@ test('a question card waits for the answer and saves and sends only the normaliz
   assert.equal(opts.calls.length, 2);
   assert.equal(opts.calls[0].data.answer, undefined);
   assert.equal(opts.calls[1].data.answer, 'Only me');
-  assert.deepEqual(opts.calls[1].data.decisions, normalized);
+  assert.deepEqual(opts.calls[1].data.decisions, [{text:question.text,quote:question.source,answer:'Only me'}]);
+  assert.doesNotMatch(JSON.stringify(opts.calls[1].data), /Everyone|Keep it private/);
   assert.deepEqual(result.decisions, normalized);
   assert.deepEqual(JSON.parse(readFileSync(join(opts.dir, 'request.json'))).decisions, normalized);
 });

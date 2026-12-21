@@ -208,7 +208,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           a.questionId !== card.questions[i].id || typeof a.text !== 'string' || !a.text.trim())) fail('STALE_CARD');
       turn.answers = answers.map(({ questionId, text }) => ({ questionId, text }));
       turn[current ? 'feedbackRequestId' : 'intakeRequestId'] = last.requestId;
-      resume = { decisions: state.decisions, answer: turn.answers.map(a => a.text).join('\n') };
+      const replies = turn.answers.map(a => a.text);
+      resume = { decisions: state.decisions, replies, answer: replies.join('\n') };
       text = last.text;
       reference = last.reference;
     }

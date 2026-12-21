@@ -39,10 +39,11 @@ test('a resumed intake sends the original question and actual answer, with no ex
   await assert.rejects(pending.run(),{code:'CONTRACT_INVALID'});
   assert.deepEqual(pending.calls.map(c=>[c.stage,c.retry]),[['contract',0],['contract',1]]);
   assert.equal(pending.calls[0].data.answer,answer);
-  assert.deepEqual(pending.calls[0].data.decisions,decisions);
+  assert.deepEqual(pending.calls[0].data.decisions,[{text:question.text,answer}]);
+  assert.ok(pending.calls.every(call=>!JSON.stringify(call.data).includes(question.reason)));
   assert.equal(pending.calls[0].data.text,text);
   const request=JSON.parse(readFileSync(join(pending.dir,'request.json')));
-  assert.equal(request.answer,answer);
+  assert.equal(request.answer,answer);assert.deepEqual(request.decisions,decisions);
 });
 
 test('missing evidence never discards the original negative constraint or supplies a model-written answer',async t=>{
@@ -65,4 +66,26 @@ test('numeric punctuation inside a business value never delimits an excerpt',asy
   const {run,calls}=askFor(t,[{ready:true,evidence:['Keep the limit at 1','500','50 units.','Do not round up.']},{},{}],{text:request});
   await assert.rejects(run(),{code:'CONTRACT_INVALID'});
   assert.deepEqual(calls[1].data,{text:request,evidence:['Do not round up.']});
+});
+
+test('an answer that explicitly points at an option keeps the visible choices as context but never copies the rationale',async t=>{
+  const answer='第二个，但要加签收时间。';
+  const {run,calls}=askFor(t,[{},{}],{resume:{decisions:[question],answer}});
+  await assert.rejects(run(),{code:'CONTRACT_INVALID'});
+  assert.deepEqual(calls[0].data.decisions,[{text:question.text,answer,options:question.options}]);
+  assert.equal(calls[0].data.answer,answer);
+});
+
+test('an answer list must match the submitted text exactly and cannot lose or invent a question',async t=>{
+  for(const replies of [[],['one','two'],['a different answer'],[null]]) {
+    const {run,calls}=askFor(t,[],{resume:{decisions:[question],answer:'one',replies}});
+    await assert.rejects(run(),{code:'ANSWER_REQUIRED'});assert.equal(calls.length,0);
+  }
+});
+
+test('ordinary ordinal quantities do not turn rejected suggestions into instructions',async t=>{
+  const answer='第一条记录仅自己能查看，第二条记录可公开。';
+  const {run,calls}=askFor(t,[{},{}],{resume:{decisions:[question],answer}});
+  await assert.rejects(run(),{code:'CONTRACT_INVALID'});
+  assert.deepEqual(calls[0].data.decisions,[{text:question.text,answer}]);
 });

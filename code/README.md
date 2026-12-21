@@ -6,7 +6,7 @@ AISEP Studio 是面向软件工程需求的桌面浏览器 Web 工具。用户�
 
 ## 当前依据
 
-- [主提案 2026-12-21 v05](../proposal/2026-12-21-aisep-proposal-v05.md) · [论文](../paper/AISEP.pdf)
+- [主提案 2026-12-22 v01](../proposal/2026-12-22-aisep-proposal-v01.md) · [论文](../paper/AISEP.pdf)
 - [内核与留言板阶梯方案](../proposal/plans/2026-12-21-kernel-and-board-ladder.md)（当前开发顺序） · [完整构想](../proposal/plans/2026-12-20-aisep-complete-vision.md)
 - [2026-12-18 开发技术方案](../proposal/plans/2026-12-18-aisep-v2-development.md)（历史参考）
 - [业务版本与 RDL 方案](../proposal/plans/2026-12-18-business-versions-and-rdl.md)
@@ -43,7 +43,7 @@ $env:AISEP_STUDIO_TRIAL_BACKEND = 'kernel'
 node code/studio.mjs --port 4399 --data-dir ../tmp/studio-kernel
 ```
 
-开关只影响新项目。用纯文字提出需求，必要时回答问题卡。右侧可以换试用身份、选择记录引用、重置数据和预览改动。采用跨结构改动会清空明确列出的试用记录，放弃保留工作库。预览试填不随采用带回。中栏的当前规则与只读历史来自同一项目的契约。已采用的 `kernel` 工作版可以打开“生成应用”审阅。关闭或返回不导出，用户明确确认后才生成独立目录。导出位置为项目目录下的 `exports/V<版本号>-<UUID>/`。在该目录按 README 建立账号，再运行 `node app/server.mjs`。应用从空库启动，不复制试用记录。见 [K6 桌面验收](../proposal/evidence/2026-12-21-K6/receipt.md) 和 [K7 独立应用验收](../proposal/evidence/2026-12-21-K7/receipt.md)。
+开关只影响新项目。用纯文字提出需求，必要时回答问题卡。右侧可以换试用身份、选择记录引用、重置数据和预览改动。跨结构改动会在预览中显示可保留或将清空的试用记录影响，采用前需要确认相应影响。放弃保留工作库。预览试填不随采用带回。中栏的当前规则与只读历史来自同一项目的契约。已采用的 `kernel` 工作版可以打开“生成应用”审阅。关闭或返回不导出，用户明确确认后才生成独立目录。导出位置为项目目录下的 `exports/V<版本号>-<UUID>/`。在该目录按 README 建立账号，再运行 `node app/server.mjs`。应用从空库启动，不复制试用记录。见 [K6 桌面验收](../proposal/evidence/2026-12-21-K6/receipt.md)、[K7 独立应用验收](../proposal/evidence/2026-12-21-K7/receipt.md) 和 [K8 正式升级验收](../proposal/evidence/2026-12-21-K8/receipt.md)。
 
 ## 试用 RDL v2
 

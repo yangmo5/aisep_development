@@ -7,10 +7,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { digest } from '../../runtime/storage.mjs';
 import { replay } from '../../runtime/replay.mjs';
 import { exportApplication } from '../../export/index.mjs';
+import { verificationSummary } from '../../gen/expectation.mjs';
 import { parseHtml } from '../../gen/pipeline.mjs';
 import { node, serve, sha } from '../standalone.mjs';
 import { baseline, database, httpChecks, seed } from './checks.mjs';
-import { generate, inspect } from './generate.mjs';
+import { archivedVerification, generate, inspect } from './generate.mjs';
 import { bindRevision, validateBinding } from './binding.mjs';
 import { original } from './base.mjs';
 import { desktop } from './browser.mjs';
@@ -35,11 +36,22 @@ async function release(old,out,archive,report) {
     assert.match(call.output,/^raw\/\d+\.txt$/u);
     return read(join(call.dir,call.output));
   };
-  const generated=JSON.parse(raw('contract'));
-  contract=generated.contract ?? generated;
-  extern=generated.extern;
+  const hash=json(join(folders[0],'generation.json')).hash;
+  // A rejected alignment revision can be the last raw reply. Use the accepted, self-tested candidate.
+  for (const call of calls.filter(c=>c.stage==='contract' && c.finish==='stop').reverse()) {
+    assert.equal(call.mode,'live');
+    assert.match(call.output,/^raw\/\d+\.txt$/u);
+    let generated;
+    try { generated=JSON.parse(read(join(call.dir,call.output))); } catch { continue; }
+    const candidate=generated?.contract ?? generated;
+    if (digest(candidate)!==hash) continue;
+    contract=candidate;
+    extern=generated.extern;
+    break;
+  }
+  assert.ok(contract);
   html=parseHtml(raw('ui'));
-  assert.equal(digest(contract),json(join(folders[0],'generation.json')).hash);
+  assert.equal(digest(contract),hash);
   assert.equal(html,read(join(calls.findLast(c=>c.stage==='ui').dir,'ui/index.html')));
   assert.ok(calls.every(c=>c.event==='call' && Number.isSafeInteger(c.tokens)));
   report.modelCalls=archive?0:calls.length;
@@ -53,7 +65,13 @@ async function release(old,out,archive,report) {
   }
   assert.ok(contract.sources.some(s=>s.text.includes(level.text)));
   report.release={version:level.version,hash:digest(contract),html:sha(html)};
-  return {number:level.version,contract,html,extern};
+  let verification;
+  if (calls.some(c=>c.stage==='expectation')) {
+    verification={...json(join(folders[0],'expectations.json')),...json(join(folders[0],'comparison.json'))};
+    assert.deepEqual(verification.scenarios,JSON.parse(raw('expectation')).scenarios);
+  } else if (archive) verification=archivedVerification(contract);
+  report.verification=verificationSummary(verification);
+  return {number:level.version,contract,html,extern,verification};
 }
 
 // Repeat refusal paths on copies of the very same 200-row source, including real sidecars.

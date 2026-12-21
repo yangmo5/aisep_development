@@ -1,0 +1,394 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "classmate",
+    "visitor"
+  ],
+  "sources": [
+    {
+      "id": "request",
+      "text": "我想做一个轻量的留言板软件。"
+    },
+    {
+      "id": "answer",
+      "text": "任何人都能发，\n所有人立即可见。"
+    },
+    {
+      "id": "classRule",
+      "text": "我们班用的，只有班里的人能进。作者可以删自己的留言，不能删别人的。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "message",
+      "fields": [
+        {
+          "id": "content",
+          "type": "text",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "postMessage",
+      "sources": [
+        "request",
+        "answer",
+        "classRule"
+      ],
+      "roles": [
+        "classmate"
+      ],
+      "input": [
+        {
+          "id": "content",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "content"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "message",
+          "set": {
+            "content": [
+              "input",
+              "content"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "message.content"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "content"
+          ],
+          [
+            "input",
+            "content"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "deleteMessage",
+      "sources": [
+        "classRule"
+      ],
+      "roles": [
+        "classmate"
+      ],
+      "input": [
+        {
+          "id": "messageId",
+          "type": "ref(message)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "message",
+        "by": "messageId"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "_createdBy"
+        ],
+        [
+          "actor.id"
+        ]
+      ],
+      "effects": [
+        {
+          "op": "delete",
+          "entity": "message"
+        }
+      ],
+      "modifies": [
+        "message.content"
+      ],
+      "ensures": []
+    }
+  ],
+  "queries": [
+    {
+      "id": "messages",
+      "sources": [
+        "request",
+        "answer",
+        "classRule"
+      ],
+      "roles": [
+        "classmate"
+      ],
+      "entity": "message",
+      "where": [
+        "eq",
+        1,
+        1
+      ],
+      "fields": [
+        "_id",
+        "content"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "classmatesPostAndView",
+      "sources": [
+        "request",
+        "answer",
+        "classRule"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "content": "欢迎留言"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "query": "messages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "content": "欢迎留言"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "v1",
+            "roles": [
+              "visitor"
+            ]
+          },
+          "query": "messages",
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "messages"
+          }
+        },
+        {
+          "actor": {
+            "id": "v1",
+            "roles": [
+              "visitor"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "content": "外人留言"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "postMessage"
+          }
+        },
+        {
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "command": "postMessage",
+          "input": {
+            "content": ""
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "postMessage"
+          }
+        }
+      ]
+    },
+    {
+      "id": "authorDeletesOwnMessage",
+      "sources": [
+        "classRule"
+      ],
+      "initial": {
+        "message": [
+          {
+            "_id": 1,
+            "content": "我的留言",
+            "_rev": 1,
+            "_createdAt": "2024-01-01T00:00:00Z",
+            "_createdBy": "c1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "command": "deleteMessage",
+          "input": {
+            "messageId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "query": "messages",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "cannotDeleteOthersMessage",
+      "sources": [
+        "classRule"
+      ],
+      "initial": {
+        "message": [
+          {
+            "_id": 1,
+            "content": "我的留言",
+            "_rev": 1,
+            "_createdAt": "2024-01-01T00:00:00Z",
+            "_createdBy": "c1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "command": "deleteMessage",
+          "input": {
+            "messageId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "deleteMessage"
+          }
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "query": "messages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "content": "我的留言"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "deleteMissingMessage",
+      "sources": [
+        "classRule"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "classmate"
+            ]
+          },
+          "command": "deleteMessage",
+          "input": {
+            "messageId": 99
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "deleteMessage"
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

@@ -17,6 +17,9 @@ test('L4 closes Studio, runs an exported V4 outside the repository and verifies 
   assert.equal(summary.highest,'L4');
   assert.equal(summary.studioExited,true);
   assert.equal(summary.studio.exportCalls,0);
+  assert.equal(summary.studio.archivedExpectations,5);
+  assert.equal(summary.acceptance.independentScenarios,12);
+  assert.equal(summary.acceptance.independentTransport,'HTTP');
   assert.equal(summary.initialRows,0);
   assert.equal(summary.checks.length,22);
   assert.ok(summary.checks.every(c=>c.passed));

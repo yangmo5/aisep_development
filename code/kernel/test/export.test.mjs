@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { tempFile, rowHashes } from './database.mjs';
 import { example } from './example.mjs';
+import { ranking } from './fixtures/board/ranking.mjs';
 import { digest } from '../runtime/storage.mjs';
 
 const html = '<!doctype html><html><head><title>库存</title></head><body><h1>库存</h1></body></html>';
@@ -77,6 +78,11 @@ test('the CLI creates salted local accounts without echo, rejects invalid roles 
   writeFileSync(join(dir,'broken.sqlite'),'invalid');
   cli(['restore','broken.sqlite'],'',false);
   assert.ok(await authenticate(db,'c',secret));
+  const unrelated = await create(t,fixture('repair/contract'));
+  unrelated.cli(['add','other','employee'],secret);
+  const unchanged=readFileSync(db);
+  cli(['restore',unrelated.db],'',false);
+  assert.deepEqual(readFileSync(db),unchanged);
   cli(['restore','snapshot.sqlite']);
   assert.equal(await authenticate(db,'c',secret),null);
   assert.ok(await authenticate(db,'a',secret));
@@ -171,4 +177,18 @@ test('standalone HTTP acceptance replays seeded scenarios, detects incorrect exp
   assert.notEqual(failed.status,0);
   assert.match(failed.stderr,/vision_2_3/);
   assert.ok(!existsSync(other.db));
+});
+
+for (const [name, data, extern] of [
+  ['repair', fixture('repair/contract')],
+  ['signup', fixture('signup/contract')],
+  ['ranking', ranking(), {heat:readFileSync(new URL('./fixtures/board/extern/heat.mjs',import.meta.url),'utf8')}],
+]) test(`the exported ${name} contract runs all acceptance steps with built-ins alone`,async t=>{
+  const {run, db}=await create(t,data,extern);
+  const result=run(['tests/acceptance.mjs']);
+  assert.equal(result.status,0,result.stderr);
+  const report=JSON.parse(result.stdout);
+  assert.equal(report.steps,data.scenarios.flatMap(s=>s.steps).length);
+  assert.equal(report.passed,true);
+  assert.equal(existsSync(db),false);
 });

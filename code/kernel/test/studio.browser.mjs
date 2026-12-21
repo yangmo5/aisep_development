@@ -355,3 +355,45 @@ test('unimplemented clauses stay in the chat, drafts and card answers survive re
     assert.equal(calls.length,7);assert.equal(queue.length,0);assert.deepEqual(errors,[]);
   } catch(e) {t.diagnostic(JSON.stringify(errors));t.diagnostic((await page.locator('body').innerText()).slice(-650));throw e;}
 });
+
+for (const edit of ['before-retry','while-waiting','unchanged']) test(`${edit} composer only resends an unchanged request and never erases a newer draft`,async t=>{
+  let chromium;
+  try {({chromium}=createRequire(import.meta.url)('playwright'));} catch {return t.skip('Playwright not on NODE_PATH');}
+  const original='帮我做一个轻量记录工具。', revised='改成只给我一个人看。';
+  const received=[],entered=Promise.withResolvers(),finish=Promise.withResolvers();
+  const app=createApp({dataRoot:dirname(tempFile(t)),newTrialBackend:'kernel',engine:'v2',loadEnv:false,modelClient:{async chat(turns){
+    received.push(JSON.parse(turns[1].content).text);
+    if(received.length===1 && edit!=='while-waiting')throw Object.assign(new Error('offline'),{code:'network'});
+    entered.resolve();await finish.promise;
+    return {content:JSON.stringify({decisions:[{text:'谁可以记录？',options:['只限我','所有人'],reason:'便于保护资料。'}]}),usage:{total_tokens:4}};
+  }}});
+  await app.listen();t.after(()=>{finish.resolve();return app.close();});
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || (process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined)});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(5000);
+  const input=page.locator('#hci-conversation-form textarea[name=message]'),notice=page.locator('[data-conversation-notice]');
+  const requests=[];
+  page.on('request',r=>{if(r.method()==='POST' && r.url().endsWith('/conversation'))requests.push(r.postDataJSON());});
+  try {
+    await page.goto(app.baseUrl+'/?lang=zh-CN');await page.getByTestId('studio-start-input').fill(original);
+    await page.getByTestId('studio-start-submit').click();
+    if(edit==='while-waiting'){
+      await page.locator('.studio-work-live').waitFor();await entered.promise;await input.fill(revised);
+    } else {
+      const retry=notice.getByRole('button',{name:'重试'});await retry.waitFor();
+      if(edit==='before-retry')await input.fill(revised);
+      await retry.click();
+      if(edit==='before-retry'){
+        await notice.filter({hasText:'草稿已修改'}).waitFor();
+        assert.equal(received.length,1);assert.equal(requests.length,1);assert.equal(await input.inputValue(),revised);
+        await input.press('Enter');
+      }
+    }
+    finish.resolve();await page.getByTestId('studio-intake-card').waitFor();
+    await page.locator('#hci-conversation-form button[type=submit]:enabled').waitFor();
+    assert.deepEqual(received,edit==='while-waiting'?[original]:[original,edit==='unchanged'?original:revised]);
+    if(requests.length===2)assert.equal(requests[0].requestId===requests[1].requestId,edit==='unchanged');
+    const draft=edit==='while-waiting'?revised:'';
+    assert.equal(await input.inputValue(),draft);await page.reload();await page.getByTestId('studio-intake-card').waitFor();await restored(input,draft);
+  } finally {finish.resolve();}
+});

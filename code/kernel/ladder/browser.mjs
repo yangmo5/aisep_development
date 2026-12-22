@@ -48,10 +48,13 @@ async function fillControl(scope,term,field,value) {
   if (radio) {
     const options=entries.flatMap((e,i)=>e.value===text ? [i] : []);
     assert.equal(options.length,1,`Non-unique radio choice for ${field}`);
-    await box.nth(options[0]).check();
+    const choice=box.nth(options[0]);
+    if (!entries[options[0]].checked) await aimAt(choice);
+    await choice.check();
   } else if (type==='select-one') await box.selectOption({value:text});
   else if (type==='checkbox') {
     assert.equal(typeof value,'boolean',`Expected a boolean for ${field}`);
+    if (entries[0].checked!==value) await aimAt(box);
     await box.setChecked(value);
   } else {
     if (type==='datetime-local') text=await box.evaluate((el,value)=>{

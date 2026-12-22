@@ -159,6 +159,16 @@ check('integer, false and translated enum survive controls, query and delayed vi
   assert.deepEqual(page.rows().map(({qty,active,phase})=>[qty,active,phase]),[[7,0,'open']]);
 });
 
+check('a cancelled checkbox click is never retried or followed by a submission',async t=>{
+  const contract=withFields({id:'active',type:'boolean',required:true});
+  const page=scenario(t,{contract,input:{qty:7,active:false},
+    controls:'<input type="number" name="qty"><input type="checkbox" name="active" checked>',
+    setup:`form.children[1].addEventListener('click',e=>e.preventDefault(),{once:true});`,
+    send:`{qty:Number(form.children[0].value),active:form.children[1].checked}`});
+  await assert.rejects(page.run(),/Clicking the checkbox did not change its state/);
+  assert.deepEqual(page.rows(),[]);
+});
+
 check('datetime-local keeps the requested UTC instant in the browser timezone',async t=>{
   const contract=withFields({id:'instant',type:'time',required:true});
   const instant='2026-05-06T21:43:12.123Z';

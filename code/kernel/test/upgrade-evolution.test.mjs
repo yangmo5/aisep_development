@@ -143,3 +143,74 @@ test('a failed restore in a fresh destination cannot strand an already verified 
   assert.equal(result.status,0,result.stderr);
   assert.ok(original.equals(readFileSync(file)) && existsSync(database(next)));
 });
+
+
+test('an empty entity needs no invented backfill when every future insert supplies the new field',t=>{
+  const {old,next,file,candidate}=release(t), after=example();
+  // An empty table can still have allocated ids, accounts and request history.
+  { using db=new DatabaseSync(file); db.exec('DELETE FROM item'); }
+  after.entities[0].fields.push({id:'total',type:'integer',required:true});
+  after.commands[0].modifies.push('item.total');
+  after.commands[0].effects[0].set.total=['mul',['input','qty'],2];
+  candidate(after);
+  const bytes=readFileSync(file);
+  for (const total of [null,'bad']) {
+    writeFileSync(join(next,'map.json'),JSON.stringify({item:{set:{total}}}));
+    const invalid=cli(next,'preview',old,'map.json');
+    assert.equal(invalid.status,1);assert.equal(JSON.parse(invalid.stderr).code,'TYPE');
+  }
+  const review=cli(next,'preview',old);
+  assert.equal(review.status,0,review.stderr);
+  const {impact,proof,stats}=JSON.parse(review.stdout);
+  assert.deepEqual(impact,[{entity:'item',from:'item',retained:0,
+    addedFields:[{id:'total',type:'integer',source:'empty',nulls:0}]}]);
+  assert.equal(stats.accounts,1);assert.equal(stats.sequences.item,2);
+  assert.ok(!existsSync(database(next)));
+  assert.equal(cli(next,'upgrade',old,proof).status,0);
+  assert.ok(bytes.equals(readFileSync(file)));
+  {
+    using app=openKernel(after,{filename:database(next)});
+    assert.equal(app.command('create',alice,{qty:2},{idempotencyKey:'key-2'}).id,1);
+    assert.equal(app.command('create',alice,{qty:3}).id,3);
+  }
+  using checked=new DatabaseSync(database(next),{readOnly:true});
+  assert.deepEqual(checked.prepare('SELECT _id,total FROM item').all().map(r=>[r._id,r.total]),[[3,6]]);
+});
+
+test('an empty table does not excuse a missing value on any future insert',t=>{
+  const {old,next,file,candidate}=release(t), after=example();
+  { using db=new DatabaseSync(file); db.exec('DELETE FROM item'); }
+  after.entities[0].fields.push({id:'total',type:'integer',required:true});
+  after.commands[0].modifies.push('item.total');
+  after.commands.push({...structuredClone(after.commands[0]),id:'secondCreate'});
+  after.commands[0].effects[0].set.total=3;
+  candidate(after);
+  const bytes=readFileSync(file),review=cli(next,'preview',old);
+  assert.equal(review.status,1);assert.equal(JSON.parse(review.stderr).code,'TYPE');
+  assert.deepEqual(JSON.parse(review.stderr).blocked,[{entity:'item',field:'total',reason:'MISSING_INSERT_VALUE',affected:0}]);
+  assert.ok(bytes.equals(readFileSync(file)) && !existsSync(database(next)));
+});
+
+
+test('a mixed preview reports only the entity that actually needs a backfill',t=>{
+  const {old,next,candidate}=release(t),before=example(),after=example();
+  after.entities[0].fields.push({id:'total',type:'integer',required:true});
+  after.commands[0].modifies.push('item.total');
+  after.commands[0].effects[0].set.total=3;
+  for (const spec of [before,after]) {
+    spec.entities.push({id:'other',fields:[{id:'label',type:'text'}]});
+    spec.commands.push({...structuredClone(spec.commands[0]),id:'otherCreate',modifies:['other.label'],
+      effects:[{op:'insert',entity:'other',set:{label:'test'}}]});
+  }
+  after.entities[1].fields.push({id:'fee',type:'integer',required:true});
+  after.commands.at(-1).effects[0].set.fee=1;after.commands.at(-1).modifies.push('other.fee');
+  const mixed=join(dirname(old),'mixed');
+  exportApplication({number:1,contract:before,html:'<html><body></body></html>'},mixed);
+  mkdirSync(dirname(database(mixed)));
+  { using app=openKernel(before,{filename:database(mixed)});assert.equal(app.command('create',alice,{qty:1}).id,1); }
+  initializeAccounts(database(mixed));
+  candidate(after);
+  const failure=cli(next,'preview',mixed);
+  assert.equal(failure.status,1);
+  assert.deepEqual(JSON.parse(failure.stderr).blocked,[{entity:'item',field:'total',reason:'MISSING_INITIALIZER',affected:1}]);
+});

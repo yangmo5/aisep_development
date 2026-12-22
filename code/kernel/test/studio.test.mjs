@@ -353,3 +353,39 @@ test('standard authoring preserves records on an additive change, including afte
   assert.deepEqual(read().map(r=>[r.body,r.featured]),[['existing',false]]);
   assert.deepEqual(view().history[0].appearances,['ui']);
 });
+
+
+test('adding a required input to an empty secondary entity never resets unrelated Studio records',async t=>{
+  const initial=spec(0);
+  initial.entities.push({id:'detail',fields:[{id:'title',type:'text',required:true}]});
+  initial.commands.push({id:'writeDetail',roles:['guest'],sources:['public'],input:[{id:'title',type:'text',required:true}],
+    guard:true,effects:[{op:'insert',entity:'detail',set:{title:['input','title']}}],modifies:['detail.title'],ensures:[]});
+  initial.queries.push({id:'details',roles:['guest'],sources:['public'],entity:'detail',where:true,fields:['_id','title']});
+  const next=structuredClone(initial),text='New details must include a quantity.';
+  next.sources.push({id:'extra',text});
+  const quantity={id:'quantity',type:'integer',required:true};
+  next.entities[1].fields.push(quantity);
+  next.commands[1].input.push(quantity);next.commands[1].effects[0].set.quantity=['input','quantity'];
+  next.commands[1].modifies.push('detail.quantity');next.commands[1].sources.push('extra');
+  next.queries[1].fields.push('quantity');
+  const {open,calls}=setup(t,[initial,html,next,html]);
+  let app=open();
+  const view=()=>app.view().kernel;
+  const action=(method,id,input)=>app.action({method,session:view().session,actor:'guest-1',id,input});
+  const rows=id=>action('query',id).rows;
+  await app.submit({requestId:'initial',text:source(0)});
+  assert.equal(action('command','post',{body:'保留这条'}).id,1);
+  await app.submit({requestId:'extra',text});
+  assert.equal(view().preview.preservedRows,1);assert.equal(view().preview.clearedRows,0);
+  assert.equal(rows('feed')[0].body,'保留这条');
+  assert.equal(action('command','writeDetail',{title:'preview',quantity:1}).id,1);
+  action('discard');action('preview');
+  assert.deepEqual(rows('details'),[]);
+  action('adopt');app.close();app=open();
+  assert.equal(view().current.number,2);assert.equal(rows('feed')[0].body,'保留这条');
+  assert.equal(action('command','writeDetail',{title:'missing'}).code,'TYPE');
+  assert.deepEqual(rows('details'),[]);
+  assert.equal(action('command','writeDetail',{title:'saved',quantity:4}).id,1);
+  assert.deepEqual(rows('details'),[{_id:1,title:'saved',quantity:4}]);
+  assert.equal(calls.length,6);
+});

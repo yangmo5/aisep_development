@@ -4,6 +4,7 @@ import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, op
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { validateContract, validValue } from '../runtime/contract.mjs';
+import { insertsSupply } from '../runtime/layout.mjs';
 import { digest, readRows } from '../runtime/storage.mjs';
 import { inspectDatabase, migrate } from './migration.mjs';
 import { contract, filename, root, version } from './local.mjs';
@@ -53,7 +54,7 @@ function migrationImpact(db,before,mapping,stats) {
       ? db.prepare(`SELECT ${counts.join(',')} FROM "${entity}"`).get() : null;
     const addedFields = added.map(field => {
       const source = !from ? 'empty' : Object.hasOwn(rule.set ?? {},field.id) ? 'mapping'
-        : Object.hasOwn(field,'default') ? 'default' : 'null';
+        : Object.hasOwn(field,'default') ? 'default' : stats.rows[entity] ? 'null' : 'empty';
       return {id:field.id,type:field.type,source,nulls:missing?.[field.id] ?? 0};
     });
     return {entity,from:from?.id ?? null,retained:stats.rows[entity],addedFields};
@@ -82,7 +83,8 @@ function blockedFields(db,before) {
     }
     for (const field of to.fields) {
       if (field.required && !Object.hasOwn(field,'default') && !fields.some(f => f.id === field.id)) {
-        issue(field.id,'MISSING_INITIALIZER');
+        if (rows.length) issue(field.id,'MISSING_INITIALIZER');
+        else if (!insertsSupply(contract,entity,field.id)) issue(field.id,'MISSING_INSERT_VALUE');
       }
     }
   }

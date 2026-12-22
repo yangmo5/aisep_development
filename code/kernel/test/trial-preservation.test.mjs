@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, readFileSync } from 'node:fs';
+import { canPreserveLayout } from '../runtime/layout.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
 import { startTrial, previewChange, version } from '../gen/change.mjs';
 import { tempFile } from './database.mjs';
@@ -87,4 +88,24 @@ test('appearance history survives a later compatible schema change including rol
   assert.equal(version(opts.filename).number,2);
   using app=openKernel(opts.candidate.contract,{filename:opts.filename,now});
   assert.equal(app.query('own',alice).rows[0].priority,2);
+});
+
+
+test('a new row after an empty preview cannot be replaced by the no-backfill plan',t=>{
+  const opts=trial(t), {filename,candidate:{contract}}=opts;
+  { using db=new DatabaseSync(filename);db.exec('DELETE FROM item'); }
+  delete contract.entities[0].fields.at(-1).default;
+  contract.commands[0].effects[0].set.priority=['input','qty'];
+  assert.equal(canPreserveLayout(example(),contract),false);
+  assert.equal(canPreserveLayout(example(),contract,filename),true);
+  using change=previewChange(opts);
+  assert.equal(change.preservedRows,0);
+  { using app=openKernel(example(),{filename,now});assert.equal(app.command('create',alice,{qty:5}).id,3); }
+  const live=readFileSync(filename);
+  assert.throws(()=>change.adopt('outdated'),{code:'STALE_BASE'});
+  assert.equal(canPreserveLayout(example(),contract,filename),false);
+  assert.throws(()=>previewChange(opts),{code:'TYPE'});
+  assert.deepEqual(readFileSync(filename),live);
+  using app=openKernel(example(),{filename,now});
+  assert.equal(app.query('own',alice).rows[0].qty,5);
 });

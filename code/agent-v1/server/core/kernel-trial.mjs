@@ -340,7 +340,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         } else {
           stage('preview');
           const priorCandidate = state.candidate;
-          const preserveRows=mode==='thin' || canPreserveLayout(current.contract,contract);
+          const preserveRows=mode==='thin' || canPreserveLayout(current.contract,contract,file);
           state.candidate = { spec, base: current.number, requestId, preserveRows, presentationOnly };
           try { openPreview(current); }
           catch (error) { state.candidate = priorCandidate; throw error; }

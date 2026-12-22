@@ -20,8 +20,15 @@ function deterministic(expr) {
   args.forEach(deterministic);
 }
 
+// Dynamic patches cannot prove that the new value will be supplied.
+export function insertsSupply(contract,entity,field) {
+  if (contract.commands.some(c => c.impl && c.modifies.some(key => key.startsWith(entity+'.')))) return false;
+  const inserts = contract.commands.flatMap(c => c.effects ?? []).filter(e => e.op === 'insert' && e.entity === entity);
+  return inserts.length > 0 && inserts.every(e => Object.hasOwn(e.set,field));
+}
+
 // Only identifiers taken from the two compiled contracts reach SQL. The optional map is data.
-function mapping(before, after, spec) {
+function mapping(before, after, spec, empty = () => false) {
   const used = new Set();
   const find = (items,id) => items.find(v => v.id === id);
   requireState(record(spec) && Object.keys(spec).every(id => find(after.entities,id)), 'MAPPING');
@@ -45,7 +52,11 @@ function mapping(before, after, spec) {
       const expr = Object.hasOwn(set,f.id) ? set[f.id] : f.default ?? null;
       deterministic(expr);
       const part = compileExpression(expr, { entities:before.entities, row:from.id });
-      requireState(part.type === fieldType(f) || (part.type === 'null' && !f.required), 'TYPE');
+      // With no source rows there is nothing to backfill. Still validate any
+      // explicit mapping, and require every new insert to supply the value.
+      if (f.required && !Object.hasOwn(set,f.id) && !Object.hasOwn(f,'default') && empty(from.id)) {
+        requireState(insertsSupply(after,to.id,f.id),'TYPE');
+      } else requireState(part.type === fieldType(f) || (part.type === 'null' && !f.required), 'TYPE');
       return part.read;
     });
     return {from,to,fields};
@@ -54,14 +65,20 @@ function mapping(before, after, spec) {
   return plans;
 }
 
-// A shape check only. Values, invariants and references are checked in the
-// actual transaction. Never turn a failed transfer into a destructive retry.
-export function canPreserveLayout(before,after) {
-  try { mapping(before,after,{}); return true; }
+// This is a preview hint. The transfer rechecks emptiness on the verified
+// snapshot, along with values, references and invariants, before writing.
+export function canPreserveLayout(before,after,filename) {
+  let db;
+  const empty = id => {
+    if (!filename) return false;
+    db ??= new DatabaseSync(filename,{readOnly:true});
+    return !db.prepare(`SELECT 1 FROM ${quote(id)} LIMIT 1`).get();
+  };
+  try { mapping(before,after,{},empty); return true; }
   catch (e) {
     if (e.code==='MAPPING' || e.code==='TYPE') return false;
     throw e;
-  }
+  } finally { db?.close(); }
 }
 
 function checkSchema(db, contract, trial) {
@@ -111,7 +128,7 @@ export function transferLayout(db, before, after, spec, {actors, nextActors = ac
   requireState(db.isTransaction, 'TRANSACTION');
   compileContract(after);
   const original = inspectLayout(db,before,{actors,now,trial}), history = requests(db);
-  const plans = mapping(before,after,spec);
+  const plans = mapping(before,after,spec,id => original.state[id].length === 0);
   for (const e of before.entities) db.exec(`DELETE FROM ${quote(e.id)}`);
   for (const e of before.entities) db.exec(`DROP TABLE ${quote(e.id)}`);
   createTables(db,after.entities);

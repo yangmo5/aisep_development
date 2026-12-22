@@ -1,3 +1,4 @@
+import { independentStatus } from '../shared/independent-status.js';
 import { understanding } from './kernel-understanding.js';
 
 // This review is local to the adopted version. Keeping the prototype mounted preserves form input.
@@ -18,6 +19,14 @@ export function reviewKernelExport({ kernel, hash, tr, trigger, confirm, active 
   body.append(el('p',tr('导出当前规则、界面、独立服务、本地账号工具和验收脚本。应用从空库开始，试用记录和账号不会带入。',
     'Export the rules, interface, standalone server, account tools and acceptance tests. The app starts with no records or accounts.')),
     el('strong',tr('契约哈希 · SHA-256','Contract hash · SHA-256')),el('code',hash),understanding(current,tr,history.at(-1),false,{review:true}));
+  const {unresolved}=independentStatus(current.verification);
+  if (unresolved) {
+    const warning=el('p',tr('仍有规则未对齐，随包验收会报告未通过。',
+      'Some rules remain unresolved. The packaged acceptance tests will report a failure.'));
+    warning.id='kernel-export-warning';
+    dialog.setAttribute('aria-describedby',warning.id);
+    dialog.append(warning);
+  }
   const actions = el('footer');
   const back = el('button',tr('返回原型','Back to prototype'));
   back.className = 'btn ghost';
@@ -28,7 +37,8 @@ export function reviewKernelExport({ kernel, hash, tr, trigger, confirm, active 
   const status = el('p');
   status.setAttribute('role','status');
   actions.append(back,submit);
-  dialog.append(title,body,status,actions);
+  dialog.prepend(title);
+  dialog.append(body,status,actions);
   function close() {
     dialog.close();
     dialog.remove();

@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { createKernelTrial } from '../../agent-v1/server/core/kernel-trial.mjs';
 import { createApp } from '../../agent-v1/server/index.mjs';
-import { phaseLabel, turnSummary } from '../../agent-v1/ui/shared/conversation-content.js';
+import { phaseLabel, studioReply, turnSummary } from '../../agent-v1/ui/shared/conversation-content.js';
 import { publicInput } from '../gen/expectation.mjs';
 import { exampleExpectations } from './expectation-simulation.mjs';
 import { tempFile } from './database.mjs';
@@ -103,4 +103,35 @@ test('a cold intake sees only the request, and a ready decision adds one metered
   assert.equal(app.view().kernel.current.number,1);
   assert.equal(app.turns().length,1);
   assert.equal(calls.length,4);
+});
+
+
+test('a work receipt distinguishes a failed check, a refusal difference and a strict pass in both languages',()=>{
+  const result={trialWork:{mode:'simulated',calls:4,knownTokens:80,retries:1}};
+  for (const locale of ['zh-CN','en']) {
+    const zh=locale==='zh-CN';
+    const summary=(verification,presentationOnly=false)=>turnSummary({result:{...result,verification,presentationOnly}},locale).join(' ');
+    const ok={aligned:true,passed:2,total:2,disagreements:[]};
+    const pass=zh?/独立检查全部通过/:/All independent checks passed/;
+    const warning=zh?/规则未对齐/:/Unresolved rules/;
+    const reason=zh?/拒绝原因.*差异/:/rejection reasons differ/i;
+    const partial={...ok,aligned:false,passed:0};
+    for(const v of [partial,{...ok,passed:1},{...ok,disagreements:[{}]}]) {
+      assert.match(summary(v),warning);
+      assert.doesNotMatch(summary(v),/独立检查通过|independent scenarios passed|全部通过/i);
+    }
+    assert.match(summary(partial),/0\/2/);
+    assert.match(studioReply({status:'prototype',result:{...result,verification:partial}},locale),zh?/未对齐/:/unresolved/i);
+    for(const v of [{...ok,strictAligned:false},{...ok,denialDifferences:[{}]}]) {
+      assert.match(summary(v),reason);
+      assert.doesNotMatch(summary(v),pass);
+    }
+    assert.match(summary(ok),pass);
+    assert.match(summary(ok),/2\/2/);
+    assert.match(summary(ok,true),zh?/沿用/:/reused/i);
+    for (const check of [summary(ok,true),summary({aligned:true,total:0,passed:0}),summary({aligned:true}),summary(undefined)]) {
+      assert.doesNotMatch(check,/0\/0|undefined|独立检查通过|全部通过|checks passed/i);
+      assert.match(check,/80 tokens/);
+    }
+  }
 });

@@ -81,10 +81,13 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     const iframe = page.frameLocator('iframe[data-kernel-frame]');
     const editor=iframe.locator('section[data-aisep-command=post] input');
     await editor.fill('未提交草稿');
-    const receipt=page.locator('.studio-work-receipt').filter({hasText:'独立检查通过'});
+    const receipt=page.locator('.studio-work-receipt').filter({hasText:'规则未对齐'});
+    await page.locator('.requirement-reply').filter({hasText:'规则未对齐'}).waitFor();
     await receipt.locator('summary').click();
     assert.match(await receipt.innerText(),/回放或模拟.*4 次.*40 tokens/);
     assert.match(await receipt.innerText(),/修正业务规则/);
+    assert.match(await receipt.innerText(),/规则未对齐.*0\/1/);
+    assert.doesNotMatch(await receipt.innerText(),/独立检查通过/);
     await receipt.locator('summary').click();
     await iframe.locator('#filter').fill('保留另一组同名字段');
     await iframe.locator('#password').fill('sample-private');
@@ -138,6 +141,11 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     await dialog.locator('table').waitFor();
     assert.match(await dialog.innerText(),/V1/);
     assert.match(await dialog.innerText(),/规则未对齐/);
+    assert.match(await dialog.innerText(),/随包验收.*未通过/);
+    const exportWarning=dialog.locator('#kernel-export-warning');
+    assert.equal(await dialog.getAttribute('aria-describedby'),'kernel-export-warning');
+    assert.ok(await exportWarning.isVisible());
+    assert.ok(await exportWarning.evaluate(el=>parseFloat(getComputedStyle(el).paddingInlineStart)>=16));
     assert.match(await dialog.innerText(),/[a-f0-9]{64}/);
     assert.ok(!existsSync(path));
     await page.keyboard.press('Escape');
@@ -148,6 +156,8 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     await review.press('Enter');
     await page.getByTestId('kernel-export-confirm').click();
     await dialog.getByText('node tests/acceptance.mjs').waitFor();
+    assert.match(await dialog.innerText(),/随包验收.*未通过/);
+    assert.ok(await exportWarning.isVisible());
     assert.equal(readdirSync(path).length,1);
     await dialog.getByRole('button',{name:'返回原型'}).click();
     await iframe.getByText('试填一笔').waitFor();
@@ -206,6 +216,9 @@ test('desktop follows chat locations, questions and appearance edits without a b
     assert.equal(await editor.inputValue(),'暂存');assert.equal(await page.getByTestId('kernel-adopt').count(),0);
     await send('把标题放大');await frame.locator('h1').waitFor();
     await page.locator('.kernel-impact').filter({hasText:'界面预览'}).waitFor();
+    const styleWork=page.locator('.studio-work-receipt').filter({hasText:'沿用'});
+    await styleWork.locator('summary').click();
+    assert.doesNotMatch(await styleWork.innerText(),/独立检查.*通过/);
     assert.equal(await page.locator('.kernel-impact [data-impact]').count(),0);
     assert.equal(await page.locator('[data-kernel-history]').count(),0);
     assert.equal(await editor.inputValue(),'');

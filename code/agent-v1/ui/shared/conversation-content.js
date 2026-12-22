@@ -1,3 +1,4 @@
+import {independentStatus} from './independent-status.js';
 import {firstTrialStep} from './first-trial-step.js';
 import {isGeneratedRequest} from './development-request.js';
 // Presentation summaries retain complete source messages for expansion.
@@ -66,6 +67,9 @@ export function studioReply(turn,locale,narrative = text => text) {
   if (turn.status === 'prototype') {
     if(result.readiness?.status==='failed')return zh?'有流程还没跑通。右侧标出了需要核对的步骤。':'Some steps failed. Review them in the prototype.';
     if(result.readiness?.businessStatus==='failed')return zh?'试办时发现了和要求不符的地方，具体差异写在下面。':'A trial result differed from your request. See the mismatch below.';
+    if (result.trialWork && independentStatus(result.verification).unresolved) return zh
+      ? '原型可以试了。还有规则未对齐，项目理解里列出了预期和实际结果。'
+      : 'You can try the prototype. Some rules are unresolved. Project understanding shows what differed.';
     if(result.meta?.rules&&result.readiness?.businessStatus==='unmeasured')return zh?'原型可以试了。还没核实的要求，我标在下面了。':'You can try the prototype. I’ve marked what remains unchecked below.';
     const verified = result.readiness?.status === 'passed';
     const flow=result.meta?.surface;
@@ -218,7 +222,14 @@ export function turnSummary(turn,locale){
  if(!lines.length)for(const {key} of turn.workSteps??[]){if(key!=='received')lines.push(phaseLabel(key,locale).replace(/^正在/u,''));}
  if(r.trialWork){
    const {mode,calls,retries,knownTokens,unknown}=r.trialWork;
-   if (r.verification) add(`独立检查通过 ${r.verification.passed}/${r.verification.total}。`,`${r.verification.passed}/${r.verification.total} independent scenarios passed.`);
+   if (r.verification) {
+     const {count,unresolved,reasonsDiffer,passed}=independentStatus(r.verification);
+     if (r.presentationOnly) add('只调整界面，沿用已有的业务检查结果。','Design only. Reused the existing business checks.');
+     else if (unresolved) add(count ? `规则未对齐，独立检查中有 ${count} 项符合预期。` : '规则未对齐。',
+       count ? `Unresolved rules. ${count} independent checks matched.` : 'Unresolved rules.');
+     else if (reasonsDiffer) add('操作已拒绝，拒绝原因与预期有差异。','The operation was rejected. Rejection reasons differ from expectations.');
+     else if (passed) add(`独立检查全部通过（${count}）。`,`All independent checks passed (${count}).`);
+   }
    const amount=unknown ? (zh?'用量不完整':'usage incomplete') : `${knownTokens.toLocaleString(zh?'zh-CN':'en-US')} tokens`;
    add(`${mode==='simulated'?'回放或模拟 · ':''}模型调用 ${calls} 次${retries?`（含 ${retries} 次修正）`:''} · ${amount}`,`${mode==='simulated'?'Replay or simulation · ':''}${calls} model call${calls===1?'':'s'}${retries?` (${retries} correction${retries===1?'':'s'})`:''} · ${amount}`);
  }

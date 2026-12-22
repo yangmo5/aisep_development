@@ -1,3 +1,5 @@
+import { independentStatus } from '../shared/independent-status.js';
+
 // Display vocabulary only. Rule membership, conditions and outcomes always come from the contract.
 const legacyActions = {
   post:'发布', send:'发送', create:'新增', insert:'新增', add:'添加', delete:'删除', remove:'删除', update:'更新',
@@ -621,10 +623,6 @@ const node = (tag, text, cls) => {
   if (text != null) el.textContent = text;
   return el;
 };
-function measured(check) {
-  return Number.isSafeInteger(check?.total) && check.total>0 && Number.isSafeInteger(check.passed)
-    && check.passed>=0 && check.passed<=check.total;
-}
 function rejection(code,tr) {
   return {
     ROLE:tr('该身份无权限','Role is not allowed'), TARGET:tr('记录不可见或不存在','Record hidden or missing'),
@@ -632,12 +630,12 @@ function rejection(code,tr) {
     ENSURES:tr('操作结果不符合要求','Result conditions not met'), INVARIANT:tr('不符合整体限制','Shared constraint not met'),
   }[code] ?? tr('操作失败','Operation failed');
 }
-function disagreementPanel(check, view) {
+function disagreementPanel(check, view, count) {
   const {word:tr,name}=view;
   const warning = node('section', null, 'kernel-changes');
   warning.dataset.kernelDisagreements = '';
-  const count = measured(check) ? tr(` · 独立验收通过 ${check.passed}/${check.total} 项`, ` · ${check.passed}/${check.total} independent cases passed`) : '';
-  warning.append(node('strong',tr('规则未对齐','Unresolved rules') + count));
+  const detail=count ? tr(` · 独立验收 ${count} 项符合预期`, ` · ${count} independent cases matched`) : '';
+  warning.append(node('strong',tr('规则未对齐','Unresolved rules') + detail));
   const issues=check.disagreements ?? [];
   const quotes = new Set(issues.flatMap(d => d.sources ?? []));
   const ordering=issues.filter(item=>item.kind==='order');
@@ -812,16 +810,13 @@ function buildCard(spec,tr,old,preview,expandRoles,chat) {
   panel.setAttribute('aria-label',heading);
   const header=node('div',null,'kernel-heading');
   header.append(node('h3',heading));
-  const differences=check?.denialDifferences ?? [];
-  const unresolved=check?.aligned===false || check?.disagreements?.length || (measured(check) && check.passed<check.total);
-  if (!unresolved && measured(check) && check.aligned===true && check.strictAligned!==false && !differences.length) {
-    const count=`${check.passed}/${check.total}`;
-    header.append(node('span',tr(`独立验收 ${count}`,`Independent cases ${count}`)));
-  }
+  const {count,unresolved,reasonsDiffer,passed,differences}=independentStatus(check);
+  if (passed) header.append(node('span',tr(`独立验收 ${count}`,`Independent cases ${count}`)));
   panel.append(header);
-  if (unresolved) panel.append(disagreementPanel(check,view));
+  if (unresolved) panel.append(disagreementPanel(check,view,count));
   if (differences.length) panel.append(node('p',tr(`有 ${differences.length} 处拒绝原因存在差异，详见规则依据。`,
     `${differences.length} rejection reasons differed. See sources.`),'kernel-changes'));
+  else if (reasonsDiffer) panel.append(node('p',tr('拒绝原因与预期有差异。','Rejection reasons differ from expectations.'),'kernel-changes'));
   if (preview && (spec.preservedRows != null || spec.clearedRows>0)) {
     const count=spec.preservedRows ?? spec.clearedRows;
     const text=spec.preservedRows != null ? tr(`采用后保留 ${count} 条试用记录。`,`Adoption keeps ${count} trial records.`)

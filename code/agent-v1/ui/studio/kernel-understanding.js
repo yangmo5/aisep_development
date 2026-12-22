@@ -615,6 +615,12 @@ function disagreementPanel(check, view, count) {
   const detail=count ? tr(` · 独立验收 ${count} 项符合预期`, ` · ${count} independent cases matched`) : '';
   warning.append(node('strong',tr('规则未对齐','Unresolved rules') + detail));
   const issues=check.disagreements ?? [];
+  if (check.revisionError==='REQUIRED_TEXT_RELAXED') warning.append(node('p',tr(
+    '验收样例把必填内容留空，仍预期提交成功。已保留原规则。',
+    'A check expected a blank required field to be accepted. The original rule was kept.')));
+  if (check.revisionError==='INDEPENDENT_REGRESSION') warning.append(node('p',tr(
+    '自动修改会让已通过的验收失败。已保留原规则。',
+    'The proposed change broke a previously passing check. The original rule was kept.')));
   const quotes = new Set(issues.flatMap(d => d.sources ?? []));
   const ordering=issues.filter(item=>item.kind==='order');
   if (ordering.length) warning.append(node('p',ordering.length===issues.length
@@ -640,8 +646,13 @@ function disagreementPanel(check, view, count) {
     const entity = view.contract.queries.find(q=>q.id===item.query)?.entity;
     const action = item.query ? name('queries',item.query) : name('commands',item.command ?? '');
     const step = item.step ? tr(`第 ${item.step} 步`, `Step ${item.step}`) : tr('初始状态','Initial state');
-    details.append(node('strong',`${item.scenario} · ${step} · ${actor} ${action}`),
-      node('p',tr('预期','Expected') + ' · ' + observation(item.expected,entity)),
+    details.append(node('strong',`${item.scenario} · ${step} · ${actor} ${action}`));
+    if (item.command && item.actual?.code==='GUARD' && item.expected?.status==='ok') {
+      const operation=view.contract.commands.find(op=>op.id===item.command);
+      const blank=operation?.input.filter(f=>f.type==='text' && item.input?.[f.id]==='').map(f=>view.input(item.command,f.id));
+      if (blank?.length) details.append(node('p',blank.join(view.join)+tr('留空',' left blank')));
+    }
+    details.append(node('p',tr('预期','Expected') + ' · ' + observation(item.expected,entity)),
       node('p',tr('实测','Observed') + ' · ' + observation(item.actual,entity)));
   }
   warning.append(details);

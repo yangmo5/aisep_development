@@ -171,6 +171,22 @@ test('a one-role review keeps a visible rule table and one source disclosure, an
   assert.equal(old.querySelectorAll('summary').length,1);
 });
 
+test('review explains a rejected automatic revision and names only the disputed blank input',t=>{
+  dom(t);
+  const spec=specimen();
+  spec.verification={aligned:false,passed:1,total:2,revisionError:'REQUIRED_TEXT_RELAXED',
+    disagreements:[{scenario:'empty',step:2,sources:['原始业务约束'],command:'add',input:{note:'',other:'never disclose this'},
+      expected:{status:'ok',id:1},actual:{status:'denied',code:'GUARD',ruleId:'add'}}]};
+  const warning=understanding(spec,zh).querySelector('[data-kernel-disagreements]');
+  assert.match(warning.visible,/保留原规则/);
+  assert.match(warning.textContent,/备注.*留空/);
+  assert.doesNotMatch(warning.textContent,/never disclose|REQUIRED_TEXT/);
+  assert.match(understanding(spec,en).visible,/original rule/i);
+  spec.verification.revisionError='INDEPENDENT_REGRESSION';
+  assert.match(understanding(spec,zh).visible,/已通过.*失败.*保留原规则/);
+  assert.match(understanding(spec,en).visible,/previously passing/i);
+});
+
 test('history is folded in its original turn, change emphasis follows the affected role, and preview counts come from evidence',t=>{
   const doc=dom(t), log=doc.add('div'), owner=log.add('article');owner.id='turn-past';
   const old={number:3,request:'past',contract:load(2),changes:[]};

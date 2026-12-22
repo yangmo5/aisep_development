@@ -17,7 +17,7 @@ actors 以人员编号为键，每人只定义一次，roles 是输入 roles 中
 每个场景从独立空库开始，包含唯一 id（ASCII 字母开头，后接字母、数字或下划线，不能有连字符）、非空 sources 原话编号数组和非空 steps。必要时在场景上与 steps 同级加 initial，按实体 id 给初始行数组，不可把 initial 当作一步。给全所有业务字段和 _id、_rev（正整数）、_createdAt（ISO UTC）、_createdBy。固定当前时间 ${now}，不能假设时间推进。优先用命令建立状态，每实体从 1 自增，更新保留编号。
 每步恰选 command 或 query，使用接口 id，参数放 input。命令目标放 input 的 target.by 对应键。按编号查询才在步骤顶层写 id。expect 只写一种：成功命令 {"id":1}，成功查询用 rows 数组（每行全且仅含 fields，值和顺序精确），拒绝 {"reject":"ROLE"}（填写具体原因）。系统填写 status 和 ruleId，不要混写。查询获准但看不到该行用空 rows，完全无权调用该接口才用 ROLE。按原话核对排序。未指定排序时新列表默认按 _id 升序。另用按编号读取核对具体记录，不能因顺序难以确定而跳过列表检查。
 同一人同一查询按编号读仍受相同可见性限制，不会因为知道编号就能看见隐藏记录。验证可见性时优先在列表的 expect 中同时声明 rows 和 hiddenIds。例如 {"rows":[{"_id":2,"qty":3}],"hiddenIds":[1]} 表示列表只返回第 2 条，并按同一查询和条件逐一验证第 2 条的值及第 1 条不可见。hiddenIds 只写原话能确定不可见的编号，可以为空。分页、截断和换查询不等于无权查看。未返回 _id 的查询或另有条件的详情仍分步写。
-每个反例只改变一个条件。越权用无权身份、完整合法输入、存在且状态可操作的目标。测输入和业务边界用有权身份，其余条件均有效。禁止同时越界又越权，不测试错误优先级。TYPE 表示违反本次调用公开 input 的类型、必填、min、max、maxLength、values 等。实体字段的上下限不是 input 的上下限。必填 text 允许空串，明确要求非空或仅原话规定的边界通常用 GUARD。ROLE 表示接口角色无权，TARGET 表示目标缺失或对操作人不可见，GUARD 表示目标可见但业务条件不满足。重复操作先核对目标是否仍可见。若前一次成功操作已经让目标从当前身份的查询中消失，后续再按编号操作预期为 TARGET；只有目标仍可见但状态条件不满足时才预期 GUARD。拒绝后立即由有读取权限者复查同一记录没有变化。
+每个反例只改变一个条件。越权用无权身份、完整合法输入、存在且状态可操作的目标。测输入和业务边界用有权身份，其余条件均有效。禁止同时越界又越权，不测试错误优先级。TYPE 表示违反本次调用公开 input 的类型、必填、min、max、maxLength、values 等。实体字段的上下限不是 input 的上下限。必填 text 在类型层可接受空串，不代表业务允许留空。正常流程使用有实际内容的值。只有原话明确允许时才断言留空成功。原话要求非空或其他业务边界通常用 GUARD。ROLE 表示接口角色无权，TARGET 表示目标缺失或对操作人不可见，GUARD 表示目标可见但业务条件不满足。重复操作先核对目标是否仍可见。若前一次成功操作已经让目标从当前身份的查询中消失，后续再按编号操作预期为 TARGET；只有目标仍可见但状态条件不满足时才预期 GUARD。拒绝后立即由有读取权限者复查同一记录没有变化。
 逐条覆盖仍有效的承诺，分开验证边界内与刚越界、授权与越权、例外、计算和状态变化前后、原有记录保留。涉及可见性时，以同一编号对照本人、同角色另一人及有权处理者，核对列表与按编号读取，同一场景中用同一查询按编号读取目标，并在状态改变前后由同一人按编号读取另一条始终可见、值不变的正对照。至少包含成功查询、正例（成功写入或读到记录）和反例（明确拒绝或应读不到）。不要为省篇幅合并不同失败条件或省略断言。`;
 
 // Only closed, schema-checked field and target definitions cross this boundary. No candidate prose.
@@ -406,7 +406,23 @@ function observe({ contract, externDir }, plan, dir, attempt) {
   const comparison = { aligned:!disagreements.length, passedIds, disagreements,
     actions:verifiedActions(plan.scenarios,observations),
     ...(denialDifferences.length && {strictAligned:false,denialDifferences}) };
-  return {comparison,scenarios};
+  return {comparison,scenarios,observations};
+}
+
+// An independent probe is evidence, never a new user instruction. A model-only
+// revision must preserve verified cases. Accepting blank required text solely
+// to reconcile a probe can also erase a real business rejection. Keep that
+// conflict visible, without changing how direct requests or the runtime work.
+function revisionProblem(input, before, after) {
+  const kept=new Set(after.comparison.passedIds);
+  if (before.passedIds.some(id=>!kept.has(id))) return 'INDEPENDENT_REGRESSION';
+  for (const d of before.disagreements) {
+    if (!d.command || d.actual?.code!=='GUARD' || d.expected?.status!=='ok') continue;
+    const op=input.commands.find(c=>c.id===d.command);
+    if (!op?.input.some(f=>f.required && f.type==='text' && d.input?.[f.id]==='')) continue;
+    const result=after.observations.find(s=>s.id===d.scenario)?.steps?.[d.step-1];
+    if (result?.actual?.status==='ok') return 'REQUIRED_TEXT_RELAXED';
+  }
 }
 
 export function verificationSummary(verification) {
@@ -430,8 +446,15 @@ export async function verifyExpectations({ ask, dir, candidate, sources, revise 
     if (fixed.error) comparison.revisionError = fixed.error;
     else if (!isDeepStrictEqual(input, publicInput(fixed.contract, sources))) comparison.revisionError = 'INTERFACE_CHANGED';
     else {
-      candidate = fixed;
-      ({comparison,scenarios} = observe(candidate, plan, dir, 2));
+      const proposed=observe(fixed, plan, dir, 2);
+      const issue=revisionProblem(input,comparison,proposed);
+      if (issue) {
+        comparison.revisionError=issue;
+        save(dir,'comparison-rejected.json',proposed.comparison);
+      } else {
+        candidate=fixed;
+        ({comparison,scenarios}=proposed);
+      }
     }
   }
   save(dir, 'comparison.json', comparison);

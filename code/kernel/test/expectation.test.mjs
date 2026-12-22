@@ -92,6 +92,49 @@ test('invalid contract revisions cannot erase independent findings or replace a 
   }
 });
 
+test('an independent success with missing business content cannot itself authorize a weaker required-text guard',async t=>{
+  const c=fixture(),loose=fixture();
+  loose.commands[0].guard=true;
+  const blank={...post,input:{body:''}},reading=structuredClone(own);
+  reading.expect.rows[0].body='';
+  const probe={scenarios:[...expected.scenarios,{id:'blank',sources:['s2'],steps:[blank,reading]}]};
+  for (const revision of [loose,{contract:{...loose,commands:loose.commands.map((op,i)=>i===1?{...op,guard:[op.guard]}:op)}}]) {
+    const opts=simulation(t,c,probe,revision);
+    const result=await generateContract(opts);
+    assert.deepEqual(result.contract,c);
+    assert.equal(result.verification.aligned,false);
+    assert.equal(result.verification.revisionError,'REQUIRED_TEXT_RELAXED');
+    assert.deepEqual(result.verification.passedIds,['ownRead','privacy']);
+    assert.deepEqual(result.verification.disagreements[0].actual,{status:'denied',code:'GUARD',ruleId:'post'});
+    assert.equal(load(join(opts.dir,'comparison-rejected.json')).aligned,true);
+    assert.deepEqual(load(join(opts.dir,'contract.json')),c);
+    assert.equal(opts.log().length,3);
+    assert.match(opts.calls[1].instruction,/不代表业务允许留空/);
+  }
+  // Direct user requirements can allow empty strings. The host does not add a runtime rule.
+  const request='可以提交空文本。';loose.sources.push({id:'allow',text:request});
+  const direct=simulation(t,loose,probe);
+  assert.equal((await generateContract({...direct,text:request})).verification.aligned,true);
+  assert.equal(direct.log().length,2);
+});
+
+test('automatic alignment cannot trade a passing privacy scenario for another read',async t=>{
+  const exposed=fixture();
+  exposed.queries[0].where=true;
+  // A model can rewrite its own tests to pass. Independent checks must still protect the second actor.
+  exposed.scenarios=[{id:'short',sources:['review'],steps:[post,own]}];
+  assert.equal(replay(exposed).passed,true);
+  const opts=simulation(t,defect(),expected,exposed);
+  const result=await generateContract(opts);
+  assert.deepEqual(result.contract,defect());
+  assert.equal(result.verification.aligned,false);
+  assert.equal(result.verification.revisionError,'INDEPENDENT_REGRESSION');
+  assert.deepEqual(result.verification.passedIds,['privacy']);
+  assert.deepEqual(load(join(opts.dir,'comparison-rejected.json')).passedIds,['ownRead']);
+  assert.deepEqual(load(join(opts.dir,'comparison.json')).passedIds,['privacy']);
+  assert.equal(opts.log().length,3);
+});
+
 test('syntax retries stay blind, cost product tokens and stop after one revision', async t => {
   for (const invalid of ['{', {scenarios:[]}, {scenarios:[expected.scenarios[0]]},
     {scenarios:[{...expected.scenarios[1],sources:['fabricated']}]},

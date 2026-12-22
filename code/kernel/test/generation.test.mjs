@@ -6,6 +6,7 @@ import { generateCandidate, generateUi } from '../gen/pipeline.mjs';
 import { contractPrompt, uiPrompt } from '../gen/prompts.mjs';
 import { thinPrompt } from '../gen/thin-prompt.mjs';
 import { createMeter } from '../gen/usage.mjs';
+import { validateContract } from '../runtime/contract.mjs';
 import { replay } from '../runtime/replay.mjs';
 import { tempFile } from './database.mjs';
 import { alice, example } from './example.mjs';
@@ -101,6 +102,71 @@ test('direct contract needs no question, uses a neutral example, and saves indep
   assert.match(opts.calls[0].instruction, /借阅/);
   assert.ok(JSON.parse(readFileSync(join(opts.dir, 'replay.json'))).passed);
   assert.equal(opts.calls.length, 1);
+});
+
+test('authoring only unwraps an unambiguous singleton at a boolean root, then validates and replays all rules', async t => {
+  for (const [group, field] of [['commands','guard'],['queries','where'],['invariants','check']]) {
+    const input=structuredClone(spec), rule=input[group].at(-1);
+    rule[field]=[rule[field]];
+    assert.throws(()=>validateContract(input),{code:'CONTRACT'});
+    const raw=JSON.stringify({contract:input,extern:{}});
+    const opts=responses(t,raw);
+    const result=await generateCandidate(opts);
+    assert.deepEqual(result.contract,spec);
+    assert.equal(result.report.passed,true);
+    assert.equal(opts.calls.length,1);
+    const evidence=JSON.parse(readFileSync(join(opts.dir,'contract-normalization-1.json'),'utf8'));
+    assert.deepEqual(evidence.previousOutput,JSON.parse(raw));
+    assert.deepEqual(evidence.paths,['$.'+group+'['+(input[group].length-1)+'].'+field]);
+    assert.equal(evidence.failure.path,evidence.paths[0]+'[0]');
+    assert.equal(existsSync(join(opts.dir,'contract-failure-1.json')),false);
+  }
+});
+
+test('separate single predicates can be unwrapped together without touching valid lists or nested operands', async t=>{
+  const input=structuredClone(spec);
+  input.commands[1].guard=[input.commands[1].guard];
+  input.queries[0].where=[input.queries[0].where];
+  const opts=responses(t,input);
+  assert.deepEqual((await generateCandidate(opts)).contract,spec);
+  assert.equal(opts.calls.length,1);
+  const evidence=JSON.parse(readFileSync(join(opts.dir,'contract-normalization-1.json'),'utf8'));
+  assert.deepEqual(evidence.paths,['$.commands[1].guard','$.queries[0].where']);
+  assert.deepEqual(evidence.previousOutput,input);
+});
+
+test('a duplicate predicate is never lost during intake or correction', async t=>{
+  const ambiguous=JSON.stringify(spec).replace('"guard":true','"guard":false,"guard":true');
+  for (const intake of [true,false]) {
+    const opts=responses(t,ambiguous,spec);
+    const result=await generateCandidate({...opts,intake});
+    assert.equal(result.attempts,2);
+    assert.equal(opts.calls[1].data.previousOutput,ambiguous);
+    assert.match(opts.calls[1].data.failure,/Duplicate JSON key/);
+    assert.deepEqual(result.contract,spec);
+  }
+});
+
+test('singleton normalization cannot invent conjunctions, coerce operands or erase failed assertions', async t => {
+  const invalid = [
+    c=>{const op=c.commands[1];op.guard=[op.guard,op.guard];},
+    c=>{const op=c.commands[1];op.guard=[[op.guard]];},
+    c=>{c.commands[1].guard=[['unrecognized',1]];},
+    c=>{c.commands[1].guard=[['input','delta']];},
+    c=>{c.commands[1].guard=[true];},
+    c=>{const op=c.commands[1];op.ensures=[op.ensures];},
+    c=>{const op=c.commands[1];op.guard=[op.guard];c.queries[0].where=[c.queries[0].where,false];},
+    c=>{const op=c.commands[1];op.guard=[op.guard];c.scenarios[0].steps[0].expect.id=2;},
+    c=>{const op=c.commands[1];op.guard=[op.guard];c.sources[0].text='Unrelated';},
+  ];
+  for (const edit of invalid) {
+    const input=structuredClone(spec);edit(input);
+    const opts=responses(t,input,input);
+    await assert.rejects(generateCandidate(opts),{code:'CONTRACT_INVALID',attempts:2});
+    assert.equal(opts.calls.length,2);
+    assert.equal(opts.calls[1].data.previousOutput,JSON.stringify(input));
+    assert.equal(existsSync(join(opts.dir,'contract.json')),false);
+  }
 });
 
 test('source is always the complete user text and only verbatim nonblank fragments survive as quotes', async t => {

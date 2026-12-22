@@ -189,11 +189,36 @@ function conversationResult(first) {
   throw problem('INVALID_FEEDBACK');
 }
 
+// Only these roots hold one boolean expression. A one-element list around
+// a prefix expression is redundant here, but not in ensures or in payloads.
+// The strict compiler must identify that exact error and accept every edit
+// together. Keep the original diagnostic for all other failures.
+function validateAuthoredContract(contract, output, dir, attempt) {
+  try { return validateContract(contract); }
+  catch (error) {
+    if (error.code!=='CONTRACT' || !error.path?.endsWith('[0]')) throw error;
+    const roots={commands:'guard',queries:'where',invariants:'check'};
+    const paths=[],corrected=structuredClone(contract);
+    for (const [group,key] of Object.entries(roots)) {
+      if (!Array.isArray(corrected[group])) throw error;
+      for (const [index,op] of corrected[group].entries()) {
+        const root=op?.[key];
+        if (!Array.isArray(root) || root.length!==1 || !Array.isArray(root[0]) || typeof root[0][0]!=='string') continue;
+        paths.push('$.'+group+'['+index+'].'+key);
+        op[key]=root[0];
+      }
+    }
+    if (!paths.includes(error.path.slice(0,-3))) throw error;
+    try { validateContract(corrected); } catch { throw error; }
+    save(dir,'contract-normalization-'+attempt+'.json',{paths,failure:error.diagnostic,previousOutput:output});
+    return corrected;
+  }
+}
+
 export async function generateCandidate({ ask, text, intake = false, conversation = false, previous, selection, answer, resume, dir, now, sources = [], authoring = 'rdl' }) {
   if (!['rdl','thin'].includes(authoring)) throw problem('AUTHORING_UNKNOWN');
   const thin = authoring === 'thin';
   const interactive = conversation && !!previous;
-  const parse = thin || interactive ? parseUnique : JSON.parse;
   const compiler = thin ? await import('./thin.mjs') : null;
   const basePrompt = thin ? (await import('./thin-prompt.mjs')).thinPrompt : selection || previous ? changePrompt : contractPrompt;
   const prompt = interactive && !resume ? basePrompt + followUp : basePrompt;
@@ -239,14 +264,16 @@ export async function generateCandidate({ ask, text, intake = false, conversatio
   if (decisions.length) data.decisions=answeredQuestions(decisions,data.answer,resume?.replies);
   save(dir, 'request.json', { text, decisions, answer: data.answer, selection, ...(resume?.replies && {replies:resume.replies}) });
   let submitted,refreshUi=false;
-  function check(raw, attempt, amendment) {
+  function check(output, attempt, amendment) {
+    let raw=output;
     if (interactive && raw?.refreshUi===true) {
       refreshUi=true;
+      raw={...raw};
       delete raw.refreshUi;
     }
     const value = thin ? compiler.compileDraft(raw,{previous,text,answer:data.answer},amendment) : raw;
     submitted = raw;
-    const contract = validateContract(value?.contract ?? value);
+    const contract = thin ? validateContract(value?.contract ?? value) : validateAuthoredContract(value?.contract ?? value, output, dir, attempt);
     if (!contract.scenarios.length) throw problem('EMPTY_SCENARIOS');
     for (const quote of [text, data.answer].filter(Boolean)) {
       if (!contract.sources.some(s => s.text.includes(quote))) throw problem('MISSING_SOURCE');
@@ -263,7 +290,7 @@ export async function generateCandidate({ ask, text, intake = false, conversatio
   }
   const answered = decisions.length ? '\ndecisions 按原顺序给出问题和用户实际回答。options 仅用来解读明确的选项引用。未选方案不生效。保留完整 answer 原文。' : '';
   const drafting = ready ? prompt+'\n已完成首轮业务梳理。仅输出业务契约，依据完整 text 保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : prompt+answered;
-  const result = await checked({ ask, stage:'contract', prompt:drafting, data, dir, first, parse, check });
+  const result = await checked({ ask, stage:'contract', prompt:drafting, data, dir, first, parse:parseUnique, check });
   const history = [...sources, { text }];
   if (decisions.length) {
     for (const {text,options,answer} of data.decisions) {
@@ -281,7 +308,7 @@ export async function generateCandidate({ ask, text, intake = false, conversatio
     const response = await receive(ask, 'contract', drafting + '\n独立验收与试运行有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。' + ordering, request, 1);
     try {
       if (response.truncation) throw response.truncation;
-      return check(parse(response.raw), 'alignment', result);
+      return check(parseUnique(response.raw), 'alignment', result);
     } catch (e) {
       if (e.syscall) throw e;
       const error = e.code ?? 'CONTRACT_INVALID';

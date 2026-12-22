@@ -17,10 +17,20 @@ export function exportApplication({ number, contract, html, extern = {}, verific
   const directory = resolve(destination), hash = digest(contract);
   const scenarios = verification?.scenarios.filter(s => verification.passedIds.includes(s.id)) ?? [];
   const cited = new Set(scenarios.flatMap(s => s.sources));
+  // Preserve the origin of a corrected refusal without exporting trial data,
+  // failed rows or unverified scenarios as executable acceptance tests.
+  const denialDifferences = (verification?.denialDifferences ?? []).map(({scenario,step,expected,actual}) =>
+    ({scenario,step,expectedCode:expected.code,actualCode:actual.code}));
+  const unresolvedScenarios = (verification?.scenarios ?? []).filter(s => !verification.passedIds.includes(s.id))
+    .map(({id}) => ({scenario:id,steps:(verification.disagreements ?? []).filter(d => d.scenario===id)
+      .map(d => d.step).filter(Number.isSafeInteger)}));
   const independent = {
     now:verification?.now,
     sources:verification?.sources.filter(s => cited.has(s.id)) ?? [], scenarios,
-    unresolved:verification ? verification.scenarios.length - scenarios.length : 0,
+    unresolved:unresolvedScenarios.length,
+    ...(unresolvedScenarios.length && {unresolvedScenarios}),
+    ...(denialDifferences.length && {denialDifferences}),
+    ...((verification?.strictAligned===false || denialDifferences.length || unresolvedScenarios.length) && {strictAligned:false}),
   };
   const copy = (src,path) => copyFileSync(new URL(src,import.meta.url),join(directory,path));
   const write = (path,data) => writeFileSync(join(directory,path),data,{flag:'wx'});

@@ -79,7 +79,10 @@ try {
   const authored = steps;
   for (const scenario of plan.scenarios) await check(scenario, {now:plan.now, sources:plan.sources, scenarios:[scenario]});
   const report = {scenarios:contract.scenarios.length, steps:authored, independent,
-    independentScenarios:plan.scenarios.length, independentSteps:steps-authored, independentTransport:'HTTP', unresolved:plan.unresolved};
+    independentScenarios:plan.scenarios.length, independentSteps:steps-authored, independentTransport:'HTTP', unresolved:plan.unresolved,
+    ...(plan.strictAligned===false && {strictAligned:false}),
+    ...(plan.unresolvedScenarios && {unresolvedScenarios:plan.unresolvedScenarios}),
+    ...(plan.denialDifferences && {denialDifferences:plan.denialDifferences})};
   if (plan.unresolved) {
     console.error(JSON.stringify({...report,passed:false,code:'UNRESOLVED_RULES'}));
     process.exitCode = 1;

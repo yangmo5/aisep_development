@@ -11,9 +11,9 @@ const captions=new Map(Object.entries({
 }));
 const states=new Map(Object.entries({enrolled:'已录取',withdrawn:'已退出',waitlisted:'候补',
   confirmed:'已确认',cancelled:'已取消',canceled:'已取消',registered:'已登记',pending:'待处理',approved:'已通过',rejected:'已拒绝',active:'有效',inactive:'停用',open:'进行中',closed:'已关闭'}));
-export function relationCaption(name,t){
+export function relationCaption(name,t,options){
   const value=String(name??'').trim();
-  return (t.locale==='zh-CN' && captions.get(value.toLowerCase())) || trialCaption(value,t);
+  return (t.locale==='zh-CN' && captions.get(value.toLowerCase())) || trialCaption(value,t,options);
 }
 export function relationValue(field,value,t){
   if(t.locale==='zh-CN' && typeof value==='string' && /(?:\bstatus|\bstate|状态)$/iu.test(field.name))return states.get(value.toLowerCase())??value;

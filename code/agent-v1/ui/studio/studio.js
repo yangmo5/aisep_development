@@ -867,7 +867,11 @@ function markReferencedRules() {
 function syncProjectSummary(){
   if (state.view?.kernel) {
     const translate = document.querySelector('#studio-language option[value=translate-zh]');
-    if (translate) translate.hidden = true;
+    if (translate) {
+      translate.text = '补译项目用语为中文（缺词时使用 AI）';
+      translate.hidden = !state.view.kernel.current;
+      translate.disabled = Boolean(state.loading || state.view.kernel.preview || state.review);
+    }
     const session=state.view.kernel.session;
     renderKernelSummary(refs.chat.querySelector('#hci-conversation-log'), state.view.kernel, tr, ref=>{
       if (kernelHost?.session===session) kernelHost.locate?.(ref);
@@ -880,7 +884,7 @@ function syncProjectSummary(){
   const comparing=current&&state.comparison&&current.comparisonId===(state.comparison.result?.comparisonId||state.comparison.requestId);
   const preview=Boolean(comparing||fork?.working);
   const translate=document.querySelector('#studio-language option[value=translate-zh]');
-  if(translate){translate.hidden=!current?.trial;translate.disabled=Boolean(state.loading||comparing||fork||state.review);}
+  if(translate){translate.text='翻译此项目为中文（缺词时使用 AI）';translate.hidden=!current?.trial;translate.disabled=Boolean(state.loading||comparing||fork||state.review);}
   const trial=comparing?current.proposalTrial:fork?.working?fork.trial:current?.trial;
   const working=comparing?current.proposalTrial?.working:fork?.working??state.view?.workingDraft;
   const choices=preview?[]:conversation?.currentChoices(state.projectId,working);
@@ -2123,27 +2127,35 @@ function bindStatic() {
   });
   refs.tabs = [...document.querySelectorAll('.studio-canvas-tabs [role="tab"]')];
   mountLanguage({locale,onTranslate:async()=>{
-    const active=canvas;
+    const kernel=state.view?.kernel;
+    const active=kernel ? {project:state.projectId,trial:kernel.current,working:kernel.working,rulePreview:kernel.preview} : canvas;
+    const stillHere=()=>kernel ? state.view?.kernel===kernel && state.projectId===active.project : canvas===active;
     if(!active?.trial||active.rulePreview||state.comparison||state.review||conversation?.isSubmitting()||document.querySelector('.studio-bp[aria-busy=true]'))throw new Error('请在当前操作完成后翻译项目。');
     const {revision,hash}=active.working;
     setStatus('','正在检查项目用语，缺失的译文将由 AI 补充…');
     let result;
     try{result=await apiJson(spaceBase(active.project)+'/dsl-translations',{method:'POST',body:{working:{revision,hash}}});}
     catch(error){
-      if(canvas!==active)return;
+      if(!stillHere())return;
       throw new Error(error.code==='TRANSLATION_STALE'?'项目已变化，请刷新后重试。':error.code==='TRANSLATION_BUSY'?'已有翻译正在进行，请稍后再试。':'翻译未完成，原文和输入已保留。可在语言菜单中重试。');
     }
-    if(canvas!==active)return;
+    if(!stillHere())return;
     if(result.added){
       const updated=createTranslator(result.resource,locale);
       const project=state.projects.find(p=>p.id===active.project);
       if(project&&['prototype','provider'].includes(project.titleSource))project.titleZh=updated.narrative(project.title);
       state.translation=updated;
-      if(!active.rulePreview&&!state.comparison&&!state.review){
+      if(kernel){
+        const view=await apiJson(spaceBase(active.project)+'/workbench');
+        if(!stillHere() || view.kernel?.session!==kernel.session)return;
+        state.view=view;
+        kernelHost?.refreshLabels?.(view.kernel.current.labels);
+        renderProjectSelect();render();
+      }else if(!active.rulePreview&&!state.comparison&&!state.review){
         active.prototype?.preserveForm?.();destroyCanvas();conversation?.refreshTranslations();render();
       }
     }
-    setStatus('success',result.added?`已补译 ${result.added} 条项目用语。切换到 English 可查看原文。`:'当前没有缺失的项目译文，本次未调用 AI。');
+    setStatus('success',result.added?`已补译 ${result.added} 条项目用语。${kernel?'':'切换到 English 可查看原文。'}`:'当前没有缺失的项目译文，本次未调用 AI。');
   },beforeSwitch:async()=>{
     if (state.starting || conversation?.isSubmitting?.() || document.querySelector('.studio-bp[aria-busy=true]')) {
       throw new Error(tr('正在保存，请稍后再切换语言。','Please wait for the current operation to finish.'));

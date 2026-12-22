@@ -1,6 +1,7 @@
 import { trialLocator } from './kernel-locate.js';
 import { trialDrafts } from './kernel-drafts.js';
 import { label, recordLabel } from './kernel-understanding.js';
+import { term as displayTerm } from '../shared/kernel-vocabulary.js';
 
 const node = (tag, text, cls) => {
   const el = document.createElement(tag);
@@ -33,12 +34,12 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   }
   const zh = tr(true,false), stored = `aisep.kernel.actor.${project}`;
   const drafts = trialDrafts(project,kernel,sessionStorage);
-  const labels = (preview ?? current).labels;
+  let labels = (preview ?? current).labels;
   // Match a visible row to an actual successful read from this iframe. Keep
   // only parameters, never a second copy of the business records.
   const filtered=new Map((preview ?? current).contract.queries.filter(q=>q.input?.length).map(q=>[q.id,q.entity]));
   const readFor=new Map();
-  const term = (group, id) => (zh && (labels?.[group]?.[id] || current.labels?.[group]?.[id])) || label(id, zh);
+  const term = (group, id) => displayTerm(labels,group,id,zh,displayTerm(current.labels,group,id,zh,label(id,zh)));
   const titleFor = id => {
     const role = id.slice(0,-2);
     return term('roles',role) + (zh ? id.endsWith('-1') ? '甲' : '乙' : ' ' + id.at(-1));
@@ -217,6 +218,10 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   window.addEventListener('message', receive);
   load();
   return {
+    refreshLabels(next) {
+      labels=next;
+      for (const option of actor.options) option.text=titleFor(option.value);
+    },
     reference: () => reference,
     locate(ref) {
       if (destroyed) return;

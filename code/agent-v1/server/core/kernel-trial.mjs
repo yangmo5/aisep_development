@@ -1,3 +1,6 @@
+import { kernelTerms, localizedKernelLabels } from './kernel-language.mjs';
+import { readDraftTranslations } from '../requirements/space/hci/dsl-translations.mjs';
+import { createTranslator } from '../../ui/shared/i18n.js';
 import { adviseQuestions } from '../knowledge/decision-guidance.mjs';
 import { locateTrialAgent } from '../../ui/studio/kernel-locate.js';
 import { trialFormAgent } from '../../ui/studio/kernel-drafts.js';
@@ -73,7 +76,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
   // Persist the chosen front end on the first turn. Earlier projects keep their original protocol.
   const mode = state.authoring ?? 'rdl';
   const persist = () => writeJsonAtomic(journal, state);
-  let meter, draft, active, session = randomUUID();
+  let meter, draft, active, translating=false, session = randomUUID();
   function progress(requestId) {
     return active && active.requestId===requestId
       ? {running:true,steps:structuredClone(active.workSteps)} : {running:false};
@@ -107,16 +110,44 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     draft = { spec, change };
     session = randomUUID();
   }
+  function ensureMeter() {
+    // An explicitly submitted turn can recover from a failed transport. Keep the
+    // original stopped meter and its unknown usage on disk. Never replay automatically.
+    if (!meter || meter.summary().stopped === 'MODEL_ERROR') {
+      const run = join(root, randomUUID());
+      mkdirSync(run);
+      meter = createMeter(run, modelClient);
+    }
+  }
+  // The language menu uses the same call limits and ledger as user submissions.
+  // No meter or model request is started when the local vocabulary is sufficient.
+  async function translateTerms(instruction,items) {
+    if (modelClient===null) fail('MODEL_NOT_CONFIGURED');
+    if (active || translating || draft) fail('TRANSLATION_BUSY');
+    translating=true;
+    try {
+      ensureMeter();
+      const before=meter.summary().knownTokens;
+      const content=await meter.forLevel('translate.'+randomUUID())('translation',instruction,items);
+      return {content,usage:{total_tokens:meter.summary().knownTokens-before}};
+    } finally { translating=false; }
+  }
+  function translationBasis() {
+    const current=working();
+    if (!current || active || draft) return {};
+    return {trial:{working:basis(current)},kernelTerms:kernelTerms(current).map(t=>t.text)};
+  }
   function view() {
     const current = working();
     const kernel = { session, history: [], working: current && basis(current) };
     if (current) {
+      const translator=createTranslator(readDraftTranslations(projectDir),'zh-CN');
       let last;
       function present(spec, request) {
         const { number, contract } = spec;
         const changes = last ? diffRules(last, spec).map(({ group, id, kind }) => ({ group, id, kind })) : [];
         last = spec;
-        return { number, request, contract, changes, ...(spec.appearances && {appearances:spec.appearances}), labels:spec.labels, verification:verificationSummary(spec.verification) };
+        return { number, request, contract, changes, ...(spec.appearances && {appearances:spec.appearances}), labels:localizedKernelLabels(spec,translator), verification:verificationSummary(spec.verification) };
       }
       const requestOf = v => v.request ?? state.turns.find(r => r.initial)?.requestId;
       for (let n = 1; n < current.number; n++) {
@@ -227,7 +258,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (typeof requestId !== 'string' || !requestId.trim()) fail('REQUEST_REQUIRED');
     const saved = state.turns.find(t => t.requestId === requestId);
     if (saved) return saved;
-    if (active) fail('BUSY');
+    if (active || translating) fail('BUSY');
     if (draft) fail('PREVIEW_ACTIVE');
     if (modelClient === null) fail('MODEL_NOT_CONFIGURED');
     if (body.images?.length || body.materials?.length) fail('TEXT_ONLY');
@@ -269,13 +300,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       if (turn.workSteps.at(-1).key!==key) turn.workSteps.push({key,at:new Date().toISOString()});
     };
     try {
-      // An explicitly submitted turn can recover from a failed transport. Keep the
-      // original stopped meter and its unknown usage on disk. Never replay automatically.
-      if (!meter || meter.summary().stopped === 'MODEL_ERROR') {
-        const run = join(root, randomUUID());
-        mkdirSync(run);
-        meter = createMeter(run, modelClient);
-      }
+      ensureMeter();
       const dir = join(root, randomUUID());
       mkdirSync(dir);
       const send=meter.forLevel(requestId), before=meter.summary().product;
@@ -356,5 +381,5 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       return finish();
     } finally { active = undefined; }
   }
-  return { submit, action, frame, view, progress, turns: () => state.turns, close: () => draft?.change.discard() };
+  return { submit, action, frame, view, translationBasis, translateTerms, progress, turns: () => state.turns, close: () => draft?.change.discard() };
 }

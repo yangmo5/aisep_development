@@ -471,3 +471,68 @@ test('an actual filtered read can be quoted by keyboard and pointer, without sub
     assert.equal(transcript.turns.at(-1).reference.id,2);
   } catch(e){t.diagnostic(JSON.stringify(errors));t.diagnostic((await page.locator('body').innerText()).slice(-720));throw e;}
 });
+
+
+test('the language menu translates only missing kernel display terms and keeps the live form, actor and original project',async t=>{
+  let chromium;
+  try {({chromium}=createRequire(import.meta.url)('playwright'));} catch {return t.skip('Playwright not on NODE_PATH');}
+  const {openKernel}=await import('../runtime/runtime.mjs'),{startTrial,version}=await import('../gen/change.mjs');
+  const {join}=await import('node:path'),{mkdirSync}=await import('node:fs');
+  const calls=[],messages=[];
+  const app=createApp({dataRoot:dirname(tempFile(t)),newTrialBackend:'kernel',engine:'v2',loadEnv:false,modelClient:{async chat(turns){
+    const terms=JSON.parse(turns.at(-1).content);messages.push(turns);calls.push(terms);
+    const words={'Parcel dispatcher':'包裹调度员','Log sealed parcel':'登记密封包裹','Dispatch feed':'调度记录'};
+    return {content:JSON.stringify({entries:terms.map(({id,text})=>({id,translation:words[text]}))}),usage:{total_tokens:13}};
+  }}});
+  await app.listen();t.after(()=>app.close());
+  const {project}=await fetch(app.baseUrl+'/api/projects',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:'Manual name'})}).then(r=>r.json());
+  const dir=join(app.store.projectDir(project.id),'kernel');mkdirSync(dir,{recursive:true});
+  const filename=join(dir,'working.sqlite');
+  const contract=JSON.parse(readFileSync(new URL('fixtures/board/L0.json',import.meta.url)));
+  contract.sources[0].text='Original business instructions';
+  { using db=openKernel(contract,{filename});assert.equal(db.command('post',{id:'guest-2',roles:['guest']},{body:'Private row'}).id,1); }
+  const labels={roles:{guest:'Parcel dispatcher'},commands:{post:'Log sealed parcel'},queries:{feed:'Dispatch feed'},
+    fields:{'message.body':'备注'},entities:{message:'包裹记录'},inputs:{'post.body':'备注'}};
+  startTrial(filename,{contract,html:sample,labels});
+  const before=version(filename);
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || (process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined)});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1280,height:800}});page.setDefaultTimeout(6000);
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const menu=page.locator('#studio-language'),actor=page.getByTestId('kernel-actor');
+  const frame=page.frameLocator('iframe[data-kernel-frame]'),field=frame.locator('input[name=body]').first();
+  const current=page.locator('[data-kernel-current]');
+  await page.goto(`${app.baseUrl}/?project=${project.id}&lang=zh-CN`);
+  await frame.getByText('Private row').waitFor();
+  assert.match(await current.innerText(),/Log sealed parcel/);
+  await actor.selectOption('guest-2');await frame.getByText('Private row').waitFor();
+  await field.fill('Unsent draft');
+  const untouched=await field.elementHandle();
+  assert.equal(calls.length,0);
+  assert.equal(await menu.locator('option[value=translate-zh]').evaluate(e=>e.hidden||e.disabled),false);
+  assert.match(await menu.locator('option[value=translate-zh]').innerText(),/项目用语/);
+  await menu.selectOption('translate-zh');
+  await current.getByText('登记密封包裹',{exact:false}).first().waitFor();
+  assert.match(await actor.locator('option:checked').innerText(),/包裹调度员乙/);
+  assert.equal(await actor.inputValue(),'guest-2');
+  assert.equal(await untouched.inputValue(),'Unsent draft');
+  assert.equal(calls.length,1);
+  assert.deepEqual(calls[0].map(x=>x.text).sort(),['Dispatch feed','Log sealed parcel','Parcel dispatcher']);
+  assert.doesNotMatch(JSON.stringify(messages),/Private row|Original business instructions|Unsent draft|Manual name|guest-2/);
+  await menu.selectOption('translate-zh');await page.locator('#studio-language:enabled').waitFor();
+  assert.equal(calls.length,1);
+  await page.reload();await frame.getByText('Private row').waitFor();await restored(field,'Unsent draft');
+  assert.match(await current.innerText(),/登记密封包裹/);
+  assert.equal(app.store.readProject(project.id).title,'Manual name');
+  await menu.selectOption('en');await page.locator('html[lang=en]').waitFor();await restored(field,'Unsent draft');
+  assert.doesNotMatch(await current.innerText(),/包裹调度员|登记密封包裹/);
+  assert.match(await current.innerText(),/Log sealed parcel/);
+  assert.equal(await actor.locator('option:checked').innerText(),'Parcel dispatcher 2');
+  await menu.selectOption('zh-CN');await page.locator('html[lang=zh-CN]').waitFor();await restored(field,'Unsent draft');
+  assert.match(await current.innerText(),/包裹调度员/);
+  assert.deepEqual(version(filename),before);assert.equal(calls.length,1);assert.deepEqual(errors,[]);
+  const ledger=readdirSync(dir,{recursive:true}).filter(f=>f.endsWith('usage.jsonl')).flatMap(f=>
+    readFileSync(join(dir,f),'utf8').trim().split('\n').map(JSON.parse));
+  assert.deepEqual(ledger.map(({stage,mode,tokens,retry})=>({stage,mode,tokens,retry})),
+    [{stage:'translation',mode:'simulated',tokens:13,retry:0}]);
+});

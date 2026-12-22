@@ -383,6 +383,13 @@ export function createApp(options = {}) {
     configurationPath: offlineDemo ? false : options.localWorkspaceConfig ?? env.AISEP_LOCAL_WORKSPACE_CONFIG});
   const config = resolveModelConfig(env);
   const kernelTrials = new Map();
+  function kernelForProject(pid) {
+    if (!kernelTrials.has(pid)) kernelTrials.set(pid,createKernelTrial(store.projectDir(pid),{
+      authoring: options.kernelAuthoring,
+      modelClient: offlineDemo ? null : injectedModelClient ? modelClient : undefined,
+    }));
+    return kernelTrials.get(pid);
+  }
   const injectedModelClient = Object.prototype.hasOwnProperty.call(options, 'modelClient');
   // 闭环（状态工具 + publish 后自动复验/修复）默认对真实模型开启；
   // 注入 fake modelClient 的测试/嵌入场景默认关闭，避免意外拉起 headless 浏览器。
@@ -4242,11 +4249,7 @@ ${templateGuidance}`;
         ['workbench', 'conversation', 'kernel', 'kernel-frame'].includes(segments[4]) &&
         trialBackend(store.projectDir(requireProject(pid).id)) === 'kernel') {
       const endpoint = segments[4];
-      if (!kernelTrials.has(pid)) kernelTrials.set(pid, createKernelTrial(store.projectDir(pid), {
-        authoring: options.kernelAuthoring,
-        modelClient: offlineDemo ? null : injectedModelClient ? modelClient : undefined,
-      }));
-      const trial = kernelTrials.get(pid);
+      const trial = kernelForProject(pid);
       try {
         if (method === 'GET') {
           if (endpoint === 'workbench') return sendJson(res, 200, trial.view());
@@ -4302,8 +4305,12 @@ ${templateGuidance}`;
           const client={chat:(...args)=>createRequirementsWorkflow({projectDir:directory,projectId:pid,
             requestId:'translate.'+randomUUID(),dataRoot,modelClient,selection:resolveSelection(project.modelSelection??null,modelRegistry),
             limits:options.requirementsWorkflow?.limits??{},mode:options.requirementsWorkflow?.mode??'workflow-v3'}).modelClient.chat(...args)};
+          const kernel=trialBackend(directory)==='kernel' ? kernelForProject(pid) : undefined;
           const result=await translateProjectLabels(directory,{working:body?.working,modelClient:client,signal:controller.signal,
-            read:()=>({trial:readPrototypeTrial(directory),project:requireProject(pid),turns:readRequirementsConversation(directory).turns})});
+            translateTerms:kernel?.translateTerms,
+            read:()=>kernel
+              ? {...kernel.translationBasis(),project:requireProject(pid)}
+              : {trial:readPrototypeTrial(directory),project:requireProject(pid),turns:readRequirementsConversation(directory).turns}});
           return sendJson(res,200,result);
         }catch(error){
           const code=error.code?.startsWith('TRANSLATION_')?error.code:'TRANSLATION_FAILED';

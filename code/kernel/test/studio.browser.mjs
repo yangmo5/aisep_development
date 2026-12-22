@@ -8,7 +8,7 @@ import { createApp } from '../../agent-v1/server/index.mjs';
 import { tempFile } from './database.mjs';
 
 // A small independent view for exercising the sandbox bridge, including capture before a row action.
-const sample = `<html><head></head><body><section data-aisep-command="post"><input name="body"><button id="save">发布</button></section>
+const sample = `<html><head><title>团队留言墙</title></head><body><section data-aisep-command="post"><input name="body"><button id="save">发布</button></section>
 <section data-aisep-command="filter"><input name="body" id="filter"></section>
 <input type="password" id="password"><input type="text" autocomplete="one-time-code" id="otp"><ul></ul><script>
 const field=document.querySelector('input');
@@ -88,6 +88,11 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     assert.match(await receipt.innerText(),/修正业务规则/);
     assert.match(await receipt.innerText(),/规则未对齐.*0\/1/);
     assert.doesNotMatch(await receipt.innerText(),/独立检查通过/);
+    const projectId=new URL(page.url()).searchParams.get('project');
+    assert.equal(app.store.readProject(projectId).titleSource,'prototype');
+    assert.equal(app.store.readProject(projectId).title,'团队留言墙');
+    await page.locator('#studio-project-sidebar').getByText('团队留言墙',{exact:true}).first().waitFor();
+    assert.match(await page.locator('#hci-conversation-log').innerText(),/我想做一个轻量的留言板软件/);
     await receipt.locator('summary').click();
     await iframe.locator('#filter').fill('保留另一组同名字段');
     await iframe.locator('#password').fill('sample-private');

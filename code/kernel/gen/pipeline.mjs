@@ -332,7 +332,7 @@ export async function generateUi({ ask, contract, labels, dir, externDir, inspec
   async function check(html) {
     const observed = await inspect(contract, html, { externDir });
     save(dir, 'ui-check.json', observed);
-    return { html, controls: observed.controls };
+    return { html, controls: observed.controls, ...(observed.title && {title:observed.title}) };
   }
   const result = reuse ? { ...await check(previous.html), attempts: 0 } : await checked({
     ask, stage: 'ui', dir, parse: parseHtml, check,

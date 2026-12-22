@@ -324,7 +324,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           return finish();
         }
         const restyle = presentationOnly || generated.refreshUi;
-        const { html } = await generateUi({ ask, contract, labels, dir, externDir:location, inspect:inspectPage, previous:current,
+        const { html, title } = await generateUi({ ask, contract, labels, dir, externDir:location, inspect:inspectPage, previous:current,
           uiRequested:restyle, request:restyle ? [text,resume?.answer].filter(Boolean).join('\n') : undefined });
         const spec = { contract, extern, html, labels, selection:presentationOnly ? current.selection : selection, verification };
         turn.result.verification = verificationSummary(spec.verification);
@@ -335,6 +335,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           startTrial(pending, spec);
           renameSync(pending, file);
           turn.initial = true;
+          if (title) turn.result.title = title;
           turn.status = 'prototype';
           session = randomUUID();
         } else {

@@ -156,3 +156,13 @@ test('a page with omitted head uses the same base styles, overflow handling and 
   assert.equal(await status.isVisible(),true);
   assert.ok(await tab.locator('main').evaluate(e=>e.scrollWidth<=e.clientWidth));
 });
+
+
+test('the optional project name comes only from a stable authored title, never a sample record or a script change',async t=>{
+  if (!available(t)) return;
+  const title='<title> Inventory &amp;   orders </title>';
+  const named=page.replace('<head>','<head>'+title).replace('const {query}',"document.title='runtime sample'; const {query}");
+  assert.equal((await validateUi(contract,named)).title,'Inventory & orders');
+  assert.equal((await validateUi(contract,page)).title,undefined);
+  assert.equal((await validateUi(contract,page.replace('<head>','<head>'+title+title))).title,undefined);
+});

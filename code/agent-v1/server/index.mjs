@@ -4250,12 +4250,16 @@ ${templateGuidance}`;
       try {
         if (method === 'GET') {
           if (endpoint === 'workbench') return sendJson(res, 200, trial.view());
-          if (endpoint === 'conversation') return sendJson(res, 200, url.searchParams.has('progress')
-            ? trial.progress(url.searchParams.get('progress')) : { turns: trial.turns() });
+          if (endpoint === 'conversation') {
+            if (url.searchParams.has('progress')) return sendJson(res,200,trial.progress(url.searchParams.get('progress')));
+            const project = requireProject(pid);
+            return sendJson(res,200,{turns:trial.turns(),...(project.titleSource==='prototype' && {prototypeTitle:project.title})});
+          }
           if (endpoint === 'kernel-frame') return sendKernelPage(res, 200, ...trial.frame(url.searchParams.get('session')));
         }
         if (method === 'POST' && endpoint === 'conversation') {
           const turn = await trial.submit(await readJsonBody(req));
+          if (turn.initial && turn.result?.title) projectTitleService.onPrototype(pid,turn.result.title);
           store.updateProject(pid, current => ({ ...current, updatedAt: nowIso() }));
           return sendJson(res, 200, { turn });
         }

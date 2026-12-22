@@ -114,6 +114,12 @@ export async function validateUi(contract, html, { externDir, checkCreate = fals
     if (!queries.length) throw new TypeError('Expected at least one query during initialization');
     if (!records) throw new TypeError('Expected data-aisep-entity and data-aisep-id on the same rendered record');
     if (checkCreate) await checkEntry(page, contract, caps);
-    return { queries, commands, records, controls: await buttonNames(page) };
+    // Use the static document title. The live page can include a sample row or
+    // the selected user in document.title after initialization.
+    const title = await page.evaluate(source => {
+      const titles=new DOMParser().parseFromString(source,'text/html').head.querySelectorAll('title');
+      if (titles.length===1) return titles[0].textContent.replace(/\s+/gu,' ').trim();
+    },html);
+    return { queries, commands, records, controls: await buttonNames(page), ...(title && {title}) };
   } finally { await browser.close(); }
 }

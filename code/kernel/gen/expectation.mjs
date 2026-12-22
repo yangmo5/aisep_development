@@ -295,12 +295,28 @@ function hoistSeed(s) {
   return {...s,initial:first.initial,steps:s.steps.slice(1)};
 }
 
-// Legacy transcripts already have a separate correction. Keep both sets of original
-// probes when a misplaced seed was the only syntax defect. The full union still has to
-// validate and pass strict execution, including all earlier negative outcomes.
+// In legacy transcripts a blind retry may rewrite the entire suite. Recover only
+// unambiguous syntax from the first draft. Never consult observed outcomes or
+// change the authored rejection reason, actor, target, or any expected row.
+function legacyProbes(value,diagnostics) {
+  if (!Array.isArray(value?.scenarios) || Object.hasOwn(value,'actors')) return;
+  const original=structuredClone(value);
+  for (const {path} of diagnostics) {
+    if (path.endsWith('.steps[0].initial')) continue;
+    const at=/^\$\.scenarios\[(\d+)\]\.steps\[(\d+)\]\.expect\.status$/u.exec(path);
+    if (!at) return;
+    const step=original.scenarios[at[1]].steps[at[2]], {expect}=step;
+    if (!['invalid','denied'].includes(expect.status) || !denials.includes(expect.code) ||
+        expect.ruleId!==(step.command ?? step.query)) return;
+    expect.status=statusOf(expect.code);
+  }
+  return original.scenarios.map(hoistSeed);
+}
+
+// Both suites must still pass the full parser and strict replay together.
 function retainProbes(first,plan,contract,input) {
   const scenarios=[...plan.scenarios];
-  for (const s of first.scenarios.map(hoistSeed)) {
+  for (const s of first) {
     const other=scenarios.find(o=>o.id===s.id);
     if (other && !isDeepStrictEqual(other,s)) invalid([{path:'$.scenarios',reason:'同一编号的原检查与修正不一致。'}]);
     if (!other) scenarios.push(s);
@@ -337,7 +353,7 @@ async function generate({ ask, dir, contract, input }) {
       if (e.code==='OUTPUT_TRUNCATED') diagnostics=[{path:'$',reason:'上次截断，大幅精简输出。'}];
       else if (raw===undefined || !e.diagnostics) throw e;
       else diagnostics=e.diagnostics;
-      if (!retry && !value?.actors && diagnostics.every(d=>d.path?.endsWith('.steps[0].initial'))) original=value;
+      if (!retry) original=legacyProbes(value,diagnostics);
       failure=e.code==='OUTPUT_TRUNCATED' ? diagnostics[0].reason : String(e);
       save(dir, `expectation-failure-${retry+1}.json`, { failure, diagnostics, previousOutput: raw ?? e.previousOutput });
     }

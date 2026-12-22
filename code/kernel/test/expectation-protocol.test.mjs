@@ -67,6 +67,49 @@ test('a conflicting boundary probe and a role-only control must not drive a chan
   assert.deepEqual(JSON.parse(load(join(dir,'expectation-failure-1.json')).previousOutput),bad);
 });
 
+test('a syntax-only status repair retains parseable probes before a blind full-document rewrite',async t=>{
+  const bad=expanded();
+  bad.scenarios[2].steps[0].expect={status:'invalid',code:'GUARD',ruleId:'create'};
+  const fixed=structuredClone(expanded());
+  fixed.scenarios.pop();
+  const {result,calls}=run(t,subject(),bad,fixed);
+  const {verification}=await result;
+  assert.equal(verification.aligned,true);
+  assert.deepEqual(calls.map(c=>[c.stage,c.retry]),[['expectation',0],['expectation',1]]);
+  assert.deepEqual(verification.passedIds,['readBack','permission','boundary']);
+  assert.deepEqual(verification.scenarios.find(s=>s.id==='boundary').steps[0].expect,refused('GUARD'));
+});
+
+test('a legacy seed and a mismatched refusal envelope keep the original cause and the post-rejection read',async t=>{
+  for (const code of ['TYPE','GUARD']) {
+    const first=expanded(), missing=scenario('missing',{actor,command:'create',input:{},expect:refused(code)},query(actor));
+    const step=missing.steps[0];
+    step.expect.status=code==='TYPE'?'denied':'invalid';
+    missing.steps.unshift({initial:{item:[]}});
+    first.scenarios.push(missing);
+    const {result,calls,revisions,dir}=run(t,subject(),first,compact());
+    const {verification}=await result;
+    assert.equal(verification.aligned,code==='TYPE');
+    assert.equal(revisions.length,code==='TYPE'?0:1);
+    assert.deepEqual(calls[0].data,calls[1].data);
+    assert.deepEqual(JSON.parse(load(join(dir,'expectation-failure-1.json')).previousOutput),first);
+    assert.deepEqual(load(join(dir,'expectations.json')).scenarios.at(-1),{
+      id:'missing',sources:['s1'],initial:{item:[]},steps:[{...step,expect:refused(code)},query(actor)]});
+    assert.equal(load(join(dir,'observations-1.json')).at(-1).steps[0].unchanged,true);
+  }
+});
+
+test('a same-id rewrite cannot replace a normalized rejection or change the input',async t=>{
+  const first=expanded();
+  first.scenarios[2].steps[0].expect.status='invalid';
+  for (const change of [step=>{step.expect=refused('TYPE');},step=>{step.input.qty=-1;}]) {
+    const next=expanded();change(next.scenarios[2].steps[0]);
+    const {result,revisions}=run(t,subject(),first,next);
+    await assert.rejects(result,e=>e.code==='EXPECTATION_INVALID' && /同一编号/.test(e.failure));
+    assert.equal(revisions.length,0);
+  }
+});
+
 test('an actor column is a scalar identifier in expected rows, initial data and inputs',async t=>{
   for (const [mutate,path] of [
     [p=>p.scenarios[0].steps[1].expect.rows=[{...shown,origin:actor}],/第 1 个场景第 2 步.*expect\.rows\[0\]\.origin/],

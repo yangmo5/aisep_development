@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { parseUnique } from '../../parse-unique.mjs';
 
 function validSources(sources) {
   if (!Array.isArray(sources) || sources.length === 0) return false;
@@ -7,7 +8,7 @@ function validSources(sources) {
   for (const source of sources) {
     if (!source || typeof source !== 'object' ||
         typeof source.id !== 'string' || source.id.length === 0 ||
-        typeof source.text !== 'string' || Object.hasOwn(source, 'options') ||
+        typeof source.text !== 'string' || !source.text.trim() || Object.keys(source).length !== 2 ||
         ids.has(source.id) || texts.has(source.text)) return false;
     ids.add(source.id);
     texts.add(source.text);
@@ -15,46 +16,40 @@ function validSources(sources) {
   return true;
 }
 
-/**
- * Maps an archived source id to one or more current source indexes only when
- * the old and current source lists are provably lossless. The only supported
- * historical shape is exact one-to-one sources, optionally plus one archived
- * source whose text is the newline-preserving concatenation of all remaining
- * current sources.
- */
-export function archiveSourceMap(currentSources, archivedSources) {
-  if (!validSources(currentSources) || !validSources(archivedSources)) return null;
-  const current = currentSources.map((source, index) => ({ index, text: source.text }));
-  const used = new Set();
-  const map = new Map();
-
-  for (const archived of archivedSources) {
-    const matches = current.filter(item => !used.has(item.index) && item.text === archived.text);
-    if (matches.length > 1) return null;
-    if (matches.length === 1) {
-      used.add(matches[0].index);
-      map.set(archived.id, [matches[0].index]);
+// Compare in conversation order. Older archives stored the questions first,
+// followed by one joined answer. Only the exact question/answer pairs used by
+// the replay driver can justify interleaving them. Later turns stay one-to-one.
+export function archiveSourceMap(current, archived, pairs) {
+  if (!validSources(current) || !validSources(archived)) return null;
+  const groups = current.map((_,index)=>[index]);
+  if (pairs !== undefined) {
+    if (!Array.isArray(pairs) || !pairs.length || pairs.length > 4) return null;
+    for (const [i,pair] of pairs.entries()) {
+      if (!pair || current[1+2*i]?.text !== pair.question || current[2+2*i]?.text !== pair.answer) return null;
     }
+    groups.splice(1,2*pairs.length,...pairs.map((_,i)=>[1+2*i]),pairs.map((_,i)=>2+2*i));
+  } else if (current.length > archived.length) {
+    // Without a question transcript only one contiguous split is lossless.
+    const start = archived.findIndex((s,i)=>s.text !== current[i].text);
+    if (start < 0) return null;
+    const width = current.length - archived.length + 1;
+    groups.splice(start,width,Array.from({length:width},(_,i)=>start+i));
   }
-
-  const remainingArchived = archivedSources.filter(source => !map.has(source.id));
-  const remainingCurrent = current.filter(item => !used.has(item.index));
-  if (remainingArchived.length === 0) {
-    return remainingCurrent.length === 0 ? map : null;
+  if (groups.length !== archived.length) return null;
+  const map = new Map();
+  for (const [i,source] of archived.entries()) {
+    const indexes=groups[i];
+    if (indexes.map(index=>current[index].text).join('\n') !== source.text) return null;
+    map.set(source.id,indexes);
   }
-  if (remainingArchived.length !== 1 || remainingCurrent.length === 0 ||
-      remainingCurrent.map(item => item.text).join('\n') !== remainingArchived[0].text) return null;
-
-  map.set(remainingArchived[0].id, remainingCurrent.map(item => item.index));
-  return map.size === archivedSources.length &&
-    used.size + remainingCurrent.length === currentSources.length ? map : null;
+  return map;
 }
 
 export function archivePlanForCurrentSources(raw, sourceMap, currentSources) {
   if (!(sourceMap instanceof Map) || !validSources(currentSources)) {
     throw new Error('Invalid archive source mapping');
   }
-  const plan = JSON.parse(raw);
+  const plan = parseUnique(raw);
   if (!plan || typeof plan !== 'object' || !Array.isArray(plan.scenarios)) {
     throw new Error('Invalid archived expectation plan');
   }
@@ -72,6 +67,9 @@ export function archivePlanForCurrentSources(raw, sourceMap, currentSources) {
       seen.add(archivedId);
       const mapped = sourceMap.get(archivedId);
       if (!mapped) throw new Error(`Unknown archived source id: ${archivedId}`);
+      if (!Array.isArray(mapped) || !mapped.length || mapped.some(index=>!Number.isSafeInteger(index))) {
+        throw new Error('Invalid archive source mapping');
+      }
       indexes.push(...mapped);
     }
     indexes.sort((a, b) => a - b);

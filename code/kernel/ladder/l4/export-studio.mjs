@@ -19,6 +19,10 @@ const entries = dir => readFileSync(join(dir,'usage.jsonl'),'utf8').trim().split
 const queue = entries(k6);
 const checks = entries(k9).filter(c=>c.stage==='expectation' && c.level!=='L5');
 const source = JSON.parse(readFileSync(join(k6,'raw/08.txt')));
+const parts = levels[0].answer.split(/(?<=，)/u);
+const questions = JSON.parse(readFileSync(join(k6,queue[0].output))).decisions;
+assert.equal(questions.length,parts.length);
+const pairs = questions.map(({text},i)=>({question:text,answer:parts[i]}));
 const report = { mode:'K6 live-2 + K9 independent-2 archive', modelCalls:0, automaticConfirmation:true,
   versions:[], previewDisabled:[], archiveSourceAdaptations:[] };
 
@@ -36,10 +40,11 @@ const app = createApp({ dataRoot, engine:'v2', newTrialBackend:'kernel', loadEnv
       else {
         const actualRest=structuredClone(input), archivedRest=structuredClone(archivedInput);
         delete actualRest.sources; delete archivedRest.sources;
-        const sourceMap=archiveSourceMap(input.sources, archivedInput.sources);
+        const sourceMap=archiveSourceMap(input.sources, archivedInput.sources, pairs);
         if (!sourceMap || !sameSourcePayload(actualRest, archivedRest)) assert.deepEqual(input, archivedInput);
         report.archiveSourceAdaptations.push({level:next.level, currentSources:input.sources.length,
-          archivedSources:archivedInput.sources.length});
+          archivedSources:archivedInput.sources.length,
+          mapping:Object.fromEntries([...sourceMap].map(([id,indexes])=>[id,indexes.map(i=>input.sources[i].id)]))});
         const path=join(next.dir,next.output);
         content=archivePlanForCurrentSources(readFileSync(path,'utf8'), sourceMap, input.sources);
       }
@@ -84,7 +89,6 @@ try {
   const card=page.locator('.studio-clarification:visible');
   await card.waitFor();
   assert.ok(await open.isDisabled());
-  const parts = levels[0].answer.split(/(?<=，)/u);
   for (const [i,part] of parts.entries()) {
     const field=card.locator('fieldset:visible');
     await field.locator('[data-option-id="__other__"]').check();

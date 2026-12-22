@@ -163,6 +163,28 @@ test('a real archived model output catches the missing L2 author rule by replay 
 });
 
 
+test('K9 archived syntax retry preserves all 110 independent steps including the original TYPE refusal',async t=>{
+  const base=new URL('../../../proposal/evidence/2026-12-21-K9/',import.meta.url);
+  const data=path=>load(new URL(path,base));
+  const original=data('live/raw/12.txt'),retry=data('syntax/raw/01.txt');
+  const input=data('live/L2/expectation-input.json');
+  const opts=simulation(t,data('live/raw/11.txt'),original,retry);
+  const {verification}=await generateContract({...opts,text:input.sources.at(-1).text,sources:input.sources.slice(0,-1),
+    previous:{contract:data('live/L1/contract.json'),extern:{}}});
+  assert.deepEqual(opts.calls[1].data,input);
+  assert.deepEqual(opts.calls[2].data,input);
+  assert.deepEqual(opts.log().map(c=>[c.stage,c.retry]),[['contract',0],['expectation',0],['expectation',1]]);
+  assert.equal(verification.aligned,true);
+  assert.equal(verification.strictAligned,undefined);
+  const before=original.scenarios[5].steps[0].expect;
+  assert.deepEqual(before,{status:'denied',code:'TYPE',ruleId:'postMessage'});
+  before.status='invalid';
+  const merged=load(join(opts.dir,'expectations.json')).scenarios;
+  assert.deepEqual(merged,[...retry.scenarios,...original.scenarios]);
+  assert.equal(merged.flatMap(s=>s.steps).length,110);
+  assert.equal(verification.passedIds.length,22);
+});
+
 test('a permutation is diagnosed without granting a pass or disclosing the candidate order to the independent check',async t=>{
   const c=fixture();
   const otherPost={...post,input:{body:'另一条'},expect:{status:'ok',id:2}};

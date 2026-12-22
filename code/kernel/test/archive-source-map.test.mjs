@@ -80,3 +80,35 @@ test('fails closed on unknown, duplicate or multiply mapped archived ids', () =>
     JSON.stringify({ scenarios: [{ sources: 'old-request' }] }), map, current,
   ), /sources/);
 });
+
+const sources = texts => texts.map((text, i) => ({id:`s${i+1}`, text}));
+const pairs = [{question:'who?', answer:'owner'}, {question:'when?', answer:'after a review'}];
+const then = sources(['request','who?','when?','owner\nafter a review','follow-up','revision']);
+const now = sources(['request','who?','owner','when?','after a review','follow-up','revision']);
+
+test('a grouped reply maps only to the answers of the recorded questions, keeping later revisions in order',()=>{
+  const map=archiveSourceMap(now,then,pairs);
+  assert.deepEqual([...map],[['s1',[0]],['s2',[1]],['s3',[3]],['s4',[2,4]],['s5',[5]],['s6',[6]]]);
+  const raw=JSON.stringify({scenarios:[{id:'one',sources:['s4','s6']}]});
+  assert.deepEqual(JSON.parse(archivePlanForCurrentSources(raw,map,now)).scenarios[0].sources,['s3','s5','s7']);
+});
+
+test('matching the same bag of words cannot validate changed question order, answers, or later feedback',()=>{
+  const swap=(list,a,b)=>{const copy=structuredClone(list);[copy[a].text,copy[b].text]=[copy[b].text,copy[a].text];return copy;};
+  for (const [actual,old,context] of [
+    [now,swap(now,5,6)], [now,then], [now,swap(then,1,2),pairs], [swap(now,5,6),then,pairs],
+    [swap(now,1,3),then,pairs], [now,then,pairs.slice(0,1)], [now,then,[...pairs].reverse()],
+    [now,sources(['request','who?','owner\nwhen?\nafter a review','follow-up','revision']),pairs],
+    [now,sources(['request','who?','when?','owner\nafter a review\nfollow-up','revision']),pairs],
+    [now,then.map((s,i)=>i===3?{...s,extra:'changed'}:s),pairs],
+  ]) assert.equal(archiveSourceMap(actual,old,context),null);
+});
+
+test('remapping a plan cannot silently remove duplicate JSON keys or accept invalid source indexes',()=>{
+  const map=archiveSourceMap(current,archived);
+  assert.throws(()=>archivePlanForCurrentSources('{"scenarios":[{"sources":["bad"],"sources":["old-request"]}]}',map,current),/Duplicate/);
+  for (const indexes of [[],['0'],[-1],[1,1],[3]]) {
+    const raw=JSON.stringify({scenarios:[{sources:['a']}]});
+    assert.throws(()=>archivePlanForCurrentSources(raw,new Map([['a',indexes]]),current),/mapping/);
+  }
+});

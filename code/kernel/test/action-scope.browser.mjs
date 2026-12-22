@@ -433,3 +433,75 @@ check('enum echo rejects partial inline words, split numbers and contradictory p
     await assert.rejects(enumEcho(t,markup).run(),/Phase|Quantity/i,markup);
   }
 });
+
+check('a complete labelled row matches by the exact business field, including explicit quantity units',async t=>{
+  for(const line of ['Phase: First step · Quantity: 7 packs','Quantity：7 · Phase：First step']) {
+    assert.equal((await enumEcho(t,line).run()).visible,true);
+  }
+  const direct=enumEcho(t,'阶段：open · 数量：7 件',{
+    input:{阶段:'open',数量:7},aliases:{阶段:'phase',数量:'qty'},enums:{},say:'数量（整数，1 到 9 件）',
+  });
+  assert.equal((await direct.run()).visible,true);
+});
+
+check('a labelled value cannot use a different column, partial word, hidden label or unrelated unit',async t=>{
+  for (const line of ['Other: First step · Quantity: 7','Phase: First steps · Quantity: 7',
+    'Phase: Last step · Quantity: 7<br>Phase: First step · Quantity: 7',
+    'Phase: First step · Quantity: 8 · Total: 7','Phase: First step · Quantity: 7 coins',
+    'Phase: First step · Quantity: 7 packs<span>0</span>',
+    'Phase: First step · Quantity: 7 · Quantity: 9',
+    '<span class="transparent">Phase: First step · Quantity: 7</span>',
+    '<button>Phase: First step · Quantity: 7</button>',
+    '<span data-aisep-field="other">Phase: First step · Quantity: 7</span>',
+    'First step · 7<br>Phase: Last step · Quantity: 8',
+    '<span hidden>Phase: First step · Quantity: 7</span><span>7</span>',
+    '<span data-aisep-field="phase">Last step</span><br>Phase: First step · Quantity: 7']) {
+    // The prototype only permits stylesheet blocks, so an inline style would leave this text visible.
+    await assert.rejects(enumEcho(t,line,{other:'<style>.transparent{opacity:0}</style>'}).run(),/Phase|Quantity/i,line);
+  }
+});
+
+check('a labelled count takes precedence over a coincidental matching number in another field',async t=>{
+  const page=scenario(t,{aliases:{Quantity:'qty'},input:{Quantity:7},
+    after:`await aisep.query('own'); draw('Quantity: 8 · Other: 7');`});
+  await assert.rejects(page.run(),/visible.*Quantity/i);
+});
+
+check('a labelled quantity must belong to the stated range and use the unit for the exact field',async t=>{
+  for(const say of ['Quantity (10 to 17 packs)', 'Shipment Quantity (1 to 9 packs)',
+    'Quantity (1 to 9 crates). Cost (1 to 9 packs)', 'Quantity (1 to 9 packs), Quantity (2 to 9 crates)']) {
+    await assert.rejects(enumEcho(t,'Phase: First step · Quantity: 7 packs',{say}).run(),/Quantity/i,say);
+  }
+});
+
+check('labelled measurements read explicit unit and interval clauses without borrowing other constraints',async t=>{
+  const options={input:{数量:7},aliases:{数量:'qty'},after:`await aisep.query('own'); draw('数量：7 件');`};
+  for (const say of ['填写数量（整数件，1 到 9 件，名称不能为空）','数量（正整数件，说明可不填）']) {
+    assert.equal((await scenario(t,{...options,say}).run()).visible,true,say);
+  }
+  for (const say of ['数量（整数件，8 到 9 件，名称不能为空）','数量（正整数箱，1 到 9 件）','数量（正整数，另有 7 件）']) {
+    await assert.rejects(scenario(t,{...options,say}).run(),/visible.*数量/i,say);
+  }
+  assert.ok((await enumEcho(t,'Phase: First step · Quantity: 7 packs',{say:'Enter “Quantity” (integer, 1 to 9 packs, required).'}).run()).visible);
+});
+
+check('a numeric echo cannot borrow another explicit label when its own field is missing',async t=>{
+  for(const text of ['Total: 7','Total：7 · Price：9','Total: 7 packs']) {
+    const page=scenario(t,{aliases:{Quantity:'qty'},input:{Quantity:7},after:`await aisep.query('own'); draw('${text}');`});
+    await assert.rejects(page.run(),/visible.*Quantity/i,text);
+  }
+});
+
+check('separate status tags and explicit wide-space columns do not hide a complete labelled value',async t=>{
+  const page=markup=>scenario(t,{aliases:{Quantity:'qty'},input:{Quantity:7},say:'Quantity (1 to 9 packs)',
+    after:`await aisep.query('own'); const p=draw('');p.innerHTML=${JSON.stringify(markup)};`});
+  for(const text of ['<span class="tag">Open</span> <span>Quantity: 7</span>',
+    '<span>Quantity: 7 packs</span> <span class="tag">Waiting</span>',
+    'Quantity: 7 packs　Type: Normal　Total: 9']) {
+    assert.ok((await page(text).run()).visible,text);
+  }
+  for(const text of ['Quantity: 7　Total: 9　Quantity: 8','Quantity: 7　0','<span>Quantity: 7</span><span class="tag">0</span>',
+    '<span>Quantity: 7</span> <span>coins</span>','<span>Shipment</span> <span>Quantity: 7</span>']) {
+    await assert.rejects(page(text).run(),/visible.*Quantity/i,text);
+  }
+});

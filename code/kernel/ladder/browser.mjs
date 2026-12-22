@@ -89,7 +89,10 @@ function visibleValuePresent(texts,value) {
   // Numbers and booleans commonly sit beside a label. Token comparison avoids
   // accepting 1 as evidence for 10 while keeping punctuation around a value legal.
   if (typeof value==='number' || typeof value==='boolean') {
-    const tokens=texts.flatMap(text=>normalizedText(text).split(/[\s,;:：，；()[\]{}]+/u).filter(Boolean));
+    // Explicit labels are checked separately. Never take a number from a different label.
+    const tokens=texts.flatMap(text=>normalizedText(text).split(' · '))
+      .filter(part=>!/^\D[^:：=]*[:：=]/u.test(part))
+      .flatMap(part=>part.split(/[\s,;:：，；()[\]{}]+/u).filter(Boolean));
     return tokens.includes(expected);
   }
   return false;
@@ -200,7 +203,7 @@ async function checkRenderedRows(frame,entity,rows,id,visible) {
 }
 
 function renderedValues(element) {
-  const fields=Object.create(null), unmarked=[];
+  const fields=Object.create(null), unmarked=[], badges=[];
   for (const node of element.querySelectorAll('[data-aisep-field]')) fields[node.dataset.aisepField]=[];
   const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
   const range=document.createRange();
@@ -212,11 +215,12 @@ function renderedValues(element) {
     range.selectNodeContents(node);
     const {width,height}=range.getBoundingClientRect();
     if (!width || !height || /^rgba\(.*?, 0\)$/u.test(getComputedStyle(parent).color)) continue;
+    if (parent.matches('.tag,[role=status]') && parent.childNodes.length===1) badges.push(node.nodeValue);
     const field=parent.closest('[data-aisep-field]');
     if (field && element.contains(field)) (fields[field.dataset.aisepField]??=[]).push(node.nodeValue);
     else unmarked.push(node.nodeValue);
   }
-  return {fields,unmarked,lines:element.innerText.split('\n')};
+  return {fields,unmarked,badges,lines:element.innerText.split('\n')};
 }
 
 // Only the frozen field description can justify a unit. A matching number
@@ -230,6 +234,49 @@ function quantitySegment(text,name,value,say) {
   return notes.length===1 && ` ${notes[0][1].trim()}`.endsWith(` ${text}`);
 }
 
+// A labelled quantity can fall anywhere within an explicitly stated range.
+// A reused view can still display the original unit after a rule-only edit.
+function labelledQuantity(actual,name,value,requests) {
+  const [number,unit,...extra]=actual.split(' ');
+  if (number!==String(value) || extra.length || !unit || !/^\p{L}+$/u.test(unit)) return false;
+  const field=RegExp.escape(normalizedText(name));
+  const prefix=/^[a-z]/iu.test(name) ? '(?:^|[^a-zA-Z0-9_\\s]\\s*)' : '(?<!\\w)';
+  const term=`(?:${prefix}${field}|“${field}”|"${field}")`;
+  const pattern=new RegExp(`${term}\\s*[（(]([^()（）]+)[）)]`,'gu');
+  const notes=requests.flatMap(text=>[...normalizedText(text ?? '').matchAll(pattern)].map(m=>m[1].trim()));
+  if (notes.length!==1) return false;
+  if (notes[0]===actual) return true;
+  // Only a full range or the unit immediately attached to the numeric type
+  // is evidence. Additional conditions must not hide a conflicting bound.
+  let found=false;
+  for (const clause of notes[0].split(/\s*[,，;；]\s*/u)) {
+    const range=/^(\d+)\s*(?:to|到|至|[-–~])\s*(\d+)\s+(\p{L}+)$/u.exec(clause);
+    const type=/^(?:正?整数|(?:positive )?integer in )\s*(\p{L}+)$/u.exec(clause);
+    if (range && (range[3]!==unit || Number(range[1])>value || value>Number(range[2]))) return false;
+    if (type && type[1]!==unit) return false;
+    if (range || type) found=true;
+  }
+  return found;
+}
+
+// Only a complete visible text node from this field can supply evidence. The
+// rendered line is a boundary check, never a source of text from other nodes.
+function labelledValue(texts,lines,name,value,requests) {
+  const label=normalizedText(name), expected=normalizedText(value);
+  let found=false;
+  for (const raw of texts) {
+    // Split an ideographic column gap only when another explicit label follows.
+    for (const segment of raw.split(/\s+·\s+|\u3000(?=[^:：=\s]+[:：=])/u).map(normalizedText)) {
+      const pair=/^([^:：=]+?)\s*[:：=]\s*(.*)$/u.exec(segment);
+      if (!pair || pair[1]!==label) continue;
+      if (!lines.has(normalizedText(raw))) return false;
+      if (pair[2]!==expected && !(Number.isSafeInteger(value) && labelledQuantity(pair[2],name,value,requests))) return false;
+      found=true;
+    }
+  }
+  return found || undefined;
+}
+
 function enumPair(texts,lines,label,name,value,say) {
   // A DOM node boundary alone need not separate words or numbers on screen.
   // Require the same complete line, with no competing quantity for this label.
@@ -239,7 +286,7 @@ function enumPair(texts,lines,label,name,value,say) {
   return parts.length===2 && quantitySegment(parts[0]===label ? parts[1] : parts[0],name,value,say);
 }
 
-async function checkEcho(row,created,{entity,queries,binding,level,contract,expected}) {
+async function checkEcho(row,created,{entity,queries,binding,level,contract,expected,priorView}) {
   const {input={},do:action}=level.browser;
   const {inputs}=binding.actions[action];
   const columns=contract.entities.find(e=>e.id===entity).fields;
@@ -249,7 +296,15 @@ async function checkEcho(row,created,{entity,queries,binding,level,contract,expe
   // readable fields. Never infer a match between unrelated inputs and columns.
   const names=new Set([...required,...Object.keys(input).filter(name=>Object.hasOwn(projection,name) && Object.hasOwn(created,name))]);
   if (!names.size) return;
-  const {fields,unmarked,lines}=await row.evaluate(renderedValues);
+  const {fields,unmarked,lines,badges}=await row.evaluate(renderedValues);
+  // The shared status component can sit beside a labelled field. A separate,
+  // visible badge and a space are both required to establish that boundary.
+  const bounded=new Set(lines.map(normalizedText));
+  for (const line of [...bounded]) for (const badge of badges.map(normalizedText)) {
+    if (!badge) continue;
+    if (line.startsWith(badge+' ')) bounded.add(line.slice(badge.length+1));
+    if (line.endsWith(' '+badge)) bounded.add(line.slice(0,-badge.length-1));
+  }
   const display=new Map();
   const terms=Object.keys(input);
   const quantity=terms.length===2 && terms.find(name=>Number.isSafeInteger(input[name]) &&
@@ -283,12 +338,16 @@ async function checkEcho(row,created,{entity,queries,binding,level,contract,expe
     [...display.values()].every(v=>v!=null && normalizedText(v)) &&
     unmarked.some(t=>normalizedText(t)===[...display.values()].map(normalizedText).join(' '));
   for (const [name,echo] of display) {
-    const texts=fields[projection[name]] ?? fields[name] ?? unmarked;
-    assert.ok(combined || paired===name || visibleValuePresent(texts,echo),`Visible record does not show ${name}`);
+    const fieldTexts=fields[projection[name]] ?? fields[name];
+    const texts=fieldTexts ?? unmarked;
+    const requests=[level.say];
+    if (priorView?.queries.some(q=>q.entity===entity && q.fields[name]===projection[name])) requests.push(priorView.say);
+    const labelled=labelledValue(texts,bounded,name,echo,requests);
+    assert.ok(labelled ?? (combined || paired===name || visibleValuePresent(texts,echo)),`Visible record does not show ${name}`);
   }
 }
 
-export async function desktop({ dir, level, contract, uiFile, externDir, binding, trial, browserNow, now, timezoneId }) {
+export async function desktop({ dir, level, contract, uiFile, externDir, binding, trial, browserNow, now, timezoneId, priorView }) {
   const { chromium } = createRequire(import.meta.url)('playwright');
   const executablePath = process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined);
   const browser = await chromium.launch({ headless: true, executablePath });
@@ -384,7 +443,7 @@ export async function desktop({ dir, level, contract, uiFile, externDir, binding
     await checkRenderedRows(uiFrame,entity,actual.rows,result.id,visible);
     if (visible) {
       const row=frame.locator(`[data-aisep-entity="${entity}"][data-aisep-id="${result.id}"]`);
-      await checkEcho(row,created,{entity,queries,binding,level,contract,expected});
+      await checkEcho(row,created,{entity,queries,binding,level,contract,expected,priorView});
     }
     pageReads.checkWrites();
     assert.deepEqual(errors, []);

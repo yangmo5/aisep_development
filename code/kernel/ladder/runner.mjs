@@ -63,6 +63,7 @@ export async function runLadder({ out, suite, to, levels:frozen, client, smoke =
       if ((change || strict) && detail.checks.passed !== detail.checks.total) fail('CHECK_FAILED');
       if (change?.trial) context.trial = change.trial;
       layer='browser';
+      if (prior && ui.attempts===0) context.priorView={say:prior.level.say,queries:prior.binding.queries};
       try { detail.browser = await smoke(context); }
       catch (e) { detail.browser = { passed: false, reason: String(e).slice(0, 600) }; }
       if (detail.checks.passed !== detail.checks.total) fail('CHECK_FAILED');

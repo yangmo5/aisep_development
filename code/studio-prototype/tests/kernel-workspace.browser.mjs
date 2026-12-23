@@ -11,6 +11,7 @@ import { studioKernel } from '../local/kernel-service.mjs'
 import { trialPeople } from '../src/trial-people.mjs'
 import { startTrial } from '../../kernel/gen/change.mjs'
 import { verifyExpectations } from '../../kernel/gen/expectation.mjs'
+import { aimAt } from '../../kernel/ladder/browser.mjs'
 import { openKernel } from '../../kernel/runtime/runtime.mjs'
 import { expenseChecks as checks, expenseDesign as design, expenseLabels as labels, expenseTurns } from './fixtures/record-replay/expense.mjs'
 
@@ -217,6 +218,8 @@ async function submitClaim(page, reason, amount) {
     await submit.waitFor()
     await reasonInput.fill(reason)
     await amountInput.fill(String(amount))
+    // The first read can finish before Chrome delivers pointer events inside the sandbox.
+    await aimAt(submit)
     assert.equal(await reasonInput.inputValue(), reason)
     assert.equal(await amountInput.inputValue(), String(amount))
     const [response] = await Promise.all([

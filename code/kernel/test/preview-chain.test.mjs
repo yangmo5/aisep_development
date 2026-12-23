@@ -11,9 +11,9 @@ import { openKernel } from '../runtime/runtime.mjs';
 import { tempFile } from './database.mjs';
 import { currentCard } from '../../studio-prototype/src/kernel-client.mjs';
 
-const archive = new URL('../../../proposal/evidence/2026-12-23-intent-ui/studio/expense/requests/97b82c3a-bf2c-469c-b4ff-b006c5e6f815/', import.meta.url);
-const original = JSON.parse(readFileSync(new URL('snapshot/contract.json',archive),'utf8'));
-const originalHtml = readFileSync(new URL('generation/ui/index.html',archive),'utf8');
+const expenseFixture = new URL('./fixtures/preview-replay/expense/', import.meta.url);
+const original = JSON.parse(readFileSync(new URL('contract.json', expenseFixture), 'utf8'));
+const originalHtml = readFileSync(new URL('index.html', expenseFixture), 'utf8');
 const layout = originalHtml.replace('<style>', '<style>\n#amount{font-size:2rem} #submitOp{display:grid;grid-template-columns:1fr auto}');
 const withNote = html => html.replace('<button id="submitBtn"',
   '<label>备注<input name="memo" data-aisep-input="memo"></label><button id="submitBtn"');
@@ -215,11 +215,6 @@ function queueUnverifiedChange(target, settings, text, answer) {
 function assertHttpError(result, error) {
   assert.equal(result.status,409,JSON.stringify(result.data));
   assert.equal(result.data.error,error);
-}
-
-const liveArchive = new URL('../../../proposal/evidence/2026-12-23-workspace/live/',import.meta.url);
-function archivedRequest(name) {
-  return JSON.parse(readFileSync(new URL(`${name}.request.json`,liveArchive),'utf8'));
 }
 
 function replyTo(card) {
@@ -526,7 +521,7 @@ test('the Studio HTTP route accepts a preview request, rejects an expired one, a
 
 test('HTTP keeps an unverified change as a durable delivery block until exact retry or explicit withdrawal',async t=>{
   const p=await setupExpenseHttp(t);
-  const note=archivedRequest('note'), future=archivedRequest('future');
+  const { note, future } = JSON.parse(readFileSync(new URL('requests.json', expenseFixture), 'utf8'));
   const pendingIds=async()=> (await p.view()).unimplemented.map(item=>item.requestId);
   const submit=(request, extra)=>p.change(request.requestId,request.text,extra);
   const addClaim=(reason)=>p.action('command',{actor:'colleague-1',id:'submitClaim',input:{reason,amount:300}});

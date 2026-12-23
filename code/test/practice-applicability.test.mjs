@@ -145,7 +145,7 @@ test('recheck active guidance on the installed inputs without reselecting, chang
   const space = {events: [event], sources: [{kind: 'user_stated', text: request}, {kind: 'knowledge', text: '全部按积分计价'}],
     base: {model: {actions: [{inputFields: [{id: 'add.f1', name: '价格', valueType: {kind: 'integer', unit: 'cent'}}]}]}}};
   const active = s => installedPractices(dir, s, {projectId: 'demo', legacy: true}).map(p => `${p.id}@${p.version}`);
-  assert.deepEqual(active(space), ['form-errors@1.0.0', 'money-boundaries@2.1.0']);
+  assert.deepEqual(active(space), ['form-errors@1.0.0', 'money-boundaries@2.2.0']);
   const changed = {...space, sources: [...space.sources, {kind: 'feedback', text: '改用积分计价。'}]};
   assert.deepEqual(active(changed), ['form-errors@1.0.0']);
   assert.deepEqual(installedPracticeEntries(dir, changed, 'demo'), [old]);
@@ -180,9 +180,9 @@ test('off, 1.0.0, active guidance and opposite requirements stay independent of 
   for (const [text, field, entries, expected, raw, value] of [
     [request, {label: '价格', kind: 'money'}, [], [], '36.50', 3650],
     [request, {label: '价格', kind: 'money'}, [old], ['form-errors@1.0.0'], '36.50', 3650],
-    [request, {label: '价格', kind: 'money'}, practiceEntries(request), ['form-errors@2.1.0', 'money-boundaries@2.1.0'], '36.50', 3650],
-    ['登记作品名和价格说明。', {label: '价格说明', kind: 'text'}, null, ['form-errors@2.1.0'], '面议', '面议'],
-    ['登记作品名和单价，按积分计价。', {label: '单价', kind: 'integer'}, null, ['form-errors@2.1.0'], '36', 36],
+    [request, {label: '价格', kind: 'money'}, practiceEntries(request), ['form-errors@2.2.0', 'money-boundaries@2.2.0'], '36.50', 3650],
+    ['登记作品名和价格说明。', {label: '价格说明', kind: 'text'}, null, ['form-errors@2.2.0'], '面议', '面议'],
+    ['登记作品名和单价，按积分计价。', {label: '单价', kind: 'integer'}, null, ['form-errors@2.2.0'], '36', 36],
   ]) {
     const plan = normalizeCollection(collection(field), text);
     assert.equal(plan.fields[1].kind, field.kind);
@@ -259,7 +259,7 @@ test('previewing 1.2.0 reports affected pins without publishing or changing the 
   assert.ok(fs.existsSync(new URL('1.2.0.json', library)), 'Missing review edition');
   const draft = readEdition('1.2.0');
   const impact = practiceImpact(root, draft);
-  assert.deepEqual([impact.current, impact.proposed], ['2.1.0', '1.2.0']);
+  assert.deepEqual([impact.current, impact.proposed], ['2.2.0', '1.2.0']);
   assert.deepEqual(impact.projects.map(p => [p.id, p.status]), [['demo', 'review']]);
   assert.deepEqual(impact.projects[0].pins.map(pin => pin.id).sort(), ['form-errors', 'money-boundaries']);
   assert.ok(impact.projects[0].pins.every(pin=>pin.fields.includes('guidance')&&pin.fields.includes('exceptions')));
@@ -279,7 +279,7 @@ test('previewing 1.2.0 reports affected pins without publishing or changing the 
   }
   assert.equal(readEdition('manifest').editions['1.2.0'], undefined);
   assert.deepEqual(installedPracticeEntries(dir, space, 'demo'), before);
-  assert.ok(practiceEntries(request).every(p => p.version === '2.1.0'));
+  assert.ok(practiceEntries(request).every(p => p.version === '2.2.0'));
 });
 
 test('price qualifiers refer to the value, not to nearby notes, optional payments or reward balances', () => {

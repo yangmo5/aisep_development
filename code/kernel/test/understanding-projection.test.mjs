@@ -353,6 +353,18 @@ test('insert defaults are outcomes, absent fields in an update are left alone, a
   assert.match(english[1].condition,/open.*yes.*and.*status/);
 });
 
+test('completed state labels express a negative result without rewriting short adjectives',()=>{
+  const spec=specimen(), command=spec.contract.commands[0];
+  spec.contract.entities[0].fields.push({id:'done',type:'boolean'});
+  command.effects[0].set.done=false;
+  spec.labels={...labels,fields:{...labels.fields,'entry.done':'已归还'}};
+  assert.match(ruleRows(spec)[0].result,/未归还/);
+  command.effects[0].set.done=true;
+  assert.match(ruleRows(spec)[0].result,/已归还/);
+  spec.labels.fields['entry.done']='已知';
+  assert.match(ruleRows(spec)[0].result,/已知 是/);
+});
+
 test('boolean choices and nested comparisons are displayed in business language',()=>{
   const spec=specimen();
   spec.contract.queries[0].where=['and',['in',['actor.hasRole','writer'],true,false],
@@ -549,6 +561,15 @@ test('a unique unnamed query does not repeat the operation id and a state transi
   cmd.guard[0]='or';
   const alternative=understanding(spec,zh);
   assert.match(alternative.visible,/进度为无效（B）.*进度为有效 或 数量不超过25/);
+});
+
+test('a legacy write rule separates its precondition from the resulting write',t=>{
+  dom(t);
+  const panel=understanding(specimen(),zh);
+  const write=panel.querySelectorAll('button').find(button=>button.visible.includes('登记') && button.visible.includes('操作结果'));
+  assert.ok(write);
+  assert.match(write.visible,/须满足.*合计.*不超过42.*操作结果.*新增登记项/);
+  assert.doesNotMatch(write.visible,/操作结果.*须满足/);
 });
 
 test('when display names coincide, changed assignments identify both input ids in the disclosure only',t=>{
@@ -927,4 +948,120 @@ test('rule evidence is opt-in, role-specific and claims only observable results'
   const noReads=understanding(spec,en);
   noReads.all.find(e=>e.tagName==='button').listeners.click();
   assert.match(noReads.visible,/No matching independent check/);
+});
+
+function describedSpec() {
+  const spec=specimen();
+  spec.design={goal:'便于跟踪已登记的用量。',layout:'两栏说明',visual:'视觉说明',
+    tasks:[{role:'writer',task:'登记用量并回看进度',commands:['add'],queries:['mine']}],
+    flow:[{role:'writer',step:'记录用量',command:'add'},{role:'writer',step:'核对进度',query:'mine'}]};
+  spec.verification={aligned:true,total:2,passed:2,actions:[{group:'queries',id:'mine',role:'writer',visible:1}]};
+  return spec;
+}
+
+test('a product brief opens the exact current rule, with sources and measured evidence before voluntary location',t=>{
+  const doc=dom(t),log=doc.add('div'), spec=describedSpec(), found=[];
+  spec.contract.queries[0].roles=['observer','writer'];
+  const kernel={current:spec,history:[],session:'same'};
+  const locate=ref=>found.push(ref);
+  renderKernelSummary(log,kernel,zh,locate);
+  const panel=log.querySelector('[data-kernel-current]');
+  assert.match(panel.visible,/跟踪已登记的用量.*撰写人.*登记用量并回看进度.*记录用量.*核对进度/);
+  assert.doesNotMatch(panel.visible,/视觉说明|两栏说明|合计|只看有效|读到记录|已确认/);
+  assert.equal(panel.querySelectorAll('[data-kernel-locate]').length,3);
+  const flow=panel.all.find(e=>e.tagName==='button'&&e.textContent.includes('核对进度'));
+  assert.equal(flow.type,'button');
+  flow.listeners.click();
+  assert.match(panel.visible,/读到记录 1 次.*只看有效/);
+  assert.equal(panel.all.filter(e=>e.attributes['aria-expanded']==='true').length,1);
+  assert.deepEqual(found,[]);
+  const chosen=panel.querySelectorAll('[data-kernel-locate]').find(e=>e.parent.children[0].attributes['aria-expanded']==='true');
+  chosen.listeners.click();
+  assert.deepEqual(found,[{group:'queries',id:'mine',role:'writer'}]);
+  panel.all.find(e=>e.tagName==='button'&&e.textContent.includes('登记用量并回看进度')).listeners.click();
+  assert.match(panel.visible,/合计.*42/);
+  assert.equal(found.length,1);
+  assert.equal(ruleRows(spec).length,3);
+  const enPanel=understanding(spec,en);
+  assert.doesNotMatch(enPanel.visible,/跟踪|登记用量|核对进度/);
+  assert.match(enPanel.visible,/writer.*add/i);
+});
+
+test('brief changes remain paired with their version and actual changed limits, with read-only history and safe fallback',t=>{
+  const doc=dom(t),log=doc.add('div'), current=describedSpec(), preview=describedSpec();
+  preview.design.goal='按新上限填写。';
+  preview.contract.commands[0].input[0].max=9;
+  preview.changes=diffRules(current,preview);
+  const kernel={current,preview,session:'draft',history:[]}, live=()=>log.querySelector('[data-kernel-current]');
+  renderKernelSummary(log,kernel,zh,()=>{});
+  assert.match(live().visible,/预览.*新上限.*本次改变.*12.*9/);
+  assert.doesNotMatch(live().visible,/跟踪已登记/);
+  const old=log.querySelector('[data-kernel-history]');
+  assert.match(old.textContent,/跟踪已登记/);
+  assert.equal(old.querySelectorAll('[data-kernel-locate]').length,0);
+  assert.equal(old.open,false);
+  preview.design.flow[0].role='observer';
+  renderKernelSummary(log,kernel,zh,()=>{});
+  assert.doesNotMatch(live().textContent,/新上限|核对进度/);
+  assert.match(live().visible,/本次改变.*12.*9/);
+  delete kernel.preview;
+  renderKernelSummary(log,kernel,zh,()=>{});
+  assert.match(live().visible,/跟踪已登记/);
+  delete current.design;
+  renderKernelSummary(log,kernel,zh,()=>{});
+  assert.match(live().visible,/撰写人.*登记.*合计/);
+  assert.doesNotMatch(live().textContent,/跟踪已登记/);
+});
+
+test('personal pronouns do not turn into synthetic role names when choosing an identity',async()=>{
+  const {trialIdentity}=await import('../../agent-v1/ui/studio/kernel-trial.js');
+  assert.equal(trialIdentity('你','user-1',true),'用户 1');
+  assert.equal(trialIdentity('我','user-2',true),'用户 2');
+  assert.equal(trialIdentity('撰写人','writer-1',true),'撰写人甲');
+  assert.equal(trialIdentity('撰写人','writer-2',true),'撰写人乙');
+  assert.equal(trialIdentity('you','user-2',false),'User 2');
+  assert.equal(trialIdentity('writer','writer-1',false),'writer 1');
+});
+
+test('a role missing from an otherwise valid brief still has its real action, and switching highlights without opening anything',async t=>{
+  const doc=dom(t),log=doc.add('div'),picker=doc.add('select'),spec=describedSpec();
+  picker.dataset.testid='kernel-actor';picker.value='writer-1';
+  spec.contract.queries[0].roles=['writer','observer'];
+  const kernel={current:spec,session:'one',history:[{...spec,number:1}],actors:[
+    {id:'writer-1',roles:['writer']},{id:'observer-1',roles:['observer']}]};
+  renderKernelSummary(log,kernel,zh,()=>assert.fail('a role switch cannot request location'));
+  await Promise.resolve();
+  const panel=log.querySelector('[data-kernel-current]');
+  const current=()=>log.querySelectorAll('[data-kernel-task]').filter(line=>line.attributes['aria-current']==='true');
+  assert.match(panel.visible,/旁观者.*我的登记/);
+  assert.deepEqual(current().map(e=>e.dataset.kernelTask),['writer']);
+  picker.value='observer-1';picker.listeners.change();
+  assert.deepEqual(current().map(e=>e.dataset.kernelTask),['observer']);
+  assert.doesNotMatch(panel.visible,/只看有效/);
+  current()[0].listeners.click();
+  const opened=panel.querySelectorAll('[data-kernel-locate]').filter(e=>e.parent.children[0].attributes['aria-expanded']==='true');
+  assert.deepEqual(opened.map(e=>e.dataset.kernelLocateRole),['observer']);
+  assert.doesNotMatch(panel.visible,/读到记录 1 次/);
+  releaseKernelSummary(log);
+  assert.equal(picker.listeners.change,undefined);
+});
+
+test('an unreachable first write is visible even if all seeded checks pass',t=>{
+  dom(t);
+  const spec=specimen();
+  spec.verification={passed:5,total:5,aligned:true,actions:[]};
+  spec.startEvidence={unreachable:['entry'],seeded:5,emptyWrites:0};
+  const card=understanding(spec,zh);
+  assert.match(card.visible,/首次使用.*创建/);
+  assert.doesNotMatch(card.visible,/独立验收 5\/5/);
+});
+
+test('a single role with a single job shows actual actions below the goal, never a guessed inverse',t=>{
+  dom(t);
+  const spec=describedSpec();
+  spec.contract.roles=['writer'];
+  spec.design.tasks[0].task='登记、撤销和删除';
+  const panel=understanding(spec,zh);
+  assert.match(panel.visible,/撰写人.*登记.*我的登记/);
+  assert.doesNotMatch(panel.visible,/撤销和删除/);
 });

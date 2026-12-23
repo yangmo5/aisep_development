@@ -5,12 +5,14 @@ import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { createApp } from '../../agent-v1/server/index.mjs';
+import { aimAt } from '../ladder/browser.mjs';
 import { tempFile } from './database.mjs';
 
 // A small independent view for exercising the sandbox bridge, including capture before a row action.
-const sample = `<html><head><title>团队留言墙</title></head><body><section data-aisep-command="post"><input name="body"><button id="save">发布</button></section>
+const sample = `<html><head><title>团队留言墙</title></head><body><section data-aisep-command="post"><input name="body" data-aisep-input="body" autocomplete="off"><button id="save">发布</button></section>
 <section data-aisep-command="filter"><input name="body" id="filter"></section>
-<input type="password" id="password"><input type="text" autocomplete="one-time-code" id="otp"><ul></ul><script>
+<div data-aisep-command="post"><input data-aisep-input="pin" id="secure" autocomplete="off"><input data-aisep-input="notes" id="notes" autocomplete="off" data-aisep-private></div>
+<input id="ordinary-unbound" autocomplete="off"><input type="password" id="password"><input type="text" autocomplete="one-time-code" id="otp"><ul></ul><script>
 const field=document.querySelector('input');
 async function render(){
  const {rows}=await aisep.query('feed');
@@ -79,7 +81,7 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
       assert.match(await live.locator('time').innerText(),/^\d{2}:\d{2}$/u);
     } finally {independent.resolve();}
     const iframe = page.frameLocator('iframe[data-kernel-frame]');
-    const editor=iframe.locator('section[data-aisep-command=post] input');
+    const editor=iframe.locator('[data-aisep-command=post] input[data-aisep-input=body]');
     await editor.fill('未提交草稿');
     const receipt=page.locator('.studio-work-receipt').filter({hasText:'规则未对齐'});
     await page.locator('.requirement-reply').filter({hasText:'规则未对齐'}).waitFor();
@@ -97,21 +99,22 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     await iframe.locator('#filter').fill('保留另一组同名字段');
     await iframe.locator('#password').fill('sample-private');
     await iframe.locator('#otp').fill('sample-otp');
+    for (const id of ['secure','notes','ordinary-unbound']) await iframe.locator('#'+id).fill('do-not-save');
     await page.getByTestId('kernel-actor').selectOption('guest-2');
-    await iframe.locator('section[data-aisep-command=post] input').waitFor();
-    assert.equal(await iframe.locator('section[data-aisep-command=post] input').inputValue(), '');
+    await iframe.locator('[data-aisep-command=post] input[data-aisep-input=body]').waitFor();
+    assert.equal(await iframe.locator('[data-aisep-command=post] input[data-aisep-input=body]').inputValue(), '');
     await page.getByTestId('kernel-actor').selectOption('guest-1');
-    await iframe.locator('section[data-aisep-command=post] input').waitFor();
+    await iframe.locator('[data-aisep-command=post] input[data-aisep-input=body]').waitFor();
     await restored(editor,'未提交草稿');
     await page.reload();
     const reloadedIframe = page.frameLocator('iframe[data-kernel-frame]');
     await restored(reloadedIframe.locator('#filter'),'保留另一组同名字段');
     assert.equal(await iframe.locator('#password').inputValue(),'');
     assert.equal(await iframe.locator('#otp').inputValue(),'');
-    assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(sessionStorage)), /sample-private|sample-otp/);
-    await reloadedIframe.locator('section[data-aisep-command=post] input').waitFor();
+    assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(sessionStorage)), /sample-private|sample-otp|do-not-save/);
+    await reloadedIframe.locator('[data-aisep-command=post] input[data-aisep-input=body]').waitFor();
     await restored(editor,'未提交草稿');
-    await reloadedIframe.locator('section[data-aisep-command=post] input').fill('试填一笔');
+    await reloadedIframe.locator('[data-aisep-command=post] input[data-aisep-input=body]').fill('试填一笔');
     await reloadedIframe.locator('#save').click();
     await iframe.getByText('试填一笔').waitFor();
     assert.equal(count, 5);
@@ -143,6 +146,12 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     const dialog = page.getByTestId('kernel-export-review');
     const path = app.store.projectDir(new URL(page.url()).searchParams.get('project'))+'/exports';
     await review.click();
+    const business=dialog.getByRole('region',{name:'项目理解 · V1'});
+    const engineering=dialog.locator('.kernel-export-engineering');
+    await business.getByRole('heading',{name:'项目理解 · V1'}).waitFor();
+    await dialog.getByRole('heading',{name:'导出内容'}).waitFor();
+    assert.equal(await engineering.evaluate(details=>details.open),false);
+    assert.equal(await engineering.locator('code').isVisible(),false);
     await dialog.locator('table').waitFor();
     assert.match(await dialog.innerText(),/V1/);
     assert.match(await dialog.innerText(),/规则未对齐/);
@@ -151,10 +160,13 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     assert.equal(await dialog.getAttribute('aria-describedby'),'kernel-export-warning');
     assert.ok(await exportWarning.isVisible());
     assert.ok(await exportWarning.evaluate(el=>parseFloat(getComputedStyle(el).paddingInlineStart)>=16));
+    await engineering.locator('summary').press('Enter');
+    await engineering.locator('code').waitFor();
     assert.match(await dialog.innerText(),/[a-f0-9]{64}/);
     assert.ok(!existsSync(path));
     await page.keyboard.press('Escape');
     await dialog.waitFor({state:'hidden'});
+    assert.ok(await review.evaluate(el=>el.ownerDocument.activeElement===el));
     assert.ok(!existsSync(path));
     assert.equal(count,5);
     await iframe.getByText('试填一笔').waitFor();
@@ -168,7 +180,7 @@ test('desktop Studio uses the real shell, trial bridge, keyboard selection, swit
     await iframe.getByText('试填一笔').waitFor();
     await page.getByTestId('kernel-reset').click();
     await page.getByTestId('kernel-confirm-reset').press('Enter');
-    await iframe.locator('section[data-aisep-command=post] input').waitFor();
+    await iframe.locator('[data-aisep-command=post] input[data-aisep-input=body]').waitFor();
     await iframe.getByText('试填一笔').waitFor({ state: 'hidden' });
     await page.getByTestId('kernel-actor').selectOption('guest-1');
     await editor.waitFor();
@@ -199,9 +211,37 @@ test('desktop follows chat locations, questions and appearance edits without a b
   const errors=[],commands=[];page.on('pageerror',e=>errors.push(e.message));
   page.on('request',r=>{if(r.url().endsWith('/kernel') && r.method()==='POST' && r.postDataJSON().method==='command')commands.push(r.postDataJSON().id);});
   const frame=page.frameLocator('iframe[data-kernel-frame]');
-  const editor=frame.locator('[data-aisep-command=post] input'),card=page.locator('[data-kernel-current]');
+  const editor=frame.locator('[data-aisep-command=post] input[data-aisep-input=body]'),card=page.locator('[data-kernel-current]');
   const input=page.locator('#hci-conversation-form textarea[name=message]');
   const send=async text=>{await input.fill(text);await input.press('Enter');};
+  async function saveAndRead(body) {
+    await editor.fill(body);
+    const save=await aimAt(frame.locator('#save'));
+    const payload=response=>{
+      const req=response.request();
+      return req.method()==='POST' && req.url().endsWith('/kernel') ? req.postDataJSON() : {};
+    };
+    const [posted]=await Promise.all([
+      page.waitForResponse(r=>{
+        const {method,input}=payload(r);
+        return method==='command' && input?.body===body;
+      }),
+      page.waitForResponse(async r=>{
+        const {method,id}=payload(r);
+        if (method!=='query' || id!=='feed') return false;
+        const value=await r.json();
+        return value.status==='ok' && value.rows.some(row=>row.body===body);
+      }),
+      save.click(),
+      frame.locator('li').getByText(body,{exact:true}).waitFor(),
+    ]);
+    assert.equal((await posted.json()).status,'ok');
+    assert.equal(await page.evaluate(value=>JSON.stringify(sessionStorage).includes(value),body),false);
+  }
+  const draft=async text=>{
+    await editor.fill(text);
+    await page.waitForFunction(value=>JSON.stringify(sessionStorage).includes(value),text);
+  };
   try {
     await page.goto(app.baseUrl+'/?lang=zh-CN');
     await page.getByTestId('studio-start-input').fill(contract.sources[0].text);
@@ -215,8 +255,9 @@ test('desktop follows chat locations, questions and appearance edits without a b
     await editor.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
     assert.equal(await highlighted(),0);
     await page.getByTestId('kernel-select').click();
-    await editor.fill('已登记');await frame.locator('#save').click();await frame.locator('li').waitFor();
-    await editor.fill('暂存');await send('现在是谁能发布？');
+    await saveAndRead('已登记');
+    assert.deepEqual(commands,['post']);
+    await draft('暂存');await send('现在是谁能发布？');
     await page.getByText('按现行规则可以直接发布。',{exact:true}).first().waitFor();
     assert.equal(await editor.inputValue(),'暂存');assert.equal(await page.getByTestId('kernel-adopt').count(),0);
     await send('把标题放大');await frame.locator('h1').waitFor();
@@ -227,14 +268,20 @@ test('desktop follows chat locations, questions and appearance edits without a b
     assert.equal(await page.locator('.kernel-impact [data-impact]').count(),0);
     assert.equal(await page.locator('[data-kernel-history]').count(),0);
     assert.equal(await editor.inputValue(),'');
+    await draft('放弃的预览输入');
     await page.getByTestId('kernel-discard').click();await page.getByTestId('kernel-preview').waitFor();
     await restored(editor,'暂存');assert.equal(await frame.locator('h1').count(),0);
-    await page.getByTestId('kernel-preview').click();await page.getByTestId('kernel-adopt').click();
+    await page.getByTestId('kernel-preview').click();await frame.locator('h1').waitFor();
+    assert.equal(await editor.inputValue(),'');
+    await saveAndRead('只写入预览的记录');
+    await draft('只留在预览的输入');
+    await page.getByTestId('kernel-adopt').click();
     await page.getByText('界面已更新，业务仍为 V1。',{exact:true}).first().waitFor();
     await page.reload();await frame.locator('h1').waitFor();await restored(editor,'暂存');
     await frame.getByText('已登记',{exact:true}).waitFor();
+    assert.deepEqual(await frame.locator('li').allTextContents(),['已登记']);
     assert.equal(await card.count(),1);assert.equal(await page.locator('[data-kernel-history]').count(),0);
-    assert.equal(queue.length,0);assert.deepEqual(commands,['post']);assert.deepEqual(errors,[]);
+    assert.equal(queue.length,0);assert.deepEqual(commands,['post','post']);assert.deepEqual(errors,[]);
   } catch(e) {
     t.diagnostic(JSON.stringify(errors));t.diagnostic((await page.locator('body').innerText()).slice(-550));throw e;
   } finally { await browser.close();await app.close(); }
@@ -258,12 +305,20 @@ test('desktop shows permission-only preview effects for the selected person in b
   page.on('request',r=>{if(r.url().endsWith('/kernel') && r.method()==='POST' && r.postDataJSON().method==='command')writes.push(r.postDataJSON().id);});
   const frame=page.frameLocator('iframe[data-kernel-frame]'), actor=page.getByTestId('kernel-actor');
   const banner=page.locator('.kernel-impact'), primary=banner.locator('[data-impact=current]');
+  const discardToWorkingVersion=async()=>{
+    await banner.getByTestId('kernel-discard').click();
+    await banner.waitFor({state:'detached'});
+    await page.locator('[data-kernel-current]').getByRole('heading',{name:/ · V1$/}).waitFor();
+    await frame.getByText('第二条',{exact:true}).waitFor();
+    await frame.getByText('第一条',{exact:true}).waitFor();
+    assert.equal(await actor.inputValue(),'student-2');
+  };
   try {
     await page.goto(app.baseUrl+'/?lang=zh-CN');
     await page.getByTestId('studio-start-input').fill(before.sources.at(-1).text);
     await page.getByTestId('studio-start-submit').click();
     for(const text of ['第一条','第二条']) {
-      await frame.locator('[data-aisep-command=post] input').fill(text);await frame.locator('#save').click();
+      await frame.locator('[data-aisep-command=post] input[data-aisep-input=body]').fill(text);await frame.locator('#save').click();
       await frame.getByText(text,{exact:true}).waitFor();
     }
     await actor.selectOption('student-2');await frame.getByText('第二条').waitFor();
@@ -277,7 +332,7 @@ test('desktop shows permission-only preview effects for the selected person in b
     await actor.selectOption('student-2');await page.locator('#studio-language').selectOption('en');
     await page.locator('html[lang=en]').waitFor();assert.match(await primary.innerText(),/student 2.*remove.*2 (more|additional)/is);
     assert.equal(await actor.inputValue(),'student-2');assert.equal(await banner.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
-    await page.getByTestId('kernel-discard').click();await frame.getByText('第二条').waitFor();
+    await discardToWorkingVersion();
     assert.equal(await banner.count(),0);assert.deepEqual(writes,['post','post']);assert.equal(replies.length,0);assert.deepEqual(errors,[]);
     const changed=structuredClone(before), note='删除自己的留言前必须填写原因。';
     changed.sources.push({id:'reason',text:note});
@@ -292,7 +347,7 @@ test('desktop shows permission-only preview effects for the selected person in b
     assert.match(await primary.innerText(),/删除.*2 条.*补填/s);
     assert.doesNotMatch(await primary.innerText(),/增加|减少|第一条|第二条/);
     await actor.selectOption('student-2');assert.equal(await primary.count(),0);
-    await page.getByTestId('kernel-discard').click();await frame.getByText('第二条').waitFor();
+    await discardToWorkingVersion();
     assert.deepEqual(writes,['post','post']);assert.equal(replies.length,0);assert.deepEqual(errors,[]);
     const filter=structuredClone(before), request='增加一个可选的筛选，只看我发的留言。';
     filter.sources.push({id:'filter',text:request});
@@ -306,7 +361,7 @@ test('desktop shows permission-only preview effects for the selected person in b
     assert.doesNotMatch(await primary.innerText(),/增加|减少|不变/);
     await page.locator('#studio-language').selectOption('en');await page.locator('html[lang=en]').waitFor();
     assert.match(await primary.innerText(),/filters.*not compared/i);
-    await page.getByTestId('kernel-discard').click();await frame.getByText('第二条').waitFor();
+    await discardToWorkingVersion();
     assert.deepEqual(writes,['post','post']);assert.equal(replies.length,0);assert.deepEqual(errors,[]);
   } catch(e) {
     t.diagnostic(JSON.stringify(errors));t.diagnostic((await page.locator('body').innerText()).slice(-640));throw e;
@@ -340,7 +395,7 @@ test('unimplemented clauses stay in the chat, drafts and card answers survive re
   const input=page.locator('#hci-conversation-form textarea[name=message]'),panel=page.getByTestId('studio-intake-card');
   const submit=page.getByTestId('studio-intake-submit'),replies=page.locator('[data-kernel-unimplemented]');
   const idle=()=>page.locator('#hci-conversation-form button[type=submit]:enabled').waitFor();
-  const frame=page.frameLocator('iframe[data-kernel-frame]'),editor=frame.locator('[data-aisep-command=post] input');
+  const frame=page.frameLocator('iframe[data-kernel-frame]'),editor=frame.locator('[data-aisep-command=post] input[data-aisep-input=body]');
   try {
     await page.goto(app.baseUrl+'/?lang=zh-CN');
     await page.getByTestId('studio-start-input').fill(first);await page.getByTestId('studio-start-submit').click();

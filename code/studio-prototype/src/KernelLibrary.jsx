@@ -1,0 +1,569 @@
+import React, { useEffect, useId, useRef, useState } from 'react'
+import {
+  ArrowClockwise, ArrowUpRight, BookOpen, CaretRight, FileCode, Folder, MagnifyingGlass, Package,
+} from '@phosphor-icons/react'
+import { api, base, blockedChange } from './kernel-client.mjs'
+import {
+  catalogEntry, changedLines, fileGroups, libraryText, practiceKey, roundTime, ruleLocation, searchPractices,
+} from './kernel-library.mjs'
+import './kernel-library.css'
+
+function useLibraryRead(projectId, parameters, revision) {
+  const query = new URLSearchParams(Object.entries(parameters).filter(([, value]) => value))
+  const url = projectId ? `${base(projectId)}/kernel?${query}` : ''
+  const [attempt, retry] = useState(0)
+  const [response, setResponse] = useState(null)
+  useEffect(() => {
+    if (!url) return
+    const controller = new AbortController()
+    api(url, { signal: controller.signal }).then(
+      (data) => { if (!controller.signal.aborted) setResponse({ url, revision, attempt, data }) },
+      (error) => { if (!controller.signal.aborted) setResponse({ url, revision, attempt, error }) },
+    )
+    return () => controller.abort()
+  }, [url, revision, attempt])
+  const matched = response?.url === url && response.revision === revision && response.attempt === attempt
+  return { ...(matched && response), loading: !!url && !matched, retry: () => retry(n => n + 1) }
+}
+
+function modelRevision(model) {
+  const kernel = model?.kernel
+  return [kernel?.session, kernel?.working?.hash, kernel?.working?.revision, kernel?.current?.request, kernel?.current?.appearances?.at(-1),
+    kernel?.preview?.request, model?.turns?.at(-1)?.requestId].join(':')
+}
+
+function LoadState({ result, t, onUnavailable, unavailableLabel }) {
+  if (result.loading) return <p className="kl-empty" role="status">{t('读取中…', 'Loading…')}</p>
+  if (!result.error) return null
+  const unavailable = result.error.code === 'SOURCE_REVISION_UNAVAILABLE'
+  return (
+    <div className="kl-empty" role="status">
+      <p>{unavailable ? t('此修订已不可用。', 'This revision is unavailable.') : t('暂时无法读取。', 'Could not load this view.')}</p>
+      <button type="button" onClick={unavailable && onUnavailable ? onUnavailable : result.retry}>
+        {unavailable && onUnavailable ? unavailableLabel : t('重试', 'Retry')}
+      </button>
+    </div>
+  )
+}
+
+function headingTime(at, t) {
+  const label = roundTime(at, t)
+  return label && <time dateTime={at}>{label}</time>
+}
+
+function Pill({ children, tone = '' }) {
+  return <span className="kl-pill" data-tone={tone || undefined}>{children}</span>
+}
+
+function Hash({ value }) {
+  return value ? <code title={value}>{value.slice(0, 12)}</code> : <span>—</span>
+}
+
+function DisclosureTitle({ children }) {
+  return <><CaretRight size={13} className="kl-caret" aria-hidden="true" />{children}</>
+}
+
+const revisionLabel = ({ number, state, presentationOnly }, t) => {
+  const base = state === 'preview' ? t('预览', 'Preview')
+    : state === 'current' ? t('已采用', 'Adopted') : t('历史', 'History')
+  return `${base} · V${number}${presentationOnly ? t(' · 外观', ' · Appearance') : ''}`
+}
+
+function PracticeDetails({ row, t }) {
+  const fields = [
+    ['scope', t('适用条件', 'Applies when')], ['guidance', t('做法', 'Guidance')],
+    ['basis', t('依据和理由', 'Basis and rationale')], ['exceptions', t('例外', 'Exceptions')],
+    ['check', t('验证办法', 'How to check')],
+  ]
+  return (
+    <div className="kl-detail">
+      <dl className="kl-pairs">
+        {fields.map(([key, label]) => row[key] && <div key={key}><dt>{label}</dt><dd>{libraryText(row[key], t)}</dd></div>)}
+        <div><dt>{t('来源', 'Source')}</dt><dd><code>{row.source}</code></dd></div>
+        {row.reviewedOn && <div><dt>{t('复核日期', 'Reviewed')}</dt><dd>{row.reviewedOn}</dd></div>}
+        <div><dt>{row.revision ? t('资料修订 SHA-256', 'Source revision SHA-256') : 'SHA-256'}</dt>
+          <dd><code>{row.revision ?? row.hash}</code></dd></div>
+      </dl>
+      {!!row.sources?.length && <ul className="kl-references">
+        {row.sources.map(({ label, url }) => <li key={url || label}>
+          {/^(?:https?):\/\//iu.test(url) ? <a href={url} target="_blank" rel="noreferrer">{label}<ArrowUpRight size={12} aria-hidden="true" /></a> : label}
+        </li>)}
+      </ul>}
+    </div>
+  )
+}
+
+function Catalog({ catalog, query, setQuery, edition, setEdition, chosen, t }) {
+  const rows = searchPractices(catalog, query, edition)
+  const target = useRef(null)
+  useEffect(() => {
+    if (chosen && target.current) target.current.scrollIntoView({ block: 'nearest' })
+  }, [chosen])
+  return <>
+    <div className="kl-tools">
+      <label className="kl-search">
+        <MagnifyingGlass size={16} aria-hidden="true" />
+        <input type="search" value={query} onChange={e => setQuery(e.target.value)}
+          aria-label={t('搜索实践', 'Search practices')} placeholder={t('搜索标题、条件或做法', 'Search titles, conditions or guidance')} />
+      </label>
+      <select value={edition} onChange={e => setEdition(e.target.value)} aria-label={t('实践版本', 'Practice edition')}>
+        <option value="current">{t('当前版', 'Current edition')} · {catalog.current}</option>
+        <option value="all">{t('全部版本', 'All editions')}</option>
+        <option value="ui">{t('界面实践', 'Interface practices')}</option>
+        {catalog.editions.map(version => <option key={version}>{version}</option>)}
+      </select>
+    </div>
+    <p className="kl-result-count" role="status">{t(`${rows.length} 条实践`, `${rows.length} practices`)}</p>
+    {rows.length ? <ul className="kl-rows">
+      {rows.map(row => {
+        const key = practiceKey(row)
+        return <li key={key} ref={key === chosen ? target : undefined}>
+          <details open={key === chosen}>
+            <summary className="kl-practice-summary">
+              <DisclosureTitle>
+                <span><strong>{libraryText(row.title, t)}</strong><code>{row.id}</code></span>
+                <Pill tone={row.version === catalog.current ? 'accent' : ''}>
+                  {row.version ?? t('界面实践', 'Interface practice')}
+                </Pill>
+              </DisclosureTitle>
+            </summary>
+            <PracticeDetails {...{ row, t }} />
+          </details>
+        </li>
+      })}
+    </ul> : <p className="kl-empty">{t('没有匹配的实践。', 'No practices matched.')}</p>}
+  </>
+}
+
+function PracticeLink({ row, catalog, openPractice, t }) {
+  const entry = catalogEntry(catalog, row)
+  const title = entry ? libraryText(entry.title, t) : row.title || row.id
+  return entry ? <button type="button" className="kl-link" onClick={() => openPractice(entry)}>
+    {title}<ArrowUpRight size={12} aria-hidden="true" />
+  </button> : title
+}
+
+function ProjectTrace({ round, catalog, openPractice, t }) {
+  const { trace, review } = round
+  return <section className="kl-block">
+    <h4>{review === 'productReview' ? t('产品复核用材', 'Product review inputs') : t('当轮检索记录', 'Recorded retrieval')}</h4>
+    {trace.length ? <ul className="kl-rows kl-trace">
+      {trace.map((row, i) => <li key={`${row.id}-${row.version}-${i}`}>
+        <div className="kl-trace-row">
+          <div>
+            <strong><PracticeLink {...{ row, catalog, openPractice, t }} /></strong>
+            {row.id && <code>{row.id}{row.version ? ` · ${row.version}` : ''}</code>}
+            {row.reason && <p>{row.reason}</p>}
+          </div>
+          {row.status === 'excluded' ? <Pill>{t('排除', 'Excluded')}</Pill>
+            : row.status === 'provided' ? <Pill tone="good">{t('供复核', 'Provided')}</Pill>
+              : <Pill tone="warn">{t('发送无记录', 'Sending unrecorded')}</Pill>}
+        </div>
+        {row.purpose === 'recommend' && <p className="kl-muted">{t('可用于核对首项', 'Eligible to check the first option')}</p>}
+      </li>)}
+    </ul> : <p className="kl-muted">{t('本轮无检索或送审记录。', 'No retrieval or review inputs recorded for this request.')}</p>}
+  </section>
+}
+
+function Question({ q, catalog, openPractice, hasSubmission, t }) {
+  const recommendation = q.recommendation
+  const practice = recommendation?.practice
+  const available = practice && catalogEntry(catalog, practice)
+  return <div className="kl-question">
+    <h5>{q.text || q.id}</h5>
+    <p className="kl-answer"><span>{t('实答', 'Submitted answer')}</span>{q.answer || t('本轮无实答', 'No answer in this request')}</p>
+    <details><summary><DisclosureTitle>{t('题目选项与首项依据', 'Options and basis for the first option')}</DisclosureTitle></summary>
+      <ol className="kl-options">
+        {q.options.map(option => <li key={option.id}>
+          <span>{option.text}</span>
+          {q.optionId === option.id && <Pill tone="good">{t('与实答相同', 'Matches submitted text')}</Pill>}
+          {hasSubmission && q.answer && q.optionId !== option.id && <Pill>{t('非实答', 'Other option')}</Pill>}
+        </li>)}
+      </ol>
+      {recommendation && <div className="kl-recommendation">
+        <Pill tone={available ? 'accent' : ''}>{available ? t('首项有实践依据', 'Practice-backed first option')
+          : practice ? t('首项引用无法在全库核对', 'First-option reference is unavailable in the catalog')
+          : recommendation.kind === 'ai' ? t('首项为 AI 建议', 'AI-suggested first option') : t('首项依据未记录', 'First-option basis unrecorded')}</Pill>
+        {practice && <p><PracticeLink row={practice} {...{ catalog, openPractice, t }} /> <code>{practice.version}</code></p>}
+        {recommendation.reason && <p>{recommendation.reason}</p>}
+      </div>}
+    </details>
+  </div>
+}
+
+function RuleEvidence({ round, navigate, t }) {
+  return <section className="kl-block">
+    <h4>{t('规则引用', 'Rule citations')}</h4>
+    {round.rules?.length ? <ul className="kl-rows kl-rules">
+      {round.rules.map(({ kind, id, path, requestId, number, sources, next }) => <li key={`${requestId}:${path}`}>
+        <div className="kl-rule-actions">
+          <button type="button" className="kl-link" onClick={() => navigate('dsl', { requestId, kind, id, path })}>
+            <code>{path}</code><ArrowUpRight size={12} aria-hidden="true" />
+          </button>
+          {requestId !== round.requestId && <Pill>{`V${number}`}</Pill>}
+          <button type="button" onClick={() => navigate('delivery', { requestId, kind, id, path, file: 'contract.json' })}>
+            {t('源码', 'Source')}
+          </button>
+        </div>
+        {sources.map(source => <div className="kl-citation" key={source.id}>
+          <code>{source.id}</code>
+          <span>{source.origin.from === 'answer' ? t('逐字实答', 'Exact answer') : source.origin.from === 'submission'
+            ? t('整组实答', 'Combined answers') : t('逐字原话', 'Exact request')}</span>
+          <q>{source.text}</q>
+        </div>)}
+        {next && <button type="button" className="kl-link" onClick={() => navigate('changes', { requestId: next.requestId, kind, id, path })}>
+          {`V${next.number} · `}{next.change === 'removed' ? t('规则已移除', 'Rule removed')
+            : next.change === 'citations' ? t('引用有变化', 'Citations changed') : t('规则有变化', 'Rule changed')}
+          <ArrowUpRight size={12} aria-hidden="true" />
+        </button>}
+      </li>)}
+    </ul> : <p className="kl-muted">{t('本轮无可核对的逐条引用。', 'No rule-level citation could be linked to this request.')}</p>}
+  </section>
+}
+
+function ProjectRounds({ rounds, active, choose, catalog, openPractice, navigate, t }) {
+  if (!rounds.length) return <p className="kl-empty">{t('项目还没有请求记录。', 'This project has no requests yet.')}</p>
+  return <ul className="kl-rows kl-timeline" aria-label={t('项目知识时间线', 'Project knowledge timeline')}>
+    {[...rounds].reverse().map(round => {
+      const opened = round.requestId === active
+      const label = round.number ? revisionLabel(round, t)
+        : round.interrupted ? t('制页中断', 'Page interrupted')
+          : round.status === 'blocked' ? t('尚未落实', 'Unresolved')
+            : round.status === 'clarification' ? t('题卡', 'Questions') : t('请求', 'Request')
+      return <li key={round.requestId}>
+        <button type="button" className="kl-round" aria-expanded={opened} onClick={() => choose(opened ? '' : round.requestId)}>
+          <DisclosureTitle>
+            <span className="kl-round-title">
+              <strong>{round.text || round.requestId}</strong>
+              <span>{headingTime(round.at, t)}</span>
+            </span>
+            <Pill tone={round.state === 'current' ? 'accent' : round.state === 'preview' ? 'warn' : ''}>{label}</Pill>
+          </DisclosureTitle>
+        </button>
+        {opened && <div className="kl-round-body">
+          {round.text && <blockquote>{round.text}</blockquote>}
+          <ProjectTrace {...{ round, catalog, openPractice, t }} />
+          {!!(round.questions.length || round.unmatchedAnswers.length) && <section className="kl-block">
+            <h4>{t('题卡与实答', 'Questions and submitted answers')}</h4>
+            {round.cardRequestId && <button type="button" className="kl-link" onClick={() => choose(round.cardRequestId)}>
+              {t('打开原题卡轮次', 'Open the original question request')}<ArrowUpRight size={12} aria-hidden="true" />
+            </button>}
+            {round.questions.map((q, index) => <Question key={`${q.id}-${index}`} hasSubmission={!!round.cardRequestId}
+              {...{ q, catalog, openPractice, t }} />)}
+            {round.unmatchedAnswers.map((a, i) => <p key={`${a.questionId}-${i}`} className="kl-answer">
+              <span>{t('无题目关联的实答', 'Answer without a question link')}</span>{a.text}
+            </p>)}
+          </section>}
+          {!!round.visual.length && <section className="kl-block">
+            <h4>{t('留存的界面实践', 'Recorded interface guidance')}</h4>
+            <ul className="kl-references">{round.visual.map((item, i) => <li key={i}>{item}</li>)}</ul>
+          </section>}
+          <RuleEvidence {...{ round, navigate, t }} />
+          <p className="kl-request-id">{t('请求', 'Request')} <code>{round.requestId}</code></p>
+        </div>}
+      </li>
+    })}
+  </ul>
+}
+
+export function KernelKnowledge({ model, t, projectId, focus = {}, navigate }) {
+  const result = useLibraryRead(projectId, { view: 'knowledge' }, modelRevision(model))
+  const [tab, setTab] = useState('')
+  const [openRound, setOpenRound] = useState(null)
+  const [query, setQuery] = useState('')
+  const [edition, setEdition] = useState('current')
+  const [chosen, setChosen] = useState('')
+  useEffect(() => {
+    setTab(focus.requestId ? 'project' : '')
+    setOpenRound(null)
+  }, [focus.requestId, projectId])
+  const { catalog, rounds } = result.data ?? {}
+  const activeTab = tab || (rounds?.length ? 'project' : 'catalog')
+  const active = openRound ?? focus.requestId ?? rounds?.at(-1)?.requestId
+  function openPractice(row) {
+    setEdition(row.version ?? 'ui')
+    setQuery(row.id)
+    setChosen(practiceKey(row))
+    setTab('catalog')
+  }
+  return <section className="kernel-library" aria-label={t('知识库', 'Knowledge library')}>
+    <header className="kl-header"><h2><BookOpen size={19} aria-hidden="true" />{t('知识库', 'Knowledge library')}</h2></header>
+    <LoadState {...{ result, t }} />
+    {catalog && <>
+      <div className="kl-switch" role="group" aria-label={t('知识库视图', 'Knowledge views')}>
+        <button type="button" aria-pressed={activeTab === 'project'} onClick={() => setTab('project')}>{t('项目时间线', 'Project timeline')}</button>
+        <button type="button" aria-pressed={activeTab === 'catalog'} onClick={() => setTab('catalog')}>{t('实践全库', 'Practice catalog')}</button>
+      </div>
+      {activeTab === 'project' ? <ProjectRounds {...{ rounds, active, catalog, openPractice, navigate, t }} choose={setOpenRound} />
+        : <Catalog {...{ catalog, query, setQuery, edition, setEdition, chosen, t }} />}
+    </>}
+    {!projectId && <p className="kl-empty">{t('打开一个 Kernel 项目后查看知识库。', 'Open a Kernel project to browse the library.')}</p>}
+  </section>
+}
+
+const fileOrigin = (origin, t) => ({ generated: t('生成', 'Generated'), reused: t('复用', 'Reused'), derived: t('衍生', 'Derived') })[origin]
+const fileChange = (change, t) => ({ added: t('新增', 'Added'), modified: t('改写', 'Modified'), removed: t('移除', 'Removed'),
+  unchanged: t('沿用', 'Retained') })[change]
+
+function FileTree({ files, selected, choose, t }) {
+  const groups = fileGroups(files)
+  function entries(rows) {
+    return <ul className="kl-files">
+      {rows.map(file => <li key={file.path}>
+        <button type="button" aria-pressed={file.path === selected} onClick={() => choose(file.path)}>
+          <span className="kl-file-name"><FileCode size={15} aria-hidden="true" /><code>{file.path.split('/').at(-1)}</code></span>
+          {file.change && file.change !== 'unchanged' && <span className="kl-file-change" data-change={file.change}>{fileChange(file.change, t)}</span>}
+          <span className="kl-file-origin">{fileOrigin(file.origin, t)}</span>
+        </button>
+      </li>)}
+    </ul>
+  }
+  return <nav className="kl-tree" aria-label={t('交付文件树', 'Delivery file tree')}>
+    {groups.map(([folder, rows]) => folder ? <details key={folder}
+      open={folder === 'ui' || rows.some(f => f.path === selected)}>
+      <summary><DisclosureTitle><Folder size={15} aria-hidden="true" /><code>{folder}/</code></DisclosureTitle></summary>
+      {entries(rows)}
+    </details> : <div key="root">{entries(rows)}</div>)}
+  </nav>
+}
+
+function CodeBlock({ text, location, changed, label }) {
+  const selected = useRef(null)
+  const scroll = useRef(null)
+  useEffect(() => {
+    if (selected.current) scroll.current.scrollTop = selected.current.offsetTop - 30
+    else if (scroll.current) scroll.current.scrollTop = 0
+  }, [text, location?.line, changed?.start])
+  const lines = text.replace(/\r\n/gu, '\n').split('\n')
+  if (lines.length > 1 && !lines.at(-1)) lines.pop()
+  return <pre ref={scroll} className="kl-code" tabIndex={0} aria-label={label}>
+    <code>{lines.map((line, i) => <span key={i} ref={i + 1 === (location?.line ?? changed?.start) ? selected : undefined}
+      data-edited={i + 1 >= changed?.start && i + 1 <= changed?.end || undefined}
+      className="kl-code-line" data-located={i + 1 >= location?.line && i + 1 <= (location?.endLine ?? location?.line) || undefined}>
+      <span aria-hidden="true" className="kl-line-number">{i + 1}</span>{line || ' '}
+    </span>)}</code>
+  </pre>
+}
+
+function SourceReader({ model, projectId, listing, selected, focus, navigate, t }) {
+  const [comparison, setComparison] = useState('')
+  const { files, revision, previous, manifest } = listing
+  const entry = files.find(f => f.path === selected)
+  const compare = comparison === `${projectId}:${selected}:${manifest.releaseHash}`
+  const version = useLibraryRead(entry?.hash ? projectId : null,
+    { view: 'sources', requestId: revision.requestId, file: selected, compare: compare ? '1' : undefined }, manifest.releaseHash)
+  const fileRevision = version.data?.revision
+  const source = fileRevision && version.data.hash === entry?.hash && fileRevision.requestId === revision.requestId &&
+    fileRevision.state === revision.state && fileRevision.hash === revision.hash && fileRevision.pageHash === revision.pageHash
+    ? version.data : undefined
+  const location = ruleLocation(focus, source?.locations)
+  const range = compare && typeof source?.before === 'string' ? changedLines(source.before, source.text) : undefined
+  const alternative = selected === 'contract.json' ? 'ui/index.html' : 'contract.json'
+  const canCompare = previous && entry?.change === 'modified'
+  return <section className="kl-reader" aria-label={t('源码阅读', 'Source reader')}>
+    <LoadState result={version} t={t} />
+    {version.data && !source && <p className="kl-empty" role="status">{t('源码已更新，请刷新交付记录。', 'Sources changed. Refresh delivery records.')}</p>}
+    {!entry && <p className="kl-empty">{t('此修订没有该文件。', 'This revision has no such file.')}</p>}
+    {entry?.change === 'removed' && <div className="kl-empty">
+      <p>{t('此文件已在这次修订移除。', 'This file was removed in this revision.')}</p>
+      {previous?.requestId && <button type="button" onClick={() => navigate('delivery', { requestId: previous.requestId, file: selected })}>
+        {t('查看上一修订', 'View previous revision')}
+      </button>}
+    </div>}
+    {source && <>
+      <div className="kl-reader-heading">
+        <div><h4><code>{source.path}</code></h4>
+            <p className="kl-muted">SHA-256 <Hash value={source.hash} />{entry.change && <span> · {fileChange(entry.change, t)}</span>}</p></div>
+        <Pill tone={entry.available === 'snapshot' ? 'good' : ''}>
+          {entry.available === 'snapshot' ? t('工作版文件', 'Snapshot file') : t('预计随包', 'Planned for export')}
+        </Pill>
+      </div>
+      <div className="kl-reader-actions">
+        {location && <button type="button" className="kl-link"
+          onClick={() => navigate('dsl', { requestId: revision.requestId, kind: location.kind, id: location.id, path: `${location.kind}.${location.id}` })}>
+          <code>{location.kind}.{location.id}</code><ArrowUpRight size={12} aria-hidden="true" />
+        </button>}
+        {['contract.json', 'ui/index.html'].includes(selected) && files.some(f => f.path === alternative && f.hash) &&
+          <button type="button" onClick={() => navigate('delivery', { file: alternative })}>
+            {alternative === 'contract.json' ? t('契约', 'Contract') : t('页面源码', 'Page source')}
+          </button>}
+        {canCompare && <button type="button" aria-pressed={compare}
+          onClick={() => setComparison(compare ? '' : `${projectId}:${selected}:${manifest.releaseHash}`)}>
+          {t('比较上一修订', 'Compare previous revision')}
+        </button>}
+      </div>
+      {compare && typeof source.before === 'string' && <>
+        <p className="kl-code-label">{t('上一修订', 'Previous revision')} · V{previous.number} <Hash value={entry.previousHash} /></p>
+        <CodeBlock text={source.before} changed={range?.before} label={t('上一修订源码', 'Previous source')} />
+        <p className="kl-code-label">{t('所选修订', 'Selected revision')} · V{revision.number}</p>
+      </>}
+      <CodeBlock text={source.text} location={location} changed={range?.after} label={t('所选文件源码', 'Selected file source')} />
+    </>}
+    {model?.kernel?.unimplemented?.length > 0 && revision.state === 'current' &&
+      <p className="kl-notice">{t('项目有尚未落实的要求。', 'This project has unresolved requests.')}</p>}
+  </section>
+}
+
+function SnapshotChecks({ listing, t }) {
+  const { pageCheck, businessCheck, revision } = listing
+  const inherited = businessCheck?.requestId && businessCheck.requestId !== revision.requestId
+  return <section className="kl-block kl-checks">
+    <h3>{t('工作版检查', 'Snapshot checks')}</h3>
+    <dl className="kl-pairs">
+      <div><dt>{t('独立业务检查', 'Independent business check')}</dt><dd>
+        {businessCheck ? <><Pill tone={businessCheck.aligned && businessCheck.total > 0 ? 'good' : 'warn'}>
+          {t(`${businessCheck.passed}/${businessCheck.total} 场景`, `${businessCheck.passed}/${businessCheck.total} scenarios`)}</Pill>
+          {inherited && <span className="kl-muted">{t('沿用业务版记录', 'Reused from this business revision')}</span>}
+          {!businessCheck.aligned && <span>{t('仍有分歧', 'Disagreements remain')}</span>}</> : t('未记录', 'Unrecorded')}
+      </dd></div>
+      <div><dt>{t('页面检查', 'Page check')}</dt><dd>
+        {pageCheck ? <>
+          <span>{pageCheck.attempts === 0 ? t('重新检查沿用页面', 'Retained page rechecked') : t('制页时已检查', 'Checked during page production')}</span>
+          <Hash value={pageCheck.pageHash} />
+          <span className="kl-muted">{pageCheck.sizes.length ? t('已记录视口观测', 'Viewport observations recorded') : t('视口观测无记录', 'Viewport observations unrecorded')}</span>
+        </> : t('此页面修订未记录检查', 'No check recorded for this page revision')}
+      </dd></div>
+    </dl>
+    {pageCheck && !!(pageCheck.sizes.length || pageCheck.limitations.length) && <details className="kl-check-details">
+      <summary><DisclosureTitle>{t('页面观测详情', 'Viewport details')}</DisclosureTitle></summary>
+      <ul className="kl-references">
+        {pageCheck.sizes.map(({ width, height, issues }) => <li key={`${width}×${height}`}>
+          <code>{width}×{height}</code> {issues.length ? issues.join(' · ') : t('未报告问题', 'No issues reported')}
+        </li>)}
+        {pageCheck.limitations.map((limit, i) => <li key={i}>{limit}</li>)}
+      </ul>
+    </details>}
+  </section>
+}
+
+function ReleaseCheck({ kind, entry, t }) {
+  const title = kind === 'acceptance' ? t('随包验收', 'Packaged acceptance') : t('服务启动', 'Service start')
+  const examples = entry?.independentScenarios
+  const steps = entry?.independentSteps
+  return <div><dt>{title}</dt><dd>
+    {entry ? <>
+      <Pill tone={entry.passed ? 'good' : 'warn'}>{entry.passed ? kind === 'startup' ? t('记录到启动', 'Start recorded') : t('通过', 'Passed') : t('失败', 'Failed')}</Pill>
+      {headingTime(entry.at, t)}
+      {entry.code && <code>{entry.code}</code>}
+      {kind === 'acceptance' && examples !== undefined && steps !== undefined && <span>
+        {t(`独立 ${examples} 案 · ${steps} 步`, `${examples} independent ${examples === 1 ? 'scenario' : 'scenarios'} · ${steps} ${steps === 1 ? 'step' : 'steps'}`)}
+      </span>}
+      {kind === 'acceptance' && entry.strictAligned === false && <span>{t('仍有核对差异', 'Differences remain')}</span>}
+    </> : t('无执行记录', 'No run recorded')}
+  </dd></div>
+}
+
+function Releases({ listing, t }) {
+  const { releases, revision } = listing
+  return <section className="kl-block kl-packages">
+    <h3><Package size={17} aria-hidden="true" />{t('实际导出包', 'Exported packages')}</h3>
+    {!releases.length ? <p className="kl-muted">{t('此项目尚无导出记录。', 'No export recorded for this project.')}</p> : <ul className="kl-rows">
+      {releases.map(item => {
+        const label = item.integrity === 'changed' ? t('源码已变动', 'Files changed')
+          : item.integrity === 'incomplete' ? t('清单或文件不完整', 'Incomplete inventory')
+            : item.matches ? t('与审阅一致', 'Matches review')
+              : item.hash === revision?.hash && item.pageHash !== revision?.pageHash ? t('同业务版 · 其他页面', 'Same business rules · Other page')
+                : item.hash === revision?.hash && item.pageHash === revision?.pageHash ? t('规则及页面一致，包不同', 'Same rules and page, different bundle')
+                  : t('其他业务修订', 'Other business revision')
+        return <li key={item.id}>
+          <details>
+            <summary className="kl-package-row"><DisclosureTitle>
+              <span><strong>{item.number ? `V${item.number}` : item.id}</strong><span className="kl-package-time">{headingTime(item.exportedAt, t)}</span></span>
+              <Pill tone={item.matches ? 'good' : ['changed', 'incomplete'].includes(item.integrity) ? 'warn' : ''}>{label}</Pill>
+            </DisclosureTitle></summary>
+            <dl className="kl-pairs kl-package-detail">
+              <div><dt>{t('包编号', 'Package ID')}</dt><dd><code>{item.id}</code></dd></div>
+              <div><dt>{t('导出清单', 'Export inventory')}</dt><dd>
+                <span>{item.integrity === 'legacy' ? t('旧包，按白名单重新计算', 'Legacy package, recomputed from allowlisted files')
+                  : item.integrity === 'verified' ? t('文件与清单相符', 'Files match the inventory') : label}</span>
+                {item.fileCount !== undefined && <span>{t(`${item.fileCount} 个文件`, `${item.fileCount} files`)} · {item.bytes} B</span>}
+              </dd></div>
+              <div><dt>{t('页面 SHA-256', 'Page SHA-256')}</dt><dd><code>{item.pageHash}</code></dd></div>
+              <div><dt>{t('界面资源 SHA-256', 'UI assets SHA-256')}</dt><dd><code>{item.uiHash}</code></dd></div>
+              <div><dt>{t('扩展 SHA-256', 'Extensions SHA-256')}</dt><dd><code>{item.externHash}</code></dd></div>
+              <div><dt>{t('包 SHA-256', 'Package SHA-256')}</dt><dd><code>{item.releaseHash}</code></dd></div>
+              <ReleaseCheck kind="acceptance" entry={item.checks.acceptance} t={t} />
+              <ReleaseCheck kind="startup" entry={item.checks.startup} t={t} />
+              <div><dt>{t('正式部署', 'Deployment')}</dt><dd>{t('无记录', 'Unrecorded')}</dd></div>
+            </dl>
+          </details>
+        </li>
+      })}
+    </ul>}
+  </section>
+}
+
+export function KernelDelivery({ model, t, projectId, focus = {}, navigate }) {
+  // An omitted selection (or null after clearing it) follows the workspace.
+  // An explicit undefined is the adopted revision, as used by revision-less rule links.
+  const followsWorkspace = !Object.hasOwn(focus, 'requestId') || focus.requestId === null
+  const requestId = followsWorkspace ? model?.kernel?.preview?.request : focus.requestId
+  const response = useLibraryRead(model?.loading ? null : projectId, { view: 'sources', requestId }, modelRevision(model))
+  const received = response.data
+  const latestPreview = received?.revisions?.findLast(revision => revision.state === 'preview')
+  const revision = received?.revision
+  const matchesRequest = requestId ? revision?.requestId === requestId : !revision || revision.state === 'current'
+  const unavailable = received && (!matchesRequest || (followsWorkspace && latestPreview?.requestId !== requestId))
+  const result = unavailable ? { error: { code: 'SOURCE_REVISION_UNAVAILABLE' } }
+    : { ...response, loading: model?.loading || response.loading }
+  const listing = result.data
+  const selected = focus.file || 'contract.json'
+  const chooser = useId()
+  const chooseRevision = (requestId) => navigate('delivery', { requestId, kind: undefined, id: undefined, path: undefined })
+  const followLabel = t('跟随当前稿', 'Follow current workspace revision')
+  const pending = listing?.revision?.state === 'current' && model?.kernel?.unimplemented?.length
+    ? model.kernel.unimplemented : []
+  return <section className="kernel-library kl-delivery" aria-label={t('代码与交付', 'Code and delivery')}>
+    <header className="kl-header">
+      <h2><FileCode size={19} aria-hidden="true" />{t('代码与交付', 'Code and delivery')}</h2>
+      <button type="button" title={t('刷新交付记录', 'Refresh delivery records')}
+        aria-label={t('刷新交付记录', 'Refresh delivery records')} onClick={response.retry}>
+        <ArrowClockwise size={16} aria-hidden="true" />
+      </button>
+    </header>
+    <LoadState {...{ result, t }} onUnavailable={() => chooseRevision(followsWorkspace ? undefined : null)}
+      unavailableLabel={followsWorkspace ? t('查看已采用版', 'View adopted revision') : followLabel} />
+    {listing?.revision ? <>
+      <div className="kl-revision">
+        <label htmlFor={chooser}>{t('文件修订', 'Source revision')}</label>
+        <select id={chooser} value={requestId ?? ''} onChange={e => chooseRevision(e.target.value || undefined)}>
+          <option value="">{t('已采用版', 'Adopted revision')} · V{listing.revisions.find(r => r.state === 'current')?.number}</option>
+          {[...listing.revisions].reverse().filter(r => r.requestId && (r.state !== 'current' || requestId === r.requestId))
+            .map(r => <option value={r.requestId} key={r.requestId}>{revisionLabel(r, t)} · {r.pageHash.slice(0, 8)}</option>)}
+        </select>
+        <Pill tone={listing.revision.state === 'preview' ? 'warn' : 'accent'}>{revisionLabel(listing.revision, t)}</Pill>
+        {!followsWorkspace && <button type="button" onClick={() => chooseRevision(null)}>{followLabel}</button>}
+      </div>
+      <dl className="kl-hashes">
+        <div><dt>{t('契约 SHA-256', 'Contract SHA-256')}</dt><dd><Hash value={listing.revision.hash} /></dd></div>
+        <div><dt>{t('页面 SHA-256', 'Page SHA-256')}</dt><dd><Hash value={listing.revision.pageHash} /></dd></div>
+        <div><dt>{t('预计包 SHA-256', 'Expected bundle SHA-256')}</dt><dd><Hash value={listing.manifest.releaseHash} /></dd></div>
+      </dl>
+      {(listing.interrupted || (!model?.kernel?.unimplemented?.length && blockedChange(model?.kernel, model?.turns ?? []))) &&
+        listing.revision.state === 'current' && <p className="kl-notice">{listing.interrupted
+          ? t('最近一次制页中断。下方是已采用的源码。', 'Page production was interrupted. The sources below are the adopted revision.')
+          : t('最近一轮仍有要求未落实。', 'The latest request still has unresolved requirements.')}</p>}
+      {!!pending.length && <div className="kl-notice">
+        <strong>{t('尚未落实的要求', 'Unresolved requests')}</strong>
+        <ul className="kl-references">{pending.map(item => <li key={item.requestId}>
+          {item.quotes?.length ? item.quotes.join(' · ') : t('原话未定位', 'Request wording was not linked')}{' '}
+          <button type="button" className="kl-link" onClick={() => navigate('changes', { requestId:item.requestId, kind:undefined, id:undefined, path:undefined })}>
+            {t('查看改动', 'View change')}<ArrowUpRight size={12} aria-hidden="true" />
+          </button>
+        </li>)}</ul>
+      </div>}
+      <div className="kl-sources">
+        <div className="kl-tree-panel">
+          <h3>{t('交付文件树', 'Delivery file tree')}</h3>
+          <FileTree files={listing.files} {...{ selected, t }} choose={file => navigate('delivery', { file })} />
+        </div>
+        <SourceReader {...{ model, projectId, listing, selected, focus, navigate, t }} />
+      </div>
+      <SnapshotChecks {...{ listing, t }} />
+    </> : listing && <p className="kl-empty">{listing.interrupted
+      ? t('制页中断，尚无已采用的源码。', 'Page production was interrupted. No adopted sources yet.')
+      : t('项目还没有已采用的源码。', 'This project has no adopted sources yet.')}</p>}
+    {listing && <Releases {...{ listing, t }} />}
+    {!projectId && <p className="kl-empty">{t('打开一个 Kernel 项目后查看源码。', 'Open a Kernel project to view sources.')}</p>}
+  </section>
+}

@@ -7,6 +7,7 @@ import { generateCandidate } from '../gen/pipeline.mjs';
 import { contractPrompt } from '../gen/prompts.mjs';
 import { validateContract } from '../runtime/contract.mjs';
 import { compileExpression } from '../runtime/expression.mjs';
+import { openKernel } from '../runtime/runtime.mjs';
 import { tempFile } from './database.mjs';
 import { example } from './example.mjs';
 
@@ -67,8 +68,8 @@ test('the real contract correction receives a diagnostic rather than an opaque t
 });
 
 test('the aggregation and nonnegative integer quotient examples in the prompt are executable', () => {
-  const scope = { entities:[{ id:'loan', fields:[{id:'units',type:'integer'}, {id:'returned',type:'boolean'}] }] };
-  const ctx = { state:{ loan:[{units:7,returned:false},{units:5,returned:true},{units:4,returned:false}] } };
+  const scope = { entities:[{ id:'entity', fields:[{id:'amount',type:'integer'}, {id:'closed',type:'boolean'}] }] };
+  const ctx = { state:{ entity:[{amount:7,closed:false},{amount:5,closed:true},{amount:4,closed:false}] } };
   for (const [op, expected] of [['sum',11], ['div',3]]) {
     const line = contractPrompt.split('\n').find(line => line.startsWith(`示例表达式 ["${op}"`));
     assert.ok(line, op);
@@ -148,4 +149,52 @@ test('a target mismatch reports the last same-identity detail observation withou
     assert.equal(JSON.parse(raw.previousOutput).scenarios[0].steps[3].expect.code,'GUARD');
     assert.equal(result.report.passed,true);
   }
+});
+
+test('target diagnostics distinguish submitted query inputs from inputs known before opening the form', async t=>{
+  const contract=example();
+  const actor={id:'a',roles:['member']};
+  const required=id=>({id,type:'integer',required:true});
+  contract.commands[1].input.push(required('filter'),{id:'preset',type:'integer',default:3},{id:'optional',type:'integer'});
+  const own=contract.queries[0];
+  const query=(id,input,where=false)=>({...own,id,input,where});
+  contract.queries=[
+    query('needsScope',[required('scope')]),
+    query('fromForm',[required('filter')],['and',own.where,['eq',['input','filter'],7]]),
+    query('withDefaults',[required('id'),required('preset'),{...required('offset'),default:2},{id:'note',type:'text'}]),
+    query('shadowedDefault',[{...required('optional'),default:5}]),
+    query('invalidForQuery',[{id:'preset',type:'integer',max:2}]),
+    query('noExtraInput',[]),
+    {...query('otherRole',[required('secret')]),roles:['viewer']},
+  ];
+  const [create,change]=[
+    {actor,command:'create',input:{qty:2},expect:{status:'ok',id:1}},
+    {actor,command:'change',input:{id:1,delta:1,filter:1},expect:{status:'denied',code:'GUARD',ruleId:'change'}},
+  ];
+  contract.scenarios=[{id:'targetInputs',sources:['request'],steps:[create,change]}];
+  let failure;
+  await assert.rejects(generateCandidate({text:contract.sources[0].text,dir:dirname(tempFile(t)),
+    ask:async (stage,_prompt,data,retry)=>{
+      assert.equal(stage,'contract');
+      if (retry) failure=data.failure;
+      return JSON.stringify(contract);
+    }}), {code:'CONTRACT_INVALID'});
+  assert.equal(failure.actual.code,'TARGET');
+  assert.equal(failure.unchanged,true);
+  const {target,hint}=failure.conflicts[0];
+  const gaps=(...missing)=>({missing,invalid:[]});
+  const invalid={missing:[],invalid:['preset']};
+  assert.deepEqual(target.queryInputs,[
+    {query:'needsScope',command:gaps('scope'),caps:gaps('scope')},
+    {query:'fromForm',command:gaps(),caps:gaps('filter')},
+    {query:'withDefaults',command:gaps(),caps:gaps()},
+    {query:'shadowedDefault',command:gaps('optional'),caps:gaps('optional')},
+    {query:'invalidForQuery',command:invalid,caps:invalid},
+    {query:'noExtraInput',command:gaps(),caps:gaps()},
+  ]);
+  assert.match(hint,/行条件/);
+  using kernel=openKernel(contract);
+  assert.deepEqual(kernel.command(create.command,actor,create.input),create.expect);
+  assert.deepEqual(kernel.caps(actor).commands.find(op=>op.id==='change').ids,[]);
+  assert.deepEqual(kernel.command(change.command,actor,{...change.input,filter:7}),{status:'ok',id:1});
 });

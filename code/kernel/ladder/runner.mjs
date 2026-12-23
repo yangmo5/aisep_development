@@ -45,7 +45,7 @@ export async function runLadder({ out, suite, to, levels:frozen, client, smoke =
       if (change) detail.checks = change.initial;
       const generated = await generateTurn({ dir, ask, authoring, text: level.say, previous, sources:prior?.verification?.sources, selection: change?.selection,
         answer: questions => { detail.questions = questions.length; return level.answer; } });
-      const { contract, extern, externDir, decisions, attempts, labels } = generated;
+      const { contract, extern, externDir, decisions, attempts, labels, design } = generated;
       detail.contractAttempts = attempts;
       detail.verification = verificationSummary(generated.verification);
       detail.contractAccepted = true;
@@ -53,11 +53,11 @@ export async function runLadder({ out, suite, to, levels:frozen, client, smoke =
       if (level.mustAsk?.length && !decisions.length) fail('MISSING_QUESTION');
       if (strict && !generated.verification?.aligned) fail('EXPECTATION_MISMATCH');
       layer='ui';
-      const ui = await generateUi({ dir, ask, contract, labels, externDir, inspect, previous: change && prior });
+      const ui = await generateUi({ dir, ask, contract, labels, design, externDir, inspect, previous: change && prior });
       detail.uiAttempts = ui.attempts;
       layer='binding';
       const binding = await bind({ saved:change?.saved, dir, ask, level, contract, externDir, decisions, controls: ui.controls });
-      const context = { dir, level, contract, labels, verification:generated.verification, extern, externDir, binding, uiFile: ui.uiFile, html: ui.html, saved: new Map() };
+      const context = { dir, level, contract, labels, design, verification:generated.verification, extern, externDir, binding, uiFile: ui.uiFile, html: ui.html, saved: new Map() };
       layer='check';
       detail.checks = change ? change.verify(context) : verify(context);
       if ((change || strict) && detail.checks.passed !== detail.checks.total) fail('CHECK_FAILED');
@@ -70,7 +70,7 @@ export async function runLadder({ out, suite, to, levels:frozen, client, smoke =
       if (!detail.browser.passed) fail('BROWSER_FAILED');
       detail.passed = true;
       report.highest = level.id;
-      previous = { contract, extern, ...(labels && {labels}) };
+      previous = { contract, extern, ...(labels && {labels}), ...(design && {design}) };
       prior = context;
     } catch (e) {
       if (e.checks) detail.checks = e.checks;

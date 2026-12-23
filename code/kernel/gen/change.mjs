@@ -1,12 +1,13 @@
+import { productDesign } from './design.mjs';
 import { randomUUID } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { renameSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { compileContract } from '../runtime/contract.mjs';
 import { loadExterns } from '../runtime/extern.mjs';
 import { transferLayout } from '../runtime/layout.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
-import { digest, openStorage, rebuildTrialTables } from '../runtime/storage.mjs';
+import { digest, openStorage, readRows, rebuildTrialTables } from '../runtime/storage.mjs';
 
 function fail(code) { throw Object.assign(new Error(code), { code }); }
 
@@ -31,7 +32,11 @@ export function diffRules(previous, candidate) {
 }
 
 export function needsUi(previous, candidate, requested = false) {
-  return requested || diffRules(previous, candidate).some(({ group, kind, before, after }) => {
+  if (requested) return true;
+  const changes=diffRules(previous,candidate);
+  // Rules embedded as display text must follow edits even when the inputs stay identical.
+  if (changes.length && /<[^>]*\sdata-aisep-rule(?=[\s=>/])/iu.test(previous.html ?? '')) return true;
+  return changes.some(({ group, kind, before, after }) => {
     if (group === 'entities') return true;
     if (group !== 'commands' && group !== 'queries') return false;
     if (kind !== 'changed' || !isDeepStrictEqual(before.input ?? [], after.input ?? [])) return true;
@@ -40,10 +45,11 @@ export function needsUi(previous, candidate, requested = false) {
   });
 }
 
-function snapshot({ contract, extern = {}, html, selection, verification, labels }) {
+function snapshot({ contract, extern = {}, html, selection, verification, labels, design:brief }) {
   if (contract.gaps.length) fail('GAPS');
   compileContract(contract);
-  return structuredClone({ contract, extern, html, selection, verification, ...(labels && {labels}) });
+  const design = productDesign(contract, brief);
+  return structuredClone({ contract, extern, html, selection, verification, ...(labels && {labels}), ...(design && {design}) });
 }
 
 // Appearance edits are an overlay. Immutable business snapshots and their
@@ -56,6 +62,11 @@ function getVersion(db, number) {
     : db.prepare('SELECT * FROM _versions WHERE number=?').get(number);
   if (!row) fail('VERSION_MISSING');
   const spec={ number: row.number, request: row.request, ...JSON.parse(row.spec) };
+  if (spec.design) {
+    const validated = productDesign(spec.contract, spec.design);
+    if (validated) spec.design = validated;
+    else delete spec.design;
+  }
   if (hasViews(db)) {
     const views=db.prepare('SELECT request FROM _appearances WHERE version=? ORDER BY seq').all(row.number);
     if (views.length) {
@@ -67,7 +78,7 @@ function getVersion(db, number) {
 }
 
 export function version(filename, number) {
-  using db = new DatabaseSync(filename, { readOnly: true });
+  using db = new DatabaseSync(filename, { readOnly: true, timeout: 5000 });
   return getVersion(db, number);
 }
 
@@ -177,26 +188,66 @@ function migrateCopy(filename, contract, actors, now) {
   } finally { store.close(); }
 }
 
+function workingStamp(db, base) {
+  return digest({ version: base.number, request: base.request, appearance: base.appearances?.at(-1),
+    contract: digest(base.contract), rows: readRows(db, base.contract.entities),
+    sequence: db.prepare('SELECT name, seq FROM sqlite_sequence ORDER BY name').all(),
+    requests: db.prepare('SELECT * FROM _requests ORDER BY actor, op, key').all() });
+}
+
+const carryConflicts = new Set(['MAPPING', 'TYPE', 'EXPRESSION', 'INVARIANT', 'ROLE', 'VALUE', 'REFERENCE', 'INTEGRITY', 'FOREIGN_KEY']);
+
+function carryTrial(from, to, spec, nextActors, now) {
+  const scratch = `${to}.${randomUUID()}.sqlite`;
+  try {
+    {
+      using old = new DatabaseSync(from.filename, { readOnly: true });
+      old.prepare('VACUUM INTO ?').run(scratch);
+    }
+    if (digest(from.contract.entities) === digest(spec.contract.entities)) migrateCopy(scratch, spec.contract, nextActors, now);
+    else {
+      using isolated = new DatabaseSync(scratch);
+      isolated.exec('BEGIN IMMEDIATE');
+      transferLayout(isolated, from.contract, spec.contract, {}, {
+        actors: Object.values(from.actors), nextActors: Object.values(nextActors), now, trial: true,
+      });
+      isolated.exec('COMMIT');
+    }
+    renameSync(scratch, to);
+  } catch (error) {
+    if (!carryConflicts.has(error.code)) throw error;
+    return error.code;
+  } finally { rmSync(scratch, { force: true }); }
+}
+
 // One SQLite snapshot isolates both observations from live edits. The candidate and clock are fixed at preview time.
-export function previewChange({ filename, candidate, actors, nextActors = actors, externDir, preserveRows = false, presentationOnly = false, now = new Date().toISOString() }) {
+export function previewChange({ filename, candidate, actors, nextActors = actors, externDir, preserveRows = false,
+  presentationOnly = false, allowNoChange = false, now = new Date().toISOString(), expectedStamp,
+  copy = `${filename}.${randomUUID()}.sqlite`, restore = false, from }) {
   const spec = snapshot(candidate);
-  const copy = `${filename}.${randomUUID()}.sqlite`;
+  const measured = restore ? `${copy}.${randomUUID()}.sqlite` : copy;
   const db = new DatabaseSync(filename, { timeout: 5000 });
   const revision = () => db.prepare('PRAGMA data_version').get().data_version;
   let closed = false, accepted, acceptedRequest;
-  function discard() {
+  function close() {
     if (closed) return;
     db.close();
     closed = true;
+  }
+  function discard() {
+    close();
     rmSync(copy, { force: true });
   }
   try {
     const stamp = revision(), base = getVersion(db);
+    const baseStamp = workingStamp(db, base);
+    if (expectedStamp !== undefined && expectedStamp !== baseStamp) fail('STALE_BASE');
     const changes = diffRules(base, spec);
     const layoutChanged = digest(base.contract.entities) !== digest(spec.contract.entities);
+    const noChange = presentationOnly && spec.html === base.html;
     if (presentationOnly) {
       if (!isDeepStrictEqual({...spec,html:base.html},snapshot(base))) fail('PRESENTATION_CONFLICT');
-      if (typeof spec.html!=='string' || !spec.html.trim() || spec.html===base.html) fail('NO_PRESENTATION_CHANGE');
+      if (typeof spec.html!=='string' || !spec.html.trim() || (noChange && !allowNoChange)) fail('NO_PRESENTATION_CHANGE');
     } else if (!layoutChanged && !changes.length) fail('NO_BUSINESS_CHANGE');
     const transfer = layoutChanged && preserveRows;
     const migrateLayout = conn => transferLayout(conn,base.contract,spec.contract,{}, {
@@ -208,32 +259,39 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
         clearedRows += db.prepare(`SELECT count(*) AS n FROM "${id}"`).get().n;
       }
       // The candidate starts clean. No interpretation of historical values or fabricated removals.
-      migrateCopy(copy, spec.contract, nextActors, now);
+      migrateCopy(measured, spec.contract, nextActors, now);
       const loaded = loadExterns([...spec.contract.commands, ...spec.contract.queries], candidate.externDir);
       if (!isDeepStrictEqual(Object.fromEntries(loaded), spec.extern)) fail('EXTERN_MISMATCH');
     } else {
-      db.prepare('VACUUM INTO ?').run(copy);
+      db.prepare('VACUUM INTO ?').run(measured);
       {
-        using draft = new DatabaseSync(copy);
+        using draft = new DatabaseSync(measured);
         draft.exec('DROP TABLE _versions; DROP TABLE IF EXISTS _appearances');
       }
-      const before = presentationOnly ? undefined : observations(base, copy, actors, externDir, now);
+      const before = presentationOnly ? undefined : observations(base, measured, actors, externDir, now);
       if (transfer) {
-        using isolated = new DatabaseSync(copy);
+        using isolated = new DatabaseSync(measured);
         isolated.exec('BEGIN IMMEDIATE');
         try {
           const {rows} = migrateLayout(isolated);
           preservedRows = Object.values(rows).reduce((sum,n) => sum+n,0);
           isolated.exec('COMMIT');
         } finally { if (isolated.isTransaction) isolated.exec('ROLLBACK'); }
-      } else migrateCopy(copy, spec.contract, nextActors, now);
+      } else migrateCopy(measured, spec.contract, nextActors, now);
       if (before) {
-        const after = observations(spec, copy, nextActors, candidate.externDir, now);
+        const after = observations(spec, measured, nextActors, candidate.externDir, now);
         impact = impactOf(before.reads, after.reads);
         actionImpact = actionImpactOf(before.actions, after.actions);
       }
     }
+    let carryConflict;
+    if (restore) {
+      using restored = new DatabaseSync(copy, { readOnly: true });
+      const meta = restored.prepare('SELECT hash, layout FROM _meta').get();
+      if (meta?.hash !== digest(spec.contract) || meta.layout !== digest(spec.contract.entities)) fail('STALE_BASE');
+    } else if (from) carryConflict = carryTrial(from, copy, spec, nextActors, now);
     if (revision() !== stamp) fail('STALE_BASE');
+    const isCurrent = () => !closed && revision() === stamp;
     function adopt(request) {
       if (accepted && request === acceptedRequest) return structuredClone(accepted);
       if (closed) fail('PREVIEW_CLOSED');
@@ -242,12 +300,13 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
       try {
         if (db.prepare('SELECT 1 FROM _versions WHERE request=?').get(request) ||
             (hasViews(db) && db.prepare('SELECT 1 FROM _appearances WHERE request=?').get(request))) fail('REQUEST_CONFLICT');
-        if (revision() !== stamp || getVersion(db).number !== base.number) fail('STALE_BASE');
+        if (!isCurrent() || getVersion(db).number !== base.number) fail('STALE_BASE');
         // Only the reviewed rules travel back. Preview commands must never enter the working data.
-        if (presentationOnly) {
+        // A chain that returned to its starting point needs no history row.
+        if (presentationOnly && !noChange) {
           db.exec('CREATE TABLE IF NOT EXISTS _appearances(seq INTEGER PRIMARY KEY, version INTEGER NOT NULL, request TEXT NOT NULL UNIQUE, html TEXT NOT NULL) STRICT');
           db.prepare('INSERT INTO _appearances(version,request,html) VALUES(?,?,?)').run(base.number,request,spec.html);
-        } else {
+        } else if (!presentationOnly) {
           if (transfer) migrateLayout(db);
           else if (layoutChanged) rebuildTrialTables(db, base.contract, spec.contract);
           else {
@@ -261,10 +320,15 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
         accepted = result;
         acceptedRequest = request;
       } finally { if (db.isTransaction) db.exec('ROLLBACK'); }
-      discard();
+      close();
+      rmSync(copy, { force: true });
       return structuredClone(accepted);
     }
-    return { filename: copy, base: base.number, changes, layoutChanged, clearedRows, preservedRows,
-      impact, visibility: visibilityOf(impact), actionImpact, discard, adopt, [Symbol.dispose]: discard };
-  } catch (error) { discard(); throw error; }
+    return { filename: copy, base: base.number, baseStamp, changes, layoutChanged, clearedRows, preservedRows, noChange,
+      impact, visibility: visibilityOf(impact), actionImpact, carryConflict, isCurrent, close, discard, adopt, [Symbol.dispose]: discard };
+  } catch (error) {
+    if (restore) close();
+    else discard();
+    throw error;
+  } finally { if (restore) rmSync(measured, { force: true }); }
 }

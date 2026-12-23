@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { designInstructions } from '../gen/design.mjs';
+import { generateContract } from '../gen/pipeline.mjs';
+import { editableDraft } from '../gen/thin.mjs';
+import { thinPrompt } from '../gen/thin-prompt.mjs';
+import { changePrompt, contractPrompt, uiPrompt, uiVisualGuidance, viewBindings } from '../gen/prompts.mjs';
+import { viewDirection } from '../gen/view-design.mjs';
+import { openKernel } from '../runtime/runtime.mjs';
+import { tempFile } from './database.mjs';
+import { alice, bob, example } from './example.mjs';
+
+test('the removable visual passage puts the task first and keeps local authorization rules outside it', () => {
+  assert.equal(uiPrompt.split(uiVisualGuidance).length, 2);
+  assert.match(uiVisualGuidance, /首屏.*操作/);
+  assert.match(uiVisualGuidance, /构图.*配色/);
+  assert.match(uiVisualGuidance, /标题.*重复|重复.*标题/);
+  assert.match(uiVisualGuidance, /高度.*工作区/);
+  assert.match(uiVisualGuidance, /下一步.*已结束的操作/u);
+  assert.match(uiVisualGuidance, /缺失的结果.*占位/u);
+  assert.match(uiVisualGuidance, /只读身份.*同一骨架/u);
+  const local = uiPrompt.replace(uiVisualGuidance, '');
+  assert.match(local, /身份.*状态.*图形.*对应.*授权.*缺值.*省略/);
+  assert.match(local, /正文.*顺序.*操作能力/);
+  assert.match(local, /data-aisep-rule/);
+  assert.match(local, /已可见.*成功条/);
+  assert.match(local, /无法读到.*回执/);
+  assert.match(local, /回读失败.*重试读取.*重复提交/);
+  assert.match(local, /失败保留输入/);
+});
+
+test('the design flow describes alternatives, and rendered styles follow the host CSP', () => {
+  assert.match(designInstructions, /允许的操作、可替代操作和条件结果/u);
+  assert.match(designInstructions, /只有契约规定先后时才写顺序/u);
+  assert.match(designInstructions, /正例.*人名.*一侧.*数值.*必须.*边界值/u);
+  assert.match(uiPrompt, /head.*<style>.*状态.*class.*data-/u);
+  assert.match(uiPrompt, /style 属性.*动态插入样式块/u);
+});
+
+test('a creator is stored even when no read path returns the creator field', t => {
+  const contract = example();
+  const filename = tempFile(t);
+  contract.queries[0].fields = ['_id', 'qty'];
+  contract.queries.push({ ...contract.queries[0], id: 'overview', roles: ['viewer'], where: true });
+  const viewer = { id: 'v', roles: ['viewer'] };
+  {
+    using kernel = openKernel(contract, { filename });
+    assert.deepEqual(kernel.command('create', alice, { qty: 4 }), { status: 'ok', id: 1 });
+    assert.deepEqual(kernel.command('create', bob, { qty: 4 }), { status: 'ok', id: 2 });
+    assert.deepEqual(kernel.query('overview', viewer), { status: 'ok', rows: [{ _id: 1, qty: 4 }, { _id: 2, qty: 4 }] });
+    assert.deepEqual(kernel.query('own', alice), { status: 'ok', rows: [{ _id: 1, qty: 4 }] });
+    assert.equal(kernel.query('own', viewer).code, 'ROLE');
+  }
+  using db = new DatabaseSync(filename, { readOnly: true });
+  const rows = db.prepare('SELECT _id, _createdBy FROM item ORDER BY _id').all();
+  assert.deepEqual(rows.map(row => [row._id, row._createdBy]), [[1, alice.id], [2, bob.id]]);
+});
+
+test('authoring preserves absolute non-retention requirements as gaps and UI copy stays scoped to actual reads', () => {
+  const local = uiPrompt.replace(uiVisualGuidance, '');
+  for (const text of [designInstructions, local]) {
+    assert.match(text, /新增记录.*保存创建者编号 _createdBy/);
+    assert.match(text, /查询未返回.*只说明/);
+    assert.match(text, /角色.*行条件.*字段/);
+    assert.match(text, /不留存.*不可追踪/);
+  }
+  assert.match(designInstructions, /明确要求.*原话.*gaps.*未实现/);
+  for (const prompt of [thinPrompt, contractPrompt, changePrompt]) assert.ok(prompt.includes(designInstructions));
+  assert.match(local, /旧.*不得承诺/);
+  assert.match(local, /仅.*隐去身份.*自由填写.*必要时.*自填内容.*暴露身份.*其他场景不加/);
+  assert.doesNotMatch(uiVisualGuidance, /_createdBy|匿名|追踪|gaps/);
+});
+
+test('both authoring paths keep a declared non-retention gap verbatim and skip page generation', async t => {
+  const contract = example();
+  const condition = 'Never store the identity of the person who enters a quantity.';
+  const text = `Record quantities. ${condition}`;
+  contract.sources[0].text = text;
+  contract.queries[0].fields = ['_id', 'qty'];
+  contract.gaps = [{ text: condition, sources: ['request'] }];
+  contract.scenarios = [{ id: 'first', sources: ['request'], steps: [
+    { actor: alice, command: 'create', input: { qty: 4 }, expect: { status: 'ok', id: 1 } },
+  ] }];
+  for (const authoring of ['rdl', 'thin']) {
+    const calls = [];
+    const result = await generateContract({ authoring, text, dir: dirname(tempFile(t)), parallelUi: {},
+      ask: async (stage, prompt) => {
+        calls.push(stage);
+        assert.ok(prompt.includes(designInstructions));
+        return JSON.stringify(authoring === 'thin' ? editableDraft({ contract }) : { contract });
+      },
+    });
+    assert.deepEqual(calls, ['contract']);
+    assert.deepEqual(result.contract.gaps.map(gap => gap.text), [condition]);
+    assert.equal(result.page, undefined);
+  }
+});
+
+test('a target input uses the row key even when its name matches a business field', () => {
+  const contract = example();
+  contract.commands[1].input[0].id = contract.commands[1].target.by = 'qty';
+  contract.queries.push({ ...contract.queries[0], id: 'summary', fields: ['qty'] });
+  const bindings = viewBindings(contract).split('\n');
+  assert.match(bindings.find(line => line.includes("query('summary'")), /未投影 _id/);
+  assert.doesNotMatch(bindings.find(line => line.includes("query('own'")), /未投影/);
+  assert.match(bindings.find(line => line.includes("command('change'")), /input\.qty.*row\._id/);
+  assert.match(uiPrompt, /同名业务字段.*常量.*ids/);
+});
+
+test('only readable targets with no additional inputs get the direct-action guidance', () => {
+  const contract = example();
+  const rowAdvice = () => viewDirection({ contract }).practices.find(p => p.id === 'record-action')?.use;
+  assert.match(rowAdvice(), /补填/);
+  const op = contract.commands[1];
+  op.input = op.input.slice(0, 1);
+  op.guard = true;
+  op.effects[0].set.qty = ['add', ['row', 'qty'], 1];
+  assert.match(rowAdvice(), /直接操作/);
+  contract.queries[0].roles = ['viewer'];
+  assert.equal(rowAdvice(), undefined);
+  contract.queries[0].roles = ['member'];
+  contract.queries[0].fields = ['qty'];
+  assert.equal(rowAdvice(), undefined);
+});
+
+test('the shipped and documented desktop style sheets are byte-identical', () => {
+  assert.deepEqual(readFileSync(new URL('../client/aisep-base.css', import.meta.url)),
+    readFileSync(new URL('../../docs/ui/reference/aisep-base.css', import.meta.url)));
+});
+
+test('the shared design brief requires discoverable mouse and keyboard actions in both authoring paths', () => {
+  assert.match(designInstructions, /入口.*可见.*鼠标单击.*键盘.*长按.*震动/);
+  for (const prompt of [thinPrompt, contractPrompt]) assert.ok(prompt.includes(designInstructions));
+  assert.doesNotMatch(uiPrompt, /长按|震动/);
+});

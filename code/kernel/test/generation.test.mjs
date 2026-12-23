@@ -38,10 +38,13 @@ function responses(t, ...queue) {
 }
 
 test('UI instructions keep changeable policy out of labels, hints and the example', () => {
-  const [rules, sample] = uiPrompt.split('图书借阅示例');
+  const rules = uiPrompt, sample = readFileSync(new URL('./fixtures/loan-view.html', import.meta.url),'utf8');
   for (const term of ['中性', '字段标签', '状态名称', '动作按钮', 'placeholder', '页头副标题', '状态标签', '权限范围', '审核流程']) {
     assert.ok(rules.includes(term), term);
   }
+  assert.match(rules,/首屏直接保留主工作面/u);
+  assert.match(rules,/禁止加载时自动写入/u);
+  assert.match(rules,/data-aisep-rule/u);
   assert.match(sample, /借阅记录/);
   assert.doesNotMatch(sample.replace('目标不可见或不存在', ''), /我的借阅|仅本人|可见|审核/);
 });
@@ -58,15 +61,15 @@ test('a changed query projection calls the UI generator and inspects the new HTM
   assert.deepEqual(opts.calls.map(call => call.stage), ['ui']);
 });
 
-test('the unrelated prompt example compiles and its complete scenarios run', () => {
+test('the standalone reference contract still compiles and its complete scenarios run', () => {
   const c = JSON.parse(readFileSync(new URL('../gen/library.json', import.meta.url), 'utf8'));
   assert.match(c.sources[0].text, /借阅/);
   assert.ok(c.scenarios.length && replay(c).passed);
 });
 
-test('every question and contract example in the actual prompt passes unchanged for its own input', async t => {
-  const kinds = new Set();
+test('each complete prompt example runs unmodified, with no embedded domain template', async t => {
   const lines = contractPrompt.split('\n');
+  const kinds = new Set();
   for (const [i, line] of lines.entries()) {
     if (line.startsWith('Schema ') || (!/\{\s*"/u.test(line) && !line.startsWith('示例输出 '))) continue;
     assert.match(line, /^示例输出 /, 'pair each complete JSON example with its own input');
@@ -89,7 +92,10 @@ test('every question and contract example in the actual prompt passes unchanged 
       assert.equal(result.report.passed, true);
     }
   }
-  assert.deepEqual(kinds, new Set(['question', 'contract']));
+  assert.deepEqual(kinds, new Set(['question']));
+  const schema = lines.find(line => line.startsWith('Schema '));
+  assert.deepEqual(JSON.parse(schema.slice(7)), JSON.parse(readFileSync(new URL('../runtime/contract.schema.json', import.meta.url))));
+  for (const prompt of [contractPrompt,thinPrompt]) assert.doesNotMatch(prompt, /图书借阅|读者借阅|\bloan\b|\bborrow\b|giveBack/u);
   assert.doesNotMatch(contractPrompt, /本轮连续原文/);
 });
 
@@ -99,7 +105,7 @@ test('direct contract needs no question, uses a neutral example, and saves indep
   assert.deepEqual(result.contract, spec);
   assert.deepEqual(result.decisions, []);
   assert.equal(result.attempts, 1);
-  assert.match(opts.calls[0].instruction, /借阅/);
+  assert.doesNotMatch(opts.calls[0].instruction, /图书借阅|读者借阅|\bloan\b|\bborrow\b|giveBack/u);
   assert.ok(JSON.parse(readFileSync(join(opts.dir, 'replay.json'))).passed);
   assert.equal(opts.calls.length, 1);
 });
@@ -326,22 +332,41 @@ test('a broad request with no participants prompts for write eligibility before 
   assert.match(read.text, /谁.{0,12}条件.{0,8}查看/u);
 });
 
-test('UI requests semantic markup, short local styles and only the library example using built-in classes', async t => {
+test('UI allows product-specific styles and layout while demonstrating only real operations', async t => {
   const opts = responses(t, html);
   await generateUi(opts);
   const prompt = opts.calls[0].instruction;
-  assert.match(prompt, /语义化? HTML/u);
+  assert.match(prompt, /语义化(?:结构|HTML)/u);
   assert.match(prompt, /aisep-base\.css/);
-  assert.match(prompt, /不超过\s*40\s*行/u);
-  assert.match(prompt, /不写全局重置.{0,8}颜色体系/u);
-  const library = JSON.parse(readFileSync(new URL('../gen/library.json', import.meta.url)));
-  const ids = [...prompt.matchAll(/aisep\.(query|command)\(['"](\w+)['"]/g)];
-  assert.ok(ids.some(m => m[1] === 'query') && ids.some(m => m[1] === 'command'));
-  for (const [, kind, id] of ids) assert.ok(library[kind === 'query' ? 'queries' : 'commands'].some(op => op.id === id));
-  assert.match(prompt, /图书借阅/);
-  assert.match(prompt, /<header class="app">/);
-  assert.match(prompt, /<ul [^>]*class="list"/);
-  assert.match(prompt, /<button [^>]*type="button"[^>]*class="primary"/);
+  assert.doesNotMatch(prompt, /不超过\s*\d+\s*行|通常无需写 CSS|不写全局重置.{0,8}颜色体系/u);
+  assert.match(prompt, /design.*contract.*caps/u);
+  assert.match(prompt, /(?:自由写.*CSS|自定义 CSS)/u);
+  assert.match(prompt, /data-aisep-field/u);
+  assert.doesNotMatch(prompt, /图书借阅|<html>|<ul |<header |borrow|giveBack/);
+  assert.match(prompt,/aisep\.caps\(\)/);
+  assert.match(prompt,/aisep\.query\('own'/);
+  assert.match(prompt,/aisep\.command\('create'/);
+  assert.match(prompt,/aisep\.command\('change'/);
+  assert.match(prompt,/ids.*_id/);
+  assert.match(prompt,/已确认且会改变结果、终局或下一步操作的业务规则/u);
+  assert.deepEqual(opts.calls[0].data.contract.sources,spec.sources);
+  assert.deepEqual(opts.calls[0].data.contract.commands,spec.commands);
+  assert.equal(opts.calls[0].data.contract.scenarios,undefined);
+  assert.equal(spec.scenarios.length,1);
+});
+
+test('UI instructions await caps and look up query and command ids in arrays', async t => {
+  const opts = responses(t, html);
+  await generateUi(opts);
+  const prompt = opts.calls[0].instruction;
+  assert.match(prompt, /\{\s*commands:\s*Array,\s*queries:\s*Array\s*\}/u);
+  assert.match(prompt, /禁止[^。]*对象[^。]*下标/u);
+  const start = prompt.indexOf('await aisep.caps()');
+  assert.ok(start >= 0);
+  const bindings = prompt.slice(start);
+  assert.match(bindings, /caps\.queries\.(?:some|find)\(\w+\s*=>\s*\w+\.id\s*===/u);
+  assert.match(bindings, /caps\.commands\.(?:some|find)\(\w+\s*=>\s*\w+\.id\s*===/u);
+  assert.match(bindings, /初始化[^。]*至少[^。]*aisep\.query/u);
 });
 
 test('UI accepts bare HTML or extracts exactly one html fence without billing a revision', async t => {
@@ -354,8 +379,8 @@ test('UI accepts bare HTML or extracts exactly one html fence without billing a 
     assert.equal(result.attempts, 1);
     assert.equal(opts.calls.length, 1);
     assert.equal(readFileSync(result.uiFile, 'utf8'), expected);
-    assert.match(opts.calls[0].instruction, /纯 HTML/);
-    assert.match(opts.calls[0].instruction, /样式.{0,6}脚本.{0,8}紧凑/);
+    assert.match(opts.calls[0].instruction, /(?:纯 HTML|完整的桌面 HTML)/u);
+    assert.match(opts.calls[0].instruction, /(?:样式.{0,6}脚本.{0,8}紧凑|紧凑 CSS 和普通内联 script)/u);
     assert.doesNotMatch(opts.calls[0].instruction, /JSON/);
   }
   for (const raw of [JSON.stringify({ html }), 'here\n' + html, '```html\n' + html, html + '\n```',
@@ -434,6 +459,116 @@ test('both authors cover unresolved handoffs and reversals without inventing a d
   }
   const example=contractPrompt.split('\n').find(line=>line.startsWith('示例输出 {"decisions":'));
   const [action]=JSON.parse(example.slice('示例输出 '.length)).decisions;
-  assert.match(action.text,/登记.*归还/);
-  assert.ok(action.options.every(option=>/登记/.test(option) && /归还/.test(option)));
+  assert.match(action.text,/登记.*处理/);
+  assert.ok(action.options.every(option=>/登记/.test(option) && /处理/.test(option)));
+});
+
+test('per-question verbatim citations survive compilation without a mandatory merged copy, omissions still fail', async t => {
+  const normalized = [{ ...question, source: text },{...question,text:'What is the maximum?',source:text}];
+  const replies = ['Only me','Ten units'];
+  const resume={decisions:normalized,answer:replies.join('\n'),replies};
+  const next=structuredClone(spec);
+  next.sources.push({id:'scope',text:replies[0]},{id:'cap',text:replies[1]});
+  next.queries[0].sources=['scope']; next.invariants[0].sources=['cap'];
+  const opts=responses(t,next);
+  const result=await generateCandidate({...opts,resume});
+  assert.equal(opts.calls.length,1);
+  assert.match(opts.calls[0].instruction,/逐题.*sources/);
+  assert.deepEqual(result.contract.queries[0].sources,['scope']);
+  const incomplete=structuredClone(next);
+  incomplete.sources[2].text='Nine';
+  const retry=responses(t,incomplete,next);
+  await generateCandidate({...retry,resume});
+  assert.equal(retry.calls[1].data.failure,'Error: MISSING_SOURCE');
+});
+
+test('a cross-entity insert reports both row scopes in the first correction and replays the parent ID independently of the inserted ID',async t=>{
+  const good=structuredClone(spec);
+  good.entities.push({id:'line',fields:[{id:'parent',type:'ref(item)',required:true}]});
+  const add={id:'append',roles:['member'],sources:['request'],input:[{id:'key',type:'ref(item)',required:true}],
+    target:{entity:'item',by:'key'},
+    guard:['lt',['count','line',['eq',['row','parent'],['row','_id',1]]],['row','qty']],
+    effects:[{op:'insert',entity:'line',set:{parent:['input','key']}}],modifies:['line.parent'],
+    ensures:[['exists','line',['eq',['row','parent'],['row','_id',1]]]]};
+  good.commands.push(add);
+  good.scenarios[0].steps.push(
+    {actor:alice,command:'create',input:{qty:1},expect:{status:'ok',id:2}},
+    {actor:alice,command:'append',input:{key:2},expect:{status:'ok',id:2}},
+    {actor:alice,command:'append',input:{key:2},expect:{status:'denied',code:'GUARD',ruleId:'append'}});
+  for (const broken of [{guard:['gt',['row','qty',1],0]},{ensures:[['eq',['row','parent'],['input','key']]]}]) {
+    const bad=structuredClone(good);
+    Object.assign(bad.commands.at(-1), broken);
+    const opts=responses(t,bad,good);
+    const result=await generateCandidate(opts);
+    assert.equal(result.report.passed,true);
+    assert.equal(opts.calls.length,2);
+    const failure=opts.calls[1].data.failure;
+    assert.match(failure.path,/^append\.(?:guard|ensures)/);
+    assert.deepEqual(failure.rowScope,{target:'item',inserted:['line'],resultIdFrom:'key'});
+    assert.match(failure.hint,/ensures/);
+    assert.match(opts.calls[0].instruction,/目标.*ensures.*目标/);
+  }
+});
+
+test('a seeded replay cannot hide an impossible first operation on a fresh project',async t=>{
+  const seeded=structuredClone(spec);
+  seeded.commands.shift();
+  seeded.scenarios[0].initial={item:[{_id:1,_rev:1,_createdAt:'2026-12-22T00:00:00.000Z',_createdBy:'a',qty:1,active:true}]};
+  seeded.scenarios[0].steps=[{actor:alice,command:'change',input:{id:1,delta:1},expect:{status:'ok',id:1}}];
+  assert.equal(replay(seeded).passed,true);
+  const opts=responses(t,seeded,spec);
+  const result=await generateCandidate(opts);
+  assert.equal(result.attempts,2);
+  const d=opts.calls[1].data.failure;
+  assert.equal(d.code,'NO_CREATION_PATH');
+  assert.deepEqual(d.targets,[{entity:'item',commands:['change']}]);
+  assert.match(d.hint,/initial.*空库/);
+  assert.ok(result.contract.commands.some(c=>c.id==='create'));
+  const revision=responses(t,seeded);
+  assert.equal((await generateCandidate({...revision,previous:{contract:spec}})).attempts,1);
+  for (const prompt of [contractPrompt,thinPrompt,uiPrompt]) assert.match(prompt,/空库/);
+});
+
+test('target-dependent insert cycles cannot establish a first row, even with valid empty reads',async t=>{
+  const cycle=structuredClone(spec);
+  cycle.entities.push({id:'part',fields:[{id:'value',type:'integer',required:true}]});
+  const first=cycle.commands[0];
+  first.input.push({id:'key',type:'integer',required:true});
+  first.target={entity:'part',by:'key'};
+  cycle.commands.push({...first,id:'append',target:{entity:'item',by:'key'},effects:[{op:'insert',entity:'part',set:{value:1}}],modifies:['part.value']});
+  cycle.queries.push({...cycle.queries[0],id:'parts',entity:'part',fields:['_id','value']});
+  cycle.scenarios[0].steps=[{actor:alice,query:'own',input:{},expect:{status:'ok',rows:[]}}];
+  assert.equal(replay(cycle).passed,true);
+  const opts=responses(t,cycle,cycle);
+  await assert.rejects(generateCandidate(opts),{code:'CONTRACT_INVALID'});
+  assert.deepEqual(opts.calls[1].data.failure.targets.map(r=>r.entity).sort(),['item','part']);
+  assert.equal(existsSync(join(opts.dir,'contract.json')),false);
+});
+
+test('a retry for a malformed test actor receives the declared role list and does not add a new role', async t=>{
+  for (const roles of [[],['undeclared']]) {
+    const bad=structuredClone(spec); bad.scenarios[0].steps[0].actor.roles=roles;
+    const opts=responses(t,bad,spec);
+    const fixed=await generateCandidate(opts);
+    assert.deepEqual(fixed.contract.roles,spec.roles);
+    assert.deepEqual(opts.calls[1].data.failure.declaredRoles,spec.roles);
+  }
+});
+
+test('an omitted TYPE assertion id is mechanically implied by the operation, never by the observed result', async t=>{
+  const authored=structuredClone(spec);
+  const invalid={actor:alice,command:'create',input:{qty:'no'},expect:{status:'invalid',code:'TYPE'}};
+  authored.scenarios[0].steps.push(invalid);
+  const opts=responses(t,authored);
+  const candidate=await generateCandidate({...opts,conversation:true});
+  assert.equal(candidate.report.passed,true);
+  assert.equal(candidate.contract.scenarios[0].steps[1].expect.ruleId,'create');
+  assert.equal(opts.calls.length,1);
+  assert.deepEqual(JSON.parse(readFileSync(join(opts.dir,'assertion-bindings-1.json'),'utf8')),[{path:'scenarios[0].steps[1].expect.ruleId',id:'create'}]);
+  for(const wrong of [{...invalid,input:{qty:3}},{...invalid,expect:{...invalid.expect,ruleId:'different'}}]) {
+    const edited=structuredClone(authored);edited.scenarios[0].steps[1]=wrong;
+    const bad=responses(t,edited,edited);
+    await assert.rejects(generateCandidate({...bad,conversation:true}),{code:'CONTRACT_INVALID'});
+    assert.equal(bad.calls.length,2);
+  }
 });

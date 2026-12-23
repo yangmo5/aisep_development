@@ -207,6 +207,7 @@ const phases={received:['已收到这条消息','Message received'],intake:['正
  reviseChecks:['正在修正独立检查的格式','Correcting the independent check format'],
  reviseRules:['正在修正业务规则并重新检查','Revising the rules and checking again'],
  clarify:['正在整理需要你确认的问题','Preparing questions for you'],
+ resumeView:['正在沿用已检查的规则','Reusing checked rules'],
  inspectView:['正在浏览器中检查原型','Checking the prototype in a browser'],
  reviseView:['正在修正原型界面','Correcting the prototype interface'],
  submitting:['正在发送需求','Sending your message']};

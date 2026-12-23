@@ -286,3 +286,14 @@ test('appearance adoption is a separate revision of the same business version, i
   const row=db.prepare('SELECT spec FROM _versions WHERE number=1').get();
   assert.equal(JSON.parse(row.spec).html,original.html);
 });
+
+test('only real rule changes refresh a rule summary; unmarked guard-only views can still be reused',()=>{
+  const old=before(), marked={...old,html:'<section data-aisep-rule="limit">Maximum 6</section>'};
+  const revised=before();
+  revised.contract.sources[0].text+=' Better wording';
+  assert.equal(needsUi(marked,revised),false);
+  revised.contract.commands[0].guard=false;
+  assert.equal(needsUi(old,revised),false);
+  assert.equal(needsUi(marked,revised),true);
+  assert.equal(needsUi({...old,html:'<p data-aisep-rule>Rule</p>'},revised),true);
+});

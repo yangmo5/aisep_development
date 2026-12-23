@@ -1,15 +1,88 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createModelClient, loadEnvFile, normalizeUsageDetail, resolveModelConfig } from '../../agent-v1/server/model.mjs';
+import { MODEL_RESPONSE_FAILURE_CATEGORIES, createModelClient, loadEnvFile, normalizeUsageDetail, resolveModelConfig } from '../../agent-v1/server/model.mjs';
+import { systemFields } from '../runtime/expression.mjs';
 
 export const limits = Object.freeze({ calls: 20, tokens: 400000 });
 const failure = code => Object.assign(new Error(code), { code });
 const empty = () => ({ calls: 0, tokens: 0, retries: 0, ms: 0, unknown: 0 });
+const automaticStages = new Set(['ui', 'contract', 'expectation']);
+const longStages = new Set(['ui', 'contract', 'expectation', 'semanticMap']);
+const sharedScope = new Set(['count', 'exists', 'sum', 'actor.attr']);
+
+function notifyCall(callback, facts) {
+  if (!callback) return;
+  try { callback(facts); }
+  catch { process.emitWarning('Could not observe a Kernel model call.', { code: 'KERNEL_CALL_OBSERVER' }); }
+}
+
+const usesSharedScope = expr => Array.isArray(expr) &&
+  (sharedScope.has(expr[0]) || expr.slice(1).some(usesSharedScope));
+const fieldList = fields => Array.isArray(fields) &&
+  fields.every(field => typeof field?.id === 'string' && typeof field.type === 'string');
+const isReference = field => field.type.startsWith('ref(');
+
+function simpleView(roles, entity, commands, queries) {
+  if (roles.length > 2 || commands.length > 5 || queries.length !== 1) return false;
+  const query = queries[0];
+  if (query?.entity !== entity.id || !Array.isArray(query.fields) || !query.fields.length) return false;
+  const columns = new Map([...entity.fields, ...systemFields].map(field => [field.id, field]));
+  const displayed = query.fields.filter(id => id !== '_id').map(id => columns.get(id));
+  const filters = query.input ?? [];
+  if (displayed.length > 6 || !fieldList(displayed) || displayed.some(isReference) ||
+      !fieldList(filters) || filters.length > 2 || filters.some(isReference)) return false;
+  if (roles.length === 2 && (filters.length || entity.fields.some(isReference) ||
+      !Array.isArray(query.roles) || !roles.every(role => query.roles.includes(role)))) return false;
+
+  let controls = filters.length;
+  for (const command of commands) {
+    const { input, target, id } = command ?? {};
+    if (!id || !fieldList(input)) return false;
+    if (target && (target.entity !== entity.id || !input.some(field => field.id === target.by &&
+        ['integer', `ref(${entity.id})`].includes(field.type)))) return false;
+    // The row selected by the user supplies the key. Only editable inputs add controls.
+    const editable = input.filter(field => field.id !== target?.by);
+    if (editable.length > 3 || editable.some(isReference)) return false;
+    controls += editable.length;
+  }
+  return controls <= 8;
+}
+
+// Accept either the checked view contract or the independent verifier's public projection.
+// Unstructured requirements and a previous version alone cannot establish a simple current shape.
+function simpleForStage(stage, contract) {
+  const { roles, entities, commands, queries, invariants, gaps, relations } = contract ?? {};
+  if (!Array.isArray(roles) || !roles.length || roles.some(role => typeof role !== 'string') ||
+      !Array.isArray(entities) || entities.length !== 1 || !Array.isArray(commands) || !Array.isArray(queries) ||
+      !commands.length && !queries.length || gaps?.length || relations?.length) return false;
+  const [entity] = entities;
+  if (!entity?.id || !fieldList(entity.fields)) return false;
+  if (stage === 'ui') return simpleView(roles, entity, commands, queries);
+
+  if (roles.length !== 1 || commands.length > 3 || queries.length > 2 || invariants?.length || entity.fields.some(isReference)) return false;
+  return [...commands, ...queries].every(operation => {
+    if (!operation?.id || operation.impl) return false;
+    const { input = [], effects = [], ensures = [] } = operation;
+    if (!fieldList(input) || input.some(isReference) || !Array.isArray(effects) || effects.length > 1 || !Array.isArray(ensures)) return false;
+    if (operation.target && operation.target.entity !== entity.id || operation.entity && operation.entity !== entity.id) return false;
+    return ![operation.guard, operation.where, ...ensures].some(usesSharedScope) &&
+      effects.every(effect => effect?.entity === entity.id && !Object.values(effect.set ?? {}).some(usesSharedScope));
+  });
+}
+
+function parallelLane(stage, retry, data, options) {
+  if (options.parallel !== true) return;
+  if (stage === 'ui') return 'ui';
+  if (stage === 'expectation' || stage === 'contract' && retry > 0 && data?.failure?.code === 'EXPECTATION_MISMATCH') {
+    return 'expectation';
+  }
+}
 
 // One meter per empty run. Disable hidden transport retries. A revision consumes a fresh call.
 export function createMeter(dir, simulatedClient) {
-  const config = simulatedClient ? undefined : resolveModelConfig(
-    loadEnvFile(resolve(import.meta.dirname, '../../.env'), { ...process.env }));
+  const env = simulatedClient ? undefined : loadEnvFile(resolve(import.meta.dirname, '../../.env'), { ...process.env });
+  const config = env && resolveModelConfig(env);
+  const customDeadline = simulatedClient ? simulatedClient.timeoutMs : Number(env.AISEP_V1_MODEL_TIMEOUT_MS) > 0;
   const client = simulatedClient ?? createModelClient(config, { maxRetries: 0 });
   const isPrivate = text => Boolean(config?.apiKey && text.includes(config.apiKey));
   const mode = simulatedClient ? 'simulated' : 'live';
@@ -17,81 +90,144 @@ export function createMeter(dir, simulatedClient) {
   writeFileSync(file, '', { flag: 'wx' });
   const record = entry => appendFileSync(file, JSON.stringify({ mode, ...entry }) + '\n');
   const totals = { product: empty(), binding: empty() };
-  let stopped, active = false;
+  const active = new Set();
+  const clippedAutoViews = new Set();
+  const observedTokens = () => totals.product.tokens + totals.binding.tokens;
+  let stopped, starting = false, launched = 0;
   function summary() {
     const { product, binding } = structuredClone(totals);
-    const complete = !product.unknown && !binding.unknown;
-    const knownTokens = product.tokens + binding.tokens;
-    for (const group of [product, binding]) {
-      group.knownTokens = group.tokens;
-      if (group.unknown) group.tokens = null;
+    const complete = !active.size && !product.unknown && !binding.unknown;
+    const knownTokens = observedTokens();
+    for (const [group, bucket] of Object.entries({ product, binding })) {
+      bucket.knownTokens = bucket.tokens;
+      if (bucket.unknown || [...active].some(call => call.group === group)) bucket.tokens = null;
     }
     return { mode, limits, product, binding, calls: product.calls + binding.calls,
       tokens: complete ? knownTokens : null, knownTokens, complete, stopped };
   }
-  const forLevel = level => async (stage, instruction, data, retry = 0) => {
+  const forLevel = (level, onEffort) => async (stage, instruction, data, retry = 0, options = {}) => {
     if (stopped) throw failure(stopped);
-    if (active) throw failure('CONCURRENT_CALL');
+    if (starting) throw failure('CONCURRENT_CALL');
     const group = stage === 'binding' ? 'binding' : 'product';
     const meta = { level, stage, group, retry };
+    const bucket = totals[group];
     function stop(code) {
-      stopped = code;
+      stopped ??= code;
       record({ ...meta, event: 'stop', stop: code });
       throw failure(code);
     }
-    if (!client) stop('MODEL_NOT_CONFIGURED');
-    const used = summary();
-    if (used.calls >= limits.calls) stop('CALL_LIMIT');
-    const turns = [{ role: 'system', content: instruction }, { role: 'user', content: JSON.stringify(data) }];
-    // Conservative UTF-8 allowance for input and chat framing. Charge actual provider counts below.
-    const remaining = limits.tokens - used.tokens - Buffer.byteLength(JSON.stringify(turns)) - 256;
-    if (remaining < 1) stop('TOKEN_LIMIT');
-    const maxTokens = Math.min(remaining, 32768);
-    const options = stage === 'ui' ? { maxTokens, reasoningEffort: 'low' } : { maxTokens, responseFormat: 'json_object' };
-    const start = performance.now();
-    active = true;
-    let result, error, transport, status;
-    try { result = await client.chat(turns, [], options); }
-    catch (cause) {
-      error = 'MODEL_ERROR';
-      if (['timeout', 'network', 'http-error', 'bad-response', 'aborted'].includes(cause?.code)) transport = cause.code;
-      if (Number.isInteger(cause?.status)) status = cause.status;
-    }
-    finally { active = false; }
-    const ms = Math.round(performance.now() - start);
-    const detail = normalizeUsageDetail(result?.usage);
-    const { promptTokens, completionTokens, reasoningTokens, totalTokens } = detail;
-    const sum = detail.complete ? promptTokens + completionTokens : null;
-    const tokens = totalTokens ?? sum;
-    const bucket = totals[group];
-    bucket.calls++;
-    bucket.retries += retry;
-    bucket.ms += ms;
-    bucket.tokens += tokens ?? 0;
-    if (!Number.isSafeInteger(tokens) || (sum !== null && sum !== tokens)) {
-      bucket.unknown++;
-      error ??= 'USAGE_UNKNOWN';
-    }
-    if (used.tokens + tokens > limits.tokens) error = 'TOKEN_LIMIT';
-    // Persist only the assistant's original text, never the envelope, headers, error body or client.
-    const call = used.calls + 1;
-    let output;
-    if (typeof result?.content === 'string') {
-      const raw = result.content;
-      if (isPrivate(raw) || isPrivate(raw.replace(/\\u([0-9a-f]{4})/giu, (_, hex) => String.fromCharCode(parseInt(hex, 16))))) {
-        error = 'PRIVATE_OUTPUT';
-      } else {
-        mkdirSync(join(dir, 'raw'), { recursive: true });
-        output = `raw/${String(call).padStart(2, '0')}.txt`;
-        writeFileSync(join(dir, output), raw, { flag: 'wx' });
+    let turns, request, reservation, call, autoLowView;
+    // Keep admission atomic even if serialization or the synchronous effort hook reenters the meter.
+    starting = true;
+    try {
+      const lane = parallelLane(stage, retry, data, options);
+      if (active.size && (active.size !== 1 || !lane ||
+          [...active].some(other => other.level !== level || !other.lane || other.lane === lane))) {
+        throw failure('CONCURRENT_CALL');
       }
+      if (!client) stop('MODEL_NOT_CONFIGURED');
+      if (launched >= limits.calls) stop('CALL_LIMIT');
+      turns = [{ role: 'system', content: instruction }, { role: 'user', content: JSON.stringify(data) }];
+      // Reserve the input allowance and the whole requested completion until settlement.
+      const inputTokens = Buffer.byteLength(JSON.stringify(turns)) + 256;
+      const reservedTokens = [...active].reduce((sum, other) => sum + other.tokens, 0);
+      const remaining = limits.tokens - observedTokens() - reservedTokens - inputTokens;
+      if (remaining < 1) stop('TOKEN_LIMIT');
+      const maxTokens = Math.min(remaining, 32768);
+
+      // A length stop on a rendering request gets a compact page revision.
+      // A binding or implementation error keeps the ordinary high-effort correction.
+      const smallEdit = stage === 'ui' && data?.cosmetic === true && data.previousHtml && data.request;
+      const clipped = stage === 'ui' && retry && data?.failure?.code === 'OUTPUT_TRUNCATED';
+      const resumed = stage === 'ui' && options.resumeView;
+      const light = clipped ? !(smallEdit || resumed) : !retry && (smallEdit || resumed || stage === 'translation');
+      const productWriting = stage === 'productDraft' || stage === 'productReview';
+      const automatic = options.autoEffort === true && automaticStages.has(stage);
+      const fixed = options.effort === 'low' || options.effort === 'high' ? options.effort : undefined;
+      const initial = !retry && !data?.failure && (stage !== 'ui' || !data?.previousHtml && !data?.request);
+      const simple = automatic && initial && !fixed && simpleForStage(stage, data?.contract ?? options.contract ?? data);
+      autoLowView = stage === 'ui' && simple && !light;
+      const retryAutoClipped = stage === 'ui' && retry > 0 && clippedAutoViews.has(level);
+      request = { maxTokens, ...(stage !== 'ui' && stage !== 'productDraft' && { responseFormat: 'json_object' }) };
+      if (productWriting || fixed || automatic || stage === 'ui' || stage === 'translation' || client.model === 'deepseek-flash') {
+        request.reasoningEffort = productWriting || retryAutoClipped ? 'high' : fixed ?? (light || simple ? 'low' : 'high');
+        onEffort?.(request.reasoningEffort, stage);
+      }
+      // Keep the deadline policy independent of the experimental effort switch.
+      if (!customDeadline && (!light || clipped || resumed) && longStages.has(stage)) request.requestTimeoutMs = 300000;
+      reservation = { level, group, lane, tokens: inputTokens + maxTokens };
+      active.add(reservation);
+      if (stage === 'ui') clippedAutoViews.delete(level);
+      call = ++launched;
+      bucket.calls++;
+      bucket.retries += retry;
+    } finally {
+      starting = false;
     }
     const model = typeof client.model === 'string' && !isPrivate(client.model) ? client.model : undefined;
-    const finish = ['stop', 'length', 'content_filter', 'tool_calls'].includes(result?.finishReason) ? result.finishReason : undefined;
-    record({ ...meta, event: 'call', call, model, ms, maxTokens, promptTokens, completionTokens, reasoningTokens, tokens,
-      finish, error, transport, status, output });
-    if (error) stop(error);
-    return responseText(result);
+    notifyCall(options.onCallStart, { model, effort: request.reasoningEffort });
+    const start = performance.now();
+    let result, error, transport, status, responseFailure;
+    const observed = { tokens: null };
+    try {
+      try { result = await client.chat(turns, [], request); }
+      catch (cause) {
+        error = 'MODEL_ERROR';
+        if (['timeout', 'network', 'http-error', 'bad-response', 'aborted'].includes(cause?.code)) transport = cause.code;
+        if (MODEL_RESPONSE_FAILURE_CATEGORIES.includes(cause?.responseFailure)) responseFailure = cause.responseFailure;
+        if (Number.isInteger(cause?.status)) status = cause.status;
+      }
+      const ms = Math.round(performance.now() - start);
+      observed.ms = ms;
+      const detail = normalizeUsageDetail(result?.usage);
+      const { promptTokens, completionTokens, reasoningTokens, totalTokens } = detail;
+      const sum = detail.complete ? promptTokens + completionTokens : null;
+      const reported = totalTokens ?? sum;
+      const credible = Number.isSafeInteger(reported) && (sum === null ||
+        Number.isSafeInteger(promptTokens) && Number.isSafeInteger(completionTokens) && sum === reported);
+      const tokens = credible ? reported : null;
+      observed.tokens = tokens;
+      bucket.ms += ms;
+      bucket.tokens += tokens ?? 0;
+      if (tokens === null) {
+        bucket.unknown++;
+        error ??= 'USAGE_UNKNOWN';
+      }
+      if (observedTokens() > limits.tokens) {
+        stopped = 'TOKEN_LIMIT';
+        error ??= 'TOKEN_LIMIT';
+      }
+      // Persist only the assistant's original text, using its reserved launch number.
+      let output;
+      if (typeof result?.content === 'string') {
+        const raw = result.content;
+        if (isPrivate(raw) || isPrivate(raw.replace(/\\u([0-9a-f]{4})/giu, (_, hex) => String.fromCharCode(parseInt(hex, 16))))) {
+          error ??= 'PRIVATE_OUTPUT';
+        } else {
+          const name = `raw/${String(call).padStart(2, '0')}.txt`;
+          try {
+            mkdirSync(join(dir, 'raw'), { recursive: true });
+            writeFileSync(join(dir, name), raw, { flag: 'wx' });
+            output = name;
+          } catch { error ??= 'OUTPUT_WRITE_FAILED'; }
+        }
+      }
+      const finish = ['stop', 'length', 'content_filter', 'tool_calls'].includes(result?.finishReason) ? result.finishReason : undefined;
+      record({ ...meta, event: 'call', call, model, ms, maxTokens: request.maxTokens, reasoningEffort: request.reasoningEffort,
+        promptTokens, completionTokens, reasoningTokens, tokens, ...(tokens === null && totalTokens !== null && { reportedTokens: totalTokens }),
+        finish, error, transport, responseFailure, status, output });
+      if (error) stop(error);
+      if (autoLowView && finish === 'length') clippedAutoViews.add(level);
+      const content = responseText(result);
+      if (!content) observed.code = 'MODEL_RESPONSE_EMPTY';
+      return content;
+    } catch (failure) {
+      observed.code = failure?.code ?? 'RUN_FAILED';
+      throw failure;
+    } finally {
+      active.delete(reservation);
+      notifyCall(options.onCallEnd, { ...observed, status: observed.code ? 'failed' : 'completed' });
+    }
   };
   return { forLevel, summary };
 }

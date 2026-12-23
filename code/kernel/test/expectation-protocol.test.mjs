@@ -280,6 +280,38 @@ test('the complete JSON example in the independent prompt is executable as writt
   assert.equal(calls.length,1);
 });
 
+test('independent checks distinguish target lookup, reference integrity and a business guard',async t=>{
+  for (const [guarded,code] of [[false,'TYPE'],[true,'GUARD']]) {
+    const contract=subject();
+    const ref={id:'parentId',type:'ref(item)'};
+    const create=contract.commands[0];
+    contract.entities[0].fields.push(ref);
+    create.input.push(ref);
+    create.effects[0].set.parentId=['input','parentId'];
+    create.modifies.push('item.parentId');
+    contract.commands[1].input[0].type='ref(item)';
+    if (guarded) create.guard=['and',create.guard,['or',['eq',['input','parentId'],null],
+      ['exists','item',['eq',['row','_id'],['input','parentId']]]]];
+
+    const plan=expanded();
+    plan.scenarios.push(
+      scenario('missingReference',{...write(actor,2,refused(code)),input:{qty:2,parentId:10}},query(actor)),
+      scenario('malformedReference',{...write(actor,2,refused('TYPE')),input:{qty:2,parentId:0}},query(actor)),
+      scenario('missingTarget',{actor,command:'change',input:{id:10,delta:1},
+        expect:{status:'denied',code:'TARGET',ruleId:'change'}},query(actor)),
+    );
+    const {result,calls,dir,revisions}=run(t,contract,plan);
+    assert.equal((await result).verification.aligned,true);
+    assert.equal(revisions.length,0);
+    const observations=load(join(dir,'observations-1.json')).slice(-3);
+    assert.deepEqual(observations.map(s=>s.steps[0].actual.code),[code,'TYPE','TARGET']);
+    assert.ok(observations.every(s=>s.steps[0].unchanged));
+    assert.match(calls[0].instruction,/只有命令显式声明 target.*目标查找.*TARGET/u);
+    assert.match(calls[0].instruction,/普通 ref\(\.\.\.\).*引用完整性.*TYPE.*业务条件.*GUARD/u);
+    assert.match(calls[0].instruction,/不能仅凭 ref 类型或关联记录缺失推断拒绝码/u);
+  }
+});
+
 test('compact input precedence is exact when a public field really is malformed, even for a different role',async t=>{
   const p=compact();
   p.scenarios.push(scenario('inputFirst',write('c','wrong',{reject:'TYPE'}),{actor:'a',query:'own',expect:{rows:[]}}));

@@ -49,7 +49,7 @@ export async function generate(base, dir) {
     result.contractAttempts = spec.attempts;
     result.verification = verificationSummary(spec.verification);
     assert.deepEqual(spec.contract.gaps, []);
-    const ui = await generateUi({ dir, ask, inspect, contract: spec.contract, externDir: spec.externDir });
+    const ui = await generateUi({ dir, ask, inspect, contract: spec.contract, labels:spec.labels, design:spec.design, externDir: spec.externDir });
     result.uiAttempts = ui.attempts;
     result.hash = digest(spec.contract);
     await bindRevision({ ask, dir, contract: spec.contract, html: ui.html, externDir: spec.externDir });

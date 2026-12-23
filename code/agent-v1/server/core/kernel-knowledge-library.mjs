@@ -1,0 +1,153 @@
+import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import { practiceDisplay } from '../knowledge/practices.mjs';
+import { fileHash } from '../../../kernel/export/release-record.mjs';
+import { items, libraryState } from './kernel-library-state.mjs';
+
+const practiceFolder = new URL('../../../software_engineering_templates/practices/', import.meta.url);
+const read = name => JSON.parse(readFileSync(new URL(name, practiceFolder), 'utf8'));
+const { current, editions } = read('manifest.json');
+const displayFields = ['title', 'scope', 'guidance', 'exceptions', 'check', 'basis'];
+const fieldText = value => typeof value === 'string' ? value
+  : Array.isArray(value) && value.every(item => typeof item === 'string') ? value.slice(0, 2) : undefined;
+const published = Object.keys(editions).reverse().flatMap(version => read(`${version}.json`).map(entry => {
+  const row = practiceDisplay(entry);
+  return { id: row.id, version, reviewedOn: row.reviewedOn, hash: fileHash(JSON.stringify(entry)),
+    source: `code/software_engineering_templates/practices/${version}.json`,
+    ...Object.fromEntries(displayFields.map(key => [key, fieldText(row[key])])),
+    sources: items(row.sources).map(({ label, url }) => ({ label, url })),
+  };
+}));
+
+const uiSource = 'code/docs/ui/generated-app.md';
+const uiDoc = readFileSync(new URL(`../../../../${uiSource}`, import.meta.url), 'utf8');
+const uiRules = readFileSync(new URL('../../../kernel/gen/view-design.mjs', import.meta.url), 'utf8');
+const uiRevision = fileHash(JSON.stringify([uiDoc, uiRules]));
+const uiTranslations = {
+  'role-handoff': ['角色交接', '写入可能影响另一角色可读取的记录，而执行者没有对应读取路径。',
+    '执行者在操作旁看到回执，接收角色可核对自己获准读取的结果。', '在选择显示回执或记录之前，核对当前身份的实际读回。'],
+  'first-entry': ['首笔录入', '新增动作无需指定目标，且有查询能标识新记录并将业务字段返回给执行角色。',
+    '第一笔记录进入空工作区时，仍能辨认入口和结果。', '查询没有返回可见记录时，保留当前角色收到的反馈。'],
+  'state-feedback': ['状态反馈', '更新设置了枚举字段，执行角色可以通过查询读回该记录上的字段。',
+    '用可见的阶段名称表达结果，读者可以据此判断下一步。', '用于分类的字段可以直接显示它的值。'],
+  'record-action': ['记录旁操作', '执行角色能读取操作目标和用于辨认它的字段。',
+    '用户在操作旁就能辨认正在处理的记录。', '动作需要额外输入时，就地打开带标签的表单。'],
+};
+const uiPractices = [...uiDoc.matchAll(/^\| `([a-z-]+)` \| ([^|]*) \| ([^|]*) \| ([^|]*) \|$/gmu)]
+  .flatMap(([, id, scope, basis, exceptions]) => {
+    const translated = uiTranslations[id];
+    if (!translated) return [];
+    return [{ id, title: [translated[0], id.split('-').join(' ').replace(/^./u, c => c.toUpperCase())],
+      scope: [translated[1], scope.trim()], basis: [translated[2], basis.trim()],
+      exceptions: [translated[3], exceptions.trim()], category: 'ui', revision: uiRevision, source: uiSource,
+      check: ['用对应角色在实际页面检查操作、结果反馈和读回。', 'Use the relevant role to check the action, feedback and readback in the real page.'] }];
+  });
+const catalog = { current, editions: Object.keys(editions).reverse(), entries: [...published, ...uiPractices] };
+
+const ruleKinds = ['entities', 'commands', 'queries', 'invariants'];
+const text = value => typeof value === 'string' && value.trim() ? value : undefined;
+const group = turn => turn?.result?.intake ?? turn?.result?.clarification;
+const parent = turn => turn.intakeRequestId ?? turn.feedbackRequestId;
+
+function provenance(turns) {
+  const origins = new Map();
+  const remember = (value, data) => {
+    if (!text(value)) return;
+    if (origins.has(value)) origins.set(value, null);
+    else origins.set(value, data);
+  };
+  for (const turn of turns) {
+    if (!items(turn.answers).length) remember(turn.text, { requestId: turn.requestId, from: 'request' });
+    for (const answer of items(turn.answers)) remember(answer.text, { requestId: turn.requestId,
+      from: 'answer', questionId: answer.questionId });
+    if (items(turn.answers).length > 1) remember(turn.answers.map(a => a.text).join('\n'),
+      { requestId: turn.requestId, from: 'submission' });
+  }
+  return origins;
+}
+
+function citationsFor(snapshot, versions, turns) {
+  const position = turns.findIndex(turn => turn.requestId === snapshot.requestId);
+  if (position === -1) return [];
+  const associated = new Set([snapshot.requestId, parent(turns[position])].filter(Boolean));
+  const origins = provenance(turns.slice(0, position + 1));
+  const sources = new Map(snapshot.contract.sources.map(({ id, text }) => [id, { id, text, origin: origins.get(text) }]));
+  const later = versions.slice(versions.indexOf(snapshot) + 1);
+  return ruleKinds.flatMap(kind => snapshot.contract[kind].flatMap(rule => {
+    const cited = items(rule.sources).map(id => sources.get(id)).filter(source => source?.origin);
+    const currentTurn = cited.filter(source => associated.has(source.origin.requestId));
+    if (!currentTurn.length) return [];
+    let next;
+    for (const revision of later) {
+      const changed = revision.contract[kind].find(item => item.id === rule.id);
+      const newTexts = items(changed?.sources).map(id => revision.contract.sources.find(source => source.id === id)?.text);
+      const withoutSources = ({ sources, ...body }) => body;
+      const change = !changed ? 'removed' : !isDeepStrictEqual(withoutSources(rule), withoutSources(changed)) ? 'modified'
+        : currentTurn.some(source => !newTexts.includes(source.text)) ? 'citations' : undefined;
+      if (change) { next = { requestId: revision.requestId, number: revision.number, change }; break; }
+    }
+    return [{ kind, id: rule.id, path: `${kind}.${rule.id}`, requestId: snapshot.requestId,
+      number: snapshot.number, sources: currentTurn, ...(next && { next }) }];
+  }));
+}
+
+function recommendations(owner, turn) {
+  const questions = items(group(owner)?.questions);
+  return questions.map(q => {
+    const options = items(q.options).map(o => ({ id: o.id, text: text(o.text) ?? text(o.label) }));
+    const matches = items(turn.answers).filter(a => a.questionId === q.id);
+    const answer = q.id && matches.length === 1 && questions.filter(item => item.id === q.id).length === 1
+      ? text(matches[0].text) : undefined;
+    const sameText = answer ? options.filter(o => o.text === answer) : [];
+    const first = q.recommendation?.optionId === options[0]?.id && options[0]?.id ? q.recommendation : null;
+    const practice = first?.kind === 'practice' && text(first.practice?.id) ? {
+      id: first.practice.id.replace(/^knowledge\.practice\./u, ''), version: first.practice.version, hash: first.practice.hash,
+    } : undefined;
+    return { id: q.id, text: text(q.text), options, ...(answer && { answer }),
+      ...(sameText.length === 1 && { optionId: sameText[0].id }),
+      ...(first && { recommendation: { optionId: first.optionId, kind: first.kind,
+        reason: text(first.reason), ...(practice && { practice }) } }),
+    };
+  });
+}
+
+export function readKernelKnowledge(directory) {
+  const { turns, snapshots, current, previews, interrupted } = libraryState(directory);
+  const versions = [...snapshots, ...previews];
+  const ruleLinks = new Map();
+  for (const version of versions.filter(version => !version.presentationOnly)) {
+    for (const rule of citationsFor(version, versions, turns)) {
+      for (const requestId of new Set([rule.requestId, ...rule.sources.map(source => source.origin.requestId)])) {
+        if (!ruleLinks.has(requestId)) ruleLinks.set(requestId, []);
+        ruleLinks.get(requestId).push({ ...rule, sources: requestId === rule.requestId ? rule.sources
+          : rule.sources.filter(source => source.origin.requestId === requestId) });
+      }
+    }
+  }
+  const rounds = turns.map(turn => {
+    const owner = parent(turn) ? turns.find(row => row.requestId === parent(turn)) : turn;
+    const snapshot = versions.find(row => row.requestId === turn.requestId);
+    const questions = recommendations(owner, turn);
+    const linkedAnswers = new Set(questions.filter(q => q.answer).map(q => q.id));
+    const unmatchedAnswers = items(turn.answers).filter(a => !linkedAnswers.has(a.questionId))
+      .map(({ questionId, text }) => ({ questionId, text }));
+    const trace = items(turn.result?.knowledge).flatMap(row => {
+      const { id, title, version, purpose, reason, status } = row ?? {};
+      return text(id) || text(title) ? [{ id, title, version, purpose, reason,
+        status: ['provided', 'excluded'].includes(status) ? status : 'unrecorded' }] : [];
+    });
+    return { requestId: turn.requestId, at: turn.finishedAt ?? turn.createdAt, status: turn.status,
+      ...(owner && text(owner.text) && { text: owner.text }), ...(owner && owner !== turn && { cardRequestId: owner.requestId }),
+      trace, review: items(turn.workSteps).some(step => step.key === 'productReview') ? 'productReview' : undefined,
+      rules: ruleLinks.get(turn.requestId) ?? [],
+      questions, unmatchedAnswers,
+      visual: items(turn.result?.visualReview?.practices).filter(value => text(value)),
+      ...(snapshot && { number: snapshot.number, presentationOnly: snapshot.presentationOnly === true,
+        state: previews.includes(snapshot) ? 'preview' : snapshot === current ? 'current' : 'history' }),
+      ...(turn.requestId === interrupted && { interrupted: true }),
+    };
+  });
+  if (interrupted && !rounds.some(r => r.requestId === interrupted))
+    rounds.push({ requestId: interrupted, interrupted: true, trace: [], questions: [], unmatchedAnswers: [], visual: [], rules: [] });
+  return { catalog, rounds };
+}

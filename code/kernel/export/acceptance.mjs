@@ -3,11 +3,15 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempDisposableSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { start } from '../app/server.mjs';
 import { contract } from '../app/local.mjs';
 import plan from './expectations.json' with { type:'json' };
 import { addAccount } from '../app/accounts.mjs';
+import { recordReleaseCheck, releaseCheckBasis } from '../app/release-record.mjs';
 
+const directory = fileURLToPath(new URL('..', import.meta.url));
+const basis = releaseCheckBasis(directory);
 using scratch = mkdtempDisposableSync(join(tmpdir(),'local-accept-'));
 let count = 0, steps = 0, independent = 0;
 let position = {};
@@ -84,12 +88,18 @@ try {
     ...(plan.unresolvedScenarios && {unresolvedScenarios:plan.unresolvedScenarios}),
     ...(plan.denialDifferences && {denialDifferences:plan.denialDifferences})};
   if (plan.unresolved) {
-    console.error(JSON.stringify({...report,passed:false,code:'UNRESOLVED_RULES'}));
+    const failure = {...report,passed:false,code:'UNRESOLVED_RULES'};
+    recordReleaseCheck(directory, basis, 'acceptance', failure);
+    console.error(JSON.stringify(failure));
     process.exitCode = 1;
-  } else console.log(JSON.stringify({...report,passed:true}));
+  } else {
+    recordReleaseCheck(directory, basis, 'acceptance', {...report,passed:true});
+    console.log(JSON.stringify({...report,passed:true}));
+  }
 } catch (error) {
   // Assertion diffs can contain full records. Emit only the failing location and category.
   const code = error.code === 'ERR_ASSERTION' ? error.code : 'ACCEPTANCE_ERROR';
+  recordReleaseCheck(directory, basis, 'acceptance', {passed:false,code});
   console.error(JSON.stringify({passed:false, ...position, code}));
   process.exitCode = 1;
 }

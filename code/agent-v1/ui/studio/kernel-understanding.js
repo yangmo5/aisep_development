@@ -1,6 +1,6 @@
 import { independentStatus } from '../shared/independent-status.js';
 
-import { label, legacyActions, term } from '../shared/kernel-vocabulary.js';
+import { label, legacyActions, term, validCaption } from '../shared/kernel-vocabulary.js';
 export { label };
 
 export function recordLabel(reference, zh, labels) {
@@ -46,7 +46,7 @@ export function kernelReply(turn, kernel, tr) {
     : tr('这次改动未采用。','These changes were not adopted.');
 }
 function flag(name, value, zh) {
-  if (zh && name === '已通过') return value ? name : '未通过';
+  if (zh && /^已[\p{Script=Han}]{2,5}$/u.test(name)) return value ? name : `未${name.slice(1)}`;
   return `${name} ${zh ? value ? '是' : '否' : value ? 'yes' : 'no'}`.trim();
 }
 
@@ -297,6 +297,18 @@ function compactCheck(ast,ctx) {
   const short=v=>predicate(v,{...ctx,compact:true});
   const result=short(ast);
   if (typeof result!=='string' || result.length<=limit) return result;
+  // Keep a top-level numeric bound readable even when its filter is long. The
+  // omitted filter remains available in the expanded evidence below.
+  if (['eq','ne','gt','gte','lt','lte'].includes(ast?.[0]) && is(ast?.[1],'sum')) {
+    const [, source, filter, amount] = ast[1];
+    const inner={...ctx,outer:ctx.table,table:source};
+    const subject=word(`${ctx.entity(source)}的${expression(amount,inner)}合计`,`total ${expression(amount,inner)} for ${ctx.entity(source)}`);
+    return `${subject}${word(...verbs[ast[0]])}${expression(ast[2],ctx)}`;
+  }
+  if (['eq','ne','gt','gte','lt','lte'].includes(ast?.[0]) && is(ast?.[1],'count')) {
+    const subject=word(`${ctx.entity(ast[1][1])}的条数`,`number of ${ctx.entity(ast[1][1])}`);
+    return `${subject}${word(...verbs[ast[0]])}${expression(ast[2],ctx)}`;
+  }
   if (is(ast,'and') || is(ast,'or')) {
     const alternatives=ast.slice(1).map(short).filter(t=>typeof t==='string' && t.length<=limit);
     const example=alternatives.at(-1);
@@ -403,7 +415,8 @@ function project(spec,zh) {
     const changed=changes.some(c => (c.group===group && c.id===rule.id) || (c.group==='extern' && c.id===rule.impl?.extern) ||
       (c.group==='entities' && (affected.has(c.id) || c.id===table)));
     rows.push({rule,controls,ctx,ast,row:{id:rule.id,role,roleName:name('roles',role),group,action,condition,result,
-      briefCondition,briefResult,transition:change?.text,unavailable:test===false,details,changed,sources:source.sources}});
+      briefCondition,briefResult,transition:change?.text,declaredWrite:!rule.impl && !!rule.effects?.length,
+      unavailable:test===false,details,changed,sources:source.sources}});
   }
   return rows;
 }
@@ -676,27 +689,46 @@ function actionEvidence(row,actions,word) {
   return parts.length ? [word('独立检查','Independent checks'),...parts].join(' · ') : undefined;
 }
 
-function ruleItem(row, before, contract, view, chat, actions) {
+function ruleItem(row, before, contract, view, chat, actions, legacy) {
   const {word,zh} = view;
   const item=node('div',null,'kernel-rule'+(row.changed?' changed':''));
   const toggle=node('button');
   toggle.type='button';
   const evidence=node('div',null,'kernel-proof');
   evidence.hidden=true;
-  toggle.setAttribute('aria-expanded','false');
-  toggle.addEventListener('click',()=>{
-    evidence.hidden=!evidence.hidden;
-    toggle.setAttribute('aria-expanded',String(!evidence.hidden));
-  });
+  function expand(open) {
+    evidence.hidden=!open;
+    toggle.setAttribute('aria-expanded',String(open));
+  }
+  expand(false);
+  toggle.addEventListener('click',()=>expand(evidence.hidden));
   if (row.changed) toggle.append(node('span',word('本次改变','Changed'),'kernel-delta'));
   toggle.append(node('span',row.roleName ? row.roleName+' · '+row.action : row.action,'kernel-action'));
   const read=row.group==='queries', shared=row.group==='invariants';
   const shortCondition=shared && row.condition.length<=(zh?56:112) ? row.condition : row.briefCondition;
   const shortResult=row.transition ?? (read || row.result.length>(zh?52:104) ? row.briefResult : row.result);
-  // Keep scope and changed limits on the card. Projection columns and form mechanics are evidence.
-  const line=read ? [shortCondition,shortResult] : [shortResult,shortCondition];
-  const summary=row.changeSummary ?? (row.unavailable || shared ? shortCondition : line.filter(Boolean).join(' · '));
-  if (summary) toggle.append(node('span',summary,'kernel-outcome'));
+  const noCondition=word('无额外条件','No other condition');
+  let visibleCondition=shortCondition;
+  if (legacy && row.declaredWrite && !row.unavailable && !row.transition && !row.changeSummary) {
+    // Keep the rule's actual guard in its own phase. An opaque implementation or
+    // a condition too long for the card is never replaced with a guessed state.
+    visibleCondition=shortCondition;
+    const phases=node('span',null,'kernel-outcome kernel-rule-phases');
+    function phase(kind, caption, text) {
+      const line=node('span',null,'kernel-rule-phase');
+      line.dataset.kernelPhase=kind;
+      line.append(node('span',caption+' · ','kernel-phase-label'),node('span',text));
+      phases.append(line);
+    }
+    if (visibleCondition!==noCondition) phase('before',word('须满足','Requires'),visibleCondition);
+    phase('after',word('操作结果','Outcome'),shortResult);
+    toggle.append(phases);
+  } else {
+    // Keep scope and changed limits on the card. Projection columns and form mechanics are evidence.
+    const line=read ? [shortCondition,shortResult] : [shortResult,shortCondition];
+    const summary=row.changeSummary ?? (row.unavailable || shared ? shortCondition : line.filter(Boolean).join(' · '));
+    if (summary) toggle.append(node('span',summary,'kernel-outcome'));
+  }
   if (row.changed && before) {
     const old=[];
     if (row.condition!==before.condition) old.push(before.condition);
@@ -704,7 +736,7 @@ function ruleItem(row, before, contract, view, chat, actions) {
     for (const part of before.details) if (!row.details.includes(part)) old.push(part);
     if (old.length) evidence.append(node('p',word('上版','Previously')+' · '+old.join(' · '),'kernel-before'));
   }
-  if (row.changeSummary || row.condition!==shortCondition && row.condition!==word('无额外条件','No other condition')) {
+  if (row.changeSummary || row.condition!==visibleCondition && row.condition!==noCondition) {
     evidence.append(node('p',word('条件','When')+' · '+row.condition));
   }
   if (row.result && (row.changeSummary || row.result!==shortResult || row.unavailable)) evidence.append(node('p',word('结果','Outcome')+' · '+row.result));
@@ -731,7 +763,86 @@ function ruleItem(row, before, contract, view, chat, actions) {
     item.append(locate);
   }
   item.append(evidence);
-  return item;
+  return {item, toggle, expand};
+}
+
+// Resolve the display brief against the projected rows for this version. The same
+// operation can have different conditions and evidence for each role.
+function designBrief({design,labels}, entries, view, originalDesign) {
+  const {zh,word}=view;
+  if (!design?.goal || !Array.isArray(design.tasks) || !design.tasks.length || !Array.isArray(design.flow) || !design.flow.length) return;
+  const resolve=(role,group,id)=>entries.find(({row})=>!row.unavailable && row.role===role && row.group===group && row.id===id);
+  const brief=node('div',null,'kernel-design');
+  const readable=text=>typeof text==='string' && text.trim() && (originalDesign || zh || !/\p{Script=Han}/u.test(text));
+  function roleCaption(row) {
+    const saved=labels?.roles?.[row.role];
+    return originalDesign && validCaption(saved) ? term(labels,'roles',row.role,zh,saved.trim()) : row.roleName;
+  }
+  if (readable(design.goal)) brief.append(node('p',design.goal,'kernel-purpose'));
+  // Opening a task reveals only explanation. Prototype location stays an explicit action.
+  function link(text, related, className) {
+    const button=node('button',null,className);
+    button.type='button';
+    const role=roleCaption(related[0].row);
+    const title=word('查看规则与依据','View rules and evidence')+' · '+
+      (text.startsWith(originalDesign ? role : role+' · ') ? text : role+' · '+text);
+    button.setAttribute('aria-label',title);
+    if (!originalDesign) button.setAttribute('title',title);
+    if (className==='kernel-task') {
+      button.dataset.kernelTask=related[0].row.role;
+      button.append(node('strong',role));
+    }
+    button.append(node('span',text));
+    button.addEventListener('click',()=>{
+      for (const entry of related) {
+        if (entry.fold) entry.fold.open=true;
+        entry.expand(true);
+      }
+      related[0].toggle.focus?.({preventScroll:true});
+      related[0].item.scrollIntoView?.({block:'nearest'});
+    });
+    return button;
+  }
+  const covered=new Set();
+  const actions=related=>related.map(r=>r.row.action).join(view.join);
+  for (const task of design.tasks) {
+    if (!task || !Array.isArray(task.commands) || !Array.isArray(task.queries)) return;
+    const related=[...task.commands.map(id=>resolve(task.role,'commands',id)),...task.queries.map(id=>resolve(task.role,'queries',id))];
+    if (!related.length || related.some(r=>!r)) return;
+    // A single-purpose tool already has a goal above this line. Its one role can
+    // point straight at the available actions without a second inferred promise.
+    const single=!originalDesign && view.contract.roles.length===1 && design.tasks.length===1 && readable(design.goal);
+    const text=single ? actions(related) : readable(task.task) ? task.task : actions(related);
+    brief.append(link(text,related,'kernel-task'));
+    covered.add(task.role);
+  }
+  // A brief may mention only the main participants. Keep the other active roles reachable.
+  for (const role of view.contract.roles) {
+    if (covered.has(role)) continue;
+    const related=entries.filter(({row})=>row.role===role && !row.unavailable);
+    if (related.length) brief.append(link(actions(related),related,'kernel-task'));
+  }
+  const flow=node('div',null,'kernel-flow');
+  flow.append(node('span',word('主要流程','Key steps'),'kernel-flow-title'));
+  let lastRole;
+  const multi=new Set(design.flow.map(step=>step?.role)).size>1;
+  for (const step of design.flow) {
+    if (!step || (step.command!=null)===(step.query!=null)) return;
+    const target=resolve(step.role,step.command!=null?'commands':'queries',step.command ?? step.query);
+    if (!target) return;
+    if (lastRole) flow.append(node('span','→','kernel-flow-arrow'));
+    const text=readable(step.step) ? step.step : target.row.action;
+    const role=roleCaption(target.row);
+    const prefix=multi && lastRole!==step.role && !text.startsWith(role) ? role+' · ' : '';
+    flow.append(link(prefix+text,[target],'kernel-step'));
+    lastRole=step.role;
+  }
+  brief.append(flow);
+  const prose=[design.goal,...design.tasks.map(({task})=>task),...design.flow.map(({step})=>step)];
+  if (originalDesign && !zh && prose.some(text=>/\p{Script=Han}/u.test(text ?? ''))) {
+    brief.prepend(node('small','Original wording','kernel-original'));
+  }
+  return brief;
 }
 
 function roleTable(contract, rows, view, expanded) {
@@ -780,6 +891,10 @@ function changesPanel(panel, spec, previous, rows, view, priorView) {
   }
 }
 
+export function constraintCondition(rule, spec, zh) {
+  return sharedConstraint(rule,vocabulary(spec,zh),false).condition;
+}
+
 function sharedConstraint(rule,view,changed) {
   const text=predicate(rule.check,view);
   const condition=typeof text==='boolean' ? flag('',text,view.zh) : text;
@@ -788,11 +903,11 @@ function sharedConstraint(rule,view,changed) {
 }
 
 // History, export review and standalone rule panels never hold a live prototype callback.
-export function understanding(spec, tr, old, preview = false, {history=false, review=false} = {}) {
-  return buildCard(spec,tr,old,preview,history || review);
+export function understanding(spec, tr, old, preview = false, {history=false, review=false, originalDesign=false} = {}) {
+  return buildCard(spec,tr,old,preview,history || review,undefined,originalDesign);
 }
 
-function buildCard(spec,tr,old,preview,expandRoles,chat) {
+function buildCard(spec,tr,old,preview,expandRoles,chat,originalDesign) {
   const zh=tr(true,false), view=vocabulary(spec,zh), {contract,verification:check}=spec;
   const panel=node('section',null,'kernel-summary');
   const heading=tr('项目理解','Project understanding')+' · '+(preview ? tr('预览','Preview') : `V${spec.number}`);
@@ -800,8 +915,10 @@ function buildCard(spec,tr,old,preview,expandRoles,chat) {
   const header=node('div',null,'kernel-heading');
   header.append(node('h3',heading));
   const {count,unresolved,reasonsDiffer,passed,differences}=independentStatus(check);
-  if (passed) header.append(node('span',tr(`独立验收 ${count}`,`Independent cases ${count}`)));
+  const noStart = !!spec.startEvidence?.unreachable?.length;
+  if (passed && !noStart) header.append(node('span',tr(`独立验收 ${count}`,`Independent cases ${count}`)));
   panel.append(header);
+  if (noStart) panel.append(node('p',tr('首次使用时，部分操作缺少创建首条记录的入口。','Some actions have no way to create the first record in a new project.'),'kernel-changes'));
   if (unresolved) panel.append(disagreementPanel(check,view,count));
   if (differences.length) panel.append(node('p',tr(`有 ${differences.length} 处拒绝原因存在差异，详见规则依据。`,
     `${differences.length} rejection reasons differed. See sources.`),'kernel-changes'));
@@ -814,9 +931,11 @@ function buildCard(spec,tr,old,preview,expandRoles,chat) {
   }
   const {rows,prior:previous,priorSpec}=comparison(spec,zh,old);
   const priorView=priorSpec ? vocabulary(priorSpec,zh) : view;
-  changesPanel(panel,spec,previous,rows,view,priorView);
   const multi=contract.roles.length>=2;
   const entries=rows.map(row=>({row,before:previous.find(r=>r.role===row.role && r.group===row.group && r.id===row.id)}));
+  const brief=designBrief(spec,entries,view,originalDesign);
+  if (brief) panel.append(brief);
+  changesPanel(panel,spec,previous,rows,view,priorView);
   for (const invariant of contract.invariants ?? []) {
     const changed=spec.changes?.some(c=>c.group==='invariants' && c.id===invariant.id);
     const prior=old?.contract.invariants?.find(r=>r.id===invariant.id);
@@ -832,18 +951,28 @@ function buildCard(spec,tr,old,preview,expandRoles,chat) {
   const host=()=>multi ? body : body.insertRow().insertCell();
   const hasChanges=entries.some(e=>e.row.changed);
   const rest=[];
-  for (const {row,before} of entries) {
-    const item=ruleItem(row,before,contract,view,chat,check?.actions);
-    if (hasChanges && !row.changed) rest.push(item);
-    else host().append(item);
+  for (const entry of entries) {
+    Object.assign(entry,ruleItem(entry.row,entry.before,contract,view,chat,check?.actions,!brief));
+    if ((brief || hasChanges) && !entry.row.changed) rest.push(entry);
+    else host().append(entry.item);
   }
   if (rest.length) {
     const other=node('details',null,'kernel-other');
-    other.append(node('summary',tr(`其他规则（${rest.length}）`,`Other rules (${rest.length})`)),...rest);
+    const title=hasChanges ? tr(`其他规则（${rest.length}）`,`Other rules (${rest.length})`)
+      : tr(`全部规则（${rest.length}）`,`All rules (${rest.length})`);
+    other.append(node('summary',title));
+    for (const entry of rest) {
+      entry.fold=other;
+      other.append(entry.item);
+    }
     host().append(other);
   }
   panel.append(list);
-  if (multi) panel.append(roleTable(contract,rows,view,expandRoles));
+  // With the task summary, group the role matrix and source text under the same
+  // disclosure as the rules. Keep unresolved evidence and review views directly reachable.
+  const evidenceHost=brief && !hasChanges && !expandRoles && !unresolved && !differences.length && !reasonsDiffer && rest.length
+    ? rest[0].fold : panel;
+  if (multi) evidenceHost.append(roleTable(contract,rows,view,expandRoles));
   const details=node('details',null,'kernel-sources');
   details.append(node('summary',tr('查看规则依据','View sources')));
   for (const {scenario,step,expected,actual,unchanged} of differences) {
@@ -853,7 +982,7 @@ function buildCard(spec,tr,old,preview,expandRoles,chat) {
       unchanged && tr('业务记录未写入','No records written')].filter(Boolean).join(' · ')));
   }
   for (const item of contract.sources ?? []) details.append(node('p',item.text));
-  panel.append(details);
+  evidenceHost.append(details);
   return panel;
 }
 
@@ -863,8 +992,9 @@ function reflectIdentity(chat, panel, actors) {
   if (!select || !actors) return;
   const reflect=()=>{
     const actor=actors.find(a=>a.id===select.value);
-    for (const line of panel.querySelectorAll('[data-kernel-role]')) {
-      if (actor?.roles.includes(line.dataset.kernelRole)) line.setAttribute('aria-current','true');
+    for (const line of panel.querySelectorAll('[data-kernel-role],[data-kernel-task]')) {
+      const role=line.dataset.kernelRole ?? line.dataset.kernelTask;
+      if (actor?.roles.includes(role)) line.setAttribute('aria-current','true');
       else line.removeAttribute('aria-current');
     }
   };
@@ -884,13 +1014,13 @@ export function releaseKernelSummary(log) {
   for (const detail of chat.history.values()) detail.remove();
 }
 
-export function renderKernelSummary(log, kernel, tr, onLocate) {
+export function renderKernelSummary(log, kernel, tr, onLocate, {originalDesign=false} = {}) {
   const comparing=!!kernel.preview && !kernel.preview.presentationOnly;
   const active = comparing ? kernel.preview : kernel.current;
   const existing = log.querySelector('[data-kernel-current]');
   const previous=summaries.get(log);
   const locate=typeof onLocate==='function' ? onLocate : undefined;
-  const revision=active && JSON.stringify([!!kernel.preview,active.number,active.request,active.labels]);
+  const revision=active && JSON.stringify([!!kernel.preview,active.number,active.request,active.labels,active.design,originalDesign]);
   if (active && existing && previous?.panel===existing && previous.revision===revision && existing.dataset.kernelCurrent===kernel.session &&
     existing.lang===tr('zh','en') && existing===log.lastElementChild && !!previous.onLocate===!!locate &&
     [...previous.history.values()].every(detail=>log.contains(detail))) {
@@ -911,11 +1041,11 @@ export function renderKernelSummary(log, kernel, tr, onLocate) {
     detail.open = prior?.get(key)?.open ?? false;
     chat.history.set(key,detail);
     detail.append(node('summary', tr(`项目理解 V${spec.number} · 只读对比`, `Project understanding V${spec.number} · Read only`)),
-      understanding(spec,tr,history[i-1],false,{history:true}));
+      understanding(spec,tr,history[i-1],false,{history:true,originalDesign}));
     const owner = document.getElementById(`turn-${spec.request}`);
     (owner && log.contains(owner) ? owner : log).append(detail);
   }
-  const panel=buildCard(active,tr,history.at(-1),comparing,false,chat);
+  const panel=buildCard(active,tr,history.at(-1),comparing,false,chat,originalDesign);
   chat.panel=panel;
   summaries.set(log,chat);
   panel.dataset.kernelCurrent = kernel.session;

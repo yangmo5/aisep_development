@@ -84,7 +84,10 @@ for(const existing of [false,true])test(`an unresolved ${existing?'feedback':'in
   const reply={...identity,requestId:'blocked',answers:[{questionId:'q0',text:notice}]};
   const failed=await trial.submit(reply);
   assert.deepEqual(failed.result.unimplemented,{quotes:[notice],unlocated:0,...(existing&&{revision:1})});
-  assert.equal(failed.result.trialWork.calls,1);assert.deepEqual(trial.view(),before);
+  assert.equal(failed.result.trialWork.calls,1);
+  const {kernel:{unimplemented,...visible},workingDraft}=trial.view();
+  assert.deepEqual({kernel:{...visible,unimplemented:before.kernel.unimplemented},workingDraft},before);
+  assert.deepEqual(unimplemented,existing ? [{requestId:'blocked',...failed.result.unimplemented}] : []);
   assert.equal(receiptFor(ask,trial.turns()),undefined);
   assert.equal(questionTurn(trial.turns(),before.workingDraft),ask);
   if(existing){

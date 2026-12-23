@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {withUnifiedIntake,isUnifiedQuestion} from '../server/core/unified-intake.mjs';
+import {reviewReady} from '../server/knowledge/decision-guidance.mjs';
 import * as library from '../server/knowledge/practices.mjs';
-import {checkedDesignCard,resumeDesigned} from '../server/core/question-group.mjs';
+import {checkedDesignCard,designedQuestions,resumeDesigned} from '../server/core/question-group.mjs';
 import {choicePolicy,answerBatch} from '../ui/space/clarification-card.js';
 import {validateNewRecurringQuestions} from '../server/requirements/space/hci/recurring-clarification.mjs';
 import {buildInitialIntake,initialIntakeSources,requireInitialIntakeConfirmation} from '../server/requirements/space/hci/initial-intake.mjs';
@@ -23,14 +24,79 @@ test('a material decision can retrieve a practice outside keyword matches withou
  assert.deepEqual(library.selectDecisionPractices(change,[]),[]);
  assert.deepEqual(library.selectDecisionPractices({action:'create',affectsExisting:false},entries),[]);
 });
+
+const scoreIntake = {brief:'按原始需求提供比分工具。',decisions:[]};
+for (const [scenario, request] of [
+  ['a badminton score display', '做个羽毛球记分器，能在屏幕上看双方的比分。'],
+  ['a basketball score display', '篮球比赛记分器，实时展示主客队比分。'],
+  ['a scorekeeper with no sport specified', '做个比赛记分器，左右各有一个加分按钮。'],
+  ['a generic scorekeeper described with extra modifiers', '想做个简洁的现场比赛记分器，左右都能点按加分。'],
+  ['a multi-sport scorekeeper', '乒乓球和羽毛球通用记分器，现场给双方加分。'],
+  ['a shared scorekeeper for table tennis and fencing', '乒乓球和击剑共用一块记分板，现场给选手加分。'],
+  ['a scorekeeper covering two named sports', '给篮球和羽毛球比赛做个记分器，现场给两队加分。'],
+  ['a sport with an unspecified set of other sports', '先支持篮球，也要适配多种运动，现场给双方加分的记分板。'],
+  ['an archive of completed matches', '做个乒乓球记分器，补录已经结束的比赛比分，方便查询往届结果。'],
+  ['backfilling results for matches already played', '做个乒乓球记分牌，用来补录打完的比赛比分。'],
+  ['score entry after play', '做个篮球记分牌，散场后才点两边的按钮补加分。'],
+  ['an archive whose entry controls are described separately', '篮球记分牌，只在赛后补录结果。两边各有加分按钮。'],
+  ['explicitly unlimited scoring', '乒乓球记分器，只做加分，不设上限，手动清零。'],
+  ['explicit free accumulation', '羽毛球记分器，现场给两边加分，比分可以自由累计。'],
+  ['a referee-controlled finish', '现场给两边加分的羽毛球记分器，由裁判点结束按钮。'],
+  ['a referee ending the match manually', '做个篮球记分牌，点按钮给两队加分，裁判手动结束比赛。'],
+  ['a general-purpose counter', '做个通用计数器，左右点一下就加一，可以清零。'],
+  ['an explicit timed finish', '篮球比赛记分器，现场给两队加分，末节计时归零就结束。'],
+]) {
+  test(`the scoring review skips ${scenario}`, () => {
+    assert.equal(reviewReady(request), undefined);
+    assert.equal(reviewReady(request, scoreIntake), undefined);
+  });
+}
+
+test('live scoring in a named sport can still surface an unresolved finish', () => {
+  for (const request of [
+    '做个羽毛球记分器，比赛中给双方加分，赛后还能查比分。',
+    '做个羽毛球记分器方便现场给双方加分并在赛后查询比分。',
+    '做个羽毛球记分器，现场给两边加分。是否由裁判点结束按钮？',
+    'Use a basketball scoreboard to add points to either team during play.',
+    '给击剑比赛做个记分器，现场点按为选手加分。',
+  ]) {
+    for (const intake of [undefined, scoreIntake]) {
+      const result = reviewReady(request, intake);
+      assert.ok(result?.review, request);
+      assert.equal(result.practices, undefined);
+      assert.doesNotMatch(result.review, /逐球记分|平分例外|封顶|乒乓球|ITTF|11 分/u);
+    }
+  }
+});
+
+test('live table tennis with an unresolved finish keeps the applicable practice', () => {
+  for (const request of [
+    '做个乒乓球记分器，现场给双方加分，赛后还能查历史比分。',
+    '乒乓球对局，点击为两位选手计分。',
+  ]) {
+    for (const intake of [undefined, scoreIntake]) {
+      const result = reviewReady(request, intake);
+      assert.deepEqual(result?.practices.map(({id}) => id), ['game-scoring-rules'], request);
+    }
+  }
+});
+
 test('open question precedes a tool, is traceable and never fills in an answer',async()=>{
  const {prepare,calls}=create({decisions:[question]});const {questions,receipt}=await prepare();
  assert.equal(questions?.length,1);const [q]=questions;assert.ok(isUnifiedQuestion(q.id));assert.equal(receipt.calls,1);
- assert.deepEqual(checkedDesignCard(questions),questions);assert.equal(q.recommendation.practice.id,'knowledge.practice.change-history');
+ assert.deepEqual(checkedDesignCard(questions),questions);assert.equal(q.recommendation.kind,'ai');
  assert.equal(choicePolicy(q).recommendation,q.options[0].id);assert.equal(choicePolicy(q).reason,question.reason);
  assert.deepEqual(answerBatch(questions,new Map()),{missing:0,answers:[]});assert.ok(calls[0][0].content.includes('change-history'));
- const tampered=structuredClone(questions);tampered[0].recommendation.practice.hash='0'.repeat(64);assert.equal(checkedDesignCard(tampered),null);
- const reordered=structuredClone(questions);reordered[0].options.reverse();assert.equal(checkedDesignCard(reordered),null);
+});
+test('a saved practice card keeps its source and exact choices when reopened',()=>{
+ const {id,version,hash}=library.decisionPractices().find(p=>p.id.endsWith('.change-history'));
+ const [q]=designedQuestions('decision',[question]);
+ q.recommendation={kind:'practice',basis:question.basis,practice:{id,version,hash},optionId:q.options[0].id,reason:question.reason};
+ assert.deepEqual(checkedDesignCard([q]),[q]);assert.equal(choicePolicy(q).source,`change-history@${version}`);
+ const free='已付订金的按旧价，其余由客户确认。';
+ assert.deepEqual(answerBatch([q],new Map([[q.id,free]])).answers,[{questionId:q.id,text:free}]);
+ const tampered=structuredClone(q);tampered.recommendation.practice.hash='0'.repeat(64);assert.equal(checkedDesignCard([tampered]),null);
+ const reordered=structuredClone(q);reordered.options.reverse();assert.equal(checkedDesignCard([reordered]),null);
 });
 test('off switch, irrelevant source and invented IDs cannot be credited as recommendations',async()=>{
  for(const [practice,on] of [['change-history',false],['not-a-source',true],['money-boundaries',true],['form-errors',true]]){

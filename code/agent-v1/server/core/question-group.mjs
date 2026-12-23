@@ -1,4 +1,5 @@
-import {selectDecisionPractices,validDecisionReference} from '../knowledge/practices.mjs';
+import {decisionReference,validDecisionReference,supportedScoringChoice} from '../knowledge/practices.mjs';
+import {recognizedCommitment} from '../knowledge/decision-commitments.mjs';
 import {canonicalHash} from '../requirements/identity.mjs';
 // Preserve the exact wording + order a user saw. The assistant decides which
 // open decisions to ask about, without inferring acceptance from a default.
@@ -73,11 +74,13 @@ export function checkedDesignCard(list){
 export function validRecommendation(r,options){
   if(!r||typeof r!=='object'||!line(r.reason,220)||!options?.[0]?.id||r.optionId!==options[0].id)return false;
   if(r.kind==='ai')return Object.keys(r).length===3;
-  return r.kind==='practice'&&supportsOption(r.basis,options[0].text)&&Object.keys(r).length===5&&validDecisionReference(r.practice,r.basis);
+  return r.kind==='practice'&&Object.keys(r).length===5&&validDecisionReference(r.practice,r.basis)&&
+    (legacyRecommendationOption(r.basis,options[0].text)||recognizedCommitment(r.basis,options[0].text));
 }
-// A matching source ID alone is insufficient. Only credit first choices
-// whose wording actually makes the supported commitment.
-function supportsOption(basis,text){
+// This is the wording accepted when earlier cards were saved. It also retains
+// the earlier review schedule, which must not create a call to re-rank a card.
+export function legacyRecommendationOption(basis,text){
+  if(basis==='game-winning-score')return supportedScoringChoice(text);
   const hints={
     'preserve-existing':/(?:按|保持|沿用|维持|保留|不改变|不变|执行|锁定|收取).{0,10}(?:原价|原有|原定|原先|原来|原约定|旧价|下单|预订时|约定价|旧标准|原标准)|保价|不追溯|(?:原价|旧价|老价|下单价|约定价格).{0,5}(?:不变|结算)|\b(?:original|agreed|existing|old|booking[- ]time) (?:terms|rate|price)|grandfather/iu,
     'release-hold':/释放|解除.*占用|release/iu,
@@ -88,7 +91,15 @@ function supportsOption(basis,text){
   };
   return Object.hasOwn(hints,basis)&&hints[basis].test(text)&&!/(?:不保留|不沿用|不保价|不按原|不要保留|do not keep)/iu.test(text);
 }
-export function decisionQuestions(list,entries=[]){
+
+export function practiceRecommendation(question,{text,practice,basis,reason},entries){
+  const first=question.options[0];
+  if(!first?.id||!line(reason,220))return;
+  const ref=decisionReference({text,question:question.text,option:first.text,practice,basis},entries);
+  if(ref)return {kind:'practice',basis,practice:ref,optionId:first.id,reason};
+}
+
+export function decisionQuestions(list,entries=[],text){
   const questions=designedQuestions('decision',list);
   if(!questions||!list.every(q=>line(q.reason,220)))return null;
   // A radio button submits the displayed answer as-is. Placeholders are
@@ -96,11 +107,10 @@ export function decisionQuestions(list,entries=[]){
   const placeholder=/(?:我(?:将|再)?(?:填写|输入|指定)的(?:天数|时长|数值|金额|数量)|[＿_]{2,}|[XxNn?？]\s*(?:天|小时|元)|\b(?:tbd|fill in the blank|your number here)\b)/u;
   if(questions.some(q=>q.options.some(o=>placeholder.test(o.text))))return null;
   return questions.map((q,i)=>{
-    const {reason}=list[i];
-    let {practice,basis}=list[i];
-    if(!selectDecisionPractices({practice,basis},entries).length&&selectDecisionPractices({practice:basis,basis:practice},entries).length)[practice,basis]=[basis,practice];
-    const entry=practice&&basis&&supportsOption(basis,q.options[0].text)&&selectDecisionPractices({practice,basis},entries)[0];
-    const source=entry?{kind:'practice',basis,practice:{id:entry.id,version:entry.version,hash:entry.hash}}:{kind:'ai'};
-    return {...q,recommendation:{optionId:q.options[0].id,reason,...source}};
+    const {reason,practice,basis}=list[i];
+    const recommendation=practiceRecommendation(q,{text,practice,basis,reason},entries)??
+      practiceRecommendation(q,{text,practice:basis,basis:practice,reason},entries)??
+      {kind:'ai',optionId:q.options[0].id,reason};
+    return {...q,recommendation};
   });
 }

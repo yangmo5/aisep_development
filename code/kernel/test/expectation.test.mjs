@@ -268,3 +268,24 @@ test('explicit ordering is still verified exactly with the original independent 
   assert.deepEqual(result.verification.scenarios,probe.scenarios);
   assert.equal(result.contract.queries[0].order[0].direction,'desc');
 });
+
+test('an independent probe cannot unconditionally reopen a one-time creation path to invent parallel records', async t=>{
+  const initial=fixture();
+  initial.commands[0].guard=['eq',['count','message',true],0];
+  initial.invariants.push({id:'other',sources:['review'],check:['not',['exists','message',['eq',['row','body'],'']]]});
+  initial.invariants.push({id:'single',sources:['review'],check:['lte',['count','message',true],1]});
+  initial.scenarios=[{id:'start',sources:['review'],steps:[post,own]}];
+  const proposed=structuredClone(initial);
+  proposed.commands[0].guard=true;
+  proposed.invariants.pop();
+  const probe={scenarios:[...expected.scenarios,{id:'parallel',sources:['s2'],steps:[post,{...post,expect:{status:'ok',id:2}},own]}]};
+  const opts=simulation(t,initial,probe,proposed);
+  const result=await generateContract(opts);
+  assert.equal(result.verification.revisionError,'CREATION_SCOPE_RELAXED');
+  assert.equal(result.verification.aligned,false);
+  assert.deepEqual(result.contract,initial);
+  assert.equal(load(join(opts.dir,'comparison-rejected.json')).aligned,true);
+  assert.match(opts.calls[1].instruction,/不同场景.*首个动作/u);
+  const explicit=simulation(t,proposed,probe);
+  assert.equal((await generateContract(explicit)).verification.aligned,true);
+});

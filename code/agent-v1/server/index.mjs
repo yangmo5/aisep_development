@@ -42,6 +42,9 @@ import {enrichProjectWorkbenchSources} from './core/workbench-sources.mjs';
 import {historicalUnderstanding} from '../ui/studio/trial-guide.js';
 import {readBusinessVersion, listBusinessVersions} from './requirements/space/hci/business-versions.mjs';
 import { createKernelTrial } from './core/kernel-trial.mjs';
+import { readKernelRuns } from './core/kernel-orchestration.mjs';
+import { readKernelKnowledge } from './core/kernel-knowledge-library.mjs';
+import { readKernelSources } from './core/kernel-source-library.mjs';
 import { send as sendKernelPage } from '../../kernel/http.mjs';
 import {configureTrialBackend,trialBackend} from './core/rdl-v2/storage.mjs';
 import { refreshBusinessEvidence, recheckBusinessEvidence, readPrototypeTrial, readPrototypeDetail, updatePrototypeTrial, checkPrototypeProcess } from './requirements/space/hci/prototype-trials.mjs';
@@ -387,6 +390,7 @@ export function createApp(options = {}) {
     if (!kernelTrials.has(pid)) kernelTrials.set(pid,createKernelTrial(store.projectDir(pid),{
       authoring: options.kernelAuthoring,
       modelClient: offlineDemo ? null : injectedModelClient ? modelClient : undefined,
+      orchestration: !offlineDemo && (options.orchestration ?? !injectedModelClient),
     }));
     return kernelTrials.get(pid);
   }
@@ -4245,10 +4249,50 @@ ${templateGuidance}`;
       return;
     }
 
+    if (sub === 'requirement-space' && segments.length === 5 && segments[4] === 'conversation' &&
+        url.searchParams.get('orchestration') === '1') {
+      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.', 'method-not-allowed');
+      const { origin, host, 'sec-fetch-site': site } = req.headers;
+      if (site === 'cross-site' || (origin !== undefined && origin !== `http://${host}`))
+        throw new HttpError(403, 'This view requires a same-origin request.', 'LOCAL_ONLY');
+      const directory = store.projectDir(requireProject(pid).id);
+      try {
+        const runs = trialBackend(directory) === 'kernel' ? readKernelRuns(directory) : [];
+        return sendJson(res, 200, { runs });
+      } catch {
+        throw new HttpError(500, 'Collaboration runs could not be read.', 'ORCHESTRATION_UNAVAILABLE');
+      }
+    }
+
     if (sub === 'requirement-space' && segments.length === 5 &&
         ['workbench', 'conversation', 'kernel', 'kernel-frame'].includes(segments[4]) &&
         trialBackend(store.projectDir(requireProject(pid).id)) === 'kernel') {
       const endpoint = segments[4];
+      if (method === 'GET' && endpoint === 'kernel') {
+        const { origin, host, 'sec-fetch-site': site } = req.headers;
+        if (site === 'cross-site' || (origin !== undefined && origin !== `http://${host}`))
+          throw new HttpError(403, 'This view requires a same-origin request.', 'LOCAL_ONLY');
+        const params = url.searchParams;
+        const keys = [...params.keys()];
+        const view = params.get('view');
+        const requestId = params.get('requestId') ?? undefined;
+        const file = params.get('file') ?? undefined;
+        const compare = params.get('compare');
+        if (new Set(keys).size !== keys.length || !['sources', 'knowledge'].includes(view) ||
+          keys.some(key => !(view === 'sources' ? ['view', 'requestId', 'file', 'compare'] : ['view']).includes(key)) ||
+          (requestId !== undefined && (!requestId.trim() || requestId.length > 512 || /\p{Cc}/u.test(requestId))) ||
+          (file !== undefined && (!file || file.length > 256)) || (compare !== null && (compare !== '1' || !file)))
+          throw new HttpError(400, 'Invalid source view parameters.', 'SOURCE_INPUT_INVALID');
+        try {
+          const directory = store.projectDir(pid);
+          const result = view === 'knowledge' ? readKernelKnowledge(directory)
+            : readKernelSources(directory, { requestId, file, compare: compare === '1' });
+          return sendJson(res, 200, result);
+        } catch (error) {
+          if (error.status === 404) throw new HttpError(404, 'Requested source is unavailable.', error.code);
+          throw new HttpError(500, 'Workspace evidence could not be read.', 'SOURCE_UNAVAILABLE');
+        }
+      }
       const trial = kernelForProject(pid);
       try {
         if (method === 'GET') {

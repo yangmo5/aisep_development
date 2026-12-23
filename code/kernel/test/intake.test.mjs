@@ -97,7 +97,14 @@ test('intake considers prerequisite records before downstream choices, without m
     const {calls,run}=askFor(t,[{ready:true,evidence:[]},{},{}],{authoring,text:'我只记自己的日常开销，不用其他人参与。'});
     await assert.rejects(run(),{code:'CONTRACT_INVALID'});
     assert.deepEqual(calls.map(c=>c.stage),['intake','contract','contract']);
-    for(const {prompt} of calls.slice(0,2)) {
+    // An archived ready response still uses the old contract prompt. The new
+    // first call should identify the origin and readership of shared work.
+    assert.match(calls[0].prompt,/第一笔.*谁提供.*谁可以办理.*明细.*谁看/);
+    assert.match(calls[0].prompt,/指定做法.*沿用/);
+    assert.match(calls[0].prompt,/分工.*合在一题.*各人职责/);
+    assert.match(calls[0].prompt,/不要虚构.*附加动作/);
+    {
+      const {prompt}=calls[1];
       assert.match(prompt,/第一笔.*已有.*谁.*提供/);
       assert.match(prompt,/原话.*可推知.*不.*追问/);
       assert.match(prompt,/相互独立.*分开.*紧密相关.*同一题.*各自/);

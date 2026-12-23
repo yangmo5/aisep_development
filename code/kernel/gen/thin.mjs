@@ -3,7 +3,7 @@ import { invalid, lowerFormula, printFormula } from './formula.mjs';
 const groups = ['entities','commands','queries','invariants','scenarios'];
 const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const own = (o,k) => Object.hasOwn(o,k);
-const allowed = ['roles',...groups,'gaps','extern','labels'];
+const allowed = ['roles',...groups,'gaps','extern','labels','design'];
 function records(value, path) {
   if (!object(value)) invalid(path, '需要用稳定编号为键的对象。');
   return Object.entries(value).map(([id, item]) => {
@@ -48,9 +48,9 @@ function bindTargets(steps, commands) {
 }
 
 // One-way authoring projection. No stored source cache can diverge from the executable version.
-export function editableDraft({contract,extern,labels}) {
+export function editableDraft({contract,extern,labels,design}) {
   const keyed=(items,convert=v=>v)=>Object.fromEntries(items.map(({id,sources,...item})=>[id,convert(item)]));
-  const result={roles:contract.roles,...(labels && {labels}),...(extern && {extern}),gaps:contract.gaps.map(g=>g.text)};
+  const result={roles:contract.roles,...(labels && {labels}),...(design && {design}),...(extern && {extern}),gaps:contract.gaps.map(g=>g.text)};
   for (const group of groups) result[group]=keyed(contract[group],rule=>{
     if (rule.fields && group==='entities') rule.fields=keyed(rule.fields);
     if (rule.input) rule.input=keyed(rule.input);

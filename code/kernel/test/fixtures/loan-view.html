@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>图书借阅</title></head><body>
+<header class="app"><h1 class="brand">图书借阅</h1></header>
+<main class="stack"><section data-aisep-command="borrow"><label for="book">书名</label><div class="row"><input id="book" name="title" data-aisep-input="title"><button type="button" class="primary" id="lend">借阅</button></div></section>
+<p role="status" id="tip"></p><h2>借阅记录</h2><ul class="list" id="list"></ul></main>
+<script>
+const $=id=>document.getElementById(id),book=$('book'),tip=$('tip'),list=$('list')
+async function run(action){
+ try{await action();tip.textContent='已完成'}catch(e){
+  const rule='不满足业务规则，请核对条件',reason={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'}
+  tip.textContent=(reason[e.code]||'操作失败，请重试')+'。已保留输入';return
+ }
+ load()
+}
+$('lend').addEventListener('click',()=>run(async()=>{await aisep.command('borrow',{title:book.value});book.value=''}))
+async function load(){
+ const {commands,queries}=await aisep.caps()
+ const {rows}=queries.some(q=>q.id==='loans')?await aisep.query('loans',{}):{rows:[]}
+ $('lend').disabled=!commands.some(c=>c.id==='borrow'&&c.availability!=='unavailable')
+ list.replaceChildren()
+ for(const r of rows){
+  const li=document.createElement('li');li.dataset.aisepEntity='loan';li.dataset.aisepId=String(r._id)
+  const title=document.createElement('span');title.dataset.aisepField='title';title.textContent=r.title;li.append(title)
+  if(r.returned)li.append(' · 已归还')
+  if(commands.find(c=>c.id==='giveBack')?.ids?.includes(r._id)){
+   const scope=document.createElement('span');scope.dataset.aisepCommand='giveBack'
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='归还'
+   b.addEventListener('click',()=>run(()=>aisep.command('giveBack',{loanId:r._id})));scope.append(b);li.append(scope)
+  }
+  list.append(li)
+ }
+}
+load()
+</script></body></html>

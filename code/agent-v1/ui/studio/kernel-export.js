@@ -2,7 +2,8 @@ import { independentStatus } from '../shared/independent-status.js';
 import { understanding } from './kernel-understanding.js';
 
 // This review is local to the adopted version. Keeping the prototype mounted preserves form input.
-export function reviewKernelExport({ kernel, hash, tr, trigger, confirm, active }) {
+export function reviewKernelExport({ kernel, hash, tr, trigger, confirm, active, developer = false,
+  renderUnderstanding = understanding }) {
   const { current, history, session } = kernel;
   const el = (tag, text) => {
     const element = document.createElement(tag);
@@ -16,9 +17,22 @@ export function reviewKernelExport({ kernel, hash, tr, trigger, confirm, active 
   const title = el('h2',tr('生成应用','Generate app') + ` · V${current.number}`);
   title.id = 'kernel-export-title';
   const body = el('div');
-  body.append(el('p',tr('导出当前规则、界面、独立服务、本地账号工具和验收脚本。应用从空库开始，试用记录和账号不会带入。',
-    'Export the rules, interface, standalone server, account tools and acceptance tests. The app starts with no records or accounts.')),
-    el('strong',tr('契约哈希 · SHA-256','Contract hash · SHA-256')),el('code',hash),understanding(current,tr,history.at(-1),false,{review:true}));
+  const contents = el('section');
+  contents.className = 'kernel-export-contents';
+  contents.append(el('h3',tr('导出内容','Export contents')),
+    el('p',tr('本地应用目录包含业务规则、界面、本地服务、建号工具、验收脚本和使用说明。',
+      'The local app folder contains the business rules, interface, local server, account tools, acceptance tests and a setup guide.')),
+    el('p',tr('首次启动是空库。试用记录和试用账号不会带入，需要另建账号。',
+      'The app starts with an empty database. Trial data and trial accounts stay here. Create new accounts for the app.')));
+  const engineering = el('details');
+  engineering.className = 'kernel-export-engineering';
+  engineering.open = developer;
+  engineering.append(el('summary',tr('工程详情','Engineering details')),
+    el('strong',tr('契约哈希 · SHA-256','Contract hash · SHA-256')),el('code',hash),
+    el('p',tr('启动、创建账号和运行验收的方法见导出目录的 README.md。',
+      'The exported README.md explains how to start the app, create accounts and run acceptance tests.')));
+  const business = renderUnderstanding(current,tr,history.at(-1),false,{review:developer});
+  body.append(contents,...(developer ? [engineering,business] : [business,engineering]));
   const {unresolved}=independentStatus(current.verification);
   if (unresolved) {
     const warning=el('p',tr('仍有规则未对齐，随包验收会报告未通过。',

@@ -130,7 +130,7 @@ function Turn({ turn, turns, kernel, t, locale }) {
         <Brand size={21} />
         <b>AISEP</b>
       </div>
-      <p className="reply">{replyForTurn(turn, kernel, t)}</p>
+      <p className="reply">{replyForTurn(turn, kernel, t, turns)}</p>
       <Activity {...{ turn, locale, t }} />
       <div className="k-history-slot" id={'turn-' + turn.requestId} />
     </div>

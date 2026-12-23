@@ -4,12 +4,13 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { generateTurn } from '../gen/pipeline.mjs';
 import { startTrial, version } from '../gen/change.mjs';
-import { applyRuleEdits } from '../gen/route-turn.mjs';
+import { applyRuleEdits, isIndependentViewPlan } from '../gen/route-turn.mjs';
 import { applyScopedStyles } from '../gen/route-view.mjs';
 import { replay } from '../runtime/replay.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
 import { createKernelTrial } from '../../agent-v1/server/core/kernel-trial.mjs';
 import { readKernelRuns } from '../../agent-v1/server/core/kernel-orchestration.mjs';
+import { uiCompositionGuidance } from '../gen/prompts.mjs';
 import { tempFile } from './database.mjs';
 import { alice, bob, example } from './example.mjs';
 
@@ -89,6 +90,50 @@ test('a read-only answer finishes in the existing first call, on the one supplie
   assert.deepEqual(input.nodes,[]);
 });
 
+test('the recorded inspectView-only first answer uses presentationOnly and skips contract verification', async t => {
+  const base = previous();
+  const first = {
+    turn: {
+      plan: { tasks: [{ use: 'inspectView', after: [] }] },
+      reply: '本次只调整界面布局与密度，参考紧凑列表和单据结构；既有配色、字段、权限与业务规则均保持不变。',
+    },
+  };
+  const updated = html.replace('<button type="button">Add</button>', '<button type="button" class="primary">Add</button>');
+  const input = offline(t,{contract:[first],ui:[updated]},async (contract,page,scope) => {
+    assert.deepEqual(contract,base.contract);
+    assert.equal(scope.previous.html,base.html);
+    return {};
+  });
+  const result = await generateTurn({...input,text:'只调整页面布局与密度，保留既有规则。',previous:base});
+  assert.equal(isIndependentViewPlan(first.turn),true);
+  assert.equal(result.presentationOnly,true);
+  assert.equal(result.note,first.turn.reply);
+  assert.equal(result.page.html,updated);
+  assert.deepEqual(input.calls.map(call=>call.stage),['contract','ui']);
+  assert.doesNotMatch(input.calls[0].prompt,/仍输出完整契约/u);
+  assert.match(input.calls[0].prompt,/独立界面请求.*inspectView/u);
+  assert.equal(input.nodes.some(node=>node.stage==='verify'),false);
+  assert.equal(input.nodes.some(node=>node.stage==='preserve'),false);
+  assert.deepEqual(input.decisions.map(({reason,source})=>[reason,source]),[['VIEW_DELEGATED','model']]);
+});
+
+test('a rule edit keeps an inspectView plan on the mixed business route', async t => {
+  const base = previous();
+  const first = {
+    ruleEdits: edits,
+    turn: {
+      plan: { tasks: [{ use: 'inspectView', after: [] }] },
+      reply: '规则和页面都需要按本轮要求处理。',
+    },
+  };
+  const input = offline(t,{contract:[first],expectation:[checks()],ui:[html]});
+  const result = await generateTurn({...input,text:`${newLimit} 同时调整页面布局。`,previous:base,sources:base.contract.sources});
+  assert.equal(result.presentationOnly,undefined);
+  assert.equal(result.contract.commands[0].guard[2],6);
+  assert.ok(input.calls.some(call=>call.stage==='expectation'));
+  assert.equal(input.decisions.some(({reason})=>reason==='VIEW_DELEGATED'),false);
+});
+
 test('existing style edit takes one model request, changing only the old declaration', async t => {
   const base = previous();
   const updated = html.replace('#223344','#336644');
@@ -106,6 +151,7 @@ test('existing style edit takes one model request, changing only the old declara
   assert.equal(result.page.attempts,0);
   assert.deepEqual(input.calls.map(call=>call.stage),['contract']);
   assert.deepEqual(input.calls[0].data.styleBlocks,['button{color:#223344;}']);
+  assert.ok(!input.calls[0].prompt.includes(uiCompositionGuidance));
   assert.deepEqual(input.nodes.map(node=>[node.stage,node.outcomes[0].status]),[['inspectView','completed']]);
   assert.deepEqual(input.decisions.map(decision=>decision.route),['direct']);
   assert.equal(input.decisions[0].source,'model');
@@ -122,6 +168,39 @@ test('a single scoped status rule can gain weight without changing the adjacent 
   assert.equal(result.page.html,base.html.replace(anchor,replacement));
   assert.deepEqual(input.calls.map(call=>call.stage),['contract']);
   assert.equal(input.decisions[0].reason,'LOCAL_CHANGE');
+});
+
+test('a requested record layout change delegates drawing and retains the existing color, rule set and script', async t => {
+  const base = previous();
+  const adopted = structuredClone(base.contract);
+  const records = '<table><thead><tr><th>Item</th><th>Quantity</th></tr></thead><tbody id="entries"></tbody></table>';
+  const aligned = '<div class="aisep-scroll" tabindex="0" aria-label="Entries">' +
+    '<table class="aisep-records"><thead><tr><th scope="col">Item</th>' +
+    '<th class="aisep-number" scope="col">Quantity</th></tr></thead><tbody id="entries"></tbody></table></div>';
+  base.html = html.replace('<script>', `<main>${records}</main><script>`);
+  const request = 'Align item names and quantities for comparison. Keep the existing colors and behavior.';
+  const input = offline(t,{
+    contract:[{turn:{view:true}}],
+    ui:[{edits:[{find:records,replace:aligned}]}],
+  },async (contract, page, scope) => {
+    assert.deepEqual(contract,adopted);
+    assert.equal(scope.previous.html,base.html);
+    assert.match(page, /<style data-aisep-composition>/u);
+    assert.equal(page.replace(/<style data-aisep-composition>[\s\S]*?<\/style>/u,''),base.html.replace(records,aligned));
+    return {};
+  });
+  const result = await generateTurn({...input,text:request,previous:base});
+  assert.equal(result.presentationOnly,true);
+  assert.equal(result.page.attempts,1);
+  assert.deepEqual(input.calls.map(call=>call.stage),['contract','ui']);
+  const { prompt, data } = input.calls[1];
+  assert.equal(data.request,request);
+  assert.equal(data.previousHtml,base.html);
+  assert.equal(data.cosmetic,undefined);
+  assert.deepEqual(data.revision.changes,[]);
+  assert.match(prompt,/本轮明确重排.*布局/u);
+  assert.match(prompt,/保留.*配色.*未涉及.*逻辑/u);
+  assert.ok(prompt.includes(uiCompositionGuidance));
 });
 
 test('scoped style anchors can leave a separator in place and a whole rule cannot change its scope', () => {
@@ -369,6 +448,8 @@ test('a cold draft can return both contract and inspected page, with no composit
   const result = await generateTurn({...input,text,designReview:true});
   assert.equal(result.page.html,html);
   assert.deepEqual(input.calls.map(call=>call.stage),['productDraft','expectation']);
+  assert.match(input.calls[0].prompt,/turn\.view\.html.*构图/u);
+  assert.ok(input.calls[0].prompt.includes(uiCompositionGuidance));
   assert.equal(input.calls[0].data.historyScope.workingVersion,'none');
   assert.equal(input.calls[0].data.historyScope.existingRecords,'unknown');
   assert.ok(input.nodes.some(node=>node.stage==='inspectView'));
@@ -393,6 +474,8 @@ test('a rejected supplied page delegates only the view and reuses the completed 
     ['VERIFY_AND_VIEW','kernel'],['VIEW_REPLAN','kernel'],
   ]);
   assert.deepEqual(input.calls.map(call=>call.stage),['intake','expectation','ui']);
+  assert.ok(input.calls[0].prompt.includes(uiCompositionGuidance));
+  assert.ok(input.calls[2].prompt.includes(uiCompositionGuidance));
 });
 
 test('Studio executes the old evidence replay once and records real graph dependencies', async t => {

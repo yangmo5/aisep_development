@@ -8,8 +8,9 @@ import {WORKFLOW_MAX_CALLS} from './agent-v1/server/requirements/space/agents/wo
 import {orchestrationContextLimitsFromEnv} from './agent-v1/server/requirements/space/agents/workflow/v2/orchestration.mjs';
 
 // Both launchers feed this resolver. Only the allow-listed summary is printable.
-export function readStudioConfig({root=import.meta.dirname,env=process.env,overrides={}}={}) {
-  const vars=loadEnvFile(path.join(root,'.env'),{...env});
+export function readStudioConfig({root=import.meta.dirname,env=process.env,overrides={},frontend}={}) {
+  const react=frontend==='react';
+  const vars=loadEnvFile(path.join(root,'.env'),{...env,...(react && {AISEP_STUDIO_TRIAL_BACKEND:'kernel'})});
   function choice(name,choices,fallback,value=vars[name]) {
     const selected=value?.trim().toLowerCase() || fallback;
     if(!choices.includes(selected))throw new Error(`${name} must be one of ${choices.join(', ')}.`);
@@ -42,7 +43,7 @@ export function readStudioConfig({root=import.meta.dirname,env=process.env,overr
   const kernelAuthoring=choice('AISEP_KERNEL_AUTHORING',['rdl','thin'],'rdl');
   const summary={intake,newTrialBackend,kernelAuthoring,host:'127.0.0.1',port,dataRoot,workflow:mode,narrativeGate,titleMode,
     requirementsMaxCalls:maxCalls,orchestration:requirementsWorkflow.orchestrationLimits,
-    generation:loopConfig,executor};
+    generation:loopConfig,executor,...(react && {frontend})};
   // The launcher can reuse a matching local instance without serving paths or credentials over HTTP.
   // The health request already identifies the listening port, including a port assigned by the OS.
   const identity={...summary,port:undefined,root:path.resolve(root),

@@ -136,7 +136,7 @@ test('Studio can reuse an identical instance but refuses a different store or wo
     assert.match(reuse.stdout,/already running/);
     if(process.platform==='win32'){
       const script=fileURLToPath(new URL('../../start-aisep.ps1',import.meta.url));
-      const result=await execute('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',script,'-NoBrowser','-DataDir',dataDir,'-Port',port,'-Workflow','classic'],opts);
+      const result=await execute('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',script,'-Legacy','-NoBrowser','-DataDir',dataDir,'-Port',port,'-Workflow','classic'],opts);
       assert.match(result.stdout,/already running/);
     }
     for(const change of ['--workflow=workflow-v3',`--data-dir=${path.join(root,'other')}`]) {
@@ -203,4 +203,29 @@ test('new-project backend is opt-in, checked and part of Studio instance identit
   assert.equal(readStudioConfig({root,env:{AISEP_STUDIO_TRIAL_BACKEND:'kernel'}}).options.newTrialBackend,'kernel');
   assert.notEqual(normal.options.studioInstanceId,pilot.options.studioInstanceId);
   assert.throws(()=>readStudioConfig({root,env:{AISEP_STUDIO_TRIAL_BACKEND:'unknown'}}),/AISEP_STUDIO_TRIAL_BACKEND/);
+});
+
+test('React Studio resolves the Kernel and its frontend-specific identity without Vite',async t=>{
+  const root=fixture(t,'AISEP_STUDIO_PORT=4322\nAISEP_STUDIO_TRIAL_BACKEND=rdl-v2\n');
+  const {readStudioConfig}=await config();
+  const env={AISEP_STUDIO_PORT:'4320',AISEP_REQUIREMENTS_WORKFLOW:'workflow-v3',AISEP_STUDIO_TRIAL_BACKEND:'legacy'};
+  const overrides={port:'0',workflow:'classic',dataDir:'data/本地 项目'};
+  const {options,summary}=readStudioConfig({root,env,overrides,frontend:'react'});
+  assert.equal(summary.frontend,'react');
+  assert.equal(summary.newTrialBackend,'kernel');
+  assert.equal(options.env.AISEP_STUDIO_TRIAL_BACKEND,'kernel');
+  assert.equal(summary.port,0);
+  assert.equal(options.requirementsWorkflow.mode,'classic');
+  assert.equal(summary.dataRoot,path.resolve(root,overrides.dataDir));
+  assert.ok(!fs.existsSync(summary.dataRoot));
+  assert.equal(readStudioConfig({root,env,frontend:'react'}).summary.port,4320);
+  const fromFile=readStudioConfig({root,env:{},frontend:'react'}).summary;
+  assert.equal(fromFile.port,4322);
+  assert.equal(fromFile.newTrialBackend,'kernel');
+  assert.equal(readStudioConfig({root,env:{}}).summary.newTrialBackend,'rdl-v2');
+
+  const traditional=readStudioConfig({root,env:{...env,AISEP_STUDIO_TRIAL_BACKEND:'kernel'},overrides});
+  assert.equal(traditional.summary.newTrialBackend,'kernel');
+  assert.notEqual(traditional.options.studioInstanceId,options.studioInstanceId);
+  assert.equal(env.AISEP_STUDIO_TRIAL_BACKEND,'legacy');
 });

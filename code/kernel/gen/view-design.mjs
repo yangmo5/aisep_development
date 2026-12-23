@@ -14,7 +14,7 @@ const visualPractices = {
   'context-selection': '同一上级对象只选择一次。先就地读回所属明细，再办理，换对象时更新明细与可执行动作。',
   'first-entry': '首笔结果就地出现。若可连续录入，保持入口位置和键盘焦点，方便继续。',
   'state-feedback': '阶段或结局在原对象上更新一次。结束后突出该状态下可做的下一步，弱化已结束的操作。',
-  'record-action': '让操作紧邻辨认对象的字段。需要补填时，就地展开输入，保留对象上下文。',
+  'record-action': '让操作紧邻辨认对象的字段。需补填时就地展开输入，保留对象上下文。该行退场时把焦点还给相关入口。',
 };
 
 function hasSharedContext(queries) {
@@ -79,12 +79,12 @@ export function viewDirection({ contract, design } = {}) {
     ...(business && { business }),
     ...(Object.keys(visibility).length && { visibility }),
     checks: commands.length || queries.length ? [
-      '在 480、760 像素面板和 1440 像素窗口里，主要内容与控件互不遮挡，页面无整体横向滚动。',
-      ...(commands.length ? ['用鼠标和键盘分别完成第一步。操作中与终态核对焦点、操作位置、结果和当前可做的下一步。'] : []),
+      '检查 480、760 像素面板及 1440 像素窗口，各身份能在首屏开始主要任务。列对齐，长值可读，横向滚动限于局部。',
+      ...(commands.length ? ['用鼠标和键盘分别完成第一步，按实际读回核对结果、焦点和当前可做的下一步。'] : []),
     ] : [],
     practices: Object.entries(visualPractices)
       .filter(([id]) => relevant.has(id)).slice(0, 3)
       .map(([id, use]) => ({ id, use: id === 'record-action' && directAction
-        ? '无需补填的高频动作，可让用户在对象上直接操作，更新时保持目标位置稳定。' : use })),
+        ? '无需补填的高频动作可在对象上直接操作。更新时保留目标位置，退场时把焦点还给相关入口。' : use })),
   };
 }

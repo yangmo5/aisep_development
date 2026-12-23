@@ -13,10 +13,10 @@ import { KernelInspector } from './KernelInspector.jsx'
 import { KernelDsl, KernelChanges } from './KernelRules.jsx'
 import { KernelKnowledge, KernelDelivery } from './KernelLibrary.jsx'
 import { KernelCollaboration } from './KernelCollaboration.jsx'
-import { WorkspaceHeader } from './KernelNavigation.jsx'
+import { WorkspaceDetailNavigation, WorkspaceHeader } from './KernelNavigation.jsx'
 import { useKernelProject } from './useKernelProject.js'
 import { api, assignOpeningDraft, base, blockedChange, currentCard, issue } from './kernel-client.mjs'
-import { activeRequestId, carryPreviewInputs, prototypeTarget, workspaceViews } from './kernel-navigation.mjs'
+import { activeRequestId, carryPreviewInputs, groupForView, prototypeTarget, workspaceGroups, workspaceViews } from './kernel-navigation.mjs'
 import { recoverView } from './kernel-resume.mjs'
 import { renderWorkspaceReview } from './kernel-summary.mjs'
 import { trialDrafts } from '../../agent-v1/ui/studio/kernel-drafts.js'
@@ -162,6 +162,7 @@ export function KernelWorkspace({
         ? t('请先完成当前操作', 'Finish the current operation first')
         : ''
   const view = developer ? navigation.view : 'prototype'
+  const activeGroup = groupForView(view)
   const { focus } = navigation
   const showTrial = view === 'prototype'
   useEffect(() => {
@@ -365,6 +366,30 @@ export function KernelWorkspace({
       review.querySelector('[data-testid="kernel-export-confirm"]').disabled = true
     }
   }
+  function renderView(name) {
+    if (!navigation.opened.includes(name)) return null
+    const Panel = panels[name]
+    return Panel ? (
+      <Panel {...{ model, t, projectId: p.remoteId, focus, navigate }}
+        {...(name === 'collaboration' && {
+          initialRunId,
+          notify,
+          visible: developer && view === name,
+          flight: p.inFlight?.requestId,
+          revision: [p.sync, delivery.revision].join('/'),
+          exporting: delivery.exporting,
+        })} />
+    ) : (
+      <KernelInspector {...{ kernel, turns, steps, t, actor, resume, focus, navigate }}
+        onShowTrial={(requestId) => {
+          navigate('prototype', { requestId })
+          document.getElementById(`${panelId}-tab-prototype`)?.focus()
+        }}
+        flight={p.inFlight?.owner === owner ? p.inFlight : null}
+        submitting={!!p.inFlight || loading}
+      />
+    )
+  }
   const message = problem
     ? t('暂时无法载入项目', 'Project unavailable')
     : p.inFlight
@@ -404,7 +429,7 @@ export function KernelWorkspace({
           <WorkspaceHeader
             {...{
               developer,
-              view,
+              activeGroup,
               id: panelId,
               navigate,
               kernel,
@@ -420,7 +445,8 @@ export function KernelWorkspace({
           <div className={'k-panes' + (kernel?.preview ? ' preview' : '')}>
             <div className="k-trial" hidden={!showTrial}
               id={`${panelId}-panel-prototype`} role={developer ? 'tabpanel' : undefined}
-              aria-labelledby={developer ? `${panelId}-tab-prototype` : undefined}>
+              aria-labelledby={developer ? `${panelId}-tab-prototype` : undefined}
+              tabIndex={developer ? 0 : undefined}>
               {kernel?.current ? (
                 <>
                   {frameState === 'stalled' && (
@@ -469,31 +495,27 @@ export function KernelWorkspace({
                 </div>
               )}
             </div>
-            {workspaceViews.slice(1).map((name) => {
-              const Panel = panels[name]
-              return <section key={name} className="kw-view" id={`${panelId}-panel-${name}`}
-                role="tabpanel" aria-labelledby={`${panelId}-tab-${name}`} hidden={view !== name} tabIndex={0}>
-                {navigation.opened.includes(name) && (Panel ? (
-                  <Panel {...{ model, t, projectId: p.remoteId, focus, navigate }}
-                    {...(name === 'collaboration' && {
-                      initialRunId,
-                      notify,
-                      visible: developer && view === name,
-                      flight: p.inFlight?.requestId,
-                      revision: [p.sync, delivery.revision].join('/'),
-                      exporting: delivery.exporting,
-                    })} />
-                ) : (
-                  <KernelInspector {...{ kernel, turns, steps, t, actor, resume, focus, navigate }}
-                    onShowTrial={(requestId) => {
-                      navigate('prototype', { requestId })
-                      document.getElementById(`${panelId}-tab-prototype`)?.focus()
-                    }}
-                    flight={p.inFlight?.owner === owner ? p.inFlight : null}
-                    submitting={!!p.inFlight || loading}
-                  />
-                ))}
-              </section>
+            {workspaceGroups.filter((group) => group.id !== 'prototype').map((group) => {
+              const hasDetails = group.views.length > 1
+              return (
+                <section key={group.id} className={hasDetails ? 'kw-group' : 'kw-view'}
+                  id={`${panelId}-panel-${group.id}`} hidden={activeGroup !== group.id}
+                  role={developer ? 'tabpanel' : undefined}
+                  aria-labelledby={developer ? `${panelId}-tab-${group.id}` : undefined}
+                  tabIndex={hasDetails ? undefined : 0}>
+                  {hasDetails ? (
+                    <>
+                      <WorkspaceDetailNavigation {...{ group, view, id: panelId, t, navigate }} />
+                      {group.views.map((name) => (
+                        <div key={name} className="kw-view" id={`${panelId}-view-${name}`}
+                          hidden={view !== name} tabIndex={0}>
+                          {renderView(name)}
+                        </div>
+                      ))}
+                    </>
+                  ) : renderView(group.id)}
+                </section>
+              )
             })}
           </div>
           {model.trialError && <div className="kw-trial-error" role="alert">{issue(model.trialError, t)}</div>}

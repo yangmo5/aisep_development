@@ -10,15 +10,13 @@ const routes = {
 }
 const matchProject =
   /^\/api\/projects\/(p_\d{8}_[a-f0-9]{6})\/(?:title|requirement-space\/([a-z-]+))$/
-function reject(res, status, error) {
+function send(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-  res.end(JSON.stringify({ error }))
+  res.end(JSON.stringify(body))
 }
-export function studioKernel({ dataRoot, modelClient, orchestration } = {}) {
-  const { options } = readStudioConfig({
-    env: { ...process.env, AISEP_STUDIO_TRIAL_BACKEND: 'kernel' },
-    overrides: { dataDir: dataRoot },
-  })
+export function studioKernel({ dataRoot, modelClient, orchestration,
+  options = readStudioConfig({ frontend: 'react', overrides: { dataDir: dataRoot } }).options,
+} = {}) {
   const app = createApp({ ...options, ...(modelClient !== undefined && { modelClient }),
     ...(orchestration !== undefined && { orchestration }) })
   function handler(req, res, next) {
@@ -30,18 +28,20 @@ export function studioKernel({ dataRoot, modelClient, orchestration } = {}) {
       (origin !== undefined && origin !== `http://${host}`) ||
       req.headers['sec-fetch-site'] === 'cross-site'
     ) {
-      return reject(res, 403, 'LOCAL_ONLY')
+      return send(res, 403, { error: 'LOCAL_ONLY' })
+    }
+    if (path === '/api/health' && req.method === 'GET') {
+      return send(res, 200, { ok: true, studioInstanceId: options.studioInstanceId })
     }
     if (req.method !== 'GET' && req.headers['content-type']?.split(';')[0] !== 'application/json') {
-      return reject(res, 415, 'JSON_REQUIRED')
+      return send(res, 415, { error: 'JSON_REQUIRED' })
     }
     if (path === '/api/projects' && req.method === 'GET') {
       const projects = app.store
         .listProjects()
         .filter((p) => trialBackend(app.store.projectDir(p.id)) === 'kernel')
         .map(({ id, title, updatedAt }) => ({ id, title, updatedAt, trialBackend: 'kernel' }))
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-      return res.end(JSON.stringify({ projects }))
+      return send(res, 200, { projects })
     }
     if (path !== '/api/projects' || req.method !== 'POST') {
       const match = matchProject.exec(path)
@@ -50,7 +50,7 @@ export function studioKernel({ dataRoot, modelClient, orchestration } = {}) {
         !(match[2] ? routes[req.method]?.includes(match[2]) : req.method === 'PUT') ||
         trialBackend(app.store.projectDir(match[1])) !== 'kernel'
       )
-        return reject(res, 404, 'NOT_FOUND')
+      return send(res, 404, { error: 'NOT_FOUND' })
     }
     app.server.emit('request', req, res)
   }

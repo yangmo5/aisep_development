@@ -8,6 +8,7 @@ import { generateContract } from '../gen/pipeline.mjs';
 import { editableDraft } from '../gen/thin.mjs';
 import { thinPrompt } from '../gen/thin-prompt.mjs';
 import { changePrompt, contractPrompt, uiPrompt, uiVisualGuidance, viewBindings } from '../gen/prompts.mjs';
+import { planGuidance } from '../gen/route-turn.mjs';
 import { viewDirection } from '../gen/view-design.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
 import { tempFile } from './database.mjs';
@@ -21,7 +22,19 @@ test('the removable visual passage puts the task first and keeps local authoriza
   assert.match(uiVisualGuidance, /高度.*工作区/);
   assert.match(uiVisualGuidance, /下一步.*已结束的操作/u);
   assert.match(uiVisualGuidance, /缺失的结果.*占位/u);
-  assert.match(uiVisualGuidance, /只读身份.*同一骨架/u);
+  assert.match(uiVisualGuidance, /各身份.*首屏/u);
+  assert.match(uiVisualGuidance, /同一任务.*只读身份.*骨架/u);
+  assert.match(uiVisualGuidance, /button\.primary.*主要动作.*其余动作降低强调/u);
+  assert.match(uiVisualGuidance, /一个任务标题.*面包屑.*路径栏.*重复标题/u);
+  assert.match(uiVisualGuidance, /卡片套表格.*统计徽章.*重复表格/u);
+  assert.match(uiVisualGuidance, /处理者视角.*可办理状态.*对应动作/u);
+  assert.match(uiVisualGuidance, /旧记录的数值.*历史文案.*通用条件/u);
+  assert.match(uiVisualGuidance, /新作.*明确重排/u);
+  assert.match(uiVisualGuidance, /main\.aisep-sheet.*\.aisep-entry-grid.*\.aisep-field.*\.aisep-grow/u);
+  assert.match(uiVisualGuidance, /对照多条记录.*\.aisep-scroll > table\.aisep-records.*thead.*scope="col"/u);
+  assert.match(uiVisualGuidance, /\.aisep-number.*\.aisep-state.*\.tag.*状态文字/u);
+  assert.match(uiVisualGuidance, /单列正文.*列表.*少量关键值.*工作区/u);
+  assert.doesNotMatch(uiPrompt, /各身份沿用相同布局/u);
   const local = uiPrompt.replace(uiVisualGuidance, '');
   assert.match(local, /身份.*状态.*图形.*对应.*授权.*缺值.*省略/);
   assert.match(local, /正文.*顺序.*操作能力/);
@@ -36,8 +49,12 @@ test('the design flow describes alternatives, and rendered styles follow the hos
   assert.match(designInstructions, /允许的操作、可替代操作和条件结果/u);
   assert.match(designInstructions, /只有契约规定先后时才写顺序/u);
   assert.match(designInstructions, /正例.*人名.*一侧.*数值.*必须.*边界值/u);
+  assert.match(designInstructions, /layout.*各身份.*对照多条记录.*字段可比/u);
   assert.match(uiPrompt, /head.*<style>.*状态.*class.*data-/u);
   assert.match(uiPrompt, /style 属性.*动态插入样式块/u);
+  assert.match(planGuidance, /inspectView.*独立界面工作/u);
+  assert.match(planGuidance, /纯界面请求.*inspectView.*不能.*契约.*ruleEdits/u);
+  assert.match(planGuidance, /单纯回答.*turn\.reply.*改规则.*ruleEdits/u);
 });
 
 test('a creator is stored even when no read path returns the creator field', t => {

@@ -51,7 +51,7 @@ function prototypeReply(turn, kernel, message, t) {
       )
 }
 
-export function replyForTurn(turn, kernel, t) {
+export function replyForTurn(turn, kernel, t, turns = []) {
   const { status, requestId, result } = turn
   if (status === 'blocked')
     return kernelReply(turn, kernel, t) || t('这次没能完成要求。', 'I couldn’t complete this request.')
@@ -59,9 +59,15 @@ export function replyForTurn(turn, kernel, t) {
   const message = typeof result?.message === 'string' ? result.message.trim() : ''
   if (status === 'note') {
     const note = message.replace(previewFooter, '')
-    const receipt = note && kernel?.preview?.request === requestId
-      ? t('可在右侧试用，之后可采用或放弃。', 'Try the change on the right, then adopt or discard it.')
-      : kernelReply(turn, kernel, t)
+    const livePreview = kernel?.preview?.request === requestId
+    const mixedPreview = livePreview && result?.presentationOnly === true &&
+      kernel.preview.presentationOnly !== true &&
+      (kernel.preview.changes?.length > 0 || result?.preview?.steps?.length > 1)
+    const receipt = mixedPreview
+      ? kernelReply(turn, kernel, t, turns)
+      : note && livePreview
+        ? t('可在右侧试用，之后可采用或放弃。', 'Try the change on the right, then adopt or discard it.')
+        : kernelReply(turn, kernel, t, turns)
     return [note, receipt].filter(Boolean).join('\n\n')
   }
   if (status === 'prototype') return prototypeReply(turn, kernel, message, t)

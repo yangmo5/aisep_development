@@ -27,6 +27,78 @@ test('a saved preview reply keeps its business text and uses one live status in 
   }, en), 'Show open requests first.\n\nKeep the same filters.\n\nChanges adopted as V2.')
 })
 
+test('a presentation-only turn adopts by exact version request even when it followed a business change', () => {
+  const mixed = { ...style, requestId: 'style-after-business' }
+  const kernel = {
+    current: { number: 2, request: mixed.requestId },
+    history: [{ number: 1, request: 'business-change' }],
+  }
+  assert.equal(
+    replyForTurn(mixed, kernel, zh),
+    note + '\n\n界面调整已纳入工作版 V2。',
+  )
+  assert.equal(
+    replyForTurn(mixed, kernel, en),
+    note + '\n\nDesign change included in working version V2.',
+  )
+  assert.doesNotMatch(replyForTurn(mixed, kernel, zh), /业务规则保持不变/u)
+})
+
+test('appearance attachments and replaced preview steps keep distinct receipts', () => {
+  const attached = { ...style, requestId: 'attached-style' }
+  const attachedKernel = {
+    current: { number: 4, request: 'business-version', appearances: [attached.requestId] },
+    history: [],
+  }
+  assert.equal(replyForTurn(attached, attachedKernel, zh), note + '\n\n界面已更新，业务仍为 V4。')
+
+  const later = { ...style, requestId: 'later-style' }
+  const replaced = { ...style, requestId: 'earlier-style' }
+  const laterTurn = { ...later, result: { ...later.result, preview: { steps: [replaced.requestId, later.requestId] } } }
+  const previewKernel = {
+    current: { number: 1, request: 'initial' },
+    history: [],
+    preview: { request: later.requestId },
+  }
+  assert.equal(
+    replyForTurn(replaced, previewKernel, en, [replaced, laterTurn]),
+    note + '\n\nThis preview step was replaced by a later preview.',
+  )
+})
+
+test('a style turn keeps the accumulated business preview visible in both languages', () => {
+  const business = {
+    requestId: 'business-change',
+    status: 'note',
+    result: {
+      message: '把审批范围改为本人。\n\n' + footer,
+      preview: { steps: ['business-change'] },
+    },
+  }
+  const mixed = {
+    ...style,
+    requestId: 'style-after-business',
+    result: {
+      ...style.result,
+      preview: { steps: [business.requestId, 'style-after-business'] },
+    },
+  }
+  const kernel = {
+    current: { number: 1, request: 'initial' },
+    history: [],
+    preview: {
+      request: mixed.requestId,
+      presentationOnly: false,
+      changes: [{ group: 'queries', id: 'list', kind: 'changed' }],
+    },
+  }
+  const turns = [business, mixed]
+  assert.match(replyForTurn(business, kernel, zh, turns), /后续预览替代/u)
+  assert.match(replyForTurn(mixed, kernel, zh, turns), /前面未采用的业务改动/u)
+  assert.match(replyForTurn(mixed, kernel, en, turns), /earlier unadopted business changes/u)
+  assert.doesNotMatch(replyForTurn(mixed, kernel, zh, turns), /业务规则保持不变/u)
+})
+
 test('old preview replies only use the localized fallback associated with their recorded status', () => {
   const legacy = { ...style, result: { presentationOnly: true, message: footer } }
   assert.equal(replyForTurn(legacy, pending, en), 'Try the new design on the right. The business rules are unchanged.')

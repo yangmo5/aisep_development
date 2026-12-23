@@ -127,7 +127,7 @@ const click = (page, name) => button(page, name).click()
 async function view(page, name) {
   await click(page.locator('.sidebar .k-perspective'), name)
   if (name === '开发者版' || name === 'Developer') {
-    await page.getByRole('tab', { name: name === 'Developer' ? 'Understanding' : '理解', exact: true }).click()
+    await page.getByRole('tab', { name: name === 'Developer' ? 'Understanding & rules' : '理解与规则', exact: true }).click()
   }
 }
 async function language(page, label) {
@@ -334,8 +334,8 @@ test('clearing the answer filter and opening the same trial leave usable keyboar
   const afterOpen = await trial.evaluate((el) => el === document.activeElement && el.getAttribute('aria-selected') === 'true')
   assert.equal(await page.locator('iframe[data-kernel-frame]').getAttribute('data-kernel-frame'), 'points')
   assert.deepEqual({ afterClear, afterOpen }, { afterClear: true, afterOpen: true })
-  await page.keyboard.press('ArrowRight')
-  assert.equal(await page.getByRole('tab', { name: 'Understanding', exact: true })
+  await page.keyboard.press('ArrowLeft')
+  assert.equal(await page.getByRole('tab', { name: 'Understanding & rules', exact: true })
     .evaluate((el) => el === document.activeElement && el.getAttribute('aria-selected') === 'true'), true)
   assert.deepEqual(sent, [])
 })
@@ -363,7 +363,7 @@ test('failed intake, reload, language, edits and a stale explicit retry never au
   await button(page, '提交修改').waitFor()
   await page.reload()
   assert.equal(await field.inputValue(), '每天 30 分')
-  await page.getByRole('tab', { name: '理解', exact: true }).click()
+  await page.getByRole('tab', { name: '理解与规则', exact: true }).click()
   assert.match(await submitted.innerText(), /每天 20 分/)
   await page.locator('.sidebar .projects button').filter({ hasText: 'other' }).click()
   await page.locator('.k-questions h3').filter({ hasText: '积分何时入账' }).waitFor()

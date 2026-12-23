@@ -104,6 +104,7 @@ function activityOf(turn, t) {
 }
 const cardOf = (turn) => turn?.result?.intake ?? turn?.result?.clarification
 const ownerId = (turn) => turn?.intakeRequestId ?? turn?.feedbackRequestId
+const snapshotAppearance = (state, spec) => state === 'appearance' || spec?.presentationOnly === true
 
 // A round pairs one submitted answer set with its own question card. A rejected
 // answer and a later correction stay separate, even on the same card.
@@ -488,8 +489,8 @@ function requestEvidence({ turn, owner, state }, questions, clean, recorded) {
 function journeyOf(entry, questions, clean, zh, t, recorded, previous) {
   const { turn, owner, spec, state } = entry
   const steps = list(turn?.workSteps).map((s) => s.key)
-  const appearance =
-    state === 'appearance' || !!spec?.presentationOnly || !!turn?.result?.presentationOnly
+  const appearance = snapshotAppearance(state, spec)
+  const stepPresentationOnly = turn?.result?.presentationOnly === true
   const check = appearance ? null : (spec?.verification ?? turn?.result?.verification)
   const comparison = check && checksFor(check, clean, t, { spec, questions, previous, request: owner?.text })
   // Legacy drafts belong to the original request. Structured evidence can also
@@ -500,6 +501,7 @@ function journeyOf(entry, questions, clean, zh, t, recorded, previous) {
     state,
     questions,
     appearance,
+    stepPresentationOnly,
     start: {
       unreachable: list(spec?.startEvidence?.unreachable).map((id) =>
         clean(term(spec.labels, 'entities', id, zh, label(id, zh))),
@@ -687,7 +689,7 @@ export function inspectKernel(
     requestId: turn?.requestId ?? spec?.request,
     cardRequestId: cardOf(owner) && owner.requestId,
     version: num(spec?.number),
-    appearance: !!spec?.presentationOnly,
+    appearance: snapshotAppearance(state, spec),
     questions: list(cardOf(owner)?.questions).length,
   }))
   const exact = requestId ? rounds.findIndex((item) => item.requestId === requestId) : -1

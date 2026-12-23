@@ -92,7 +92,12 @@ test('real React Studio browses bilingual knowledge, exact sources and two deliv
   const field = frame.getByRole('spinbutton')
   await field.fill('7')
   await page.getByRole('button', { name:'开发者版', exact:true }).click()
-  await page.getByRole('tab', { name:'知识库', exact:true }).click()
+  const openKnowledge = async () => {
+    await page.getByRole('tab', { name:'理解与规则', exact:true }).click()
+    await page.getByRole('navigation', { name:'理解与规则细分视图' })
+      .getByRole('button', { name:'知识库', exact:true }).click()
+  }
+  await openKnowledge()
   const knowledge = page.getByRole('region', { name:'知识库', exact:true })
   await knowledge.getByRole('button', { name:/做一份个人用品登记/ }).first().waitFor()
   await knowledge.getByRole('button', { name:/做一份个人用品登记.*题卡/u }).click()
@@ -114,7 +119,7 @@ test('real React Studio browses bilingual knowledge, exact sources and two deliv
   assert.equal(await delivery.getByLabel('文件修订').inputValue(), ids.adopted)
   await capture(page, '02-delivery-rule-source-1440-zh-light.png')
 
-  await page.getByRole('tab', { name:'知识库', exact:true }).click()
+  await openKnowledge()
   await knowledge.getByRole('button', { name:'实践全库', exact:true }).click()
   await knowledge.getByRole('searchbox', { name:'搜索实践' }).fill('金额 精度')
   await knowledge.getByText('金额精度与门槛', { exact:true }).click()
@@ -129,7 +134,7 @@ test('real React Studio browses bilingual knowledge, exact sources and two deliv
   for (let i = 0; i < 10; i++) await separator.press('ArrowRight')
   await page.locator('button.language').click()
   await page.getByRole('button', { name:'English', exact:true }).click()
-  await page.getByRole('tab', { name:'Code & delivery', exact:true }).press('Enter')
+  await page.getByRole('tab', { name:'Delivery', exact:true }).press('Enter')
   const english = page.getByRole('region', { name:'Code and delivery', exact:true })
   await english.getByLabel('Source revision').selectOption('')
   await english.getByRole('button', { name:'Page source', exact:true }).click()

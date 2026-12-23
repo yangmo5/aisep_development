@@ -32,6 +32,7 @@ function focusJourneyItem(button, selector) {
 }
 function roundTitle({ state, version, appearance, questions }, index, t) {
   const v = version == null ? '' : ` V${version}`
+  const titleState = appearance && ['current', 'history'].includes(state) ? 'appearance' : state
   const status = {
     current: (version === 1 ? t('首版', 'First version') : t('已采用', 'Adopted')) + v,
     history: t('历史版', 'History') + v,
@@ -47,7 +48,7 @@ function roundTitle({ state, version, appearance, questions }, index, t) {
   const count = questions
     ? t(`澄清 ${questions} 题`, `${questions} ${questions === 1 ? 'question' : 'questions'}`)
     : ''
-  return [t(`第 ${index + 1} 轮`, `Round ${index + 1}`), count, status[state]]
+  return [t(`第 ${index + 1} 轮`, `Round ${index + 1}`), count, status[titleState]]
     .filter(Boolean)
     .join(' · ')
 }
@@ -458,6 +459,14 @@ function Journey({ data, choose, t, onShowTrial, selection, onRule, onKnowledge 
         </small>
       )}
       <ProcessRail {...{ data, hasDesign, hasEvidence, layout, t, onShowTrial }} />
+      {journey.stepPresentationOnly && !journey.appearance && (
+        <p className="ki-soft">
+          {t(
+            '最后一步是界面调整，当前预览或工作版仍包含本轮累计的业务改动。',
+            'The last step is a UI adjustment. The current preview or working version still includes the business changes accumulated in this round.',
+          )}
+        </p>
+      )}
       {!!journey.start.unreachable.length && (
         <div className="ki-alert">
           {t(

@@ -1512,6 +1512,38 @@ test('a presentation-only change keeps its own measurements on the same business
   assert.deepEqual(initial.journey.visualReview.sizes[0].issues, ['早期报告'])
 })
 
+test('a presentation-only turn linked by a business version keeps the accumulated rules visible', () => {
+  const data = roundsExample()
+  data.turns.length = 2
+  delete data.kernel.preview
+  data.kernel.history = [{ ...structuredClone(data.kernel.current), number: 1, request: 'business-change' }]
+  data.kernel.current = {
+    ...data.kernel.current,
+    number: 2,
+    request: 'style-after-business',
+    contract: {
+      ...data.kernel.current.contract,
+      queries: data.kernel.current.contract.queries.map((query) => ({ ...query, where: true })),
+    },
+    changes: [{ group: 'queries', id: 'list', kind: 'changed' }],
+  }
+  data.kernel.working.revision = 2
+  data.turns[1] = {
+    ...data.turns[1],
+    requestId: 'style-after-business',
+    status: 'note',
+    result: { presentationOnly: true, message: '保存按钮改为绿色。' },
+  }
+  const view = inspectKernel(data, zh)
+  assert.equal(view.journey.state, 'current')
+  assert.equal(view.appearance, false)
+  assert.equal(view.journey.stepPresentationOnly, true)
+  assert.ok(view.journey.impacts.length > 0)
+  assert.match(render(data), /最后一步是界面调整.*本轮累计的业务改动/u)
+  assert.doesNotMatch(render(data), /沿用已有业务规则/u)
+  assert.match(render(data, en), /The last step is a UI adjustment.*business changes accumulated/u)
+})
+
 test('the recorded product stages appear under the request and use only real event times', () => {
   const events = [
     { key: 'productDraft', at: '2026-12-22T10:00:00.000Z' },

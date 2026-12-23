@@ -15,8 +15,8 @@ import { draftNotes, productDraftPrompt, productReviewPrompt, traceReview } from
 import { isCompleteDesign, viewDirection } from './view-design.mjs';
 import { applyViewEdits, viewRevisionGuidance } from './view-revision.mjs';
 import { includeVisualFoundation } from './visual-foundation.mjs';
-import { changePreservationGuidance, changePrompt, contractPrompt, exploreIntakePrompt, intakePrompt, intakeReviewPrompt, questionRevisionPrompt, uiBriefGuidance, uiPrompt, viewBindings } from './prompts.mjs';
-import { applyRuleEdits, localRuleContext, localTurnGuidance, planGuidance, splitTurn, turnGuidance } from './route-turn.mjs';
+import { changePreservationGuidance, changePrompt, contractPrompt, exploreIntakePrompt, intakePrompt, intakeReviewPrompt, questionRevisionPrompt, uiBriefGuidance, uiCompositionGuidance, uiPrompt, viewBindings } from './prompts.mjs';
+import { applyRuleEdits, isIndependentViewPlan, localRuleContext, localTurnGuidance, planGuidance, splitTurn, turnGuidance } from './route-turn.mjs';
 import { applyScopedStyles, retainScopedStyles, styleContext, uiCapabilityGuidance } from './route-view.mjs';
 import { checkUiFollowUp } from './route-follow-up.mjs';
 import { generationPlan, turnExecution } from './route-plan.mjs';
@@ -467,6 +467,7 @@ export async function generateCandidate({ ask, text, intake = false, designRevie
     : !orchestration && (selection || previous) ? changePrompt : contractPrompt;
   const fullPrompt = orchestration ? [turnGuidance,
     '交可运行的业务稿或必要的问题卡。可同时附 turn.reply、turn.view:true，首版可附 turn.view:{"html":"完整桌面页面"}，仍须检查。',
+    !previous && `若直接附 turn.view.html，遵循以下页面构图约定。\n${uiCompositionGuidance}`,
     planGuidance, previous && !thin && 'previous.contract 是基版。只改本轮涉及的部分。保留实体、字段、接口、来源、兼容旧数据及未变行为。',
     previous && !thin && changePreservationGuidance, standardPrompt].filter(Boolean).join('\n')
     : interactive && !resume ? standardPrompt + followUp : standardPrompt;
@@ -510,7 +511,8 @@ export async function generateCandidate({ ask, text, intake = false, designRevie
     patchCandidate = Boolean(value && Object.hasOwn(value,'ruleEdits'));
     if (route && !Object.keys(turn.output).length) {
       const needsRules = route.plan?.tasks?.some(({use})=>use === 'verify' || use === 'preserve');
-      if (route.view && !needsRules) {
+      const independentView = isIndependentViewPlan(route);
+      if ((route.view || independentView) && !needsRules) {
         if (!previous?.html) throw problem('UI_EDIT_BASE_REQUIRED');
         save(dir,'request.json',{text,selection});
         return { presentationOnly:true, route, ...(route.reply && {note:route.reply}) };

@@ -19,7 +19,33 @@ export function recordLabel(reference, zh, labels) {
   }
   return quote;
 }
-export function kernelReply(turn, kernel, tr) {
+
+function versionForRequest(kernel, requestId) {
+  if (!kernel || typeof requestId !== 'string' || !requestId) return null;
+  return [kernel.current, ...(kernel.history || [])].find((version) =>
+    typeof version?.request === 'string' && version.request === requestId) ??
+    [kernel.current, ...(kernel.history || [])].find((version) =>
+      Array.isArray(version?.appearances) && version.appearances.includes(requestId));
+}
+
+function previewRequestIds(preview, turns) {
+  const request = preview?.request;
+  if (typeof request !== 'string' || !request) return [];
+  const active = Array.isArray(turns)
+    ? turns.findLast((turn) => turn?.requestId === request)
+    : null;
+  const recorded = Array.isArray(active?.result?.preview?.steps)
+    ? active.result.preview.steps
+    : [];
+  return [request, ...recorded].filter((id) => typeof id === 'string' && id);
+}
+
+function previewContainsRequest(preview, requestId, turns) {
+  if (typeof requestId !== 'string' || !requestId) return false;
+  return previewRequestIds(preview, turns).includes(requestId);
+}
+
+export function kernelReply(turn, kernel, tr, turns = []) {
   const gap=turn.result?.unimplemented;
   if (gap && turn.status==='blocked') {
     const phrase=gap.quotes.length===1 && gap.quotes[0].length<=96 ? gap.quotes[0] : '';
@@ -32,18 +58,31 @@ export function kernelReply(turn, kernel, tr) {
     return summary+tr('。','. ')+detail+kept+edit;
   }
   if (!kernel || turn.status !== 'note') return;
+  const requestId = turn.requestId;
+  const mixedPreview = kernel.preview && kernel.preview.presentationOnly !== true &&
+    (kernel.preview.changes?.length > 0 || previewRequestIds(kernel.preview, turns).length > 1);
   if (turn.result?.presentationOnly) {
-    const version=[kernel.current,...kernel.history].find(v=>v?.appearances?.includes(turn.requestId));
-    if (version) return tr(`界面已更新，业务仍为 V${version.number}。`,`Design updated. Business rules remain at V${version.number}.`);
-    return kernel.preview?.request===turn.requestId
-      ? tr('右侧可以试用新界面，业务规则保持不变。','Try the new design on the right. The business rules are unchanged.')
-      : tr('这次界面调整未采用。','The design change was not applied.');
+    const version = versionForRequest(kernel, requestId);
+    if (version?.request === requestId)
+      return tr(`界面调整已纳入工作版 V${version.number}。`,`Design change included in working version V${version.number}.`);
+    if (version)
+      return tr(`界面已更新，业务仍为 V${version.number}。`,`Design updated. Business rules remain at V${version.number}.`);
+    return kernel.preview?.request === requestId
+      ? mixedPreview
+        ? tr('当前预览还包含前面未采用的业务改动，可在右侧试用后选择采用或放弃。',
+          'The current preview also includes earlier unadopted business changes. Try it on the right, then adopt or discard it.')
+        : tr('右侧可以试用新界面，业务规则保持不变。','Try the new design on the right. The business rules are unchanged.')
+      : previewContainsRequest(kernel.preview, requestId, turns)
+        ? tr('这一步已被后续预览替代。','This preview step was replaced by a later preview.')
+        : tr('这次界面调整未采用。','The design change was not applied.');
   }
-  const accepted = [kernel.current, ...kernel.history].find(v => v?.request === turn.requestId);
+  const accepted = versionForRequest(kernel, requestId);
   if (accepted) return tr(`已采用改动，保存为 V${accepted.number}。`, `Changes adopted as V${accepted.number}.`);
-  return kernel.preview?.request === turn.requestId
+  return kernel.preview?.request === requestId
     ? tr('请在右侧预览改动，试用后选择采用或放弃。','Try the preview on the right, then adopt or discard it.')
-    : tr('这次改动未采用。','These changes were not adopted.');
+    : previewContainsRequest(kernel.preview, requestId, turns)
+      ? tr('这一步已被后续预览替代。','This preview step was replaced by a later preview.')
+      : tr('这次改动未采用。','These changes were not adopted.');
 }
 function flag(name, value, zh) {
   if (zh && /^已[\p{Script=Han}]{2,5}$/u.test(name)) return value ? name : `未${name.slice(1)}`;

@@ -2,21 +2,40 @@ import React from 'react'
 import { ArrowsInSimple, ArrowsOutSimple, BookOpenText, Cube, Monitor } from '@phosphor-icons/react'
 import { IconButton } from './ui.jsx'
 import { TrialActions, TrialIdentity } from './TrialToolbar.jsx'
-import { workspaceViews } from './kernel-navigation.mjs'
+import { workspaceGroups } from './kernel-navigation.mjs'
 
-export function WorkspaceHeader({ t, projectTitle, developer, view, id, navigate, expanded, expand,
+const detailLabels = {
+  understanding: ['概览', 'Overview'],
+  dsl: ['规则与 DSL', 'Rules & DSL'],
+  changes: ['变更', 'Changes'],
+  knowledge: ['知识库', 'Knowledge'],
+}
+
+export function WorkspaceDetailNavigation({ group, view, id, t, navigate }) {
+  return (
+    <nav className="kw-subtabs" aria-label={t(`${group.label[0]}细分视图`, `${group.label[1]} detail views`)}>
+      {group.views.map((name) => (
+        <button key={name} type="button" aria-controls={`${id}-view-${name}`}
+          aria-current={view === name ? 'true' : undefined} onClick={() => navigate(name)}>
+          {t(...detailLabels[name])}
+        </button>
+      ))}
+    </nav>
+  )
+}
+
+export function WorkspaceHeader({ t, projectTitle, developer, activeGroup, id, navigate, expanded, expand,
   kernel, review, locked, trial }) {
-  const labels = [t('原型', 'Prototype'), t('理解', 'Understanding'), 'DSL',
-    t('变更', 'Changes'), t('知识库', 'Knowledge'), t('代码与交付', 'Code & delivery'), t('协作', 'Collaboration')]
   function keyboard(e, index) {
-    const last = workspaceViews.length - 1
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    const last = workspaceGroups.length - 1
     const next = { ArrowLeft: index === 0 ? last : index - 1,
       ArrowRight: index === last ? 0 : index + 1, Home: 0, End: last }[e.key]
     if (next === undefined) return
     e.preventDefault()
-    const tab = workspaceViews[next]
-    navigate(tab)
-    document.getElementById(`${id}-tab-${tab}`)?.focus()
+    const group = workspaceGroups[next]
+    navigate(group.id)
+    document.getElementById(`${id}-tab-${group.id}`)?.focus()
   }
   const controls = (
     <>
@@ -34,7 +53,7 @@ export function WorkspaceHeader({ t, projectTitle, developer, view, id, navigate
       )}
     </>
   )
-  const inTrial = kernel?.current && view === 'prototype'
+  const inTrial = kernel?.current && activeGroup === 'prototype'
   const version = kernel?.current && `V${kernel.current.number}`
   if (!developer) return (
     <header className="bar stage-bar k-toolbar">
@@ -68,13 +87,13 @@ export function WorkspaceHeader({ t, projectTitle, developer, view, id, navigate
           <div className="tool-right">{controls}</div>
         </div>
       </header>
-      <div className="kw-tabs" role="tablist" aria-label={t('工作区视图', 'Workspace views')}>
-        {workspaceViews.map((name, index) => (
-          <button key={name} type="button" id={`${id}-tab-${name}`} role="tab"
-            aria-selected={name === view} aria-controls={`${id}-panel-${name}`}
-            tabIndex={name === view ? 0 : -1}
-            onClick={() => navigate(name)} onKeyDown={(e) => keyboard(e, index)}>
-            {labels[index]}
+      <div className="kw-tabs" role="tablist" aria-label={t('开发者工作区', 'Developer workspace')}>
+        {workspaceGroups.map((group, index) => (
+          <button key={group.id} type="button" id={`${id}-tab-${group.id}`} role="tab"
+            aria-selected={group.id === activeGroup} aria-controls={`${id}-panel-${group.id}`}
+            tabIndex={group.id === activeGroup ? 0 : -1}
+            onClick={() => navigate(group.id)} onKeyDown={(e) => keyboard(e, index)}>
+            {t(group.label[0], group.label[1])}
           </button>
         ))}
       </div>

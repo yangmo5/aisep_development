@@ -1,6 +1,16 @@
 # AISEP 业务内核
 
-[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试，并提供 K7 的独立应用导出、K8 的正式库停服升级和 K9 的独立预期核对。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文。设置 `AISEP_STUDIO_TRIAL_BACKEND=kernel` 后可从 [Studio](../README.md) 新建内核项目，任务边界见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
+[runtime/](runtime/) 可整体复制，支持六份手写 JSON 契约与 K2 的 `extern` 测试，并提供 K7 的独立应用导出、K8 的正式库停服升级和 K9 的独立预期核对。使用 Node.js 24 的 `node:sqlite`。在 `code/` 运行 `npm run test:kernel`，非浏览器全量回归运行 `npm test`，桌面用例另运行 `npm run test:browser`。从原话生成的独立入口见下文。[React Studio](../README.md) 默认新建内核项目。传统入口可设置 `AISEP_STUDIO_TRIAL_BACKEND=kernel`，任务边界见[阶梯方案](../../proposal/plans/2026-12-21-kernel-and-board-ladder.md)。
+
+## Studio 首轮理解
+
+新版 Studio 通过 [Kernel 试用服务](../agent-v1/server/core/kernel-trial.mjs)进入[生成管线](gen/pipeline.mjs)。真实空项目默认开启 `designReview`。第一步 `productDraft` 只读 `text`，用原话的语言自由描述从空白到第一次得到结果的体验。随后 `productReview` 结合原话、草案和[适用的实践与业务检查](../agent-v1/server/knowledge/decision-guidance.mjs)生成 `brief`、零至四个 `decisions` 和可选的 `removed`。两个步骤均用高推理。可展开的草案与复核结果只在开发者版出现。普通用户有问题时一次提交，零题直接进入生成。旧 `intake`、已有问题卡和归档继续可用。注入测试客户端或调用独立运行器时，须显式选择实验路径。
+
+提交回答按原请求与卡片恢复。`brief` 只提供设计建议。规则来源限用户原话与实际回答，独立预期可以看必要的题干和公开接口，不读取产品草案、复核建议或契约实现。首次页面和独立检查按同一版契约并行。若复核改动契约、显示标签、设计或扩展，丢弃预生成页面并重绘。改口和局部调整沿用当前工作版。
+
+[用量记录](gen/usage.mjs)对每个计量实例统一控制 20 次调用及 400,000 token 的上限。并行调用预留额度并分别落账，进程重启后另起计量。只有结构足够简单的页面与独立预期才自动用低推理。单表、无关联、共用无参数查询且控件较少的双角色列表可用低推理绘制。首轮契约编写保持高推理。独立预期可省略场景编号和部分固定系统值，单实体在紧凑格式下可直接提供初始行数组。业务字段、来源和检查结果仍须逐个校验。
+
+[本轮实测与局限](../../proposal/evidence/2026-12-22-design-review/receipt.md)包括分阶段用量、双人领取、两种终局和失败记录。[上轮首轮对照](../../proposal/evidence/2026-12-22-understanding-first/receipt.md)保留旧路径结果。下文的阶梯运行器单独衡量契约生成、绑定和交付。
 
 ## 跑一份契约
 

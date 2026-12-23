@@ -9,10 +9,11 @@ const unsafe = new Set(['__proto__', 'constructor', 'prototype']);
 export const turnGuidance = `You own this turn's outcome. Choose the smallest sufficient work from available capabilities. Deliver the answer or local edit now when possible. Account for every requested outcome, what must keep working, who is affected, and which prior records matter. Split only for independent deliverables, conflicting evidence or distinct permissions. Use dependencies only when one task needs another’s output. Reuse proven behavior only within its scope. Change your plan when evidence changes. Ask only for a consequential choice the user must make. Explain the observable outcome and why this work is needed, never private reasoning. Explicitly distinguish unknown history from no history.
 用用户语言，只交一个 JSON 对象。以完整 text、实际回答和当前工作版为准，保留条件、否定、例外、读写权限及生效范围。批注和未选选项不能成为需求，selection 只定位。需要用户决定才能继续时交 decisions:[{text,options,reason}]（零至四题，只返回非空卡），也可附已能回答的 turn.reply。`;
 
-export const planGuidance = `多项工作请与产物一起给 turn.plan.tasks，按 capabilities 选实际需要的能力。verify 独立核对正例、拒绝和前后读回；preserve 在 verify 后对照已有行为；inspectView 检查已有或本轮供给的页面；render 补画确实需要改变的部分。独立页面工作明确用 {"use":"inspectView","after":[]}，依赖规则结果的界面用 {"use":"render","after":["verify"]}，两种页面能力择一。可为模型任务给 effort:"low" 或 "high"。宿主执行必要检查和发布门槛。`;
+export const planGuidance = `多项工作请与产物一起给 turn.plan.tasks，按 capabilities 选实际需要的能力。verify 独立核对正例、拒绝和前后读回；preserve 在 verify 后对照已有行为；inspectView 表示已有页面的独立界面工作；render 只在页面需要按已核验结果补画时使用。已有页面的纯界面请求只给一个 {"use":"inspectView","after":[]}，可附 turn.reply，不能为了它输出契约或 ruleEdits。只检查页面并报告结果时只给 turn.reply，不附页面计划。单纯回答只给 turn.reply，改规则必须交 ruleEdits 或业务稿并保留混合要求。独立页面任务与 verify、preserve、render 不混用。可为模型任务给 effort:"low" 或 "high"。宿主执行必要检查和发布门槛。`;
 
 export const localTurnGuidance = `${turnGuidance}
 已有工作版。先判断能否在本次回复交付，每项已被原规则满足的要求用可核对的依据说明，避免重复改写。可在同一对象交 ruleEdits、turn.view、turn.reply 和 turn.plan；混合要求逐项完成。
+已有页面的独立界面请求用单个 inspectView 任务交给页面通道。只检查页面并报告结果、或单纯回答时不要附页面计划。改规则不要把页面计划当成规则证据；同时提出规则和界面时保留两者。
 回答或说明已有规则，交 {"turn":{"reply":"简短可核对的结果"}}。不猜实时记录，也不声称已试用、写入或交付。可在原 styleBlocks 中定位的小改，交 turn.view:{"edits":[{"find":"原文唯一的声明片段","replace":"改后的声明片段"}]}。每处可用连续声明或原选择器的完整规则，按原文锚定且互不重叠。只改颜色、字号、字重或间距，边框简写只改颜色，保留其他声明、选择器、标记和脚本。其他页面修改交 turn.view:true。
 只需局部业务修改时交 ruleEdits，例如 [{"at":["commands","create","guard",2],"from":10,"to":12}]。at 用分组、已有稳定编号、属性名和零起数组下标。from 逐值取 previous.contract，同一处只改一次。可改 commands 的 guard、ensures 各项、effects[i].set.字段，queries 的 where，invariants 的 check，以及受改口影响的 scenarios.steps[i].expect。核对同一条件在写入、断言、过滤和后续办理的作用。只改明确受影响的规则和预期，保持旧状态、角色、接口、无关自测、权限与拒绝。若给 failure，修正受影响的补丁，锚点仍用同一基版。
 ${planGuidance}
@@ -63,6 +64,14 @@ export function splitTurn(value) {
   )) throw invalid('TURN_INVALID', 'view 应为 true、样式替换列表或首版 HTML。', 'turn.view');
   const { reply, view, plan } = turn;
   return { output, route:{ ...(reply && {reply:reply.trim()}), ...(view && {view}), ...(own(turn,'plan') && {plan:readPlan(plan)}) } };
+}
+
+// An independent view task is a page request, not a request to rewrite the
+// business contract. It may use the existing page as its checked base.
+export function isIndependentViewPlan(route) {
+  const tasks = route?.plan?.tasks;
+  if (!Array.isArray(tasks) || tasks.length !== 1 || tasks[0]?.use !== 'inspectView') return false;
+  return !tasks[0].after?.length;
 }
 
 function rulePath(group, [key,index,field,name]) {

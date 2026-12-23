@@ -1,6 +1,17 @@
 import { trialDrafts } from '../../agent-v1/ui/studio/kernel-drafts.js'
 
-export const workspaceViews = ['prototype', 'understanding', 'dsl', 'changes', 'knowledge', 'delivery', 'collaboration']
+export const workspaceGroups = [
+  { id: 'understanding', label: ['理解与规则', 'Understanding & rules'], views: ['understanding', 'dsl', 'changes', 'knowledge'] },
+  { id: 'prototype', label: ['原型', 'Prototype'], views: ['prototype'] },
+  { id: 'collaboration', label: ['运行', 'Runs'], views: ['collaboration'] },
+  { id: 'delivery', label: ['交付', 'Delivery'], views: ['delivery'] },
+]
+
+export const workspaceViews = workspaceGroups.flatMap((group) => group.views)
+
+export function groupForView(view) {
+  return workspaceGroups.find((group) => group.views.includes(view))?.id ?? 'prototype'
+}
 
 export function activeRequestId(kernel) {
   return kernel?.preview?.request ?? kernel?.current?.appearances?.at(-1) ?? kernel?.current?.request

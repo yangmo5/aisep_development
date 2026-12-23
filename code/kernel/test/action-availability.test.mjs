@@ -5,10 +5,10 @@ import { test } from 'node:test';
 import { actionAvailabilityGuidance, observeTargetAvailability } from '../gen/action-availability.mjs';
 import { generateCandidate, materialize } from '../gen/pipeline.mjs';
 import { replay, testContract } from '../runtime/replay.mjs';
-import { archivedPair, archivedPoll, pollFixture, readFixture, warehouseFixture } from './action-availability-fixtures.mjs';
+import { archivedPair, pollFixture, warehouseFixture } from './action-availability-fixtures.mjs';
 import { tempFile } from './database.mjs';
 
-const { now } = JSON.parse(readFixture('result.json', archivedPoll));
+const now = '2026-12-23T00:15:34.350Z'; // Frozen clock from the original B/D replay.
 
 function generation(t, ...outputs) {
   const dir = dirname(tempFile(t));

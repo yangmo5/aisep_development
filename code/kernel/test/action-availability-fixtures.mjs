@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 
-export const archivedPoll = new URL('../../../proposal/evidence/2026-12-23-intent-ui/contract-time/filtered-action/existing-protocol/', import.meta.url);
 export const readFixture = (name, base = import.meta.url) => readFileSync(new URL(name, base), 'utf8');
 export const organizer = { id: 'organizer-1', roles: ['organizer'] };
 export const memberA = { id: 'member-1', roles: ['member'], attrs: { displayName: '林宁' } };
@@ -40,7 +39,9 @@ function contract(roles, entities, commands, queries, sources, scenarios) {
 }
 
 export function archivedPair() {
-  const fixed = JSON.parse(readFixture('d-contract.json', archivedPoll));
+  // Synthetic D contract from contract-time/filtered-action/existing-protocol/d-contract.json.
+  // Keep all 31 steps and derive B by removing the original correction.
+  const fixed = JSON.parse(readFixture('fixtures/action-availability/poll-contract.json'));
   const before = structuredClone(fixed);
   before.queries.splice(-2);
   for (const op of before.commands.filter(op => ['removeSlot', 'joinSlot', 'leaveSlot'].includes(op.id))) op.guard = op.guard[2];

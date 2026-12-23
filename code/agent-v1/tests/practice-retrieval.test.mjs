@@ -114,6 +114,57 @@ test('visibility guidance is scoped to explicit access decisions and distinct fr
  assert.match(row.check,/second|peer/i);assert.match(row.check,/total/i);
  assert.match(knowledge.practiceDisplay(row).check[0],/明细/u);
 });
+
+test('game scoring guidance requires a live table-tennis score and excludes free, historical, mixed, and non-live requests',()=>{
+ const scoring='game-scoring-rules';
+ const include=[
+   '乒乓球记分牌。',
+   '乒乓球记分牌，可以清零。',
+   '我想做个乒乓球比赛记分器，左右两边点一下各加一分，支持重新开局。',
+   'Build a table tennis scoreboard. Add points to either side and reset for a new game.',
+   '做乒乓球计分板，现场给双方加分，赛后查询历史比分。',
+   '乒乓球比赛现场计分。',
+   'Build a table tennis scoreboard without registration.',
+   '乒乓球记分牌，允许自定义配色。',
+   '离线实时记分的乒乓球计分牌。',
+   '乒乓球计分板，报名人数不设上限。',
+   'Build a table tennis scoreboard with no registration limit.',
+   'Build a table tennis scoreboard with no cap on registrations.',
+ ];
+ for(const text of include){
+   assert.equal(knowledge.openScoringDecision(text),true,text);
+   assert.equal(knowledge.scoringReferenceApplies(text),true,text);
+   assert.ok(ids(knowledge.practiceEntries(text)).includes(scoring),text);
+ }
+ const exclude=[
+   '乒乓球记分器，自由累计，不判胜负',
+   '乒乓球记分器，只做加分，不设上限',
+   '乒乓球记分器，可以无限加分，手动清零',
+   '乒乓球记分器，不需要赛制，只记录比分',
+   '乒乓球记分器，手动记分，什么时候结束由用户决定',
+   '保存往届乒乓球比赛比分，支持历史查询',
+   '记录和查询已经结束的乒乓球比赛比分',
+   '普通计数器',
+   '只提乒乓球但没实时记分动作',
+   '乒乓球记分牌，先得七分直接赢',
+   '乒乓球计分板，点击查询往届比赛比分',
+   '乒乓球计分板，双方可以查询往届比赛比分',
+   '实时记录乒乓球馆的场地预约',
+   'table tennis scoreboard with unlimited points',
+   'table tennis scoreboard with unlimited scores',
+   '乒乓球计分板，不设上限',
+ ];
+ for(const text of exclude){
+   assert.equal(knowledge.openScoringDecision(text),false,text);
+   assert.equal(knowledge.scoringReferenceApplies(text),false,text);
+   assert.ok(!ids(knowledge.practiceEntries(text)).includes(scoring),text);
+ }
+ for(const text of ['羽毛球记分板，每边都能加分','羽毛球、篮球、乒乓球和羽毛球的通用记分器']){
+   assert.equal(knowledge.openScoringDecision(text),true,text);
+   assert.equal(knowledge.scoringReferenceApplies(text),false,text);
+ }
+});
+
 test('the updated edition remains bilingual and keeps old pins byte stable',()=>{
  const read=x=>JSON.parse(readFileSync(new URL('../../software_engineering_templates/practices/'+x+'.json',import.meta.url)));
  const old=read('2.0.0');
@@ -121,7 +172,7 @@ test('the updated edition remains bilingual and keeps old pins byte stable',()=>
    const hash=createHash('sha256').update(JSON.stringify(p)).digest('hex');
    assert.equal(knowledge.resolvePractice({id:'knowledge.practice.'+p.id,version:p.version,hash,text:'Default only where the user is silent. '+p.guidance+' '+p.exceptions})?.hash,hash);
  }
- for(const p of knowledge.currentPractices){assert.equal(p.version,'2.1.0');assert.ok(Array.isArray(knowledge.practiceDisplay(p).check));}
+ for(const p of knowledge.currentPractices){assert.equal(p.version,'2.2.0');assert.ok(Array.isArray(knowledge.practiceDisplay(p).check));}
 });
 test('routing is specified in terms of ownership and relationships instead of a mandatory product name',async()=>{
  let prompt;

@@ -1,4 +1,19 @@
 // Synthetic model replies for pipeline plumbing. The frozen ladder checks remain separate.
+export function broadenRemoval(previous) {
+  const next = structuredClone(previous);
+  next.sources.push({id:'sharing',text:'现在班里的人也可以删别人的留言，外部人员仍然不能操作。'});
+  const remove = next.commands.find(c => c.id === 'remove');
+  remove.guard = true;
+  remove.sources.push('sharing');
+  const scenario = next.scenarios.find(s => s.id === 'ownership');
+  scenario.sources.push('sharing');
+  const [blocked, allowed] = scenario.steps.filter(s => s.command === 'remove');
+  allowed.actor = blocked.actor;
+  blocked.actor = {id:'x',roles:['outside']};
+  blocked.expect.code = 'ROLE';
+  return next;
+}
+
 export function exampleExpectations({ sources, roles, queries, commands }) {
   const [query] = queries;
   const command = commands[0].id;

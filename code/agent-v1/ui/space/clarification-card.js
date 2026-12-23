@@ -225,7 +225,7 @@ export function choicePolicy(q) {
   const delegate=/\b(layout|font|colour|color|typography|theme|framework|form validation feedback|validation errors?|form errors?)\b/i.test(q.text)&&!facts.test(q.text);
   if(delegate && /\b(?:form|validation) errors?\b/i.test(q.text)){
     const choices=(q.options??[]).filter(o=>/\b(preserve|retain|keep)\b.*\b(input|entries|values|fields)\b/i.test(o.text) && !/\b(not|never|clear|discard|reset|except)\b/i.test(o.text));
-    if(choices.length===1)return {delegate,recommendation:choices[0].id,source:'form-errors@2.1.0'};
+    if(choices.length===1)return {delegate,recommendation:choices[0].id,source:'form-errors@2.2.0'};
   }
   return {delegate};
 }

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>实验室入口回放测试夹具</title>
+</head>
+<body>
+  <h1>实验室入口回放测试夹具</h1>
+  <form data-aisep-command="registerInstrument" hidden>
+    <label>仪器名称 <input name="name" data-aisep-input="name" required></label>
+    <button type="submit">登记仪器</button>
+  </form>
+  <form data-aisep-command="reserveInstrument" hidden>
+    <label>仪器 <select name="instrument" data-aisep-input="instrument" required></select></label>
+    <label>开始 <input type="datetime-local" name="start" data-aisep-input="start" required></label>
+    <label>结束 <input type="datetime-local" name="end" data-aisep-input="end" required></label>
+    <button type="submit">预约仪器</button>
+  </form>
+  <p role="status"></p>
+  <h2>仪器</h2><ul id="instruments"></ul>
+  <h2>预约</h2><ul id="bookings"></ul>
+  <script>
+    const [register, reserve] = document.forms;
+    const status = document.querySelector('[role="status"]');
+    function render(list, entity, rows, describe) {
+      list.replaceChildren(...rows.map(row => {
+        const item = document.createElement('li');
+        item.dataset.aisepEntity = entity;
+        item.dataset.aisepId = row._id;
+        item.textContent = describe(row);
+        return item;
+      }));
+    }
+    async function refresh() {
+      const { rows: instruments } = await aisep.query('listInstruments');
+      const { rows: bookings } = await aisep.query('listBookings');
+      render(document.getElementById('instruments'), 'instrument', instruments, row => row.name);
+      render(document.getElementById('bookings'), 'booking', bookings, row => `${row.instrument} ${row.start} – ${row.end}`);
+      reserve.elements.instrument.replaceChildren(...instruments.map(row => new Option(row.name, row._id)));
+      reserve.querySelector('button').disabled = !instruments.length;
+    }
+    async function execute(form, input) {
+        try {
+          await aisep.command(form.dataset.aisepCommand, input(new FormData(form)));
+          await refresh();
+          form.reset();
+          status.textContent = '已保存';
+        } catch (error) { status.textContent = error.code || error.message; }
+    }
+    function bind(form, input) {
+      form.addEventListener('submit', event => { event.preventDefault(); execute(form, input); });
+      form.querySelector('button').addEventListener('click', event => {
+        event.preventDefault();
+        execute(form, input);
+      });
+    }
+    bind(register, values => ({ name: values.get('name') }));
+    bind(reserve, values => ({ instrument: Number(values.get('instrument')),
+      start: new Date(values.get('start')).toISOString(), end: new Date(values.get('end')).toISOString() }));
+    register.querySelector('input').addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); register.querySelector('button').click(); }
+    });
+    (async () => {
+      const { commands } = await aisep.caps();
+      for (const form of document.forms) form.hidden = !commands.some(op => op.id === form.dataset.aisepCommand);
+      await refresh();
+    })();
+  </script>
+</body>
+</html>

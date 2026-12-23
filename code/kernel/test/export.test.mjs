@@ -234,7 +234,7 @@ test('a partial export runs passing cases only and reports the unresolved remain
   const actor = {id:'a',roles:['member']};
   const scenario = {id:'readEmpty',sources:['s1'],steps:[{actor,query:'own',expect:{status:'ok',rows:[]}}]};
   const verification = {aligned:false, sources:[{id:'s1',text:'read'}],passedIds:['readEmpty'],
-    scenarios:[scenario,{...scenario,id:'unresolvedCase'}],disagreements:[{scenario:'unresolvedCase'}]};
+    scenarios:[scenario,{...scenario,id:'unresolvedCase'}],disagreements:[{scenario:'unresolvedCase',step:1,actual:{rows:[{secret:'do-not-export-this-record'}]}}]};
   const {dir,run,db}=await create(t,example(),{},verification);
   const plan=JSON.parse(readFileSync(join(dir,'tests/expectations.json')));
   assert.deepEqual(plan.scenarios,[scenario]);
@@ -245,5 +245,42 @@ test('a partial export runs passing cases only and reports the unresolved remain
   assert.equal(report.passed,false);
   assert.equal(report.independentSteps,1);
   assert.equal(report.unresolved,1);
+  assert.deepEqual(report.unresolvedScenarios,[{scenario:'unresolvedCase',steps:[1]}]);
+  assert.ok(!JSON.stringify(plan).includes('do-not-export-this-record'));
+  assert.equal(report.strictAligned,false);
   assert.ok(!existsSync(db));
+});
+
+
+test('packaged HTTP checks retain an independently proven denial difference without claiming an exact match',async t=>{
+  const {verifyExpectations}=await import('../gen/expectation.mjs');
+  const contract=example(),actor={id:'a',roles:['member']};
+  contract.commands[0].guard=['gt',['input','qty'],0];
+  contract.queries[0].fields=['_id','qty'];
+  const sample=(id,qty,expect,rows)=>({id,sources:['s1'],steps:[
+    {actor,command:'create',input:{qty},expect},{actor,query:'own',expect:{status:'ok',rows}},
+  ]});
+  const scenarios=[sample('control',2,{status:'ok',id:1},[{_id:1,qty:2}]),
+    sample('bound',0,{status:'invalid',code:'TYPE',ruleId:'create'},[])];
+  const {verification}=await verifyExpectations({dir:dirname(tempFile(t)),candidate:{contract},sources:contract.sources,
+    ask:async()=>JSON.stringify({scenarios}),revise:async()=>assert.fail('Unexpected revision')});
+  assert.equal(verification.aligned,true);
+  assert.equal(verification.strictAligned,false);
+  const {dir,run,db}=await create(t,contract,{},verification);
+  const path=join(dir,'tests/expectations.json'),plan=JSON.parse(readFileSync(path));
+  const difference={scenario:'bound',step:1,expectedCode:'TYPE',actualCode:'GUARD'};
+  assert.deepEqual(plan.denialDifferences,[difference]);
+  const result=run(['tests/acceptance.mjs']);
+  assert.equal(result.status,0,result.stderr);
+  const report=JSON.parse(result.stdout);
+  assert.equal(report.passed,true);assert.equal(report.strictAligned,false);
+  assert.equal(report.independentSteps,4);
+  assert.deepEqual(report.denialDifferences,[difference]);
+  assert.ok(!existsSync(db));
+  // A difference reported by Studio does not excuse a later HTTP mismatch.
+  plan.scenarios[1].steps[0].expect=scenarios[1].steps[0].expect;
+  writeFileSync(path,JSON.stringify(plan));
+  const changed=run(['tests/acceptance.mjs']);
+  assert.equal(changed.status,1);
+  assert.deepEqual(JSON.parse(changed.stderr),{passed:false,scenario:'bound',step:1,group:'expectation',code:'ERR_ASSERTION'});
 });

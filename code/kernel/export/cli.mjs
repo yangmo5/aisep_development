@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
-import { preview, upgrade } from './upgrade.mjs';
+import { preview, upgrade, verifySnapshot } from './upgrade.mjs';
 import { addAccount } from './accounts.mjs';
-import { contract, filename, initialize, verifyDatabase } from './local.mjs';
+import { contract, filename, initialize } from './local.mjs';
 
 async function password() {
   const terminal = !!process.stdin.isTTY;
@@ -36,15 +36,17 @@ try {
     const path = resolve(name);
     if (path === filename || ['-journal','-wal','-shm'].some(s => existsSync(filename+s) || existsSync(path+s))) throw new Error();
     if (op === 'backup') {
-      verifyDatabase(filename);
+      verifySnapshot(filename);
       copyFileSync(filename, path, constants.COPYFILE_EXCL);
-      verifyDatabase(path);
+      verifySnapshot(path);
     } else {
-      mkdirSync(dirname(filename), { recursive:true });
-      const pending = `${filename}.${randomUUID()}`;
+      // A rejected snapshot must not create data/ and block a pending cutover.
+      const folder = dirname(filename);
+      const pending = resolve(existsSync(folder) ? folder : dirname(folder),`.restore-${randomUUID()}`);
       try {
         copyFileSync(path, pending, constants.COPYFILE_EXCL);
-        verifyDatabase(pending);
+        verifySnapshot(pending);
+        mkdirSync(folder,{recursive:true});
         renameSync(pending, filename);
       } finally { rmSync(pending, { force:true }); }
     }
@@ -53,7 +55,7 @@ try {
 } catch (error) {
   if (op === 'preview' || op === 'upgrade') {
     const code = /^[A-Z_]+$/.test(error.code) ? error.code : 'INVALID';
-    console.error(JSON.stringify({op,code,ok:false}));
+    console.error(JSON.stringify({op,code,ok:false,blocked:error.blocked}));
   } else console.error(op === 'add' ? '建号失败。请检查账号是否重复、角色和密码是否有效。' : '操作失败。请先停服，检查命令、备份路径和契约版本。');
   process.exitCode = 1;
 }

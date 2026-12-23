@@ -131,6 +131,13 @@ export function openStorage(contract, filename) {
   }
   return {
     transaction, snapshot, write, close: () => db.close(),
+    // Include hidden rows, system columns, counters and idempotency. Exclude
+    // connection-local tracing tables which do not belong to application state.
+    stateDigest: () => transaction(() => digest({
+      rows:snapshot(), meta:db.prepare('SELECT * FROM _meta').all(),
+      sequence:db.prepare('SELECT name,seq FROM sqlite_sequence ORDER BY name').all(),
+      requests:db.prepare('SELECT * FROM _requests ORDER BY actor,op,key').all(),
+    })),
     clearWrites: () => db.exec('DELETE FROM _writes'),
     writes: () => db.prepare('SELECT DISTINCT field FROM _writes').all().map(r => r.field),
     validRefs: () => !db.prepare('PRAGMA foreign_key_check').get(),

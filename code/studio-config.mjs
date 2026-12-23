@@ -39,7 +39,8 @@ export function readStudioConfig({root=import.meta.dirname,env=process.env,overr
   const executor=choice('AISEP_GENERATION_EXECUTOR',['internal','deepseek'],'internal');
   const intake=choice('AISEP_STUDIO_INTAKE',['unified','classic','open','intent'],'unified');
   const newTrialBackend=choice('AISEP_STUDIO_TRIAL_BACKEND',['legacy','rdl-v2','kernel'],'legacy');
-  const summary={intake,newTrialBackend,host:'127.0.0.1',port,dataRoot,workflow:mode,narrativeGate,titleMode,
+  const kernelAuthoring=choice('AISEP_KERNEL_AUTHORING',['rdl','thin'],'rdl');
+  const summary={intake,newTrialBackend,kernelAuthoring,host:'127.0.0.1',port,dataRoot,workflow:mode,narrativeGate,titleMode,
     requirementsMaxCalls:maxCalls,orchestration:requirementsWorkflow.orchestrationLimits,
     generation:loopConfig,executor};
   // The launcher can reuse a matching local instance without serving paths or credentials over HTTP.
@@ -47,7 +48,7 @@ export function readStudioConfig({root=import.meta.dirname,env=process.env,overr
   const identity={...summary,port:undefined,root:path.resolve(root),
     provider:vars.AISEP_V1_PROVIDER || 'deepseek-official',model:vars.AISEP_V1_MODEL || 'deepseek-flash'};
   const studioInstanceId=createHash('sha256').update(JSON.stringify(identity)).digest('hex');
-  const options={host:summary.host,newTrialBackend,port,dataRoot,engine:'v2',loadEnv:false,env:{...vars,AISEP_TITLE_MODE:titleMode,AISEP_GENERATION_EXECUTOR:executor},
+  const options={host:summary.host,newTrialBackend,kernelAuthoring,port,dataRoot,engine:'v2',loadEnv:false,env:{...vars,AISEP_TITLE_MODE:titleMode,AISEP_GENERATION_EXECUTOR:executor},
     unifiedIntake:intake!=='classic',openDecisions:intake==='open',intentFirst:intake==='intent',canonicalNarrative:true,narrativeGate,requirementsWorkflow,loopConfig,studioInstanceId};
   return {summary,options};
 }

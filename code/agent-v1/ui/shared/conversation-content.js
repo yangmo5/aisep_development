@@ -1,3 +1,4 @@
+import {independentStatus} from './independent-status.js';
 import {firstTrialStep} from './first-trial-step.js';
 import {isGeneratedRequest} from './development-request.js';
 // Presentation summaries retain complete source messages for expansion.
@@ -33,7 +34,7 @@ export function questionKind(turn) {
 export function receiptFor(turn,turns) {
   const kind=questionKind(turn),{intake,clarification}=turn.result??{};
   if(kind!=='intake' && kind!=='feedback')return;
-  return turns.find(reply=>reply.status!=='running' && reply.answers?.length && (kind==='intake'
+  return turns.find(reply=>reply.status!=='running' && !reply.result?.unimplemented && reply.answers?.length && (kind==='intake'
     ? intake.confirmedByRequestId && reply.requestId===intake.confirmedByRequestId && (!reply.intakeRequestId||reply.intakeRequestId===intake.requestId)
     : clarification.requestId && !reply.scopeConfirmation && reply.feedbackRequestId===clarification.requestId));
 }
@@ -66,6 +67,9 @@ export function studioReply(turn,locale,narrative = text => text) {
   if (turn.status === 'prototype') {
     if(result.readiness?.status==='failed')return zh?'有流程还没跑通。右侧标出了需要核对的步骤。':'Some steps failed. Review them in the prototype.';
     if(result.readiness?.businessStatus==='failed')return zh?'试办时发现了和要求不符的地方，具体差异写在下面。':'A trial result differed from your request. See the mismatch below.';
+    if (result.trialWork && independentStatus(result.verification).unresolved) return zh
+      ? '原型可以试了。还有规则未对齐，项目理解里列出了预期和实际结果。'
+      : 'You can try the prototype. Some rules are unresolved. Project understanding shows what differed.';
     if(result.meta?.rules&&result.readiness?.businessStatus==='unmeasured')return zh?'原型可以试了。还没核实的要求，我标在下面了。':'You can try the prototype. I’ve marked what remains unchecked below.';
     const verified = result.readiness?.status === 'passed';
     const flow=result.meta?.surface;
@@ -194,10 +198,18 @@ export function workTime(ms,locale,live=false){
   return zh?`${(ms/1000).toFixed(ms<10000?1:0)} 秒`:`${(ms/1000).toFixed(ms<10000?1:0)}s`;
 }
 const phases={received:['已收到这条消息','Message received'],intake:['正在梳理需求和需要确认的细节','Reviewing the request and open questions'],
+ advice:['正在核对建议的适用条件','Checking when each recommendation applies'],
  feedback:['正在核对这次修改会影响哪些记录和操作','Checking affected records and actions'],question:['正在查阅当前项目，准备回答','Reviewing this project to answer your question'],
  draft:['正在整理原型里的数据和操作','Preparing records and actions'],review:['正在核对原型和原始要求','Checking the draft against the request'],
  install:['正在准备可试用的版本','Preparing the working prototype'],check:['正在回放操作并核对结果','Replaying operations and checking results'],
  preview:['正在用现有记录试验这次变更','Trying the change on a copy'],drawing:['正在设计你要的视图','Designing your custom view'],
+ independent:['正在根据原话设计独立检查','Designing independent checks from your request'],
+ reviseChecks:['正在修正独立检查的格式','Correcting the independent check format'],
+ reviseRules:['正在修正业务规则并重新检查','Revising the rules and checking again'],
+ clarify:['正在整理需要你确认的问题','Preparing questions for you'],
+ resumeView:['正在沿用已检查的规则','Reusing checked rules'],
+ inspectView:['正在浏览器中检查原型','Checking the prototype in a browser'],
+ reviseView:['正在修正原型界面','Correcting the prototype interface'],
  submitting:['正在发送需求','Sending your message']};
 export function phaseLabel(key,locale){return (phases[key]??phases.received)[locale==='zh-CN'?0:1];}
 export function turnSummary(turn,locale){
@@ -209,6 +221,19 @@ export function turnSummary(turn,locale){
  if(r.readiness?.count)add(`回放了 ${r.readiness.count} 个场景，${r.readiness.passed} 个通过。`,`Replayed ${r.readiness.count} scenarios. ${r.readiness.passed} passed.`);
  if(c&&r.readiness?.status==='passed')add('检查了刚好达到上限、超额拒绝和另一组独立登记。','Checked the last available place, rejection without a write, and an independent group.');
  if(!lines.length)for(const {key} of turn.workSteps??[]){if(key!=='received')lines.push(phaseLabel(key,locale).replace(/^正在/u,''));}
+ if(r.trialWork){
+   const {mode,calls,retries,knownTokens,unknown}=r.trialWork;
+   if (r.verification) {
+     const {count,unresolved,reasonsDiffer,passed}=independentStatus(r.verification);
+     if (r.presentationOnly) add('只调整界面，沿用已有的业务检查结果。','Design only. Reused the existing business checks.');
+     else if (unresolved) add(count ? `规则未对齐，独立检查中有 ${count} 项符合预期。` : '规则未对齐。',
+       count ? `Unresolved rules. ${count} independent checks matched.` : 'Unresolved rules.');
+     else if (reasonsDiffer) add('操作已拒绝，拒绝原因与预期有差异。','The operation was rejected. Rejection reasons differ from expectations.');
+     else if (passed) add(`独立检查全部通过（${count}）。`,`All independent checks passed (${count}).`);
+   }
+   const amount=unknown ? (zh?'用量不完整':'usage incomplete') : `${knownTokens.toLocaleString(zh?'zh-CN':'en-US')} tokens`;
+   add(`${mode==='simulated'?'回放或模拟 · ':''}模型调用 ${calls} 次${retries?`（含 ${retries} 次修正）`:''} · ${amount}`,`${mode==='simulated'?'Replay or simulation · ':''}${calls} model call${calls===1?'':'s'}${retries?` (${retries} correction${retries===1?'':'s'})`:''} · ${amount}`);
+ }
  return lines;
 }
 

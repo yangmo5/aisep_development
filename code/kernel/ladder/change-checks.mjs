@@ -32,9 +32,9 @@ export function beginChange({ dir, level, prior }) {
   // The external format describes post-adoption checks only. Never score a reset as data preservation.
   if (level.change) return { saved, initial:save(), verify(context) {
     using preview = previewChange({filename:work, candidate:context, actors:prior.binding.actors,
-      nextActors:context.binding.actors, externDir:prior.externDir, now:prior.now});
+      nextActors:context.binding.actors, externDir:prior.externDir, now:prior.now, preserveRows:true});
     report.changes=preview.changes;
-    report.previews.push({layoutChanged:preview.layoutChanged,clearedRows:preview.clearedRows,visibility:preview.visibility});
+    report.previews.push({layoutChanged:preview.layoutChanged,clearedRows:preview.clearedRows,preservedRows:preview.preservedRows,visibility:preview.visibility});
     if (preview.clearedRows) {
       save();
       throw Object.assign(new Error('Trial rows would be lost'), {code:'LAYOUT_RESET'});
@@ -66,6 +66,7 @@ export function beginChange({ dir, level, prior }) {
       const byId = (a,b) => typeof a==='number' ? a-b : a.localeCompare(b);
       for (const by of Object.keys(level.actors)) {
         const reads = draft.visibility.filter(r => r.actor === by);
+        if (reads.some(r => r.unmeasured)) throw new Error('VISIBILITY_UNMEASURED');
         actual[by] = [...new Set(reads.flatMap(r => [...r.added, ...r.removed].map(id=>key(r.entity,id))))].sort(byId);
         expected[by] = step.impact[by].map(name => key(saved.get(name).entity,saved.get(name).id)).sort(byId);
       }

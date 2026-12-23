@@ -5,6 +5,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {measureIntent} from '../core/activity-constraints.mjs';
 import {amountColumn} from '../requirements/space/activity.mjs';
 import {validEffects} from '../requirements/space/presentation-effects.mjs';
+import {provesCommitment} from './decision-commitments.mjs';
 
 // The manifest selects the active edition. Retained editions resolve existing project pins.
 const root=new URL('../../../software_engineering_templates/practices/',import.meta.url);
@@ -37,6 +38,90 @@ export function practiceDisplay(p) {
   return {...p,...Object.fromEntries(displayFields.map(k=>[k,[zh[k],p[k]]]))};
 }
 const practiceId=p=>`knowledge.practice.${p.id}`;
+// A published practice can supply context for a short, sport-specific request.
+// A generic review needs independent evidence of a live scoring workflow.
+export function openScoringDecision(text, {requireLiveMatch=false}={}) {
+  const input=String(text).normalize('NFKC');
+  const clauses=input.split(scoringClauseBreak).map(part=>part.trim()).filter(Boolean);
+  const live=hasLiveScoreEntry(clauses);
+  if (!live && (!scoreSurface.test(input) || pastPlay.test(input))) return false;
+  if (noLiveScoring.test(input) || hasFreeScoring(clauses) || hasExplicitScoringRule(clauses)) return false;
+  return !requireLiveMatch || (live && !sharedScoringScope.test(input) && namedMatchScope.some(pattern=>pattern.test(input)));
+}
+export function scoringReferenceApplies(text) {
+  const input=String(text).normalize('NFKC');
+  // A single convention cannot be attributed to mixed or explicitly excluded sports.
+  const sport=/乒乓球?|\b(?:table[ -]tennis|ping[ -]?pong)\b/iu;
+  if (!sport.test(input) || sharedScoringScope.test(input) || !openScoringDecision(input)) return false;
+  if (/(?:并非|排除|除去|不含|不要|不按|非).{0,5}乒乓|\b(?:not|except|excluding|without)\b.{0,14}(?:ping[ -]?pong|table[ -]tennis)/iu.test(input)) return false;
+  const rest=input.replace(/乒乓球?|\b(?:table[ -]?tennis|ping[ -]?pong)\b/giu,'');
+  return !/(?:羽毛|篮|足|排|网|台|棒|手|橄榄)球|多(?:个|种)运动|多球类|\b(?:tennis|badminton|basketball|football|volleyball|soccer|baseball|multi[ -]?sport)\b/iu.test(rest);
+}
+
+const scoringClauseBreak=/[，,。；;！？?!\r\n]+|\.(?:\s+|$)/u;
+const pastPlay=/赛后|散场后|往届|历史|过去(?:的)?(?:比赛|比分)|(?:比赛|对局)(?:已(?:经)?)?(?:结束|打完)[后的]|(?:已(?:经)?(?:结束|打完)的?|(?:结束|打完)的)(?:比赛|对局)|\b(?:post[- ]match|after (?:play|(?:the )?(?:match|game))|(?:past|final|historical|completed) (?:matches|games|scores?|results?)|score history)\b/iu;
+const duringPlay=/实时|现场|(?:比赛|对局)(?:进行|过程)?[中时]|打球时|\b(?:live|real[- ]time|during (?:play|(?:the )?(?:match|game)))\b/iu;
+const archiveScore=/补录|登记|录入|归档|\b(?:archive|backfill|enter|record)\b/iu;
+const changePoints=/[加扣减]\s*[\d一二两三四五六七八九十]*\s*分|\b(?:add|award|subtract)\s+(?:\d+\s+)?points?\b|\b(?:score points?|points? buttons?)\b/iu;
+const recordScore=/[记计]分(?![牌板器])|(?:更新|记录|录入).{0,8}(?:比分|得分)|\b(?:(?:keep|update|record|enter) (?:the )?(?:scores?|points?)|live scoring)\b/iu;
+const scoreControls=/左右|两边|双方|两队|每边|每队|主客队|选手|点击|点按|点一下|一键|按钮|手动|\b(?:teams?|sides?|players?|tap|click|buttons?)\b/iu;
+const noLiveScoring=/(?:没|没有|不含|不做|不要|不需要|无需).{0,10}(?:实时|现场)?(?:记分|计分|比分|加分)/iu;
+const sharedScoringScope=/多(?:个|项|种)(?:球类|运动|体育项目)|多球类|多运动|混合运动|(?:共用|通用).{0,8}[记计]分[牌板器]|\p{Script=Han}球(?:和|与|及|、|\/)\s*\p{Script=Han}{1,5}球|\b(?:multi[- ]?sports?|(?:multiple|different|several) sports)\b/iu;
+// Look for an activity qualifying the match or scoring tool, without listing sports.
+const namedMatchScope=[
+  /\p{Script=Han}球(?:赛|比赛)?(?:的)?[记计]分/u,
+  /(?:^|[，。；]|给|为|用于|做(?:一个|个)?)(?!(?:我|想|做|个|一[个款场]|通用|简易|个人|网页|电子|双方|两队|选手))(?:(?!的|现场|实时|比赛|对局)\p{Script=Han}){2,10}(?:比赛|对局|[记计]分[牌板器])/u,
+  /\b(?!(?:a|an|the|simple|generic|basic|personal|digital|portable|online|web|live|real-time|match|game|sports?)\b)[a-z][a-z-]+\s+(?:(?:match|game)\s+)?(?:scoreboard|score[ -]?keeper)\b/iu,
+];
+const undecidedScoring=/是否|要不要|还是|未定|不确定|怎么|如何|吗$|\b(?:whether|should|how|undecided)\b/iu;
+const freeScoring=/(?:自由(?:[记计]分|加分|累计|累加)|只(?:做|记|记录|累计)?(?:加分|得分|比分|计数)|不(?:判|需要|用|要求)(?:胜负|输赢|赛制|结束)|不设(?:胜负|输赢|赛制|结束)|\b(?:free scoring|no winning score|tally only|without scoring|house rules?)\b)/iu;
+const scoreLimit=/(?:无限|不限|无上限|不设上限|不封顶|不需要上限|无需上限|no limit|unlimited|no cap|uncapped|no upper limit)/iu;
+const scoreTerms=/(?:记分|计分|比分|加分|得分|分数|\b(?:scores?|points?|scoring)\b)/iu;
+const scoreSurface=/(?:[记计]分牌|[记计]分板|[记计]分器|\b(?:scoreboard|score[ -]?keeper)\b)/iu;
+const explicitScoring=/(?:抢|先到|先得|先拿到|打到)\s*[\d一二三四五六七八九十]|(?:按|用|采用|遵循)(?:国际|官方|乒乓球|国际乒联)?(?:标准|常规|正式|国际乒联|ITTF)|\b(?:standard rules?|official rules?|ittf)\b|\d+\s*分(?:制|一局|就赢|即胜|封顶)|自定义(?:赛制|计分|规则|玩法)|\b(?:first to|custom (?:scoring|rules?|game|match))\b/iu;
+const humanFinish=/由(?:裁判|用户|主持人|人工).{0,10}(?:结束|叫停)|(?:手动|人工)(?:点(?:击|按)?)?(?:结束|叫停)|(?:手动|人工).{0,12}(?:何时|什么时候)结束|(?:何时|什么时候)结束.{0,12}(?:手动|人工|用户决定)|\b(?:referee|user|operator) (?:ends|decides when to end)\b/iu;
+const timedFinish=/(?:计时(?:归零|到零|结束)|时间到|到点)(?:就|即|则|后)?(?:结束|终场)|\b(?:game|match) ends when (?:the )?(?:clock|timer) (?:hits zero|runs out)\b/iu;
+
+function hasLiveScoreEntry(clauses) {
+  const entries=clauses.map(clause=>clause.split(pastPlay,1)[0])
+    .filter(part=>changePoints.test(part) || recordScore.test(part));
+  if (entries.some(part=>duringPlay.test(part))) return true;
+  // Historical entry can have the same controls. Require an explicit in-play action in that case.
+  if (clauses.some(clause=>pastPlay.test(clause) && archiveScore.test(clause))) return false;
+  return entries.some(part=>scoreControls.test(part));
+}
+function hasFreeScoring(clauses) {
+  return clauses.some((clause,index)=>{
+    if (undecidedScoring.test(clause)) return false;
+    if (freeScoring.test(clause)) return true;
+    const limit=scoreLimit.exec(clause);
+    if (!limit) return false;
+    if (scoreTerms.test(clause)) return true;
+    const previous=clauses[index-1] ?? '';
+    return (scoreTerms.test(previous)||scoreSurface.test(previous)||scoreSurface.test(clause)) && unqualifiedScoreLimit(clause,limit);
+  });
+}
+function unqualifiedScoreLimit(clause,limit) {
+  let prefix=clause.slice(0,limit.index);
+  const surface=scoreSurface.exec(prefix);
+  if (surface) prefix=prefix.slice(surface.index+surface[0].length);
+  prefix=prefix.replace(/(?:可以|可|允许|支持|设置|设|没有|无|无需|不需要|不设|with|and|can|may|the|a|an|的)\s*/giu,'').trim();
+  const suffix=clause.slice(limit.index+limit[0].length).replace(/^[\s:：,，]*/u,'').trim();
+  return !prefix&&!suffix;
+}
+function hasExplicitScoringRule(clauses) {
+  return clauses.some(clause=>!undecidedScoring.test(clause) &&
+    (explicitScoring.test(clause) || humanFinish.test(clause) || timedFinish.test(clause) ||
+    /不(?:加赛|设平局|区分胜负)|\b(?:no winner|no winning score|without scoring|sudden death)\b/iu.test(clause)));
+}
+export function supportedScoringChoice(text) {
+  const s=String(text).normalize('NFKC');
+  return /(?:^|\D)11\s*(?:分|points?\b)|\bfirst to 11\b/iu.test(s) &&
+    /(?:^|\D)10\s*(?:平|[比:–-]\s*10(?!\d)|-all\b)|\bdeuce\b/iu.test(s) &&
+    /(?:领先|净胜|拉开|赢够|多得|多出|相差)\s*(?:至少)?\s*[2两二]\s*分|\b(?:win by (?:two|2)|(?:two|2)[- ]point (?:lead|margin))\b/iu.test(s) &&
+    !/不(?:用|需|必|要求|论|领先|加赛|设平局|区分|判)|无[须需]|封顶|一分定|黄金分|突然死亡|\b(?:unless|except|without|not|never|cap|sudden death)\b/iu.test(s) &&
+    [...s.matchAll(/\d+/gu)].every(([n])=>['2','10','11'].includes(n));
+}
 const matches={
   'scoped-visibility':/(?:只(?:能|允许|可以|可)?(?:查看|看见|看到|看|读到|读取)|仅(?:可|能|允许)?(?:查看|看到|看|可见)|才(?:能|可以|可)(?:查看|看到|看见)|(?:本人|作者|自己|管理员|审核后|通过后)可见|无权查看|不可查看|不(?:允许|能|得)(?:看到|查看))|\b(?:only (?:see|view|read)|can(?:not|'t) (?:see|view|read)|visible only to|only visible (?:to|after)|totals?[- ]only)\b/iu,
   'guarded-transitions':/审批|审核|驳回|质检|确认借出|确认归还|不同角色|复核|评委|盲审|退回|确认预约|\b(?:approvals?|approves?|reviewers?|inspectors?|authoriz(?:e|ation))\b/iu,
@@ -150,6 +235,7 @@ export function applicablePracticeEntries(entries,text,context) {
   return entries.flatMap(entry=>{
     const p=resolvePractice(entry);
     if(!p||facts.requested.get(p.id)===false||(p.id==='money-boundaries'&&facts.blocked)||(p.id==='form-errors'&&facts.formExcluded))return [];
+    if(p.id==='game-scoring-rules'&&!scoringReferenceApplies(text))return [];
     if(!entry.applicability?.semantics)return [entry];
     return [{...entry,applicability:practiceApplicability(p,facts)}];
   });
@@ -175,15 +261,42 @@ function explicitVisibility(text){
     return matches['scoped-visibility'].test(rule);
   });
 }
-function selection(text,context) {
-  if(context.useTemplateDefaults===false)return [];
-  const facts=assessment(text,context);
+function matchingPractices(text,facts) {
   return currentPractices.filter(p=>{
+    if(p.id==='game-scoring-rules')return scoringReferenceApplies(text);
     if(p.id==='scoped-visibility')return explicitVisibility(text)&&matches[p.id].test(facts.scope);
     if(p.id==='money-boundaries')return facts.semantics.includes('money');
     if(p.id==='form-errors')return facts.form;
     return facts.requested.get(p.id)??matches[p.id]?.test(facts.scope);
-  }).map(practice=>({practice,facts}));
+  });
+}
+function selection(text,context) {
+  if(context.useTemplateDefaults===false)return [];
+  const facts=assessment(text,context);
+  return matchingPractices(text,facts).map(practice=>({practice,facts}));
+}
+
+const optionalFilter = /(?:默认|初始|打开时|进入时)(?:显示|先)?(?:筛选|过滤)|(?:清除|清空|取消)(?:该|此)?(?:筛选|过滤)|\b(?:default|initial|optional|removable|clearable) filters?\b/iu;
+const initialOnlyRead = /(?:默认|初始|打开时|进入时)(?:显示)?(?:只|仅)(?:能|可(?:以)?|允许)?(?:查看|看见|看到|读取|看)|\b(?:by default|initially)\s+(?:can\s+)?only (?:see|view|read)\b/giu;
+
+// Product review can widen discovery without widening the original selector.
+export function reviewPracticeScope(text) {
+  const facts=assessment(text,{});
+  const matched=new Set(matchingPractices(text,facts).map(p=>p.id));
+  const excluded=new Set(currentPractices.filter(({id})=>{
+    if(matched.has(id))return false;
+    const pattern=matches[id];
+    return facts.requested.get(id)===false ||
+      (pattern?.test(text)&&!pattern.test(facts.scope)) ||
+      (id==='money-boundaries'&&facts.blocked) ||
+      (id==='form-errors'&&facts.formExcluded) ||
+      (id==='scoped-visibility'&&pattern.test(text)&&!explicitVisibility(text));
+  }).map(p=>p.id));
+  if (optionalFilter.test(text) && !explicitVisibility(text.replace(initialOnlyRead,''))) {
+    matched.delete('scoped-visibility');
+    excluded.add('scoped-visibility');
+  }
+  return {matched,excluded};
 }
 export function selectPractices(text,context={}) {
   return selection(String(text),context).map(({practice})=>practice);
@@ -281,6 +394,7 @@ export function probeStockRetry({practice,action,sources,first,input,execute}) {
 // A short menu of decisions with a concrete, supportable first choice. Other
 // practices can inform checks without deciding a business policy for the user.
 const decisionBasis = new Map([
+  ['game-winning-score', ['game-scoring-rules','Use only for the stated sport and the complete standard threshold and deuce rule.']],
   ['preserve-existing', ['change-history','Keep previous agreements when changing terms going forward.']],
   ['release-hold', ['reserve-release','Release only the remaining active hold when cancelling.']],
   ['keep-draft', ['concurrent-edits','On a conflicting edit retain the draft and show the latest saved state.']],
@@ -293,6 +407,10 @@ export function decisionPractices(excluded=[]){
   const supported=new Set([...decisionBasis.values()].map(([id])=>id));
   return currentPractices.filter(p=>supported.has(p.id)&&!skip.has(p.id)&&!skip.has(practiceId(p))).map(p=>({id:practiceId(p),version:p.version,
     hash:p.hash,title:p.title,text:practiceAdvice(p,1),applicability:practiceApplicability(p)}));
+}
+export function uniqueDecisionBasis(practice) {
+  const matches=[...decisionBasis].filter(([, [id]])=>id===practice);
+  return matches.length===1 ? matches[0][0] : undefined;
 }
 export function decisionIndex(entries){
   const ids=new Set(entries.map(e=>resolvePractice(e)?.id));
@@ -308,4 +426,19 @@ export function validDecisionReference(ref,basis){
   const [id]=decisionBasis.get(basis)??[];
   const p=id&&editions.get(`${id}@${ref?.version}`);
   return !!p&&ref?.id===practiceId(p)&&ref.hash===p.hash&&Object.keys(ref).length===3;
+}
+
+export function decisionReference({text, question, option, practice, basis}, entries) {
+  if (typeof text !== 'string' || typeof practice !== 'string' || !basis || uniqueDecisionBasis(practice) !== basis) return;
+  const eligible = selectDecisionPractices({practice,basis},entries);
+  if (eligible.length !== 1) return;
+  const {id,version,hash}=eligible[0];
+  const ref={id,version,hash};
+  // These commitment checks describe the published 2.2.0 clauses. Past pins
+  // are still readable, and a new edition needs its claims checked before use.
+  if (version !== '2.2.0' || version !== manifest.current || !validDecisionReference(ref,basis)) return;
+  if (basis==='game-winning-score' && !scoringReferenceApplies(text)) return;
+  // Proof uses the original request. Discovery may supply a candidate, but
+  // a topic match supplies neither the trigger nor the proposed effect.
+  if (provesCommitment(basis,text,question,option) && !reviewPracticeScope(text).excluded.has(practice)) return ref;
 }

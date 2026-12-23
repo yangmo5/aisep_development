@@ -19,11 +19,12 @@ const names=new Map(Object.entries({
 }));
 const english=new Map(Object.entries({学生:'Student',同学:'Classmate',老师:'Teacher',教师:'Teacher',成员:'Member',审核通过:'Approve',已通过:'Approved',待审核:'Pending review',
   留言:'Post',发布留言:'Post a message',回复:'Reply',内容:'Content',正文:'Body',标题:'Title',创建人:'Author',作者:'Author',编号:'Number',换班申请:'Shift exchange request',组长:'Team lead',组员:'Team member'}));
-export function trialCaption(name,t){
+export function trialCaption(name,t,{exact=false}={}){
   const value=String(name??'').trim();
   if(t.locale!=='zh-CN')return english.get(value)??value;
   const text=value.toLowerCase();
   if(names.has(text))return names.get(text);
+  if(exact)return t.narrative?.(value)||value;
   const confirm=/^(submitter|printer|spool manager) (confirms|confirmed) (material and reprint|material|reprint)$/.exec(text);
   if(confirm){const subject=confirm[1]==='spool manager'?'耗材管理员':names.get(confirm[1]);
     return (confirm[2]==='confirmed'?subject+'已':'')+'确认'+({material:'耗材',reprint:'重印','material and reprint':'耗材与重印'})[confirm[3]];}

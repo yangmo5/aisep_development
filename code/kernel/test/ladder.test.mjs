@@ -65,7 +65,8 @@ test('a card revision consumes the shared product budget and never counts as a c
       const saved = read(opts.out, 'L0/questions.json');
       assert.equal(saved[0].source, levels[0].say);
       assert.equal(saved[0].quote, '留言板');
-      assert.deepEqual(opts.client.calls.at(-1).data.decisions, saved);
+      assert.deepEqual(opts.client.calls.at(-1).data.decisions, saved.map(({text,options})=>({text,options})));
+      assert.ok(saved[0].reason);
     }
   }
 });

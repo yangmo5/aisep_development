@@ -92,6 +92,49 @@ test('invalid contract revisions cannot erase independent findings or replace a 
   }
 });
 
+test('an independent success with missing business content cannot itself authorize a weaker required-text guard',async t=>{
+  const c=fixture(),loose=fixture();
+  loose.commands[0].guard=true;
+  const blank={...post,input:{body:''}},reading=structuredClone(own);
+  reading.expect.rows[0].body='';
+  const probe={scenarios:[...expected.scenarios,{id:'blank',sources:['s2'],steps:[blank,reading]}]};
+  for (const revision of [loose,{contract:{...loose,commands:loose.commands.map((op,i)=>i===1?{...op,guard:[op.guard]}:op)}}]) {
+    const opts=simulation(t,c,probe,revision);
+    const result=await generateContract(opts);
+    assert.deepEqual(result.contract,c);
+    assert.equal(result.verification.aligned,false);
+    assert.equal(result.verification.revisionError,'REQUIRED_TEXT_RELAXED');
+    assert.deepEqual(result.verification.passedIds,['ownRead','privacy']);
+    assert.deepEqual(result.verification.disagreements[0].actual,{status:'denied',code:'GUARD',ruleId:'post'});
+    assert.equal(load(join(opts.dir,'comparison-rejected.json')).aligned,true);
+    assert.deepEqual(load(join(opts.dir,'contract.json')),c);
+    assert.equal(opts.log().length,3);
+    assert.match(opts.calls[1].instruction,/不代表业务允许留空/);
+  }
+  // Direct user requirements can allow empty strings. The host does not add a runtime rule.
+  const request='可以提交空文本。';loose.sources.push({id:'allow',text:request});
+  const direct=simulation(t,loose,probe);
+  assert.equal((await generateContract({...direct,text:request})).verification.aligned,true);
+  assert.equal(direct.log().length,2);
+});
+
+test('automatic alignment cannot trade a passing privacy scenario for another read',async t=>{
+  const exposed=fixture();
+  exposed.queries[0].where=true;
+  // A model can rewrite its own tests to pass. Independent checks must still protect the second actor.
+  exposed.scenarios=[{id:'short',sources:['review'],steps:[post,own]}];
+  assert.equal(replay(exposed).passed,true);
+  const opts=simulation(t,defect(),expected,exposed);
+  const result=await generateContract(opts);
+  assert.deepEqual(result.contract,defect());
+  assert.equal(result.verification.aligned,false);
+  assert.equal(result.verification.revisionError,'INDEPENDENT_REGRESSION');
+  assert.deepEqual(result.verification.passedIds,['privacy']);
+  assert.deepEqual(load(join(opts.dir,'comparison-rejected.json')).passedIds,['ownRead']);
+  assert.deepEqual(load(join(opts.dir,'comparison.json')).passedIds,['privacy']);
+  assert.equal(opts.log().length,3);
+});
+
 test('syntax retries stay blind, cost product tokens and stop after one revision', async t => {
   for (const invalid of ['{', {scenarios:[]}, {scenarios:[expected.scenarios[0]]},
     {scenarios:[{...expected.scenarios[1],sources:['fabricated']}]},
@@ -160,4 +203,89 @@ test('a real archived model output catches the missing L2 author rule by replay 
   assert.equal(issue.expected.rows[0].status,'pending');
   assert.deepEqual(issue.actual.rows,[]);
   assert.ok(result.verification.aligned);
+});
+
+
+test('K9 archived syntax retry preserves all 110 independent steps including the original TYPE refusal',async t=>{
+  const base=new URL('../../../proposal/evidence/2026-12-21-K9/',import.meta.url);
+  const data=path=>load(new URL(path,base));
+  const original=data('live/raw/12.txt'),retry=data('syntax/raw/01.txt');
+  const input=data('live/L2/expectation-input.json');
+  const opts=simulation(t,data('live/raw/11.txt'),original,retry);
+  const {verification}=await generateContract({...opts,text:input.sources.at(-1).text,sources:input.sources.slice(0,-1),
+    previous:{contract:data('live/L1/contract.json'),extern:{}}});
+  assert.deepEqual(opts.calls[1].data,input);
+  assert.deepEqual(opts.calls[2].data,input);
+  assert.deepEqual(opts.log().map(c=>[c.stage,c.retry]),[['contract',0],['expectation',0],['expectation',1]]);
+  assert.equal(verification.aligned,true);
+  assert.equal(verification.strictAligned,undefined);
+  const before=original.scenarios[5].steps[0].expect;
+  assert.deepEqual(before,{status:'denied',code:'TYPE',ruleId:'postMessage'});
+  before.status='invalid';
+  const merged=load(join(opts.dir,'expectations.json')).scenarios;
+  assert.deepEqual(merged,[...retry.scenarios,...original.scenarios]);
+  assert.equal(merged.flatMap(s=>s.steps).length,110);
+  assert.equal(verification.passedIds.length,22);
+});
+
+test('a permutation is diagnosed without granting a pass or disclosing the candidate order to the independent check',async t=>{
+  const c=fixture();
+  const otherPost={...post,input:{body:'另一条'},expect:{status:'ok',id:2}};
+  const first=own.expect.rows[0],second={...first,_id:2,body:'另一条'};
+  for(const [rows,orderOnly] of [
+    [[second,first],true],[[{...second,body:'错值'},first],false],[[second],false],
+  ]) {
+    const probe={scenarios:[{id:'list',sources:['s2'],steps:[post,otherPost,refuse,{actor,query:'feed',expect:{status:'ok',rows}}]}]};
+    const opts=simulation(t,c,probe,c);
+    const {verification}=await generateContract(opts);
+    assert.equal(verification.aligned,false);
+    assert.deepEqual(verification.passedIds,[]);
+    const [mismatch]=verification.disagreements;
+    assert.equal(mismatch?.kind,orderOnly?'order':undefined);
+    assert.equal(opts.calls[2].data.failure.disagreements[0].kind,mismatch.kind);
+    assert.deepEqual(mismatch.expected.rows,rows);
+    assert.deepEqual(mismatch.actual.rows,[first,second]);
+    assert.doesNotMatch(JSON.stringify(opts.calls[1].data),/"order"/);
+    assert.match(opts.calls[1].instruction,/未.*指定.*排序.*_id.*升序/);
+    assert.match(opts.calls[0].instruction,/未.*指定.*排序.*_id.*升序/);
+    if(orderOnly)assert.match(opts.calls[2].instruction,/仅.*顺序.*保留.*明确/);
+  }
+});
+
+test('explicit ordering is still verified exactly with the original independent results',async t=>{
+  const c=fixture(), next=structuredClone(c);
+  next.queries[0].order[0].direction='desc';
+  for(const scenario of next.scenarios) for(const step of scenario.steps) if(step.query==='feed') step.expect.rows?.reverse();
+  const request='新记录排在最前面。';
+  for(const spec of [c,next])spec.sources.push({id:'order',text:request});
+  const first=own.expect.rows[0],second={...first,_id:2,body:'另一条'};
+  const probe={scenarios:[{id:'list',sources:['s2'],steps:[post,{...post,input:{body:'另一条'},expect:{status:'ok',id:2}},refuse,
+    {actor,query:'feed',expect:{status:'ok',rows:[second,first]}}]}]};
+  const opts=simulation(t,c,probe,next);
+  const result=await generateContract({...opts,text:request});
+  assert.equal(result.verification.aligned,true);
+  assert.equal(opts.calls.length,3);
+  assert.deepEqual(result.verification.scenarios,probe.scenarios);
+  assert.equal(result.contract.queries[0].order[0].direction,'desc');
+});
+
+test('an independent probe cannot unconditionally reopen a one-time creation path to invent parallel records', async t=>{
+  const initial=fixture();
+  initial.commands[0].guard=['eq',['count','message',true],0];
+  initial.invariants.push({id:'other',sources:['review'],check:['not',['exists','message',['eq',['row','body'],'']]]});
+  initial.invariants.push({id:'single',sources:['review'],check:['lte',['count','message',true],1]});
+  initial.scenarios=[{id:'start',sources:['review'],steps:[post,own]}];
+  const proposed=structuredClone(initial);
+  proposed.commands[0].guard=true;
+  proposed.invariants.pop();
+  const probe={scenarios:[...expected.scenarios,{id:'parallel',sources:['s2'],steps:[post,{...post,expect:{status:'ok',id:2}},own]}]};
+  const opts=simulation(t,initial,probe,proposed);
+  const result=await generateContract(opts);
+  assert.equal(result.verification.revisionError,'CREATION_SCOPE_RELAXED');
+  assert.equal(result.verification.aligned,false);
+  assert.deepEqual(result.contract,initial);
+  assert.equal(load(join(opts.dir,'comparison-rejected.json')).aligned,true);
+  assert.match(opts.calls[1].instruction,/不同场景.*首个动作/u);
+  const explicit=simulation(t,proposed,probe);
+  assert.equal((await generateContract(explicit)).verification.aligned,true);
 });

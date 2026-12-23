@@ -825,7 +825,21 @@ export function mountRequirementsConversation({root, canvas = null, getProject, 
         const localApp = result.proposal?.operation==='application-environment' && result.authoring?.source==='deterministic-direct-compiler';
         const concise = canvas && (canvas.reply?.(turn) ?? studioReply(turn,t.locale,text=>t.narrative(text)));
         if(canvas&&(concise||kind))workReceipt(kind?entry:body,turn,t.locale);
-        if (canvas && concise) body.append(node('p',concise,'requirement-reply'));
+        if (canvas && concise) {
+          const gap=result.unimplemented;
+          const reply=gap ? node('div') : body;
+          reply.append(node('p',concise,'requirement-reply'));
+          if(gap){
+            reply.dataset.kernelUnimplemented='true';
+            if(gap.quotes.length>1 || gap.quotes[0]?.length>96){
+              const details=node('details','','studio-message-details');
+              details.append(node('summary',t.locale==='zh-CN'?`查看 ${gap.quotes.length} 处原话`:`View original requests (${gap.quotes.length})`));
+              for(const text of gap.quotes)details.append(node('p',text,'requirement-reply'));
+              reply.append(details);
+            }
+            body.append(reply);
+          }
+        }
         if (plan) {
           const zh=t.locale==='zh-CN';
           const detail=node('details','','studio-message-details');
@@ -1294,12 +1308,21 @@ export function mountRequirementsConversation({root, canvas = null, getProject, 
     if(prior.status==='running'){
       statusLine(getTranslation().locale==='zh-CN'?'回答已收到，正在分析。':'Answer received. Analysis in progress.',{resume:true});return null;
     }
-    forgetPending(project,request);statusLine('');await refreshWorkbench();return true;
+    forgetPending(project,request);statusLine('');await refreshWorkbench();
+    return prior.result?.unimplemented ? null : true;
   }
   async function resumePending() {
     const project = getProject();
     const body = project && readPending(project);
     if(!body || !allowRequirementAction() || activeSubmission || pendingQuestionSubmission)return false;
+    if(!body.answers && typeof body.text==='string'){
+      const attached=reference ?? (!dismissed ? visibleTrial : null);
+      if(body.text!==textarea.value || JSON.stringify(body.reference??null)!==JSON.stringify(attached??null)){
+        statusLine(getTranslation().locale==='zh-CN'?'草稿已修改，请核对后发送当前内容。':'Your draft changed. Review it and send the current version.');
+        textarea.focus();
+        return false;
+      }
+    }
     if(body.answers){
       const hash=body.intakeHash??body.questionnaireHash;
       const card=questionTurn(turns,getWorking?.());
@@ -1347,6 +1370,10 @@ export function mountRequirementsConversation({root, canvas = null, getProject, 
     const context = projectContext;
     const originalProject = getProject();
     const submission = {start:Date.now()};
+    // The editor remains usable while the request is in flight. The previous
+    // reply must never clear a subsequent draft, including a different attachment.
+    const sentDraft=draftVersion;
+    const unchanged=()=>draftVersion===sentDraft && (fields.text===undefined || textarea.value===fields.text);
     let completion = null;
     let completionContext = null;
     activeSubmission = submission;
@@ -1360,7 +1387,7 @@ export function mountRequirementsConversation({root, canvas = null, getProject, 
         const descriptions=fields.imageDescriptions ?? (await prepareRequirementImages(images,imageDescriptions)).imageDescriptions;
         if(activeSubmission!==submission || projectContext!==context || getProject()!==originalProject)return false;
         const accepted = await sendEngineering({text:fields.text ?? '',images,imageDescriptions:descriptions});
-        if (accepted && activeSubmission === submission) { textarea.value = ''; draftImages = [];imageDescriptions.clear(); renderImageDrafts();statusLine('');persistDraft(); }
+        if (accepted && activeSubmission === submission && unchanged()) { textarea.value = ''; draftImages = [];imageDescriptions.clear(); renderImageDrafts();statusLine('');persistDraft(); }
         return Boolean(accepted);
       }
       const project = originalProject || await createProject();
@@ -1390,10 +1417,17 @@ export function mountRequirementsConversation({root, canvas = null, getProject, 
       // sessions can still show the separately recorded server duration.
       if(canvas&&turn.finishedAt)try{sessionStorage.setItem(`aisep.wait:${project}:${turn.requestId}:${turn.finishedAt}`,String(Math.max(0,Date.now()-submission.start)));}catch{}
       stopClock();
-      statusLine(turn.status === 'blocked' ? (zh?'请查看需要处理的问题。':'Action required') : '');
+      statusLine(turn.status === 'blocked' && !turn.result?.unimplemented ? (zh?'请查看需要处理的问题。':'Action required') : '');
       await load();
       forgetPending(project,request);
       if (activeSubmission !== submission) return true;
+      if (turn.result?.unimplemented) {
+        // The reply is final for this attempt. Keep the original draft or open
+        // card for editing without offering a second send of the same request.
+        persistDraft();
+        log.scrollTop=log.scrollHeight;
+        return false;
+      }
       if (turn.status === 'prototype' || turn.status === 'adopted') {
         await refreshWorkbench();
         completion.workbenchRefreshed = true;
@@ -1401,7 +1435,7 @@ export function mountRequirementsConversation({root, canvas = null, getProject, 
       if (activeSubmission !== submission) return true;
       log.scrollTop = log.scrollHeight;
       if (canvas && [...canvas.actions.children].some(item=>item.dataset.requestId===turn.requestId)) canvas.onDecision();
-      if (fields.intent !== 'application-environment' && !(canvas && ['adopt','confirm-intake','confirm-feedback'].includes(fields.intent)) && !(fields.intent === 'confirm-feedback' && fields.scopeConfirmation)) {
+      if (unchanged() && fields.intent !== 'application-environment' && !(canvas && ['adopt','confirm-intake','confirm-feedback'].includes(fields.intent)) && !(fields.intent === 'confirm-feedback' && fields.scopeConfirmation)) {
         textarea.value = '';
         files.value = '';
         setReference(null,{persist:false});
@@ -1414,7 +1448,7 @@ export function mountRequirementsConversation({root, canvas = null, getProject, 
       if (activeSubmission === submission && (fields.answers || error.orchestrationAvailable === true)) await load().catch(() => {});
       if(activeSubmission===submission && fields.answers && completion){
         const accepted=turns.find(row=>row.requestId===completion.request.requestId && row.status!=='running');
-        if(accepted){forgetPending(completion.projectId,completion.request);statusLine('');return true;}
+        if(accepted){forgetPending(completion.projectId,completion.request);statusLine('');return !accepted.result?.unimplemented;}
       }
       if (activeSubmission === submission) {
         stopClock();turns=turns.filter(t=>t.status!=='running'||t.requestId!==completion?.request?.requestId);render();

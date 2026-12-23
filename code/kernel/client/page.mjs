@@ -15,7 +15,11 @@ const hidden = '[hidden]:not([hidden="until-found" i]) { display: none !importan
 // Both renderers use the same cascade. The probe installs its API before navigation instead.
 export function prototypeHtml(html, client = '') {
   checkResources(html);
-  return html.replace(/<head\b[^>]*>/iu, tag => `${tag}<style>${baseCss}</style><style>${hidden}</style>${client}`);
+  // A generated HTML document may omit its head. Normalize it once for the probe,
+  // Studio and standalone build so that the same styles and client are installed.
+  const head=/<head\b[^>]*>/iu;
+  if (!head.test(html)) html=html.replace(/<html\b[^>]*>/iu,tag=>tag+'<head></head>');
+  return html.replace(head, tag => `${tag}<style>${baseCss}</style><style>${hidden}</style>${client}`);
 }
 
 export function policies(ui) {

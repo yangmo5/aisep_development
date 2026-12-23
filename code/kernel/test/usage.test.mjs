@@ -80,7 +80,7 @@ for (const [code, respond] of [['USAGE_UNKNOWN', () => ({ content: '{}' })],
   });
 }
 
-test('only UI requests plain text at low effort and reasoning is a subset of completion tokens', async t => {
+test('initial UI requests plain text at high effort and reasoning is a subset of completion tokens', async t => {
   const options = [];
   const { ask, meter, log } = measure(t, (n, request) => {
     options.push(request);
@@ -92,7 +92,8 @@ test('only UI requests plain text at low effort and reasoning is a subset of com
   });
   for (const stage of ['contract', 'question', 'ui', 'binding']) await ask(stage, 'a', {});
   const json = { responseFormat: 'json_object', maxTokens: 32768 };
-  assert.deepEqual(options, [json, json, { maxTokens: 32768, reasoningEffort: 'low' }, json]);
+  assert.deepEqual(options, [{...json,requestTimeoutMs:300000}, json, { maxTokens: 32768, reasoningEffort: 'high', requestTimeoutMs:300000 }, json]);
+  assert.equal(log()[2].reasoningEffort, 'high');
   assert.deepEqual(log().map(c => c.reasoningTokens), [9, 0, 6, null]);
   assert.equal(meter.summary().tokens, 4 * 112);
 });
@@ -106,4 +107,60 @@ test('length raises a specific diagnostic without discarding the prefix or stopp
   assert.equal(meter.summary().stopped, undefined);
   await assert.rejects(ask('binding', 'b', {}), { code: 'OUTPUT_TRUNCATED' });
   assert.equal(meter.summary().calls, 2);
+});
+
+test('UI effort follows edit scope, without downgrading a new page or a failed attempt', async t => {
+  const options = [];
+  const {ask, log} = measure(t, (_, request) => { options.push(request); return reply(); });
+  const minor = { previousHtml:'<html>original</html>', request:'Adjust the accent', cosmetic:true };
+  await ask('ui', 'a', { cosmetic:true });
+  await ask('ui', 'a', minor);
+  await ask('ui', 'a', minor, 1);
+  await ask('ui', 'a', { ...minor, cosmetic:false });
+  await ask('translation', 'a', {});
+  await ask('translation', 'a', {}, 1);
+  assert.deepEqual(options.map(c => c.reasoningEffort), ['high','low','high','high','low','high']);
+  assert.equal(options[4].responseFormat, 'json_object');
+  assert.deepEqual(log().map(c => c.reasoningEffort), options.map(c => c.reasoningEffort));
+});
+
+test('long generation gets a larger deadline, while explicit transport settings and short edits win',async t=>{
+  const dir=dirname(tempFile(t));
+  const client={model:'deepseek-flash',async chat(turns, tools, options) {
+    assert.equal(options.requestTimeoutMs,undefined);
+    throw Object.assign(new Error('private'),{code:'bad-response',responseFailure:'body-read-timeout',status:200});
+  },timeoutMs:7000};
+  await assert.rejects(createMeter(dir,client).forLevel('test')('ui','a',{}),{code:'MODEL_ERROR'});
+  const log=readFileSync(join(dir,'usage.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(log[0].responseFailure,'body-read-timeout');
+  assert.ok(!JSON.stringify(log).includes("7000"));
+  const deadlines=[];
+  const {ask}=measure(t,(_,options)=>{ deadlines.push(options.requestTimeoutMs);return reply(); });
+  await ask('ui','a',{cosmetic:true,previousHtml:'<html>',request:'color'});
+  await ask('expectation','a',{});
+  await ask('contract','a',{});
+  await ask('semanticMap','a',{});
+  assert.deepEqual(deadlines,[undefined,300000,300000,300000]);
+});
+
+test('UI truncation retries spend the next completion on rendering, while ordinary corrections retain high effort',async t=>{
+  const opts=[];
+  const {ask}=measure(t,(_,options)=>{opts.push(options);return reply()});
+  const clipped={failure:{code:'OUTPUT_TRUNCATED'},previousOutput:''};
+  await ask('ui','p',clipped,1);
+  await ask('ui','p',{...clipped,previousOutput:'<html>partial'},1);
+  await ask('ui','p',{failure:{code:'GUARD'}},1);
+  await ask('ui','p',{cosmetic:true,request:'tint',previousHtml:'<html>',...clipped},1);
+  assert.deepEqual(opts.map(o=>o.reasoningEffort),['low','low','high','high']);
+});
+
+test('only rendering an explicitly resumed checked view starts light; revision and analysis stay independent',async t=>{
+  const options=[];
+  const {ask}=measure(t,(_,opts)=>{options.push(opts);return reply()});
+  await ask('ui','p',{resumeView:true});
+  await ask('ui','p',{},0,{resumeView:true});
+  await ask('ui','p',{failure:{code:'UI_INVALID'}},1,{resumeView:true});
+  await ask('ui','p',{failure:{code:'OUTPUT_TRUNCATED'}},1,{resumeView:true});
+  assert.deepEqual(options.map(o=>o.reasoningEffort),['high','low','high','high']);
+  assert.ok(options.every(o=>o.requestTimeoutMs===300000));
 });

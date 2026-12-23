@@ -128,7 +128,7 @@ test('unmet invariant, gaps and unchanged rules leave no draft or version behind
     [s => { s.invariants[0].check = ['not', ['exists', 'item', ['gt', ['row', 'qty'], 5]]]; }, /INVARIANT/],
     [s => { s.gaps.push({ text: 'unavailable', sources: ['request'] }); }, /GAPS/],
     [s => { s.queries[0].where = example().queries[0].where; }, /NO_BUSINESS_CHANGE/],
-    [s => { s.queries[0].input = [{ id: 'n', type: 'integer', required: true }]; }, /TYPE/],
+    [s => { s.queries[0].input = [{ id: 'n', type: 'integer', required: true, default: 'bad' }]; }, { code: 'CONTRACT' }],
   ]) {
     const candidate = shared();
     mutate(candidate.contract);
@@ -253,4 +253,47 @@ test('a layout swap counts and clears rows from every table including deferred r
   assert.equal(draft.clearedRows, 2);
   assert.equal(draft.adopt('replace').number, 2);
   assert.deepEqual(rowHashes(filename), { item: [] });
+});
+
+test('appearance adoption is a separate revision of the same business version, isolated from trial writes',t=>{
+  const opts=seed(t), original=version(opts.filename), saved=rowHashes(opts.filename);
+  const look=html=>previewChange({...opts,presentationOnly:true,candidate:{...original,html}});
+  assert.throws(()=>look(original.html),/NO_PRESENTATION_CHANGE/);
+  assert.throws(()=>previewChange({...opts,presentationOnly:true}),/PRESENTATION_CONFLICT/);
+  assert.throws(()=>previewChange({...opts,presentationOnly:true,candidate:{...original,html:'new',verification:{aligned:true}}}),/PRESENTATION_CONFLICT/);
+  using first=look('<html>one</html>');
+  assert.deepEqual(first.changes,[]);
+  const k=openKernel(original.contract,{filename:first.filename});
+  assert.equal(k.command('create',alice,{qty:1}).status,'ok');
+  k.close();
+  first.discard();assert.deepEqual(version(opts.filename),original);
+  using a=look('<html>two</html>');using stale=look('<html>other</html>');
+  const accepted=a.adopt('style2');assert.deepEqual(accepted,a.adopt('style2'));
+  assert.throws(()=>stale.adopt('concurrent'),/STALE_BASE/);
+  assert.equal(accepted.number,1);assert.equal(accepted.html,'<html>two</html>');
+  assert.deepEqual(accepted.appearances,['style2']);
+  assert.equal(accepted.request,original.request);
+  assert.deepEqual(accepted.contract,original.contract);
+  assert.deepEqual(rowHashes(opts.filename),saved);
+  using b=look('<html>three</html>');assert.throws(()=>b.adopt('style2'),/REQUEST_CONFLICT/);
+  assert.deepEqual(b.adopt('style3').appearances,['style2','style3']);
+  using upgrade=previewChange(opts);
+  assert.throws(()=>upgrade.adopt('style3'),/REQUEST_CONFLICT/);
+  assert.equal(upgrade.adopt('biz').number,2);
+  assert.equal(version(opts.filename,1).html,'<html>three</html>');
+  assert.equal(version(opts.filename).html,opts.candidate.html);
+  using db=new DatabaseSync(opts.filename,{readOnly:true});
+  const row=db.prepare('SELECT spec FROM _versions WHERE number=1').get();
+  assert.equal(JSON.parse(row.spec).html,original.html);
+});
+
+test('only real rule changes refresh a rule summary; unmarked guard-only views can still be reused',()=>{
+  const old=before(), marked={...old,html:'<section data-aisep-rule="limit">Maximum 6</section>'};
+  const revised=before();
+  revised.contract.sources[0].text+=' Better wording';
+  assert.equal(needsUi(marked,revised),false);
+  revised.contract.commands[0].guard=false;
+  assert.equal(needsUi(old,revised),false);
+  assert.equal(needsUi(marked,revised),true);
+  assert.equal(needsUi({...old,html:'<p data-aisep-rule>Rule</p>'},revised),true);
 });

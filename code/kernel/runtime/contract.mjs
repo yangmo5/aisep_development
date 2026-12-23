@@ -1,34 +1,36 @@
 import schema from './contract.schema.json' with { type: 'json' };
 import { compileExpression, fieldType, systemFields } from './expression.mjs';
 
-function requireAt(ok, path) {
-  if (!ok) throw Object.assign(new TypeError(`Invalid contract at ${path}`), { code: 'CONTRACT', path });
+function requireAt(ok, path, reason = '声明不合法，请核对该路径的字段、类型和引用。') {
+  if (!ok) throw Object.assign(new TypeError(`Invalid contract at ${path}`), { code: 'CONTRACT', path, diagnostic:{ path, reason } });
 }
 
 // Exactly the vocabulary in contract.schema.json. Cross-references are bound separately.
 function shape(spec, value, path) {
   if (spec.$ref) return shape(schema.$defs[spec.$ref.slice(8)], value, path);
-  if ('const' in spec) requireAt(value === spec.const, path);
-  if (spec.enum) requireAt(spec.enum.includes(value), path);
+  if ('const' in spec) requireAt(value === spec.const, path, `需要固定值 ${spec.const}。`);
+  if (spec.enum) requireAt(spec.enum.includes(value), path, spec === schema.$defs.expr.prefixItems[0]
+    ? '需要已声明的前缀运算符，请检查是否多套了一层数组或使用了未知运算符。'
+    : `取值必须属于 ${spec.enum.join('、')}。`);
   if (!spec.type) return;
   const type = value === null ? 'null' : Array.isArray(value) ? 'array' : Number.isSafeInteger(value) ? 'integer' : typeof value;
-  requireAt([spec.type].flat().includes(type), path);
+  requireAt([spec.type].flat().includes(type), path, `需要 ${spec.type}，实际为 ${type}。`);
   if (spec.pattern) requireAt(new RegExp(spec.pattern, 'u').test(value), path);
   if ('minimum' in spec) requireAt(value >= spec.minimum, path);
   if (type === 'array') {
-    requireAt(value.length >= (spec.minItems ?? 0), path);
+    requireAt(value.length >= (spec.minItems ?? 0), path, `数组至少需要 ${spec.minItems} 项。`);
     if (spec.uniqueItems) requireAt(new Set(value).size === value.length, path);
     for (const [i, item] of value.entries()) shape(spec.prefixItems?.[i] ?? spec.items, item, `${path}[${i}]`);
   }
   if (type === 'object') {
-    for (const key of spec.required ?? []) requireAt(Object.hasOwn(value, key), `${path}.${key}`);
+    for (const key of spec.required ?? []) requireAt(Object.hasOwn(value, key), `${path}.${key}`, '缺少必填字段。');
     if (spec.oneOf) {
       const matches = spec.oneOf.filter(s => s.required.every(key => Object.hasOwn(value, key)));
       requireAt(matches.length === 1, path);
     }
     for (const [key, item] of Object.entries(value)) {
       const child = Object.hasOwn(spec.properties ?? {}, key) ? spec.properties[key] : spec.additionalProperties;
-      requireAt(child, `${path}.${key}`);
+      requireAt(child, `${path}.${key}`, '不允许额外字段。');
       shape(child, item, `${path}.${key}`);
     }
   }
@@ -54,13 +56,44 @@ export function validValue(field, value) {
   }
 }
 
+// Project only necessary integer limits. A branch or another record may
+// further restrict the operation. The original validation and guard still run.
+function inputBounds({ input, target, guard }) {
+  const ranges = new Map();
+  for (const { id, type, min, max } of input) {
+    if (type !== 'integer' || id === target?.by) continue;
+    ranges.set(id, { ...(min !== undefined && { min }), ...(max !== undefined && { max }) });
+  }
+  if (!ranges.size) return {};
+  function visit(term) {
+    if (!Array.isArray(term)) return;
+    let [op, field, value] = term;
+    if (op === 'and') return term.slice(1).forEach(visit);
+    if (Number.isSafeInteger(field)) {
+      [field, value] = [value, field];
+      op = { gt:'lt', gte:'lte', lt:'gt', lte:'gte', eq:'eq' }[op];
+    }
+    if (field?.[0] !== 'input' || !Number.isSafeInteger(value)) return;
+    const range = ranges.get(field[1]);
+    if (!range) return;
+    if (op === 'eq' || op === 'gte' || op === 'gt') range.min = Math.max(range.min ?? -Infinity, op === 'gt' ? value + 1 : value);
+    if (op === 'eq' || op === 'lte' || op === 'lt') range.max = Math.min(range.max ?? Infinity, op === 'lt' ? value - 1 : value);
+  }
+  visit(guard);
+  for (const [key, { min, max }] of ranges) {
+    if ((min ?? Number.MIN_SAFE_INTEGER) > (max ?? Number.MAX_SAFE_INTEGER)) ranges.set(key, {});
+  }
+  return { bounds: Object.fromEntries(ranges) };
+}
+
 function unique(items, path) {
   requireAt(new Set(items.map(item => item.id.toLowerCase())).size === items.length, path);
 }
 function expression(ast, scope, path, expected) {
   try {
-    return compileExpression(ast, scope, expected);
+    return compileExpression(ast, scope, expected, path);
   } catch (error) {
+    // Keep the public rule path stable. The correction receives the more precise diagnostic path.
     throw Object.assign(error, { path });
   }
 }
@@ -148,7 +181,8 @@ export function compileContract(contract) {
         const field = fields.find(f => f.id === key);
         requireAt(field, `${path}.${key}`);
         const value = expression(ast, scope, `${path}.${key}`);
-        requireAt(value.type === fieldType(field) || value.type === 'attr' || (value.type === 'null' && !field.required), `${path}.${key}`);
+        requireAt(value.type === fieldType(field) || value.type === 'attr' || (value.type === 'null' && !field.required), `${path}.${key}`,
+          `赋值需要 ${fieldType(field)}，实际为 ${value.type}。`);
         return [key, value.read];
       });
       return { ...effect, set };
@@ -158,7 +192,7 @@ export function compileContract(contract) {
     const written = [...new Set(c.modifies.map(key => key.split('.')[0]))];
     const after = { ...scope, row: target?.entity ?? effects?.at(-1).entity ?? (written.length === 1 ? written[0] : undefined) };
     const ensures = c.ensures.map((ast, i) => expression(ast, after, `${id}.ensures[${i}]`, 'boolean').read);
-    return { ...c, effects, guard, ensures };
+    return { ...c, effects, guard, ensures, ...inputBounds(c) };
   }
   return {
     entities, commands: commands.map(bindCommand), queries: queries.map(bindQuery),

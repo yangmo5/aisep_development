@@ -1,5 +1,5 @@
 import { compileContract, validValue } from './contract.mjs';
-import { compileExpression, fieldType } from './expression.mjs';
+import { compileExpression, fieldType, systemFields, timeKey } from './expression.mjs';
 import { loadExterns, runExtern } from './extern.mjs';
 import { openStorage } from './storage.mjs';
 
@@ -30,10 +30,14 @@ function inputs(op, raw) {
     return [f.id, value];
   }));
 }
-function compare(order, tieBreak = true) {
+function compare(query, entities, tieBreak = true) {
+  const fields = [...entities.find(e => e.id === query.entity).fields, ...systemFields];
+  const keys = (query.order ?? []).map(({ field, direction }) => ({
+    field, direction, time: fields.find(f => f.id === field).type === 'time',
+  }));
   return (a, b) => {
-    for (const { field, direction } of order) {
-      const x = a[field], y = b[field];
+    for (const { field, direction, time } of keys) {
+      const x = time ? timeKey(a[field]) : a[field], y = time ? timeKey(b[field]) : b[field];
       if (x === y) continue;
       return (x === null || (y !== null && x < y) ? -1 : 1) * (direction === 'asc' ? 1 : -1);
     }
@@ -52,11 +56,10 @@ function record(value) {
 }
 
 // Match against the original rows, never return data supplied by the algorithm.
-function selectedRows(q, visible, result) {
+function selectedRows(q, visible, result, ordered) {
   requireResult(Array.isArray(result) && result.length <= visible.length, q);
   const byId = new Map(visible.map(r => [r._id, r]));
   const ids = Number.isSafeInteger(result[0]);
-  const ordered = compare(q.order ?? [], false);
   const selected = [];
   for (const item of result) {
     let row;
@@ -113,7 +116,7 @@ function candidateGuard(ast, missing, scope) {
   };
 }
 
-export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, now = () => new Date().toISOString() } = {}) {
+export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, inspect = false, now = () => new Date().toISOString() } = {}) {
   const contract = structuredClone(raw);
   const { entities, commands, queries, invariants } = compileContract(contract);
   const sources = loadExterns([...commands, ...queries], externDir);
@@ -149,10 +152,10 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     let rows = ctx.state[q.entity].filter(row => (q.impl || id === undefined || row._id === id) && q.where({ ...ctx, row }));
     if (q.impl) {
       const result = invoke(q, ctx, { [q.id]: rows.map(r => project(q, r)) });
-      rows = selectedRows(q, rows, result);
+      rows = selectedRows(q, rows, result, compare(q, entities, false));
       // Apply detail after selection, before limit. A filtered row stays filtered.
       if (id !== undefined) rows = rows.filter(row => row._id === id);
-    } else if (q.order) rows.sort(compare(q.order));
+    } else if (q.order) rows.sort(compare(q, entities));
     return rows;
   }
   function visibleRows(q, ctx, id) {
@@ -165,6 +168,20 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
       if (id !== undefined) typeCheck(Number.isSafeInteger(id) && id > 0, ruleId);
       const ctx = context(q, actor, rawInput);
       return { status: 'ok', rows: visibleRows(q, ctx, id).map(row => project(q, row)) };
+    }));
+  }
+  // Trial comparison only. A detail lookup applies selection before the page
+  // limit. Reuse that exact selection once, exposing no unprojected keys.
+  function readableIds(ruleId, actor) {
+    return attempt(ruleId, () => store.transaction(() => {
+      const q = queries.find(r => r.id === ruleId);
+      if (!q) deny('UNKNOWN', ruleId, 'invalid');
+      if (!authorized(q, actor)) deny('ROLE', ruleId);
+      if (q.input.some(f => f.required && !('default' in f))) return { status:'unmeasured', reason:'filter' };
+      const rows = matchingRows(q, context(q, actor, {}));
+      if (q.input.length) return { status:'unmeasured', reason:'filter' };
+      if (!q.fields.includes('_id')) return { status:'unmeasured', reason:'projection' };
+      return { status:'ok', ids:rows.map(row => row._id) };
     }));
   }
   function relatedContext(q, ctx) {
@@ -266,26 +283,44 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     const selections = new Map();
     const allowed = op => authorized(op, actor) && (!op.impl || sources.has(op.impl.extern));
     const projected = commands.filter(allowed).map(op => {
-      const { id, input, target } = op;
-      const missing = new Set(input.filter(f => f.id !== target?.by && f.required && !('default' in f)).map(f => f.id));
-      if (missing.size && !target) return { id, input, availability: 'needs-input' };
-      const known = missing.size ? { ...op, input: input.filter(f => !missing.has(f.id)) } : op;
-      const guard = missing.size ? candidateGuard(contract.commands.find(c => c.id === id).guard, missing,
-        { entities, roles: contract.roles, input, row: target.entity }) : op.guard;
-      const can = row => attempt(id, () => {
-        const args = inputs(known, target ? { [target.by]: row._id } : {});
-        const ctx = { ...scope, input: args };
-        if (target && !visibleTarget(target.entity, ctx, row, selections)) return false;
-        return guard({ ...ctx, row }) !== false;
-      }) === true;
-      if (!target) return { id, input, availability: can() ? 'available' : 'unavailable' };
-      const ids = [];
+      const { id, input, target, bounds } = op;
+      const form = bounds ? { id, input, bounds } : { id, input };
+      // Any form input other than the row key can be changed, including an
+      // optional value or a prefilled default. A bad default is not a denial.
+      const editable = input.filter(f => f.id !== target?.by);
+      const unknown = new Set(editable.map(f => f.id));
+      const required = editable.some(f => f.required && !('default' in f));
+      const known = required ? { ...op, input: input.filter(f => !f.required || 'default' in f || f.id === target?.by) } : op;
+      const guard = unknown.size ? candidateGuard(contract.commands.find(c => c.id === id).guard, unknown,
+        { entities, roles: contract.roles, input, row: target?.entity }) : op.guard;
+      const readiness = row => {
+        const result = attempt(id, () => {
+          const args = inputs(known, target ? { [target.by]: row._id } : {});
+          const ctx = { ...scope, input: args, row };
+          if (target && !visibleTarget(target.entity, ctx, row, selections)) return 'unavailable';
+          const possible = guard(ctx);
+          if (possible === false) return 'unavailable';
+          // The same editable default may work for one visible row and fail
+          // for a different row. Submission still evaluates all constraints.
+          const fill = required || (possible === undefined && attempt(id, () => op.guard(ctx)) !== true);
+          return fill ? 'needs-input' : 'available';
+        });
+        return typeof result === 'string' ? result : 'unavailable';
+      };
+      if (!target) return { ...form, availability: readiness() };
+      const ids = [], needsInputIds = [];
       for (const row of scope.state[target.entity]) {
-        if ((!selected || selected.has(row._id)) && can(row)) ids.push(row._id);
+        if (selected && !selected.has(row._id)) continue;
+        const status = readiness(row);
+        if (status === 'unavailable') continue;
+        ids.push(row._id);
+        if (status === 'needs-input') needsInputIds.push(row._id);
       }
-      return { id, input, ids, availability: missing.size ? 'needs-input' : ids.length ? 'select-record' : 'unavailable' };
+      const mixed = needsInputIds.length > 0 && needsInputIds.length < ids.length;
+      return { ...form, ids, ...(mixed && { needsInputIds }),
+        availability: !ids.length ? 'unavailable' : needsInputIds.length ? 'needs-input' : 'select-record' };
     });
     return structuredClone({ commands: projected, queries: queries.filter(allowed).map(({ id, input }) => ({ id, input })) });
   }
-  return { command, query, caps, close: store.close, [Symbol.dispose]: store.close };
+  return { command, query, caps, ...(inspect && {readableIds}), ...(scenario && {stateDigest:store.stateDigest}), close: store.close, [Symbol.dispose]: store.close };
 }

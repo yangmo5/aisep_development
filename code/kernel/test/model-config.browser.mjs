@@ -59,7 +59,7 @@ for (const scenario of ['normal', 'transport failure', 'reflected settings']) {
       assert.equal(report.stop, 'BINDING_INVALID');
       assert.equal(usage.length, 5);
       const json = ['json_object', undefined, 32768];
-      assert.deepEqual(formats, [json, json, json, [undefined, 'low', 32768], json]);
+      assert.deepEqual(formats, [json, json, json, [undefined, 'high', 32768], json]);
       for (const [index, call] of usage.entries()) {
         assert.ok(call.output);
         assert.equal(read(join(out, call.output), 'utf8'), replies[index]);

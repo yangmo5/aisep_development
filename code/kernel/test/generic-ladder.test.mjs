@@ -162,3 +162,20 @@ test('only identities with read checks require read access on an external topic'
   await apply(level.checks);
   await assert.rejects(apply([...level.checks,{by:'a',detail:'one',visible:false}]),{code:'BINDING_INVALID'});
 });
+
+test('an explicit visibility assertion cannot pass by comparing unmeasured reads to empty arrays',async t=>{
+  const {beginChange}=await import('../ladder/change-checks.mjs');
+  const dir=dirname(tempFile(t)), binding=await bindTo();
+  const prior={dir,level,contract,binding,saved:new Map()};
+  assert.equal(verify(prior).passed,18);
+  const next=structuredClone(contract);
+  next.queries[0].input=[{id:'n',type:'integer',required:true}];
+  const stage={id:'L1',actors:level.actors,checks:[{preview:'V1',select:'one'},{impact:{a:[],b:[],x:[]}},{adopt:'V2'}]};
+  const folder=join(dir,'change');mkdirSync(folder);
+  const change=beginChange({dir:folder,level:stage,prior});
+  const context={dir:folder,level:stage,contract:next,binding,saved:new Map()};
+  assert.deepEqual(change.verify(context),{passed:1,total:3});
+  assert.equal(context.version,1);
+  const result=JSON.parse(readFileSync(join(folder,'checks.json')));
+  assert.match(result.at(-1).error,/VISIBILITY_UNMEASURED/u);
+});

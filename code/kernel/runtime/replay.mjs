@@ -22,8 +22,11 @@ export function replay(contract, scenarios = contract.scenarios, { now, externDi
   const results = scenarios.map(scenario => {
     using kernel = openKernel(spec, { now, externDir, scenarioId: scenario.id });
     const steps = scenario.steps.map(({ actor, command, query, id, input, expect }) => {
+      const before=command && expect.status!=='ok' ? kernel.stateDigest() : undefined;
       const actual = command ? kernel.command(command, actor, input) : kernel.query(query, actor, input, { id });
-      return { expected: structuredClone(expect), actual, passed: isDeepStrictEqual(actual, expect) };
+      const unchanged=before===undefined ? undefined : kernel.stateDigest()===before;
+      return { expected: structuredClone(expect), actual, passed: unchanged!==false && isDeepStrictEqual(actual, expect),
+        ...(before!==undefined && {unchanged}) };
     });
     return { id: scenario.id, steps, passed: steps.every(s => s.passed) };
   });

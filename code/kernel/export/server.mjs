@@ -1,11 +1,13 @@
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { queryArgs, send } from '../ui/protocol.mjs';
 import { authenticate } from './accounts.mjs';
 import { initialize, filename, contract } from './local.mjs';
 import { openWorkers } from './worker.mjs';
 import { signIn, home, noAccess } from './pages.mjs';
+import { recordReleaseCheck, releaseCheckBasis } from './release-record.mjs';
 
 const maxBytes = 64 * 1024;
 const lifetime = 8 * 60 * 60 * 1000;
@@ -97,7 +99,15 @@ export async function start({ port=4390, file=filename, scenarioId, expectation 
 
 if (import.meta.main) {
   const {values} = parseArgs({ options:{port:{type:'string',default:'4390'}} });
-  const app = await start({port:Number(values.port)});
-  console.log(app.url);
-  for (const event of ['SIGINT','SIGTERM']) process.once(event,()=>app.close());
+  const directory = fileURLToPath(new URL('..', import.meta.url));
+  const basis = releaseCheckBasis(directory);
+  try {
+    const app = await start({port:Number(values.port)});
+    recordReleaseCheck(directory, basis, 'startup', { passed:true });
+    console.log(app.url);
+    for (const event of ['SIGINT','SIGTERM']) process.once(event,()=>app.close());
+  } catch (error) {
+    recordReleaseCheck(directory, basis, 'startup', { passed:false, code:'START_FAILED' });
+    throw error;
+  }
 }

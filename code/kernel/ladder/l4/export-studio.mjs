@@ -6,7 +6,9 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../../../agent-v1/server/index.mjs';
 import { digest } from '../../runtime/storage.mjs';
+import { aimAt } from '../browser.mjs';
 import { rowHashes } from '../../row-hashes.mjs';
+import { archivePlanForCurrentSources, archiveSourceMap, sameSourcePayload } from './archive-source-map.mjs';
 
 const [dataRoot, out] = process.argv.slice(2);
 const read = path => readFileSync(new URL(path,import.meta.url),'utf8');
@@ -17,7 +19,13 @@ const entries = dir => readFileSync(join(dir,'usage.jsonl'),'utf8').trim().split
 const queue = entries(k6);
 const checks = entries(k9).filter(c=>c.stage==='expectation' && c.level!=='L5');
 const source = JSON.parse(readFileSync(join(k6,'raw/08.txt')));
-const report = { mode:'K6 live-2 + K9 independent-2 archive', modelCalls:0, automaticConfirmation:true, versions:[], previewDisabled:[] };
+const parts = levels[0].answer.split(/(?<=，)/u);
+const questions = JSON.parse(readFileSync(join(k6,queue[0].output))).decisions;
+assert.equal(questions.length,parts.length);
+const pairs = questions.map(({text},i)=>({question:text,answer:parts[i]}));
+const report = { mode:'K6 live-2 + K9 independent-2 archive', modelCalls:0, automaticConfirmation:true,
+  versions:[], previewDisabled:[], archiveSourceAdaptations:[] };
+
 let calls = 0, archived = 0, checked = 0;
 const replies = [];
 const app = createApp({ dataRoot, engine:'v2', newTrialBackend:'kernel', loadEnv:false, port:0,
@@ -25,11 +33,26 @@ const app = createApp({ dataRoot, engine:'v2', newTrialBackend:'kernel', loadEnv
     const input=JSON.parse(turns[1].content);
     const next=input.sources ? checks[checked++] : queue[archived++];
     assert.ok(next,'unexpected generation');
-    if (input.sources) assert.deepEqual(input,JSON.parse(readFileSync(join(k9,next.level,'expectation-input.json'))));
+    let content;
+    if (input.sources) {
+      const archivedInput=JSON.parse(readFileSync(join(k9,next.level,'expectation-input.json')));
+      if (sameSourcePayload(input, archivedInput)) content=undefined;
+      else {
+        const actualRest=structuredClone(input), archivedRest=structuredClone(archivedInput);
+        delete actualRest.sources; delete archivedRest.sources;
+        const sourceMap=archiveSourceMap(input.sources, archivedInput.sources, pairs);
+        if (!sourceMap || !sameSourcePayload(actualRest, archivedRest)) assert.deepEqual(input, archivedInput);
+        report.archiveSourceAdaptations.push({level:next.level, currentSources:input.sources.length,
+          archivedSources:archivedInput.sources.length,
+          mapping:Object.fromEntries([...sourceMap].map(([id,indexes])=>[id,indexes.map(i=>input.sources[i].id)]))});
+        const path=join(next.dir,next.output);
+        content=archivePlanForCurrentSources(readFileSync(path,'utf8'), sourceMap, input.sources);
+      }
+    }
     const path=join(next.dir,next.output);
     replies.push(relative(out,path).replaceAll('\\','/'));
     calls++;
-    return {content:readFileSync(path,'utf8'),finishReason:next.finish,usage:{total_tokens:next.tokens}};
+    return {content:content ?? readFileSync(path,'utf8'),finishReason:next.finish,usage:{total_tokens:next.tokens}};
   }} });
 const {chromium} = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || (process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined)});
@@ -54,7 +77,8 @@ const call = async trigger=>{
 };
 async function post(text) {
   await frame.locator('input[name=content]').fill(text);
-  await frame.getByRole('button',{name:/发布/}).first().click();
+  const submit = await aimAt(frame.getByRole('button',{name:/发布/}).first());
+  await submit.click();
   await row(text).waitFor();
 }
 try {
@@ -65,7 +89,6 @@ try {
   const card=page.locator('.studio-clarification:visible');
   await card.waitFor();
   assert.ok(await open.isDisabled());
-  const parts = levels[0].answer.split(/(?<=，)/u);
   for (const [i,part] of parts.entries()) {
     const field=card.locator('fieldset:visible');
     await field.locator('[data-option-id="__other__"]').check();
@@ -113,12 +136,28 @@ try {
   };
   await open.click();
   const review=control('export-review');
+  const business=review.getByRole('region',{name:'项目理解 · V4'});
+  const engineering=review.locator('.kernel-export-engineering');
+  await business.getByRole('heading',{name:'项目理解 · V4'}).waitFor();
+  await review.getByRole('heading',{name:'导出内容'}).waitFor();
+  assert.equal(await engineering.evaluate(details=>details.open),false);
+  assert.equal(await engineering.locator('code').isVisible(),false);
+  const byRole=business.locator('.kernel-roles > details');
+  assert.equal(await byRole.evaluate(details=>details.open),false);
+  assert.equal(await review.locator('table').isVisible(),false);
+  const rules=business.locator('.kernel-other:has(.kernel-roles)');
+  if (await rules.count()) await rules.locator(':scope > summary').click();
+  await byRole.locator('summary').click();
   await review.locator('table').waitFor();
+  await engineering.locator('summary').click();
+  await engineering.locator('code').waitFor();
   assert.ok((await review.innerText()).includes(digest(source)));
   assert.match(await review.innerText(),/V4/);
   assert.ok(!existsSync(exportsDir)); log('review');
   await shot('review');
   await review.getByRole('button',{name:'返回原型'}).click();
+  await review.waitFor({state:'hidden'});
+  assert.ok(await open.evaluate(el=>el.ownerDocument.activeElement===el));
   await row('仅存于试用库的独立样本').waitFor();
   assert.ok(!existsSync(exportsDir)); log('return');
   await open.press('Enter');

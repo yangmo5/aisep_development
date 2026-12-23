@@ -32,7 +32,7 @@ export function simulation(transform = value => value) {
       value = { roles: [{a:'guest', b:'guest'}, {a:'student',b:'student',x:'outside'},
         {a:'student',b:'student',t:'teacher'}][Math.min(index, 2)], actions: { 发布:{id:'publish',input:'body'},
           ...(index === 1 && { 删除:{id:'remove',input:'id'} }), ...(index >= 2 && { 通过:{id:'approve',input:'id'} }) },
-        query: {id:'browse',field:'body'}, topics: index ? [] : ['谁能发','谁能看'], button: '提交' };
+        query: {id:'browse',field:'body'}, topics: index ? [] : [question.text,question.text], button: '提交' };
       index++;
     } else if (stage === 'ui') value = page;
     else if (stage === 'expectation') value = exampleExpectations(data);

@@ -7,7 +7,8 @@ import { actionAvailabilityGuidance } from '../gen/action-availability.mjs';
 import { version } from '../gen/change.mjs';
 import { pollFixture, readFixture, warehouseFixture } from './action-availability-fixtures.mjs';
 
-const openingArchive = '../../../proposal/evidence/2026-12-23-intent-ui/studio/poll-slots/receipt.json';
+// Only the three question texts, candidate options, and reasons from studio/poll-slots/receipt.json.
+const pollQuestions = 'fixtures/action-availability/poll-questions.json';
 export const sha = value => createHash('sha256').update(value).digest('hex');
 export const loadJson = path => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -15,9 +16,7 @@ export function replayInput(name, { lookup = true } = {}) {
   const ballot = name === 'poll';
   const fixture = ballot ? pollFixture({ lookup }) : warehouseFixture();
   const [original, ...answers] = fixture.contract.sources.map(source => source.text);
-  const decisions = ballot ? JSON.parse(readFixture(openingArchive)).card.questions.map(question => ({
-    text: question.text, options: question.options, reason: question.recommendation.reason,
-  })) : [];
+  const decisions = ballot ? JSON.parse(readFixture(pollQuestions)) : [];
   return { fixture, original, answers, decisions,
     html: readFixture(`fixtures/action-availability-${ballot ? 'poll' : 'stock'}.html`) };
 }

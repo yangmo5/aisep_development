@@ -12,17 +12,14 @@ import { trialPeople } from '../src/trial-people.mjs'
 import { startTrial } from '../../kernel/gen/change.mjs'
 import { verifyExpectations } from '../../kernel/gen/expectation.mjs'
 import { openKernel } from '../../kernel/runtime/runtime.mjs'
-import { evidenceFile } from './studio-evidence.mjs'
+import { expenseChecks as checks, expenseDesign as design, expenseLabels as labels, expenseTurns } from './fixtures/record-replay/expense.mjs'
 
 const studio = resolve(import.meta.dirname, '..')
-const archive = evidenceFile('2026-12-23-intent-ui/studio/expense/requests/')
-const intakeId = '2ff8f1c8-e473-4167-ae26-920b97c27c4c'
-const installedId = '97b82c3a-bf2c-469c-b4ff-b006c5e6f815'
+const expense = new URL('../../kernel/test/fixtures/preview-replay/expense/', import.meta.url)
 const output = process.env.AISEP_NAVIGATION_EVIDENCE
 const noteArchive = process.env.AISEP_CONVERSATION_ARCHIVE
-let browser, fixture, originalTurns
+let browser, fixture
 const assets = new Map()
-const json = async (path) => JSON.parse(await readFile(new URL(path, archive), 'utf8'))
 
 before(async () => {
   const entry = await readFile(join(studio, 'index.html'), 'utf8')
@@ -34,17 +31,13 @@ before(async () => {
   assets.set('/', { type: 'text/html; charset=utf-8', source: entry
     .replace('</head>', '<link rel="stylesheet" href="/assets/main.css"></head>')
     .replace('/src/main.jsx', '/assets/main.js') })
-  const snapshot = `${installedId}/snapshot/`
-  const [contract, labels, design, summary, html, rawChecks] = await Promise.all([
-    ...['contract', 'labels', 'design', 'verification'].map((part) => json(snapshot + part + '.json')),
-    readFile(new URL(`${installedId}/generation/ui/index.html`, archive), 'utf8'),
-    readFile(new URL(`${installedId}/model/f2a6bbd1-ef1a-4929-80ea-c22ccb639e87/raw/04.txt`, archive), 'utf8'),
+  const [contractJson, html] = await Promise.all([
+    readFile(new URL('contract.json', expense), 'utf8'),
+    readFile(new URL('index.html', expense), 'utf8'),
   ])
-  const checks = JSON.parse(rawChecks.replace(/^\s*```(?:json)?\s*|\s*```\s*$/gu, ''))
-  assert.equal(checks.scenarios.length, summary.total)
-  assert.equal(summary.passed, summary.total)
-  originalTurns = await Promise.all([intakeId, installedId].map((id) => json(`${id}/turn.json`)))
-  const [intake, installed] = originalTurns
+  const contract = JSON.parse(contractJson)
+  assert.equal(checks.scenarios.length, 5)
+  const [intake, installed] = expenseTurns
   const sources = [{ text: intake.text }, ...intake.result.intake.questions.flatMap((question) => [
     { text: question.text, options: question.options.map((option) => option.text) },
     { text: installed.answers.find((answer) => answer.questionId === question.id).text },
@@ -59,7 +52,9 @@ before(async () => {
       revise: (failure) => assert.fail(JSON.stringify(failure.disagreements)),
     })
     assert.equal(verification.aligned, true)
-    assert.equal(verification.passedIds.length, summary.total)
+    assert.deepEqual(verification.passedIds, [
+      'threshold_200', 'min_and_zero', 'type_validation', 'role_permissions', 'multi_manager_flow',
+    ])
     fixture = { contract, labels, design, verification, html, checks }
   } finally {
     await rm(verifyDir, { recursive: true, force: true })
@@ -145,7 +140,7 @@ async function isolate(t, pageOptions) {
     const file = join(root, 'working.sqlite')
     openKernel(fixture.contract, { filename: file }).close()
     startTrial(file, fixture)
-    await writeFile(join(root, 'conversation.json'), JSON.stringify({ turns: originalTurns, authoring: 'rdl' }))
+    await writeFile(join(root, 'conversation.json'), JSON.stringify({ turns: expenseTurns, authoring: 'rdl' }))
     return view
   }
   async function visit(project) {

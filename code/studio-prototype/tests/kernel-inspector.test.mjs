@@ -7,7 +7,6 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { transformSync } from 'esbuild'
 import { inspectKernel } from '../src/kernel-inspector.mjs'
-import { evidenceFile } from './studio-evidence.mjs'
 
 const hooks = registerHooks({
   load(url, ctx, next) {
@@ -1135,10 +1134,8 @@ test('the pending card exposes structured evidence in both languages without tur
 })
 
 test('source wording, AI inference and a submitted card answer remain distinct', () => {
-  const intake = JSON.parse(readFileSync(evidenceFile('2026-12-23-intent-ui/outcome-review/live/19/intake.json'), 'utf8'))
-  const original = JSON.parse(readFileSync(evidenceFile('2026-12-23-intent-ui/outcome-review/live/19/input-1.json'), 'utf8')).data.text
-  const given = intake.understanding.choices.find((item) => item.disposition === 'given')
-  const asked = intake.understanding.choices.find((item) => item.disposition === 'asked')
+  // Synthetic review case 19. Keep the literal request and recreate the two choice states.
+  const original = '美术教室有几台窑，学员要排队预约烧作品，一炉有时候可以拼。'
   const props = {
     text: original,
     understanding: {
@@ -1146,8 +1143,8 @@ test('source wording, AI inference and a submitted card answer remain distinct',
       inferences: [],
       concepts: [],
       choices: [
-        given,
-        { ...asked, question: 2, status: 'answered' },
+        { text: '提交预约先进入队列，再由安排者确定炉次。', disposition: 'given', quote: '学员要排队预约烧作品' },
+        { text: '排队顺序能否按窑况调整？', disposition: 'asked', question: 2, status: 'answered' },
       ],
     },
     knowledge: [],

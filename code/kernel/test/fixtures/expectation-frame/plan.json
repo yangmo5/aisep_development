@@ -1,0 +1,95 @@
+{
+  "actors": {
+    "m1": { "roles": ["maker"] },
+    "m2": { "roles": ["maker"] }
+  },
+  "scenarios": [
+    {
+      "id": "firstCalculation",
+      "sources": ["s1"],
+      "actor": "m1",
+      "steps": [
+        { "query": "latestResult", "expect": { "rows": [] } },
+        {
+          "command": "calculate",
+          "input": { "widthCm": 20, "heightCm": 31, "frameCount": 1 },
+          "expect": { "id": 1 }
+        },
+        {
+          "query": "latestResult",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "widthCm": 20,
+                "heightCm": 31,
+                "frameCount": 1,
+                "totalCm": 102,
+                "totalMeters": "1.02"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "peerReadsLatest",
+      "sources": ["s1"],
+      "actor": "m1",
+      "steps": [
+        {
+          "command": "calculate",
+          "input": { "widthCm": 10, "heightCm": 12, "frameCount": 3 },
+          "expect": { "id": 1 }
+        },
+        {
+          "actor": "m2",
+          "query": "latestResult",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "widthCm": 10,
+                "heightCm": 12,
+                "frameCount": 3,
+                "totalCm": 132,
+                "totalMeters": "1.32"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "typeRejections",
+      "sources": ["s1"],
+      "actor": "m1",
+      "steps": [
+        {
+          "command": "calculate",
+          "input": { "heightCm": 31, "frameCount": 1 },
+          "expect": { "reject": "TYPE" }
+        },
+        { "query": "latestResult", "expect": { "rows": [] } },
+        {
+          "command": "calculate",
+          "input": { "widthCm": 20, "frameCount": 1 },
+          "expect": { "reject": "TYPE" }
+        },
+        { "query": "latestResult", "expect": { "rows": [] } },
+        {
+          "command": "calculate",
+          "input": { "widthCm": 20, "heightCm": 31 },
+          "expect": { "reject": "TYPE" }
+        },
+        { "query": "latestResult", "expect": { "rows": [] } },
+        {
+          "command": "calculate",
+          "input": { "widthCm": "20", "heightCm": 31, "frameCount": 1 },
+          "expect": { "reject": "TYPE" }
+        },
+        { "query": "latestResult", "expect": { "rows": [] } }
+      ]
+    }
+  ]
+}

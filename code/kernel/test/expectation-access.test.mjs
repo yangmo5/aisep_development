@@ -551,19 +551,21 @@ test('the creator of a renamed calculated entry comes from its entity and row, n
   assert.deepEqual(result.verification.accessScope.creators, [{ id: 2, creator: { id: 'm1', roles: ['maker'] } }]);
 });
 
-test('the real archived frame contract keeps its original creator filter', async t => {
-  const root = new URL('../../../proposal/evidence/2026-12-23-intent-ui/studio/frame/requests/ad77edf9-acdc-4a92-b61b-ed6b609f24ed/', import.meta.url);
-  const load = relative => JSON.parse(readFileSync(new URL(relative, root), 'utf8'));
-  const candidate = load('generation/contract-before-alignment.json');
-  const revised = load('generation/contract.json');
-  const plan = JSON.parse(readFileSync(new URL('model/808accbd-2f7f-4327-a7ea-d879040792e7/raw/04.txt', root), 'utf8'));
+// Source: the archived frame case's raw/03.txt, raw/04.txt and raw/06.txt.
+// Keep only its business semantics, inputs, expected results and shared calculation.
+test('the synthesized frame contract keeps its original creator filter', async t => {
+  const fixture = new URL('./fixtures/expectation-frame/', import.meta.url);
+  const load = relative => JSON.parse(readFileSync(new URL(relative, fixture), 'utf8'));
+  const candidate = load('contract.json');
+  const revised = structuredClone(candidate);
+  revised.queries[0].where = true;
+  const plan = load('plan.json');
   const dir = dirname(tempFile(t));
-  const raw03 = JSON.parse(readFileSync(new URL('model/808accbd-2f7f-4327-a7ea-d879040792e7/raw/03.txt', root), 'utf8'));
-  const raw06 = JSON.parse(readFileSync(new URL('model/808accbd-2f7f-4327-a7ea-d879040792e7/raw/06.txt', root), 'utf8'));
-  assert.equal(raw03.extern.computeTotal, raw06.extern.computeTotal);
   const externDir = join(dir, 'extern');
   mkdirSync(externDir);
-  writeFileSync(join(externDir, 'computeTotal.mjs'), raw03.extern.computeTotal);
+  const computeTotal = readFileSync(new URL('computeTotal.mjs', fixture), 'utf8');
+  writeFileSync(join(externDir, 'computeTotal.mjs'), computeTotal);
+  assert.equal(candidate.commands[0].impl.extern, revised.commands[0].impl.extern);
   const result = await verifyExpectations({
     dir, candidate: { contract: candidate, externDir },
     sources: candidate.sources.map(({ text }) => ({ text })),

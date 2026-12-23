@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import { dirname } from 'node:path';
 import test from 'node:test';
 import { preserveBusiness } from '../../agent-v1/server/core/kernel-preservation.mjs';
-import { feedback, feedbackReplies } from '../../../proposal/evidence/2026-12-23-workspace/continuity/cases.mjs';
 import { verifyExpectations } from '../gen/expectation.mjs';
 import { replay, testContract } from '../runtime/replay.mjs';
 import { tempFile } from './database.mjs';
+import { feedback, feedbackReplies } from './fixtures/preview-replay/directed-feedback.mjs';
 
 async function verified(t, { initial = false, widened = false, projectCategory = true } = {}) {
-  const [raw, reply] = feedbackReplies({ initial, widened });
-  const { refreshUi, ...contract } = raw;
+  const [contract, reply] = feedbackReplies({ initial, widened });
   function hideCategory(scenarios) {
     for (const { steps } of scenarios) for (const step of steps) {
       for (const row of step.expect.rows ?? []) delete row.category;

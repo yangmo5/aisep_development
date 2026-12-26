@@ -14,7 +14,15 @@ export const previewBasis = spec => spec && digest({ number:spec.number, request
 export function netPreview(base, proposed) {
   const presentationOnly = diffRules(base, proposed).length === 0;
   const { number, request, appearances, ...business } = presentationOnly ? base : proposed;
-  return { presentationOnly, spec: { ...business, html: proposed.html } };
+  return {
+    presentationOnly,
+    spec: {
+      ...business,
+      html: proposed.html,
+      ...(proposed.presentation && { presentation: proposed.presentation }),
+      ...(proposed.stabilityReceipt && { stabilityReceipt: proposed.stabilityReceipt }),
+    },
+  };
 }
 
 export function createPreviewFiles(root, filename, actors, externDir) {

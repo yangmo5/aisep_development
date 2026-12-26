@@ -592,28 +592,26 @@ function ReleaseCheck({ kind, title, entry, t }) {
 const HANDOFF_TABS = ['HANDOFF.md', 'ACCEPTANCE.md', 'handoff-manifest.json', 'presentation.json', 'harness-receipt.json']
 
 function HarnessStrip({ harnesses = [], t }) {
-  if (!harnesses.length) return null
+  const dsh = harnesses.find((h) => h.id === 'deepseek-harness')
+  if (!dsh) return null
+  const tone = dsh.status === 'active' ? 'good' : 'warn'
+  const badge = dsh.status === 'active' ? t('已就绪', 'Active') : t('待配密钥', 'Ready')
   return <section className="kl-block" data-testid="harness-adapter-strip" style={{ marginBottom: 12 }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
-      <strong style={{ marginRight: 4 }}>{t('编码交付适配器', 'Coding Harness Adapters')}</strong>
-      {harnesses.map((h) => {
-        const tone = h.status === 'active' ? 'good' : h.status === 'ready' ? 'warn' : ''
-        const badge = h.status === 'active' ? t('就绪', 'Active') : h.status === 'ready' ? t('待配密钥', 'Ready') : t('已预留', 'Planned')
-        return <span key={h.id} title={h.description} style={{
-          display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 9px', borderRadius: 999,
-          border: h.status === 'planned' ? '1px dashed var(--border, #cbd5e1)' : '1px solid var(--border, #e2e8f0)',
-          background: h.status === 'active' ? '#f0fdf4' : 'var(--surface, #fff)',
-          opacity: h.status === 'planned' ? 0.72 : 1,
-        }}>
-          <span>{t(h.label, h.labelEn || h.label)}</span>
-          <Pill tone={tone}>{badge}</Pill>
-        </span>
-      })}
+      <strong style={{ marginRight: 4 }}>{t('编码交付引擎', 'Coding Harness')}</strong>
+      <span title={dsh.description} style={{
+        display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 999,
+        border: '1px solid var(--border, #e2e8f0)',
+        background: dsh.status === 'active' ? '#f0fdf4' : 'var(--surface, #fff)',
+      }}>
+        <span>DeepSeek Harness</span>
+        <Pill tone={tone}>{badge}</Pill>
+      </span>
     </div>
   </section>
 }
 
-function ReleaseRow({ item, revision, projectId, roles = [], runtime, onRefresh, t }) {
+function ReleaseRow({ item, revision, projectId, roles = [], runtime, onRefresh, defaultOpen = false, t }) {
   const relation = packageRelation(item, revision)
   const current = relation === 'exact'
   const labels = {
@@ -687,7 +685,7 @@ function ReleaseRow({ item, revision, projectId, roles = [], runtime, onRefresh,
     : t('轨道 A · 内核同构', 'Track A · Kernel Isomorphic')
 
   return <li data-release-id={item.id}>
-    <details open={current}>
+    <details open={defaultOpen}>
       <summary className="kl-package-row"><DisclosureTitle>
         <span className="kl-package-content">
           <span className="kl-package-heading">
@@ -797,8 +795,12 @@ function ReleaseRow({ item, revision, projectId, roles = [], runtime, onRefresh,
 function Releases({ listing, projectId, roles, onRefresh, t }) {
   const { releases, revision, runningReleases = {} } = listing
   const { exact, other } = deliveryPackages(releases, revision)
-  const releaseList = packages => <ul className="kl-rows">
-    {packages.map(item => <ReleaseRow key={item.id} {...{ item, revision, projectId, roles, runtime: runningReleases[item.id], onRefresh, t }} />)}
+  const latestExact = exact.slice(0, 1)
+  const olderExact = exact.slice(1)
+  const releaseList = (packages, openFirst = false) => <ul className="kl-rows">
+    {packages.map((item, idx) => (
+      <ReleaseRow key={item.id} {...{ item, revision, projectId, roles, runtime: runningReleases[item.id], onRefresh, defaultOpen: openFirst && idx === 0, t }} />
+    ))}
   </ul>
   return <section className="kl-block kl-packages">
     <h3><Package size={17} aria-hidden="true" />{t('实际导出包', 'Exported packages')}</h3>
@@ -809,11 +811,19 @@ function Releases({ listing, projectId, roles, onRefresh, t }) {
       {revision ? t('所选修订暂无匹配的本机导出包。', 'No local export matches this revision yet.')
         : t('项目尚无对应的已采用修订。', 'There is no adopted revision to match.')}
     </p>}
-    {!!exact.length && releaseList(exact)}
-    {!!other.length && <div className="kl-other-releases">
-      <h4>{t('其他导出记录', 'Other exports')}</h4>
-      {releaseList(other)}
-    </div>}
+    {!!latestExact.length && releaseList(latestExact, true)}
+    {!!olderExact.length && <details className="kl-other-releases" style={{ marginTop: 8 }}>
+      <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--muted, #64748b)' }}>
+        {t(`同版本历史导出（${olderExact.length} 份）`, `Earlier exports of this revision (${olderExact.length})`)}
+      </summary>
+      {releaseList(olderExact, false)}
+    </details>}
+    {!!other.length && <details className="kl-other-releases" style={{ marginTop: 8 }}>
+      <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--muted, #64748b)' }}>
+        {t(`其他历史导出（${other.length} 份）`, `Other exports (${other.length})`)}
+      </summary>
+      {releaseList(other, false)}
+    </details>}
   </section>
 }
 

@@ -5,6 +5,23 @@ import './kernel-policy-panel.css'
 
 const EFFORT_OPTIONS = ['off', 'low', 'high', 'max']
 
+function PolicySwitch({ checked, onChange, label }) {
+  return (
+    <div className="kp-switch-row" onClick={() => onChange(!checked)}>
+      <span className="kp-switch-label">{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        className={'kp-switch' + (checked ? ' is-checked' : '')}
+        onClick={(e) => { e.stopPropagation(); onChange(!checked) }}
+      >
+        <span className="kp-switch-thumb" />
+      </button>
+    </div>
+  )
+}
+
 export function KernelPolicyPanel({ t, notify }) {
   const [policy, setPolicy] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -90,14 +107,11 @@ export function KernelPolicyPanel({ t, notify }) {
       <div className="kp-grid">
         <article className="kp-card">
           <h3>{t('智能路由与多 Agent 协作', 'Intelligent Routing & Multi-Agent')}</h3>
-          <label className="kp-toggle">
-            <input
-              type="checkbox"
-              checked={policy.routing?.enablePreTriage !== false}
-              onChange={(e) => update('routing', 'enablePreTriage', e.target.checked)}
-            />
-            <span>{t('启用混合前置分诊（0ms 确定性快通道 + 轻量语义分诊）', 'Enable hybrid pre-triage (0ms fast-lane + lightweight triage)')}</span>
-          </label>
+          <PolicySwitch
+            checked={policy.routing?.enablePreTriage !== false}
+            onChange={(val) => update('routing', 'enablePreTriage', val)}
+            label={t('启用混合前置分诊（0ms 确定性快通道 + 轻量语义分诊）', 'Enable hybrid pre-triage (0ms fast-lane + lightweight triage)')}
+          />
           <label className="kp-field">
             <span>{t('分诊思考档位 (triageEffort)', 'Triage effort tier')}</span>
             <select
@@ -107,30 +121,21 @@ export function KernelPolicyPanel({ t, notify }) {
               {EFFORT_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
             </select>
           </label>
-          <label className="kp-toggle">
-            <input
-              type="checkbox"
-              checked={policy.routing?.autoStyleDirectApply !== false}
-              onChange={(e) => update('routing', 'autoStyleDirectApply', e.target.checked)}
-            />
-            <span>{t('点选元素修改样式直接生效（免点二次采用）', 'Auto-apply picked-element style edits directly')}</span>
-          </label>
-          <label className="kp-toggle">
-            <input
-              type="checkbox"
-              checked={policy.routing?.enablePlanGate !== false}
-              onChange={(e) => update('routing', 'enablePlanGate', e.target.checked)}
-            />
-            <span>{t('重要业务变更启用 Plan 确认闸门', 'Enable Plan confirmation gate for high-impact changes')}</span>
-          </label>
-          <label className="kp-toggle">
-            <input
-              type="checkbox"
-              checked={policy.routing?.enableCheckpointUndo !== false}
-              onChange={(e) => update('routing', 'enableCheckpointUndo', e.target.checked)}
-            />
-            <span>{t('允许对话检查点一键回退（Checkpoint Undo）', 'Enable conversation Checkpoint Undo')}</span>
-          </label>
+          <PolicySwitch
+            checked={policy.routing?.autoStyleDirectApply !== false}
+            onChange={(val) => update('routing', 'autoStyleDirectApply', val)}
+            label={t('点选元素修改样式直接生效（免点二次采用）', 'Auto-apply picked-element style edits directly')}
+          />
+          <PolicySwitch
+            checked={policy.routing?.enablePlanGate !== false}
+            onChange={(val) => update('routing', 'enablePlanGate', val)}
+            label={t('重要业务变更启用 Plan 确认闸门', 'Enable Plan confirmation gate for high-impact changes')}
+          />
+          <PolicySwitch
+            checked={policy.routing?.enableCheckpointUndo !== false}
+            onChange={(val) => update('routing', 'enableCheckpointUndo', val)}
+            label={t('允许对话检查点一键回退（Checkpoint Undo）', 'Enable conversation Checkpoint Undo')}
+          />
           <div className="kp-row2">
             <label className="kp-field">
               <span>{t('自愈最大轮次 (maxSelfHealRounds)', 'Max self-heal rounds')}</span>
@@ -157,14 +162,11 @@ export function KernelPolicyPanel({ t, notify }) {
 
         <article className="kp-card">
           <h3>{t('附件解析与多模态上限', 'Attachment Parsing & Multimodal Limits')}</h3>
-          <label className="kp-toggle">
-            <input
-              type="checkbox"
-              checked={policy.attachments?.requireTextWithAttachments !== false}
-              onChange={(e) => update('attachments', 'requireTextWithAttachments', e.target.checked)}
-            />
-            <span>{t('上传附件时要求至少写一句文字说明', 'Require at least one sentence of text with attachments')}</span>
-          </label>
+          <PolicySwitch
+            checked={policy.attachments?.requireTextWithAttachments !== false}
+            onChange={(val) => update('attachments', 'requireTextWithAttachments', val)}
+            label={t('上传附件时要求至少写一句文字说明', 'Require at least one sentence of text with attachments')}
+          />
           <div className="kp-row2">
             <label className="kp-field">
               <span>{t('单轮最多附件数', 'Max attachments / turn')}</span>

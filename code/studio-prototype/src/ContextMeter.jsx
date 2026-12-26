@@ -33,6 +33,7 @@ export function ContextMeter({
   en = false,
 }) {
   const [open, setOpen] = useState(false)
+  const [popStyle, setPopStyle] = useState(null)
   const wrapRef = useRef(null)
 
   const model = resolveModelMeta(providers, modelId || contextUsage?.modelId)
@@ -52,15 +53,31 @@ export function ContextMeter({
 
   useEffect(() => {
     if (!open) return
+    const syncPosition = () => {
+      const rect = wrapRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const vw = window.innerWidth
+      const vh = window.innerHeight
+      const width = Math.min(316, Math.max(240, vw - 24))
+      const left = Math.max(12, Math.min(rect.left, vw - width - 12))
+      const bottom = Math.max(12, vh - rect.top + 10)
+      const maxHeight = Math.max(200, rect.top - 24)
+      setPopStyle({ position: 'fixed', left: `${left}px`, bottom: `${bottom}px`, width: `${width}px`, maxHeight: `${maxHeight}px`, overflowY: 'auto' })
+    }
+    syncPosition()
     const handleOutside = (e) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false)
     }
     const handleKey = (e) => {
       if (e.key === 'Escape') setOpen(false)
     }
+    window.addEventListener('resize', syncPosition)
+    window.addEventListener('scroll', syncPosition, true)
     document.addEventListener('pointerdown', handleOutside)
     window.addEventListener('keydown', handleKey)
     return () => {
+      window.removeEventListener('resize', syncPosition)
+      window.removeEventListener('scroll', syncPosition, true)
       document.removeEventListener('pointerdown', handleOutside)
       window.removeEventListener('keydown', handleKey)
     }
@@ -113,6 +130,7 @@ export function ContextMeter({
       {open && (
         <div
           className="ctx-popover"
+          style={popStyle || undefined}
           role="dialog"
           aria-label={t('上下文窗口明细', 'Context window details')}
           data-testid="context-meter-popover"

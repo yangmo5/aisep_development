@@ -26,7 +26,6 @@ export function reviewKernelExport({
 
   const dshAdapter = harnesses.find((h) => h.id === 'deepseek-harness');
   const dshAvailable = dshAdapter?.status === 'active';
-  const plannedAdapters = harnesses.filter((h) => h.status === 'planned');
 
   const dialog = el('dialog', '', 'kernel-export');
   dialog.dataset.testid = 'kernel-export-review';
@@ -126,18 +125,6 @@ export function reviewKernelExport({
   trackB.radio.onchange = syncTrack;
 
   trackGroup.append(trackA.label, trackB.label, trackBConfig);
-
-  if (plannedAdapters.length) {
-    const plannedRow = el('div');
-    plannedRow.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--muted,#64748b);margin-top:2px;';
-    plannedRow.append(el('span', tr('已预留同一交接协议适配器：', 'Reserved adapters on same handoff protocol:')));
-    for (const item of plannedAdapters) {
-      const chip = el('span', `${item.label} (${tr('待接入', 'Planned')})`);
-      chip.style.cssText = 'padding:1px 7px;border-radius:999px;border:1px dashed var(--border,#cbd5e1);background:transparent;';
-      plannedRow.append(chip);
-    }
-    trackGroup.append(plannedRow);
-  }
   contents.append(trackGroup);
 
   const engineering = el('details', '', 'kernel-export-engineering');

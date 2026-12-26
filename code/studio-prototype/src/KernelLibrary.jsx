@@ -268,6 +268,77 @@ function ProjectRounds({ rounds, active, choose, catalog, openPractice, navigate
   </ul>
 }
 
+function SkillsManager({ t }) {
+  const [policy, setPolicy] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    api('/api/system-policy')
+      .then((res) => setPolicy(res.policy || res))
+      .catch(() => setPolicy(null))
+      .finally(() => setLoading(false))
+  }, [])
+
+  async function toggleSkill(skillId, enabled) {
+    if (!policy || saving) return
+    const nextSkills = (policy.skills || []).map((s) => (s.id === skillId ? { ...s, enabled } : s))
+    const nextPolicy = { ...policy, skills: nextSkills }
+    setPolicy(nextPolicy)
+    setSaving(true)
+    setNotice('')
+    try {
+      const res = await api('/api/system-policy', { method: 'PUT', body: nextPolicy })
+      setPolicy(res.policy || res)
+      setNotice(t('技能状态已保存并热生效。', 'Skill state saved and hot-reloaded.'))
+    } catch {
+      setNotice(t('保存失败，请稍后重试。', 'Failed to save skill state.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) return <p className="kl-empty">{t('正在读取内置技能…', 'Loading skills…')}</p>
+  const skills = Array.isArray(policy?.skills) ? policy.skills : []
+  if (!skills.length) return <p className="kl-empty">{t('暂无已注册技能。', 'No skills registered yet.')}</p>
+  return (
+    <div data-testid="developer-skills-manager" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {notice && <p className="kl-result-count" role="status">{notice}</p>}
+      <ul className="kl-rows">
+        {skills.map((skill) => (
+          <li key={skill.id} style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <strong>{t(skill.name, skill.nameEn || skill.name)}</strong>
+                <code>{skill.id}</code>
+                <Pill tone={skill.enabled !== false ? 'accent' : ''}>
+                  {skill.enabled !== false ? t('已启用', 'Enabled') : t('已停用', 'Disabled')}
+                </Pill>
+              </div>
+              <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#475569' }}>{skill.description}</p>
+              {Array.isArray(skill.extensions) && skill.extensions.length > 0 && (
+                <div style={{ marginTop: 4, fontSize: 11.5, color: '#64748b' }}>
+                  {t('支持格式：', 'Extensions: ')}<code>{skill.extensions.join(', ')}</code>
+                </div>
+              )}
+            </div>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, cursor: 'pointer', flexShrink: 0 }}>
+              <input
+                type="checkbox"
+                disabled={saving}
+                checked={skill.enabled !== false}
+                onChange={(e) => toggleSkill(skill.id, e.target.checked)}
+              />
+              {t('启用', 'Active')}
+            </label>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export function KernelKnowledge({ model, t, projectId, focus = {}, navigate }) {
   const result = useLibraryRead(projectId, { view: 'knowledge' }, modelRevision(model))
   const [tab, setTab] = useState('')
@@ -292,12 +363,14 @@ export function KernelKnowledge({ model, t, projectId, focus = {}, navigate }) {
     <header className="kl-header"><h2><BookOpen size={19} aria-hidden="true" />{t('知识库', 'Knowledge library')}</h2></header>
     <LoadState {...{ result, t }} />
     {catalog && <>
-      <div className="kl-switch" role="group" aria-label={t('知识库视图', 'Knowledge views')}>
+      <div className="kl-switch" role="group" aria-label={t('知识与技能视图', 'Knowledge & skills views')}>
         <button type="button" aria-pressed={activeTab === 'project'} onClick={() => setTab('project')}>{t('项目时间线', 'Project timeline')}</button>
         <button type="button" aria-pressed={activeTab === 'catalog'} onClick={() => setTab('catalog')}>{t('实践全库', 'Practice catalog')}</button>
+        <button type="button" data-testid="knowledge-skills-tab" aria-pressed={activeTab === 'skills'} onClick={() => setTab('skills')}>{t('内置技能 (Skills)', 'Skills')}</button>
       </div>
       {activeTab === 'project' ? <ProjectRounds {...{ rounds, active, catalog, openPractice, navigate, t }} choose={setOpenRound} />
-        : <Catalog {...{ catalog, query, setQuery, edition, setEdition, chosen, t }} />}
+        : activeTab === 'skills' ? <SkillsManager t={t} />
+          : <Catalog {...{ catalog, query, setQuery, edition, setEdition, chosen, t }} />}
     </>}
     {!projectId && <p className="kl-empty">{t('打开一个 Kernel 项目后查看知识库。', 'Open a Kernel project to browse the library.')}</p>}
   </section>

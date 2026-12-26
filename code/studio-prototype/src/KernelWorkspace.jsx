@@ -17,6 +17,7 @@ const KernelChanges = lazy(() => import('./KernelRules.jsx').then((m) => ({ defa
 const KernelKnowledge = lazy(() => import('./KernelLibrary.jsx').then((m) => ({ default: m.KernelKnowledge })))
 const KernelDelivery = lazy(() => import('./KernelLibrary.jsx').then((m) => ({ default: m.KernelDelivery })))
 const KernelCollaboration = lazy(() => import('./KernelCollaboration.jsx').then((m) => ({ default: m.KernelCollaboration })))
+const KernelPolicyPanel = lazy(() => import('./KernelPolicyPanel.jsx').then((m) => ({ default: m.KernelPolicyPanel })))
 const KernelObservationsLazy = lazy(() => import('./KernelObservations.jsx').then((m) => ({ default: m.KernelObservations })))
 const TrialReadbackLazy = lazy(() => import('./KernelObservations.jsx').then((m) => ({ default: m.TrialReadback })))
 import { renderCaptureToDataUrl, formatUiElementLabel } from './proto-capture.mjs'
@@ -69,7 +70,7 @@ export function Perspective({ t, developer, choose }) {
 }
 const panels = {
   dsl: KernelDsl, changes: KernelChanges, knowledge: KernelKnowledge, delivery: KernelDelivery,
-  collaboration: KernelCollaboration,
+  collaboration: KernelCollaboration, policy: KernelPolicyPanel,
 }
 
 function PreviewActions({ model, card, t, notify }) {
@@ -593,7 +594,7 @@ export function KernelWorkspace({
     return (
       <Suspense fallback={fallback}>
         {Panel ? (
-          <Panel key={name === 'knowledge' ? knowledgeVisit : name} {...{ model, t, projectId: p.remoteId, focus, navigate }}
+          <Panel key={name === 'knowledge' ? knowledgeVisit : name} {...{ model, t, projectId: p.remoteId, focus, navigate, notify }}
             {...(name === 'collaboration' && {
               initialRunId,
               notify,

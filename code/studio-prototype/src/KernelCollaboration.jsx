@@ -1,8 +1,9 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   ArrowClockwise, ArrowUpRight, CaretLeft, CaretRight, ClockCounterClockwise,
-  Cpu, FlowArrow, GearSix, Kanban, LinkSimple, Pause, Play, Pulse, Rows, UsersThree, Wrench,
+  Cpu, FlowArrow, GearSix, Kanban, LinkSimple, Pause, Play, Pulse, Rows, Sparkle, UsersThree, Wrench,
 } from '@phosphor-icons/react'
+import { KernelSwarmCanvas } from './KernelSwarmCanvas.jsx'
 import {
   activeRun, collaborationEdges, collaborationHistory, collaborationLayout, collaborationRequestId, collaborationStage,
   eventKind, findCollaborationEntry, overlappingTasks, recordedDecision, recordedNodes, replayTimes,
@@ -78,6 +79,7 @@ const scopes = {
   invariants: ['通用约束', 'Invariants'], scenarios: ['业务场景', 'Scenarios'],
 }
 const tabs = [
+  ['swarm', Sparkle, '多 Agent 动效', 'Swarm Animation'],
   ['swimlane', Rows, '动态工作流', 'Dynamic Workflow'],
   ['graph', FlowArrow, '依赖图与明细', 'Graph & Details'],
 ]
@@ -415,25 +417,24 @@ function RunDetails({ decision, t, canLocate, locate }) {
   </details>
 }
 
-function RunWorkspace({ run, t, formats, canLocate, locate, visible }) {
+function RunWorkspace({ run, turns, t, formats, canLocate, locate, visible }) {
   const ledger = Array.isArray(run.ledger) && run.ledger.length ? run.ledger
     : Array.isArray(run.blackboard) && run.blackboard.length ? run.blackboard : []
   const hasLiveLedger = ledger.some((e) => !e.synthesized)
   const [userPickedMode, setUserPickedMode] = useState(false)
   const autoSwitchedRef = useRef(hasLiveLedger)
-  const [mode, setMode] = useState(() => (hasLiveLedger ? 'swimlane' : 'graph'))
+  const [mode, setMode] = useState('swarm')
   const [selected, onSelect] = useState(null)
   const [time, setTime] = useState(null)
   const [eventFilter, setEventFilter] = useState(null)
   const [activityOpen, setActivityOpen] = useState(false)
   const [selectedSeq, setSelectedSeq] = useState(null)
-  // Smoothly switch to Dynamic Workflow once if a live run receives ledger entries on a later poll.
+  // Keep Swarm Animation as primary default view; don't yank users away from it.
   useEffect(() => {
-    if (!userPickedMode && !autoSwitchedRef.current && hasLiveLedger && mode !== 'swimlane') {
+    if (!userPickedMode && !autoSwitchedRef.current && hasLiveLedger) {
       autoSwitchedRef.current = true
-      setMode('swimlane')
     }
-  }, [userPickedMode, hasLiveLedger, mode])
+  }, [userPickedMode, hasLiveLedger])
   const chooseMode = (next) => {
     setUserPickedMode(true)
     setMode(next)
@@ -483,9 +484,11 @@ function RunWorkspace({ run, t, formats, canLocate, locate, visible }) {
     ) : (
       <KernelWorkflowHeader compact model={swimlaneModel} t={t} onOpenWorkflow={() => chooseMode('swimlane')} />
     )}
-    <div className="collab-layout" data-has-inspector={mode !== 'swimlane' && Boolean(node)}>
+    <div className="collab-layout" data-has-inspector={mode === 'graph' && Boolean(node)}>
       <div className="collab-primary">
-        {mode === 'swimlane' ? (
+        {mode === 'swarm' ? (
+          <KernelSwarmCanvas run={run} turns={turns} isLive={activeRun(run)} t={t} />
+        ) : mode === 'swimlane' ? (
           <KernelSwimlane
             run={run}
             time={time}
@@ -528,7 +531,7 @@ function RunWorkspace({ run, t, formats, canLocate, locate, visible }) {
         )}
         <Playback {...{ times, time, setTime, t, formats, visible }} />
       </div>
-      {mode !== 'swimlane' && (
+      {mode === 'graph' && (
         <NodeInspector {...{ node, nodes, events, onSelect, t, formats, overlap, time, visible }}
           showEvents={(id) => { setEventFilter(id); setActivityOpen(true); chooseMode('graph') }} />
       )}
@@ -633,8 +636,13 @@ export function KernelCollaboration({ model, t, projectId, initialRunId, focus, 
       </div>}
     </header>
     {error && <p className="collab-read-error" role="status">{t('无法读取协作记录，可用刷新重试。', 'Could not load collaboration records. Refresh to retry.')}</p>}
-    {entry?.run ? <RunWorkspace key={entry.key} run={entry.run} {...{ t, formats, canLocate, locate, visible }} />
-      : entry?.turn ? <Archive key={entry.key} turn={entry.turn} {...{ t, formats, locate, visible }} />
+    {entry?.run ? <RunWorkspace key={entry.key} run={entry.run} turns={model.turns} {...{ t, formats, canLocate, locate, visible }} />
+      : entry?.turn ? (
+        <>
+          <KernelSwarmCanvas run={null} turns={model.turns} isLive={false} t={t} />
+          <Archive key={entry.key} turn={entry.turn} {...{ t, formats, locate, visible }} />
+        </>
+      )
         : !error && <p className="collab-empty" role="status">{loading || model.loading ? t('正在读取协作记录…', 'Loading collaboration records…')
           : scoped ? missingLabel
             : flight ? t('等待本轮执行记录。', 'Waiting for this request’s execution records.')

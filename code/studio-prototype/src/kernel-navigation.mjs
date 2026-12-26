@@ -1,9 +1,10 @@
 import { trialDrafts } from '../../shared/studio/kernel-drafts.js'
 
 export const workspaceGroups = [
-  { id: 'understanding', label: ['理解与规则', 'Understanding & rules'], views: ['understanding', 'dsl', 'changes', 'knowledge'] },
+  { id: 'understanding', label: ['DSL 与知识', 'DSL & Knowledge'], views: ['understanding', 'dsl', 'changes', 'knowledge'] },
   { id: 'prototype', label: ['原型', 'Prototype'], views: ['prototype'] },
-  { id: 'collaboration', label: ['运行', 'Runs'], views: ['collaboration'] },
+  { id: 'collaboration', label: ['多 Agent 协作', 'Multi-Agent'], views: ['collaboration'] },
+  { id: 'policy', label: ['系统策略', 'Policy'], views: ['policy'] },
   { id: 'delivery', label: ['交付', 'Delivery'], views: ['delivery'] },
 ]
 

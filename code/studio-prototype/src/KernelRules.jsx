@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import {
   ArrowRight, BracketsCurly, CaretRight, CheckCircle, ClockCounterClockwise, Code, Database,
-  FileCode, GitBranch, GitDiff, LinkSimple, LockKey, ShieldCheck, XCircle,
+  FileCode, GitBranch, GitDiff, Layout, LinkSimple, LockKey, ShieldCheck, Trash, XCircle,
 } from '@phosphor-icons/react'
-import { issue } from './kernel-client.mjs'
+import { api, base, issue } from './kernel-client.mjs'
 import { viewFailure } from './kernel-resume.mjs'
 import { label, term } from '../../shared/kernel-vocabulary.js'
 import {
@@ -32,7 +32,7 @@ function RuleWorkspace({ model, t, projectId, focus = {}, navigate, view }) {
   const revision = revisionFor(revisions, focus.requestId)
   const title = changes ? t('变更对照', 'Compare changes') : t('可执行契约', 'Executable contract')
   const turn = revision?.turn ?? model.turns?.find((item) => item.requestId === revision?.requestId)
-  const context = { t, projectId, focus, navigate, revision, turn, kernel: model.kernel,
+  const context = { t, projectId, focus, navigate, revision, turn, kernel: model.kernel, model,
     stamp: model.kernel?.session, ready: !model.loading }
   return (
     <section className="kernel-rules" aria-label={title} lang={t('zh-CN', 'en')}>
@@ -80,7 +80,9 @@ function DslWorkspace({ context }) {
   }
   const modes = [
     ['flow', GitBranch, t('条件与结果', 'Flow')], ['data', Database, t('数据关系', 'Data')],
-    ['access', ShieldCheck, t('权限矩阵', 'Permissions')], ['source', Code, t('契约源码', 'Source')],
+    ['access', ShieldCheck, t('权限矩阵', 'Permissions')],
+    ['presentation', Layout, t('界面 DSL (P) & 样式记忆', 'Presentation (P) & Styles')],
+    ['source', Code, t('契约源码', 'Source')],
   ]
   const operations = ['commands', 'queries', 'invariants'].flatMap((kind) => rulesOf(contract, kind))
   const options = operations.filter((item) => item.kind === entry?.kind)
@@ -120,8 +122,135 @@ function DslWorkspace({ context }) {
       )}
       {mode === 'data' && <DataView context={context} entry={entry} open={open} source={source} />}
       {mode === 'access' && <PermissionView context={context} entry={entry} open={open} />}
+      {mode === 'presentation' && <PresentationDslView context={context} />}
       {mode === 'source' && <ContractSource key={entry?.sourcePath} context={context} entry={entry} />}
     </>
+  )
+}
+
+function PresentationDslView({ context }) {
+  const { t, revision, projectId, kernel, model } = context
+  const { spec } = revision
+  const pres = spec.presentation || null
+  const receipt = spec.stabilityReceipt || null
+  const [removing, setRemoving] = useState(null)
+
+  async function removeOverride(target, clearAll = false) {
+    if (!projectId || !kernel?.session || removing) return
+    setRemoving(clearAll ? '__all__' : target)
+    try {
+      await api(`${base(projectId)}/kernel`, {
+        method: 'POST',
+        body: { method: 'removeStyleOverride', session: kernel.session, ...(clearAll ? { clearAll: true } : { target }) },
+      })
+      await model?.refresh?.()
+    } finally {
+      setRemoving(null)
+    }
+  }
+
+  if (!pres) {
+    return (
+      <div className="kr-stack" data-testid="dsl-presentation-view">
+        <p className="kr-note">{t('该版本尚未升级为原生 8 元组 Presentation (P) 界面模型。', 'This version does not have a native Presentation (P) model yet.')}</p>
+      </div>
+    )
+  }
+
+  const overrides = Array.isArray(pres.overrides) ? pres.overrides : []
+  const views = Array.isArray(pres.views) ? pres.views : []
+  return (
+    <div className="kr-stack" data-testid="dsl-presentation-view">
+      {receipt && (
+        <section className="kr-section">
+          <h3><ShieldCheck size={15} aria-hidden="true" /> {t('冻结范围与稳定性回执', 'Frozen-Scope Stability Receipt')}</h3>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 12.5 }}>
+            <span className="kl-pill" data-tone={receipt.passed !== false ? 'accent' : 'warn'}>
+              {receipt.passed !== false ? t('稳定性闸门通过', 'Stability Gate PASS') : t('稳定性异常', 'Gate Failed')}
+            </span>
+            {receipt.frozenScope && (
+              <span className="kl-pill">
+                {t(`冻结保护 ${receipt.frozenScope.count ?? 0} 个节点`, `Frozen: ${receipt.frozenScope.count ?? 0} nodes`)}
+              </span>
+            )}
+            {receipt.overridesSurvived != null && (
+              <span className="kl-pill">
+                {t(`样式记忆存活：${receipt.overridesSurvived}`, `Overrides survived: ${receipt.overridesSurvived}`)}
+              </span>
+            )}
+          </div>
+        </section>
+      )}
+
+      <section className="kr-section">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <h3>{t(`样式记忆 (overrides[] · ${overrides.length})`, `Style Memory (overrides[] · ${overrides.length})`)}</h3>
+          {overrides.length > 0 && (
+            <button
+              type="button"
+              className="kr-link"
+              disabled={!!removing}
+              onClick={() => removeOverride(null, true)}
+            >
+              <Trash size={13} aria-hidden="true" />{t('清空全部样式记忆', 'Clear all overrides')}
+            </button>
+          )}
+        </div>
+        {overrides.length === 0 ? (
+          <p className="kr-note">{t('当前没有局部样式覆盖。在原型中点选元素并修改颜色/字号后，样式记忆会自动记录在这里。', 'No style overrides yet. Pick an element in the prototype and restyle it to record overrides here.')}</p>
+        ) : (
+          <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {overrides.map((ov, i) => (
+              <li key={`${ov.target}-${i}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '8px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#fff' }}>
+                <div style={{ fontSize: 12.5 }}>
+                  <code>{ov.target}</code>
+                  <div style={{ color: '#475569', marginTop: 3 }}>
+                    <code>{JSON.stringify(ov.style || ov.patch || ov)}</code>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="kr-link"
+                  disabled={!!removing}
+                  onClick={() => removeOverride(ov.target, false)}
+                >
+                  <Trash size={13} aria-hidden="true" />{t('移除', 'Remove')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="kr-section">
+        <h3>{t(`界面结构树 (Presentation P · ${views.length} 个视图)`, `Presentation (P) Tree (${views.length} view(s))`)}</h3>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 }}>
+          {views.map((v) => (
+            <details key={v.id} open style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 12px', background: '#fff' }}>
+              <summary style={{ fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+                {v.title || v.id} <code style={{ fontWeight: 400, marginLeft: 6 }}>{v.id}</code>
+              </summary>
+              <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 5 }}>
+                {(v.sections || []).map((sec) => (
+                  <li key={sec.id}>
+                    <strong>{sec.title || sec.id}</strong> <code>({sec.layout || 'stack'})</code>
+                    {Array.isArray(sec.blocks) && sec.blocks.length > 0 && (
+                      <ul style={{ margin: '4px 0 0', paddingLeft: 16 }}>
+                        {sec.blocks.map((blk) => (
+                          <li key={blk.id}>
+                            <code>{blk.kind}</code> · <span>{blk.title || blk.label || blk.id}</span> <code>#{blk.id}</code>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ))}
+        </div>
+      </section>
+    </div>
   )
 }
 

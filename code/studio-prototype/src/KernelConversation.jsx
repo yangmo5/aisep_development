@@ -582,7 +582,7 @@ function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, de
       </div>
       {workStyle === 'engineering' && <ThoughtCard turn={turn} t={t} developer={developer} />}
       <ReplyProse text={replyText} />
-      {showStrategyHint && <StrategyHint turn={turn} t={t} />}
+      {developer && showStrategyHint && <StrategyHint turn={turn} t={t} />}
       {developer && <Activity {...{ turn, locale, t }} />}
       {historySpec && (
         <KernelUnderstandingPill

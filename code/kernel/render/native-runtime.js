@@ -485,7 +485,7 @@
       vals.push(String(v));
       if (vals.length >= 2) break;
     }
-    return vals.length ? `#${row._id} · ${vals.join(' · ')}` : `#${row._id}`;
+    return vals.length ? vals.join(' · ') : `#${row._id}`;
   }
 
   function renderFormControl(node, cmdDef, row) {
@@ -674,11 +674,9 @@
       else if (node.aggregate === 'avg' && node.field) val = rows.length ? Math.round((rows.reduce((a, r) => a + (Number(r[node.field]) || 0), 0) / rows.length) * 10) / 10 : 0;
       else if (node.aggregate === 'first' && node.field) val = rows[0]?.[node.field] ?? '—';
       const filterKey = node.filter ? `${node.filter.field}:${node.filter.op || 'eq'}:${node.filter.value}` : 'all';
-      const glyph = node.aggregate === 'sum' ? 'Σ' : node.aggregate === 'avg' ? '≈' : '#';
       const labelEl = applyOverrides(el('span', { class: 'dsl-metric-label' }, node.label || node.id), `${node.id}::label`, `Metric Label · ${node.label || node.id}`, { query: node.query, filterKey, part: 'label' });
       const valEl = applyOverrides(el('span', { class: 'dsl-metric-val' }, `${val}${node.unit || ''}`), `${node.id}::value`, `Metric Value · ${node.label || node.id}`, { query: node.query, field: node.field, filterKey, part: 'value' });
-      const headEl = el('div', { class: 'dsl-metric-head' }, [labelEl, el('span', { class: 'dsl-metric-pill', 'aria-hidden': 'true' }, glyph)]);
-      return applyOverrides(el('div', { class: 'dsl-metric', 'data-tone': node.tone || 'info' }, [headEl, valEl]), node.id, `Metric · ${node.label || node.id}`, { query: node.query, filterKey, part: 'metric' });
+      return applyOverrides(el('div', { class: 'dsl-metric' }, [labelEl, valEl]), node.id, `Metric · ${node.label || node.id}`, { query: node.query, filterKey, part: 'metric' });
     }
 
     if (node.type === 'progress') {
@@ -1005,7 +1003,6 @@
         el('button', { type: 'button', class: 'dsl-btn v-ghost sz-sm', onClick: () => { ui.overlay = null; render(); } }, '✕'),
       ]),
       contextText && el('div', { class: 'dsl-sheet-context' }, [
-        el('span', {}, isEn ? 'Selected record:' : '当前操作对象：'),
         el('strong', {}, contextText),
       ]),
       renderNode(ov.node, ov.row || null, ov.entityCtx || null),
@@ -1119,12 +1116,8 @@
       const sidebar = applyOverrides(el('aside', { class: 'dsl-sidebar' }, [
         applyOverrides(el('div', { class: 'dsl-sidebar-brand' }, [
           el('span', { class: 'dsl-brand-mark', 'aria-hidden': 'true' }, markChar),
-          el('div', {}, [
-            el('div', { class: 'dsl-sidebar-title' }, brandName),
-            el('div', { class: 'dsl-sidebar-sub' }, isEn ? 'Native DSL App' : '原生 DSL 应用'),
-          ]),
+          el('div', { class: 'dsl-sidebar-title' }, brandName),
         ]), 'app::brand', `App Brand · ${brandName}`, { part: 'brand' }),
-        el('div', { class: 'dsl-nav-section' }, isEn ? 'Modules' : '功能模块'),
         ...views.map((v) => applyOverrides(el('button', {
           type: 'button',
           class: `dsl-nav-btn${v.id === activeView?.id ? ' active' : ''}`,

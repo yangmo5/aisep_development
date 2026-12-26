@@ -231,7 +231,7 @@ export function TrialActions({ kernel, bridge, picking, more, frameState, captur
                   }}
                 >
                   <Selection size={18} />
-                  {t('升级为原生 DSL 原型', 'Upgrade to Native DSL')}
+                  {t('升级为新版交互原型', 'Upgrade prototype layout')}
                 </button>
               )}
               <button

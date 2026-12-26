@@ -1,0 +1,557 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "employee",
+    "canteenAdmin"
+  ],
+  "sources": [
+    {
+      "id": "s1",
+      "text": "做个园区晚餐预订登记：角色有员工和食堂管理员。员工预订晚餐时填写套餐名称和份数（整数，1 到 2 份，套餐名称不能为空），初始状态为已预订。规则是：只有在截止时间 2027-04-10T10:00:00Z 之前（含该时刻）员工才能提交预订或取消自己的已预订记录（取消后状态变为已取消，已取消的不能重复取消）；一旦当前时间超过 2027-04-10T10:00:00Z，既不能新提交预订也不能取消已有预订。每位员工同时最多只能有 1 条状态为已预订的记录（截止时间前取消后可重新预订）。员工只能查看和操作自己的订餐单，食堂管理员能查看所有人的订餐单但不能代订或代取消。"
+    },
+    {
+      "id": "s2",
+      "text": "今天加班人多，把下单和取消的截止时间延长到 2027-04-10T11:30:00Z（含该时刻），每人同时最多保留 1 条已预订的限制不变，已有记录保持原状态。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "dinnerOrder",
+      "fields": [
+        {
+          "id": "mealName",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "quantity",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "booked",
+            "cancelled"
+          ],
+          "default": "booked"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "submitOrder",
+      "roles": [
+        "employee"
+      ],
+      "input": [
+        {
+          "id": "mealName",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "quantity",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 2
+        }
+      ],
+      "guard": [
+        "and",
+        [
+          "and",
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "mealName"
+              ]
+            ],
+            0
+          ],
+          [
+            "lte",
+            [
+              "now"
+            ],
+            "2027-04-10T11:30:00Z"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "count",
+            "dinnerOrder",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "status"
+                ],
+                "booked"
+              ],
+              [
+                "eq",
+                [
+                  "row",
+                  "_createdBy"
+                ],
+                [
+                  "actor.id"
+                ]
+              ]
+            ]
+          ],
+          0
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "dinnerOrder",
+          "set": {
+            "mealName": [
+              "input",
+              "mealName"
+            ],
+            "quantity": [
+              "input",
+              "quantity"
+            ],
+            "status": "booked"
+          }
+        }
+      ],
+      "modifies": [
+        "dinnerOrder.mealName",
+        "dinnerOrder.quantity",
+        "dinnerOrder.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "booked"
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    },
+    {
+      "id": "cancelOrder",
+      "roles": [
+        "employee"
+      ],
+      "input": [
+        {
+          "id": "orderId",
+          "type": "ref(dinnerOrder)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "dinnerOrder",
+        "by": "orderId"
+      },
+      "guard": [
+        "and",
+        [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ],
+          [
+            "lte",
+            [
+              "now"
+            ],
+            "2027-04-10T11:30:00Z"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "booked"
+        ]
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "dinnerOrder",
+          "set": {
+            "status": "cancelled"
+          }
+        }
+      ],
+      "modifies": [
+        "dinnerOrder.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "cancelled"
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "myOrders",
+      "roles": [
+        "employee"
+      ],
+      "entity": "dinnerOrder",
+      "where": [
+        "eq",
+        [
+          "row",
+          "_createdBy"
+        ],
+        [
+          "actor.id"
+        ]
+      ],
+      "fields": [
+        "_id",
+        "mealName",
+        "quantity",
+        "status",
+        "_createdBy"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "input": []
+    },
+    {
+      "id": "allOrders",
+      "roles": [
+        "canteenAdmin"
+      ],
+      "entity": "dinnerOrder",
+      "where": true,
+      "fields": [
+        "_id",
+        "mealName",
+        "quantity",
+        "status",
+        "_createdBy"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "input": []
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "bookingAndPermissions",
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitOrder",
+          "input": {
+            "mealName": "A套餐",
+            "quantity": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "myOrders",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "myOrders",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "A套餐",
+                "quantity": 1,
+                "status": "booked",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitOrder",
+          "input": {
+            "mealName": "B套餐",
+            "quantity": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancelOrder",
+          "input": {
+            "orderId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "cancelOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "admin",
+            "roles": [
+              "canteenAdmin"
+            ]
+          },
+          "command": "cancelOrder",
+          "input": {
+            "orderId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "cancelOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "admin",
+            "roles": [
+              "canteenAdmin"
+            ]
+          },
+          "command": "submitOrder",
+          "input": {
+            "mealName": "X套餐",
+            "quantity": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "admin",
+            "roles": [
+              "canteenAdmin"
+            ]
+          },
+          "query": "allOrders",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "A套餐",
+                "quantity": 1,
+                "status": "booked",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancelOrder",
+          "input": {
+            "orderId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "myOrders",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "A套餐",
+                "quantity": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancelOrder",
+          "input": {
+            "orderId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "cancelOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitOrder",
+          "input": {
+            "mealName": "C套餐",
+            "quantity": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "myOrders",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "A套餐",
+                "quantity": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              },
+              {
+                "_id": 2,
+                "mealName": "C套餐",
+                "quantity": 2,
+                "status": "booked",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    }
+  ],
+  "gaps": []
+}

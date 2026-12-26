@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>恒温箱机时申请</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">恒温箱机时申请</h1></header>
+<main class="stack">
+<section class="stack-sm" id="submitSection" hidden>
+<h2>提交申请</h2>
+<label for="title">课题名称</label>
+<input id="title" name="title" type="text">
+<label for="hours">申请小时数</label>
+<input id="hours" name="hours" type="number">
+<button type="button" class="primary" id="submitBtn">提交申请</button>
+</section>
+<p role="status" id="tip"></p>
+<h2>申请记录</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),title=$('title'),hours=$('hours'),tip=$('tip'),list=$('list'),submitSection=$('submitSection'),submitBtn=$('submitBtn');
+const statusText={pending:'待审核',approved:'已批准',returned:'已退回'};
+const statusTone={pending:'warn',approved:'ok',returned:'danger'};
+function errText(e){
+ const rule='不满足业务规则，请核对条件';
+ const reason={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'};
+ return reason[e.code]||'操作失败，请重试';
+}
+async function run(action){
+ try{await action();tip.textContent='已完成';}catch(e){tip.textContent=errText(e)+'。已保留输入';return;}
+ try{await load();}catch(e){tip.textContent=errText(e);}
+}
+submitBtn.addEventListener('click',()=>run(async()=>{
+ await aisep.command('submitApplication',{title:title.value,hours:Number(hours.value)});
+ title.value='';hours.value='';
+}));
+function renderRow(r,commands){
+ const li=document.createElement('li');
+ li.dataset.aisepEntity='application';li.dataset.aisepId=String(r._id);
+ const main=document.createElement('div');main.className='item-main';
+ const titleEl=document.createElement('div');titleEl.className='item-title';titleEl.textContent=r.title;
+ const tag=document.createElement('span');tag.className='tag';tag.textContent=statusText[r.status]||r.status;tag.dataset.tone=statusTone[r.status]||'info';
+ const info=document.createElement('div');
+ info.textContent=`${r.hours} 小时 · ${r.fee} 元 · 申请人 ${r._createdBy}`;
+ main.append(titleEl,tag,info);
+ li.append(main);
+ const actions=document.createElement('div');actions.className='item-actions';
+ const approveCmd=commands.find(c=>c.id==='approveApplication');
+ if(approveCmd?.ids?.includes(r._id)){
+  const b=document.createElement('button');b.type='button';b.className='primary compact';b.textContent='批准';
+  b.addEventListener('click',()=>run(()=>aisep.command('approveApplication',{applicationId:r._id,applicantId:r._createdBy})));
+  actions.append(b);
+ }
+ const returnCmd=commands.find(c=>c.id==='returnApplication');
+ if(returnCmd?.ids?.includes(r._id)){
+  const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='退回';
+  b.addEventListener('click',()=>run(()=>aisep.command('returnApplication',{applicationId:r._id})));
+  actions.append(b);
+ }
+ if(actions.childNodes.length)li.append(actions);
+ return li;
+}
+async function load(){
+ const caps=await aisep.caps();
+ const commands=caps.commands||[],queries=caps.queries||[];
+ submitSection.hidden=!commands.some(c=>c.id==='submitApplication');
+ const map=new Map();
+ if(queries.some(q=>q.id==='myApplications')){
+  const {rows}=await aisep.query('myApplications',{});
+  for(const r of rows)map.set(r._id,{...(map.get(r._id)||{}),...r});
+ }
+ if(queries.some(q=>q.id==='allApplications')){
+  const {rows}=await aisep.query('allApplications',{});
+  for(const r of rows)map.set(r._id,{...(map.get(r._id)||{}),...r});
+ }
+ const rows=[...map.values()].sort((a,b)=>Number(a._id)-Number(b._id));
+ list.replaceChildren();
+ if(!rows.length){
+  const li=document.createElement('li');li.className='empty';li.textContent='暂无申请记录';list.append(li);return;
+ }
+ for(const r of rows)list.append(renderRow(r,commands));
+}
+load().catch(e=>{tip.textContent=errText(e);});
+</script>
+</body>
+</html>

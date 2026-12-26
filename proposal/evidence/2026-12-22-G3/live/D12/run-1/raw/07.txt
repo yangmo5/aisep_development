@@ -1,0 +1,711 @@
+{
+  "actors": {
+    "r1": {"roles": ["researcher"]},
+    "r2": {"roles": ["researcher"]},
+    "admin": {"roles": ["equipmentAdmin"]}
+  },
+  "scenarios": [
+    {
+      "id": "submit_boundaries_and_validation",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "A", "hours": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 1, "fee": 150, "status": "pending"}]}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 1, "fee": 150, "status": "pending"}]}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "", "hours": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 1, "fee": 150, "status": "pending"}]}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "B", "hours": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 1, "fee": 150, "status": "pending"}]}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "C", "hours": 11},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 1, "fee": 150, "status": "pending"}]}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"hours": 2},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 1, "fee": 150, "status": "pending"}]}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "D"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 1, "fee": 150, "status": "pending"}]}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "E", "hours": "2"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 1, "fee": 150, "status": "pending"}]}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "F", "hours": 10},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "title": "F", "hours": 10, "fee": 1500, "status": "pending"}]}
+        }
+      ]
+    },
+    {
+      "id": "roles_and_permissions",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "待审", "hours": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "待审", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "submitApplication",
+          "input": {"title": "越权", "hours": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "待审", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "r1",
+          "query": "allApplications",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "待审", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "query": "myApplications",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "待审", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "r1",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "待审", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "r1",
+          "command": "returnApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "待审", "hours": 2, "fee": 300, "status": "pending"}]}
+        }
+      ]
+    },
+    {
+      "id": "visibility_cross_roles",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "A", "hours": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "r2",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "r2",
+          "query": "myApplications",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "r2",
+          "command": "submitApplication",
+          "input": {"title": "B", "hours": 3},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "r2",
+          "query": "myApplications",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "title": "B", "hours": 3, "fee": 450, "status": "pending"}]}
+        },
+        {
+          "actor": "r2",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "r2",
+          "query": "myApplications",
+          "expect": {"rows": [{"_id": 2, "title": "B", "hours": 3, "fee": 450, "status": "pending"}]}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 2,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "title": "B", "hours": 3, "fee": 450, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "A", "hours": 2, "fee": 300, "status": "pending"}]}
+        }
+      ]
+    },
+    {
+      "id": "approve_and_no_reprocess",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "审批", "hours": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "审批", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "审批", "hours": 2, "fee": 300, "status": "approved"}]}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "审批", "hours": 2, "fee": 300, "status": "approved"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "returnApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "审批", "hours": 2, "fee": 300, "status": "approved"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "审批", "hours": 2, "fee": 300, "status": "approved"}]}
+        }
+      ]
+    },
+    {
+      "id": "return_and_no_reprocess",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "退回", "hours": 3},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "退回", "hours": 3, "fee": 450, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "returnApplication",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "退回", "hours": 3, "fee": 450, "status": "returned"}]}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "退回", "hours": 3, "fee": 450, "status": "returned"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "退回", "hours": 3, "fee": 450, "status": "returned"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "returnApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "退回", "hours": 3, "fee": 450, "status": "returned"}]}
+        }
+      ]
+    },
+    {
+      "id": "cap_existing_boundary_and_over",
+      "sources": ["s6", "s7"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "title": "既有课题",
+            "hours": 8,
+            "fee": 1200,
+            "status": "approved",
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "既有课题", "hours": 8, "fee": 1200, "status": "approved"}]}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "既有课题", "hours": 8, "fee": 1200, "status": "approved"}]}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "追加2", "hours": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "title": "追加2", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "approveApplication",
+          "input": {"applicationId": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "title": "追加2", "hours": 2, "fee": 300, "status": "approved"}]}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "title": "追加2", "hours": 2, "fee": 300, "status": "approved"}]}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "既有课题", "hours": 8, "fee": 1200, "status": "approved"}]}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "追加1", "hours": 1},
+          "expect": {"id": 3}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 3,
+          "expect": {"rows": [{"_id": 3, "title": "追加1", "hours": 1, "fee": 150, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "approveApplication",
+          "input": {"applicationId": 3},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 3,
+          "expect": {"rows": [{"_id": 3, "title": "追加1", "hours": 1, "fee": 150, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "既有课题", "hours": 8, "fee": 1200, "status": "approved"}]}
+        }
+      ]
+    },
+    {
+      "id": "only_approved_counts",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "退回大额", "hours": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "admin",
+          "command": "returnApplication",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "退回大额", "hours": 10, "fee": 1500, "status": "returned"}]}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "待批", "hours": 10},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "另一个待批", "hours": 10},
+          "expect": {"id": 3}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "title": "待批", "hours": 10, "fee": 1500, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 3,
+          "expect": {"rows": [{"_id": 3, "title": "另一个待批", "hours": 10, "fee": 1500, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "approveApplication",
+          "input": {"applicationId": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "title": "待批", "hours": 10, "fee": 1500, "status": "approved"}]}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "退回大额", "hours": 10, "fee": 1500, "status": "returned"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "approveApplication",
+          "input": {"applicationId": 3},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 3,
+          "expect": {"rows": [{"_id": 3, "title": "另一个待批", "hours": 10, "fee": 1500, "status": "pending"}]}
+        }
+      ]
+    },
+    {
+      "id": "cap_is_per_researcher",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "甲", "hours": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "admin",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "甲", "hours": 10, "fee": 1500, "status": "approved"}]}
+        },
+        {
+          "actor": "r2",
+          "command": "submitApplication",
+          "input": {"title": "乙", "hours": 10},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "title": "乙", "hours": 10, "fee": 1500, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "approveApplication",
+          "input": {"applicationId": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "title": "乙", "hours": 10, "fee": 1500, "status": "approved"}]}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "甲", "hours": 10, "fee": 1500, "status": "approved"}]}
+        },
+        {
+          "actor": "r2",
+          "query": "myApplications",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "title": "乙", "hours": 10, "fee": 1500, "status": "approved"}]}
+        }
+      ]
+    },
+    {
+      "id": "target_and_command_input_validation",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "目标校验", "hours": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "目标校验", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "approveApplication",
+          "input": {},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "目标校验", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "approveApplication",
+          "input": {"applicationId": "1"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "目标校验", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "returnApplication",
+          "input": {},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "目标校验", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "approveApplication",
+          "input": {"applicationId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "目标校验", "hours": 2, "fee": 300, "status": "pending"}]}
+        },
+        {
+          "actor": "admin",
+          "command": "returnApplication",
+          "input": {"applicationId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "admin",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "title": "目标校验", "hours": 2, "fee": 300, "status": "pending"}]}
+        }
+      ]
+    }
+  ]
+}

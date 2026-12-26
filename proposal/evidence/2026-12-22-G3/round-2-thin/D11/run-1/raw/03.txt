@@ -1,0 +1,485 @@
+{
+  "scenarios": [
+    {
+      "id": "s01_visibility_success",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "A公司", "boothCount": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "A公司", "boothCount": 2, "amount": 6000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "exB", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "all",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "A公司", "boothCount": 2, "amount": 6000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s02_discount_at_three",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "三展公司", "boothCount": 3},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "三展公司", "boothCount": 3, "amount": 8000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s03_empty_company_rejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "", "boothCount": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "s04_count_bounds_invalid",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "边界公司", "boothCount": 0},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "边界公司", "boothCount": 6},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "s05_capacity_over_pending_and_approved",
+      "sources": ["s1"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "exOther1",
+            "companyName": "占位甲",
+            "boothCount": 5,
+            "amount": 14000,
+            "status": "pending"
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "exOther2",
+            "companyName": "占位乙",
+            "boothCount": 4,
+            "amount": 11000,
+            "status": "approved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "A公司", "boothCount": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "s06_capacity_exact_ten_and_max_count",
+      "sources": ["s1"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "exOther",
+            "companyName": "占位公司",
+            "boothCount": 5,
+            "amount": 14000,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "五展公司", "boothCount": 5},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 2, "companyName": "五展公司", "boothCount": 5, "amount": 14000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s07_rejected_releases_capacity",
+      "sources": ["s1"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "exOther1",
+            "companyName": "驳回甲",
+            "boothCount": 5,
+            "amount": 14000,
+            "status": "rejected"
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "exOther2",
+            "companyName": "驳回乙",
+            "boothCount": 5,
+            "amount": 14000,
+            "status": "rejected"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "A公司", "boothCount": 5},
+          "expect": {"status": "ok", "id": 3}
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 3, "companyName": "A公司", "boothCount": 5, "amount": 14000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s08_approve_state_and_no_reapprove",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "A公司", "boothCount": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"appId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "all",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "A公司", "boothCount": 2, "amount": 6000, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "A公司", "boothCount": 2, "amount": 6000, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "exB", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"appId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "all",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "A公司", "boothCount": 2, "amount": 6000, "status": "approved"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s09_reject_state_release_and_no_reapprove",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "A公司", "boothCount": 5},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "reject",
+          "input": {"appId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "all",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "A公司", "boothCount": 5, "amount": 14000, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "A公司", "boothCount": 5, "amount": 14000, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "exB", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"appId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "all",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "A公司", "boothCount": 5, "amount": 14000, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "exB", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "B公司", "boothCount": 5},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "exB", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 2, "companyName": "B公司", "boothCount": 5, "amount": 14000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s10_organizer_cannot_submit",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "submit",
+          "input": {"companyName": "主办方公司", "boothCount": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "all",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "s11_exhibitor_cannot_approve",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "一展公司", "boothCount": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "command": "approve",
+          "input": {"appId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "一展公司", "boothCount": 1, "amount": 3000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s12_exhibitor_cannot_query_all",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "query": "all",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "all"}
+        },
+        {
+          "actor": {"id": "exA", "roles": ["exhibitor"]},
+          "query": "mine",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "s13_organizer_cannot_query_mine",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "mine",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "mine"}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "all",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "s14_approve_missing_target",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"appId": 99},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "all",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ]
+}

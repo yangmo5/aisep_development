@@ -1,0 +1,572 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮我做个个人健身训练日记：每位用户只记录和查看自己的训练记录，看不到也不能操作别人的记录。每次登记训练动作和消耗千卡（正整数，至少 10 千卡，训练动作不能为空），登记后状态为正常；本人可以把自己的正常记录标为已撤销（已撤销的不能重复撤销），已撤销的记录不再出现在列表和千卡合计中。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "log_min_and_visibility",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logSession",
+          "input": {
+            "action": "深蹲",
+            "calories": 10
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "深蹲",
+                "calories": 10,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "cancelSession",
+          "input": {
+            "sessionId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "cancelSession"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "深蹲",
+                "calories": 10,
+                "status": "normal"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "own_only_lists",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logSession",
+          "input": {
+            "action": "深蹲",
+            "calories": 30
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logSession",
+          "input": {
+            "action": "游泳",
+            "calories": 50
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "深蹲",
+                "calories": 30,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "action": "游泳",
+                "calories": 50,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "cancelSession",
+          "input": {
+            "sessionId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "cancelSession"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "深蹲",
+                "calories": 30,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "action": "游泳",
+                "calories": 50,
+                "status": "normal"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "input_and_business_guards",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logSession",
+          "input": {
+            "calories": 20
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "logSession"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logSession",
+          "input": {
+            "action": "跑步"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "logSession"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logSession",
+          "input": {
+            "action": "跑步",
+            "calories": "20"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "logSession"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logSession",
+          "input": {
+            "action": 123,
+            "calories": 20
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "logSession"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logSession",
+          "input": {
+            "action": "",
+            "calories": 20
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "logSession"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logSession",
+          "input": {
+            "action": "跑步",
+            "calories": 9
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "logSession"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_exclusion_and_control",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logSession",
+          "input": {
+            "action": "拉伸",
+            "calories": 20
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "拉伸",
+                "calories": 20,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logSession",
+          "input": {
+            "action": "跑步",
+            "calories": 100
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "cancelSession",
+          "input": {
+            "sessionId": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "拉伸",
+                "calories": 20,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "cancelSession",
+          "input": {
+            "sessionId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "cancelSession"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "mySessions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "拉伸",
+                "calories": 20,
+                "status": "normal"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

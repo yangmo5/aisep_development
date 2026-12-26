@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>甜品店下单计价</title>
+<style>
+#orderSection label { display: block; }
+#orderSection input, #orderSection select { width: 100%; }
+#orderSection .row { justify-content: flex-start; }
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">甜品店下单计价</h1></header>
+<main class="stack">
+  <p role="status" id="tip" aria-live="polite"></p>
+  <section class="stack-sm" id="orderSection" data-aisep-command="placeOrder" hidden>
+    <h2 id="orderHeading">下单</h2>
+    <label for="dessertName" id="labelDessertName">甜品名称</label>
+    <input id="dessertName" name="dessertName" data-aisep-input="dessertName" type="text" required>
+    <label for="originalPrice" id="labelOriginalPrice">商品原价</label>
+    <input id="originalPrice" name="originalPrice" data-aisep-input="originalPrice" type="number" min="1" step="1" inputmode="numeric" required>
+    <label for="pickupMethod" id="labelPickupMethod">取餐方式</label>
+    <select id="pickupMethod" name="pickupMethod" data-aisep-input="pickupMethod" required>
+      <option value="pickup">自提</option>
+      <option value="delivery">外送</option>
+    </select>
+    <div class="row">
+      <button type="button" class="primary" id="placeBtn">下单</button>
+    </div>
+  </section>
+  <section class="stack-sm">
+    <div class="row-between">
+      <h2 id="ordersHeading">订单</h2>
+    </div>
+    <ul class="list" id="orderList"></ul>
+  </section>
+</main>
+<script>
+const labels = {
+  commands: { placeOrder: '下单', voidOrder: '作废订单' },
+  queries: { myOrders: '我的订单', allOrders: '所有订单' },
+  entities: { order: '订单' },
+  fields: {
+    'order.dessertName': '甜品名称',
+    'order.originalPrice': '商品原价',
+    'order.pickupMethod': '取餐方式',
+    'order.status': '状态',
+    'order.paidAmount': '实付金额'
+  },
+  inputs: {
+    'placeOrder.dessertName': '甜品名称',
+    'placeOrder.originalPrice': '商品原价',
+    'placeOrder.pickupMethod': '取餐方式',
+    'voidOrder.orderId': '订单'
+  },
+  values: {
+    'order.pickupMethod.pickup': '自提',
+    'order.pickupMethod.delivery': '外送',
+    'order.status.active': '有效',
+    'order.status.voided': '已作废'
+  }
+};
+
+const els = {
+  tip: document.getElementById('tip'),
+  orderSection: document.getElementById('orderSection'),
+  orderHeading: document.getElementById('orderHeading'),
+  placeBtn: document.getElementById('placeBtn'),
+  name: document.getElementById('dessertName'),
+  price: document.getElementById('originalPrice'),
+  pickup: document.getElementById('pickupMethod'),
+  ordersHeading: document.getElementById('ordersHeading'),
+  list: document.getElementById('orderList')
+};
+
+document.getElementById('labelDessertName').textContent = labels.inputs['placeOrder.dessertName'];
+document.getElementById('labelOriginalPrice').textContent = labels.inputs['placeOrder.originalPrice'];
+document.getElementById('labelPickupMethod').textContent = labels.inputs['placeOrder.pickupMethod'];
+els.orderHeading.textContent = labels.commands.placeOrder;
+els.placeBtn.textContent = labels.commands.placeOrder;
+
+function getCommand(caps, id) {
+  return (caps.commands || []).find(c => c.id === id) || null;
+}
+
+function getQueryIds(caps) {
+  return (caps.queries || []).map(q => q.id).filter(id => id === 'myOrders' || id === 'allOrders');
+}
+
+function labelValue(prefix, value) {
+  return labels.values[prefix + '.' + value] || String(value == null ? '' : value);
+}
+
+function formatPrice(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  return String(value) + ' 元';
+}
+
+function message(text) {
+  els.tip.textContent = text;
+}
+
+function errorText(code) {
+  if (code === 'ROLE') return '无权限执行此操作，请确认可用身份后重试';
+  if (code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') return '不满足业务规则，请核对订单内容后重试';
+  if (code === 'TYPE') return '输入有误，请检查填写内容后重试';
+  if (code === 'TARGET') return '目标订单不可见或不存在，请刷新后重试';
+  return '操作失败，请稍后重试';
+}
+
+function render(caps, rows) {
+  els.list.replaceChildren();
+
+  if (!rows.length) {
+    const empty = document.createElement('li');
+    empty.className = 'empty';
+    empty.textContent = '暂无订单';
+    els.list.append(empty);
+    return;
+  }
+
+  const voidCommand = getCommand(caps, 'voidOrder');
+
+  for (const row of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'order';
+    li.dataset.aisepId = String(row._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('div');
+    title.className = 'item-title';
+    title.textContent = String(row.dessertName == null ? '' : row.dessertName);
+    main.append(title);
+
+    const details = document.createElement('div');
+    details.textContent =
+      labels.fields['order.originalPrice'] + '：' + formatPrice(row.originalPrice) + '　' +
+      labels.fields['order.pickupMethod'] + '：' + labelValue('order.pickupMethod', row.pickupMethod) + '　' +
+      labels.fields['order.paidAmount'] + '：' + formatPrice(row.paidAmount);
+    main.append(details);
+
+    const statusLine = document.createElement('div');
+    statusLine.textContent = labels.fields['order.status'] + '：';
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = labelValue('order.status', row.status);
+    statusLine.append(tag);
+    main.append(statusLine);
+
+    li.append(main);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+
+    if (voidCommand && Array.isArray(voidCommand.ids) && voidCommand.ids.includes(row._id)) {
+      const area = document.createElement('div');
+      area.dataset.aisepCommand = 'voidOrder';
+
+      const hidden = document.createElement('input');
+      hidden.type = 'hidden';
+      hidden.name = 'orderId';
+      hidden.value = String(row._id);
+      hidden.dataset.aisepInput = 'orderId';
+
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'compact';
+      button.textContent = labels.commands.voidOrder;
+      button.addEventListener('click', () => voidOrder(row._id));
+
+      area.append(hidden, button);
+      actions.append(area);
+    }
+
+    li.append(actions);
+    els.list.append(li);
+  }
+}
+
+async function load() {
+  try {
+    const caps = await aisep.caps();
+
+    const placeCommand = getCommand(caps, 'placeOrder');
+    els.orderSection.hidden = !placeCommand;
+    els.placeBtn.disabled = !placeCommand;
+
+    const queryIds = getQueryIds(caps);
+    els.ordersHeading.textContent =
+      queryIds.length === 1 && labels.queries[queryIds[0]]
+        ? labels.queries[queryIds[0]]
+        : labels.entities.order;
+
+    const rows = [];
+    const seen = new Set();
+
+    for (const queryId of queryIds) {
+      const result = await aisep.query(queryId, {});
+      for (const row of (result && result.rows) || []) {
+        const key = String(row._id);
+        if (!seen.has(key)) {
+          seen.add(key);
+          rows.push(row);
+        }
+      }
+    }
+
+    rows.sort((a, b) => Number(a._id) - Number(b._id));
+    render(caps, rows);
+    return true;
+  } catch (e) {
+    message('加载订单失败，请刷新页面重试。');
+    return false;
+  }
+}
+
+async function runCommand(action, successText) {
+  try {
+    await action();
+  } catch (e) {
+    message(errorText(e && e.code) + '。已保留当前内容。');
+    return false;
+  }
+
+  const refreshed = await load();
+  if (refreshed) message(successText);
+  return true;
+}
+
+async function placeOrder() {
+  const payload = {
+    dessertName: els.name.value,
+    originalPrice: Number(els.price.value),
+    pickupMethod: els.pickup.value
+  };
+
+  const ok = await runCommand(
+    () => aisep.command('placeOrder', payload),
+    '下单已完成。'
+  );
+
+  if (ok) {
+    els.name.value = '';
+    els.price.value = '';
+    els.pickup.value = 'pickup';
+  }
+}
+
+async function voidOrder(orderId) {
+  await runCommand(
+    () => aisep.command('voidOrder', { orderId }),
+    '订单已作废。'
+  );
+}
+
+els.placeBtn.addEventListener('click', placeOrder);
+load();
+</script>
+</body>
+</html>

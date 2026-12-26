@@ -1,0 +1,482 @@
+{
+  "version": "rdl-k/1",
+  "roles": ["player", "admin"],
+  "sources": [
+    {
+      "id": "request",
+      "text": "做个羽毛球馆场地预订登记：角色有球友和管理员。馆里只有一号场和二号场两块场地，每块场地状态为有效的预订总人数上限都是 6 人，两块场地互不影响。球友提交预订时填写场地名称（只能是一号场或二号场）和同行人数（整数，1 到 4 人），不超过该场地剩余名额即可成功，初始状态为有效；超过剩余名额则拒绝。球友只能查看和取消自己的有效预订（取消后状态变为已取消，名额立即释放；已取消的不能重复取消），管理员能查看全部预订记录但不能代订或代取消。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "booking",
+      "fields": [
+        {
+          "id": "court",
+          "type": "enum",
+          "values": ["一号场", "二号场"],
+          "required": true
+        },
+        {
+          "id": "partySize",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 4
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": ["有效", "已取消"],
+          "required": true,
+          "default": "有效"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "book",
+      "sources": ["request"],
+      "roles": ["player"],
+      "input": [
+        {
+          "id": "court",
+          "type": "enum",
+          "values": ["一号场", "二号场"],
+          "required": true
+        },
+        {
+          "id": "partySize",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 4
+        }
+      ],
+      "guard": [
+        "lte",
+        [
+          "add",
+          [
+            "if",
+            ["eq", ["input", "court"], "一号场"],
+            [
+              "sum",
+              "booking",
+              "partySize",
+              [
+                "and",
+                ["eq", ["row", "status"], "有效"],
+                ["eq", ["row", "court"], "一号场"]
+              ]
+            ],
+            [
+              "sum",
+              "booking",
+              "partySize",
+              [
+                "and",
+                ["eq", ["row", "status"], "有效"],
+                ["eq", ["row", "court"], "二号场"]
+              ]
+            ]
+          ],
+          ["input", "partySize"]
+        ],
+        6
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "booking",
+          "set": {
+            "court": ["input", "court"],
+            "partySize": ["input", "partySize"],
+            "status": "有效"
+          }
+        }
+      ],
+      "modifies": ["booking.court", "booking.partySize", "booking.status"],
+      "ensures": [["eq", ["row", "status"], "有效"]]
+    },
+    {
+      "id": "cancelBooking",
+      "sources": ["request"],
+      "roles": ["player"],
+      "input": [
+        {
+          "id": "bookingId",
+          "type": "ref(booking)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "booking",
+        "by": "bookingId"
+      },
+      "guard": [
+        "and",
+        ["eq", ["row", "_createdBy"], ["actor.id"]],
+        ["eq", ["row", "status"], "有效"]
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "booking",
+          "set": {
+            "status": "已取消"
+          }
+        }
+      ],
+      "modifies": ["booking.status"],
+      "ensures": [["eq", ["row", "status"], "已取消"]]
+    }
+  ],
+  "queries": [
+    {
+      "id": "myBookings",
+      "sources": ["request"],
+      "roles": ["player"],
+      "entity": "booking",
+      "where": [
+        "and",
+        ["eq", ["row", "_createdBy"], ["actor.id"]],
+        ["eq", ["row", "status"], "有效"]
+      ],
+      "fields": ["_id", "court", "partySize", "status"],
+      "order": [{ "field": "_id", "direction": "asc" }]
+    },
+    {
+      "id": "allBookings",
+      "sources": ["request"],
+      "roles": ["admin"],
+      "entity": "booking",
+      "where": ["eq", ["row", "_id"], ["row", "_id"]],
+      "fields": ["_id", "court", "partySize", "status", "_createdBy"],
+      "order": [{ "field": "_id", "direction": "asc" }]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "court1Capacity",
+      "sources": ["request"],
+      "check": [
+        "lte",
+        [
+          "sum",
+          "booking",
+          "partySize",
+          [
+            "and",
+            ["eq", ["row", "status"], "有效"],
+            ["eq", ["row", "court"], "一号场"]
+          ]
+        ],
+        6
+      ]
+    },
+    {
+      "id": "court2Capacity",
+      "sources": ["request"],
+      "check": [
+        "lte",
+        [
+          "sum",
+          "booking",
+          "partySize",
+          [
+            "and",
+            ["eq", ["row", "status"], "有效"],
+            ["eq", ["row", "court"], "二号场"]
+          ]
+        ],
+        6
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "bookingAndCapacity",
+      "sources": ["request"],
+      "steps": [
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "一号场", "partySize": 4 },
+          "expect": { "status": "ok", "id": 1 }
+        },
+        {
+          "actor": { "id": "p2", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "一号场", "partySize": 2 },
+          "expect": { "status": "ok", "id": 2 }
+        },
+        {
+          "actor": { "id": "p3", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "一号场", "partySize": 1 },
+          "expect": { "status": "denied", "code": "GUARD", "ruleId": "book" }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "二号场", "partySize": 4 },
+          "expect": { "status": "ok", "id": 3 }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "query": "myBookings",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              { "_id": 1, "court": "一号场", "partySize": 4, "status": "有效" },
+              { "_id": 3, "court": "二号场", "partySize": 4, "status": "有效" }
+            ]
+          }
+        },
+        {
+          "actor": { "id": "p2", "roles": ["player"] },
+          "query": "myBookings",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              { "_id": 2, "court": "一号场", "partySize": 2, "status": "有效" }
+            ]
+          }
+        },
+        {
+          "actor": { "id": "admin", "roles": ["admin"] },
+          "query": "allBookings",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              { "_id": 1, "court": "一号场", "partySize": 4, "status": "有效", "_createdBy": "p1" },
+              { "_id": 2, "court": "一号场", "partySize": 2, "status": "有效", "_createdBy": "p2" },
+              { "_id": 3, "court": "二号场", "partySize": 4, "status": "有效", "_createdBy": "p1" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancelAndRelease",
+      "sources": ["request"],
+      "steps": [
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "一号场", "partySize": 4 },
+          "expect": { "status": "ok", "id": 1 }
+        },
+        {
+          "actor": { "id": "p2", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "一号场", "partySize": 2 },
+          "expect": { "status": "ok", "id": 2 }
+        },
+        {
+          "actor": { "id": "p3", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "一号场", "partySize": 1 },
+          "expect": { "status": "denied", "code": "GUARD", "ruleId": "book" }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "command": "cancelBooking",
+          "input": { "bookingId": 1 },
+          "expect": { "status": "ok", "id": 1 }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "command": "cancelBooking",
+          "input": { "bookingId": 1 },
+          "expect": { "status": "denied", "code": "TARGET", "ruleId": "cancelBooking" }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "query": "myBookings",
+          "expect": { "status": "ok", "rows": [] }
+        },
+        {
+          "actor": { "id": "admin", "roles": ["admin"] },
+          "query": "allBookings",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              { "_id": 1, "court": "一号场", "partySize": 4, "status": "已取消", "_createdBy": "p1" },
+              { "_id": 2, "court": "一号场", "partySize": 2, "status": "有效", "_createdBy": "p2" }
+            ]
+          }
+        },
+        {
+          "actor": { "id": "p3", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "一号场", "partySize": 4 },
+          "expect": { "status": "ok", "id": 3 }
+        },
+        {
+          "actor": { "id": "p4", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "一号场", "partySize": 1 },
+          "expect": { "status": "denied", "code": "GUARD", "ruleId": "book" }
+        },
+        {
+          "actor": { "id": "admin", "roles": ["admin"] },
+          "query": "allBookings",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              { "_id": 1, "court": "一号场", "partySize": 4, "status": "已取消", "_createdBy": "p1" },
+              { "_id": 2, "court": "一号场", "partySize": 2, "status": "有效", "_createdBy": "p2" },
+              { "_id": 3, "court": "一号场", "partySize": 4, "status": "有效", "_createdBy": "p3" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "visibilityAndPermissions",
+      "sources": ["request"],
+      "steps": [
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "一号场", "partySize": 2 },
+          "expect": { "status": "ok", "id": 1 }
+        },
+        {
+          "actor": { "id": "p2", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "二号场", "partySize": 3 },
+          "expect": { "status": "ok", "id": 2 }
+        },
+        {
+          "actor": { "id": "p2", "roles": ["player"] },
+          "command": "cancelBooking",
+          "input": { "bookingId": 1 },
+          "expect": { "status": "denied", "code": "TARGET", "ruleId": "cancelBooking" }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "query": "myBookings",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              { "_id": 1, "court": "一号场", "partySize": 2, "status": "有效" }
+            ]
+          }
+        },
+        {
+          "actor": { "id": "p2", "roles": ["player"] },
+          "query": "myBookings",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              { "_id": 2, "court": "二号场", "partySize": 3, "status": "有效" }
+            ]
+          }
+        },
+        {
+          "actor": { "id": "admin", "roles": ["admin"] },
+          "command": "cancelBooking",
+          "input": { "bookingId": 1 },
+          "expect": { "status": "denied", "code": "ROLE", "ruleId": "cancelBooking" }
+        },
+        {
+          "actor": { "id": "admin", "roles": ["admin"] },
+          "command": "book",
+          "input": { "court": "一号场", "partySize": 1 },
+          "expect": { "status": "denied", "code": "ROLE", "ruleId": "book" }
+        },
+        {
+          "actor": { "id": "admin", "roles": ["admin"] },
+          "query": "allBookings",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              { "_id": 1, "court": "一号场", "partySize": 2, "status": "有效", "_createdBy": "p1" },
+              { "_id": 2, "court": "二号场", "partySize": 3, "status": "有效", "_createdBy": "p2" }
+            ]
+          }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "query": "allBookings",
+          "expect": { "status": "denied", "code": "ROLE", "ruleId": "allBookings" }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "command": "cancelBooking",
+          "input": { "bookingId": 1 },
+          "expect": { "status": "ok", "id": 1 }
+        },
+        {
+          "actor": { "id": "p2", "roles": ["player"] },
+          "command": "cancelBooking",
+          "input": { "bookingId": 2 },
+          "expect": { "status": "ok", "id": 2 }
+        },
+        {
+          "actor": { "id": "admin", "roles": ["admin"] },
+          "query": "allBookings",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              { "_id": 1, "court": "一号场", "partySize": 2, "status": "已取消", "_createdBy": "p1" },
+              { "_id": 2, "court": "二号场", "partySize": 3, "status": "已取消", "_createdBy": "p2" }
+            ]
+          }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "query": "myBookings",
+          "expect": { "status": "ok", "rows": [] }
+        }
+      ]
+    },
+    {
+      "id": "invalidInput",
+      "sources": ["request"],
+      "steps": [
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "一号场", "partySize": 5 },
+          "expect": { "status": "invalid", "code": "TYPE", "ruleId": "book" }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "一号场", "partySize": 0 },
+          "expect": { "status": "invalid", "code": "TYPE", "ruleId": "book" }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "三号场", "partySize": 1 },
+          "expect": { "status": "invalid", "code": "TYPE", "ruleId": "book" }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "command": "book",
+          "input": { "court": "一号场" },
+          "expect": { "status": "invalid", "code": "TYPE", "ruleId": "book" }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "command": "cancelBooking",
+          "input": { "bookingId": 999 },
+          "expect": { "status": "denied", "code": "TARGET", "ruleId": "cancelBooking" }
+        },
+        {
+          "actor": { "id": "p1", "roles": ["player"] },
+          "command": "cancelBooking",
+          "input": { "bookingId": "abc" },
+          "expect": { "status": "invalid", "code": "TYPE", "ruleId": "cancelBooking" }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>共享仪器预约</title>
+<style>
+:root{--primary:#0f766e;--accent:#0d9488;--ink:#17211f;--surface:#fff;--bg:#f5f7f6;--line:#d9e2df;--muted:#5f6f6b}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.45}
+.app{max-width:1400px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.top h1{font-size:20px;margin:0}
+.layout{display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr);gap:16px;align-items:start}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.panel-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+.panel-head.sub{margin-top:14px}
+h2{font-size:15px;margin:0}
+h3{font-size:14px;margin:0 0 8px}
+.list{display:grid;gap:6px}
+button.item{display:block;width:100%;text-align:left;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;font:inherit}
+button.item:hover{border-color:#9fc9c3}
+button.item.selected{border-color:var(--primary);background:#e6f4f1}
+button.item .name{font-weight:600;overflow-wrap:anywhere}
+.empty{font-size:13px;color:var(--muted);padding:8px 2px}
+.divider{border-top:1px solid var(--line);margin:14px 0}
+.form-block label,.form-grid label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:4px}
+.form-block input,.form-grid input,.form-grid select{width:100%;min-width:0;padding:8px 9px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:inherit}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary{padding:9px 14px;border:0;border-radius:8px;background:var(--primary);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button.primary:disabled{opacity:.5;cursor:not-allowed}
+button.ghost{padding:5px 9px;border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer}
+.form-block button.primary{margin-top:10px;width:100%}
+.form-area{max-width:680px}
+.form-grid{display:grid;gap:10px}
+.time-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.form-grid button.primary{width:100%}
+.rule{margin:10px 0 6px;padding:8px 10px;border-left:3px solid var(--accent);background:#f0faf8;color:var(--muted);font-size:12.5px;border-radius:6px}
+.msg{min-height:2.2em;font-size:12.5px;line-height:1.45;overflow-wrap:anywhere;padding-top:4px}
+.msg.err{color:#b42318}
+.msg.warn{color:#b54708}
+.msg.ok{color:#0f766e}
+.table-wrap{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.table-wrap table{width:100%;border-collapse:collapse;font-size:13px}
+.table-wrap th,.table-wrap td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+.table-wrap th{background:#f8fbfa;color:var(--muted);font-weight:600;position:sticky;top:0}
+.table-wrap tr:last-child td{border-bottom:0}
+.flash{animation:flashbg 2.2s ease-out 1}
+@keyframes flashbg{0%{background-color:#ccfbf1}100%{background-color:transparent}}
+.work-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,340px);gap:16px;align-items:start}
+.work-grid .form-area{max-width:none}
+.work-grid .table-wrap{max-height:420px}
+.sel-name{font-size:13px;font-weight:600;color:var(--primary);margin-right:auto;overflow-wrap:anywhere}
+.sel-name:empty{display:none}
+.reg-box{margin-top:4px}
+.reg-box summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--ink);padding:6px 0;list-style:none;user-select:none}
+.reg-box summary::-webkit-details-marker{display:none}
+.reg-box summary::before{content:"＋ ";color:var(--accent)}
+.reg-box[open] summary::before{content:"－ "}
+.reg-box summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.form-block button.secondary{margin-top:10px;width:100%}
+button.secondary{padding:9px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+button.secondary:disabled{opacity:.5;cursor:not-allowed}
+@media (max-width:860px){.layout{grid-template-columns:1fr}.work-grid{grid-template-columns:1fr}}
+@media (max-width:520px){.time-row{grid-template-columns:1fr}}
+@media (max-width:480px){.app{padding:10px}.panel{padding:12px}.top h1{font-size:18px}}
+</style>
+</head>
+<body>
+<main class="app">
+<header class="top">
+<h1>共享仪器预约</h1>
+<span class="tag" id="roleTag">实验室同事</span>
+</header>
+<div class="layout">
+<aside class="panel">
+<div class="panel-head">
+<h2>共享仪器</h2>
+<button type="button" id="refreshInstBtn" class="ghost">刷新</button>
+</div>
+<div id="instList" class="list" aria-live="polite"></div>
+<div class="divider"></div>
+<details id="regDetails" class="reg-box">
+<summary>登记共享仪器</summary>
+<div class="form-block" data-aisep-command="registerInstrument">
+<label for="instName">仪器名称</label>
+<input id="instName" data-aisep-input="name" name="name" type="text" autocomplete="off" placeholder="例如：离心机 A">
+<button type="button" id="registerBtn" class="primary">登记共享仪器</button>
+<div id="instMsg" class="msg" role="status"></div>
+</div>
+</details>
+</aside>
+<section class="panel">
+<div class="panel-head">
+<h2>已占用时段</h2>
+<span id="selName" class="sel-name"></span>
+<button type="button" id="refreshBookBtn" class="ghost">刷新</button>
+</div>
+<div class="work-grid">
+<div id="bookingsWrap" class="table-wrap"></div>
+<div class="form-area">
+<div class="form-grid" data-aisep-command="bookInstrument">
+<input type="hidden" id="selInstrument" data-aisep-input="instrument" name="instrument">
+<h3>提交预约</h3>
+<div class="time-row">
+<div class="field">
+<label for="startTime">开始时间</label>
+<input id="startTime" data-aisep-input="startTime" name="startTime" type="datetime-local">
+</div>
+<div class="field">
+<label for="endTime">结束时间</label>
+<input id="endTime" data-aisep-input="endTime" name="endTime" type="datetime-local">
+</div>
+</div>
+<div id="bookMsg" class="msg" role="status"></div>
+<button type="button" id="bookBtn" class="primary">提交预约</button>
+</div>
+<p class="rule" data-aisep-rule>开始时间须早于结束时间。同一台仪器的时段不能重叠；前一笔到点结束后，后一笔可立即开始。</p>
+</div>
+</div>
+</section>
+</div>
+</main>
+<script>
+const S={
+ caps:{commands:[],queries:[]},
+ instruments:[],selectedId:null,bookings:[],
+ busyReg:false,busyBook:false,
+ flashInst:null,flashBook:null,
+ instReq:0,bookReq:0,tInst:null,tBook:null
+};
+const $=id=>document.getElementById(id);
+const qAvail=id=>Array.isArray(S.caps.queries)&&S.caps.queries.some(q=>q.id===id);
+const cAvail=id=>Array.isArray(S.caps.commands)&&S.caps.commands.some(c=>c.id===id);
+function mk(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined&&text!==null)n.textContent=text;return n}
+function field(n,id){n.dataset.aisepField=id;return n}
+function setMsg(n,text,tone){n.className='msg'+(tone?' '+tone:'');n.textContent=text||''}
+function clearMsg(n){setMsg(n,'','')}
+function fmtTime(v){
+ if(v===null||v===undefined||v==='')return '—';
+ const d=new Date(v);
+ if(isNaN(d.getTime()))return String(v);
+ return d.toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+}
+function toIso(v){const d=new Date(v);if(isNaN(d.getTime()))throw new Error('bad time');return d.toISOString()}
+async function refreshCaps(){
+ const c=await aisep.caps();
+ S.caps={
+  commands:Array.isArray(c&&c.commands)?c.commands:[],
+  queries:Array.isArray(c&&c.queries)?c.queries:[]
+ };
+}
+function removeFlash(entity,id){
+ document.querySelectorAll('[data-aisep-entity="'+entity+'"]').forEach(n=>{
+  if(n.dataset.aisepId===id)n.classList.remove('flash');
+ });
+}
+function clearFlashLater(kind,id){
+ const key=kind==='inst'?'tInst':'tBook';
+ clearTimeout(S[key]);
+ S[key]=setTimeout(()=>{
+  if(kind==='inst'){
+   if(S.flashInst===id){S.flashInst=null;removeFlash('instrument',id)}
+  }else{
+   if(S.flashBook===id){S.flashBook=null;removeFlash('booking',id)}
+  }
+ },2600);
+}
+function updateButtons(){
+ const reg=$('registerBtn');
+ reg.className=S.instruments.length?'secondary':'primary';
+ reg.disabled=S.busyReg||!cAvail('registerInstrument');
+ const book=$('bookBtn');
+ book.disabled=S.busyBook||!cAvail('bookInstrument')||!S.selectedId||!S.instruments.length;
+}
+function renderInstruments(){
+ const box=$('instList');box.textContent='';
+ renderSelName();
+ const det=$('regDetails');
+ if(det){
+  const empty=!S.instruments.length;
+  if(S.regOpenState!==empty){S.regOpenState=empty;det.open=empty}
+ }
+ if(!qAvail('listInstruments')){
+  box.appendChild(mk('div','empty','当前无法读取共享仪器清单。'));return;
+ }
+ if(!S.instruments.length){
+  box.appendChild(mk('div','empty','尚未登记共享仪器。请先登记第一台。'));return;
+ }
+ for(const r of S.instruments){
+  if(!r._id)continue;
+  const b=mk('button','item'+(r._id===S.selectedId?' selected':'')+(r._id===S.flashInst?' flash':''));
+  b.type='button';
+  b.dataset.aisepEntity='instrument';
+  b.dataset.aisepId=r._id;
+  b.setAttribute('aria-pressed',r._id===S.selectedId?'true':'false');
+  b.appendChild(field(mk('span','name',r.name??''),'name'));
+  b.addEventListener('click',()=>selectInstrument(r._id,true));
+  box.appendChild(b);
+ }
+}
+function renderSelect(){
+ const sel=$('selInstrument');
+ sel.value=S.selectedId||'';
+}
+function renderSelName(){
+ const n=$('selName');
+ if(!n)return;
+ const cur=S.instruments.find(r=>r._id===S.selectedId);
+ n.textContent=cur?(cur.name??''):'';
+}
+function renderBookings(){
+ const wrap=$('bookingsWrap');wrap.textContent='';
+ if(!S.selectedId){
+  wrap.appendChild(mk('div','empty','请选择一台仪器查看已占用时段。'));return;
+ }
+ if(!qAvail('instrumentBookings')){
+  wrap.appendChild(mk('div','empty','当前无法读取已占用时段。'));return;
+ }
+ if(!S.bookings.length){
+  wrap.appendChild(mk('div','empty','该仪器暂无已占用时段。'));return;
+ }
+ const table=mk('table');
+ const thead=mk('thead');
+ const htr=mk('tr');
+ for(const h of ['开始时间','结束时间','预约人'])htr.appendChild(mk('th',null,h));
+ thead.appendChild(htr);table.appendChild(thead);
+ const tbody=mk('tbody');
+ for(const r of S.bookings){
+  if(!r._id)continue;
+  const tr=mk('tr',r._id===S.flashBook?'flash':'');
+  tr.dataset.aisepEntity='booking';
+  tr.dataset.aisepId=r._id;
+  const td1=mk('td');td1.appendChild(field(mk('span',null,fmtTime(r.startTime)),'startTime'));
+  const td2=mk('td');td2.appendChild(field(mk('span',null,fmtTime(r.endTime)),'endTime'));
+  const td3=mk('td');td3.appendChild(field(mk('span',null,r.booker!==null&&r.booker!==undefined?String(r.booker):'—'),'booker'));
+  tr.appendChild(td1);tr.appendChild(td2);tr.appendChild(td3);tbody.appendChild(tr);
+ }
+ table.appendChild(tbody);wrap.appendChild(table);
+}
+async function loadBookings(silent){
+ if(!S.selectedId){S.bookings=[];renderBookings();return true}
+ if(!qAvail('instrumentBookings')){S.bookings=[];renderBookings();return false}
+ const id=S.selectedId;
+ const token=++S.bookReq;
+ try{
+  const {rows}=await aisep.query('instrumentBookings',{instrument:id});
+  if(token!==S.bookReq||S.selectedId!==id)return true;
+  S.bookings=Array.isArray(rows)?rows:[];
+  renderBookings();
+  return true;
+ }catch(e){
+  if(token!==S.bookReq||S.selectedId!==id)return false;
+  if(!silent)setMsg($('bookMsg'),'已占用时段读取失败，请点击“刷新”重试。','err');
+  return false;
+ }
+}
+async function loadInstruments(opts){
+ opts=opts||{};
+ const newFrom=opts.newFrom||null;
+ const preferredId=opts.preferredId||null;
+ const forceBook=!!opts.forceBook;
+ const silent=!!opts.silent;
+ if(!qAvail('listInstruments')){
+  S.instruments=[];S.selectedId=null;S.bookings=[];
+  renderInstruments();renderSelect();renderBookings();updateButtons();
+  return {ok:false,noQuery:true,bookOk:true};
+ }
+ const token=++S.instReq;
+ try{
+  const {rows}=await aisep.query('listInstruments',{});
+  if(token!==S.instReq)return {ok:true,stale:true};
+  const list=Array.isArray(rows)?rows:[];
+  const newId=newFrom?(list.find(r=>r._id&&!newFrom.has(r._id))||{})._id||null:null;
+  const prev=S.selectedId;
+  let next=preferredId||newId||prev;
+  if(!next||!list.some(r=>r._id===next))next=(list[0]||{})._id||null;
+  const changed=next!==S.selectedId;
+  S.instruments=list;S.selectedId=next;
+  if(newId){S.flashInst=newId;clearFlashLater('inst',newId)}
+  renderInstruments();renderSelect();updateButtons();
+  let bookOk=true;
+  if(changed||forceBook){
+   S.bookings=[];
+   if(S.flashBook){S.flashBook=null}
+   renderBookings();
+   bookOk=await loadBookings(true);
+   if(!bookOk&&next&&!silent&&qAvail('instrumentBookings')){
+    setMsg($('bookMsg'),'已占用时段读取失败，请点击“刷新”重试。','err');
+   }
+  }
+  return {ok:true,newId,bookOk};
+ }catch(e){
+  if(token!==S.instReq)return {ok:false,stale:true};
+  if(!silent)setMsg($('instMsg'),'共享仪器清单读取失败，请点击“刷新”重试。','err');
+  return {ok:false};
+ }
+}
+async function selectInstrument(id,force){
+ if(!id||(!force&&S.selectedId===id))return;
+ S.selectedId=id;S.bookings=[];S.flashBook=null;
+ renderInstruments();renderSelect();renderBookings();updateButtons();
+ const ok=await loadBookings(true);
+ if(ok)clearMsg($('bookMsg'));
+ else if(qAvail('instrumentBookings'))setMsg($('bookMsg'),'已占用时段读取失败，请点击“刷新”重试。','err');
+}
+async function reloadInstruments(){
+ clearMsg($('instMsg'));
+ const r=await loadInstruments({forceBook:true,silent:true});
+ if(!r.ok){
+  if(!r.noQuery&&!r.stale)setMsg($('instMsg'),'共享仪器清单读取失败，请点击“刷新”重试。','err');
+  return;
+ }
+ clearMsg($('instMsg'));
+ if(S.selectedId&&!r.bookOk&&qAvail('instrumentBookings')){
+  setMsg($('bookMsg'),'已占用时段读取失败，请点击“刷新”重试。','err');
+ }
+}
+async function reloadBookings(){
+ if(!S.selectedId)return;
+ const ok=await loadBookings(false);
+ if(ok)clearMsg($('bookMsg'));
+}
+function errMsg(e,kind){
+ const c=(e&&e.code)||'';
+ if(c==='ROLE')return kind==='reg'?'登记失败：当前身份无权限。':'提交失败：当前身份无权限。';
+ if(c==='TYPE')return kind==='reg'?'登记失败：输入有误。':'提交失败：输入有误，请检查起止时间。';
+ if(c==='TARGET')return kind==='reg'?'登记失败：目标不可见或不存在。':'提交失败：仪器不可见或不存在。';
+ if(c==='GUARD'||c==='INVARIANT'||c==='ENSURES')return kind==='reg'?'未登记：仪器名称不能为空。':'未新增预约：请调整起止时间后重试。';
+ return kind==='reg'?'登记失败，请稍后重试。':'提交失败，请稍后重试。';
+}
+async function submitRegister(){
+ if($('registerBtn').disabled)return;
+ const input=$('instName');
+ const prevIds=new Set(S.instruments.map(r=>r._id));
+ S.busyReg=true;updateButtons();clearMsg($('instMsg'));
+ try{
+  try{
+   await aisep.command('registerInstrument',{name:input.value});
+  }catch(e){
+   setMsg($('instMsg'),errMsg(e,'reg'),'err');input.focus();return;
+  }
+  input.value='';
+  try{await refreshCaps()}catch(_){}
+  let r={ok:false};
+  try{r=await loadInstruments({newFrom:prevIds,forceBook:true,silent:true})}catch(_){}
+  if(r.ok){
+   clearMsg($('instMsg'));
+   if(S.selectedId&&!r.bookOk&&qAvail('instrumentBookings')){
+    setMsg($('bookMsg'),'已占用时段读取失败，请点击“刷新”重试。','err');
+   }
+  }else{
+   setMsg($('instMsg'),'已登记共享仪器，但清单尚未更新，请点击“刷新”重试。','warn');
+  }
+  input.focus();
+ }finally{
+  S.busyReg=false;updateButtons();
+ }
+}
+async function submitBook(){
+ if($('bookBtn').disabled)return;
+ const instrument=S.selectedId;
+ const st=$('startTime').value,en=$('endTime').value;
+ if(!instrument||!st||!en){
+  setMsg($('bookMsg'),'请选择仪器并填写开始和结束时间。','err');return;
+ }
+ let startIso,endIso;
+ try{startIso=toIso(st);endIso=toIso(en)}
+ catch(_){setMsg($('bookMsg'),'提交失败：时间格式有误。','err');return}
+ const beforeIds=new Set(S.bookings.map(r=>r._id));
+ S.busyBook=true;updateButtons();clearMsg($('bookMsg'));
+ try{
+  try{
+   await aisep.command('bookInstrument',{instrument,startTime:startIso,endTime:endIso});
+  }catch(e){
+   setMsg($('bookMsg'),errMsg(e,'book'),'err');return;
+  }
+  $('startTime').value='';$('endTime').value='';
+  try{await refreshCaps()}catch(_){}
+  S.selectedId=instrument;S.bookings=[];S.flashBook=null;
+  renderInstruments();renderSelect();renderBookings();updateButtons();
+  let ok=false;
+  try{ok=await loadBookings(true)}catch(_){ok=false}
+  if(ok){
+   const nr=S.bookings.find(r=>r._id&&!beforeIds.has(r._id));
+   if(nr){
+    S.flashBook=nr._id;renderBookings();clearFlashLater('book',nr._id);clearMsg($('bookMsg'));
+   }else{
+    setMsg($('bookMsg'),'预约已提交，但列表未显示新增记录。','warn');
+   }
+  }else{
+   setMsg($('bookMsg'),'预约已提交，但已占用时段尚未更新，请点击“刷新”重试。','warn');
+  }
+  $('startTime').focus();
+ }finally{
+  S.busyBook=false;updateButtons();
+ }
+}
+$('registerBtn').addEventListener('click',submitRegister);
+$('bookBtn').addEventListener('click',submitBook);
+$('refreshInstBtn').addEventListener('click',reloadInstruments);
+$('refreshBookBtn').addEventListener('click',reloadBookings);
+/* 仪器只在左侧清单中点击选择一次，右侧仅为隐藏的契约输入 */
+$('instName').addEventListener('keydown',e=>{
+ if(e.key==='Enter'){e.preventDefault();submitRegister()}
+});
+(async function init(){
+ try{await refreshCaps()}
+ catch(e){
+  setMsg($('instMsg'),'读取当前可用操作失败，请刷新页面重试。','err');
+  renderInstruments();renderSelect();renderBookings();updateButtons();return;
+ }
+ renderInstruments();renderSelect();renderBookings();updateButtons();
+ if(qAvail('listInstruments')){
+  const r=await loadInstruments({silent:true});
+  if(r.ok){
+   if(S.selectedId&&!r.bookOk&&qAvail('instrumentBookings')){
+    setMsg($('bookMsg'),'已占用时段读取失败，请点击“刷新”重试。','err');
+   }
+  }else if(!r.noQuery&&!r.stale){
+   setMsg($('instMsg'),'共享仪器清单读取失败，请点击“刷新”重试。','err');
+  }
+ }
+})();
+</script>
+</body>
+</html>

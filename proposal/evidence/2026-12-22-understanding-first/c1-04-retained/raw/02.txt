@@ -1,0 +1,82 @@
+{
+  "actors": {
+    "a": {"roles": ["owner"]},
+    "b": {"roles": ["owner"]}
+  },
+  "scenarios": [
+    {
+      "id": "start_left_full_cycle",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "a", "command": "startWithLeft", "input": {}, "expect": {"id": 1}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}]}},
+        {"actor": "a", "command": "addRight", "input": {"counterId": 1}, "expect": {"id": 1}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 1}]}},
+        {"actor": "a", "command": "addLeft", "input": {"counterId": 1}, "expect": {"id": 1}},
+        {"actor": "a", "command": "addRight", "input": {"counterId": 1}, "expect": {"id": 1}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 2, "rightCount": 2}]}},
+        {"actor": "a", "command": "clearBoth", "input": {"counterId": 1}, "expect": {"id": 1}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 0, "rightCount": 0}]}},
+        {"actor": "a", "command": "addLeft", "input": {"counterId": 1}, "expect": {"id": 1}},
+        {"actor": "a", "command": "addRight", "input": {"counterId": 1}, "expect": {"id": 1}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 1}]}}
+      ]
+    },
+    {
+      "id": "start_right_cycle",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "a", "command": "startWithRight", "input": {}, "expect": {"id": 1}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 0, "rightCount": 1}]}},
+        {"actor": "a", "command": "addLeft", "input": {"counterId": 1}, "expect": {"id": 1}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 1}]}},
+        {"actor": "a", "command": "clearBoth", "input": {"counterId": 1}, "expect": {"id": 1}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 0, "rightCount": 0}]}}
+      ]
+    },
+    {
+      "id": "owner_isolation",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "a", "command": "startWithLeft", "input": {}, "expect": {"id": 1}},
+        {"actor": "b", "query": "myCounter", "expect": {"rows": [], "hiddenIds": [1]}},
+        {"actor": "b", "command": "startWithRight", "input": {}, "expect": {"id": 2}},
+        {"actor": "b", "query": "myCounter", "expect": {"rows": [{"_id": 2, "leftCount": 0, "rightCount": 1}], "hiddenIds": [1]}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}], "hiddenIds": [2]}},
+        {"actor": "b", "command": "addLeft", "input": {"counterId": 1}, "expect": {"reject": "TARGET"}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}], "hiddenIds": [2]}},
+        {"actor": "b", "command": "addRight", "input": {"counterId": 1}, "expect": {"reject": "TARGET"}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}], "hiddenIds": [2]}},
+        {"actor": "b", "command": "clearBoth", "input": {"counterId": 1}, "expect": {"reject": "TARGET"}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}], "hiddenIds": [2]}},
+        {"actor": "b", "query": "myCounter", "expect": {"rows": [{"_id": 2, "leftCount": 0, "rightCount": 1}], "hiddenIds": [1]}}
+      ]
+    },
+    {
+      "id": "missing_target",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "a", "command": "startWithLeft", "input": {}, "expect": {"id": 1}},
+        {"actor": "a", "command": "addLeft", "input": {"counterId": 2}, "expect": {"reject": "TARGET"}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}]}},
+        {"actor": "a", "command": "addRight", "input": {"counterId": 2}, "expect": {"reject": "TARGET"}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}]}},
+        {"actor": "a", "command": "clearBoth", "input": {"counterId": 2}, "expect": {"reject": "TARGET"}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}]}}
+      ]
+    },
+    {
+      "id": "input_type_validation",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "a", "command": "startWithLeft", "input": {}, "expect": {"id": 1}},
+        {"actor": "a", "command": "addLeft", "input": {}, "expect": {"reject": "TYPE"}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}]}},
+        {"actor": "a", "command": "addRight", "input": {"counterId": "1"}, "expect": {"reject": "TYPE"}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}]}},
+        {"actor": "a", "command": "clearBoth", "input": {"counterId": null}, "expect": {"reject": "TYPE"}},
+        {"actor": "a", "query": "myCounter", "expect": {"rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}]}}
+      ]
+    }
+  ]
+}

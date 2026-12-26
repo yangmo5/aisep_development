@@ -1,0 +1,194 @@
+{
+  "actors": {
+    "b1": {"roles": ["buyer"]},
+    "b2": {"roles": ["buyer"]},
+    "s1": {"roles": ["supervisor"]}
+  },
+  "scenarios": [
+    {
+      "id": "submit_bounds_and_visibility",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "服务器", "budget": 5000}, "expect": {"id": 1}},
+        {"actor": "b1", "query": "mine", "expect": {"rows": [{"_id": 1, "itemName": "服务器", "budget": 5000, "status": "pending"}]}},
+        {"actor": "b2", "query": "mine", "expect": {"rows": []}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "服务器", "budget": 5000, "status": "pending"}]}},
+        {"actor": "b2", "command": "submit", "input": {"itemName": "笔", "budget": 1}, "expect": {"id": 2}},
+        {"actor": "b2", "query": "mine", "expect": {"rows": [{"_id": 2, "itemName": "笔", "budget": 1, "status": "pending"}]}},
+        {"actor": "b1", "query": "mine", "expect": {"rows": [{"_id": 1, "itemName": "服务器", "budget": 5000, "status": "pending"}]}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "服务器", "budget": 5000, "status": "pending"}, {"_id": 2, "itemName": "笔", "budget": 1, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "reject_budget_below_min",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "纸", "budget": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "b1", "query": "mine", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "reject_budget_above_max",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "纸", "budget": 5001}, "expect": {"reject": "TYPE"}},
+        {"actor": "b1", "query": "mine", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "reject_empty_item_name",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "", "budget": 100}, "expect": {"reject": "GUARD"}},
+        {"actor": "b1", "query": "mine", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "reject_missing_item_name",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"budget": 100}, "expect": {"reject": "TYPE"}},
+        {"actor": "b1", "query": "mine", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "reject_missing_budget",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "纸"}, "expect": {"reject": "TYPE"}},
+        {"actor": "b1", "query": "mine", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "reject_budget_not_integer",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "纸", "budget": "100"}, "expect": {"reject": "TYPE"}},
+        {"actor": "b1", "query": "mine", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "approve_pending",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "椅子", "budget": 300}, "expect": {"id": 1}},
+        {"actor": "s1", "command": "approve", "input": {"requestId": 1}, "expect": {"id": 1}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "椅子", "budget": 300, "status": "approved"}]}},
+        {"actor": "b1", "query": "mine", "expect": {"rows": [{"_id": 1, "itemName": "椅子", "budget": 300, "status": "approved"}]}}
+      ]
+    },
+    {
+      "id": "return_pending",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "椅子", "budget": 300}, "expect": {"id": 1}},
+        {"actor": "s1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"id": 1}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "椅子", "budget": 300, "status": "returned"}]}},
+        {"actor": "b1", "query": "mine", "expect": {"rows": [{"_id": 1, "itemName": "椅子", "budget": 300, "status": "returned"}]}}
+      ]
+    },
+    {
+      "id": "approved_cannot_reapprove",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "桌子", "budget": 800}, "expect": {"id": 1}},
+        {"actor": "s1", "command": "approve", "input": {"requestId": 1}, "expect": {"id": 1}},
+        {"actor": "s1", "command": "approve", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "桌子", "budget": 800, "status": "approved"}]}}
+      ]
+    },
+    {
+      "id": "approved_cannot_return",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "桌子", "budget": 800}, "expect": {"id": 1}},
+        {"actor": "s1", "command": "approve", "input": {"requestId": 1}, "expect": {"id": 1}},
+        {"actor": "s1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "桌子", "budget": 800, "status": "approved"}]}}
+      ]
+    },
+    {
+      "id": "returned_cannot_approve",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "桌子", "budget": 800}, "expect": {"id": 1}},
+        {"actor": "s1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"id": 1}},
+        {"actor": "s1", "command": "approve", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "桌子", "budget": 800, "status": "returned"}]}}
+      ]
+    },
+    {
+      "id": "returned_cannot_return_again",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "桌子", "budget": 800}, "expect": {"id": 1}},
+        {"actor": "s1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"id": 1}},
+        {"actor": "s1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "桌子", "budget": 800, "status": "returned"}]}}
+      ]
+    },
+    {
+      "id": "buyer_cannot_approve",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "键盘", "budget": 200}, "expect": {"id": 1}},
+        {"actor": "b1", "command": "approve", "input": {"requestId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "键盘", "budget": 200, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "buyer_cannot_return",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "键盘", "budget": 200}, "expect": {"id": 1}},
+        {"actor": "b1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "键盘", "budget": 200, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "supervisor_cannot_submit",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "s1", "command": "submit", "input": {"itemName": "显示器", "budget": 1200}, "expect": {"reject": "ROLE"}},
+        {"actor": "s1", "query": "all", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "query_role_restrictions",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "query": "all", "expect": {"reject": "ROLE"}},
+        {"actor": "s1", "query": "mine", "expect": {"reject": "ROLE"}}
+      ]
+    },
+    {
+      "id": "missing_target_approve",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "鼠标", "budget": 80}, "expect": {"id": 1}},
+        {"actor": "s1", "command": "approve", "input": {"requestId": 2}, "expect": {"reject": "TARGET"}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "鼠标", "budget": 80, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "missing_target_return",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "鼠标", "budget": 80}, "expect": {"id": 1}},
+        {"actor": "s1", "command": "returnRequest", "input": {"requestId": 2}, "expect": {"reject": "TARGET"}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "鼠标", "budget": 80, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "invalid_request_id_input",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "鼠标", "budget": 80}, "expect": {"id": 1}},
+        {"actor": "s1", "command": "approve", "input": {"requestId": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "鼠标", "budget": 80, "status": "pending"}]}},
+        {"actor": "s1", "command": "approve", "input": {}, "expect": {"reject": "TYPE"}},
+        {"actor": "s1", "query": "all", "expect": {"rows": [{"_id": 1, "itemName": "鼠标", "budget": 80, "status": "pending"}]}}
+      ]
+    }
+  ]
+}

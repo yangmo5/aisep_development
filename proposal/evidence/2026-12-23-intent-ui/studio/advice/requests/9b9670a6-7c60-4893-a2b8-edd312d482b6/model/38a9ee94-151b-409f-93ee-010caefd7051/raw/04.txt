@@ -1,0 +1,111 @@
+{
+  "actors": {
+    "m1": {"roles": ["member"]},
+    "m2": {"roles": ["member"]},
+    "h1": {"roles": ["host"]}
+  },
+  "scenarios": [
+    {
+      "id": "main_flow",
+      "sources": ["s1", "s3", "s5"],
+      "actor": "m1",
+      "steps": [
+        {
+          "command": "submitFeedback",
+          "input": {"body": "建议延长讨论时间"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m2",
+          "command": "submitFeedback",
+          "input": {"body": "希望提前一天发会议材料"},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "h1",
+          "query": "readFeedback",
+          "expect": {
+            "rows": [
+              {"_id": 1, "body": "建议延长讨论时间"},
+              {"_id": 2, "body": "希望提前一天发会议材料"}
+            ]
+          }
+        },
+        {
+          "actor": "h1",
+          "query": "readFeedback",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "body": "建议延长讨论时间"}
+            ]
+          }
+        },
+        {
+          "actor": "h1",
+          "query": "readFeedback",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "body": "希望提前一天发会议材料"}
+            ]
+          }
+        },
+        {
+          "query": "readFeedback",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "m2",
+          "query": "readFeedback",
+          "id": 2,
+          "expect": {"reject": "ROLE"}
+        }
+      ]
+    },
+    {
+      "id": "host_submit_rejected",
+      "sources": ["s1", "s3"],
+      "actor": "m1",
+      "steps": [
+        {
+          "command": "submitFeedback",
+          "input": {"body": "建议增加答疑环节"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "h1",
+          "command": "submitFeedback",
+          "input": {"body": "主持人越权提交"},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "h1",
+          "query": "readFeedback",
+          "expect": {
+            "rows": [
+              {"_id": 1, "body": "建议增加答疑环节"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "required_body_rejected",
+      "sources": ["s3"],
+      "actor": "m1",
+      "steps": [
+        {
+          "command": "submitFeedback",
+          "input": {},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "h1",
+          "query": "readFeedback",
+          "expect": {"rows": []}
+        }
+      ]
+    }
+  ]
+}

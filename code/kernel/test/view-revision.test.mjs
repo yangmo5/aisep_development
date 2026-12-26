@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { actionAvailabilityGuidance } from '../gen/action-availability.mjs';
+import { backendActionGuidance, uiActionGuidance } from '../gen/action-availability.mjs';
 import { generateUi } from '../gen/pipeline.mjs';
 import { policies } from '../client/page.mjs';
 import { changePrompt, contractPrompt, uiPrompt } from '../gen/prompts.mjs';
@@ -118,8 +118,9 @@ test('visibility hints use a read path shared by the selected object and its dep
   assert.deepEqual(advice([{ ...parents, fields:['label'] },detail]), []);
 });
 
-test('the shared action guidance reaches both authors and historical edits preserve acceptance intent', () => {
-  for (const prompt of [contractPrompt, uiPrompt]) assert.ok(prompt.includes(actionAvailabilityGuidance()));
+test('split action guidance reaches backend and UI authors and historical edits preserve acceptance intent', () => {
+  assert.ok(contractPrompt.includes(backendActionGuidance()));
+  assert.ok(uiPrompt.includes(uiActionGuidance()));
   assert.match(changePrompt, /旧记录的既有状态不回算/u);
   assert.match(changePrompt, /保留未受影响的自测和验收/u);
 });

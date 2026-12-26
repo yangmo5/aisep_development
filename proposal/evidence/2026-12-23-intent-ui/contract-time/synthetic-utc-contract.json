@@ -1,0 +1,2007 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": [
+      "organizer",
+      "member"
+    ],
+    "entities": [
+      {
+        "id": "Poll",
+        "fields": [
+          {
+            "id": "title",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "TimeSlot",
+        "fields": [
+          {
+            "id": "poll",
+            "type": "ref(Poll)",
+            "required": true
+          },
+          {
+            "id": "start",
+            "type": "time",
+            "required": true
+          },
+          {
+            "id": "end",
+            "type": "time",
+            "required": true
+          },
+          {
+            "id": "count",
+            "type": "integer",
+            "required": true,
+            "default": 0,
+            "min": 0
+          }
+        ]
+      },
+      {
+        "id": "Roster",
+        "fields": [
+          {
+            "id": "poll",
+            "type": "ref(Poll)",
+            "required": true
+          },
+          {
+            "id": "name",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "member",
+            "type": "actor",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "ChoiceEvent",
+        "fields": [
+          {
+            "id": "poll",
+            "type": "ref(Poll)",
+            "required": true
+          },
+          {
+            "id": "slot",
+            "type": "ref(TimeSlot)",
+            "required": true
+          },
+          {
+            "id": "member",
+            "type": "actor",
+            "required": true
+          },
+          {
+            "id": "delta",
+            "type": "integer",
+            "required": true,
+            "min": -1,
+            "max": 1
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "createPoll",
+        "sources": [
+          "s_req",
+          "s_lock"
+        ],
+        "roles": [
+          "organizer"
+        ],
+        "input": [
+          {
+            "id": "title",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "guard": [
+          "gt",
+          [
+            "len",
+            [
+              "input",
+              "title"
+            ]
+          ],
+          0
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "Poll",
+            "set": {
+              "title": [
+                "input",
+                "title"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "Poll.title"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "title"
+            ],
+            [
+              "input",
+              "title"
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "addSlot",
+        "sources": [
+          "s_req",
+          "s_lock"
+        ],
+        "roles": [
+          "organizer"
+        ],
+        "input": [
+          {
+            "id": "pollId",
+            "type": "ref(Poll)",
+            "required": true
+          },
+          {
+            "id": "start",
+            "type": "time",
+            "required": true
+          },
+          {
+            "id": "end",
+            "type": "time",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "Poll",
+          "by": "pollId"
+        },
+        "guard": [
+          "and",
+          [
+            "lt",
+            [
+              "input",
+              "start"
+            ],
+            [
+              "input",
+              "end"
+            ]
+          ],
+          [
+            "not",
+            [
+              "exists",
+              "ChoiceEvent",
+              [
+                "eq",
+                [
+                  "row",
+                  "poll"
+                ],
+                [
+                  "row",
+                  "_id",
+                  1
+                ]
+              ]
+            ]
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "TimeSlot",
+            "set": {
+              "poll": [
+                "row",
+                "_id"
+              ],
+              "start": [
+                "input",
+                "start"
+              ],
+              "end": [
+                "input",
+                "end"
+              ],
+              "count": 0
+            }
+          }
+        ],
+        "modifies": [
+          "TimeSlot.poll",
+          "TimeSlot.start",
+          "TimeSlot.end",
+          "TimeSlot.count"
+        ],
+        "ensures": [
+          [
+            "exists",
+            "TimeSlot",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "poll"
+                ],
+                [
+                  "row",
+                  "_id",
+                  1
+                ]
+              ],
+              [
+                "eq",
+                [
+                  "row",
+                  "start"
+                ],
+                [
+                  "input",
+                  "start"
+                ]
+              ],
+              [
+                "eq",
+                [
+                  "row",
+                  "end"
+                ],
+                [
+                  "input",
+                  "end"
+                ]
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "removeSlot",
+        "sources": [
+          "s_lock"
+        ],
+        "roles": [
+          "organizer"
+        ],
+        "input": [
+          {
+            "id": "slotId",
+            "type": "ref(TimeSlot)",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "TimeSlot",
+          "by": "slotId"
+        },
+        "guard": [
+          "not",
+          [
+            "exists",
+            "ChoiceEvent",
+            [
+              "eq",
+              [
+                "row",
+                "poll"
+              ],
+              [
+                "row",
+                "poll",
+                1
+              ]
+            ]
+          ]
+        ],
+        "effects": [
+          {
+            "op": "delete",
+            "entity": "TimeSlot"
+          }
+        ],
+        "modifies": [
+          "TimeSlot.poll",
+          "TimeSlot.start",
+          "TimeSlot.end",
+          "TimeSlot.count"
+        ],
+        "ensures": [
+          [
+            "not",
+            [
+              "exists",
+              "TimeSlot",
+              [
+                "eq",
+                [
+                  "row",
+                  "_id"
+                ],
+                [
+                  "input",
+                  "slotId"
+                ]
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "addMember",
+        "sources": [
+          "s_roster"
+        ],
+        "roles": [
+          "organizer"
+        ],
+        "input": [
+          {
+            "id": "pollId",
+            "type": "ref(Poll)",
+            "required": true
+          },
+          {
+            "id": "name",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "member",
+            "type": "actor",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "Poll",
+          "by": "pollId"
+        },
+        "guard": [
+          "and",
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "name"
+              ]
+            ],
+            0
+          ],
+          [
+            "not",
+            [
+              "exists",
+              "Roster",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "poll"
+                  ],
+                  [
+                    "row",
+                    "_id",
+                    1
+                  ]
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "member"
+                  ],
+                  [
+                    "input",
+                    "member"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "Roster",
+            "set": {
+              "poll": [
+                "row",
+                "_id"
+              ],
+              "name": [
+                "input",
+                "name"
+              ],
+              "member": [
+                "input",
+                "member"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "Roster.poll",
+          "Roster.name",
+          "Roster.member"
+        ],
+        "ensures": [
+          [
+            "exists",
+            "Roster",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "poll"
+                ],
+                [
+                  "row",
+                  "_id",
+                  1
+                ]
+              ],
+              [
+                "eq",
+                [
+                  "row",
+                  "member"
+                ],
+                [
+                  "input",
+                  "member"
+                ]
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "submitChoice",
+        "sources": [
+          "s_req",
+          "s_roster",
+          "s_edit",
+          "s_lock"
+        ],
+        "roles": [
+          "member"
+        ],
+        "input": [
+          {
+            "id": "slotId",
+            "type": "ref(TimeSlot)",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "TimeSlot",
+          "by": "slotId"
+        },
+        "guard": [
+          "and",
+          [
+            "exists",
+            "Roster",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "poll"
+                ],
+                [
+                  "row",
+                  "poll",
+                  1
+                ]
+              ],
+              [
+                "eq",
+                [
+                  "row",
+                  "member"
+                ],
+                [
+                  "actor.id"
+                ]
+              ]
+            ]
+          ],
+          [
+            "eq",
+            [
+              "sum",
+              "ChoiceEvent",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "slot"
+                  ],
+                  [
+                    "row",
+                    "_id",
+                    1
+                  ]
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "member"
+                  ],
+                  [
+                    "actor.id"
+                  ]
+                ]
+              ],
+              [
+                "row",
+                "delta"
+              ]
+            ],
+            0
+          ]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "TimeSlot",
+            "set": {
+              "count": [
+                "add",
+                [
+                  "row",
+                  "count"
+                ],
+                1
+              ]
+            }
+          },
+          {
+            "op": "insert",
+            "entity": "ChoiceEvent",
+            "set": {
+              "poll": [
+                "row",
+                "poll"
+              ],
+              "slot": [
+                "row",
+                "_id"
+              ],
+              "member": [
+                "actor.id"
+              ],
+              "delta": 1
+            }
+          }
+        ],
+        "modifies": [
+          "TimeSlot.count",
+          "ChoiceEvent.poll",
+          "ChoiceEvent.slot",
+          "ChoiceEvent.member",
+          "ChoiceEvent.delta"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "sum",
+              "ChoiceEvent",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "slot"
+                  ],
+                  [
+                    "row",
+                    "_id",
+                    1
+                  ]
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "member"
+                  ],
+                  [
+                    "actor.id"
+                  ]
+                ]
+              ],
+              [
+                "row",
+                "delta"
+              ]
+            ],
+            1
+          ]
+        ]
+      },
+      {
+        "id": "cancelChoice",
+        "sources": [
+          "s_roster",
+          "s_edit"
+        ],
+        "roles": [
+          "member"
+        ],
+        "input": [
+          {
+            "id": "slotId",
+            "type": "ref(TimeSlot)",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "TimeSlot",
+          "by": "slotId"
+        },
+        "guard": [
+          "and",
+          [
+            "exists",
+            "Roster",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "poll"
+                ],
+                [
+                  "row",
+                  "poll",
+                  1
+                ]
+              ],
+              [
+                "eq",
+                [
+                  "row",
+                  "member"
+                ],
+                [
+                  "actor.id"
+                ]
+              ]
+            ]
+          ],
+          [
+            "eq",
+            [
+              "sum",
+              "ChoiceEvent",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "slot"
+                  ],
+                  [
+                    "row",
+                    "_id",
+                    1
+                  ]
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "member"
+                  ],
+                  [
+                    "actor.id"
+                  ]
+                ]
+              ],
+              [
+                "row",
+                "delta"
+              ]
+            ],
+            1
+          ]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "TimeSlot",
+            "set": {
+              "count": [
+                "sub",
+                [
+                  "row",
+                  "count"
+                ],
+                1
+              ]
+            }
+          },
+          {
+            "op": "insert",
+            "entity": "ChoiceEvent",
+            "set": {
+              "poll": [
+                "row",
+                "poll"
+              ],
+              "slot": [
+                "row",
+                "_id"
+              ],
+              "member": [
+                "actor.id"
+              ],
+              "delta": -1
+            }
+          }
+        ],
+        "modifies": [
+          "TimeSlot.count",
+          "ChoiceEvent.poll",
+          "ChoiceEvent.slot",
+          "ChoiceEvent.member",
+          "ChoiceEvent.delta"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "sum",
+              "ChoiceEvent",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "slot"
+                  ],
+                  [
+                    "row",
+                    "_id",
+                    1
+                  ]
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "member"
+                  ],
+                  [
+                    "actor.id"
+                  ]
+                ]
+              ],
+              [
+                "row",
+                "delta"
+              ]
+            ],
+            0
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "listPolls",
+        "sources": [
+          "s_req"
+        ],
+        "roles": [
+          "organizer",
+          "member"
+        ],
+        "entity": "Poll",
+        "where": true,
+        "fields": [
+          "_id",
+          "title"
+        ],
+        "order": [
+          {
+            "field": "_id",
+            "direction": "asc"
+          }
+        ]
+      },
+      {
+        "id": "listSlots",
+        "sources": [
+          "s_req"
+        ],
+        "roles": [
+          "organizer",
+          "member"
+        ],
+        "entity": "TimeSlot",
+        "input": [
+          {
+            "id": "pollId",
+            "type": "ref(Poll)",
+            "required": true
+          }
+        ],
+        "where": [
+          "eq",
+          [
+            "row",
+            "poll"
+          ],
+          [
+            "input",
+            "pollId"
+          ]
+        ],
+        "fields": [
+          "_id",
+          "poll",
+          "start",
+          "end",
+          "count"
+        ],
+        "order": [
+          {
+            "field": "count",
+            "direction": "desc"
+          },
+          {
+            "field": "_id",
+            "direction": "asc"
+          }
+        ]
+      },
+      {
+        "id": "leadingSlots",
+        "sources": [
+          "s_req"
+        ],
+        "roles": [
+          "organizer",
+          "member"
+        ],
+        "entity": "TimeSlot",
+        "input": [
+          {
+            "id": "pollId",
+            "type": "ref(Poll)",
+            "required": true
+          }
+        ],
+        "where": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "poll"
+            ],
+            [
+              "input",
+              "pollId"
+            ]
+          ],
+          [
+            "gt",
+            [
+              "row",
+              "count"
+            ],
+            0
+          ],
+          [
+            "not",
+            [
+              "exists",
+              "TimeSlot",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "poll"
+                  ],
+                  [
+                    "row",
+                    "poll",
+                    1
+                  ]
+                ],
+                [
+                  "gt",
+                  [
+                    "row",
+                    "count"
+                  ],
+                  [
+                    "row",
+                    "count",
+                    1
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "fields": [
+          "_id",
+          "poll",
+          "start",
+          "end",
+          "count"
+        ],
+        "order": [
+          {
+            "field": "count",
+            "direction": "desc"
+          },
+          {
+            "field": "_id",
+            "direction": "asc"
+          }
+        ]
+      },
+      {
+        "id": "listRoster",
+        "sources": [
+          "s_roster"
+        ],
+        "roles": [
+          "organizer"
+        ],
+        "entity": "Roster",
+        "input": [
+          {
+            "id": "pollId",
+            "type": "ref(Poll)",
+            "required": true
+          }
+        ],
+        "where": [
+          "eq",
+          [
+            "row",
+            "poll"
+          ],
+          [
+            "input",
+            "pollId"
+          ]
+        ],
+        "fields": [
+          "_id",
+          "poll",
+          "name",
+          "member"
+        ],
+        "order": [
+          {
+            "field": "_id",
+            "direction": "asc"
+          }
+        ]
+      },
+      {
+        "id": "myRoster",
+        "sources": [
+          "s_roster"
+        ],
+        "roles": [
+          "member"
+        ],
+        "entity": "Roster",
+        "input": [
+          {
+            "id": "pollId",
+            "type": "ref(Poll)",
+            "required": true
+          }
+        ],
+        "where": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "poll"
+            ],
+            [
+              "input",
+              "pollId"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "member"
+            ],
+            [
+              "actor.id"
+            ]
+          ]
+        ],
+        "fields": [
+          "_id",
+          "poll",
+          "name"
+        ],
+        "order": [
+          {
+            "field": "_id",
+            "direction": "asc"
+          }
+        ]
+      },
+      {
+        "id": "myChoices",
+        "sources": [
+          "s_edit",
+          "s_roster"
+        ],
+        "roles": [
+          "member"
+        ],
+        "entity": "ChoiceEvent",
+        "input": [
+          {
+            "id": "pollId",
+            "type": "ref(Poll)",
+            "required": true
+          }
+        ],
+        "where": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "poll"
+            ],
+            [
+              "input",
+              "pollId"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "member"
+            ],
+            [
+              "actor.id"
+            ]
+          ]
+        ],
+        "fields": [
+          "_id",
+          "poll",
+          "slot",
+          "delta"
+        ],
+        "order": [
+          {
+            "field": "_id",
+            "direction": "asc"
+          }
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "slotCountMatchesChoices",
+        "sources": [
+          "s_req",
+          "s_edit"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "TimeSlot",
+            [
+              "ne",
+              [
+                "row",
+                "count"
+              ],
+              [
+                "sum",
+                "ChoiceEvent",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "slot"
+                  ],
+                  [
+                    "row",
+                    "_id",
+                    1
+                  ]
+                ],
+                [
+                  "row",
+                  "delta"
+                ]
+              ]
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "emptyStartAndLock",
+        "sources": [
+          "s_req",
+          "s_roster",
+          "s_edit",
+          "s_lock"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "org1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "createPoll",
+            "input": {
+              "title": "周末社团活动"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "org1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addSlot",
+            "input": {
+              "pollId": 1,
+              "start": "2026-05-01T10:00:00Z",
+              "end": "2026-05-01T11:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "org1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addSlot",
+            "input": {
+              "pollId": 1,
+              "start": "2026-05-01T14:00:00Z",
+              "end": "2026-05-01T15:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "org1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addMember",
+            "input": {
+              "pollId": 1,
+              "name": "张三",
+              "member": "u1"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "org1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addMember",
+            "input": {
+              "pollId": 1,
+              "name": "李四",
+              "member": "u2"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "myRoster",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "poll": 1,
+                  "name": "张三"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "submitChoice",
+            "input": {
+              "slotId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listSlots",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "poll": 1,
+                  "start": "2026-05-01T10:00:00Z",
+                  "end": "2026-05-01T11:00:00Z",
+                  "count": 1
+                },
+                {
+                  "_id": 2,
+                  "poll": 1,
+                  "start": "2026-05-01T14:00:00Z",
+                  "end": "2026-05-01T15:00:00Z",
+                  "count": 0
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "org1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addSlot",
+            "input": {
+              "pollId": 1,
+              "start": "2026-05-01T16:00:00Z",
+              "end": "2026-05-01T17:00:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "addSlot"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "submitChoice",
+            "input": {
+              "slotId": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "submitChoice"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "cancelChoice",
+            "input": {
+              "slotId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listSlots",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "poll": 1,
+                  "start": "2026-05-01T10:00:00Z",
+                  "end": "2026-05-01T11:00:00Z",
+                  "count": 0
+                },
+                {
+                  "_id": 2,
+                  "poll": 1,
+                  "start": "2026-05-01T14:00:00Z",
+                  "end": "2026-05-01T15:00:00Z",
+                  "count": 0
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "org1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "removeSlot",
+            "input": {
+              "slotId": 2
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "removeSlot"
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "submitChoice",
+            "input": {
+              "slotId": 2
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "leadingSlots",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "poll": 1,
+                  "start": "2026-05-01T14:00:00Z",
+                  "end": "2026-05-01T15:00:00Z",
+                  "count": 1
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "sortTieAndHighlight",
+        "sources": [
+          "s_req",
+          "s_edit",
+          "s_roster"
+        ],
+        "initial": {
+          "Poll": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2026-04-01T09:00:00Z",
+              "_createdBy": "org1",
+              "title": "社团例会"
+            }
+          ],
+          "TimeSlot": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2026-04-01T09:01:00Z",
+              "_createdBy": "org1",
+              "poll": 1,
+              "start": "2026-05-02T10:00:00Z",
+              "end": "2026-05-02T11:00:00Z",
+              "count": 1
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2026-04-01T09:02:00Z",
+              "_createdBy": "org1",
+              "poll": 1,
+              "start": "2026-05-02T14:00:00Z",
+              "end": "2026-05-02T15:00:00Z",
+              "count": 2
+            }
+          ],
+          "Roster": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2026-04-01T09:03:00Z",
+              "_createdBy": "org1",
+              "poll": 1,
+              "name": "甲",
+              "member": "u1"
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2026-04-01T09:04:00Z",
+              "_createdBy": "org1",
+              "poll": 1,
+              "name": "乙",
+              "member": "u2"
+            },
+            {
+              "_id": 3,
+              "_rev": 1,
+              "_createdAt": "2026-04-01T09:05:00Z",
+              "_createdBy": "org1",
+              "poll": 1,
+              "name": "丙",
+              "member": "u3"
+            },
+            {
+              "_id": 4,
+              "_rev": 1,
+              "_createdAt": "2026-04-01T09:06:00Z",
+              "_createdBy": "org1",
+              "poll": 1,
+              "name": "丁",
+              "member": "u4"
+            }
+          ],
+          "ChoiceEvent": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2026-04-01T10:00:00Z",
+              "_createdBy": "u1",
+              "poll": 1,
+              "slot": 1,
+              "member": "u1",
+              "delta": 1
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2026-04-01T10:01:00Z",
+              "_createdBy": "u2",
+              "poll": 1,
+              "slot": 2,
+              "member": "u2",
+              "delta": 1
+            },
+            {
+              "_id": 3,
+              "_rev": 1,
+              "_createdAt": "2026-04-01T10:02:00Z",
+              "_createdBy": "u3",
+              "poll": 1,
+              "slot": 2,
+              "member": "u3",
+              "delta": 1
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listSlots",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "poll": 1,
+                  "start": "2026-05-02T14:00:00Z",
+                  "end": "2026-05-02T15:00:00Z",
+                  "count": 2
+                },
+                {
+                  "_id": 1,
+                  "poll": 1,
+                  "start": "2026-05-02T10:00:00Z",
+                  "end": "2026-05-02T11:00:00Z",
+                  "count": 1
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u9",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "submitChoice",
+            "input": {
+              "slotId": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "submitChoice"
+            }
+          },
+          {
+            "actor": {
+              "id": "u4",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "submitChoice",
+            "input": {
+              "slotId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u4",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "leadingSlots",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "poll": 1,
+                  "start": "2026-05-02T10:00:00Z",
+                  "end": "2026-05-02T11:00:00Z",
+                  "count": 2
+                },
+                {
+                  "_id": 2,
+                  "poll": 1,
+                  "start": "2026-05-02T14:00:00Z",
+                  "end": "2026-05-02T15:00:00Z",
+                  "count": 2
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "u4",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "cancelChoice",
+            "input": {
+              "slotId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "u4",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "leadingSlots",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "poll": 1,
+                  "start": "2026-05-02T14:00:00Z",
+                  "end": "2026-05-02T15:00:00Z",
+                  "count": 2
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "org1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "removeSlot",
+            "input": {
+              "slotId": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "removeSlot"
+            }
+          }
+        ]
+      },
+      {
+        "id": "roleTypeTargetRejections",
+        "sources": [
+          "s_req",
+          "s_roster"
+        ],
+        "initial": {
+          "Poll": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2026-04-01T09:00:00Z",
+              "_createdBy": "org1",
+              "title": "试选时间"
+            }
+          ],
+          "TimeSlot": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2026-04-01T09:01:00Z",
+              "_createdBy": "org1",
+              "poll": 1,
+              "start": "2026-05-03T10:00:00Z",
+              "end": "2026-05-03T11:00:00Z",
+              "count": 0
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {
+              "id": "u1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "addSlot",
+            "input": {
+              "pollId": 1,
+              "start": "2026-05-03T12:00:00Z",
+              "end": "2026-05-03T13:00:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "addSlot"
+            }
+          },
+          {
+            "actor": {
+              "id": "org1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "createPoll",
+            "input": {},
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "createPoll"
+            }
+          },
+          {
+            "actor": {
+              "id": "org1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "removeSlot",
+            "input": {
+              "slotId": 99
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "removeSlot"
+            }
+          },
+          {
+            "actor": {
+              "id": "org1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addMember",
+            "input": {
+              "pollId": 1,
+              "name": "",
+              "member": "u1"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "addMember"
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s_req",
+        "text": "我想给社团做个选时间的小工具，每个人可以勾好几个空档，一眼看出哪个时间最多人能来。"
+      },
+      {
+        "id": "s_roster",
+        "text": "发起人预先录入成员名单，成员从名单中选自己，名单外的人不能提交"
+      },
+      {
+        "id": "s_edit",
+        "text": "可以随时修改，重新提交覆盖本人原选择，每个空档仍最多计 1 人"
+      },
+      {
+        "id": "s_lock",
+        "text": "首个有效提交后候选空档固定，确需调整就新建一次时间选择"
+      }
+    ]
+  },
+  "labels": {
+    "roles": {
+      "organizer": "发起人",
+      "member": "成员"
+    },
+    "entities": {
+      "Poll": "时间选择",
+      "TimeSlot": "候选空档",
+      "Roster": "成员名单",
+      "ChoiceEvent": "选择记录"
+    },
+    "commands": {
+      "createPoll": "新建时间选择",
+      "addSlot": "添加候选空档",
+      "removeSlot": "删除候选空档",
+      "addMember": "添加成员",
+      "submitChoice": "勾选该空档",
+      "cancelChoice": "取消该空档"
+    },
+    "queries": {
+      "listPolls": "时间选择列表",
+      "listSlots": "按人数排序的候选空档",
+      "leadingSlots": "最高票空档",
+      "listRoster": "成员名单",
+      "myRoster": "我的名单身份",
+      "myChoices": "我的选择记录"
+    },
+    "fields": {
+      "Poll.title": "名称",
+      "TimeSlot.poll": "所属时间选择",
+      "TimeSlot.start": "开始时间",
+      "TimeSlot.end": "结束时间",
+      "TimeSlot.count": "人数",
+      "Roster.poll": "所属时间选择",
+      "Roster.name": "姓名",
+      "Roster.member": "成员",
+      "ChoiceEvent.poll": "所属时间选择",
+      "ChoiceEvent.slot": "候选空档",
+      "ChoiceEvent.member": "成员",
+      "ChoiceEvent.delta": "人数变化"
+    }
+  },
+  "design": {
+    "goal": "让社团成员勾选方便的空档，并立即按人数从多到少看清最多人能来的时间。",
+    "tasks": [
+      {
+        "role": "organizer",
+        "task": "新建一次时间选择并填写名称",
+        "commands": [
+          "createPoll"
+        ],
+        "queries": [
+          "listPolls"
+        ]
+      },
+      {
+        "role": "organizer",
+        "task": "在首次提交前录入或删除候选空档",
+        "commands": [
+          "addSlot",
+          "removeSlot"
+        ],
+        "queries": [
+          "listSlots"
+        ]
+      },
+      {
+        "role": "organizer",
+        "task": "预先录入成员名单",
+        "commands": [
+          "addMember"
+        ],
+        "queries": [
+          "listRoster"
+        ]
+      },
+      {
+        "role": "member",
+        "task": "确认自己在名单中，勾选或取消方便的空档，并查看人数排序",
+        "commands": [
+          "submitChoice",
+          "cancelChoice"
+        ],
+        "queries": [
+          "myRoster",
+          "listSlots",
+          "leadingSlots",
+          "myChoices"
+        ]
+      }
+    ],
+    "flow": [
+      {
+        "role": "organizer",
+        "step": "新建一次时间选择并填写名称",
+        "command": "createPoll"
+      },
+      {
+        "role": "organizer",
+        "step": "录入候选空档",
+        "command": "addSlot"
+      },
+      {
+        "role": "organizer",
+        "step": "录入成员名单",
+        "command": "addMember"
+      },
+      {
+        "role": "member",
+        "step": "确认名单身份后勾选一个或多个方便的空档",
+        "command": "submitChoice"
+      },
+      {
+        "role": "member",
+        "step": "查看按人数排序的结果和并列最高票空档",
+        "query": "leadingSlots"
+      }
+    ],
+    "layout": "发起人视图上方显示当前时间选择及候选空档管理区，下方显示成员名单；成员视图顶部显示名单身份，主体以卡片列出候选空档及勾选状态，下方紧接按人数从多到少排列的汇总。桌面端空档管理与汇总可左右并排，窄屏改为上下排列。",
+    "visual": "汇总列表保持紧凑，突出每条空档的时间、人数和当前勾选状态；人数变化后重点强调排序位置和并列最高票标记。未有人数时不标最高票，首次有人勾选后才出现高亮。",
+    "direction": {
+      "focus": "候选空档及其当前人数",
+      "action": "勾选或取消自己的方便空档",
+      "result": "排序变化与并列最高票高亮",
+      "tone": "清晰、轻快、便于快速比较"
+    }
+  }
+}

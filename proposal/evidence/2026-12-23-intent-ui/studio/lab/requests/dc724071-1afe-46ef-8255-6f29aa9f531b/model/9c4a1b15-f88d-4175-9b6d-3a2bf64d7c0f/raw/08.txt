@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>实验室仪器预约</title>
+<style>
+:root{--primary:#145c46;--accent:#b85c1e;--accent-soft:#fdf0e5;--ink:#17201b;--surface:#fff;--bg:#f1f4f1;--line:#d6ded8;--muted:#5e6b64}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.app{max-width:760px;margin:0 auto;padding:16px 14px 28px}
+h1{font-size:19px;margin:0 0 12px;letter-spacing:.02em}
+h2{font-size:15px;margin:0}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+.frm{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;align-items:end}
+.full{grid-column:1/-1}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field label{font-size:12px;color:var(--muted);font-weight:600}
+input,select,button{font:inherit}
+input,select{width:100%;min-width:0;padding:8px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink)}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+button{border:0;border-radius:7px;padding:8px 13px;cursor:pointer;background:#e7ece8;color:var(--ink);white-space:nowrap}
+button.primary{background:var(--primary);color:#fff;font-weight:600}
+button:disabled{opacity:.55;cursor:not-allowed}
+.regrow{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
+.regrow .field{flex:1 1 220px}
+.regrow button{height:35px}
+.status{min-height:20px;font-size:13px;color:var(--muted);flex:1 1 200px;min-width:0}
+.status.ok{color:#176b4d}
+.status.bad{color:#a3331f}
+.rule{font-size:12px;color:var(--muted);margin:0 0 10px}
+.actions{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px}
+.legend{display:flex;gap:9px;font-size:12px;color:var(--muted);white-space:nowrap}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:3px}
+.legend .occ{background:#c06a28}
+.legend .sel{background:#2e8b67}
+.inst{padding:11px 0;border-top:1px solid var(--line)}
+.inst:first-of-type{border-top:0;padding-top:6px}
+.inst.active{background:#f6faf7;border-radius:7px;padding-left:7px;padding-right:7px;margin:0 -7px}
+.inst-h{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.inst-name{font-weight:700}
+.muted{font-size:12px;color:var(--muted)}
+.track{position:relative;height:34px;margin:7px 0 6px;border-radius:6px;background:repeating-linear-gradient(90deg,#e8eeea 0 1px,transparent 1px 24px),#f7f9f7;border:1px solid #e1e7e2;overflow:hidden}
+.bar{position:absolute;top:4px;height:12px;border-radius:3px;background:#c06a28;min-width:2px}
+.bar.draft{top:19px;height:11px;background:#2e8b67}
+.bar.draft.bad{background:#c23a2b}
+.bks{display:flex;flex-direction:column;gap:3px}
+.bk{display:flex;flex-wrap:wrap;gap:3px 7px;align-items:baseline;font-size:13px;padding:2px 4px;border-radius:4px}
+.bk-inst{color:var(--muted);font-size:12px}
+.bk.new,.inst.new{animation:flash 1.9s ease-out}
+@keyframes flash{0%{background:#d9f2e5}100%{background:transparent}}
+.arrow{color:var(--muted)}
+.time{font-variant-numeric:tabular-nums}
+.empty{color:var(--muted);font-size:13px;padding:8px 0 2px}
+.loaderr{font-size:13px;color:#a3331f;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+@media (max-width:520px){.frm{grid-template-columns:1fr}.actions button{width:100%}}
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>实验室仪器预约</h1>
+
+  <section class="panel" id="registerPanel" hidden>
+    <form class="regrow" id="registerForm" data-aisep-command="registerInstrument" novalidate>
+      <div class="field">
+        <label for="regName">仪器名称</label>
+        <input id="regName" name="name" type="text" autocomplete="off" data-aisep-input="name">
+      </div>
+      <button class="primary" id="registerBtn" type="button">登记可预约仪器</button>
+    </form>
+    <div class="status" id="registerStatus" aria-live="polite"></div>
+  </section>
+
+  <section class="panel" id="reservePanel" hidden>
+    <p class="rule" data-aisep-rule>同一台仪器的预约时段不能重叠，端点相接不算冲突；不同仪器互不影响。提交后立即生效。</p>
+    <form class="frm" id="reserveForm" data-aisep-command="reserveInstrument" novalidate>
+      <div class="field full">
+        <label for="reserveInstrument">仪器</label>
+        <select id="reserveInstrument" name="instrument" data-aisep-input="instrument"></select>
+      </div>
+      <div class="field">
+        <label for="reserveStart">开始时间</label>
+        <input id="reserveStart" name="start" type="datetime-local" autocomplete="off" data-aisep-input="start">
+      </div>
+      <div class="field">
+        <label for="reserveEnd">结束时间</label>
+        <input id="reserveEnd" name="end" type="datetime-local" autocomplete="off" data-aisep-input="end">
+      </div>
+      <div class="actions full">
+        <div class="status" id="reserveStatus" aria-live="polite"></div>
+        <button class="primary" id="reserveBtn" type="button">提交预约</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel" aria-labelledby="timelineTitle">
+    <div class="head">
+      <h2 id="timelineTitle">仪器与占用时段</h2>
+      <div class="legend"><span><i class="occ"></i>已占用</span><span><i class="sel"></i>所选时段</span></div>
+    </div>
+    <div id="instruments"><div class="empty">正在读取…</div></div>
+  </section>
+</div>
+
+<script>
+(function(){
+  const $=s=>document.querySelector(s);
+  const pad=n=>String(n).padStart(2,'0');
+  const mk=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
+  const fmt=v=>{const d=new Date(v);if(!v||isNaN(d))return String(v??'');return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;};
+  const refId=v=>v&&typeof v==='object'?(v._id??v.id??''):(v??'');
+  const toISO=v=>{if(!v)return null;const d=new Date(v);return isNaN(d)?null:d.toISOString();};
+  const spanField=(field,text,cls)=>{const s=mk('span',cls,text);s.dataset.aisepField=field;return s;};
+  const state={caps:{commands:[],queries:[]},instruments:[],bookings:[],newInst:new Set(),newBk:new Set(),loaded:false,loadError:'',busy:false};
+  const can=id=>state.caps.commands.some(c=>c&&c.id===id);
+  const hasQ=id=>state.caps.queries.some(q=>q&&q.id===id);
+
+  function setStatus(el,msg,cls,retry){
+    el.className='status'+(cls?' '+cls:'');el.textContent=msg;
+    if(retry){
+      const b=mk('button','compact','重试读取');b.type='button';
+      b.addEventListener('click',async()=>{if(state.busy)return;b.disabled=true;const ok=await refreshAll(true);if(ok)setStatus(el,'','');else setStatus(el,msg,'bad',true);});
+      el.append(' ',b);
+    }
+  }
+
+  function bookingsFor(instId){return state.bookings.filter(b=>String(refId(b.instrument))===String(instId));}
+  function conflicts(bs,d){
+    if(!d.active)return [];
+    const s=new Date(d.start),e=new Date(d.end);
+    return bs.filter(b=>{const a=new Date(b.start),z=new Date(b.end);return !isNaN(a)&&!isNaN(z)&&a<e&&z>s;});
+  }
+  function draft(){
+    const inst=$('#reserveInstrument').value,sraw=$('#reserveStart').value,eraw=$('#reserveEnd').value;
+    const start=toISO(sraw),end=toISO(eraw);
+    const active=!!(start&&end&&new Date(start)<new Date(end));
+    return {inst,sraw,eraw,start,end,active};
+  }
+
+  function updateSelect(){
+    const sel=$('#reserveInstrument'),cur=sel.value;
+    sel.textContent='';
+    const ph=mk('option','','请选择仪器');ph.value='';sel.appendChild(ph);
+    state.instruments.forEach(r=>{
+      if(!r||r._id==null)return;
+      const o=mk('option','',r.name??'');o.value=String(r._id);sel.appendChild(o);
+    });
+    sel.value=[...sel.options].some(o=>o.value===cur)?cur:'';
+  }
+
+  function applyCaps(){
+    const reg=can('registerInstrument'),res=can('reserveInstrument');
+    $('#registerPanel').hidden=!reg;
+    $('#reservePanel').hidden=!(res&&state.loaded&&state.instruments.length>0);
+  }
+
+  function setBusy(b){
+    state.busy=b;
+    $('#registerBtn').disabled=b||!can('registerInstrument');
+    $('#reserveBtn').disabled=b||!can('reserveInstrument');
+  }
+
+  function updatePreview(){
+    const st=$('#reserveStatus');
+    if(!st||!can('reserveInstrument'))return;
+    const d=draft();
+    if(!d.inst||!d.sraw||!d.eraw){setStatus(st,'选择仪器和起止时间后显示占用判断。','');return;}
+    if(!d.start||!d.end){setStatus(st,'时间格式有误，请重新选择。','bad');return;}
+    if(new Date(d.start)>=new Date(d.end)){setStatus(st,'结束时间需晚于开始时间。','bad');return;}
+    const conf=conflicts(bookingsFor(d.inst),d).slice().sort((a,b)=>new Date(a.start)-new Date(b.start));
+    if(conf.length){
+      setStatus(st,'与已有预约重叠：'+conf.map(b=>`${fmt(b.start)} 至 ${fmt(b.end)}`).join('；')+'。提交不会生成预约。','bad');
+    }else{
+      setStatus(st,'所选时段可用。','ok');
+    }
+  }
+
+  function makeTrack(bs,d,conf){
+    let spans=[];
+    bs.forEach(b=>{const s=new Date(b.start).getTime(),e=new Date(b.end).getTime();if(Number.isFinite(s)&&Number.isFinite(e)&&e>s)spans.push([s,e]);});
+    if(d.active&&d.start&&d.end){const s=new Date(d.start).getTime(),e=new Date(d.end).getTime();if(Number.isFinite(s)&&Number.isFinite(e)&&e>s)spans.push([s,e]);}
+    if(!spans.length)return null;
+    const min=Math.min(...spans.map(x=>x[0])),max=Math.max(...spans.map(x=>x[1])),span=(max-min)||1;
+    const tr=mk('div','track');tr.setAttribute('aria-hidden','true');
+    const add=(s,e,cls,title)=>{
+      const b=mk('span','bar '+cls);b.style.left=((s-min)/span*100)+'%';b.style.width=Math.max(.8,(e-s)/span*100)+'%';b.title=title;tr.appendChild(b);
+    };
+    bs.forEach(b=>{const s=new Date(b.start).getTime(),e=new Date(b.end).getTime();if(Number.isFinite(s)&&Number.isFinite(e)&&e>s)add(s,e,'',`已占用 ${fmt(b.start)} 至 ${fmt(b.end)}`);});
+    if(d.active&&d.start&&d.end){const s=new Date(d.start).getTime(),e=new Date(d.end).getTime();if(Number.isFinite(s)&&Number.isFinite(e)&&e>s)add(s,e,'draft'+(conf?' bad':''),`所选时段 ${fmt(d.start)} 至 ${fmt(d.end)}`);}
+    return tr;
+  }
+
+  function renderTimeline(){
+    const wrap=$('#instruments');wrap.textContent='';
+    if(state.loadError){
+      const box=mk('div','loaderr');box.append(state.loadError+' ');
+      const b=mk('button','compact','重试读取');b.type='button';
+      b.addEventListener('click',async()=>{if(state.busy)return;b.disabled=true;await refreshAll(false);});
+      box.appendChild(b);wrap.appendChild(box);
+    }
+    if(!state.loaded){wrap.appendChild(mk('div','empty','正在读取…'));return;}
+    if(!state.instruments.length){
+      if(!state.loadError){
+        const msg=can('reserveInstrument')?'暂无可预约仪器。需由指定登记同事先登记可预约仪器。':(can('registerInstrument')?'还没有可预约仪器。在上方填写名称即可登记。':'暂无可预约仪器。');
+        wrap.appendChild(mk('div','empty',msg));
+      }
+      return;
+    }
+    const d=draft();
+    const selId=$('#reserveInstrument').value;
+    state.instruments.forEach(inst=>{
+      if(!inst)return;
+      const id=inst._id;
+      const sec=mk('section','inst');
+      sec.dataset.aisepEntity='instrument';
+      if(id!=null)sec.dataset.aisepId=String(id);
+      if(state.newInst.has(id))sec.classList.add('new');
+      if(can('reserveInstrument')&&String(selId)===String(id))sec.classList.add('active');
+      const bs=bookingsFor(id).slice().sort((a,b)=>new Date(a.start)-new Date(b.start));
+      const head=mk('div','inst-h');
+      const nm=spanField('name',inst.name??'','inst-name');head.appendChild(nm);
+      head.appendChild(mk('span','muted',bs.length?`${bs.length} 段占用`:'暂无占用'));
+      sec.appendChild(head);
+      const selectedHere=d.active&&String(d.inst)===String(id);
+      const conf=selectedHere?conflicts(bs,d).length>0:false;
+      const track=makeTrack(bs,selectedHere?d:{active:false},conf);
+      if(track)sec.appendChild(track);
+      if(bs.length){
+        const list=mk('div','bks');
+        bs.forEach(b=>{
+          const row=mk('div','bk');
+          row.dataset.aisepEntity='booking';
+          if(b._id!=null)row.dataset.aisepId=String(b._id);
+          if(state.newBk.has(b._id))row.classList.add('new');
+          const instName=(state.instruments.find(x=>String(x&&x._id)===String(refId(b.instrument)))||{}).name||'';
+          if(instName)row.appendChild(spanField('instrument',instName,'bk-inst'));
+          row.appendChild(spanField('start',fmt(b.start),'time'));
+          row.appendChild(mk('span','arrow','→'));
+          row.appendChild(spanField('end',fmt(b.end),'time'));
+          list.appendChild(row);
+        });
+        sec.appendChild(list);
+      }else{
+        sec.appendChild(mk('div','empty','暂无预约'));
+      }
+      wrap.appendChild(sec);
+    });
+    updatePreview();
+  }
+
+  async function loadData(afterWrite){
+    let err='',ins=null,bks=null;
+    if(hasQ('listInstruments')){
+      try{const r=await aisep.query('listInstruments',{});ins=Array.isArray(r)?r:(r.rows||[]);}catch(e){err='仪器列表读取失败。';}
+    }
+    if(hasQ('listBookings')){
+      try{const r=await aisep.query('listBookings',{});bks=Array.isArray(r)?r:(r.rows||[]);}catch(e){err=err||'预约占用读取失败。';}
+    }
+    if(err){state.loadError=err;state.loaded=true;applyCaps();renderTimeline();return false;}
+    const oldI=new Set(state.instruments.map(x=>x&&x._id));
+    const oldB=new Set(state.bookings.map(x=>x&&x._id));
+    const ni=ins||[],nb=bks||[];
+    if(afterWrite){
+      state.newInst=new Set(ni.filter(x=>x&&x._id!=null&&!oldI.has(x._id)).map(x=>x._id));
+      state.newBk=new Set(nb.filter(x=>x&&x._id!=null&&!oldB.has(x._id)).map(x=>x._id));
+    }else{state.newInst=new Set();state.newBk=new Set();}
+    state.instruments=ni;state.bookings=nb;state.loadError='';state.loaded=true;
+    updateSelect();applyCaps();renderTimeline();
+    if(afterWrite&&(state.newInst.size||state.newBk.size)){
+      setTimeout(()=>{state.newInst.clear();state.newBk.clear();},2600);
+    }
+    return true;
+  }
+
+  async function refreshAll(afterWrite){
+    try{const c=await aisep.caps();state.caps={commands:(c&&c.commands)||[],queries:(c&&c.queries)||[]};}catch(e){}
+    applyCaps();
+    return await loadData(afterWrite);
+  }
+
+  function errMsg(e,kind){
+    const code=String(e&&e.code||'').toUpperCase();
+    if(code==='ROLE')return kind==='reg'?'当前身份无权登记仪器。':'当前身份无权提交预约。';
+    if(code==='TYPE')return kind==='reg'?'仪器名称格式有误。':'时间或仪器格式有误，请检查。';
+    if(code==='TARGET')return '所选仪器不存在或不可见。';
+    if(code==='GUARD'||code==='INVARIANT'||code==='ENSURES'){
+      if(kind==='reg')return '仪器名称不能为空，未登记。';
+      const d=draft();
+      if(!d.inst||!state.instruments.some(x=>String(x&&x._id)===String(d.inst)))return '提交被拒绝：所选仪器不存在或不可预约。';
+      if(d.start&&d.end&&new Date(d.start)>=new Date(d.end))return '提交被拒绝：结束时间需晚于开始时间。';
+      if(conflicts(bookingsFor(d.inst),d).length)return '提交被拒绝：所选时段与已有预约重叠，未生成预约。';
+      return '提交被业务规则拒绝，请检查输入。';
+    }
+    return '提交未完成，请稍后重试。';
+  }
+
+  async function register(){
+    if(state.busy||!can('registerInstrument'))return;
+    const inp=$('#regName'),st=$('#registerStatus'),name=inp.value;
+    if(!name){setStatus(st,'请输入仪器名称。','bad');inp.focus();return;}
+    setBusy(true);setStatus(st,'提交中…','');
+    try{
+      await aisep.command('registerInstrument',{name});
+      const ok=await refreshAll(true);
+      inp.value='';
+      if(ok)setStatus(st,'','');else setStatus(st,'已登记，但列表尚未更新。','bad',true);
+      inp.focus();
+    }catch(e){
+      setStatus(st,errMsg(e,'reg'),'bad');inp.focus();
+    }finally{setBusy(false);}
+  }
+
+  async function reserve(){
+    if(state.busy||!can('reserveInstrument'))return;
+    const st=$('#reserveStatus'),d=draft();
+    if(!d.inst||!d.sraw||!d.eraw){
+      setStatus(st,'请选择仪器和起止时间。','bad');
+      if(!d.inst)$('#reserveInstrument').focus();else if(!d.sraw)$('#reserveStart').focus();else $('#reserveEnd').focus();
+      return;
+    }
+    if(!d.start||!d.end){setStatus(st,'时间格式有误，请重新选择。','bad');return;}
+    if(new Date(d.start)>=new Date(d.end)){setStatus(st,'结束时间需晚于开始时间。','bad');$('#reserveEnd').focus();return;}
+    setBusy(true);setStatus(st,'提交中…','');
+    try{
+      await aisep.command('reserveInstrument',{instrument:d.inst,start:d.start,end:d.end});
+      const ok=await refreshAll(true);
+      $('#reserveStart').value='';$('#reserveEnd').value='';
+      renderTimeline();
+      if(ok)setStatus(st,'','');else setStatus(st,'已提交，但列表尚未更新。','bad',true);
+      $('#reserveStart').focus();
+    }catch(e){
+      setStatus(st,errMsg(e,'res'),'bad');
+    }finally{setBusy(false);}
+  }
+
+  $('#registerBtn').addEventListener('click',register);
+  $('#reserveBtn').addEventListener('click',reserve);
+  ['reserveInstrument','reserveStart','reserveEnd'].forEach(id=>{
+    const el=$('#'+id);
+    el.addEventListener('input',()=>{renderTimeline();});
+    el.addEventListener('change',()=>{renderTimeline();});
+  });
+  $('#regName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#registerBtn').click();}});
+  ['reserveStart','reserveEnd'].forEach(id=>{
+    $('#'+id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#reserveBtn').click();}});
+  });
+
+  (async function boot(){
+    setBusy(false);
+    try{
+      const c=await aisep.caps();
+      state.caps={commands:(c&&c.commands)||[],queries:(c&&c.queries)||[]};
+    }catch(e){
+      state.loaded=true;state.loadError='权限信息读取失败。';applyCaps();renderTimeline();return;
+    }
+    applyCaps();
+    await loadData(false);
+  })();
+})();
+</script>
+</body>
+</html>

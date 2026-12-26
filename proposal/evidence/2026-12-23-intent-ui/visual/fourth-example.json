@@ -1,0 +1,74 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["keeper"],
+    "entities": [
+      {
+        "id": "Supply",
+        "fields": [
+          { "id": "material", "type": "text", "required": true },
+          { "id": "quantity", "type": "integer", "min": 1, "required": true },
+          { "id": "area", "type": "enum", "values": ["shelf", "cabinet"], "required": true }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "record_batch",
+        "sources": ["s0"],
+        "roles": ["keeper"],
+        "input": [
+          { "id": "material", "type": "text", "required": true },
+          { "id": "quantity", "type": "integer", "min": 1, "required": true },
+          { "id": "area", "type": "enum", "values": ["shelf", "cabinet"], "required": true }
+        ],
+        "guard": ["gt", ["len", ["input", "material"]], 0],
+        "effects": [
+          { "op": "insert", "entity": "Supply", "set": { "material": ["input", "material"], "quantity": ["input", "quantity"], "area": ["input", "area"] } }
+        ],
+        "modifies": ["Supply.material", "Supply.quantity", "Supply.area"],
+        "ensures": [
+          ["eq", ["row", "material"], ["input", "material"]],
+          ["eq", ["row", "quantity"], ["input", "quantity"]],
+          ["eq", ["row", "area"], ["input", "area"]]
+        ]
+      }
+    ],
+    "queries": [
+      { "id": "list_batches", "sources": ["s0"], "roles": ["keeper"], "entity": "Supply", "where": true, "fields": ["_id", "material", "quantity", "area"], "order": [{ "field": "_id", "direction": "asc" }] }
+    ],
+    "invariants": [],
+    "gaps": [],
+    "scenarios": [],
+    "sources": [
+      { "id": "s0", "text": "办公室耗材到货时，保管员按批登记材料名称、正整数数量和存放区，存放区选货架或柜子。登记后能看到该批记录，每一批分开显示。" }
+    ]
+  },
+  "design": {
+    "goal": "让保管员快速登记办公室耗材到货批次。",
+    "tasks": [{ "role": "keeper", "task": "登记到货并查看批次", "commands": ["record_batch"], "queries": ["list_batches"] }],
+    "flow": [
+      { "role": "keeper", "step": "登记新到货批次，填写材料、数量和存放区。", "command": "record_batch" },
+      { "role": "keeper", "step": "在批次列表看到保存的数量和存放区。", "query": "list_batches" }
+    ],
+    "layout": "批次登记和记录在同一工作面。每个批次单独展示。",
+    "visual": "产生日常高频记录，突出存放区和数量。"
+  },
+  "check": {
+    "title": "耗材入库",
+    "actor": "keeper-1",
+    "query": "list_batches",
+    "states": {
+      "empty": [],
+      "registered": [
+        { "as": "batch", "values": { "material": "索引标签", "quantity": 24, "area": "cabinet" }, "visible": { "material": "^索引标签$", "quantity": "^24$", "area": "^柜子$" } }
+      ]
+    },
+    "steps": [
+      { "state": "empty", "shot": "01-empty" },
+      { "command": "record_batch", "input": { "material": "索引标签", "quantity": 24, "area": "cabinet" }, "save": "batch", "keyboard": true, "state": "registered", "shot": "02-registered" },
+      { "reload": true, "state": "registered" }
+    ]
+  },
+  "dryHtmlFile": "fourth-example.html"
+}

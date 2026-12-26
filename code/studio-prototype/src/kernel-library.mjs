@@ -38,6 +38,22 @@ export function fileGroups(files) {
   return ['', 'ui', 'extern', 'tests', 'runtime', 'app'].flatMap(folder => groups.has(folder) ? [[folder, groups.get(folder)]] : [])
 }
 
+export function packageRelation(item, revision) {
+  if (item.integrity === 'changed' || item.integrity === 'incomplete') return item.integrity
+  if (!revision || item.number !== revision.number || item.hash !== revision.hash) return 'otherRevision'
+  if (item.pageHash !== revision.pageHash) return 'otherPage'
+  if (item.matches && revision.state !== 'preview' && ['verified', 'legacy'].includes(item.integrity)) return 'exact'
+  return revision.state === 'preview' ? 'previewBytes' : 'otherBundle'
+}
+
+export function deliveryPackages(releases, revision) {
+  const exact = [], other = []
+  for (const item of releases ?? []) {
+    (packageRelation(item, revision) === 'exact' ? exact : other).push(item)
+  }
+  return { exact, other }
+}
+
 export const ruleKinds = ['commands', 'queries', 'entities', 'invariants', 'roles']
 
 export function ruleLocation(focus, locations) {

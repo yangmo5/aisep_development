@@ -1,0 +1,124 @@
+{
+  "actors": {
+    "f1": {"roles": ["friend"]},
+    "f2": {"roles": ["friend"]},
+    "a1": {"roles": ["admin"]}
+  },
+  "scenarios": [
+    {
+      "id": "basic_visibility_roles",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "f1", "command": "book", "input": {"court": "一号场", "people": 2}, "expect": {"id": 1}},
+        {"actor": "f1", "query": "myBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效"}]}},
+        {"actor": "f1", "query": "myBookings", "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效"}]}},
+        {"actor": "f2", "query": "myBookings", "id": 1, "expect": {"rows": []}},
+        {"actor": "f2", "query": "myBookings", "expect": {"rows": []}},
+        {"actor": "a1", "query": "allBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效", "_createdBy": "f1"}]}},
+        {"actor": "a1", "query": "allBookings", "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效", "_createdBy": "f1"}]}},
+        {"actor": "f1", "query": "allBookings", "expect": {"reject": "ROLE"}},
+        {"actor": "a1", "query": "allBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效", "_createdBy": "f1"}]}},
+        {"actor": "a1", "command": "book", "input": {"court": "二号场", "people": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "a1", "query": "allBookings", "id": 2, "expect": {"rows": []}},
+        {"actor": "a1", "query": "allBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效", "_createdBy": "f1"}]}},
+        {"actor": "a1", "query": "myBookings", "expect": {"reject": "ROLE"}},
+        {"actor": "f1", "query": "myBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效"}]}}
+      ]
+    },
+    {
+      "id": "court_capacity_and_independence",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "f1", "command": "book", "input": {"court": "一号场", "people": 4}, "expect": {"id": 1}},
+        {"actor": "f2", "command": "book", "input": {"court": "一号场", "people": 2}, "expect": {"id": 2}},
+        {"actor": "f2", "query": "myBookings", "id": 2, "expect": {"rows": [{"_id": 2, "court": "一号场", "people": 2, "status": "有效"}]}},
+        {"actor": "f2", "command": "book", "input": {"court": "一号场", "people": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "a1", "query": "allBookings", "id": 3, "expect": {"rows": []}},
+        {"actor": "a1", "query": "allBookings", "id": 2, "expect": {"rows": [{"_id": 2, "court": "一号场", "people": 2, "status": "有效", "_createdBy": "f2"}]}},
+        {"actor": "f1", "command": "book", "input": {"court": "二号场", "people": 4}, "expect": {"id": 3}},
+        {"actor": "f2", "command": "book", "input": {"court": "二号场", "people": 2}, "expect": {"id": 4}},
+        {"actor": "f2", "query": "myBookings", "id": 4, "expect": {"rows": [{"_id": 4, "court": "二号场", "people": 2, "status": "有效"}]}},
+        {"actor": "f1", "command": "book", "input": {"court": "二号场", "people": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "a1", "query": "allBookings", "id": 5, "expect": {"rows": []}},
+        {"actor": "a1", "query": "allBookings", "id": 4, "expect": {"rows": [{"_id": 4, "court": "二号场", "people": 2, "status": "有效", "_createdBy": "f2"}]}}
+      ]
+    },
+    {
+      "id": "cancel_release_and_repeat",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "f1", "command": "book", "input": {"court": "一号场", "people": 4}, "expect": {"id": 1}},
+        {"actor": "f2", "command": "book", "input": {"court": "一号场", "people": 2}, "expect": {"id": 2}},
+        {"actor": "f2", "query": "myBookings", "id": 2, "expect": {"rows": [{"_id": 2, "court": "一号场", "people": 2, "status": "有效"}]}},
+        {"actor": "f1", "command": "cancelBooking", "input": {"bookingId": 1}, "expect": {"id": 1}},
+        {"actor": "f1", "query": "myBookings", "id": 1, "expect": {"rows": []}},
+        {"actor": "f1", "query": "myBookings", "expect": {"rows": []}},
+        {"actor": "f2", "query": "myBookings", "id": 1, "expect": {"rows": []}},
+        {"actor": "f2", "query": "myBookings", "id": 2, "expect": {"rows": [{"_id": 2, "court": "一号场", "people": 2, "status": "有效"}]}},
+        {"actor": "a1", "query": "allBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 4, "status": "已取消", "_createdBy": "f1"}]}},
+        {"actor": "f2", "command": "book", "input": {"court": "一号场", "people": 4}, "expect": {"id": 3}},
+        {"actor": "f2", "query": "myBookings", "id": 3, "expect": {"rows": [{"_id": 3, "court": "一号场", "people": 4, "status": "有效"}]}},
+        {"actor": "f1", "command": "cancelBooking", "input": {"bookingId": 1}, "expect": {"reject": "TARGET"}},
+        {"actor": "a1", "query": "allBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 4, "status": "已取消", "_createdBy": "f1"}]}},
+        {"actor": "f2", "query": "myBookings", "id": 2, "expect": {"rows": [{"_id": 2, "court": "一号场", "people": 2, "status": "有效"}]}},
+        {"actor": "f2", "command": "book", "input": {"court": "一号场", "people": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "a1", "query": "allBookings", "id": 4, "expect": {"rows": []}},
+        {"actor": "a1", "query": "allBookings", "id": 3, "expect": {"rows": [{"_id": 3, "court": "一号场", "people": 4, "status": "有效", "_createdBy": "f2"}]}}
+      ]
+    },
+    {
+      "id": "cancel_scope_and_admin_limits",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "f1", "command": "book", "input": {"court": "一号场", "people": 2}, "expect": {"id": 1}},
+        {"actor": "f2", "query": "myBookings", "id": 1, "expect": {"rows": []}},
+        {"actor": "a1", "query": "allBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效", "_createdBy": "f1"}]}},
+        {"actor": "f2", "command": "cancelBooking", "input": {"bookingId": 1}, "expect": {"reject": "TARGET"}},
+        {"actor": "a1", "query": "allBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效", "_createdBy": "f1"}]}},
+        {"actor": "a1", "command": "cancelBooking", "input": {"bookingId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "a1", "query": "allBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效", "_createdBy": "f1"}]}},
+        {"actor": "f1", "query": "myBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效"}]}}
+      ]
+    },
+    {
+      "id": "book_input_validation",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "f1", "command": "book", "input": {"court": "一号场", "people": 1}, "expect": {"id": 1}},
+        {"actor": "f1", "command": "book", "input": {"court": "二号场", "people": 4}, "expect": {"id": 2}},
+        {"actor": "f1", "query": "myBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 1, "status": "有效"}]}},
+        {"actor": "f1", "query": "myBookings", "id": 2, "expect": {"rows": [{"_id": 2, "court": "二号场", "people": 4, "status": "有效"}]}},
+        {"actor": "f1", "command": "book", "input": {"court": "一号场", "people": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "a1", "query": "allBookings", "id": 3, "expect": {"rows": []}},
+        {"actor": "f1", "command": "book", "input": {"court": "一号场", "people": 5}, "expect": {"reject": "TYPE"}},
+        {"actor": "a1", "query": "allBookings", "id": 3, "expect": {"rows": []}},
+        {"actor": "f1", "command": "book", "input": {"court": "三号场", "people": 2}, "expect": {"reject": "TYPE"}},
+        {"actor": "a1", "query": "allBookings", "id": 3, "expect": {"rows": []}},
+        {"actor": "f1", "command": "book", "input": {"people": 2}, "expect": {"reject": "TYPE"}},
+        {"actor": "a1", "query": "allBookings", "id": 3, "expect": {"rows": []}},
+        {"actor": "f1", "command": "book", "input": {"court": "一号场"}, "expect": {"reject": "TYPE"}},
+        {"actor": "a1", "query": "allBookings", "id": 3, "expect": {"rows": []}},
+        {"actor": "f1", "command": "book", "input": {"court": "一号场", "people": "2"}, "expect": {"reject": "TYPE"}},
+        {"actor": "a1", "query": "allBookings", "id": 3, "expect": {"rows": []}},
+        {"actor": "a1", "query": "allBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 1, "status": "有效", "_createdBy": "f1"}]}}
+      ]
+    },
+    {
+      "id": "cancel_input_validation",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "f1", "command": "book", "input": {"court": "一号场", "people": 2}, "expect": {"id": 1}},
+        {"actor": "f1", "query": "myBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效"}]}},
+        {"actor": "f1", "command": "cancelBooking", "input": {"bookingId": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "f1", "query": "myBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效"}]}},
+        {"actor": "f1", "command": "cancelBooking", "input": {}, "expect": {"reject": "TYPE"}},
+        {"actor": "f1", "query": "myBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效"}]}},
+        {"actor": "f1", "command": "cancelBooking", "input": {"bookingId": "1"}, "expect": {"reject": "TYPE"}},
+        {"actor": "f1", "query": "myBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效"}]}},
+        {"actor": "f1", "command": "cancelBooking", "input": {"bookingId": 2}, "expect": {"reject": "TARGET"}},
+        {"actor": "a1", "query": "allBookings", "id": 2, "expect": {"rows": []}},
+        {"actor": "f1", "query": "myBookings", "id": 1, "expect": {"rows": [{"_id": 1, "court": "一号场", "people": 2, "status": "有效"}]}}
+      ]
+    }
+  ]
+}

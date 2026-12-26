@@ -1,0 +1,230 @@
+Here’s a simple one-screen tally. Save the code below as `bird-tally.html`, open it in a phone or desktop browser, and optionally add it to your home screen.
+
+```html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bird Tally</title>
+  <style>
+    :root { --ink:#1f2a24; --muted:#65736a; --paper:#f4f1e9; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+      display: flex;
+      justify-content: center;
+    }
+    main {
+      width: min(100%, 720px);
+      min-height: 100dvh;
+      padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    h1 {
+      margin: 0;
+      text-align: center;
+      font-size: 1rem;
+      letter-spacing: .03em;
+      color: var(--muted);
+      font-weight: 650;
+    }
+    .tally {
+      flex: 1;
+      display: grid;
+      grid-template-rows: 1fr 1fr;
+      gap: 12px;
+      min-height: 0;
+    }
+    .species {
+      border: 0;
+      border-radius: 26px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      font: inherit;
+      color: var(--ink);
+      cursor: pointer;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      box-shadow: 0 8px 22px rgba(45, 64, 52, .10);
+      transition: transform .06s ease, box-shadow .06s ease;
+    }
+    .species:active {
+      transform: scale(.985);
+      box-shadow: 0 4px 12px rgba(45, 64, 52, .10);
+    }
+    #a { background: #e5f2df; }
+    #b { background: #e3eef8; }
+    .label {
+      font-size: clamp(1.05rem, 3.6vw, 1.45rem);
+      font-weight: 750;
+      text-align: center;
+      line-height: 1.15;
+    }
+    .count {
+      font-size: clamp(3.4rem, 15vw, 6.2rem);
+      line-height: 1;
+      font-weight: 850;
+      font-variant-numeric: tabular-nums;
+    }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .action {
+      border: 0;
+      border-radius: 16px;
+      padding: 15px 12px;
+      font: inherit;
+      font-weight: 750;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    #undo { background: #fff; color: var(--ink); box-shadow: 0 4px 12px rgba(45,64,52,.08); }
+    #reset { background: #24352b; color: #fff; }
+    .action:disabled { opacity: .38; cursor: default; }
+    .hint { margin: 0; text-align: center; color: var(--muted); font-size: .78rem; }
+    @media (min-width: 600px) {
+      .tally { grid-template-rows: none; grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Bird Tally</h1>
+
+    <div class="tally">
+      <button class="species" id="a" type="button">
+        <span class="label" id="label-a"></span>
+        <span class="count" id="count-a">0</span>
+      </button>
+
+      <button class="species" id="b" type="button">
+        <span class="label" id="label-b"></span>
+        <span class="count" id="count-b">0</span>
+      </button>
+    </div>
+
+    <div class="actions">
+      <button class="action" id="undo" type="button" disabled>Undo last tap</button>
+      <button class="action" id="reset" type="button">Reset both</button>
+    </div>
+
+    <p class="hint">Counts save on this device. No target, no log.</p>
+  </main>
+
+  <script>
+    // Change these two names to your species.
+    const NAMES = {
+      a: 'Species 1',
+      b: 'Species 2'
+    };
+
+    const STORAGE_KEY = 'bird-tally-v1';
+    const state = { a: 0, b: 0, history: [] };
+
+    const el = {
+      a: document.getElementById('a'),
+      b: document.getElementById('b'),
+      labelA: document.getElementById('label-a'),
+      labelB: document.getElementById('label-b'),
+      countA: document.getElementById('count-a'),
+      countB: document.getElementById('count-b'),
+      undo: document.getElementById('undo'),
+      reset: document.getElementById('reset')
+    };
+
+    function load() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+
+        const saved = JSON.parse(raw);
+        if (
+          saved &&
+          Number.isFinite(saved.a) &&
+          Number.isFinite(saved.b) &&
+          Array.isArray(saved.history)
+        ) {
+          state.a = Math.max(0, Math.floor(saved.a));
+          state.b = Math.max(0, Math.floor(saved.b));
+          state.history = saved.history.filter(side => side === 'a' || side === 'b');
+        }
+      } catch (_) {}
+    }
+
+    function save() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (_) {}
+    }
+
+    function render() {
+      el.labelA.textContent = NAMES.a;
+      el.labelB.textContent = NAMES.b;
+      el.countA.textContent = state.a;
+      el.countB.textContent = state.b;
+      el.undo.disabled = state.history.length === 0;
+    }
+
+    function add(side) {
+      state[side] += 1;
+      state.history.push(side);
+      save();
+      render();
+    }
+
+    function undo() {
+      const side = state.history.pop();
+      if (!side) return;
+
+      state[side] = Math.max(0, state[side] - 1);
+      save();
+      render();
+    }
+
+    function resetBoth() {
+      if (state.a === 0 && state.b === 0) return;
+
+      if (!confirm('Reset both counts to zero?')) return;
+
+      state.a = 0;
+      state.b = 0;
+      state.history = [];
+      save();
+      render();
+    }
+
+    el.a.addEventListener('click', () => add('a'));
+    el.b.addEventListener('click', () => add('b'));
+    el.undo.addEventListener('click', undo);
+    el.reset.addEventListener('click', resetBoth);
+
+    load();
+    render();
+  </script>
+</body>
+</html>
+```
+
+How to use it:
+
+1. Replace `Species 1` and `Species 2` near the top of the script with your two bird names.
+2. Tap either large name card to add one to that count.
+3. Tap **Undo last tap** to reverse the single most recent tap, whichever card it was on.
+4. Tap **Reset both** to clear both counts. It asks for confirmation first.
+5. Counts are saved on that device. There is no target, no visible history, and no log.
+
+One thing to confirm: you wrote “undo my last tap on either side.” I made that one shared Undo button for the most recent tap across both species. If you meant a separate Undo button for each species, that would be a different layout. Shared Undo is the simpler and more likely match.

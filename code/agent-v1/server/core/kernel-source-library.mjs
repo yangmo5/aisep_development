@@ -91,8 +91,8 @@ export function readKernelSources(directory, { requestId, file, compare }) {
   if (!snapshot && file !== undefined) throw libraryError(404, 'SOURCE_FILE_UNAVAILABLE');
   if (!snapshot) return { files: [], revisions: [], releases: releases(directory), interrupted: state.interrupted };
 
-  const previous = snapshot.parentRequestId ? versions.find(s => s.requestId === snapshot.parentRequestId)
-    : state.previews.includes(snapshot) ? state.current : versions[versions.indexOf(snapshot) - 1];
+  const previous = (snapshot.parentRequestId && versions.find(s => s.requestId === snapshot.parentRequestId)) ||
+    (state.previews.includes(snapshot) ? state.current : versions[versions.indexOf(snapshot) - 1]);
   const { manifest, sources } = releaseSources(snapshot);
   const previousRelease = previous ? releaseSources(previous) : undefined;
   const files = fileChanges(manifest, previousRelease?.manifest, !!previous, !!snapshot.verification);

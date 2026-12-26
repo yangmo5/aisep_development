@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Practice log</title>
+<style>
+:root{--primary:#2f6f5e;--accent:#2f6f5e;--accent-soft:#e6f1ec;--ink:#1b2320;--surface:#ffffff;--bg:#f4f6f4;--line:#dbe2dd;--muted:#64716b;--danger:#b3261e}
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:18px 16px 30px}
+h1{font-size:1.15rem;margin:0 0 12px;letter-spacing:.01em;font-weight:700}
+.entry{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field.name{flex:1 1 200px}
+.field.min{flex:0 1 130px}
+label{font-size:.78rem;color:var(--muted);font-weight:600}
+input[type=text],input[type=number]{width:100%;font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+input[type=text]::placeholder,input[type=number]::placeholder{color:#9aa5a0}
+button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid transparent;padding:8px 14px;font-weight:600;background:var(--accent-soft);color:var(--primary)}
+button.primary{background:var(--primary);color:#fff}
+button.compact{padding:6px 11px;font-size:.85rem;background:#fff;border-color:var(--line);color:var(--primary)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,.row:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+#add-btn{flex:0 0 auto}
+.msg{margin:8px 2px 0;font-size:.85rem;color:var(--muted)}
+.msg.err{color:var(--danger)}
+.msg:empty{display:none}
+.list-head{display:flex;align-items:baseline;gap:10px;margin:22px 0 8px;flex-wrap:wrap}
+h2{font-size:.78rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0;font-weight:700}
+.count{font-size:.8rem;color:var(--muted)}
+.sync{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:#fff7e6;border:1px solid #ecd9a8;border-radius:8px;padding:8px 10px;font-size:.85rem;margin-bottom:8px}
+.sync button{padding:5px 10px;font-size:.8rem;background:#fff;border-color:#d9c48c;color:#6b4e12}
+ul.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;transition:background-color .7s ease,border-color .7s ease}
+.row.fresh{background:var(--accent-soft);border-color:var(--primary)}
+.tick{flex:0 0 auto;width:18px;height:18px;border-radius:5px;border:1.5px solid #c3cdc7;display:grid;place-items:center;font-size:12px;line-height:1;color:transparent;font-weight:700}
+.row.done .tick{background:var(--primary);border-color:var(--primary);color:#fff}
+.info{flex:1 1 130px;min-width:0;display:flex;flex-direction:column;gap:1px}
+.name{font-weight:600;overflow-wrap:anywhere}
+.meta{font-size:.82rem;color:var(--muted)}
+.state{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.row.done .state{color:var(--primary);font-weight:700}
+.act{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.row-err{font-size:.78rem;color:var(--danger);max-width:190px}
+.empty{margin:10px 2px;font-size:.88rem;color:var(--muted)}
+@media (max-width:520px){.wrap{padding:14px 12px 26px}.entry{padding:10px}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Practice log</h1>
+
+  <section class="entry" id="entry" data-aisep-command="addPiece" hidden>
+    <div class="field name">
+      <label for="piece-name">Name</label>
+      <input id="piece-name" type="text" name="name" data-aisep-input="name" autocomplete="off" placeholder="Piece name">
+    </div>
+    <div class="field min">
+      <label for="piece-min">Target (minutes)</label>
+      <input id="piece-min" type="number" name="targetMinutes" data-aisep-input="targetMinutes" inputmode="numeric" step="1" min="1" placeholder="e.g. 15">
+    </div>
+    <button type="button" class="primary" id="add-btn">Add piece</button>
+  </section>
+  <p class="msg" id="add-msg" role="status" aria-live="polite"></p>
+
+  <div class="list-head">
+    <h2>Practice list</h2>
+    <span class="count" id="summary"></span>
+  </div>
+  <div class="sync" id="sync-note" hidden>
+    <span id="sync-text"></span>
+    <button type="button" class="compact" id="sync-retry">Retry</button>
+  </div>
+  <ul class="list" id="list" hidden></ul>
+  <p class="empty" id="empty" hidden></p>
+</main>
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  const entry=$('entry'),nameIn=$('piece-name'),minIn=$('piece-min'),addBtn=$('add-btn'),addMsg=$('add-msg');
+  const listEl=$('list'),emptyEl=$('empty'),summary=$('summary');
+  const syncNote=$('sync-note'),syncText=$('sync-text'),syncRetry=$('sync-retry');
+
+  let caps={commands:[],queries:[]};
+  let rows=[];
+  let addBusy=false,retrying=false,unavailShown=false;
+  const tickBusy=new Set();
+  let flashId=null,lastWriteId=null;
+
+  const usable=c=>!!c&&c.unavailable!==true&&c.available!==false;
+  const getCmd=id=>{const c=caps.commands.find(x=>x.id===id);return usable(c)?c:null;};
+  const getQuery=id=>{const q=caps.queries.find(x=>x.id===id);return usable(q)?q:null;};
+
+  async function loadCaps(){
+    try{
+      const c=await aisep.caps();
+      if(c&&Array.isArray(c.commands)&&Array.isArray(c.queries)){caps=c;return true;}
+      return false;
+    }catch(e){return false;}
+  }
+
+  async function refresh(){
+    if(!getQuery('listPieces')) throw new Error('query-unavailable');
+    const r=await aisep.query('listPieces',{});
+    rows=(r&&Array.isArray(r.rows))?r.rows:[];
+  }
+
+  function setAddMsg(t,err){addMsg.textContent=t||'';addMsg.classList.toggle('err',!!t&&!!err);}
+
+  function syncEntry(){
+    const c=getCmd('addPiece');
+    entry.hidden=!c;
+    addBtn.disabled=!c||addBusy;
+    addBtn.textContent=addBusy?'Adding…':'Add piece';
+    if(!c){
+      if(!unavailShown&&!addBusy){setAddMsg('Adding pieces isn’t available right now.',true);unavailShown=true;}
+    }else if(unavailShown){
+      unavailShown=false;setAddMsg('',false);
+    }
+  }
+
+  function showSyncNote(t){syncText.textContent=t;syncRetry.disabled=false;syncRetry.textContent='Retry';syncNote.hidden=false;}
+  function clearSyncNote(){syncNote.hidden=true;syncText.textContent='';}
+
+  function errText(e,kind){
+    const code=(e&&e.code)||'';
+    if(code==='ROLE') return kind==='add'?'You don’t have permission to add pieces.':'You don’t have permission to tick off this piece.';
+    if(code==='TYPE') return kind==='add'?'Check the name and the target minutes, then try again.':'That tick-off couldn’t be processed. Refresh the list and try again.';
+    if(code==='TARGET') return 'This piece isn’t available anymore.';
+    if(code==='GUARD'||code==='INVARIANT'||code==='ENSURES') return kind==='add'?'Use a name and a target above 0 minutes, then try again.':'This piece is already ticked off.';
+    return kind==='add'?'Couldn’t add the piece. Try again.':'Couldn’t tick it off. Try again.';
+  }
+
+  function focusRow(id){
+    for(const li of listEl.children){if(li.dataset.aisepId===String(id)){li.focus();return;}}
+  }
+
+  function renderList(){
+    listEl.textContent='';
+    const tick=getCmd('tickOff');
+    const fid=flashId;flashId=null;
+    let freshEl=null,doneCount=0;
+    rows.forEach(row=>{
+      const done=row.done===true;
+      if(done)doneCount++;
+      const li=document.createElement('li');
+      li.className='row'+(done?' done':'');
+      li.dataset.aisepEntity='piece';
+      li.dataset.aisepId=row._id==null?'':String(row._id);
+      li.tabIndex=-1;
+
+      const box=document.createElement('span');box.className='tick';box.setAttribute('aria-hidden','true');box.textContent='✓';
+
+      const info=document.createElement('div');info.className='info';
+      const nm=document.createElement('span');nm.className='name';nm.dataset.aisepField='name';nm.textContent=row.name==null?'':String(row.name);
+      const meta=document.createElement('span');meta.className='meta';
+      const mins=document.createElement('span');mins.dataset.aisepField='targetMinutes';mins.textContent=row.targetMinutes==null?'':String(row.targetMinutes);
+      meta.append(mins,document.createTextNode(' min'));
+      info.append(nm,meta);
+
+      const st=document.createElement('span');st.className='state';st.dataset.aisepField='done';st.textContent=done?'Ticked off':'Not yet';
+
+      li.append(box,info,st);
+
+      if(!done&&tick&&row._id!=null&&Array.isArray(tick.ids)&&tick.ids.includes(row._id)){
+        const act=document.createElement('div');act.className='act';act.dataset.aisepCommand='tickOff';
+        const hid=document.createElement('input');hid.type='hidden';hid.name='pieceId';hid.dataset.aisepInput='pieceId';hid.value=String(row._id);
+        const btn=document.createElement('button');btn.type='button';btn.className='compact';
+        const busy=tickBusy.has(row._id);
+        btn.textContent=busy?'Ticking…':'Tick off';btn.disabled=busy;
+        btn.addEventListener('click',()=>doTick(row,btn,act));
+        act.append(hid,btn);
+        li.append(act);
+      }
+
+      if(fid!==null&&row._id===fid){li.classList.add('fresh');freshEl=li;}
+      listEl.append(li);
+    });
+    listEl.hidden=rows.length===0;
+    emptyEl.hidden=rows.length>0;
+    if(rows.length===0){
+      emptyEl.textContent=getCmd('addPiece')?'No pieces yet. Add one above to start your log.':'No pieces yet.';
+    }else{
+      emptyEl.textContent='';
+    }
+    summary.textContent=rows.length?(rows.length+(rows.length===1?' piece':' pieces')+' · '+doneCount+' ticked off'):'';
+    if(freshEl)setTimeout(()=>freshEl.classList.remove('fresh'),1300);
+  }
+
+  async function reloadAfterWrite(changedId){
+    await loadCaps();
+    syncEntry();
+    try{
+      await refresh();
+      clearSyncNote();
+      lastWriteId=null;
+      if(changedId!==null)flashId=changedId;
+      renderList();
+      if(changedId!==null)focusRow(changedId);
+    }catch(e){
+      lastWriteId=changedId;
+      showSyncNote(changedId!==null?'Ticked off. The list hasn’t refreshed yet.':'Added. The list hasn’t refreshed yet.');
+    }
+  }
+
+  async function doAdd(){
+    if(addBusy||!getCmd('addPiece'))return;
+    const name=nameIn.value.trim();
+    const raw=minIn.value.trim();
+    if(!name){setAddMsg('Enter a name for the piece.',true);nameIn.focus();return;}
+    const n=Number(raw);
+    if(raw===''||!Number.isInteger(n)){setAddMsg('Enter the target as a whole number of minutes.',true);minIn.focus();return;}
+    if(n<=0){setAddMsg('Target minutes must be greater than 0.',true);minIn.focus();return;}
+    addBusy=true;syncEntry();setAddMsg('',false);
+    try{
+      await aisep.command('addPiece',{name:name,targetMinutes:n});
+    }catch(e){
+      addBusy=false;syncEntry();setAddMsg(errText(e,'add'),true);return;
+    }
+    addBusy=false;
+    nameIn.value='';minIn.value='';
+    syncEntry();
+    await reloadAfterWrite(null);
+    if(getCmd('addPiece'))nameIn.focus();
+  }
+
+  function showRowErr(act,text){
+    const s=document.createElement('span');s.className='row-err';s.setAttribute('role','status');s.textContent=text;act.append(s);
+  }
+
+  async function doTick(row,btn,act){
+    if(tickBusy.has(row._id))return;
+    const prev=act.querySelector('.row-err');if(prev)prev.remove();
+    tickBusy.add(row._id);btn.disabled=true;btn.textContent='Ticking…';
+    try{
+      await aisep.command('tickOff',{pieceId:row._id});
+    }catch(e){
+      tickBusy.delete(row._id);btn.disabled=false;btn.textContent='Tick off';
+      showRowErr(act,errText(e,'tick'));
+      if(e&&e.code==='TARGET'){
+        try{await refresh();clearSyncNote();renderList();}catch(_){}
+      }else{
+        btn.focus();
+      }
+      return;
+    }
+    tickBusy.delete(row._id);
+    await reloadAfterWrite(row._id);
+    if(lastWriteId!==null){
+      btn.disabled=false;btn.textContent='Tick off';btn.focus();
+    }
+  }
+
+  async function retryRead(){
+    if(retrying)return;
+    retrying=true;syncRetry.disabled=true;syncRetry.textContent='Refreshing…';
+    await loadCaps();syncEntry();
+    try{
+      await refresh();
+      clearSyncNote();
+      const fid=lastWriteId;
+      if(fid!==null)flashId=fid;
+      renderList();
+      lastWriteId=null;
+      retrying=false;
+      if(fid!==null){focusRow(fid);}
+      else{
+        const first=listEl.firstElementChild;
+        if(first){first.focus();}
+        else if(getCmd('addPiece')){nameIn.focus();}
+      }
+    }catch(e){
+      syncRetry.disabled=false;syncRetry.textContent='Retry';
+      syncText.textContent='Still couldn’t refresh the list.';
+      retrying=false;
+    }
+  }
+
+  addBtn.addEventListener('click',doAdd);
+  syncRetry.addEventListener('click',retryRead);
+  [nameIn,minIn].forEach(el=>{
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();doAdd();}});
+    el.addEventListener('input',()=>{if(addMsg.classList.contains('err'))setAddMsg('',false);});
+  });
+
+  async function boot(){
+    await loadCaps();
+    syncEntry();
+    if(getQuery('listPieces')){
+      try{await refresh();renderList();}
+      catch(e){rows=[];renderList();showSyncNote('Couldn’t load your list. Retry to see your pieces.');}
+    }else{
+      renderList();
+      showSyncNote('Your practice list isn’t available right now.');
+    }
+  }
+  boot();
+})();
+</script>
+</body>
+</html>

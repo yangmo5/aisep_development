@@ -1,0 +1,818 @@
+{
+  "scenarios": [
+    {
+      "id": "submitSuccess",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"explanation": "personal leave", "days": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "personal leave",
+                "days": 1,
+                "status": "pending",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submitMaxDays",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"explanation": "short trip", "days": 3},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "short trip",
+                "days": 3,
+                "status": "pending",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalidExplanationEmpty",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"explanation": "", "days": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitLeave"}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "invalidDaysBelowRange",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"explanation": "family errand", "days": 0},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitLeave"}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "invalidDaysAboveRange",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"explanation": "family errand", "days": 4},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitLeave"}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "invalidDaysType",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"explanation": "family errand", "days": 1.5},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitLeave"}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "managerCannotSubmit",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "command": "submitLeave",
+          "input": {"explanation": "personal leave", "days": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submitLeave"}
+        },
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "pendingVisibility",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "pending",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "pending",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "pending",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "pending",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        }
+      ],
+      "initial": {
+        "leaveRequest": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "clerkA",
+            "explanation": "family errand",
+            "days": 2,
+            "status": "pending",
+            "applicant": "clerkA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "approvedVisibility",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "approved",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "approved",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "approved",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "approved",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "approved",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "approved",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        }
+      ],
+      "initial": {
+        "leaveRequest": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "clerkA",
+            "explanation": "family errand",
+            "days": 2,
+            "status": "approved",
+            "applicant": "clerkA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rejectedVisibility",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "rejected",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "rejected",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "rejected",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "rejected",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        }
+      ],
+      "initial": {
+        "leaveRequest": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "clerkA",
+            "explanation": "family errand",
+            "days": 2,
+            "status": "rejected",
+            "applicant": "clerkA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "approveTransition",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "command": "approveLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "approved",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "approved",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        }
+      ],
+      "initial": {
+        "leaveRequest": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "clerkA",
+            "explanation": "family errand",
+            "days": 2,
+            "status": "pending",
+            "applicant": "clerkA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rejectTransition",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "command": "rejectLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "rejected",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "rejected",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        }
+      ],
+      "initial": {
+        "leaveRequest": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "clerkA",
+            "explanation": "family errand",
+            "days": 2,
+            "status": "pending",
+            "applicant": "clerkA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "clerkCannotReview",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "approveLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approveLeave"}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "pending",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "rejectLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "rejectLeave"}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "pending",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        }
+      ],
+      "initial": {
+        "leaveRequest": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "clerkA",
+            "explanation": "family errand",
+            "days": 2,
+            "status": "pending",
+            "applicant": "clerkA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "approvedCannotReReview",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "command": "rejectLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "rejectLeave"}
+        },
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "approved",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        }
+      ],
+      "initial": {
+        "leaveRequest": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "clerkA",
+            "explanation": "family errand",
+            "days": 2,
+            "status": "approved",
+            "applicant": "clerkA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rejectedCannotReReview",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "command": "approveLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approveLeave"}
+        },
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "query": "leaveRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "rejected",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        }
+      ],
+      "initial": {
+        "leaveRequest": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "clerkA",
+            "explanation": "family errand",
+            "days": 2,
+            "status": "rejected",
+            "applicant": "clerkA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "missingTarget",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "command": "approveLeave",
+          "input": {"leaveId": 99},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "approveLeave"}
+        },
+        {
+          "actor": {"id": "mgr1", "roles": ["manager"]},
+          "query": "leaveRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "explanation": "family errand",
+                "days": 2,
+                "status": "pending",
+                "applicant": "clerkA"
+              }
+            ]
+          }
+        }
+      ],
+      "initial": {
+        "leaveRequest": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "clerkA",
+            "explanation": "family errand",
+            "days": 2,
+            "status": "pending",
+            "applicant": "clerkA"
+          }
+        ]
+      }
+    }
+  ]
+}

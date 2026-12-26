@@ -1,0 +1,340 @@
+{
+  "version": "rdl-k/1",
+  "roles": ["employee", "canteenAdmin"],
+  "sources": [
+    {
+      "id": "request",
+      "text": "做个园区晚餐预订登记：角色有员工和食堂管理员。员工预订晚餐时填写套餐名称和份数（整数，1 到 2 份，套餐名称不能为空），初始状态为已预订。规则是：只有在截止时间 2027-04-10T10:00:00Z 之前（含该时刻）员工才能提交预订或取消自己的已预订记录（取消后状态变为已取消，已取消的不能重复取消）；一旦当前时间超过 2027-04-10T10:00:00Z，既不能新提交预订也不能取消已有预订。每位员工同时最多只能有 1 条状态为已预订的记录（截止时间前取消后可重新预订）。员工只能查看和操作自己的订餐单，食堂管理员能查看所有人的订餐单但不能代订或代取消。"
+    },
+    {
+      "id": "deadlineExtension",
+      "text": "今天加班人多，把下单和取消的截止时间延长到 2027-04-10T11:30:00Z（含该时刻），每人同时最多保留 1 条已预订的限制不变，已有记录保持原状态。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "reservation",
+      "fields": [
+        {"id": "employee", "type": "actor", "required": true},
+        {"id": "packageName", "type": "text", "required": true},
+        {"id": "quantity", "type": "integer", "required": true, "min": 1, "max": 2},
+        {"id": "status", "type": "enum", "values": ["booked", "cancelled"], "required": true, "default": "booked"}
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "submitReservation",
+      "sources": ["request", "deadlineExtension"],
+      "roles": ["employee"],
+      "input": [
+        {"id": "packageName", "type": "text", "required": true},
+        {"id": "quantity", "type": "integer", "required": true, "min": 1, "max": 2}
+      ],
+      "guard": [
+        "and",
+        ["lte", ["now"], "2027-04-10T11:30:00Z"],
+        ["gt", ["len", ["input", "packageName"]], 0],
+        ["lt", ["count", "reservation", ["and", ["eq", ["row", "employee"], ["actor.id"]], ["eq", ["row", "status"], "booked"]]], 1]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "reservation",
+          "set": {
+            "employee": ["actor.id"],
+            "packageName": ["input", "packageName"],
+            "quantity": ["input", "quantity"],
+            "status": "booked"
+          }
+        }
+      ],
+      "modifies": ["reservation.employee", "reservation.packageName", "reservation.quantity", "reservation.status"],
+      "ensures": [
+        ["eq", ["row", "employee"], ["actor.id"]],
+        ["eq", ["row", "status"], "booked"]
+      ]
+    },
+    {
+      "id": "cancelReservation",
+      "sources": ["request", "deadlineExtension"],
+      "roles": ["employee"],
+      "input": [
+        {"id": "reservationId", "type": "ref(reservation)", "required": true}
+      ],
+      "target": {"entity": "reservation", "by": "reservationId"},
+      "guard": [
+        "and",
+        ["lte", ["now"], "2027-04-10T11:30:00Z"],
+        ["eq", ["row", "employee"], ["actor.id"]],
+        ["eq", ["row", "status"], "booked"]
+      ],
+      "effects": [
+        {"op": "update", "entity": "reservation", "set": {"status": "cancelled"}}
+      ],
+      "modifies": ["reservation.status"],
+      "ensures": [
+        ["eq", ["row", "status"], "cancelled"]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "myReservations",
+      "sources": ["request"],
+      "roles": ["employee"],
+      "entity": "reservation",
+      "where": ["eq", ["row", "employee"], ["actor.id"]],
+      "fields": ["_id", "employee", "packageName", "quantity", "status"],
+      "order": [{"field": "_id", "direction": "asc"}]
+    },
+    {
+      "id": "allReservations",
+      "sources": ["request"],
+      "roles": ["canteenAdmin"],
+      "entity": "reservation",
+      "where": true,
+      "fields": ["_id", "employee", "packageName", "quantity", "status"],
+      "order": [{"field": "_id", "direction": "asc"}]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "reservationLifecycle",
+      "sources": ["request", "deadlineExtension"],
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"packageName": "", "quantity": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitReservation"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"packageName": "牛肉套餐", "quantity": 3},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitReservation"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"packageName": "牛肉套餐", "quantity": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "牛肉套餐", "quantity": 1, "status": "booked"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "query": "myReservations",
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allReservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "牛肉套餐", "quantity": 1, "status": "booked"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"packageName": "鸡肉套餐", "quantity": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitReservation"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "command": "cancelReservation",
+          "input": {"reservationId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "cancelReservation"}
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "command": "cancelReservation",
+          "input": {"reservationId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancelReservation"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "cancelReservation",
+          "input": {"reservationId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "牛肉套餐", "quantity": 1, "status": "cancelled"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "cancelReservation",
+          "input": {"reservationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "cancelReservation"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"packageName": "鸡肉套餐", "quantity": 2},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "牛肉套餐", "quantity": 1, "status": "cancelled"},
+              {"_id": 2, "employee": "e1", "packageName": "鸡肉套餐", "quantity": 2, "status": "booked"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "existingReservationCancellation",
+      "sources": ["request", "deadlineExtension"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 7,
+            "_rev": 1,
+            "_createdAt": "2027-04-09T08:00:00Z",
+            "_createdBy": "e3",
+            "employee": "e3",
+            "packageName": "素食套餐",
+            "quantity": 2,
+            "status": "booked"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allReservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 7, "employee": "e3", "packageName": "素食套餐", "quantity": 2, "status": "booked"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e4", "roles": ["employee"]},
+          "command": "cancelReservation",
+          "input": {"reservationId": 7},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancelReservation"}
+        },
+        {
+          "actor": {"id": "e3", "roles": ["employee"]},
+          "command": "cancelReservation",
+          "input": {"reservationId": 7},
+          "expect": {"status": "ok", "id": 7}
+        },
+        {
+          "actor": {"id": "e3", "roles": ["employee"]},
+          "query": "myReservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 7, "employee": "e3", "packageName": "素食套餐", "quantity": 2, "status": "cancelled"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "deadlineExtensionPreservesExisting",
+      "sources": ["request", "deadlineExtension"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2027-04-09T09:00:00Z",
+            "_createdBy": "e5",
+            "employee": "e5",
+            "packageName": "鱼香肉丝套餐",
+            "quantity": 1,
+            "status": "booked"
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2027-04-09T09:30:00Z",
+            "_createdBy": "e6",
+            "employee": "e6",
+            "packageName": "宫保鸡丁套餐",
+            "quantity": 2,
+            "status": "cancelled"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allReservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e5", "packageName": "鱼香肉丝套餐", "quantity": 1, "status": "booked"},
+              {"_id": 2, "employee": "e6", "packageName": "宫保鸡丁套餐", "quantity": 2, "status": "cancelled"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e5", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"packageName": "鸡肉套餐", "quantity": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitReservation"}
+        },
+        {
+          "actor": {"id": "e6", "roles": ["employee"]},
+          "command": "cancelReservation",
+          "input": {"reservationId": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "cancelReservation"}
+        },
+        {
+          "actor": {"id": "e5", "roles": ["employee"]},
+          "command": "cancelReservation",
+          "input": {"reservationId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e5", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"packageName": "鸡肉套餐", "quantity": 2},
+          "expect": {"status": "ok", "id": 3}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allReservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e5", "packageName": "鱼香肉丝套餐", "quantity": 1, "status": "cancelled"},
+              {"_id": 2, "employee": "e6", "packageName": "宫保鸡丁套餐", "quantity": 2, "status": "cancelled"},
+              {"_id": 3, "employee": "e5", "packageName": "鸡肉套餐", "quantity": 2, "status": "booked"}
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

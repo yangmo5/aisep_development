@@ -1,0 +1,22 @@
+# Studio 首测 · 用户当时能做到什么
+
+按[生成前冻结的八题和原判据](../studio-tasks.md)核对。首轮题数取原始开场题卡，V1 取服务端安装回执。浏览器列记录实际操作和结果，答题使用隔离试用的模拟答案。
+
+**原八题共 11 问，7 题装上 V1。各案最早留档的浏览器试用中，4 题完成至少一笔核心操作。同版接续试用后，共 6 题完成至少一笔。** 按原判据，画框和私人练琴通过，四题部分通过，实验室首笔未过，计分因生成失败未测。
+
+| 冻结任务 | 首轮题数 | 首个真实工作版 | 浏览器核心操作 | 原判据实测结论 | 后续独立复验 |
+| --- | ---: | --- | --- | --- | --- |
+| 画框 `frame` | [0](../studio/frame/requests/ad77edf9-acdc-4a92-b61b-ed6b609f24ed/turn.json) | [V1，直接生成](../studio/frame/receipt.json) | 首次脚本等空输入的服务回复而中断。同一 V1 接续算出 3.84 米、5.00 米。[中断](frame/live-1797963054784/browser.json) · [两笔实图](frame/two-calculations.png) | **通过。** 两组输入的数值、单位均匹配，无额外用料条件。[原始回读](frame/live-1797963291206/browser.json) | — |
+| 意见箱 `advice` | [2](../studio/advice/requests/8e09ee39-7bef-4e35-9b5b-a66dbfee6efb/turn.json) | [V1，答后安装](../studio/advice/receipt.json) | 首次送达一条，切人时脚本中断。同一 V1 补齐第二位成员的提交。[首笔实图](advice/live-1797963068126/02-member-1-submitted.png) · [同版接续](advice/identities-1797964293000/browser.json) | **部分。** 主持人只收到正文和行号，成员无读取入口。成员直接查询的拒绝仅经离线验过。两位主持人都能读，未限定唯一现任。页面称「不记录提交人」，试用库保留了关联。[字段、身份与留存](advice/acceptance.md) | `advice-r2` 按新实答允许后台留存。两人各提交一笔，主持人端字段仍只有正文和行号，两位同角色主持人均可读。[两笔请求与回读](../studio/live-4385/advice-r2/01-narrow-studio.json) |
+| 乒乓球计分 `points` | [1](../studio/points/requests/4840560e-664c-45f5-8361-d77f28e324fd/turn.json) | 无。选择常规 11 分制后 [409 `UI_INVALID`](../studio/points/requests/a2837cba-dce4-4fd7-9da6-8f0bc3f56492/result.json) | 无可试计分器。 | **未测。** 题卡问到判胜方式。加分、10 平、11∶10、12∶10、锁分及清零都未走到。[首测回执](../studio/points/receipt.json) | `r2` 选双侧同时清零后有 V1，浏览器只读。[r2](../studio/browser-check-4385-r2.json) · `r3`、`r4` 只到题卡。`r3` 草案写无上限，`r4` 把自由累计留在备选。[r3](../studio/points-r3/receipt.json) · [r4](../studio/points-r4/receipt.json) · `r5` 答常规规则后有 V1，同项目实测 10 平、11∶10 继续、12∶10 锁分、重新开局、右侧胜及刷新恢复。[r5 实测回执](../studio/live-4385/README.md#乒乓球记分器-points-r5) |
+| 报销 `expense` | [3](../studio/expense/requests/2ff8f1c8-e473-4167-ae26-920b97c27c4c/turn.json) | [V1，答后安装](../studio/expense/receipt.json) | 甲的 200 元自动通过、201 元待点头。负责人点头后，甲刷新见已通过。[审批前](expense/first-1440/03-201-pending-no-self-approval.png) · [审批后](expense/first-1440/10-owner-reloads-approved.png) | **部分。** 乙的 241 元是独立对照，只见自己一笔。自审与负责人提交只核对入口和权限。这两类未授权命令的拒绝与无写入未测。[原始命令与回读](expense/first-1440/browser.json) | — |
+| 工具柜 `tools` | [0](../studio/tools/requests/55382544-ee04-42ae-b36b-ad9fc19a448a/turn.json) | [V1，直接生成](../studio/tools/receipt.json) | 首次脚本停在基线。同一 V1 后续登记 A-01、A-02，两人借用并各自归还。[中断](tools/first-1440/browser.json) · [本人归还实图](tools/continue-1440/a01-free-a02-still-borrowed.png) | **部分。** 旁观者看到编号和状态，重复借真实返回 `GUARD`，对照件不变。代还仅验证无入口，未发命令。[接续回读](tools/continue-1440/browser.json) · [重复借拒绝实图](tools/retest-1280/04-repeat-borrow-refused-other-tool-unchanged.png) | — |
+| 分批发货 `shipment` | [2](../studio/shipment/requests/c5e0f30f-d81d-4b67-adc3-201de0450a45/turn.json) | [V1，答后安装](../studio/shipment/receipt.json) | 17 件分发 5、4，回读余 8 件。另一单仍欠 13 件。[两单实图](shipment/first-1440/07-reload-eight-remain.png) | **部分。** 超发 9 件被界面拦住，未发命令。服务端拒绝和发完后的页面行为未测。[原始操作](shipment/first-1440/browser.json) · [超发提示](shipment/first-1440/06-overship-refused.png) | — |
+| 私人练琴 `practice` | [1](../studio/practice/requests/7db31da5-ada8-4c30-b0c6-3fc8e4a2cb06/turn.json) | [V1，答后安装](../studio/practice/receipt.json) | 英文录入 18 分钟并手动勾选，刷新仍完成。[实图](practice/first-1440/06-reload-stays-ticked.png) | **通过。** 第二身份录入 7 分钟，只见自己的记录。中英切换保留业务值和录入草稿。[原始请求与语言切换](practice/first-1440/browser.json) | — |
+| 实验室预约 `lab` | [2](../studio/lab/requests/9402c7f8-1aa6-43b9-9931-bd6db33e5e04/turn.json) | [V1，答后安装](../studio/lab/receipt.json) | 填了仪器名称，登记按钮仍禁用，零登记命令。[首败实图](lab/first-1440/stopped.png) · [换登记人原始记录](lab/retest-1280/browser.json) | **未过。** 首笔仪器建档受阻。实际占用、同台相交与相接、异台同时间、释放均未走到。[首版浏览器回执](lab/first-1440/browser.json) | `lab-r2` 答后 409 `UI_INVALID`，无 V1。[r2](../studio/lab-r2/receipt.json) · `lab-r3` 改过原话，真实登记两台并完成预约。验证同台相交拒绝无写、相接和异台同时间可约、刷新恢复。释放未测，独立预期结果仍为 1/6。[r3 实图与回执](../studio/live-4385/lab-r3/README.md) |
+
+## 额外试用 `poll-slots`（八题之外）
+
+原卡 **3 题**。三条已发模拟原答依序为「发起人预先录入成员名单，成员从名单中选自己，名单外的人不能提交」「可以随时修改，重新提交覆盖本人原选择，每个空档仍最多计 1 人」「首个有效提交后候选空档固定，确需调整就新建一次时间选择」。答后 **409 `CONTRACT_INVALID`，无 V1、无投票**。候选录入、按人去重、汇总并列、可见范围及刷新恢复均未走到。[原卡](../studio/poll-slots/requests/50273aa7-7fa3-4fd8-b2d3-f795cf419aa7/turn.json) · [实发原答](../studio/poll-slots/requests/a70b19b9-d193-4f6b-8556-ff40dd08140d/intent.json) · [失败回执](../studio/poll-slots/receipt.json)
+
+后来一次只读恢复验证了自填草稿。另一次实际改答以当前登录身份区分同名成员，余两答照旧，仍报 409 `CONTRACT_INVALID`，没有工作版。[只读现场](../studio/poll-slots/recovery-readonly.md) · [另次实发回执](../studio/poll-slots-reanswer/receipt.json)

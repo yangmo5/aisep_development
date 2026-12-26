@@ -1,0 +1,1601 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮我们门店做个调休申请登记，提交之后得有人批一下。"
+    },
+    {
+      "id": "s2",
+      "text": "一条调休申请由谁发起、由谁审批结束？"
+    },
+    {
+      "id": "s3",
+      "text": "调休提交时是否核对可用调休时长，取消已批准记录时由谁释放？"
+    },
+    {
+      "id": "s4",
+      "text": "调休时长按什么单位和最小粒度登记？"
+    },
+    {
+      "id": "s5",
+      "text": "调休记录在什么条件下对谁可见？"
+    },
+    {
+      "id": "s6",
+      "text": "角色分为店员和店长。店员提交调休申请，填写调休说明和调休天数（整数天，1 到 3 天，调休说明不能为空），初始状态为待审核；店长不能提交调休申请。待审核和已驳回的调休单只有申请人本人和店长能看到；一旦店长审核通过（状态变为已通过），全店所有店员和店长都能看到这条已通过的调休单以便协调排班。店长可对待审核申请执行通过或驳回（状态变为已驳回），处理后不能再审。"
+    },
+    {
+      "id": "s7",
+      "text": "为了保护隐私，已通过的调休单也不向其他店员公开了，改成所有状态的调休单都只有申请人本人和店长可见；已有记录的状态保持不变。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "pending_visibility",
+      "sources": [
+        "s6",
+        "s7"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "shift handover",
+            "days": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "shift handover",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "shift handover",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st2",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "st2",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "shift handover",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "shift handover",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_input_boundaries",
+      "sources": [
+        "s6"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "boundary low",
+            "days": 0
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "boundary high",
+            "days": 4
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "",
+            "days": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "days": 1
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "boundary missing days"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": 123,
+            "days": 1
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "boundary wrong day type",
+            "days": "1"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "manager_submit_forbidden",
+      "sources": [
+        "s6"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "manager leave",
+            "days": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "staff_approval_forbidden",
+      "sources": [
+        "s6"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "role check",
+            "days": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "role check",
+                "days": 2,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "approveLeave",
+          "input": {
+            "leaveId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approveLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "role check",
+                "days": 2,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "rejectLeave",
+          "input": {
+            "leaveId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "rejectLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "role check",
+                "days": 2,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approved_visibility",
+      "sources": [
+        "s6",
+        "s7"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "approved request",
+            "days": 3
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveLeave",
+          "input": {
+            "leaveId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "approved request",
+                "days": 3,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "approved request",
+                "days": 3,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st2",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "st2",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "approved request",
+                "days": 3,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "approved request",
+                "days": 3,
+                "status": "approved"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve_positive_control_and_no_rereview",
+      "sources": [
+        "s6",
+        "s7"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "st2",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "control record",
+            "days": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "target record",
+            "days": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st2",
+                "reason": "control record",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "st1",
+                "reason": "target record",
+                "days": 2,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveLeave",
+          "input": {
+            "leaveId": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st2",
+                "reason": "control record",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "st1",
+                "reason": "target record",
+                "days": 2,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "st1",
+                "reason": "target record",
+                "days": 2,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "st1",
+                "reason": "target record",
+                "days": 2,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st2",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st2",
+                "reason": "control record",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st2",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveLeave",
+          "input": {
+            "leaveId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approveLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "st1",
+                "reason": "target record",
+                "days": 2,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "rejectLeave",
+          "input": {
+            "leaveId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "rejectLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "st1",
+                "reason": "target record",
+                "days": 2,
+                "status": "approved"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rejected_visibility",
+      "sources": [
+        "s6",
+        "s7"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "rejected request",
+            "days": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "rejectLeave",
+          "input": {
+            "leaveId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "rejected request",
+                "days": 2,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "rejected request",
+                "days": 2,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st2",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "st2",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "rejected request",
+                "days": 2,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st1",
+                "reason": "rejected request",
+                "days": 2,
+                "status": "rejected"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reject_positive_control_and_no_rereview",
+      "sources": [
+        "s6",
+        "s7"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "st2",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "control record",
+            "days": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "target record",
+            "days": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st2",
+                "reason": "control record",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "st1",
+                "reason": "target record",
+                "days": 2,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "rejectLeave",
+          "input": {
+            "leaveId": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st2",
+                "reason": "control record",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "st1",
+                "reason": "target record",
+                "days": 2,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "st1",
+                "reason": "target record",
+                "days": 2,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st1",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "st1",
+                "reason": "target record",
+                "days": 2,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st2",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "st2",
+                "reason": "control record",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "st2",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "rejectLeave",
+          "input": {
+            "leaveId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "rejectLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "st1",
+                "reason": "target record",
+                "days": 2,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveLeave",
+          "input": {
+            "leaveId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approveLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "st1",
+                "reason": "target record",
+                "days": 2,
+                "status": "rejected"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "manager_target_and_required_errors",
+      "sources": [
+        "s6"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveLeave",
+          "input": {
+            "leaveId": 999
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "approveLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "rejectLeave",
+          "input": {
+            "leaveId": 999
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "rejectLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveLeave",
+          "input": {},
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "approveLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "rejectLeave",
+          "input": {},
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "rejectLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "mg1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

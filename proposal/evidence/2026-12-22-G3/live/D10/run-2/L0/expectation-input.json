@@ -1,0 +1,144 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮音乐教室做个一号琴房按整点预约排期的工具，别让两个人撞在同一时段。"
+    },
+    {
+      "id": "s2",
+      "text": "谁能发起一号琴房的预约，预约提交后是否还要由别人确认才能占用该整点？"
+    },
+    {
+      "id": "s3",
+      "text": "一号琴房的排期对其他使用者可见到什么程度？"
+    },
+    {
+      "id": "s4",
+      "text": "占用一号琴房某个整点后，若不需要该时段，由谁取消并释放该整点？"
+    },
+    {
+      "id": "s5",
+      "text": "角色有学员和教务员。学员预约时填写使用日期（格式如 2027-05-01）、开始整点和结束整点（都是 8 到 22 之间的整数，结束整点必须大于开始整点，且单次预约时长即结束整点减开始整点不能超过 2 小时），初始状态为已预约。同一使用日期内，所有状态为已预约的记录时段不能重叠（前一条结束整点等于后一条开始整点不算重叠，可以首尾相接）；并且每位学员在同一使用日期最多只能有 1 条状态为已预约的记录。学员本人只能在 2027-05-01T08:00:00Z 开馆时间之前（含该时刻）取消自己的已预约记录（变为已取消，释放时段和当日限额），超过该时刻学员不能再取消；教务员任何时刻都能取消任意已预约记录，但不能提交预约。所有学员和教务员都能查看全部排期记录。"
+    }
+  ],
+  "roles": [
+    "student",
+    "staff"
+  ],
+  "entities": [
+    {
+      "id": "booking",
+      "fields": [
+        {
+          "id": "date",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "startHour",
+          "type": "integer",
+          "required": true,
+          "min": 8,
+          "max": 22
+        },
+        {
+          "id": "endHour",
+          "type": "integer",
+          "required": true,
+          "min": 8,
+          "max": 22
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "booked",
+            "cancelled"
+          ],
+          "required": true,
+          "default": "booked"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "book",
+      "roles": [
+        "student"
+      ],
+      "input": [
+        {
+          "id": "date",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "startHour",
+          "type": "integer",
+          "required": true,
+          "min": 8,
+          "max": 22
+        },
+        {
+          "id": "endHour",
+          "type": "integer",
+          "required": true,
+          "min": 8,
+          "max": 22
+        }
+      ]
+    },
+    {
+      "id": "cancelByStudent",
+      "roles": [
+        "student"
+      ],
+      "input": [
+        {
+          "id": "bookingId",
+          "type": "ref(booking)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "booking",
+        "by": "bookingId"
+      }
+    },
+    {
+      "id": "cancelByStaff",
+      "roles": [
+        "staff"
+      ],
+      "input": [
+        {
+          "id": "bookingId",
+          "type": "ref(booking)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "booking",
+        "by": "bookingId"
+      }
+    }
+  ],
+  "queries": [
+    {
+      "id": "schedule",
+      "roles": [
+        "student",
+        "staff"
+      ],
+      "entity": "booking",
+      "fields": [
+        "_id",
+        "date",
+        "startHour",
+        "endHour",
+        "status"
+      ]
+    }
+  ]
+}

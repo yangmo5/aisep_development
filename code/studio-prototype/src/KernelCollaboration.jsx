@@ -1,12 +1,15 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   ArrowClockwise, ArrowUpRight, CaretLeft, CaretRight, ClockCounterClockwise,
-  Cpu, FlowArrow, GearSix, Kanban, LinkSimple, Pause, Play, Pulse, UsersThree, Wrench,
+  Cpu, FlowArrow, GearSix, Kanban, LinkSimple, Pause, Play, Pulse, Rows, UsersThree, Wrench,
 } from '@phosphor-icons/react'
 import {
-  activeRun, collaborationEdges, collaborationHistory, collaborationLayout, collaborationStage,
-  eventKind, overlappingTasks, recordedDecision, recordedNodes, replayTimes, timeOf,
+  activeRun, collaborationEdges, collaborationHistory, collaborationLayout, collaborationRequestId, collaborationStage,
+  eventKind, findCollaborationEntry, overlappingTasks, recordedDecision, recordedNodes, replayTimes,
+  resolveCollaborationRequestIds, timeOf,
 } from './kernel-collaboration.mjs'
+import { buildSwimlane, inferLane, LANE_LABELS } from './kernel-swimlane.mjs'
+import { KernelWorkflowHeader, KernelSwimlane } from './KernelSwimlane.jsx'
 import { useCollaboration } from './useCollaboration.js'
 import './kernel-collaboration.css'
 
@@ -75,10 +78,8 @@ const scopes = {
   invariants: ['通用约束', 'Invariants'], scenarios: ['业务场景', 'Scenarios'],
 }
 const tabs = [
-  ['graph', FlowArrow, '依赖图', 'Graph'],
-  ['board', Kanban, '看板', 'Board'],
-  ['members', UsersThree, '成员', 'Members'],
-  ['activity', Pulse, '动态', 'Activity'],
+  ['swimlane', Rows, '动态工作流', 'Dynamic Workflow'],
+  ['graph', FlowArrow, '依赖图与明细', 'Graph & Details'],
 ]
 const eventNames = {
   start: ['开始执行', 'Started'],
@@ -415,10 +416,28 @@ function RunDetails({ decision, t, canLocate, locate }) {
 }
 
 function RunWorkspace({ run, t, formats, canLocate, locate, visible }) {
-  const [mode, setMode] = useState('graph')
+  const ledger = Array.isArray(run.ledger) && run.ledger.length ? run.ledger
+    : Array.isArray(run.blackboard) && run.blackboard.length ? run.blackboard : []
+  const hasLiveLedger = ledger.some((e) => !e.synthesized)
+  const [userPickedMode, setUserPickedMode] = useState(false)
+  const autoSwitchedRef = useRef(hasLiveLedger)
+  const [mode, setMode] = useState(() => (hasLiveLedger ? 'swimlane' : 'graph'))
   const [selected, onSelect] = useState(null)
   const [time, setTime] = useState(null)
   const [eventFilter, setEventFilter] = useState(null)
+  const [activityOpen, setActivityOpen] = useState(false)
+  const [selectedSeq, setSelectedSeq] = useState(null)
+  // Smoothly switch to Dynamic Workflow once if a live run receives ledger entries on a later poll.
+  useEffect(() => {
+    if (!userPickedMode && !autoSwitchedRef.current && hasLiveLedger && mode !== 'swimlane') {
+      autoSwitchedRef.current = true
+      setMode('swimlane')
+    }
+  }, [userPickedMode, hasLiveLedger, mode])
+  const chooseMode = (next) => {
+    setUserPickedMode(true)
+    setMode(next)
+  }
   const [allEvents, times] = useMemo(() => [
     [...run.events].reverse().sort((a, b) => (timeOf(b.at) || 0) - (timeOf(a.at) || 0)),
     replayTimes(run.events),
@@ -428,15 +447,25 @@ function RunWorkspace({ run, t, formats, canLocate, locate, visible }) {
   const events = time === null ? allEvents : allEvents.filter((event) => timeOf(event.at) <= time)
   const overlap = useMemo(() => overlappingTasks(nodes, time ?? times.at(-1)), [nodes, time, times])
   const decision = recordedDecision(run, time)
+  const swimlaneModel = useMemo(() => buildSwimlane(run, time, t), [run, time, t])
+  const lane = swimlaneModel.lane ?? inferLane(run)
   const node = nodes.find((item) => item.id === selected) ??
     nodes.find((item) => item.status === 'running') ?? nodes[0]
   const selectedId = node?.id
   const shared = { nodes, selected: selectedId, onSelect, t }
+  const handleSelectSeq = (seq) => {
+    setSelectedSeq(seq)
+    if (seq != null) {
+      const target = swimlaneModel.entries.find((e) => e.seq === seq)
+      if (target?.nodeId) onSelect(target.nodeId)
+    }
+  }
   return <>
     <div className="collab-run">
       <div className="collab-run-meta">
         <strong>{runName(run, t)}</strong>
         {time === null && <Status value={run.status} t={t} />}
+        {Object.hasOwn(LANE_LABELS, lane) && <span className="collab-plan-source">{t(...LANE_LABELS[lane])}</span>}
         {run.mode && <span>{named(modes, run.mode, t)}</span>}
         {decision?.route && <span>{named(routes, decision.route, t)}</span>}
         {Object.hasOwn(planSources, decision?.source) && <span className="collab-plan-source">{named(planSources, decision.source, t)}</span>}
@@ -445,26 +474,64 @@ function RunWorkspace({ run, t, formats, canLocate, locate, visible }) {
       <RunDetails {...{ decision, t, locate }} canLocate={time === null && canLocate} />
     </div>
     <div className="collab-views" role="group" aria-label={t('协作视角', 'Collaboration views')}>
-      {tabs.map(([id, Icon, zh, en]) => <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)}>
+      {tabs.map(([id, Icon, zh, en]) => <button key={id} type="button" aria-pressed={mode === id} onClick={() => chooseMode(id)}>
         <Icon size={16} aria-hidden="true" />{t(zh, en)}
       </button>)}
     </div>
-    <div className="collab-layout">
+    {mode === 'swimlane' ? (
+      <KernelWorkflowHeader model={swimlaneModel} t={t} selectedSeq={selectedSeq} onSelectSeq={handleSelectSeq} />
+    ) : (
+      <KernelWorkflowHeader compact model={swimlaneModel} t={t} onOpenWorkflow={() => chooseMode('swimlane')} />
+    )}
+    <div className="collab-layout" data-has-inspector={mode !== 'swimlane' && Boolean(node)}>
       <div className="collab-primary">
-        {mode === 'activity' ? <>
-          {eventFilter && <button className="collab-event-link" type="button" onClick={() => setEventFilter(null)}>
-            {t('查看全部动态', 'Show all activity')}
-          </button>}
-          <Activity {...shared} events={eventFilter ? events.filter((event) => event.nodeId === eventFilter) : events} formats={formats} />
-        </> :
-          !nodes.length ? <p className="collab-empty">{t('此处还没有任务节点。', 'No tasks at this point.')}</p> :
-          mode === 'graph' ? <Graph {...shared} {...{ edges, overlap }} /> :
-          mode === 'board' ? <Board {...shared} /> :
-          <Members {...shared} />}
+        {mode === 'swimlane' ? (
+          <KernelSwimlane
+            run={run}
+            time={time}
+            t={t}
+            model={swimlaneModel}
+            showHeader={false}
+            selectedSeq={selectedSeq}
+            onSelectSeq={handleSelectSeq}
+            onSelectNode={onSelect}
+            onInspectNode={(id) => { onSelect(id); chooseMode('graph') }}
+          />
+        ) : (
+          <>
+            {!nodes.length ? <p className="collab-empty">{t('此处还没有任务节点。', 'No tasks at this point.')}</p>
+              : <Graph {...shared} {...{ edges, overlap }} />}
+            {!!nodes.length && (
+              <div className="collab-disclosures">
+                <details className="collab-disclosure">
+                  <summary><Kanban size={14} aria-hidden="true" />{t('任务看板', 'Task board')}</summary>
+                  <Board {...shared} />
+                </details>
+                <details className="collab-disclosure">
+                  <summary><UsersThree size={14} aria-hidden="true" />{t('执行成员', 'Executors')}</summary>
+                  <Members {...shared} />
+                </details>
+                <details
+                  className="collab-disclosure"
+                  open={activityOpen || Boolean(eventFilter) || undefined}
+                  onToggle={(e) => setActivityOpen(e.currentTarget.open)}
+                >
+                  <summary><Pulse size={14} aria-hidden="true" />{t('事件动态', 'Activity timeline')}</summary>
+                  {eventFilter && <button className="collab-event-link" type="button" onClick={() => setEventFilter(null)}>
+                    {t('查看全部动态', 'Show all activity')}
+                  </button>}
+                  <Activity {...shared} events={eventFilter ? events.filter((event) => event.nodeId === eventFilter) : events} formats={formats} />
+                </details>
+              </div>
+            )}
+          </>
+        )}
         <Playback {...{ times, time, setTime, t, formats, visible }} />
       </div>
-      <NodeInspector {...{ node, nodes, events, onSelect, t, formats, overlap, time, visible }}
-        showEvents={(id) => { setEventFilter(id); setMode('activity') }} />
+      {mode !== 'swimlane' && (
+        <NodeInspector {...{ node, nodes, events, onSelect, t, formats, overlap, time, visible }}
+          showEvents={(id) => { setEventFilter(id); setActivityOpen(true); chooseMode('graph') }} />
+      )}
     </div>
   </>
 }
@@ -491,17 +558,28 @@ function Archive({ turn, t, formats, locate, visible }) {
   </>
 }
 
-export function KernelCollaboration({ model, t, projectId, initialRunId, navigate, visible, flight, revision, exporting, notify }) {
+export function KernelCollaboration({ model, t, projectId, initialRunId, focus, navigate, visible, flight, revision, exporting, notify }) {
   const { runs, loading, error, reload } = useCollaboration(projectId, visible, flight, revision, exporting)
-  const [choice, setChoice] = useState(() => initialRunId ? `run:${initialRunId}` : '')
+  const requested = focus?.requestId
+  const [choice, setChoice] = useState(() => ({ requested, key: initialRunId ? `run:${initialRunId}` : null }))
   const formats = useFormats(t)
   const history = useMemo(() => loading ? [] : collaborationHistory(runs, model.turns), [loading, runs, model.turns])
+  const requestedIds = useMemo(
+    () => new Set(resolveCollaborationRequestIds(requested, model.kernel, model.turns)),
+    [requested, model.kernel, model.turns],
+  )
   const latest = history.find(({ run }) => run && activeRun(run)) ?? history[0]
-  const selected = history.find(({ key }) => key === choice)
-  const entry = selected ?? latest
+  const picked = history.find(({ key }) => key === choice.key)
+  const sameContext = choice.requested === requested
+  const selected = sameContext || (requested && requestedIds.has(collaborationRequestId(picked))) ? picked : undefined
+  const scoped = !!requested && !(sameContext && choice.key === '')
+  const entry = selected ?? (scoped ? findCollaborationEntry(history, requested, model.kernel, model.turns) : latest)
+  const missingLabel = t('这一轮暂无运行记录', 'No run recorded for this request')
   useEffect(() => {
-    if (!loading && !error && choice && !selected) setChoice('')
-  }, [loading, error, choice, selected])
+    if (!loading && !error && (!sameContext || (choice.key && !selected))) {
+      setChoice({ requested, key: selected?.key ?? null })
+    }
+  }, [loading, error, sameContext, choice.key, requested, selected])
   function describe({ at, run, turn }) {
     const time = timeOf(at)
     return [
@@ -522,6 +600,7 @@ export function KernelCollaboration({ model, t, projectId, initialRunId, navigat
     url.searchParams.set('project', projectId)
     url.searchParams.set('view', 'collaboration')
     if (entry?.run) url.searchParams.set('run', entry.run.id)
+    else if (entry?.turn?.requestId) url.searchParams.set('request', entry.turn.requestId)
     try {
       await navigator.clipboard.writeText(url.href)
       notify(t('已复制协作链接', 'Collaboration link copied'))
@@ -535,12 +614,16 @@ export function KernelCollaboration({ model, t, projectId, initialRunId, navigat
       {projectId && <div>
         {!!history.length && <label className="collab-history">
           <ClockCounterClockwise size={16} aria-hidden="true" />
-          <select aria-label={t('运行记录', 'Run history')} value={entry?.key === choice ? choice : ''} onChange={(event) => setChoice(event.target.value)}>
+          <select aria-label={t('运行记录', 'Run history')}
+            value={selected?.key ?? (scoped ? entry?.key ?? 'unrecorded' : '')}
+            onChange={(event) => setChoice({ requested, key: event.target.value })}>
+            {scoped && !entry && <option value="unrecorded" disabled>{missingLabel}</option>}
             <option value="">{t('跟随当前', 'Follow current')} · {describe(latest)}</option>
             {history.map((item) => <option value={item.key} key={item.key}>{describe(item)}</option>)}
           </select>
         </label>}
-        <button type="button" className="collab-header-action" onClick={copyLink} aria-label={copyLabel} title={copyLabel}>
+        <button type="button" className="collab-header-action" onClick={copyLink} aria-label={copyLabel} title={copyLabel}
+          disabled={scoped && !entry}>
           <LinkSimple size={16} aria-hidden="true" />
         </button>
         <button type="button" className="collab-header-action" onClick={reload}
@@ -553,7 +636,8 @@ export function KernelCollaboration({ model, t, projectId, initialRunId, navigat
     {entry?.run ? <RunWorkspace key={entry.key} run={entry.run} {...{ t, formats, canLocate, locate, visible }} />
       : entry?.turn ? <Archive key={entry.key} turn={entry.turn} {...{ t, formats, locate, visible }} />
         : !error && <p className="collab-empty" role="status">{loading || model.loading ? t('正在读取协作记录…', 'Loading collaboration records…')
-          : flight ? t('等待本轮执行记录。', 'Waiting for this request’s execution records.')
-            : t('这个项目还没有协作记录。', 'This project has no collaboration records yet.')}</p>}
+          : scoped ? missingLabel
+            : flight ? t('等待本轮执行记录。', 'Waiting for this request’s execution records.')
+              : t('这个项目还没有协作记录。', 'This project has no collaboration records yet.')}</p>}
   </section>
 }

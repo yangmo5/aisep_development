@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  collaborationEdges, collaborationHistory, collaborationLayout, collaborationResponse,
-  overlappingTasks, recordedDecision, recordedNodes, replayTimes,
+  collaborationEdges, collaborationHistory, collaborationLayout, collaborationRequestId, collaborationResponse,
+  findCollaborationEntry, overlappingTasks, recordedDecision, recordedNodes, replayTimes, resolveCollaborationRequestIds,
 } from '../src/kernel-collaboration.mjs'
 
 const at = (ms) => new Date(Date.UTC(2026, 11, 23, 8) + ms).toISOString()
@@ -25,6 +25,7 @@ test('old stages keep their source and cannot supply dependencies', () => {
   const history = collaborationHistory(runs, [archive, newer])
   assert.deepEqual(history.map((entry) => entry.key), ['run:delivery', 'run:turn', 'archive:old'])
   assert.strictEqual(history.at(-1).turn, archive)
+  assert.deepEqual(history.map(collaborationRequestId), [undefined, 'new', 'old'])
 })
 
 test('graph only adds edges between recorded nodes and distinguishes parent calls', () => {
@@ -132,4 +133,27 @@ test('overlap requires recorded intervals or a snapshot with both nodes running'
   ]
   const overlap = overlappingTasks(stack, time(75))
   assert.deepEqual([...overlap], [['b', ['c']], ['c', ['b', 'd']], ['d', ['c']]])
+})
+
+test('requested revisionKey and answered clarification rounds resolve their linked runs accurately', () => {
+  const kernel = {
+    history: [{ number: 1, request: 'req-v1' }],
+    current: { number: 2, request: 'req-v2' },
+  }
+  const turns = [
+    { requestId: 'req-v1', initial: true, workSteps: [{ key: 'draft', at: at(0) }] },
+    { requestId: 'card-v2', status: 'clarification', workSteps: [{ key: 'intake', at: at(10) }] },
+    { requestId: 'req-v2', feedbackRequestId: 'card-v2', workSteps: [{ key: 'draft', at: at(20) }] },
+  ]
+  const runs = collaborationResponse({ runs: [
+    { id: 'r1', kind: 'turn', requestId: 'req-v1', startedAt: at(0), nodes: [], events: [] },
+    { id: 'r-card', kind: 'turn', requestId: 'card-v2', startedAt: at(10), nodes: [], events: [] },
+  ] })
+  const history = collaborationHistory(runs, turns)
+  assert.deepEqual(resolveCollaborationRequestIds('version-1', kernel, turns), ['version-1', 'req-v1'])
+  assert.equal(findCollaborationEntry(history, 'version-1', kernel, turns)?.key, 'run:r1')
+  // Answered turn req-v2 has archive:req-v2 directly, and if absent falls back to its card-v2 run.
+  assert.equal(findCollaborationEntry(history, 'req-v2', kernel, turns)?.key, 'archive:req-v2')
+  const runsOnly = collaborationHistory(runs, turns.slice(0, 2))
+  assert.equal(findCollaborationEntry(runsOnly, 'req-v2', kernel, turns)?.key, 'run:r-card')
 })

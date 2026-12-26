@@ -1,0 +1,973 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "member",
+    "manager"
+  ],
+  "sources": [
+    {
+      "id": "request",
+      "text": "帮咖啡店做个会员消费积分与礼品兑换台账，消费怎么算积分、谁来登记你先问我。"
+    },
+    {
+      "id": "answer",
+      "text": "角色有会员和店长。包含两类记录：会员本人登记消费单（填写饮品名称和消费金额，消费金额为正整数元，名称不能为空），系统自动计算获得积分，规则是消费每满 10 元得 1 积分，不足 10 元的零头直接舍去（例如 135 元得 13 积分，9 元得 0 积分）；会员本人也可提交兑换单（填写礼品名称和消耗积分，消耗积分为正整数，名称不能为空），提交时消耗积分不能超过该会员自己的可用积分余额（可用积分等于该会员本人累计获得积分减去本人累计消耗积分），超过则拒绝。会员只能看到自己的消费单和兑换单，店长能看到所有会员的消费单和兑换单，但店长不能代会员登记消费或兑换。"
+    },
+    {
+      "id": "adjustment",
+      "text": "店庆调整规则：今后新登记的消费改成每满 5 元得 1 积分（不足 5 元零头舍去），另外新提交的兑换单单次消耗积分至少要满 5 分才能兑换。以前已经记好的消费单积分和兑换单都保持原数值不变。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "consumption",
+      "fields": [
+        {
+          "id": "drinkName",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "amount",
+          "type": "integer",
+          "required": true,
+          "min": 1
+        },
+        {
+          "id": "points",
+          "type": "integer",
+          "required": true,
+          "min": 0
+        }
+      ]
+    },
+    {
+      "id": "redemption",
+      "fields": [
+        {
+          "id": "giftName",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "pointsCost",
+          "type": "integer",
+          "required": true,
+          "min": 1
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "registerConsumption",
+      "sources": [
+        "answer",
+        "adjustment"
+      ],
+      "roles": [
+        "member"
+      ],
+      "input": [
+        {
+          "id": "drinkName",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "amount",
+          "type": "integer",
+          "required": true,
+          "min": 1
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "drinkName"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "consumption",
+          "set": {
+            "drinkName": [
+              "input",
+              "drinkName"
+            ],
+            "amount": [
+              "input",
+              "amount"
+            ],
+            "points": [
+              "div",
+              [
+                "sub",
+                [
+                  "input",
+                  "amount"
+                ],
+                [
+                  "mod",
+                  [
+                    "input",
+                    "amount"
+                  ],
+                  5
+                ]
+              ],
+              5
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "consumption.drinkName",
+        "consumption.amount",
+        "consumption.points"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "points"
+          ],
+          [
+            "div",
+            [
+              "sub",
+              [
+                "input",
+                "amount"
+              ],
+              [
+                "mod",
+                [
+                  "input",
+                  "amount"
+                ],
+                5
+              ]
+            ],
+            5
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "redeemGift",
+      "sources": [
+        "answer",
+        "adjustment"
+      ],
+      "roles": [
+        "member"
+      ],
+      "input": [
+        {
+          "id": "giftName",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "pointsCost",
+          "type": "integer",
+          "required": true,
+          "min": 1
+        }
+      ],
+      "guard": [
+        "and",
+        [
+          "gt",
+          [
+            "len",
+            [
+              "input",
+              "giftName"
+            ]
+          ],
+          0
+        ],
+        [
+          "gte",
+          [
+            "input",
+            "pointsCost"
+          ],
+          5
+        ],
+        [
+          "gte",
+          [
+            "sub",
+            [
+              "sum",
+              "consumption",
+              [
+                "eq",
+                [
+                  "row",
+                  "_createdBy"
+                ],
+                [
+                  "actor.id"
+                ]
+              ],
+              [
+                "row",
+                "points"
+              ]
+            ],
+            [
+              "sum",
+              "redemption",
+              [
+                "eq",
+                [
+                  "row",
+                  "_createdBy"
+                ],
+                [
+                  "actor.id"
+                ]
+              ],
+              [
+                "row",
+                "pointsCost"
+              ]
+            ]
+          ],
+          [
+            "input",
+            "pointsCost"
+          ]
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "redemption",
+          "set": {
+            "giftName": [
+              "input",
+              "giftName"
+            ],
+            "pointsCost": [
+              "input",
+              "pointsCost"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "redemption.giftName",
+        "redemption.pointsCost"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "giftName"
+          ],
+          [
+            "input",
+            "giftName"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "pointsCost"
+          ],
+          [
+            "input",
+            "pointsCost"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "consumptions",
+      "sources": [
+        "answer"
+      ],
+      "roles": [
+        "member",
+        "manager"
+      ],
+      "entity": "consumption",
+      "where": [
+        "if",
+        [
+          "actor.hasRole",
+          "manager"
+        ],
+        true,
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ],
+      "fields": [
+        "_id",
+        "drinkName",
+        "amount",
+        "points"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    },
+    {
+      "id": "redemptions",
+      "sources": [
+        "answer"
+      ],
+      "roles": [
+        "member",
+        "manager"
+      ],
+      "entity": "redemption",
+      "where": [
+        "if",
+        [
+          "actor.hasRole",
+          "manager"
+        ],
+        true,
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ],
+      "fields": [
+        "_id",
+        "giftName",
+        "pointsCost"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "earnRedeemAndVisibility",
+      "sources": [
+        "answer",
+        "adjustment"
+      ],
+      "initial": {
+        "consumption": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T09:00:00Z",
+            "_createdBy": "m1",
+            "drinkName": "拿铁",
+            "amount": 135,
+            "points": 13
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T09:05:00Z",
+            "_createdBy": "m2",
+            "drinkName": "卡布奇诺",
+            "amount": 20,
+            "points": 2
+          }
+        ],
+        "redemption": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T09:10:00Z",
+            "_createdBy": "m1",
+            "giftName": "小饼干",
+            "pointsCost": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "drinkName": "拿铁",
+                "amount": 135,
+                "points": 13
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "drinkName": "卡布奇诺",
+                "amount": 20,
+                "points": 2
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "consumptions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "drinkName": "拿铁",
+                "amount": 135,
+                "points": 13
+              },
+              {
+                "_id": 2,
+                "drinkName": "卡布奇诺",
+                "amount": 20,
+                "points": 2
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "redemptions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "giftName": "小饼干",
+                "pointsCost": 2
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "redemptions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "giftName": "小饼干",
+                "pointsCost": 2
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "registerConsumption",
+          "input": {
+            "drinkName": "美式",
+            "amount": 24
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "registerConsumption",
+          "input": {
+            "drinkName": "红茶",
+            "amount": 9
+          },
+          "expect": {
+            "status": "ok",
+            "id": 4
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "registerConsumption",
+          "input": {
+            "drinkName": "气泡水",
+            "amount": 4
+          },
+          "expect": {
+            "status": "ok",
+            "id": 5
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "registerConsumption",
+          "input": {
+            "drinkName": "卡布奇诺",
+            "amount": 20
+          },
+          "expect": {
+            "status": "ok",
+            "id": 6
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "drinkName": "拿铁",
+                "amount": 135,
+                "points": 13
+              },
+              {
+                "_id": 3,
+                "drinkName": "美式",
+                "amount": 24,
+                "points": 4
+              },
+              {
+                "_id": 4,
+                "drinkName": "红茶",
+                "amount": 9,
+                "points": 1
+              },
+              {
+                "_id": 5,
+                "drinkName": "气泡水",
+                "amount": 4,
+                "points": 0
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "drinkName": "卡布奇诺",
+                "amount": 20,
+                "points": 2
+              },
+              {
+                "_id": 6,
+                "drinkName": "卡布奇诺",
+                "amount": 20,
+                "points": 4
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "consumptions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "drinkName": "拿铁",
+                "amount": 135,
+                "points": 13
+              },
+              {
+                "_id": 2,
+                "drinkName": "卡布奇诺",
+                "amount": 20,
+                "points": 2
+              },
+              {
+                "_id": 3,
+                "drinkName": "美式",
+                "amount": 24,
+                "points": 4
+              },
+              {
+                "_id": 4,
+                "drinkName": "红茶",
+                "amount": 9,
+                "points": 1
+              },
+              {
+                "_id": 5,
+                "drinkName": "气泡水",
+                "amount": 4,
+                "points": 0
+              },
+              {
+                "_id": 6,
+                "drinkName": "卡布奇诺",
+                "amount": 20,
+                "points": 4
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "redeemGift",
+          "input": {
+            "giftName": "方糖",
+            "pointsCost": 4
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "redeemGift"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "redeemGift",
+          "input": {
+            "giftName": "挂耳咖啡",
+            "pointsCost": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "redeemGift",
+          "input": {
+            "giftName": "马克杯",
+            "pointsCost": 12
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "redeemGift"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "redemptions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "giftName": "小饼干",
+                "pointsCost": 2
+              },
+              {
+                "_id": 2,
+                "giftName": "挂耳咖啡",
+                "pointsCost": 5
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "redemptions",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "redemptions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "giftName": "小饼干",
+                "pointsCost": 2
+              },
+              {
+                "_id": 2,
+                "giftName": "挂耳咖啡",
+                "pointsCost": 5
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rolesAndInputGuards",
+      "sources": [
+        "answer",
+        "adjustment"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "registerConsumption",
+          "input": {
+            "drinkName": "拿铁",
+            "amount": 10
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "registerConsumption"
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "redeemGift",
+          "input": {
+            "giftName": "挂耳咖啡",
+            "pointsCost": 5
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "redeemGift"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "registerConsumption",
+          "input": {
+            "drinkName": "",
+            "amount": 10
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "registerConsumption"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "registerConsumption",
+          "input": {
+            "drinkName": "红茶",
+            "amount": 0
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "registerConsumption"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "redeemGift",
+          "input": {
+            "giftName": "挂耳咖啡",
+            "pointsCost": 4
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "redeemGift"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptions",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "redemptions",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

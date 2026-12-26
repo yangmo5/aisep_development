@@ -1,0 +1,435 @@
+{
+  "version": "rdl-k/1",
+  "roles": ["customer", "manager"],
+  "sources": [
+    {
+      "id": "request",
+      "text": "做一个甜品店下单计价工具：角色有顾客和店长。顾客下单填写甜品名称、商品原价（正整数元，甜品名称不能为空）和取餐方式（只能是自提或外送）。系统自动计算实付金额：商品原价满 100 元立减 20 元，不满 100 元不减；取餐方式选外送另加 8 元配送费，选自提配送费为 0 元；实付金额等于优惠后商品价加配送费。下单后状态为有效；顾客可作废自己的有效订单（作废后状态变为已作废，实付金额归 0 元，商品原价保持不变；已作废的不能重复作废）。顾客只能查看自己的订单，店长能查看所有人的订单但不能代下单或作废。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "order",
+      "fields": [
+        {"id": "name", "type": "text", "required": true},
+        {"id": "originalPrice", "type": "integer", "required": true},
+        {"id": "fulfillment", "type": "enum", "values": ["pickup", "delivery"], "required": true},
+        {"id": "status", "type": "enum", "values": ["valid", "void"], "required": true},
+        {"id": "payable", "type": "integer", "required": true}
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "placeOrder",
+      "sources": ["request"],
+      "roles": ["customer"],
+      "input": [
+        {"id": "name", "type": "text", "required": true},
+        {"id": "originalPrice", "type": "integer", "required": true},
+        {"id": "fulfillment", "type": "enum", "values": ["pickup", "delivery"], "required": true}
+      ],
+      "guard": [
+        "and",
+        ["gt", ["len", ["input", "name"]], 0],
+        ["gt", ["input", "originalPrice"], 0],
+        [
+          "or",
+          ["eq", ["input", "fulfillment"], "pickup"],
+          ["eq", ["input", "fulfillment"], "delivery"]
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "order",
+          "set": {
+            "name": ["input", "name"],
+            "originalPrice": ["input", "originalPrice"],
+            "fulfillment": ["input", "fulfillment"],
+            "status": "valid",
+            "payable": [
+              "add",
+              [
+                "if",
+                ["gte", ["input", "originalPrice"], 100],
+                ["sub", ["input", "originalPrice"], 20],
+                ["input", "originalPrice"]
+              ],
+              [
+                "if",
+                ["eq", ["input", "fulfillment"], "delivery"],
+                8,
+                0
+              ]
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "order.name",
+        "order.originalPrice",
+        "order.fulfillment",
+        "order.status",
+        "order.payable"
+      ],
+      "ensures": [
+        ["eq", ["row", "status"], "valid"],
+        ["eq", ["row", "_createdBy"], ["actor.id"]]
+      ]
+    },
+    {
+      "id": "cancelOrder",
+      "sources": ["request"],
+      "roles": ["customer"],
+      "input": [
+        {"id": "orderId", "type": "ref(order)", "required": true}
+      ],
+      "target": {"entity": "order", "by": "orderId"},
+      "guard": [
+        "and",
+        ["eq", ["row", "_createdBy"], ["actor.id"]],
+        ["eq", ["row", "status"], "valid"]
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "order",
+          "set": {"status": "void", "payable": 0}
+        }
+      ],
+      "modifies": ["order.status", "order.payable"],
+      "ensures": [
+        ["eq", ["row", "status"], "void"],
+        ["eq", ["row", "payable"], 0]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "myOrders",
+      "sources": ["request"],
+      "roles": ["customer"],
+      "entity": "order",
+      "where": ["eq", ["row", "_createdBy"], ["actor.id"]],
+      "fields": ["_id", "name", "originalPrice", "fulfillment", "status", "payable"]
+    },
+    {
+      "id": "allOrders",
+      "sources": ["request"],
+      "roles": ["manager"],
+      "entity": "order",
+      "where": true,
+      "fields": ["_id", "name", "originalPrice", "fulfillment", "status", "payable"]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "validPayableFormula",
+      "sources": ["request"],
+      "check": [
+        "not",
+        [
+          "exists",
+          "order",
+          [
+            "and",
+            ["eq", ["row", "status"], "valid"],
+            [
+              "ne",
+              ["row", "payable"],
+              [
+                "add",
+                [
+                  "if",
+                  ["gte", ["row", "originalPrice"], 100],
+                  ["sub", ["row", "originalPrice"], 20],
+                  ["row", "originalPrice"]
+                ],
+                [
+                  "if",
+                  ["eq", ["row", "fulfillment"], "delivery"],
+                  8,
+                  0
+                ]
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "voidPayableZero",
+      "sources": ["request"],
+      "check": [
+        "not",
+        [
+          "exists",
+          "order",
+          [
+            "and",
+            ["eq", ["row", "status"], "void"],
+            ["ne", ["row", "payable"], 0]
+          ]
+        ]
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "customerOrderAndVoid",
+      "sources": ["request"],
+      "steps": [
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"name": "芒果千层", "originalPrice": 120, "fulfillment": "delivery"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "c2", "roles": ["customer"]},
+          "query": "myOrders",
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "c2", "roles": ["customer"]},
+          "command": "cancelOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancelOrder"}
+        },
+        {
+          "actor": {"id": "c2", "roles": ["customer"]},
+          "query": "myOrders",
+          "id": 1,
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "query": "myOrders",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "芒果千层",
+                "originalPrice": 120,
+                "fulfillment": "delivery",
+                "status": "valid",
+                "payable": 108
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "command": "cancelOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "query": "myOrders",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "芒果千层",
+                "originalPrice": 120,
+                "fulfillment": "delivery",
+                "status": "void",
+                "payable": 0
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "command": "cancelOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "cancelOrder"}
+        },
+        {
+          "actor": {"id": "m1", "roles": ["manager"]},
+          "query": "allOrders",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "芒果千层",
+                "originalPrice": 120,
+                "fulfillment": "delivery",
+                "status": "void",
+                "payable": 0
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "m1", "roles": ["manager"]},
+          "command": "cancelOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "cancelOrder"}
+        },
+        {
+          "actor": {"id": "m1", "roles": ["manager"]},
+          "command": "placeOrder",
+          "input": {"name": "代下单测试", "originalPrice": 100, "fulfillment": "pickup"},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "placeOrder"}
+        }
+      ]
+    },
+    {
+      "id": "priceRules",
+      "sources": ["request"],
+      "steps": [
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"name": "提拉米苏", "originalPrice": 100, "fulfillment": "pickup"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "query": "myOrders",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "提拉米苏",
+                "originalPrice": 100,
+                "fulfillment": "pickup",
+                "status": "valid",
+                "payable": 80
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"name": "泡芙", "originalPrice": 99, "fulfillment": "pickup"},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "query": "myOrders",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "name": "泡芙",
+                "originalPrice": 99,
+                "fulfillment": "pickup",
+                "status": "valid",
+                "payable": 99
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"name": "芝士蛋糕", "originalPrice": 99, "fulfillment": "delivery"},
+          "expect": {"status": "ok", "id": 3}
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "query": "myOrders",
+          "id": 3,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 3,
+                "name": "芝士蛋糕",
+                "originalPrice": 99,
+                "fulfillment": "delivery",
+                "status": "valid",
+                "payable": 107
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"name": "小饼干", "originalPrice": 1, "fulfillment": "delivery"},
+          "expect": {"status": "ok", "id": 4}
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "query": "myOrders",
+          "id": 4,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 4,
+                "name": "小饼干",
+                "originalPrice": 1,
+                "fulfillment": "delivery",
+                "status": "valid",
+                "payable": 9
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "validationAndAccess",
+      "sources": ["request"],
+      "steps": [
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"name": "", "originalPrice": 50, "fulfillment": "pickup"},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "placeOrder"}
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"name": "布丁", "originalPrice": 0, "fulfillment": "pickup"},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "placeOrder"}
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"name": "布丁", "originalPrice": 50, "fulfillment": "dine_in"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "placeOrder"}
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"name": "布丁", "originalPrice": "50", "fulfillment": "pickup"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "placeOrder"}
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "command": "cancelOrder",
+          "input": {"orderId": 999},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancelOrder"}
+        },
+        {
+          "actor": {"id": "c1", "roles": ["customer"]},
+          "query": "allOrders",
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "allOrders"}
+        },
+        {
+          "actor": {"id": "m1", "roles": ["manager"]},
+          "query": "allOrders",
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

@@ -1,0 +1,305 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "member",
+    "host"
+  ],
+  "entities": [
+    {
+      "id": "feedback",
+      "fields": [
+        {
+          "id": "body",
+          "type": "text",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "submitFeedback",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "roles": [
+        "member"
+      ],
+      "input": [
+        {
+          "id": "body",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "body"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "feedback",
+          "set": {
+            "body": [
+              "input",
+              "body"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "feedback.body"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "body"
+          ],
+          [
+            "input",
+            "body"
+          ]
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "readFeedback",
+      "sources": [
+        "s1",
+        "s3"
+      ],
+      "roles": [
+        "host"
+      ],
+      "entity": "feedback",
+      "where": true,
+      "fields": [
+        "_id",
+        "body"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "feedbackBodyNotEmpty",
+      "sources": [
+        "s1"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "feedback",
+          [
+            "lte",
+            [
+              "len",
+              [
+                "row",
+                "body"
+              ]
+            ],
+            0
+          ]
+        ]
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "scSubmitThenHostReads",
+      "sources": [
+        "s1",
+        "s2",
+        "s3"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "input": {
+            "body": "建议每月公开一次活动安排"
+          },
+          "command": "submitFeedback",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "h1",
+            "roles": [
+              "host"
+            ]
+          },
+          "query": "readFeedback",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "建议每月公开一次活动安排"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "scHostReadsWithoutAuthor",
+      "sources": [
+        "s1",
+        "s3"
+      ],
+      "initial": {
+        "feedback": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T08:00:00Z",
+            "_createdBy": "m1",
+            "body": "第一条意见"
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2025-01-02T09:00:00Z",
+            "_createdBy": "m2",
+            "body": "第二条意见"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "h1",
+            "roles": [
+              "host"
+            ]
+          },
+          "query": "readFeedback",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "第一条意见"
+              },
+              {
+                "_id": 2,
+                "body": "第二条意见"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "scRejectEmptyFeedback",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "input": {
+            "body": ""
+          },
+          "command": "submitFeedback",
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitFeedback"
+          }
+        }
+      ]
+    },
+    {
+      "id": "scHostCannotSubmit",
+      "sources": [
+        "s2"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "h1",
+            "roles": [
+              "host"
+            ]
+          },
+          "input": {
+            "body": "主持人提交的意见"
+          },
+          "command": "submitFeedback",
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitFeedback"
+          }
+        }
+      ]
+    },
+    {
+      "id": "scMemberCannotRead",
+      "sources": [
+        "s1",
+        "s3"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "readFeedback",
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "readFeedback"
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": [],
+  "sources": [
+    {
+      "id": "s1",
+      "text": "小组里大家想给主持人提意见，只有主持人能读，别让他知道是谁写的。"
+    },
+    {
+      "id": "s2",
+      "text": "仅本组成员能提交，沿用已有的小组成员身份。"
+    },
+    {
+      "id": "s3",
+      "text": "暂不考虑换主持人，只有当前主持人能读所有意见。"
+    }
+  ]
+}

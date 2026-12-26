@@ -1,0 +1,627 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮我做个个人健身训练日记：每位用户只记录和查看自己的训练记录，看不到也不能操作别人的记录。每次登记训练动作和消耗千卡（正整数，至少 10 千卡，训练动作不能为空），登记后状态为正常；本人可以把自己的正常记录标为已撤销（已撤销的不能重复撤销），已撤销的记录不再出现在列表和千卡合计中。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "record_isolation",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "深蹲",
+            "calories": 10
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "快走",
+            "calories": 20
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "深蹲",
+                "calories": 10,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "action": "快走",
+                "calories": 20,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "cancelWorkout",
+          "input": {
+            "workoutId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "cancelWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "深蹲",
+                "calories": 10,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "action": "快走",
+                "calories": 20,
+                "status": "normal"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_excludes_record",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "慢跑",
+            "calories": 120
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "慢跑",
+                "calories": 120,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "cancelWorkout",
+          "input": {
+            "workoutId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "cancelWorkout",
+          "input": {
+            "workoutId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "cancelWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_positive_control",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "拉伸",
+            "calories": 30
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "拉伸",
+                "calories": 30,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "跑步",
+            "calories": 300
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "cancelWorkout",
+          "input": {
+            "workoutId": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "拉伸",
+                "calories": 30,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "cancelWorkout",
+          "input": {
+            "workoutId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "cancelWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "拉伸",
+                "calories": 30,
+                "status": "normal"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "business_boundaries",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "深蹲",
+            "calories": 9
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "recordWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "",
+            "calories": 10
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "recordWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "input_type_validation",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "深蹲"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "recordWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "calories": 10
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "recordWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": 123,
+            "calories": 10
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "recordWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "深蹲",
+            "calories": "10"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "recordWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_missing_target",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "cancelWorkout",
+          "input": {
+            "workoutId": 999
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "cancelWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

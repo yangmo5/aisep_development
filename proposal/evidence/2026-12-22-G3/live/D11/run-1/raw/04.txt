@@ -1,0 +1,191 @@
+这是一个可直接运行的展位认购与审批系统 HTML 文档，支持展商提交申请、主办方审批和管理。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>展位认购与审批</title>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">展位认购与审批</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm" id="submitSec" data-aisep-command="submit">
+    <h2>提交申请</h2>
+    <div class="row">
+      <label for="companyName">企业名称</label>
+      <input id="companyName" name="companyName" type="text" autocomplete="off" data-aisep-input="companyName">
+    </div>
+    <div class="row">
+      <label for="booths">展位个数</label>
+      <input id="booths" name="booths" type="number" min="1" max="5" step="1" data-aisep-input="booths">
+      <button type="button" class="primary" id="submitBtn">提交申请</button>
+    </div>
+    <p class="stack-sm" id="ruleHint">每个展位 3000 元；单笔申请满 3 个展位总价立减 1000 元。</p>
+  </section>
+
+  <p class="notice" data-tone="info" role="status" id="tip" hidden></p>
+
+  <section class="stack-sm">
+    <div class="row-between">
+      <h2>展位申请</h2>
+      <span id="summary"></span>
+    </div>
+    <ul class="list" id="list"></ul>
+    <p class="empty" id="empty" hidden>暂无申请记录</p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const tip = $('tip'), list = $('list'), empty = $('empty'), submitSec = $('submitSec');
+const companyInput = $('companyName'), boothsInput = $('booths'), submitBtn = $('submitBtn'), summary = $('summary');
+
+const STATUS = { pending: '待审核', approved: '已批准', rejected: '已驳回' };
+const STATUS_TONE = { pending: 'warn', approved: 'ok', rejected: 'danger' };
+
+function setShown(el, on) { el.hidden = !on; el.style.display = on ? '' : 'none'; }
+function setTip(text, tone) { tip.dataset.tone = tone || 'info'; tip.textContent = text; setShown(tip, true); }
+function fmtAmount(v) { return typeof v === 'number' ? v.toLocaleString('zh-CN') : String(v); }
+
+function showError(e) {
+  const rule = '不满足业务规则，请核对申请条件';
+  const map = {
+    ROLE: '当前身份无权执行该操作',
+    GUARD: rule,
+    INVARIANT: rule,
+    ENSURES: rule,
+    TYPE: '输入有误，请检查企业名称与展位个数',
+    TARGET: '目标申请不可见或不存在，请刷新后重试'
+  };
+  setTip((map[e && e.code] || '操作失败，请稍后重试') + '。已保留输入。', 'danger');
+}
+
+let currentCaps = { commands: [], queries: [] };
+
+async function load() {
+  const caps = await aisep.caps();
+  currentCaps = caps || { commands: [], queries: [] };
+  const commands = currentCaps.commands || [];
+  const hasSubmit = commands.some(c => c && c.id === 'submit');
+  setShown(submitSec, hasSubmit);
+  submitBtn.disabled = !hasSubmit;
+
+  const queries = currentCaps.queries || [];
+  const canQuery = queries.some(q => (typeof q === 'string' ? q : q && q.id) === 'applications');
+  let rows = [];
+  if (canQuery) {
+    const res = await aisep.query('applications', {});
+    rows = (res && res.rows) || [];
+  }
+
+  const approveCmd = commands.find(c => c && c.id === 'approve');
+  const rejectCmd = commands.find(c => c && c.id === 'reject');
+
+  list.replaceChildren();
+  let occupied = 0;
+
+  for (const r of rows) {
+    if (r.status === 'pending' || r.status === 'approved') occupied += Number(r.booths) || 0;
+
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'application';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+    const title = document.createElement('div');
+    title.className = 'item-title';
+    title.textContent = r.companyName;
+    const meta = document.createElement('div');
+    meta.textContent = '展位个数 ' + r.booths + ' 个 · 应付金额 ' + fmtAmount(r.amount) + ' 元';
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.dataset.tone = STATUS_TONE[r.status] || 'info';
+    tag.textContent = STATUS[r.status] || r.status;
+    main.append(title, meta, tag);
+    li.append(main);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+
+    if (approveCmd && Array.isArray(approveCmd.ids) && approveCmd.ids.includes(r._id)) {
+      const w = document.createElement('span');
+      w.dataset.aisepCommand = 'approve';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'compact';
+      b.textContent = '批准';
+      b.addEventListener('click', () => { run(() => aisep.command('approve', { applicationId: r._id }), '已批准该申请'); });
+      w.append(b);
+      actions.append(w);
+    }
+
+    if (rejectCmd && Array.isArray(rejectCmd.ids) && rejectCmd.ids.includes(r._id)) {
+      const w = document.createElement('span');
+      w.dataset.aisepCommand = 'reject';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'compact';
+      b.textContent = '驳回';
+      b.addEventListener('click', () => { run(() => aisep.command('reject', { applicationId: r._id }), '已驳回该申请'); });
+      w.append(b);
+      actions.append(w);
+    }
+
+    if (actions.children.length) li.append(actions);
+    list.append(li);
+  }
+
+  setShown(empty, rows.length === 0);
+  summary.textContent = rows.length ? '列表合计占位 ' + occupied + ' 个展位' : '';
+}
+
+async function run(action, okMsg) {
+  try {
+    await action();
+  } catch (e) {
+    showError(e);
+    return false;
+  }
+  setTip(okMsg || '操作成功', 'ok');
+  try {
+    await load();
+  } catch (e) {
+    setTip('操作已提交，但列表刷新失败，请手动刷新重试。', 'warn');
+  }
+  return true;
+}
+
+submitBtn.addEventListener('click', async () => {
+  const raw = boothsInput.value.trim();
+  const booths = raw === '' ? 0 : Number(raw);
+  const ok = await run(() => aisep.command('submit', { companyName: companyInput.value, booths }), '申请已提交，状态为待审核');
+  if (ok) {
+    companyInput.value = '';
+    boothsInput.value = '';
+  }
+});
+
+(async () => {
+  try {
+    await load();
+  } catch (e) {
+    setTip('加载失败，请刷新页面重试。', 'danger');
+  }
+})();
+</script>
+</body>
+</html>
+```
+### 展位申请与审批操作流程解析
+
+整个页面围绕“提交申请”和“列表审批”两个主要环节展开，操作路径清晰。
+
+- **申请提交**：展商填写企业名称和展位个数，系统自动计算应付金额，并校验总占位是否超限。
+- **审批处理**：主办方在列表中直接批准或驳回待审核申请，驳回后名额立即释放。
+- **状态与汇总**：每行申请直观显示企业、展位个数、金额和当前状态，顶部实时汇总占位总数。
+---
+
+**优化建议：** 如需调整每个展位费用或满减规则，可在代码中搜索“3000 元”和“1000 元”进行修改；若展位总数变更，请同步调整申请校验逻辑。

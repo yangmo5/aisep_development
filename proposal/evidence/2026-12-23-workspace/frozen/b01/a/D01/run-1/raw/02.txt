@@ -1,0 +1,304 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["user"],
+    "entities": [
+      {
+        "id": "trainingRecord",
+        "fields": [
+          {"id": "action", "type": "text", "required": true},
+          {"id": "kcal", "type": "integer", "required": true, "min": 10},
+          {"id": "status", "type": "enum", "values": ["normal", "cancelled"], "required": true, "default": "normal"}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "createTrainingRecord",
+        "sources": ["s1"],
+        "roles": ["user"],
+        "input": [
+          {"id": "action", "type": "text", "required": true},
+          {"id": "kcal", "type": "integer", "required": true, "min": 10}
+        ],
+        "guard": ["and", ["gt", ["len", ["input", "action"]], 0], ["gte", ["input", "kcal"], 10]],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "trainingRecord",
+            "set": {
+              "action": ["input", "action"],
+              "kcal": ["input", "kcal"],
+              "status": "normal"
+            }
+          }
+        ],
+        "modifies": ["trainingRecord.action", "trainingRecord.kcal", "trainingRecord.status"],
+        "ensures": [
+          ["eq", ["row", "status"], "normal"],
+          ["eq", ["row", "_createdBy"], ["actor.id"]]
+        ]
+      },
+      {
+        "id": "cancelTrainingRecord",
+        "sources": ["s1"],
+        "roles": ["user"],
+        "target": {"entity": "trainingRecord", "by": "id"},
+        "input": [
+          {"id": "id", "type": "integer", "required": true}
+        ],
+        "guard": ["and", ["eq", ["row", "status"], "normal"], ["eq", ["row", "_createdBy"], ["actor.id"]]],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "trainingRecord",
+            "set": {
+              "status": "cancelled"
+            }
+          }
+        ],
+        "modifies": ["trainingRecord.status"],
+        "ensures": [
+          ["eq", ["row", "status"], "cancelled"],
+          ["eq", ["row", "_createdBy"], ["actor.id"]]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "listMyNormalRecords",
+        "sources": ["s1"],
+        "roles": ["user"],
+        "entity": "trainingRecord",
+        "where": ["and", ["eq", ["row", "_createdBy"], ["actor.id"]], ["eq", ["row", "status"], "normal"]],
+        "fields": ["_id", "action", "kcal", "status", "_rev"]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "trainingRecordKcalAtLeastTen",
+        "sources": ["s1"],
+        "check": ["not", ["exists", "trainingRecord", ["lt", ["row", "kcal"], 10]]]
+      },
+      {
+        "id": "trainingRecordActionNotEmpty",
+        "sources": ["s1"],
+        "check": ["not", ["exists", "trainingRecord", ["eq", ["len", ["row", "action"]], 0]]]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "emptyLibraryCreateReadAndIsolation",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createTrainingRecord",
+            "input": {"action": "慢跑", "kcal": 120},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "listMyNormalRecords",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "action": "慢跑", "kcal": 120, "status": "normal", "_rev": 1}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "query": "listMyNormalRecords",
+            "expect": {"status": "ok", "rows": []}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "command": "cancelTrainingRecord",
+            "input": {"id": 1},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancelTrainingRecord"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "listMyNormalRecords",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "action": "慢跑", "kcal": 120, "status": "normal", "_rev": 1}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "cancelRemovesFromListAndCannotRepeat",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createTrainingRecord",
+            "input": {"action": "深蹲", "kcal": 80},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createTrainingRecord",
+            "input": {"action": "骑行", "kcal": 200},
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "cancelTrainingRecord",
+            "input": {"id": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "listMyNormalRecords",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 2, "action": "骑行", "kcal": 200, "status": "normal", "_rev": 1}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "cancelTrainingRecord",
+            "input": {"id": 1},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancelTrainingRecord"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "listMyNormalRecords",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 2, "action": "骑行", "kcal": 200, "status": "normal", "_rev": 1}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "invalidInputsRejectedWithoutWriting",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createTrainingRecord",
+            "input": {"action": "", "kcal": 20},
+            "expect": {"status": "invalid", "code": "TYPE"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createTrainingRecord",
+            "input": {"action": "平板支撑", "kcal": 9},
+            "expect": {"status": "invalid", "code": "TYPE"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "listMyNormalRecords",
+            "expect": {"status": "ok", "rows": []}
+          }
+        ]
+      },
+      {
+        "id": "minimumKcalAccepted",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createTrainingRecord",
+            "input": {"action": "拉伸", "kcal": 10},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "listMyNormalRecords",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "action": "拉伸", "kcal": 10, "status": "normal", "_rev": 1}
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "帮我做个个人健身训练日记：每位用户只记录和查看自己的训练记录，看不到也不能操作别人的记录。每次登记训练动作和消耗千卡（正整数，至少 10 千卡，训练动作不能为空），登记后状态为正常；本人可以把自己的正常记录标为已撤销（已撤销的不能重复撤销），已撤销的记录不再出现在列表和千卡合计中。"
+      }
+    ]
+  },
+  "labels": {
+    "roles": {"user": "用户"},
+    "entities": {"trainingRecord": "训练记录"},
+    "commands": {
+      "createTrainingRecord": "登记训练",
+      "cancelTrainingRecord": "标为已撤销"
+    },
+    "queries": {"listMyNormalRecords": "我的正常训练记录"},
+    "fields": {
+      "trainingRecord.action": "训练动作",
+      "trainingRecord.kcal": "消耗千卡",
+      "trainingRecord.status": "状态",
+      "trainingRecord._id": "记录编号",
+      "trainingRecord._rev": "版本"
+    },
+    "inputs": {
+      "createTrainingRecord.action": "训练动作",
+      "createTrainingRecord.kcal": "消耗千卡",
+      "cancelTrainingRecord.id": "记录编号"
+    },
+    "values": {
+      "trainingRecord.status.normal": "正常",
+      "trainingRecord.status.cancelled": "已撤销"
+    }
+  },
+  "design": {
+    "goal": "让每位用户只记录、查看和撤销自己的正常训练记录，并始终看到正确的千卡合计。",
+    "tasks": [
+      {
+        "role": "user",
+        "task": "填写训练动作和消耗千卡，登记一条个人训练记录。",
+        "commands": ["createTrainingRecord"],
+        "queries": []
+      },
+      {
+        "role": "user",
+        "task": "查看自己的正常训练记录及对应千卡合计。",
+        "commands": [],
+        "queries": ["listMyNormalRecords"]
+      },
+      {
+        "role": "user",
+        "task": "把自己的正常训练记录标为已撤销。",
+        "commands": ["cancelTrainingRecord"],
+        "queries": ["listMyNormalRecords"]
+      }
+    ],
+    "flow": [
+      {
+        "role": "user",
+        "step": "填写训练动作与消耗千卡并提交登记。",
+        "command": "createTrainingRecord"
+      },
+      {
+        "role": "user",
+        "step": "在列表中查看正常记录，界面同步显示千卡合计。",
+        "query": "listMyNormalRecords"
+      },
+      {
+        "role": "user",
+        "step": "对某条正常记录选择“标为已撤销”，该记录随后从列表和合计中移除。",
+        "command": "cancelTrainingRecord"
+      }
+    ],
+    "layout": "页面顶部居中显示当前正常记录的千卡合计；其下为横向的“训练动作 + 消耗千卡”登记表单和提交按钮；下方是本人正常训练记录列表，每行依次展示训练动作、千卡和右侧的“标为已撤销”按钮。列表为空时在列表区域显示简短的空状态说明。",
+    "visual": "保持轻量、清晰的日记式阅读密度，千卡数值与合计清晰突出；登记成功后新记录直接出现在列表并更新合计，撤销后对应行原位消失、合计随之更新，不保留多余装饰。"
+  }
+}

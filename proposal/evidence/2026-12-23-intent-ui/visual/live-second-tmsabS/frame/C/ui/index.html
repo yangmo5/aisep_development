@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>画框用料计算</title>
+<style>
+:root{
+  --primary:#1c6b52;
+  --accent:#1c6b52;
+  --accent-soft:#e3efe9;
+  --ink:#1b211f;
+  --muted:#6f766f;
+  --line:#d8d5cb;
+  --surface:#ffffff;
+  --bg:#f2f1ea;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg);color:var(--ink);
+  font:15px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  padding:18px 16px 28px;
+}
+.wrap{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.04em;color:var(--muted)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px}
+.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.f{display:flex;flex-direction:column;gap:5px;min-width:0}
+.f label{font-size:12.5px;color:var(--muted)}
+.f input{
+  width:100%;min-width:0;
+  font:600 20px/1.2 ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  color:var(--ink);background:#fbfbf8;border:1px solid var(--line);border-radius:7px;
+  padding:9px 10px;font-variant-numeric:tabular-nums;
+}
+.f input:focus{outline:2px solid var(--primary);outline-offset:1px;background:#fff}
+.f input[aria-invalid="true"]{border-color:#b3261e;background:#fdf3f2}
+.err{min-height:17px;margin:0;font-size:12px;line-height:17px;color:#b3261e}
+.go-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+#btn{
+  min-width:150px;padding:11px 18px;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer;
+}
+#btn:disabled{opacity:.5;cursor:not-allowed}
+#btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.rule{margin:10px 0 0;font-size:12.5px;color:var(--muted)}
+.rec{
+  background:#1b2622;border-radius:12px;padding:16px 18px;color:#e9f3ec;
+  display:flex;flex-direction:column;gap:6px;
+}
+.rec[hidden]{display:none}
+.rec .lab{font-size:12.5px;color:#8ea79b;letter-spacing:.04em}
+.rec .big{
+  display:flex;align-items:baseline;gap:8px;
+  font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  font-weight:700;font-size:42px;line-height:1.05;color:#f3fbf5;
+  letter-spacing:-.01em;font-variant-numeric:tabular-nums;
+}
+.rec .big .u{font-size:16px;font-weight:500;color:#8ea79b;font-family:inherit;letter-spacing:0}
+.rec .sub{font-size:12.5px;color:#93a89c}
+.rec .sub b{font-weight:600;color:#dbeadf;font-family:ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+@keyframes flash{from{box-shadow:0 0 0 0 rgba(28,107,82,.55)}to{box-shadow:0 0 0 10px rgba(28,107,82,0)}}
+.rec.flash{animation:flash .9s ease-out}
+.empty{margin:0;padding:14px;border:1px dashed var(--line);border-radius:10px;text-align:center;font-size:13.5px;color:var(--muted)}
+.empty[hidden]{display:none}
+.notice{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0;padding:10px 12px;
+  border-radius:8px;background:#fdeeea;border:1px solid #f0c9c0;color:#8c2a1c;font-size:13px;
+}
+.notice[hidden]{display:none}
+#retry{
+  padding:6px 12px;border-radius:6px;border:1px solid #d9a79b;background:#fff;
+  color:#8c2a1c;font-size:13px;font-weight:600;cursor:pointer;
+}
+#retry[hidden]{display:none}
+@media (max-width:380px){.fields{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>画框用料计算</h1>
+
+  <section class="panel" data-aisep-command="calculate" aria-label="计算总用料">
+    <div class="fields">
+      <div class="f">
+        <label for="in-w">内框宽（厘米）</label>
+        <input id="in-w" name="widthCm" data-aisep-input="widthCm" type="number" inputmode="numeric" step="1" autocomplete="off">
+        <p class="err" id="e-w"></p>
+      </div>
+      <div class="f">
+        <label for="in-h">内框高（厘米）</label>
+        <input id="in-h" name="heightCm" data-aisep-input="heightCm" type="number" inputmode="numeric" step="1" autocomplete="off">
+        <p class="err" id="e-h"></p>
+      </div>
+      <div class="f">
+        <label for="in-c">框数</label>
+        <input id="in-c" name="frameCount" data-aisep-input="frameCount" type="number" inputmode="numeric" step="1" autocomplete="off">
+        <p class="err" id="e-c"></p>
+      </div>
+    </div>
+    <div class="go-row">
+      <button type="button" class="primary" id="btn">计算总用料</button>
+    </div>
+    <p class="rule" data-aisep-rule>四条边总用料 =（内框宽 + 内框高）× 2 × 框数，换算成米，不加损耗。</p>
+  </section>
+
+  <section class="out">
+    <div class="rec" id="rec" hidden data-aisep-entity="calc">
+      <div class="lab">总用料（米）</div>
+      <div class="big"><span data-aisep-field="totalMeters"></span><span class="u">米</span></div>
+      <div class="sub">
+        内框 <b data-aisep-field="widthCm"></b> × <b data-aisep-field="heightCm"></b> 厘米 · <b data-aisep-field="frameCount"></b> 框 · 合 <b data-aisep-field="totalCm"></b> 厘米
+      </div>
+    </div>
+    <p class="empty" id="empty">填好宽、高和框数后点击计算。</p>
+    <div class="notice" id="notice" hidden>
+      <span id="notice-text"></span>
+      <button type="button" id="retry" hidden>重试读取</button>
+    </div>
+  </section>
+</main>
+<script>
+(function(){
+  var caps = {commands:[], queries:[]};
+  var btn = document.getElementById('btn');
+  var rec = document.getElementById('rec');
+  var empty = document.getElementById('empty');
+  var notice = document.getElementById('notice');
+  var noticeText = document.getElementById('notice-text');
+  var retry = document.getElementById('retry');
+  var inputs = {
+    widthCm: document.getElementById('in-w'),
+    heightCm: document.getElementById('in-h'),
+    frameCount: document.getElementById('in-c')
+  };
+  var errs = {
+    widthCm: document.getElementById('e-w'),
+    heightCm: document.getElementById('e-h'),
+    frameCount: document.getElementById('e-c')
+  };
+  var KEYS = ['widthCm','heightCm','frameCount'];
+
+  function showNotice(msg, withRetry){
+    noticeText.textContent = msg;
+    retry.hidden = !withRetry;
+    notice.hidden = false;
+  }
+  function hideNotice(){
+    notice.hidden = true;
+    retry.hidden = true;
+    noticeText.textContent = '';
+  }
+  function setFieldError(k, msg){
+    errs[k].textContent = msg;
+    inputs[k].setAttribute('aria-invalid','true');
+  }
+  function clearFieldErrors(){
+    KEYS.forEach(function(k){
+      errs[k].textContent = '';
+      inputs[k].removeAttribute('aria-invalid');
+    });
+  }
+
+  function render(row){
+    if(!row){
+      rec.hidden = true;
+      rec.removeAttribute('data-aisep-id');
+      empty.hidden = false;
+      return;
+    }
+    empty.hidden = true;
+    rec.hidden = false;
+    if(row._id !== undefined && row._id !== null) rec.setAttribute('data-aisep-id', String(row._id));
+    else rec.removeAttribute('data-aisep-id');
+    var nodes = rec.querySelectorAll('[data-aisep-field]');
+    for(var i=0;i<nodes.length;i++){
+      var k = nodes[i].getAttribute('data-aisep-field');
+      var v = row[k];
+      nodes[i].textContent = (v === undefined || v === null) ? '' : String(v);
+    }
+  }
+
+  async function refresh(highlight){
+    var hasQuery = caps.queries.some(function(q){ return q.id === 'latestResult'; });
+    if(!hasQuery){ render(null); return true; }
+    try{
+      var res = await aisep.query('latestResult', {});
+      var rows = (res && res.rows) || [];
+      render(rows[0] || null);
+      if(highlight && rows[0]){
+        rec.classList.remove('flash');
+        void rec.offsetWidth;
+        rec.classList.add('flash');
+      }
+      return true;
+    }catch(e){
+      return false;
+    }
+  }
+
+  function applyCaps(){
+    var cmd = caps.commands.find(function(c){ return c.id === 'calculate'; });
+    var enabled = !!cmd && cmd.available !== false;
+    btn.disabled = !enabled;
+    if(!enabled) showNotice('当前身份无法执行计算。', false);
+    else hideNotice();
+    return enabled;
+  }
+
+  function handleError(code, input){
+    if(code === 'ROLE'){
+      showNotice('当前身份无权限执行计算。', false);
+      return;
+    }
+    if(code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES'){
+      var marked = false, first = null;
+      KEYS.forEach(function(k){
+        if(typeof input[k] === 'number' && input[k] < 1){
+          setFieldError(k, '需为 1 或以上');
+          marked = true;
+          if(!first) first = k;
+        }
+      });
+      if(marked){ if(first) inputs[first].focus(); }
+      else showNotice('被业务规则拒绝：宽、高和框数都需为 1 以上。', false);
+      return;
+    }
+    if(code === 'TYPE'){
+      showNotice('输入有误，请检查宽、高和框数是否为整数。', false);
+      return;
+    }
+    if(code === 'TARGET'){
+      showNotice('目标不可见或不存在，请重新读取后再试。', true);
+      return;
+    }
+    showNotice('计算未成功，请稍后重试。', false);
+  }
+
+  btn.addEventListener('click', async function(){
+    if(btn.disabled) return;
+    clearFieldErrors();
+    hideNotice();
+    var input = {}, bad = false, firstBad = null;
+    KEYS.forEach(function(k){
+      var raw = inputs[k].value.trim();
+      if(!/^-?\d+$/.test(raw)){
+        setFieldError(k, '请填写整数');
+        bad = true;
+        if(!firstBad) firstBad = k;
+      }else{
+        input[k] = Number(raw);
+      }
+    });
+    if(bad){ if(firstBad) inputs[firstBad].focus(); return; }
+
+    var oldLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '计算中…';
+    var ok = false, errCode = '';
+    try{
+      var r = await aisep.command('calculate', input);
+      if(r && r.ok === false){
+        errCode = r.code || (r.error && r.error.code) || '';
+      }else{
+        ok = true;
+      }
+    }catch(e){
+      errCode = (e && (e.code || (e.error && e.error.code))) || '';
+    }
+    btn.textContent = oldLabel;
+
+    if(!ok){
+      btn.disabled = false;
+      handleError(errCode, input);
+      return;
+    }
+
+    try{ caps = (await aisep.caps()) || caps; }catch(e){}
+    caps.commands = caps.commands || [];
+    caps.queries = caps.queries || [];
+    var enabled = applyCaps();
+    if(enabled) btn.focus();
+
+    var readOk = await refresh(true);
+    if(!readOk){
+      showNotice('计算已提交，但结果读取失败，尚未更新显示。', true);
+    }
+  });
+
+  retry.addEventListener('click', async function(){
+    if(retry.disabled) return;
+    retry.disabled = true;
+    var ok = await refresh(true);
+    retry.disabled = false;
+    if(ok) hideNotice();
+    else showNotice('仍未读取到最新结果，请稍后再试。', true);
+  });
+
+  (async function init(){
+    try{
+      var c = await aisep.caps();
+      caps = {
+        commands: (c && c.commands) || [],
+        queries: (c && c.queries) || []
+      };
+    }catch(e){
+      caps = {commands:[], queries:[]};
+    }
+    applyCaps();
+    var ok = await refresh(false);
+    if(!ok){
+      render(null);
+      showNotice('读取最新结果失败，可重试读取。', true);
+    }
+  })();
+})();
+</script>
+</body>
+</html>

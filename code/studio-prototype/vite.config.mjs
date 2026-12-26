@@ -6,23 +6,30 @@ import { resolve } from 'node:path'
 
 export function studioViteConfig({ kernelOptions, registerClose } = {}) {
   async function localGeneration(server) {
-    const { releaseService } = await import(
-      pathToFileURL(resolve(server.config.root, 'local/service.mjs')).href
-    )
     const { studioKernel } = await import(
       pathToFileURL(resolve(server.config.root, 'local/kernel-service.mjs')).href
     )
     const kernel = studioKernel({ options: kernelOptions })
-    const service = releaseService()
     server.middlewares.use(kernel.handler)
-    server.middlewares.use('/__build', service.handler)
-    const close = () => Promise.all([kernel.close(), service.close()])
+    const close = () => kernel.close()
     if (registerClose) registerClose(close)
     else server.httpServer?.once('close', () => void close())
   }
   return defineConfig({
     build: {
       outDir: 'dist/client',
+      cssCodeSplit: false,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            const normalized = id.replaceAll('\\', '/')
+            if (normalized.includes('/node_modules/@phosphor-icons/react/')) return 'icons'
+            if (normalized.includes('/node_modules/react/') ||
+                normalized.includes('/node_modules/react-dom/') ||
+                normalized.includes('/node_modules/scheduler/')) return 'react-vendor'
+          },
+        },
+      },
     },
     optimizeDeps: {
       include: ['react', 'react-dom/client'],

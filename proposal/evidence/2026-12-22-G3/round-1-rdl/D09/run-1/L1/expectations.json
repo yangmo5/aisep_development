@@ -1,0 +1,998 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "做个园区晚餐预订登记：角色有员工和食堂管理员。员工预订晚餐时填写套餐名称和份数（整数，1 到 2 份，套餐名称不能为空），初始状态为已预订。规则是：只有在截止时间 2027-04-10T10:00:00Z 之前（含该时刻）员工才能提交预订或取消自己的已预订记录（取消后状态变为已取消，已取消的不能重复取消）；一旦当前时间超过 2027-04-10T10:00:00Z，既不能新提交预订也不能取消已有预订。每位员工同时最多只能有 1 条状态为已预订的记录（截止时间前取消后可重新预订）。员工只能查看和操作自己的订餐单，食堂管理员能查看所有人的订餐单但不能代订或代取消。"
+    },
+    {
+      "id": "s2",
+      "text": "今天加班人多，把下单和取消的截止时间延长到 2027-04-10T11:30:00Z（含该时刻），每人同时最多保留 1 条已预订的限制不变，已有记录保持原状态。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "reserve_success_owner_query",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "SetA",
+            "portions": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetA",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reserve_two_portions_by_id",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "SetB",
+            "portions": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetB",
+                "portions": 2,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "visibility_owner_other_admin",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "mealName": "SetC",
+            "portions": 1,
+            "status": "reserved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetC",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetC",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "admin"
+            ]
+          },
+          "query": "reservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetC",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "admin"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetC",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalid_portions_boundaries",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "SetD",
+            "portions": 0
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "reserve"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "SetD",
+            "portions": 3
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "reserve"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "empty_meal_name_guard",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "",
+            "portions": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "reserve"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "admin_reserve_cancel_denied",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "mealName": "SetE",
+            "portions": 1,
+            "status": "reserved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "admin"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "AdminSet",
+            "portions": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "reserve"
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "admin"
+            ]
+          },
+          "query": "reservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetE",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "admin"
+            ]
+          },
+          "command": "cancel",
+          "input": {
+            "reservationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "cancel"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetE",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "other_employee_cancel_denied",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "mealName": "SetF",
+            "portions": 1,
+            "status": "reserved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancel",
+          "input": {
+            "reservationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "cancel"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetF",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "admin"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetF",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_own_then_repeat_guard",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "mealName": "SetG",
+            "portions": 1,
+            "status": "reserved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancel",
+          "input": {
+            "reservationId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetG",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "admin"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetG",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancel",
+          "input": {
+            "reservationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "cancel"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetG",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "admin"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetG",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "max_one_reserved_cancel_and_rebook",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "mealName": "SetH",
+            "portions": 1,
+            "status": "reserved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "SecondSet",
+            "portions": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "reserve"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetH",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancel",
+          "input": {
+            "reservationId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetH",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "admin"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetH",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "SecondSet",
+            "portions": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "id": 2,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "mealName": "SecondSet",
+                "portions": 2,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetH",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "existing_cancelled_preserved",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "mealName": "SetI",
+            "portions": 1,
+            "status": "cancelled"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetI",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "admin"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetI",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancel",
+          "input": {
+            "reservationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "cancel"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetI",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "admin"
+            ]
+          },
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "SetI",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

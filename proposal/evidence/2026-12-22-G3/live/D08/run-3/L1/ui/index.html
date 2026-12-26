@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>会员积分台账</title>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">会员积分台账</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm" data-aisep-command="addConsumption" id="secAdd">
+    <h2 id="titleAdd">登记消费</h2>
+    <label for="drink" id="lblDrink">饮品名称</label>
+    <input id="drink" name="drink" data-aisep-input="drink" type="text" autocomplete="off">
+    <label for="amount" id="lblAmount">消费金额</label>
+    <input id="amount" name="amount" data-aisep-input="amount" type="number" min="1" step="1">
+    <div class="row">
+      <button type="button" class="primary" id="btnAdd">登记消费</button>
+    </div>
+  </section>
+
+  <section class="stack-sm" data-aisep-command="submitRedemption" id="secRedeem">
+    <h2 id="titleRedeem">提交兑换</h2>
+    <div class="row-between" id="availRow">
+      <span>可用积分</span>
+      <strong id="avail">0</strong>
+    </div>
+    <label for="gift" id="lblGift">礼品名称</label>
+    <input id="gift" name="gift" data-aisep-input="gift" type="text" autocomplete="off">
+    <label for="cost" id="lblCost">消耗积分</label>
+    <input id="cost" name="cost" data-aisep-input="cost" type="number" min="1" step="1">
+    <div class="row">
+      <button type="button" class="primary" id="btnRedeem">提交兑换</button>
+    </div>
+  </section>
+
+  <p role="status" class="notice" id="tip" data-tone="info" hidden></p>
+
+  <section class="stack-sm" id="secConsList">
+    <h2 id="titleCons">消费单</h2>
+    <ul class="list" id="consList"></ul>
+  </section>
+
+  <section class="stack-sm" id="secRedList">
+    <h2 id="titleRed">兑换单</h2>
+    <ul class="list" id="redList"></ul>
+  </section>
+</main>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+
+  const L = {
+    commands: { addConsumption: '登记消费', submitRedemption: '提交兑换' },
+    queries: { consumptions: '消费单', redemptions: '兑换单' },
+    fields: {
+      'consumption.drink': '饮品名称',
+      'consumption.amount': '消费金额',
+      'consumption.earned': '获得积分',
+      'redemption.gift': '礼品名称',
+      'redemption.cost': '消耗积分'
+    }
+  };
+
+  const tip = $('tip');
+  const drink = $('drink'), amount = $('amount');
+  const gift = $('gift'), cost = $('cost');
+  const btnAdd = $('btnAdd'), btnRedeem = $('btnRedeem');
+  const secAdd = $('secAdd'), secRedeem = $('secRedeem');
+  const availRow = $('availRow'), avail = $('avail');
+  const consList = $('consList'), redList = $('redList');
+  const secConsList = $('secConsList'), secRedList = $('secRedList');
+
+  $('titleAdd').textContent = L.commands.addConsumption;
+  $('titleRedeem').textContent = L.commands.submitRedemption;
+  $('btnAdd').textContent = L.commands.addConsumption;
+  $('btnRedeem').textContent = L.commands.submitRedemption;
+  $('titleCons').textContent = L.queries.consumptions;
+  $('titleRed').textContent = L.queries.redemptions;
+  $('lblDrink').textContent = L.fields['consumption.drink'];
+  $('lblAmount').textContent = L.fields['consumption.amount'];
+  $('lblGift').textContent = L.fields['redemption.gift'];
+  $('lblCost').textContent = L.fields['redemption.cost'];
+
+  function setTip(msg, tone){
+    if(!msg){ tip.hidden = true; tip.textContent = ''; return; }
+    tip.hidden = false;
+    tip.dataset.tone = tone || 'info';
+    tip.textContent = msg;
+  }
+
+  function idOf(x){ return typeof x === 'string' ? x : (x && x.id); }
+
+  function toInt(v){
+    const s = String(v).trim();
+    return s === '' ? '' : Number(s);
+  }
+
+  async function run(action){
+    try{
+      await action();
+      setTip('已完成', 'ok');
+    }catch(e){
+      const rule = '不满足业务规则，请核对条件';
+      const map = {
+        ROLE: '无权限，请切换身份',
+        GUARD: rule, INVARIANT: rule, ENSURES: rule,
+        TYPE: '输入有误，请修改',
+        TARGET: '目标不可见或不存在，请刷新'
+      };
+      setTip((map[e && e.code] || '操作失败，请重试') + '。已保留输入', 'danger');
+      return;
+    }
+    load();
+  }
+
+  function renderRow(entity, id, title, meta){
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = entity;
+    li.dataset.aisepId = String(id);
+    const main = document.createElement('div');
+    main.className = 'item-main';
+    const t = document.createElement('div');
+    t.className = 'item-title';
+    t.textContent = title;
+    const m = document.createElement('div');
+    m.textContent = meta;
+    main.append(t, m);
+    li.append(main);
+    return li;
+  }
+
+  function renderEmpty(list, text){
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = text;
+    list.append(li);
+  }
+
+  async function load(){
+    let caps;
+    try{
+      caps = await aisep.caps();
+    }catch(e){
+      setTip('无法读取当前权限，请刷新重试。', 'danger');
+      return;
+    }
+
+    const cmdIds = (caps.commands || []).map(idOf);
+    const qIds = (caps.queries || []).map(idOf);
+
+    const hasAdd = cmdIds.includes('addConsumption');
+    const hasRedeem = cmdIds.includes('submitRedemption');
+
+    secAdd.hidden = !hasAdd;
+    btnAdd.disabled = !hasAdd;
+    secRedeem.hidden = !hasRedeem;
+    btnRedeem.disabled = !hasRedeem;
+    availRow.hidden = !hasRedeem;
+
+    let consRows = [], redRows = [];
+    try{
+      if(qIds.includes('consumptions')){
+        consRows = (await aisep.query('consumptions', {})).rows || [];
+      }
+      if(qIds.includes('redemptions')){
+        redRows = (await aisep.query('redemptions', {})).rows || [];
+      }
+    }catch(e){
+      setTip('记录读取失败，请刷新后重试。', 'danger');
+      return;
+    }
+
+    secConsList.hidden = !qIds.includes('consumptions');
+    secRedList.hidden = !qIds.includes('redemptions');
+
+    consList.replaceChildren();
+    if(consRows.length === 0){
+      renderEmpty(consList, '暂无消费单');
+    }else{
+      for(const r of consRows){
+        consList.append(renderRow(
+          'consumption', r._id, r.drink,
+          L.fields['consumption.amount'] + ' ' + r.amount + ' 元 · ' +
+          L.fields['consumption.earned'] + ' ' + r.earned
+        ));
+      }
+    }
+
+    redList.replaceChildren();
+    if(redRows.length === 0){
+      renderEmpty(redList, '暂无兑换单');
+    }else{
+      for(const r of redRows){
+        redList.append(renderRow(
+          'redemption', r._id, r.gift,
+          L.fields['redemption.cost'] + ' ' + r.cost
+        ));
+      }
+    }
+
+    if(hasRedeem){
+      let earned = 0, spent = 0;
+      for(const r of consRows) earned += Number(r.earned) || 0;
+      for(const r of redRows) spent += Number(r.cost) || 0;
+      avail.textContent = String(earned - spent);
+    }
+  }
+
+  btnAdd.addEventListener('click', function(){
+    run(async function(){
+      await aisep.command('addConsumption', {
+        drink: drink.value,
+        amount: toInt(amount.value)
+      });
+      drink.value = '';
+      amount.value = '';
+    });
+  });
+
+  btnRedeem.addEventListener('click', function(){
+    run(async function(){
+      await aisep.command('submitRedemption', {
+        gift: gift.value,
+        cost: toInt(cost.value)
+      });
+      gift.value = '';
+      cost.value = '';
+    });
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

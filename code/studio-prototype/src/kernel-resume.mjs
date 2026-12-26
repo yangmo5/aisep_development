@@ -1,4 +1,4 @@
-import { currentCard } from './kernel-client.mjs'
+import { currentCard, isQuestionOptional } from './kernel-client.mjs'
 
 const filled = (s) => typeof s === 'string' && !!s.trim()
 
@@ -29,10 +29,21 @@ export function recoverView(kernel, turns, project, actor) {
   const body = { intent, text, ...(previewRequestId && { previewRequestId }) }
   if (card) {
     if (last.requestId !== card.requestId || last.text !== text || !filled(card.requestId) ||
-        !Array.isArray(answers) || !answers.length || answers.length !== card.questions?.length ||
-        new Set(card.questions.map((q) => q.id)).size !== answers.length ||
-        card.questions.some((q, i) => !filled(q.id) || q.id !== answers[i]?.questionId || !filled(answers[i]?.text)))
+        !Array.isArray(answers) || !answers.length || !Array.isArray(card.questions) ||
+        answers.length > card.questions.length ||
+        new Set(card.questions.map((q) => q.id)).size !== card.questions.length ||
+        card.questions.some((q) => !filled(q.id)))
       return null
+    const indexById = new Map(card.questions.map((q, index) => [q.id, index]))
+    const answeredIds = new Set()
+    let prevIndex = -1
+    for (const answer of answers) {
+      const idx = indexById.get(answer?.questionId)
+      if (idx === undefined || idx <= prevIndex || !filled(answer?.text)) return null
+      prevIndex = idx
+      answeredIds.add(answer.questionId)
+    }
+    if (card.questions.some((q) => !isQuestionOptional(q) && !answeredIds.has(q.id))) return null
     if (current) {
       if (intent !== 'confirm-feedback' || input.intakeRequestId || input.intakeHash ||
           input.feedbackRequestId !== card.requestId ||
@@ -81,9 +92,11 @@ export function questionState(card, stored, resume) {
     return stored
   const state = { id: card.requestId, hash, index: 0, values: {}, custom: {} }
   if (resume?.answers) {
+    const byId = new Map(resume.answers.map((a) => [a.questionId, a.text]))
     state.index = card.questions.length - 1
-    card.questions.forEach((q, i) => {
-      const answer = resume.answers[i].text
+    card.questions.forEach((q) => {
+      const answer = byId.get(q.id)
+      if (!filled(answer)) return
       const matches = q.options.filter((o) => o.text === answer)
       state.values[q.id] = matches.length === 1 ? matches[0].id : 'custom'
       if (matches.length !== 1) state.custom[q.id] = answer

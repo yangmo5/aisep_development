@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>家庭储物箱</title></head><body>
+<header class="app"><h1 class="brand">家庭储物箱</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<h2>登记物品</h2>
+<div class="stack-sm"><label for="name">物品名称</label><input id="name" name="name"></div>
+<div class="stack-sm"><label for="box">箱号</label><input id="box" name="box"></div>
+<div class="stack-sm"><label for="units">件数</label><input id="units" name="units" inputmode="numeric"></div>
+<div class="row"><button type="button" class="primary" id="reg">登记物品</button></div>
+</section>
+<p role="status" id="tip" class="notice" data-tone="info" hidden></p>
+<h2>物品清单</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),tip=$('tip'),list=$('list')
+const reason={ROLE:'无权限，请切换身份后重试',GUARD:'不满足业务规则，请核对条件',INVARIANT:'不满足业务规则，请核对条件',ENSURES:'不满足业务规则，请核对条件',TYPE:'输入有误，请修改后重试',TARGET:'目标不存在或不可见，请刷新后重试'}
+function show(msg,tone){tip.hidden=false;tip.dataset.tone=tone;tip.textContent=msg}
+async function run(action){
+ try{await action()}catch(e){
+  show((reason[e.code]||'操作失败，请稍后重试')+'。已保留输入。','danger');return
+ }
+ show('已完成','ok')
+ try{await load()}catch(e){show('刷新失败，请重试。','warn')}
+}
+$('reg').addEventListener('click',()=>run(async()=>{
+ const raw=$('units').value.trim()
+ const units=/^-?\d+$/.test(raw)?Number(raw):raw
+ await aisep.command('registerItem',{name:$('name').value,box:$('box').value,units:units})
+ $('name').value='';$('box').value='';$('units').value=''
+}))
+async function load(){
+ const caps=await aisep.caps(),commands=caps.commands||[],queries=caps.queries||[]
+ const reg=commands.find(c=>c.id==='registerItem')
+ $('reg').disabled=!reg
+ list.replaceChildren()
+ if(!queries.some(q=>q.id==='items')){show('当前无法查看物品清单。','warn');return}
+ const {rows=[]}=await aisep.query('items',{})
+ const rm=commands.find(c=>c.id==='markRemoved')
+ if(!rows.length){const li=document.createElement('li');li.className='empty';li.textContent='暂无物品记录';list.append(li);return}
+ for(const r of rows){
+  const li=document.createElement('li')
+  li.dataset.aisepEntity='item';li.dataset.aisepId=String(r._id)
+  const main=document.createElement('div');main.className='item-main'
+  const t=document.createElement('span');t.className='item-title';t.textContent=r.name
+  const meta=document.createElement('span');meta.textContent='箱号 '+r.box+' · '+r.units+' 件'
+  const tag=document.createElement('span');tag.className='tag';tag.textContent=r.status==='stored'?'存放中':'已取走'
+  main.append(t,meta,tag)
+  const acts=document.createElement('div');acts.className='item-actions'
+  if(rm?.ids?.includes(r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='标为已取走'
+   b.addEventListener('click',()=>run(()=>aisep.command('markRemoved',{itemId:r._id})))
+   acts.append(b)
+  }
+  li.append(main,acts);list.append(li)
+ }
+}
+load().catch(e=>show('加载失败，请刷新重试。','warn'))
+</script></body></html>

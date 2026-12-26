@@ -1,0 +1,925 @@
+{
+  "scenarios": [
+    {
+      "id": "submitMinAndVisibility",
+      "sources": ["s3", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submitApplication",
+          "input": {"title": "基础实验", "hours": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "基础实验", "hours": 1, "fee": 150, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r2", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "基础实验", "hours": 1, "fee": 150, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submitMaxFee",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submitApplication",
+          "input": {"title": "满载实验", "hours": 10},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "满载实验", "hours": 10, "fee": 1500, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rejectEmptyTitle",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submitApplication",
+          "input": {"title": "", "hours": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitApplication"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "rejectHoursBelowMin",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submitApplication",
+          "input": {"title": "越界实验", "hours": 0},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitApplication"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "rejectHoursAboveMax",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submitApplication",
+          "input": {"title": "越界实验", "hours": 11},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitApplication"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "rejectHoursWrongType",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submitApplication",
+          "input": {"title": "类型实验", "hours": "2"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitApplication"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "rejectMissingSubmitFields",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submitApplication",
+          "input": {"hours": 2},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitApplication"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submitApplication",
+          "input": {"title": "缺小时"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitApplication"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "adminSubmitDenied",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "submitApplication",
+          "input": {"title": "管理提交", "hours": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submitApplication"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "adminResearcherQueryDenied",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "myApplications"}
+        }
+      ]
+    },
+    {
+      "id": "researcherAdminQueryDenied",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "allApplications"}
+        }
+      ]
+    },
+    {
+      "id": "researcherReviewDenied",
+      "sources": ["s4"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "待审实验",
+            "hours": 2,
+            "fee": 300,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approveApplication"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "待审实验", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "returnApplication",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "returnApplication"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "待审实验", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approveTargetMissing",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 999, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "approveApplication"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "returnTargetMissing",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "returnApplication",
+          "input": {"applicationId": 999},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "returnApplication"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "approveMissingApplicantId",
+      "sources": ["s4"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "待审实验",
+            "hours": 2,
+            "fee": 300,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "approveApplication"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "待审实验", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "returnMissingApplicationId",
+      "sources": ["s4"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "待审实验",
+            "hours": 2,
+            "fee": 300,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "returnApplication",
+          "input": {},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "returnApplication"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "待审实验", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approveSuccessAndVisibility",
+      "sources": ["s3", "s4"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "批准实验",
+            "hours": 2,
+            "fee": 300,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "批准实验", "hours": 2, "fee": 300, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "批准实验", "hours": 2, "fee": 300, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r2", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "returnSuccessAndVisibility",
+      "sources": ["s3", "s4"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "退回实验",
+            "hours": 10,
+            "fee": 1500,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "returnApplication",
+          "input": {"applicationId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "退回实验", "hours": 10, "fee": 1500, "status": "returned", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "退回实验", "hours": 10, "fee": 1500, "status": "returned", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r2", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "approvedCannotBeReviewedAgain",
+      "sources": ["s4"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "已批准实验",
+            "hours": 2,
+            "fee": 300,
+            "status": "approved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approveApplication"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "已批准实验", "hours": 2, "fee": 300, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "returnApplication",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "returnApplication"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "已批准实验", "hours": 2, "fee": 300, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "returnedCannotBeReviewedAgain",
+      "sources": ["s4"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "已退回实验",
+            "hours": 2,
+            "fee": 300,
+            "status": "returned"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approveApplication"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "已退回实验", "hours": 2, "fee": 300, "status": "returned", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "returnApplication",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "returnApplication"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "已退回实验", "hours": 2, "fee": 300, "status": "returned", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "singleOverBudgetRejected",
+      "sources": ["s1", "s4"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "超预算实验",
+            "hours": 9,
+            "fee": 1350,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approveApplication"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "超预算实验", "hours": 9, "fee": 1350, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "超预算实验", "hours": 9, "fee": 1350, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "exactBudgetApproved",
+      "sources": ["s1", "s4"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "预算边界实验",
+            "hours": 8,
+            "fee": 1200,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "预算边界实验", "hours": 8, "fee": 1200, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "预算边界实验", "hours": 8, "fee": 1200, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sameApplicantCumulativeExact",
+      "sources": ["s1", "s4"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "已有批准实验",
+            "hours": 7,
+            "fee": 1050,
+            "status": "approved"
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "追加实验",
+            "hours": 1,
+            "fee": 150,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 2, "applicantId": "r1"},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "已有批准实验", "hours": 7, "fee": 1050, "status": "approved", "_createdBy": "r1"},
+              {"_id": 2, "title": "追加实验", "hours": 1, "fee": 150, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "已有批准实验", "hours": 7, "fee": 1050, "status": "approved", "_createdBy": "r1"},
+              {"_id": 2, "title": "追加实验", "hours": 1, "fee": 150, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sameApplicantCumulativeExceeded",
+      "sources": ["s1", "s4"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "已满预算实验",
+            "hours": 8,
+            "fee": 1200,
+            "status": "approved"
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "超额追加实验",
+            "hours": 1,
+            "fee": 150,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 2, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approveApplication"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "已满预算实验", "hours": 8, "fee": 1200, "status": "approved", "_createdBy": "r1"},
+              {"_id": 2, "title": "超额追加实验", "hours": 1, "fee": 150, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "otherApplicantBudgetIgnored",
+      "sources": ["s3", "s4"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r2",
+            "title": "他人已批准实验",
+            "hours": 8,
+            "fee": 1200,
+            "status": "approved"
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "本人待审实验",
+            "hours": 1,
+            "fee": 150,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 2, "applicantId": "r1"},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 2, "title": "本人待审实验", "hours": 1, "fee": 150, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r2", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "他人已批准实验", "hours": 8, "fee": 1200, "status": "approved", "_createdBy": "r2"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "他人已批准实验", "hours": 8, "fee": 1200, "status": "approved", "_createdBy": "r2"},
+              {"_id": 2, "title": "本人待审实验", "hours": 1, "fee": 150, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "returnedBudgetIgnored",
+      "sources": ["s1", "s4"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "已退回高额实验",
+            "hours": 10,
+            "fee": 1500,
+            "status": "returned"
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "title": "待批准边界实验",
+            "hours": 8,
+            "fee": 1200,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 2, "applicantId": "r1"},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "已退回高额实验", "hours": 10, "fee": 1500, "status": "returned", "_createdBy": "r1"},
+              {"_id": 2, "title": "待批准边界实验", "hours": 8, "fee": 1200, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "title": "已退回高额实验", "hours": 10, "fee": 1500, "status": "returned", "_createdBy": "r1"},
+              {"_id": 2, "title": "待批准边界实验", "hours": 8, "fee": 1200, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>调休申请</title>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">调休申请</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm" id="submitSection" data-aisep-command="submitLeave">
+    <h2>提交调休申请</h2>
+    <div class="stack-sm">
+      <label for="reason">调休说明</label>
+      <input id="reason" name="reason" type="text" data-aisep-input="reason">
+      <label for="days">调休天数</label>
+      <input id="days" name="days" type="number" min="1" max="3" step="1" data-aisep-input="days">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="submitBtn">提交调休申请</button>
+    </div>
+  </section>
+
+  <p role="status" id="tip"></p>
+
+  <h2>调休申请列表</h2>
+  <ul class="list" id="list"></ul>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const tip = $('tip'), list = $('list'), reasonEl = $('reason'), daysEl = $('days');
+const STATUS_TONE = { pending: 'warn', approved: 'ok', rejected: 'danger' };
+
+function statusLabel(status) {
+  const map = { pending: '待审核', approved: '已通过', rejected: '已驳回' };
+  return map[status] || status;
+}
+
+function showError(e) {
+  const rule = '不满足业务规则，请核对条件';
+  const reason = {
+    ROLE: '无权限，请切换身份后再试',
+    GUARD: rule, INVARIANT: rule, ENSURES: rule,
+    TYPE: '输入有误，请修改后重试',
+    TARGET: '目标不可见或不存在，请刷新后重试'
+  };
+  tip.textContent = (reason[e.code] || '操作失败，请重试') + '。已保留当前输入。';
+  tip.dataset.tone = e.code === 'ROLE' ? 'danger' : 'warn';
+}
+
+async function run(action, keepInput) {
+  try {
+    await action();
+    if (!keepInput) { /* 输入由调用方决定是否清空 */ }
+    tip.textContent = '已完成';
+    tip.dataset.tone = 'ok';
+  } catch (e) {
+    showError(e);
+    return;
+  }
+  await load();
+}
+
+$('submitBtn').addEventListener('click', async () => {
+  const rawDays = daysEl.value.trim();
+  const days = rawDays === '' ? '' : Number(rawDays);
+  const payload = { reason: reasonEl.value, days: days };
+  try {
+    await aisep.command('submitLeave', payload);
+  } catch (e) {
+    showError(e);
+    return;
+  }
+  reasonEl.value = '';
+  daysEl.value = '';
+  tip.textContent = '已完成';
+  tip.dataset.tone = 'ok';
+  await load();
+});
+
+async function load() {
+  const caps = await aisep.caps();
+  const cmds = caps.commands || [];
+  const submitCmd = cmds.find(c => c.id === 'submitLeave');
+  $('submitSection').hidden = !submitCmd;
+  $('submitBtn').disabled = !submitCmd;
+
+  const canQuery = (caps.queries || []).some(q => q.id === 'leaveRequests');
+  let rows = [];
+  if (canQuery) {
+    try {
+      const res = await aisep.query('leaveRequests', {});
+      rows = res.rows || [];
+    } catch (e) {
+      showError(e);
+      rows = [];
+    }
+  }
+
+  const approveCmd = cmds.find(c => c.id === 'approveLeave');
+  const rejectCmd = cmds.find(c => c.id === 'rejectLeave');
+
+  list.replaceChildren();
+  if (!rows.length) {
+    const p = document.createElement('p');
+    p.className = 'empty';
+    p.textContent = '暂无调休申请';
+    list.append(p);
+    return;
+  }
+
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'leaveRequest';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('div');
+    title.className = 'item-title';
+    title.textContent = r.reason || '';
+    main.append(title);
+
+    const meta = document.createElement('div');
+    meta.className = 'row';
+
+    const days = document.createElement('span');
+    days.textContent = '调休天数：' + r.days;
+    meta.append(days);
+
+    const applicant = document.createElement('span');
+    applicant.textContent = '申请人：' + (r._createdBy ?? '');
+    meta.append(applicant);
+
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = statusLabel(r.status);
+    tag.dataset.tone = STATUS_TONE[r.status] || 'info';
+    meta.append(tag);
+
+    main.append(meta);
+    li.append(main);
+
+    const actions = [];
+    if (approveCmd && Array.isArray(approveCmd.ids) && approveCmd.ids.includes(r._id)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'compact';
+      b.textContent = '通过';
+      b.dataset.aisepCommand = 'approveLeave';
+      b.addEventListener('click', () => run(() => aisep.command('approveLeave', { leaveId: r._id })));
+      actions.push(b);
+    }
+    if (rejectCmd && Array.isArray(rejectCmd.ids) && rejectCmd.ids.includes(r._id)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'compact';
+      b.textContent = '驳回';
+      b.dataset.aisepCommand = 'rejectLeave';
+      b.addEventListener('click', () => run(() => aisep.command('rejectLeave', { leaveId: r._id })));
+      actions.push(b);
+    }
+    if (actions.length) {
+      const box = document.createElement('div');
+      box.className = 'item-actions';
+      actions.forEach(a => box.append(a));
+      li.append(box);
+    }
+
+    list.append(li);
+  }
+}
+
+load();
+</script>
+</body>
+</html>

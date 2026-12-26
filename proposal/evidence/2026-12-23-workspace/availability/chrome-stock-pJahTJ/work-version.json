@@ -1,0 +1,1274 @@
+{
+  "number": 1,
+  "request": null,
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": [
+      "manager",
+      "worker",
+      "reviewer"
+    ],
+    "entities": [
+      {
+        "id": "Batch",
+        "fields": [
+          {
+            "id": "title",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "worker",
+            "type": "actor",
+            "required": true
+          },
+          {
+            "id": "reviewer",
+            "type": "actor",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "Bin",
+        "fields": [
+          {
+            "id": "batch",
+            "type": "ref(Batch)",
+            "required": true
+          },
+          {
+            "id": "label",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "done",
+            "type": "boolean",
+            "required": true
+          },
+          {
+            "id": "reviewer",
+            "type": "actor",
+            "required": true
+          },
+          {
+            "id": "note",
+            "type": "text",
+            "required": false
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "createBatch",
+        "sources": [
+          "orig"
+        ],
+        "roles": [
+          "manager"
+        ],
+        "input": [
+          {
+            "id": "title",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "worker",
+            "type": "actor",
+            "required": true
+          },
+          {
+            "id": "reviewer",
+            "type": "actor",
+            "required": true
+          }
+        ],
+        "guard": [
+          "gt",
+          [
+            "len",
+            [
+              "input",
+              "title"
+            ]
+          ],
+          0
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "Batch",
+            "set": {
+              "title": [
+                "input",
+                "title"
+              ],
+              "worker": [
+                "input",
+                "worker"
+              ],
+              "reviewer": [
+                "input",
+                "reviewer"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "Batch.title",
+          "Batch.worker",
+          "Batch.reviewer"
+        ],
+        "ensures": []
+      },
+      {
+        "id": "addBin",
+        "sources": [
+          "orig"
+        ],
+        "roles": [
+          "manager"
+        ],
+        "input": [
+          {
+            "id": "batchId",
+            "type": "ref(Batch)",
+            "required": true
+          },
+          {
+            "id": "label",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "Batch",
+          "by": "batchId"
+        },
+        "guard": [
+          "gt",
+          [
+            "len",
+            [
+              "input",
+              "label"
+            ]
+          ],
+          0
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "Bin",
+            "set": {
+              "batch": [
+                "row",
+                "_id"
+              ],
+              "label": [
+                "input",
+                "label"
+              ],
+              "done": false,
+              "reviewer": [
+                "row",
+                "reviewer"
+              ],
+              "note": null
+            }
+          }
+        ],
+        "modifies": [
+          "Bin.batch",
+          "Bin.label",
+          "Bin.done",
+          "Bin.reviewer",
+          "Bin.note"
+        ],
+        "ensures": []
+      },
+      {
+        "id": "countBin",
+        "sources": [
+          "orig"
+        ],
+        "roles": [
+          "worker"
+        ],
+        "input": [
+          {
+            "id": "binId",
+            "type": "ref(Bin)",
+            "required": true
+          },
+          {
+            "id": "batchId",
+            "type": "ref(Batch)",
+            "required": true
+          },
+          {
+            "id": "note",
+            "type": "text",
+            "required": false
+          }
+        ],
+        "target": {
+          "entity": "Bin",
+          "by": "binId"
+        },
+        "guard": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "batch"
+            ],
+            [
+              "input",
+              "batchId"
+            ]
+          ],
+          [
+            "not",
+            [
+              "row",
+              "done"
+            ]
+          ],
+          [
+            "exists",
+            "Batch",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "_id"
+                ],
+                [
+                  "row",
+                  "batch",
+                  1
+                ]
+              ],
+              [
+                "eq",
+                [
+                  "row",
+                  "worker"
+                ],
+                [
+                  "actor.id"
+                ]
+              ]
+            ]
+          ]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "Bin",
+            "set": {
+              "done": true,
+              "note": [
+                "input",
+                "note"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "Bin.done",
+          "Bin.note"
+        ],
+        "ensures": [
+          [
+            "row",
+            "done"
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "listBatches",
+        "sources": [
+          "orig"
+        ],
+        "roles": [
+          "manager",
+          "worker",
+          "reviewer"
+        ],
+        "entity": "Batch",
+        "where": [
+          "or",
+          [
+            "actor.hasRole",
+            "manager"
+          ],
+          [
+            "actor.hasRole",
+            "reviewer"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "worker"
+            ],
+            [
+              "actor.id"
+            ]
+          ]
+        ],
+        "fields": [
+          "_id",
+          "title"
+        ]
+      },
+      {
+        "id": "viewBins",
+        "sources": [
+          "orig"
+        ],
+        "roles": [
+          "manager",
+          "worker",
+          "reviewer"
+        ],
+        "entity": "Bin",
+        "where": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "batch"
+            ],
+            [
+              "input",
+              "batchId"
+            ]
+          ],
+          [
+            "exists",
+            "Batch",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "_id"
+                ],
+                [
+                  "row",
+                  "batch",
+                  1
+                ]
+              ],
+              [
+                "or",
+                [
+                  "actor.hasRole",
+                  "manager"
+                ],
+                [
+                  "actor.hasRole",
+                  "reviewer"
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "worker"
+                  ],
+                  [
+                    "actor.id"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "fields": [
+          "_id",
+          "batch",
+          "label",
+          "done"
+        ],
+        "input": [
+          {
+            "id": "batchId",
+            "type": "ref(Batch)",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "resolveBin",
+        "sources": [
+          "orig"
+        ],
+        "roles": [
+          "manager",
+          "worker",
+          "reviewer"
+        ],
+        "entity": "Bin",
+        "where": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "_id"
+            ],
+            [
+              "input",
+              "binId"
+            ]
+          ],
+          [
+            "exists",
+            "Batch",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "_id"
+                ],
+                [
+                  "row",
+                  "batch",
+                  1
+                ]
+              ],
+              [
+                "or",
+                [
+                  "actor.hasRole",
+                  "manager"
+                ],
+                [
+                  "actor.hasRole",
+                  "reviewer"
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "worker"
+                  ],
+                  [
+                    "actor.id"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "fields": [
+          "_id"
+        ],
+        "input": [
+          {
+            "id": "binId",
+            "type": "ref(Bin)",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "readMyNotes",
+        "sources": [
+          "orig"
+        ],
+        "roles": [
+          "reviewer"
+        ],
+        "entity": "Bin",
+        "where": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "batch"
+            ],
+            [
+              "input",
+              "batchId"
+            ]
+          ],
+          [
+            "row",
+            "done"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "reviewer"
+            ],
+            [
+              "actor.id"
+            ]
+          ],
+          [
+            "ne",
+            [
+              "row",
+              "note"
+            ],
+            null
+          ]
+        ],
+        "fields": [
+          "_id",
+          "note"
+        ],
+        "input": [
+          {
+            "id": "batchId",
+            "type": "ref(Batch)",
+            "required": true
+          }
+        ]
+      }
+    ],
+    "invariants": [],
+    "sources": [
+      {
+        "id": "orig",
+        "text": "库房要给几批样品逐格盘点。主管创建批次时指定盘点员和复核人，再加货格。盘点员只看和操作分给自己的批次，在所选批次给单个货格标为已盘点，可以附备注。已盘点的格子仍显示，不能重复盘点。复核人能看批次和货格，但只有该批指定的复核人能读备注；另一个同角色复核人看不到那条备注。用账户编号指定人，名字可以一样。"
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "firstBatch",
+        "sources": [
+          "orig"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "createBatch",
+            "input": {
+              "title": "甲批",
+              "worker": "worker-1",
+              "reviewer": "reviewer-1"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "createBatch",
+            "input": {
+              "title": "乙批",
+              "worker": "worker-1",
+              "reviewer": "reviewer-2"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "createBatch",
+            "input": {
+              "title": "丙批",
+              "worker": "worker-2",
+              "reviewer": "reviewer-2"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 3
+            }
+          },
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "addBin",
+            "input": {
+              "batchId": 1,
+              "label": "A-01"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "addBin",
+            "input": {
+              "batchId": 1,
+              "label": "A-02"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "addBin",
+            "input": {
+              "batchId": 2,
+              "label": "A-01"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "addBin",
+            "input": {
+              "batchId": 3,
+              "label": "A-01"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 3
+            }
+          },
+          {
+            "actor": {
+              "id": "worker-1",
+              "roles": [
+                "worker"
+              ]
+            },
+            "query": "viewBins",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batch": 1,
+                  "label": "A-01",
+                  "done": false
+                },
+                {
+                  "_id": 2,
+                  "batch": 1,
+                  "label": "A-02",
+                  "done": false
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "worker-1",
+              "roles": [
+                "worker"
+              ]
+            },
+            "command": "countBin",
+            "input": {
+              "batchId": 1,
+              "binId": 1,
+              "note": "封口朝上"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": []
+  },
+  "extern": {},
+  "html": "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>样品盘点</title>\n</head>\n<body>\n<main class=\"stack\">\n  <h1>样品盘点</h1>\n  <section id=\"create\" data-aisep-command=\"createBatch\" hidden>\n    <label for=\"title\">批次名称</label>\n    <input id=\"title\" name=\"title\" data-aisep-input=\"title\">\n    <label for=\"worker\">盘点员账户</label>\n    <input id=\"worker\" name=\"worker\" data-aisep-input=\"worker\">\n    <label for=\"reviewer\">复核人账户</label>\n    <input id=\"reviewer\" name=\"reviewer\" data-aisep-input=\"reviewer\">\n    <button type=\"button\" id=\"create-button\">创建批次</button>\n  </section>\n  <label for=\"batch\">批次</label>\n  <select id=\"batch\"></select>\n  <section id=\"add\" data-aisep-command=\"addBin\" hidden>\n    <label for=\"label\">货格编号</label>\n    <input id=\"label\" name=\"label\" data-aisep-input=\"label\">\n    <button type=\"button\" id=\"add-button\">添加货格</button>\n  </section>\n  <section id=\"bins\" aria-label=\"批次货格\"></section>\n  <p role=\"status\" id=\"status\"></p>\n</main>\n<script>\n  const get = id => document.getElementById(id);\n  const picker = get('batch');\n  const bins = get('bins');\n  const feedback = get('status');\n  let capabilities;\n  let loading = 0;\n  let busy = false;\n  const command = id => capabilities?.commands.find(item => item.id === id);\n  const query = id => capabilities?.queries.some(item => item.id === id);\n  const allowed = (id, key) => command(id)?.ids?.includes(key) === true;\n  const failRead = () => { feedback.textContent = '读回未完成，请重新载入。'; };\n  function node(tag, value) {\n    const element = document.createElement(tag);\n    if (value !== undefined) element.textContent = value;\n    return element;\n  }\n  function mark(element, entity, id) {\n    element.dataset.aisepEntity = entity;\n    element.dataset.aisepId = id;\n    return element;\n  }\n  async function detail(request = ++loading) {\n    bins.replaceChildren();\n    bins.dataset.batch = '';\n    const batchId = Number(picker.value);\n    get('add').hidden = !allowed('addBin', batchId);\n    if (!batchId) return;\n    const [{ rows }, notes] = await Promise.all([aisep.query('viewBins', { batchId }),\n      query('readMyNotes') ? aisep.query('readMyNotes', { batchId }).then(result => result.rows) : []]);\n    if (request !== loading) return;\n    const heading = mark(node('h2', picker.selectedOptions[0].textContent), 'Batch', batchId);\n    heading.dataset.aisepField = 'title';\n    bins.append(heading);\n    for (const bin of rows) {\n      const item = mark(node('article'), 'Bin', bin._id);\n      const title = node('h3', bin.label);\n      title.dataset.aisepField = 'label';\n      item.append(title, node('p', bin.done ? '已盘点' : '待盘点'));\n      const note = notes.find(entry => entry._id === bin._id);\n      if (note) {\n        const content = node('p', note.note);\n        content.dataset.aisepField = 'note';\n        item.append(content);\n      }\n      if (allowed('countBin', bin._id)) {\n        const action = node('div');\n        action.dataset.aisepCommand = 'countBin';\n        const caption = node('label', '备注');\n        const text = node('input');\n        text.name = 'note';\n        text.dataset.aisepInput = 'note';\n        caption.append(text);\n        const send = node('button', '标为已盘点');\n        send.type = 'button';\n        send.addEventListener('click', () => run('countBin', { batchId, binId: bin._id, ...(text.value && { note: text.value }) }, '已盘点'));\n        action.append(caption, send);\n        item.append(action);\n      }\n      bins.append(item);\n    }\n    bins.dataset.batch = batchId;\n  }\n  async function load() {\n    const request = ++loading;\n    const old = picker.value;\n    capabilities = await aisep.caps();\n    const batches = (await aisep.query('listBatches')).rows;\n    if (request !== loading) return;\n    get('create').hidden = !command('createBatch');\n    picker.replaceChildren(...batches.map(row => new Option(row.title, row._id)));\n    if (batches.some(row => String(row._id) === old)) picker.value = old;\n    await detail(request);\n  }\n  async function run(id, data, confirmation, fields = []) {\n    if (busy) return;\n    busy = true;\n    try {\n      try { await aisep.command(id, data); }\n      catch (error) {\n        feedback.textContent = ['GUARD', 'TARGET'].includes(error.code)\n          ? '记录当前无法操作，请查看最新状态。' : '提交未完成，请检查输入后重试。';\n        return;\n      }\n      for (const field of fields) get(field).value = '';\n      feedback.textContent = confirmation;\n      try { await load(); } catch { failRead(); }\n    } finally { busy = false; }\n  }\n  picker.addEventListener('change', () => detail().catch(failRead));\n  get('create-button').addEventListener('click', () => {\n    const fields = ['title', 'worker', 'reviewer'];\n    run('createBatch', Object.fromEntries(fields.map(field => [field, get(field).value])), '批次已创建', fields);\n  });\n  get('add-button').addEventListener('click', () => run('addBin', { batchId: Number(picker.value), label: get('label').value }, '货格已添加', ['label']));\n  load().catch(failRead);\n</script>\n</body>\n</html>",
+  "verification": {
+    "sources": [
+      {
+        "id": "s1",
+        "text": "库房要给几批样品逐格盘点。主管创建批次时指定盘点员和复核人，再加货格。盘点员只看和操作分给自己的批次，在所选批次给单个货格标为已盘点，可以附备注。已盘点的格子仍显示，不能重复盘点。复核人能看批次和货格，但只有该批指定的复核人能读备注；另一个同角色复核人看不到那条备注。用账户编号指定人，名字可以一样。"
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "verifyBatchAndRecipient",
+        "sources": [
+          "s1"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "createBatch",
+            "input": {
+              "title": "甲批",
+              "worker": "worker-1",
+              "reviewer": "reviewer-1"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "createBatch",
+            "input": {
+              "title": "乙批",
+              "worker": "worker-1",
+              "reviewer": "reviewer-2"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "createBatch",
+            "input": {
+              "title": "丙批",
+              "worker": "worker-2",
+              "reviewer": "reviewer-2"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 3
+            }
+          },
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "addBin",
+            "input": {
+              "batchId": 1,
+              "label": "A-01"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "addBin",
+            "input": {
+              "batchId": 1,
+              "label": "A-02"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "addBin",
+            "input": {
+              "batchId": 2,
+              "label": "A-01"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "manager-1",
+              "roles": [
+                "manager"
+              ]
+            },
+            "command": "addBin",
+            "input": {
+              "batchId": 3,
+              "label": "A-01"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 3
+            }
+          },
+          {
+            "actor": {
+              "id": "worker-1",
+              "roles": [
+                "worker"
+              ]
+            },
+            "query": "viewBins",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batch": 1,
+                  "label": "A-01",
+                  "done": false
+                },
+                {
+                  "_id": 2,
+                  "batch": 1,
+                  "label": "A-02",
+                  "done": false
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "worker-1",
+              "roles": [
+                "worker"
+              ]
+            },
+            "command": "countBin",
+            "input": {
+              "batchId": 1,
+              "binId": 1,
+              "note": "封口朝上"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "worker-1",
+              "roles": [
+                "worker"
+              ]
+            },
+            "query": "viewBins",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batch": 1,
+                  "label": "A-01",
+                  "done": true
+                },
+                {
+                  "_id": 2,
+                  "batch": 1,
+                  "label": "A-02",
+                  "done": false
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "worker-1",
+              "roles": [
+                "worker"
+              ]
+            },
+            "command": "countBin",
+            "input": {
+              "batchId": 1,
+              "binId": 1,
+              "note": "重复修改"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "countBin"
+            }
+          },
+          {
+            "actor": {
+              "id": "worker-1",
+              "roles": [
+                "worker"
+              ]
+            },
+            "command": "countBin",
+            "input": {
+              "batchId": 1,
+              "binId": 3,
+              "note": "错批次"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "countBin"
+            }
+          },
+          {
+            "actor": {
+              "id": "worker-1",
+              "roles": [
+                "worker"
+              ]
+            },
+            "query": "viewBins",
+            "input": {
+              "batchId": 3
+            },
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "worker-1",
+              "roles": [
+                "worker"
+              ]
+            },
+            "query": "resolveBin",
+            "input": {
+              "binId": 4
+            },
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "worker-1",
+              "roles": [
+                "worker"
+              ]
+            },
+            "command": "countBin",
+            "input": {
+              "batchId": 3,
+              "binId": 4,
+              "note": "他人批次"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "countBin"
+            }
+          },
+          {
+            "actor": {
+              "id": "reviewer-1",
+              "roles": [
+                "reviewer"
+              ]
+            },
+            "query": "readMyNotes",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "note": "封口朝上"
+                }
+              ]
+            },
+            "id": 1
+          },
+          {
+            "actor": {
+              "id": "reviewer-2",
+              "roles": [
+                "reviewer"
+              ]
+            },
+            "query": "readMyNotes",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": []
+            },
+            "id": 1
+          },
+          {
+            "actor": {
+              "id": "reviewer-2",
+              "roles": [
+                "reviewer"
+              ]
+            },
+            "query": "viewBins",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batch": 1,
+                  "label": "A-01",
+                  "done": true
+                }
+              ]
+            },
+            "id": 1
+          },
+          {
+            "actor": {
+              "id": "worker-1",
+              "roles": [
+                "worker"
+              ]
+            },
+            "query": "viewBins",
+            "input": {
+              "batchId": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 3,
+                  "batch": 2,
+                  "label": "A-01",
+                  "done": false
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "worker-1",
+              "roles": [
+                "worker"
+              ]
+            },
+            "command": "countBin",
+            "input": {
+              "batchId": 2,
+              "binId": 3,
+              "note": "标贴完好"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 3
+            }
+          },
+          {
+            "actor": {
+              "id": "reviewer-2",
+              "roles": [
+                "reviewer"
+              ]
+            },
+            "query": "readMyNotes",
+            "input": {
+              "batchId": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 3,
+                  "note": "标贴完好"
+                }
+              ]
+            },
+            "id": 3
+          },
+          {
+            "actor": {
+              "id": "reviewer-1",
+              "roles": [
+                "reviewer"
+              ]
+            },
+            "query": "readMyNotes",
+            "input": {
+              "batchId": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": []
+            },
+            "id": 3
+          },
+          {
+            "actor": {
+              "id": "worker-2",
+              "roles": [
+                "worker"
+              ]
+            },
+            "query": "viewBins",
+            "input": {
+              "batchId": 3
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 4,
+                  "batch": 3,
+                  "label": "A-01",
+                  "done": false
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "now": "2026-01-01T00:00:00.000Z",
+    "aligned": true,
+    "passedIds": [
+      "verifyBatchAndRecipient"
+    ],
+    "disagreements": [],
+    "actions": [
+      {
+        "group": "commands",
+        "id": "createBatch",
+        "role": "manager",
+        "success": 3,
+        "denied": 0,
+        "unchanged": 0
+      },
+      {
+        "group": "commands",
+        "id": "addBin",
+        "role": "manager",
+        "success": 4,
+        "denied": 0,
+        "unchanged": 0
+      },
+      {
+        "group": "queries",
+        "id": "viewBins",
+        "role": "worker",
+        "visible": 4,
+        "empty": 1,
+        "denied": 0
+      },
+      {
+        "group": "commands",
+        "id": "countBin",
+        "role": "worker",
+        "success": 2,
+        "denied": 3,
+        "unchanged": 3
+      },
+      {
+        "group": "queries",
+        "id": "resolveBin",
+        "role": "worker",
+        "visible": 0,
+        "empty": 1,
+        "denied": 0
+      },
+      {
+        "group": "queries",
+        "id": "readMyNotes",
+        "role": "reviewer",
+        "visible": 2,
+        "empty": 2,
+        "denied": 0,
+        "separateReaders": true
+      },
+      {
+        "group": "queries",
+        "id": "viewBins",
+        "role": "reviewer",
+        "visible": 1,
+        "empty": 0,
+        "denied": 0
+      }
+    ]
+  }
+}

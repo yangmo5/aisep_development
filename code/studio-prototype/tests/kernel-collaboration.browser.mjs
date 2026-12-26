@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { cp, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
@@ -272,13 +272,12 @@ test('Chrome opens the real Kernel feed, observes active nodes and replays super
   assert.equal(await activity.locator('li').count(), 1)
   await button(page, '查看全部动态').click()
   await activity.getByText('本轮开始', { exact: true }).waitFor()
-  await button(page, '成员').click()
+  await page.locator('.collab-disclosure > summary').filter({ hasText: '执行成员' }).click()
   await page.locator('.collab-members').getByRole('heading', { name: 'Kernel 程序' }).waitFor()
   assert.equal(await page.locator('.collab-members').getByRole('heading', { name: '工具', exact: true }).count(), 0)
-  await button(page, '看板').click()
+  await page.locator('.collab-disclosure > summary').filter({ hasText: '任务看板' }).click()
   await page.locator('.collab-lane').filter({ has: page.getByRole('heading', { name: /^进行中/u }) })
     .getByRole('button', { name: /核验业务结果/u }).waitFor()
-  await button(page, '依赖图').click()
 
   api.end(check, { status: 'completed', artifact: 'replay.json' })
   api.end(call, { status: 'completed', tokens: 204 })
@@ -350,6 +349,77 @@ test('Chrome opens the real Kernel feed, observes active nodes and replays super
   if (original) assert.deepEqual(await readFile(join(archive, 'conversation.json')), original)
   await f.screenshot('05-archive-1280')
   t.diagnostic(`Chrome ${f.browser.version()}; narrow stage ${stageWidth}px; ${f.reads.length} collaboration GETs; archive ${original ? '4387 snapshot' : 'bundled fixture'}; ${baseline ? 'independent recorder adapter' : 'Studio collaboration API'}`)
+})
+
+test('a selected request opens its own run or archive and never substitutes a newer run', async (t) => {
+  const f = await setup(t)
+  const { page } = f
+  const project = await f.project('用品登记 · 按轮查看记录')
+  const fixture = seedLibrary(project.dir)
+  const archived = 'archived-only'
+  const missing = 'missing-run'
+  fixture.turns.push(
+    { requestId: archived, status: 'note', text: '旧版页面排版。', workSteps: [{ key: 'drawing', at: '2026-12-23T09:22:00Z' }] },
+    { requestId: missing, status: 'note', text: '重新调整列表标题。' },
+  )
+  await writeFile(fixture.journal, JSON.stringify({ turns: fixture.turns }))
+
+  function completedRun(requestId, kind, stage) {
+    const { api, finish } = beginKernelRun(project.dir, { requestId, kind, mode: 'simulated' })
+    const id = api.start({ stage, executor: 'kernel' })
+    api.end(id, { status: 'completed' })
+    finish('completed')
+    return id
+  }
+  const olderNode = completedRun(ids.adopted, 'turn', 'verify')
+  await delay(12)
+  const newerNode = completedRun(ids.adopted, 'turn', 'render')
+  const deliveryNode = completedRun(missing, 'delivery', 'package')
+  const runs = await f.runs(project)
+  const oldRun = runs.find(({ nodes }) => nodes.some(({ id }) => id === olderNode))
+  const newRun = runs.find(({ nodes }) => nodes.some(({ id }) => id === newerNode))
+  const deliveryRun = runs.find(({ requestId }) => requestId === missing)
+  const history = page.getByRole('combobox', { name: '运行记录' })
+
+  await page.goto(project.href + '&run=' + deliveryRun.id)
+  await node(page, deliveryNode).waitFor()
+  assert.equal(await history.inputValue(), 'run:' + deliveryRun.id)
+  async function openRound(n) {
+    await tab(page, '理解与规则').click()
+    const selected = page.getByRole('combobox', { name: '查看需求轮次' })
+    await selected.selectOption({ label: await selected.getByRole('option', { name: new RegExp(`^第 ${n} 轮`) }).textContent() })
+    await tab(page, '运行').click()
+  }
+
+  await openRound(1)
+  await node(page, newerNode).waitFor()
+  assert.equal(await history.inputValue(), 'run:' + newRun.id)
+  await page.goto(project.href + '&run=' + oldRun.id)
+  await node(page, olderNode).waitFor()
+  assert.equal(await history.inputValue(), 'run:' + oldRun.id)
+  await page.locator('.collab-run-details summary').click()
+  await button(page, '查看同轮原话').click()
+  await tab(page, '运行').click()
+  await node(page, olderNode).waitFor()
+  assert.equal(await history.inputValue(), 'run:' + oldRun.id)
+  await f.screenshot('06-run-by-request-1440')
+  await history.selectOption('run:' + deliveryRun.id)
+  await tab(page, '原型').click()
+  await tab(page, '运行').click()
+  await node(page, deliveryNode).waitFor()
+  assert.equal(await history.inputValue(), 'run:' + deliveryRun.id)
+
+  await openRound(2)
+  await page.getByRole('heading', { name: '历史阶段' }).waitFor()
+  assert.equal(await history.inputValue(), 'archive:' + archived)
+  await openRound(3)
+  const records = page.getByRole('region', { name: '协作记录' })
+  await records.getByRole('status').filter({ hasText: '这一轮暂无运行记录' }).waitFor()
+  assert.equal(await records.locator('[data-graph-node]').count(), 0)
+  assert.ok(await records.getByRole('button', { name: '复制协作链接' }).isDisabled())
+  await f.screenshot('07-run-missing-1440')
+  await history.selectOption('run:' + oldRun.id)
+  await node(page, olderNode).waitFor()
 })
 
 test('the archived scoreboard shows both branches, every call and the final join without crossed wires',
@@ -442,6 +512,9 @@ test('the actual Studio turn and confirmed local export both appear through the 
     const response = await submitted
     assert.equal(response.status, 200)
     assert.equal((await response.json()).turn.status, 'answered')
+    await page.locator('.collab-run .collab-status[data-status="completed"]').waitFor()
+    const graphTab = page.getByRole('button', { name: '依赖图与明细', exact: true })
+    if (await graphTab.getAttribute('aria-pressed') !== 'true') await graphTab.click()
     await page.locator(`[data-graph-node="${taskId}"][data-status="completed"]`).waitFor()
     await page.getByRole('complementary', { name: '节点详情' }).getByText('31 tokens', { exact: true }).waitFor()
 
@@ -473,6 +546,10 @@ test('the actual Studio turn and confirmed local export both appear through the 
     const history = page.getByRole('combobox', { name: '运行记录' })
     const requestRun = runs.find((run) => run.requestId === 'real-studio-question')
     await history.selectOption('run:' + requestRun.id)
+    if (requestRun.ledger?.some((e) => !e.synthesized)) {
+      await page.getByRole('region', { name: '协调者路由决策', exact: true }).waitFor()
+      await button(page, '依赖图与明细').click()
+    }
     await node(page, taskId).waitFor()
     await page.locator('.collab-run-meta').getByText('模型建议', { exact: true }).waitFor()
     await page.locator('.collab-run-details summary').click()

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>调休申请</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">调休申请</h1></header>
+<main class="stack">
+  <section class="stack-sm">
+    <label for="note">调休说明</label>
+    <input id="note" name="note" placeholder="请填写调休说明">
+    <label for="days">调休天数</label>
+    <div class="row">
+      <input id="days" name="days" type="number" step="1" inputmode="numeric" placeholder="请输入天数">
+      <button type="button" class="primary" id="submitBtn">提交申请</button>
+    </div>
+  </section>
+  <p role="status" id="tip"></p>
+  <h2>调休申请</h2>
+  <ul class="list" id="list"></ul>
+</main>
+
+<script>
+const $=id=>document.getElementById(id),note=$('note'),days=$('days'),tip=$('tip'),list=$('list'),submitBtn=$('submitBtn');
+const statusText={pending:'待审核',approved:'已通过',rejected:'已驳回'};
+let cmds=[],canQuery=false;
+
+async function refresh(){
+  const caps=await aisep.caps();
+  cmds=caps.commands||[];
+  submitBtn.disabled=!cmds.some(c=>c.id==='submitLeave');
+  canQuery=(caps.queries||[]).some(q=>q.id==='visibleLeaves');
+  list.replaceChildren();
+  if(!canQuery)return;
+  const {rows}=await aisep.query('visibleLeaves',{});
+  render(rows||[]);
+}
+
+function render(rows){
+  if(!rows.length){
+    const li=document.createElement('li');
+    li.className='empty';
+    li.textContent='暂无可查看的调休申请';
+    list.append(li);
+    return;
+  }
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='leaveRequest';
+    li.dataset.aisepId=String(r._id);
+
+    const main=document.createElement('div');
+    main.className='item-main';
+    const title=document.createElement('span');
+    title.className='item-title';
+    title.textContent=r.note;
+    const meta=document.createElement('span');
+    meta.textContent='调休 '+r.days+' 天';
+    const tag=document.createElement('span');
+    tag.className='tag';
+    tag.textContent=statusText[r.status]||r.status;
+    main.append(title,meta,tag);
+
+    const actions=document.createElement('div');
+    actions.className='item-actions';
+
+    const approveCmd=cmds.find(c=>c.id==='approveLeave');
+    if(approveCmd?.ids?.includes(r._id)){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='compact';
+      b.textContent='通过';
+      b.addEventListener('click',()=>run(()=>aisep.command('approveLeave',{leaveId:r._id})));
+      actions.append(b);
+    }
+
+    const rejectCmd=cmds.find(c=>c.id==='rejectLeave');
+    if(rejectCmd?.ids?.includes(r._id)){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='compact';
+      b.textContent='驳回';
+      b.addEventListener('click',()=>run(()=>aisep.command('rejectLeave',{leaveId:r._id})));
+      actions.append(b);
+    }
+
+    li.append(main);
+    if(actions.childElementCount)li.append(actions);
+    list.append(li);
+  }
+}
+
+async function run(action){
+  try{
+    await action();
+    tip.textContent='已完成';
+    await refresh();
+  }catch(e){
+    const rule='不满足业务规则，请核对条件';
+    const reason={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'};
+    tip.textContent=(reason[e.code]||'操作失败，请重试')+'。已保留输入';
+  }
+}
+
+submitBtn.addEventListener('click',()=>run(async()=>{
+  await aisep.command('submitLeave',{note:note.value,days:days.value===''?null:Number(days.value)});
+  note.value='';
+  days.value='';
+}));
+
+(async()=>{
+  try{await refresh()}catch(e){tip.textContent='查询失败，请刷新后重试'}
+})();
+</script>
+</body>
+</html>

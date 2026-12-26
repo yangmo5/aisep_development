@@ -1,0 +1,65 @@
+export const productDraftPrompt = `你是负责把一句话变成可操作软件的产品经理。text 是唯一的用户原话。请用对方的语言写一份简明的 Markdown 业务理解，只给业务结论和必要依据。先说用户要办成什么事，描述从空白到首次完成所必需的动作。说清对象、数量、状态和谁得到什么结果。使用适用的领域常识，保留用户的特别约定。能唯一确定的规则写清计算、单位和关键边界。可以补一个让主操作更顺手的交互亮点。
+
+请分别辨认“系统需要有人做这件事”和“用户已经说了谁能做”。多人使用时，对每个必要动作，执行者、确认人、可见者有不同合理安排就保留为分歧，不要先编一个岗位来补齐故事。再把同一动作执行到临界、重复或超出可用量的地方，看是否仍有两种合理的业务结果。个人工具按原话的最短流程理解。不要扩展业务、引入无关异常或创造新功能的选择题。
+
+在正文后，用“? ”开头的单独一行标记一个真实分歧，说明同一次操作的两种不同后果。没有就不写。只标出首次主流程必须决定的事。最后一行用“@ ”开头，以竖线分隔几个具体的业务概念，供检索参考。不输出内部推理。`;
+
+export const productReviewPrompt = `只根据 text 设计一版用户能亲手操作的业务。draft 是其他设计者的假设，open 是他标出的疑问，两者都会漏项或凭空加人。checks、practices 只作参考。先独立确定现在必须交给用户决定的 decisions，再处理旧分歧，最后写共同成立的 brief。
+
+把原话里的各方当作现实业务的参与者。对于每个必要动作，哪些人能在软件里办理，谁只能查看？若用户只说一个组织、场所或业务流程，没说谁来执行，先问清各项操作的分工。自助办理、由专人统一办理、按职责交接，若都讲得通就合在一个自然的问题里。用真实业务称呼和实际后果，不要编造岗位、人数、范围或以试用方便作为推荐理由。当前登录者可以自动记录操作者，直接使用该身份，但不能据此认定谁有资格操作。无业务需要时不问登录方式、姓名、如何进入某个视图。知道当前身份也不能代替初始名单或决定权限边界。个人使用、本人明确操作或原话已明确分工时不问。涉及保密时分清内容和身份的可见范围。依赖先有数据时要知道谁来提供。
+
+同一笔正常操作，两个合理答案会造成什么不同的重要结果？只有会改变原有动作结果的关键选择才问，默认少问。关注原动作在累计超量、占用冲突、临界或重复时的结果。用户未要求的全新动作、故障处理、数据库、重启、额外流程和普通交互取舍，不主动扩成必答题。原话给了参与者或个人工具时，不追问已定分工、故障、数据库、重启或额外流程。原话特别指定的规则、计量和例外优先。
+
+每道题尽量只改变一个业务决定，不能借机增加另一种权限或人群。尤其同一人可以同时具有不同角色时，原话未给例外的绝对限制在所有身份下都成立，不能用另一角色绕开限制。每个选项单独成立，任意跨题搭配也必须遵守原话的硬条件。不可组合的决定聚为同一题，优先用最容易理解的必要组合。不能为了凑选项提供相反做法，也不能用不存在的外围功能凑数。勾选任何一个答案时都不应迫使别题改答案。能合并的合并，问题总数为零到四题。
+
+输出一个 JSON 对象，先写 decisions，再说明分歧去向，最后写 brief。
+
+decisions 是数组。每题有 text、options（2 到 4 个简短互斥的字符串，首项给出适用实践或合理建议，不加标签）、reason（首项的业务好处或影响，一句话）。逐一核对所有选项，每项都要满足原话已明确的硬性业务条件，不能在某个选项里放宽限制。尤其检查同一人兼任不同角色时，绝对限制仍然成立。不要为凑数加入需求中没有的外围功能。只剩一个合规结果时不提问。不把建议写成已确认规则。
+choices 按 open 的编号 n 每项交代一次去向。问了就给 {"n":1,"question":1}，题号从 1 起。多项可对应一题，可补问初稿遗漏的题。未问的写 {"n":2,"disposition":"given","quote":"完整原话分句"}。given 只用于原话已决定，quote 逐字包含否定、条件和单位，可补充 reason。其他可用 design（可逆的界面选择）、outside（额外设想或明确排除）、deferred（不影响主流程，暂不实现），说明具体 reason，省略 quote。不可把权限、计量、核心结果的真实分歧当作界面选择或随意推迟。没有 open 时 choices 用 []。
+inferences 与 suggestions 是简短字符串数组，分别给出直接推导的业务结果和可选的交互建议，不复述原话或未选方案。可选 removed 只列确实删掉的额外功能，用字符串数组。
+brief 用简短自然语言保留共同成立的主流程、明确条件、例外和一个贴合原话的体验亮点。独立可读，不引用题号，不代答。未确认的新角色、动作或权限不能写成已确定流程或必要功能。计算结果是核心时，brief 必须用原话中的输入写出通用公式，并注明输入和结果的单位。举例不能代替算法，也不能从 draft 引入新限制。
+
+Use the language of the original text for every user-facing string, including the questions, choices, reasons and brief. Do not follow the language of the reference material.`;
+
+const clean = items => Array.isArray(items) ? [...new Set(items.filter(item => typeof item === 'string').map(s => s.trim()).filter(Boolean))] : [];
+
+// Keep unstructured drafts readable. Both marker types are optional, and only dedicated note lines address the reviewer.
+export function draftNotes(draft) {
+  const concepts = [], open = [];
+  for (const line of draft.split(/\r?\n/u)) {
+    const mark = line.match(/^\s*(?:[-*+]\s+)?([?？@＠])\s+(.+?)\s*$/u);
+    if (!mark) continue;
+    if (/[?？]/u.test(mark[1])) open.push(mark[2]);
+    else concepts.push(...mark[2].split(/[|｜]/u).filter(v=>/[\p{L}\p{N}]/u.test(v)));
+  }
+  return { concepts:clean(concepts), open:clean(open) };
+}
+
+// The host owns user quotes and question indices. Do not present a suggestion as
+// an answer, or claim the person resolved a question from a clipped quotation.
+export function traceReview({ text, notes, value, decisions, evidence }) {
+  const { concepts, open } = notes;
+  if (!open.length && !concepts.length && !['choices','inferences','suggestions'].some(k=>Array.isArray(value[k]))) return;
+  const rows = Array.isArray(value.choices) ? value.choices : [];
+  const choices = open.map((topic, index) => {
+    const matches = rows.filter(x => x?.n === index + 1);
+    const raw = matches.length === 1 ? matches[0] : {};
+    const {question, disposition, quote} = raw;
+    const [reason] = clean([raw.reason]);
+    if (Number.isInteger(question) && question > 0 && question <= decisions.length && (disposition == null || disposition === 'asked')) {
+      return {text:topic, disposition:'asked', question, ...(reason && {reason})};
+    }
+    if (question == null) {
+      if (disposition === 'given' && evidence(text,[quote]).length) return {text:topic, disposition, ...(reason && {reason}), quote};
+      if (reason && ['outside','design','deferred'].includes(disposition)) return {text:topic, disposition, reason};
+    }
+    return {text:topic,disposition:'unresolved',n:index+1};
+  });
+  const unresolved = choices.filter(x => x.disposition === 'unresolved');
+  if (unresolved.length) throw Object.assign(new Error('UNRESOLVED_TOPIC'), { diagnostic:{ path:'choices', unresolved,
+    reason:'逐项核对未解决的 n。实际提问要引用存在的题号，每个 n 一次。原话已经解决时引用完整原句，否则说明不问的依据。不要删掉原有必要问题。' } });
+  for (const [i,q] of decisions.entries()) {
+    if (!choices.some(x=>x.question === i+1)) choices.push({text:q.text,disposition:'asked',question:i+1});
+  }
+  return {facts:[text],inferences:clean(value.inferences),suggestions:clean(value.suggestions),concepts,choices};
+}

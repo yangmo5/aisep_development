@@ -1,0 +1,663 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["player", "admin"],
+    "sources": [
+      {
+        "id": "request",
+        "text": "做个羽毛球馆场地预订登记：角色有球友和管理员。馆里只有一号场和二号场两块场地，每块场地状态为有效的预订总人数上限都是 6 人，两块场地互不影响。球友提交预订时填写场地名称（只能是一号场或二号场）和同行人数（整数，1 到 4 人），不超过该场地剩余名额即可成功，初始状态为有效；超过剩余名额则拒绝。球友只能查看和取消自己的有效预订（取消后状态变为已取消，名额立即释放；已取消的不能重复取消），管理员能查看全部预订记录但不能代订或代取消。"
+      },
+      {
+        "id": "answer",
+        "text": "角色有球友和管理员。只有一号场和二号场两块场地，各自有效预订总人数上限为 6 人且互不影响。球友填场地名称和同行人数（1 到 4 整数）预订，超剩余名额拒绝，初始有效。球友只看和取消自己的有效预订，取消后状态已取消并释放名额，不能重复取消。管理员看全部但不能代订或代取消。"
+      },
+      {
+        "id": "change",
+        "text": "每块场地的有效预订总人数上限从 6 人提高到 8 人，单次预订 1 到 4 人不变，之前已预订和已取消的记录都保留原状。"
+      }
+    ],
+    "entities": [
+      {
+        "id": "reservation",
+        "fields": [
+          {
+            "id": "courtName",
+            "type": "enum",
+            "values": ["一号场", "二号场"],
+            "required": true
+          },
+          {
+            "id": "headcount",
+            "type": "integer",
+            "required": true,
+            "min": 1,
+            "max": 4
+          },
+          {
+            "id": "status",
+            "type": "enum",
+            "values": ["有效", "已取消"],
+            "required": true,
+            "default": "有效"
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "reserve",
+        "sources": ["request", "answer", "change"],
+        "roles": ["player"],
+        "input": [
+          {
+            "id": "courtName",
+            "type": "enum",
+            "values": ["一号场", "二号场"],
+            "required": true
+          },
+          {
+            "id": "headcount",
+            "type": "integer",
+            "required": true,
+            "min": 1,
+            "max": 4
+          }
+        ],
+        "guard": [
+          "lte",
+          [
+            "add",
+            [
+              "sum",
+              "reservation",
+              [
+                "and",
+                ["eq", ["row", "courtName"], ["input", "courtName"]],
+                ["eq", ["row", "status"], "有效"]
+              ],
+              ["row", "headcount"]
+            ],
+            ["input", "headcount"]
+          ],
+          8
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "reservation",
+            "set": {
+              "courtName": ["input", "courtName"],
+              "headcount": ["input", "headcount"],
+              "status": "有效"
+            }
+          }
+        ],
+        "modifies": [
+          "reservation.courtName",
+          "reservation.headcount",
+          "reservation.status"
+        ],
+        "ensures": [
+          ["eq", ["row", "status"], "有效"],
+          ["eq", ["row", "_createdBy"], ["actor.id"]]
+        ]
+      },
+      {
+        "id": "cancel",
+        "sources": ["request", "answer"],
+        "roles": ["player"],
+        "input": [
+          {
+            "id": "reservationId",
+            "type": "ref(reservation)",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "reservation",
+          "by": "reservationId"
+        },
+        "guard": [
+          "and",
+          ["eq", ["row", "_createdBy"], ["actor.id"]],
+          ["eq", ["row", "status"], "有效"]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "reservation",
+            "set": {
+              "status": "已取消"
+            }
+          }
+        ],
+        "modifies": ["reservation.status"],
+        "ensures": [
+          ["eq", ["row", "status"], "已取消"]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "myActiveReservations",
+        "sources": ["request", "answer"],
+        "roles": ["player"],
+        "entity": "reservation",
+        "where": [
+          "and",
+          ["eq", ["row", "_createdBy"], ["actor.id"]],
+          ["eq", ["row", "status"], "有效"]
+        ],
+        "fields": ["_id", "courtName", "headcount", "status", "_createdBy"],
+        "order": [
+          {
+            "field": "_id",
+            "direction": "asc"
+          }
+        ]
+      },
+      {
+        "id": "allReservations",
+        "sources": ["request", "answer"],
+        "roles": ["admin"],
+        "entity": "reservation",
+        "where": true,
+        "fields": ["_id", "courtName", "headcount", "status", "_createdBy"],
+        "order": [
+          {
+            "field": "_id",
+            "direction": "asc"
+          }
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "capacity",
+        "sources": ["request", "answer", "change"],
+        "check": [
+          "and",
+          [
+            "lte",
+            [
+              "sum",
+              "reservation",
+              [
+                "and",
+                ["eq", ["row", "courtName"], "一号场"],
+                ["eq", ["row", "status"], "有效"]
+              ],
+              ["row", "headcount"]
+            ],
+            8
+          ],
+          [
+            "lte",
+            [
+              "sum",
+              "reservation",
+              [
+                "and",
+                ["eq", ["row", "courtName"], "二号场"],
+                ["eq", ["row", "status"], "有效"]
+              ],
+              ["row", "headcount"]
+            ],
+            8
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "bookingCapacity",
+        "sources": ["request", "answer", "change"],
+        "initial": {
+          "reservation": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T09:00:00Z",
+              "_createdBy": "p1",
+              "courtName": "一号场",
+              "headcount": 4,
+              "status": "有效"
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T09:05:00Z",
+              "_createdBy": "p2",
+              "courtName": "一号场",
+              "headcount": 2,
+              "status": "有效"
+            },
+            {
+              "_id": 3,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T09:10:00Z",
+              "_createdBy": "p1",
+              "courtName": "一号场",
+              "headcount": 3,
+              "status": "已取消"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {
+              "id": "p1",
+              "roles": ["player"]
+            },
+            "query": "myActiveReservations",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "courtName": "一号场",
+                  "headcount": 4,
+                  "status": "有效",
+                  "_createdBy": "p1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "p1",
+              "roles": ["player"]
+            },
+            "command": "reserve",
+            "input": {
+              "courtName": "一号场",
+              "headcount": 2
+            },
+            "expect": {
+              "status": "ok",
+              "id": 4
+            }
+          },
+          {
+            "actor": {
+              "id": "p2",
+              "roles": ["player"]
+            },
+            "command": "reserve",
+            "input": {
+              "courtName": "一号场",
+              "headcount": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "reserve"
+            }
+          },
+          {
+            "actor": {
+              "id": "p1",
+              "roles": ["player"]
+            },
+            "command": "reserve",
+            "input": {
+              "courtName": "二号场",
+              "headcount": 4
+            },
+            "expect": {
+              "status": "ok",
+              "id": 5
+            }
+          },
+          {
+            "actor": {
+              "id": "p2",
+              "roles": ["player"]
+            },
+            "query": "myActiveReservations",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "courtName": "一号场",
+                  "headcount": 2,
+                  "status": "有效",
+                  "_createdBy": "p2"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": ["admin"]
+            },
+            "query": "allReservations",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "courtName": "一号场",
+                  "headcount": 4,
+                  "status": "有效",
+                  "_createdBy": "p1"
+                },
+                {
+                  "_id": 2,
+                  "courtName": "一号场",
+                  "headcount": 2,
+                  "status": "有效",
+                  "_createdBy": "p2"
+                },
+                {
+                  "_id": 3,
+                  "courtName": "一号场",
+                  "headcount": 3,
+                  "status": "已取消",
+                  "_createdBy": "p1"
+                },
+                {
+                  "_id": 4,
+                  "courtName": "一号场",
+                  "headcount": 2,
+                  "status": "有效",
+                  "_createdBy": "p1"
+                },
+                {
+                  "_id": 5,
+                  "courtName": "二号场",
+                  "headcount": 4,
+                  "status": "有效",
+                  "_createdBy": "p1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": ["admin"]
+            },
+            "command": "reserve",
+            "input": {
+              "courtName": "二号场",
+              "headcount": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "reserve"
+            }
+          }
+        ]
+      },
+      {
+        "id": "cancelRelease",
+        "sources": ["request", "answer"],
+        "initial": {
+          "reservation": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T09:00:00Z",
+              "_createdBy": "p1",
+              "courtName": "一号场",
+              "headcount": 3,
+              "status": "有效"
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T09:05:00Z",
+              "_createdBy": "p2",
+              "courtName": "二号场",
+              "headcount": 2,
+              "status": "有效"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {
+              "id": "p1",
+              "roles": ["player"]
+            },
+            "query": "myActiveReservations",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "courtName": "一号场",
+                  "headcount": 3,
+                  "status": "有效",
+                  "_createdBy": "p1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "p2",
+              "roles": ["player"]
+            },
+            "command": "cancel",
+            "input": {
+              "reservationId": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "cancel"
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": ["admin"]
+            },
+            "command": "cancel",
+            "input": {
+              "reservationId": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "cancel"
+            }
+          },
+          {
+            "actor": {
+              "id": "p1",
+              "roles": ["player"]
+            },
+            "command": "cancel",
+            "input": {
+              "reservationId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "p1",
+              "roles": ["player"]
+            },
+            "query": "myActiveReservations",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "p1",
+              "roles": ["player"]
+            },
+            "command": "cancel",
+            "input": {
+              "reservationId": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "cancel"
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": ["admin"]
+            },
+            "query": "allReservations",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "courtName": "一号场",
+                  "headcount": 3,
+                  "status": "已取消",
+                  "_createdBy": "p1"
+                },
+                {
+                  "_id": 2,
+                  "courtName": "二号场",
+                  "headcount": 2,
+                  "status": "有效",
+                  "_createdBy": "p2"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "p1",
+              "roles": ["player"]
+            },
+            "command": "reserve",
+            "input": {
+              "courtName": "一号场",
+              "headcount": 4
+            },
+            "expect": {
+              "status": "ok",
+              "id": 3
+            }
+          },
+          {
+            "actor": {
+              "id": "p2",
+              "roles": ["player"]
+            },
+            "query": "myActiveReservations",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "courtName": "二号场",
+                  "headcount": 2,
+                  "status": "有效",
+                  "_createdBy": "p2"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "inputValidation",
+        "sources": ["request", "answer", "change"],
+        "steps": [
+          {
+            "actor": {
+              "id": "p1",
+              "roles": ["player"]
+            },
+            "command": "reserve",
+            "input": {
+              "courtName": "三号场",
+              "headcount": 2
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "reserve"
+            }
+          },
+          {
+            "actor": {
+              "id": "p1",
+              "roles": ["player"]
+            },
+            "command": "reserve",
+            "input": {
+              "courtName": "一号场",
+              "headcount": 0
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "reserve"
+            }
+          },
+          {
+            "actor": {
+              "id": "p1",
+              "roles": ["player"]
+            },
+            "command": "reserve",
+            "input": {
+              "courtName": "二号场",
+              "headcount": 5
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "reserve"
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": []
+  },
+  "labels": {
+    "roles": {
+      "player": "球友",
+      "admin": "管理员"
+    },
+    "entities": {
+      "reservation": "场地预订"
+    },
+    "commands": {
+      "reserve": "提交预订",
+      "cancel": "取消预订"
+    },
+    "queries": {
+      "myActiveReservations": "我的有效预订",
+      "allReservations": "全部预订记录"
+    },
+    "fields": {
+      "reservation.courtName": "场地名称",
+      "reservation.headcount": "同行人数",
+      "reservation.status": "状态"
+    },
+    "inputs": {
+      "reserve.courtName": "场地名称",
+      "reserve.headcount": "同行人数",
+      "cancel.reservationId": "预订记录"
+    },
+    "values": {
+      "reservation.courtName.一号场": "一号场",
+      "reservation.courtName.二号场": "二号场",
+      "reservation.status.有效": "有效",
+      "reservation.status.已取消": "已取消"
+    }
+  }
+}

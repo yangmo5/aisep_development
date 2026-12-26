@@ -1,0 +1,95 @@
+{
+  "entities": {
+    "workout": {
+      "fields": {
+        "action": {"type": "text", "required": true},
+        "calories": {"type": "integer", "required": true, "min": 30},
+        "status": {"type": "enum", "values": ["normal", "revoked"], "default": "normal"}
+      }
+    }
+  },
+  "commands": {
+    "register": {
+      "roles": ["user"],
+      "input": {
+        "action": {"type": "text", "required": true},
+        "calories": {"type": "integer", "required": true, "min": 30}
+      },
+      "guard": "((input.action.length > 0) && (input.calories >= 30))",
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "workout",
+          "set": {
+            "action": "input.action",
+            "calories": "input.calories",
+            "status": "'normal'"
+          }
+        }
+      ],
+      "modifies": ["workout.action", "workout.calories", "workout.status"],
+      "ensures": [
+        "(row._createdBy === actor.id)",
+        "(row.status === 'normal')",
+        "(row.action === input.action)",
+        "(row.calories === input.calories)"
+      ]
+    }
+  },
+  "queries": {
+    "list": {
+      "roles": ["user"],
+      "entity": "workout",
+      "where": "(row._createdBy === actor.id)",
+      "fields": ["_id", "action", "calories", "status"],
+      "order": [{"field": "_id", "direction": "asc"}],
+      "input": {}
+    },
+    "myRecords": {
+      "roles": ["user"],
+      "entity": "workout",
+      "where": "(row._createdBy === actor.id)",
+      "fields": ["_id", "action", "calories", "status"],
+      "order": [{"field": "_id", "direction": "asc"}],
+      "input": {}
+    }
+  },
+  "scenarios": {
+    "cycle": {
+      "steps": [
+        {"actor": {"id": "a", "roles": ["user"]}, "command": "register", "input": {"action": "跑步", "calories": 300}, "expect": {"status": "ok", "id": 1}},
+        {"actor": {"id": "a", "roles": ["user"]}, "command": "register", "input": {"action": "游泳", "calories": 450}, "expect": {"status": "ok", "id": 2}},
+        {"actor": {"id": "b", "roles": ["user"]}, "command": "register", "input": {"action": "骑行", "calories": 200}, "expect": {"status": "ok", "id": 3}},
+        {"actor": {"id": "b", "roles": ["user"]}, "command": "revoke", "input": {"workoutId": 2}, "expect": {"status": "denied", "code": "TARGET", "ruleId": "revoke"}},
+        {"actor": {"id": "a", "roles": ["user"]}, "command": "revoke", "input": {"workoutId": 1}, "expect": {"status": "ok", "id": 1}},
+        {"actor": {"id": "a", "roles": ["user"]}, "command": "revoke", "input": {"workoutId": 1}, "expect": {"status": "denied", "code": "GUARD", "ruleId": "revoke"}},
+        {"actor": {"id": "a", "roles": ["user"]}, "query": "list", "expect": {"status": "ok", "rows": [{"_id": 1, "action": "跑步", "calories": 300, "status": "revoked"}, {"_id": 2, "action": "游泳", "calories": 450, "status": "normal"}]}},
+        {"actor": {"id": "a", "roles": ["user"]}, "query": "myRecords", "expect": {"status": "ok", "rows": [{"_id": 1, "action": "跑步", "calories": 300, "status": "revoked"}, {"_id": 2, "action": "游泳", "calories": 450, "status": "normal"}]}},
+        {"actor": {"id": "b", "roles": ["user"]}, "query": "list", "expect": {"status": "ok", "rows": [{"_id": 3, "action": "骑行", "calories": 200, "status": "normal"}]}},
+        {"actor": {"id": "a", "roles": ["user"]}, "command": "register", "input": {"action": "", "calories": 30}, "expect": {"status": "denied", "code": "GUARD", "ruleId": "register"}},
+        {"actor": {"id": "a", "roles": ["user"]}, "command": "register", "input": {"action": "瑜伽", "calories": 5}, "expect": {"status": "invalid", "code": "TYPE", "ruleId": "register"}}
+      ]
+    },
+    "ownerSeesRevoked": {
+      "steps": [
+        {"actor": {"id": "a", "roles": ["user"]}, "command": "register", "input": {"action": "骑行", "calories": 30}, "expect": {"status": "ok", "id": 1}},
+        {"actor": {"id": "a", "roles": ["user"]}, "query": "list", "expect": {"status": "ok", "rows": [{"_id": 1, "action": "骑行", "calories": 30, "status": "normal"}]}},
+        {"actor": {"id": "a", "roles": ["user"]}, "command": "revoke", "input": {"workoutId": 1}, "expect": {"status": "ok", "id": 1}},
+        {"actor": {"id": "a", "roles": ["user"]}, "query": "list", "expect": {"status": "ok", "rows": [{"_id": 1, "action": "骑行", "calories": 30, "status": "revoked"}]}},
+        {"actor": {"id": "a", "roles": ["user"]}, "query": "myRecords", "expect": {"status": "ok", "rows": [{"_id": 1, "action": "骑行", "calories": 30, "status": "revoked"}]}},
+        {"actor": {"id": "b", "roles": ["user"]}, "query": "list", "expect": {"status": "ok", "rows": []}},
+        {"actor": {"id": "a", "roles": ["user"]}, "command": "revoke", "input": {"workoutId": 1}, "expect": {"status": "denied", "code": "GUARD", "ruleId": "revoke"}},
+        {"actor": {"id": "a", "roles": ["user"]}, "query": "list", "expect": {"status": "ok", "rows": [{"_id": 1, "action": "骑行", "calories": 30, "status": "revoked"}]}}
+      ]
+    },
+    "revokeKeepsOtherNormalRecord": {
+      "steps": [
+        {"actor": {"id": "a", "roles": ["user"]}, "command": "register", "input": {"action": "跑步", "calories": 30}, "expect": {"status": "ok", "id": 1}},
+        {"actor": {"id": "a", "roles": ["user"]}, "command": "revoke", "input": {"workoutId": 1}, "expect": {"status": "ok", "id": 1}},
+        {"actor": {"id": "a", "roles": ["user"]}, "command": "register", "input": {"action": "游泳", "calories": 40}, "expect": {"status": "ok", "id": 2}},
+        {"actor": {"id": "a", "roles": ["user"]}, "query": "list", "expect": {"status": "ok", "rows": [{"_id": 1, "action": "跑步", "calories": 30, "status": "revoked"}, {"_id": 2, "action": "游泳", "calories": 40, "status": "normal"}]}},
+        {"actor": {"id": "a", "roles": ["user"]}, "query": "myRecords", "expect": {"status": "ok", "rows": [{"_id": 1, "action": "跑步", "calories": 30, "status": "revoked"}, {"_id": 2, "action": "游泳", "calories": 40, "status": "normal"}]}}
+      ]
+    }
+  }
+}

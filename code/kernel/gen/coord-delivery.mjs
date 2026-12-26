@@ -97,8 +97,13 @@ function rehearsePackage(directory, manifest, installation, source) {
   const result = spawnSync(process.execPath, args, { cwd: scratch.path, encoding: 'utf8', windowsHide: true, timeout: 30000 });
   if (result.status !== 0) {
     let diagnosis;
-    try { diagnosis = JSON.parse(result.stderr.trim().split('\n').at(-1)); } catch { /* CLI was interrupted. */ }
-    const code = typeof diagnosis?.code === 'string' && /^[A-Z][A-Z_]{0,63}$/u.test(diagnosis.code)
+    for (const line of result.stderr.trim().split(/\r?\n/u).reverse()) {
+      try {
+        const parsed = JSON.parse(line);
+        if (parsed && typeof parsed === 'object' && typeof parsed.code === 'string') { diagnosis = parsed; break; }
+      } catch { /* Skip non-JSON warnings on stderr. */ }
+    }
+    const code = typeof diagnosis?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/u.test(diagnosis.code)
       ? diagnosis.code : 'DELIVERY_REHEARSAL_FAILED';
     throw planError(code, { ...(Array.isArray(diagnosis?.blocked) && { blocked: diagnosis.blocked }) });
   }

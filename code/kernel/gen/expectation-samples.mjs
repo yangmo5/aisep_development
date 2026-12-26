@@ -75,6 +75,68 @@ function integerBoundary(context, op, step) {
       ...(before!==undefined && {beforeReadStep:before+1}),controlInput:inputControl,controlResult:controlResult.actual}};
 }
 
+function recoverRepeatedOverflow(good, bad) {
+  if (!bad.length || bad.length > good.length) return;
+  const hasMarker = bad.length > 1 && bad.at(-1) !== good[bad.length - 1];
+  const body = hasMarker ? bad.slice(0, -1) : bad;
+  if (body.length < Math.ceil(good.length / 2)) return;
+  if (body.some((ch, i) => ch !== good[i])) return;
+  const maxHeader = Math.min(body.length, Math.floor(good.length / 2));
+  for (let h = 0; h <= maxHeader; h++) {
+    const tailLen = good.length - h;
+    const maxPeriod = Math.floor(tailLen / 2);
+    for (let p = 1; p <= maxPeriod; p++) {
+      if (body.length < h + p) continue;
+      let repeats = true;
+      for (let i = p; i < tailLen; i++) {
+        if (good[h + i] !== good[h + (i % p)]) { repeats = false; break; }
+      }
+      if (repeats) return good.join('') + (hasMarker ? bad.at(-1) : good[h]);
+    }
+  }
+}
+
+// Recover a miscounted repeated-text literal from an authored length pair.
+// Works across expanded reads, multi-chunk drops, uniform repeats, and targeted updates.
+function textBoundary({spec,scenario,index}, op, step) {
+  const {command,actor,input={},expect}=step, {steps}=scenario;
+  const effect = op.effects?.length === 1 && ['insert','update'].includes(op.effects[0].op) ? op.effects[0] : undefined;
+  if (!equal(expect,denial('TYPE',command)) || op.impl || !effect) return;
+  const successfulWrite = s => s?.command && s.expect?.status === 'ok';
+  const controlIndex = steps.findLastIndex((s, i) => i < index && successfulWrite(s));
+  if (controlIndex < 0) return;
+  const control = steps[controlIndex];
+  if (control.command !== command || !equal(control.actor, actor)) return;
+
+  const field=op.input.find(f=>f.type==='text' && Number.isSafeInteger(f.maxLength) &&
+    typeof input[f.id]==='string' && typeof control.input?.[f.id]==='string' &&
+    input[f.id]!==control.input[f.id] && equal({...input,[f.id]:control.input[f.id]},control.input));
+  if (!field) return;
+  const {id,maxLength}=field;
+  const value=control.input[id];
+  const good=[...value], bad=[...input[id]];
+  if (good.length!==maxLength) return;
+
+  const isEntityQuery = s => s?.query && equal(s.actor, actor) &&
+    spec.queries.some(q => q.id === s.query && q.entity === effect.entity);
+  const nextWrite = steps.findIndex((s, i) => i > index && successfulWrite(s));
+  const afterLimit = nextWrite < 0 ? steps.length : nextWrite;
+  let beforeIndex = -1, afterIndex = -1;
+  for (let i = index - 1; i > controlIndex; i--) {
+    const before = steps[i];
+    if (!isEntityQuery(before) || !before.expect.rows?.some(row => row._id === control.expect.id && row[id] === value)) continue;
+    const match = steps.findIndex((s, j) => j > index && j < afterLimit && equal(s, before));
+    if (match >= 0) { beforeIndex = i; afterIndex = match; break; }
+  }
+  if (beforeIndex < 0) return;
+
+  const recovered = recoverRepeatedOverflow(good, bad);
+  if (!recovered) return;
+  return {kind:'textLengthSample',step:{...step,input:{...input,[id]:recovered}},
+    proof:{field:id,maxLength,originalLength:bad.length,correctedLength:maxLength+1,
+      controlStep:controlIndex+1,beforeReadStep:beforeIndex+1,readbackStep:afterIndex+1}};
+}
+
 // Optional null is valid at the input layer. It can still fail in a business
 // rule or at storage. Only ask about a TYPE sample that succeeded and has a
 // paired, one-field violation of the public input in the same negative flow.
@@ -124,7 +186,7 @@ export async function correctSamples(candidate,plan,observations,correctTypes) {
       if (!operation || inputProblems(operation,step.input).length) continue;
       const context={spec,compiled,scenario,observed,index,environment};
       if (!allows(operation,step.actor)) continue;
-      const edit=integerBoundary(context,operation,step);
+      const edit=textBoundary(context,operation,step) ?? integerBoundary(context,operation,step);
       if (edit) proposals.push({n,index,...edit});
       const sample=nullableSample(context,operation,step);
       if (sample) pending.push({scenario:scenario.id,step:index+1,field:sample.field.id,
@@ -158,5 +220,8 @@ export async function correctSamples(candidate,plan,observations,correctTypes) {
   });
   const unresolved=pending.filter(({n,index})=>!accepted.has(`${n}:${index}`))
     .map(({n,index,controlType,...probe})=>probe);
+  for (const {n,index,kind,proof} of proposals) if (kind==='textLengthSample' && !accepted.has(`${n}:${index}`)) {
+    unresolved.push({scenario:plan.scenarios[n].id,step:index+1,kind,...proof});
+  }
   return {plan:{...plan,scenarios},checks,unresolved};
 }

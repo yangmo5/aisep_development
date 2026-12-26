@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>耗材库存与申领</title>
+<style>
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field input { width: 9rem; }
+  .item-main { display: flex; flex-direction: column; gap: 2px; }
+  .item-sub { opacity: .78; font-size: .92em; }
+  .forms { display: flex; flex-wrap: wrap; gap: 1.5rem; }
+  .forms > section { flex: 1 1 20rem; }
+</style>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">耗材库存与申领</h1>
+</header>
+<main class="stack">
+  <p role="status" id="tip"></p>
+
+  <div class="forms">
+    <section class="stack-sm" id="stockForm" data-aisep-command="registerStock" hidden>
+      <h2>登记入库</h2>
+      <div class="row">
+        <div class="field">
+          <label for="stockItem">耗材名称</label>
+          <input id="stockItem" name="itemName" data-aisep-input="itemName" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="stockBoxes">入库盒数</label>
+          <input id="stockBoxes" name="boxes" type="number" min="1" data-aisep-input="boxes">
+        </div>
+        <button type="button" class="primary" id="btnStock">登记入库</button>
+      </div>
+    </section>
+
+    <section class="stack-sm" id="reqForm" data-aisep-command="submitRequest" hidden>
+      <h2>提交申领</h2>
+      <div class="row">
+        <div class="field">
+          <label for="reqItem">耗材名称</label>
+          <input id="reqItem" name="itemName" data-aisep-input="itemName" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="reqBoxes">申领盒数</label>
+          <input id="reqBoxes" name="boxes" type="number" min="1" max="10" data-aisep-input="boxes">
+        </div>
+        <button type="button" class="primary" id="btnRequest">提交申领</button>
+      </div>
+    </section>
+  </div>
+
+  <section class="stack-sm">
+    <h2>入库批次</h2>
+    <ul class="list" id="stockList"></ul>
+  </section>
+
+  <section class="stack-sm">
+    <h2>申领单</h2>
+    <ul class="list" id="requestList"></ul>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var tip = $('tip');
+
+  function showError(e) {
+    var rule = '不满足业务规则，请核对填写的条件';
+    var reason = {
+      ROLE: '无权限，请切换身份后重试',
+      GUARD: rule,
+      INVARIANT: rule,
+      ENSURES: rule,
+      TYPE: '输入有误，请修改后重试',
+      TARGET: '目标不可见或不存在，请刷新后重试'
+    };
+    tip.textContent = (reason[e && e.code] || '操作失败，请稍后重试') + '。已保留输入。';
+    tip.dataset.tone = 'danger';
+  }
+
+  function toInt(raw) {
+    var v = String(raw == null ? '' : raw).trim();
+    return /^-?\d+$/.test(v) ? Number(v) : v;
+  }
+
+  async function run(fn) {
+    try {
+      await fn();
+    } catch (e) {
+      showError(e);
+      return;
+    }
+    tip.textContent = '操作已完成。';
+    tip.dataset.tone = 'ok';
+    try {
+      await load();
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  function emptyRow(text) {
+    var li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = text;
+    return li;
+  }
+
+  function renderStocks(rows) {
+    var list = $('stockList');
+    list.replaceChildren();
+    if (!rows.length) {
+      list.append(emptyRow('暂无入库批次'));
+      return;
+    }
+    rows.forEach(function (r) {
+      var li = document.createElement('li');
+      li.dataset.aisepEntity = 'stock';
+      li.dataset.aisepId = String(r._id);
+
+      var main = document.createElement('div');
+      main.className = 'item-main';
+      var title = document.createElement('span');
+      title.className = 'item-title';
+      title.textContent = r.itemName == null ? '' : String(r.itemName);
+      var sub = document.createElement('span');
+      sub.className = 'item-sub';
+      sub.textContent = '入库盒数：' + String(r.boxes == null ? '' : r.boxes);
+      main.append(title, sub);
+
+      li.append(main);
+      list.append(li);
+    });
+  }
+
+  function renderRequests(rows, returnIds) {
+    var list = $('requestList');
+    list.replaceChildren();
+    if (!rows.length) {
+      list.append(emptyRow('暂无申领单'));
+      return;
+    }
+    var statusText = { requested: '已申领', returned: '已退回' };
+    rows.forEach(function (r) {
+      var li = document.createElement('li');
+      li.dataset.aisepEntity = 'request';
+      li.dataset.aisepId = String(r._id);
+
+      var main = document.createElement('div');
+      main.className = 'item-main';
+      var title = document.createElement('span');
+      title.className = 'item-title';
+      title.textContent = r.itemName == null ? '' : String(r.itemName);
+      var sub = document.createElement('span');
+      sub.className = 'item-sub';
+      sub.textContent = '申领盒数：' + String(r.boxes == null ? '' : r.boxes);
+      var tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = statusText[r.status] || String(r.status == null ? '' : r.status);
+      main.append(title, sub, tag);
+
+      li.append(main);
+
+      if (returnIds && returnIds.indexOf(r._id) !== -1 && r.status === 'requested') {
+        var actions = document.createElement('div');
+        actions.className = 'item-actions';
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'compact';
+        btn.textContent = '退回申领';
+        btn.addEventListener('click', function () {
+          run(function () {
+            return aisep.command('returnRequest', { requestId: r._id });
+          });
+        });
+        actions.append(btn);
+        li.append(actions);
+      }
+
+      list.append(li);
+    });
+  }
+
+  async function load() {
+    var caps = await aisep.caps();
+    var cmds = (caps && caps.commands) || [];
+    var qids = ((caps && caps.queries) || []).map(function (q) { return q.id; });
+
+    $('stockForm').hidden = !cmds.some(function (c) { return c.id === 'registerStock'; });
+    $('reqForm').hidden = !cmds.some(function (c) { return c.id === 'submitRequest'; });
+
+    var stockRows = [];
+    var reqRows = [];
+    if (qids.indexOf('stocks') !== -1) {
+      var s = await aisep.query('stocks', {});
+      stockRows = (s && s.rows) || [];
+    }
+    if (qids.indexOf('requests') !== -1) {
+      var r = await aisep.query('requests', {});
+      reqRows = (r && r.rows) || [];
+    }
+
+    var retCmd = cmds.find(function (c) { return c.id === 'returnRequest'; });
+    var returnIds = (retCmd && Array.isArray(retCmd.ids)) ? retCmd.ids : [];
+
+    renderStocks(stockRows);
+    renderRequests(reqRows, returnIds);
+  }
+
+  $('btnStock').addEventListener('click', function () {
+    var nameEl = $('stockItem');
+    var boxEl = $('stockBoxes');
+    run(async function () {
+      await aisep.command('registerStock', {
+        itemName: nameEl.value,
+        boxes: toInt(boxEl.value)
+      });
+      nameEl.value = '';
+      boxEl.value = '';
+    });
+  });
+
+  $('btnRequest').addEventListener('click', function () {
+    var nameEl = $('reqItem');
+    var boxEl = $('reqBoxes');
+    run(async function () {
+      await aisep.command('submitRequest', {
+        itemName: nameEl.value,
+        boxes: toInt(boxEl.value)
+      });
+      nameEl.value = '';
+      boxEl.value = '';
+    });
+  });
+
+  load().catch(showError);
+})();
+</script>
+</body>
+</html>

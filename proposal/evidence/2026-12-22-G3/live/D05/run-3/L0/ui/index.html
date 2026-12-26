@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>羽毛球馆场地预订</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">羽毛球馆场地预订</h1></header>
+<main class="stack">
+  <section class="stack-sm" id="reserveForm" data-aisep-command="reserve" hidden>
+    <div class="row-between">
+      <label for="courtName">场地名称</label>
+      <label for="headcount">同行人数</label>
+    </div>
+    <div class="toolbar">
+      <select id="courtName" name="courtName" data-aisep-input="courtName">
+        <option value="一号场">一号场</option>
+        <option value="二号场">二号场</option>
+      </select>
+      <input id="headcount" name="headcount" type="number" min="1" max="4" step="1" inputmode="numeric" data-aisep-input="headcount">
+      <button type="button" class="primary" id="reserveBtn">提交预订</button>
+    </div>
+  </section>
+
+  <p role="status" id="tip"></p>
+
+  <h2>预订记录</h2>
+  <ul class="list" id="list"></ul>
+  <p class="empty" id="empty" hidden>暂无记录</p>
+</main>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const tip = $('tip'), list = $('list'), empty = $('empty'), form = $('reserveForm');
+  const court = $('courtName'), headcount = $('headcount'), reserveBtn = $('reserveBtn');
+  let caps = {};
+
+  const hasQuery = id => (caps.queries || []).map(q => typeof q === 'string' ? q : q.id).includes(id);
+  const findCmd = id => (caps.commands || []).find(c => (typeof c === 'string' ? c : c.id) === id);
+
+  const reasons = {
+    ROLE: '无权限执行该操作，请切换身份后再试',
+    GUARD: '不满足业务规则，请核对条件后重试',
+    INVARIANT: '不满足业务规则，请核对条件后重试',
+    ENSURES: '不满足业务规则，请核对条件后重试',
+    TYPE: '输入有误，请修改后重试',
+    TARGET: '目标不可见或不存在，请刷新后重试'
+  };
+
+  async function run(action, onOk) {
+    try {
+      await action();
+      if (onOk) onOk();
+      tip.textContent = '操作已完成';
+    } catch (e) {
+      const code = e && e.code;
+      tip.textContent = (reasons[code] || '操作失败，请稍后重试') + '。已保留输入';
+      return;
+    }
+    load();
+  }
+
+  reserveBtn.addEventListener('click', () => {
+    const hcRaw = headcount.value.trim();
+    const payload = {
+      courtName: court.value,
+      headcount: hcRaw === '' ? '' : Number(hcRaw)
+    };
+    run(() => aisep.command('reserve', payload), () => {
+      if (hcRaw !== '') headcount.value = '';
+    });
+  });
+
+  async function load() {
+    caps = await aisep.caps();
+
+    const reserveCmd = findCmd('reserve');
+    form.hidden = !reserveCmd;
+    reserveBtn.disabled = !reserveCmd;
+
+    const map = new Map();
+    if (hasQuery('myActiveReservations')) {
+      const res = await aisep.query('myActiveReservations', {});
+      (res.rows || []).forEach(r => map.set(r._id, Object.assign({}, r)));
+    }
+    if (hasQuery('allReservations')) {
+      const res = await aisep.query('allReservations', {});
+      (res.rows || []).forEach(r => map.set(r._id, Object.assign({}, map.get(r._id) || {}, r)));
+    }
+
+    const rows = Array.from(map.values()).sort((a, b) => (a._id > b._id ? 1 : a._id < b._id ? -1 : 0));
+    const cancelCmd = findCmd('cancel');
+    const cancelIds = (cancelCmd && Array.isArray(cancelCmd.ids)) ? cancelCmd.ids : [];
+
+    list.replaceChildren();
+    empty.hidden = rows.length !== 0;
+
+    for (const r of rows) {
+      const li = document.createElement('li');
+      li.dataset.aisepEntity = 'reservation';
+      li.dataset.aisepId = String(r._id);
+
+      const main = document.createElement('div');
+      main.className = 'item-main';
+      const title = document.createElement('span');
+      title.className = 'item-title';
+      title.textContent = String(r.courtName || '') + ' · ' + String(r.headcount) + ' 人';
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = String(r.status || '');
+      main.append(title, tag);
+      li.append(main);
+
+      if (cancelCmd && cancelIds.includes(r._id)) {
+        const actions = document.createElement('div');
+        actions.className = 'item-actions';
+        const box = document.createElement('div');
+        box.dataset.aisepCommand = 'cancel';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'compact';
+        btn.textContent = '取消预订';
+        btn.addEventListener('click', () => {
+          run(() => aisep.command('cancel', { reservationId: r._id }));
+        });
+        box.append(btn);
+        actions.append(box);
+        li.append(actions);
+      }
+
+      list.append(li);
+    }
+  }
+
+  load().catch(e => {
+    tip.textContent = (reasons[e && e.code] || '加载失败，请稍后重试');
+  });
+})();
+</script>
+</body>
+</html>

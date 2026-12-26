@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会员积分台账</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">会员积分台账</h1></header>
+<main class="stack">
+  <p role="status" id="tip" class="notice" data-tone="info" hidden></p>
+
+  <section class="stack-sm" id="balanceSection" hidden>
+    <div class="row-between"><h2>可用积分</h2><span class="tag">会员账户</span></div>
+    <div class="row">
+      <span>当前可用 <strong id="balanceValue">0</strong> 积分</span>
+      <span class="tag">累计获得 <span id="earnedValue">0</span></span>
+      <span class="tag">累计消耗 <span id="spentValue">0</span></span>
+    </div>
+  </section>
+
+  <section class="stack-sm" data-aisep-command="registerConsumption" id="registerSection" hidden>
+    <h2>登记消费</h2>
+    <div class="row">
+      <label for="drinkName">饮品名称</label>
+      <input id="drinkName" name="drinkName" data-aisep-input="drinkName" type="text" autocomplete="off">
+      <label for="amount">消费金额</label>
+      <input id="amount" name="amount" data-aisep-input="amount" type="number" min="1" step="1">
+      <button type="button" class="primary" id="registerBtn">登记消费</button>
+    </div>
+  </section>
+
+  <section class="stack-sm" data-aisep-command="redeemGift" id="redeemSection" hidden>
+    <h2>提交兑换</h2>
+    <div class="row">
+      <label for="giftName">礼品名称</label>
+      <input id="giftName" name="giftName" data-aisep-input="giftName" type="text" autocomplete="off">
+      <label for="pointsCost">消耗积分</label>
+      <input id="pointsCost" name="pointsCost" data-aisep-input="pointsCost" type="number" min="1" step="1">
+      <button type="button" class="primary" id="redeemBtn">提交兑换</button>
+    </div>
+  </section>
+
+  <section class="stack-sm" id="consumptionSection" hidden>
+    <div class="row-between"><h2>消费单</h2><span class="tag" id="consumptionCount"></span></div>
+    <ul class="list" id="consumptionList"></ul>
+    <p class="empty" id="consumptionEmpty" hidden>暂无消费记录</p>
+  </section>
+
+  <section class="stack-sm" id="redemptionSection" hidden>
+    <div class="row-between"><h2>兑换单</h2><span class="tag" id="redemptionCount"></span></div>
+    <ul class="list" id="redemptionList"></ul>
+    <p class="empty" id="redemptionEmpty" hidden>暂无兑换记录</p>
+  </section>
+</main>
+<script>
+const tip = document.getElementById('tip');
+const drinkNameInput = document.getElementById('drinkName');
+const amountInput = document.getElementById('amount');
+const giftNameInput = document.getElementById('giftName');
+const pointsCostInput = document.getElementById('pointsCost');
+let currentCaps = { commands: [], queries: [] };
+
+function showTip(text, tone) {
+  tip.textContent = text;
+  tip.dataset.tone = tone || 'info';
+  tip.hidden = false;
+}
+
+function hasCommand(id) {
+  return (currentCaps.commands || []).some(c => (typeof c === 'string' ? c : c.id) === id);
+}
+
+function hasQuery(id) {
+  return (currentCaps.queries || []).some(q => (typeof q === 'string' ? q : q.id) === id);
+}
+
+function errorText(e) {
+  const code = e && e.code;
+  if (code === 'ROLE') return '无权限执行该操作，请切换身份';
+  if (code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') return '不满足业务规则，请核对填写内容';
+  if (code === 'TYPE') return '输入有误，请检查填写内容';
+  if (code === 'TARGET') return '目标不可见或不存在，请刷新后重试';
+  return '操作失败，请重试';
+}
+
+async function run(action, onSuccess) {
+  try {
+    await action();
+  } catch (e) {
+    showTip(errorText(e) + '。已保留输入', 'danger');
+    return;
+  }
+  if (onSuccess) onSuccess();
+  showTip('已完成', 'ok');
+  await refresh();
+}
+
+function renderConsumptions(rows, visible) {
+  const list = document.getElementById('consumptionList');
+  list.replaceChildren();
+  document.getElementById('consumptionCount').textContent = rows.length ? '共 ' + rows.length + ' 条' : '';
+  const empty = document.getElementById('consumptionEmpty');
+  empty.hidden = rows.length > 0 || !visible;
+  if (!visible) return;
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'consumption';
+    li.dataset.aisepId = String(r._id);
+    const main = document.createElement('div');
+    main.className = 'item-main';
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = String(r.drinkName ?? '');
+    const amount = document.createElement('span');
+    amount.className = 'tag';
+    amount.textContent = '消费金额 ' + String(r.amount ?? '') + ' 元';
+    const points = document.createElement('span');
+    points.className = 'tag';
+    points.textContent = '获得积分 ' + String(r.points ?? '');
+    main.append(title, amount, points);
+    li.append(main);
+    list.append(li);
+  }
+}
+
+function renderRedemptions(rows, visible) {
+  const list = document.getElementById('redemptionList');
+  list.replaceChildren();
+  document.getElementById('redemptionCount').textContent = rows.length ? '共 ' + rows.length + ' 条' : '';
+  const empty = document.getElementById('redemptionEmpty');
+  empty.hidden = rows.length > 0 || !visible;
+  if (!visible) return;
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'redemption';
+    li.dataset.aisepId = String(r._id);
+    const main = document.createElement('div');
+    main.className = 'item-main';
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = String(r.giftName ?? '');
+    const cost = document.createElement('span');
+    cost.className = 'tag';
+    cost.textContent = '消耗积分 ' + String(r.pointsCost ?? '');
+    main.append(title, cost);
+    li.append(main);
+    list.append(li);
+  }
+}
+
+async function refresh() {
+  try {
+    const caps = await aisep.caps();
+    currentCaps = caps || { commands: [], queries: [] };
+
+    const canRegister = hasCommand('registerConsumption');
+    const canRedeem = hasCommand('redeemGift');
+    document.getElementById('registerSection').hidden = !canRegister;
+    document.getElementById('redeemSection').hidden = !canRedeem;
+
+    const canConsumptions = hasQuery('consumptions');
+    const canRedemptions = hasQuery('redemptions');
+    document.getElementById('consumptionSection').hidden = !canConsumptions;
+    document.getElementById('redemptionSection').hidden = !canRedemptions;
+
+    let consumptions = [];
+    let redemptions = [];
+    if (canConsumptions) {
+      const result = await aisep.query('consumptions', {});
+      consumptions = result.rows || [];
+    }
+    if (canRedemptions) {
+      const result = await aisep.query('redemptions', {});
+      redemptions = result.rows || [];
+    }
+
+    renderConsumptions(consumptions, canConsumptions);
+    renderRedemptions(redemptions, canRedemptions);
+
+    const balanceSection = document.getElementById('balanceSection');
+    const isMember = canRegister || canRedeem;
+    if (isMember && canConsumptions && canRedemptions) {
+      balanceSection.hidden = false;
+      const earned = consumptions.reduce((sum, r) => sum + Number(r.points || 0), 0);
+      const spent = redemptions.reduce((sum, r) => sum + Number(r.pointsCost || 0), 0);
+      document.getElementById('earnedValue').textContent = String(earned);
+      document.getElementById('spentValue').textContent = String(spent);
+      document.getElementById('balanceValue').textContent = String(earned - spent);
+    } else {
+      balanceSection.hidden = true;
+    }
+  } catch (e) {
+    showTip('加载记录失败，请刷新后重试', 'danger');
+  }
+}
+
+document.getElementById('registerBtn').addEventListener('click', () => {
+  const drinkName = drinkNameInput.value;
+  const rawAmount = amountInput.value.trim();
+  const amount = rawAmount === '' ? '' : Number(rawAmount);
+  run(
+    () => aisep.command('registerConsumption', { drinkName, amount }),
+    () => {
+      drinkNameInput.value = '';
+      amountInput.value = '';
+    }
+  );
+});
+
+document.getElementById('redeemBtn').addEventListener('click', () => {
+  const giftName = giftNameInput.value;
+  const rawCost = pointsCostInput.value.trim();
+  const pointsCost = rawCost === '' ? '' : Number(rawCost);
+  run(
+    () => aisep.command('redeemGift', { giftName, pointsCost }),
+    () => {
+      giftNameInput.value = '';
+      pointsCostInput.value = '';
+    }
+  );
+});
+
+refresh();
+</script>
+</body>
+</html>

@@ -1,0 +1,889 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": [
+      "registrar",
+      "member"
+    ],
+    "entities": [
+      {
+        "id": "instrument",
+        "fields": [
+          {
+            "id": "name",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "booking",
+        "fields": [
+          {
+            "id": "instrument",
+            "type": "ref(instrument)",
+            "required": true
+          },
+          {
+            "id": "start",
+            "type": "time",
+            "required": true
+          },
+          {
+            "id": "end",
+            "type": "time",
+            "required": true
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "registerInstrument",
+        "sources": [
+          "s2"
+        ],
+        "roles": [
+          "registrar"
+        ],
+        "input": [
+          {
+            "id": "name",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "guard": [
+          "gt",
+          [
+            "len",
+            [
+              "input",
+              "name"
+            ]
+          ],
+          0
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "instrument",
+            "set": {
+              "name": [
+                "input",
+                "name"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "instrument.name"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "name"
+            ],
+            [
+              "input",
+              "name"
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "reserveInstrument",
+        "sources": [
+          "s1",
+          "s2",
+          "s3"
+        ],
+        "roles": [
+          "member"
+        ],
+        "input": [
+          {
+            "id": "instrument",
+            "type": "ref(instrument)",
+            "required": true
+          },
+          {
+            "id": "start",
+            "type": "time",
+            "required": true
+          },
+          {
+            "id": "end",
+            "type": "time",
+            "required": true
+          }
+        ],
+        "guard": [
+          "and",
+          [
+            "exists",
+            "instrument",
+            [
+              "eq",
+              [
+                "row",
+                "_id"
+              ],
+              [
+                "input",
+                "instrument"
+              ]
+            ]
+          ],
+          [
+            "lt",
+            [
+              "input",
+              "start"
+            ],
+            [
+              "input",
+              "end"
+            ]
+          ],
+          [
+            "not",
+            [
+              "exists",
+              "booking",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "instrument"
+                  ],
+                  [
+                    "input",
+                    "instrument"
+                  ]
+                ],
+                [
+                  "lt",
+                  [
+                    "row",
+                    "start"
+                  ],
+                  [
+                    "input",
+                    "end"
+                  ]
+                ],
+                [
+                  "gt",
+                  [
+                    "row",
+                    "end"
+                  ],
+                  [
+                    "input",
+                    "start"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "booking",
+            "set": {
+              "instrument": [
+                "input",
+                "instrument"
+              ],
+              "start": [
+                "input",
+                "start"
+              ],
+              "end": [
+                "input",
+                "end"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "booking.instrument",
+          "booking.start",
+          "booking.end"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "instrument"
+            ],
+            [
+              "input",
+              "instrument"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "start"
+            ],
+            [
+              "input",
+              "start"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "end"
+            ],
+            [
+              "input",
+              "end"
+            ]
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "listInstruments",
+        "sources": [
+          "s1",
+          "s2"
+        ],
+        "roles": [
+          "registrar",
+          "member"
+        ],
+        "entity": "instrument",
+        "where": true,
+        "fields": [
+          "_id",
+          "name"
+        ]
+      },
+      {
+        "id": "listBookings",
+        "sources": [
+          "s1",
+          "s3"
+        ],
+        "roles": [
+          "registrar",
+          "member"
+        ],
+        "entity": "booking",
+        "where": true,
+        "fields": [
+          "_id",
+          "instrument",
+          "start",
+          "end",
+          "_createdBy"
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "valid_booking_interval",
+        "sources": [
+          "s1"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "booking",
+            [
+              "not",
+              [
+                "lt",
+                [
+                  "row",
+                  "start"
+                ],
+                [
+                  "row",
+                  "end"
+                ]
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "no_overlapping_bookings",
+        "sources": [
+          "s1",
+          "s3"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "booking",
+            [
+              "exists",
+              "booking",
+              [
+                "and",
+                [
+                  "ne",
+                  [
+                    "row",
+                    "_id"
+                  ],
+                  [
+                    "row",
+                    "_id",
+                    1
+                  ]
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "instrument"
+                  ],
+                  [
+                    "row",
+                    "instrument",
+                    1
+                  ]
+                ],
+                [
+                  "lt",
+                  [
+                    "row",
+                    "start"
+                  ],
+                  [
+                    "row",
+                    "end",
+                    1
+                  ]
+                ],
+                [
+                  "gt",
+                  [
+                    "row",
+                    "end"
+                  ],
+                  [
+                    "row",
+                    "start",
+                    1
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "scenario_first_booking",
+        "sources": [
+          "s1",
+          "s2"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "r1",
+              "roles": [
+                "registrar"
+              ]
+            },
+            "command": "registerInstrument",
+            "input": {
+              "name": "PCR仪"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listInstruments",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "PCR仪"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "reserveInstrument",
+            "input": {
+              "instrument": 1,
+              "start": "2025-03-01T09:00:00Z",
+              "end": "2025-03-01T11:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "m2",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "instrument": 1,
+                  "start": "2025-03-01T09:00:00Z",
+                  "end": "2025-03-01T11:00:00Z",
+                  "_createdBy": "m1"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "scenario_overlap_and_touching",
+        "sources": [
+          "s1",
+          "s3"
+        ],
+        "initial": {
+          "instrument": [
+            {
+              "_id": 1,
+              "name": "PCR仪",
+              "_rev": 1,
+              "_createdAt": "2025-02-01T00:00:00Z",
+              "_createdBy": "r1"
+            },
+            {
+              "_id": 2,
+              "name": "离心机",
+              "_rev": 1,
+              "_createdAt": "2025-02-01T00:00:00Z",
+              "_createdBy": "r1"
+            }
+          ],
+          "booking": [
+            {
+              "_id": 1,
+              "instrument": 1,
+              "start": "2025-03-01T09:00:00Z",
+              "end": "2025-03-01T11:00:00Z",
+              "_rev": 1,
+              "_createdAt": "2025-02-02T00:00:00Z",
+              "_createdBy": "m1"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {
+              "id": "m2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "reserveInstrument",
+            "input": {
+              "instrument": 2,
+              "start": "2025-03-01T09:00:00Z",
+              "end": "2025-03-01T11:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "m2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "reserveInstrument",
+            "input": {
+              "instrument": 1,
+              "start": "2025-03-01T11:00:00Z",
+              "end": "2025-03-01T12:00:00Z"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 3
+            }
+          },
+          {
+            "actor": {
+              "id": "m2",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "reserveInstrument",
+            "input": {
+              "instrument": 1,
+              "start": "2025-03-01T10:59:00Z",
+              "end": "2025-03-01T11:30:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "reserveInstrument"
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listBookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "instrument": 1,
+                  "start": "2025-03-01T09:00:00Z",
+                  "end": "2025-03-01T11:00:00Z",
+                  "_createdBy": "m1"
+                },
+                {
+                  "_id": 2,
+                  "instrument": 2,
+                  "start": "2025-03-01T09:00:00Z",
+                  "end": "2025-03-01T11:00:00Z",
+                  "_createdBy": "m2"
+                },
+                {
+                  "_id": 3,
+                  "instrument": 1,
+                  "start": "2025-03-01T11:00:00Z",
+                  "end": "2025-03-01T12:00:00Z",
+                  "_createdBy": "m2"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "scenario_role_and_guard_rejections",
+        "sources": [
+          "s1",
+          "s2"
+        ],
+        "initial": {
+          "instrument": [
+            {
+              "_id": 1,
+              "name": "显微镜",
+              "_rev": 1,
+              "_createdAt": "2025-02-01T00:00:00Z",
+              "_createdBy": "r1"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "registerInstrument",
+            "input": {
+              "name": "离心机"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "registerInstrument"
+            }
+          },
+          {
+            "actor": {
+              "id": "r1",
+              "roles": [
+                "registrar"
+              ]
+            },
+            "command": "registerInstrument",
+            "input": {
+              "name": ""
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "registerInstrument"
+            }
+          },
+          {
+            "actor": {
+              "id": "r1",
+              "roles": [
+                "registrar"
+              ]
+            },
+            "command": "reserveInstrument",
+            "input": {
+              "instrument": 1,
+              "start": "2025-03-01T09:00:00Z",
+              "end": "2025-03-01T10:00:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "reserveInstrument"
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "reserveInstrument",
+            "input": {
+              "instrument": 1,
+              "start": "2025-03-01T10:00:00Z",
+              "end": "2025-03-01T10:00:00Z"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "reserveInstrument"
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listInstruments",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "显微镜"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listBookings",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "scenario_invalid_input_type",
+        "sources": [
+          "s1"
+        ],
+        "initial": {
+          "instrument": [
+            {
+              "_id": 1,
+              "name": "显微镜",
+              "_rev": 1,
+              "_createdAt": "2025-02-01T00:00:00Z",
+              "_createdBy": "r1"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "command": "reserveInstrument",
+            "input": {
+              "instrument": 1,
+              "start": 123,
+              "end": "2025-03-01T10:00:00Z"
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "reserveInstrument"
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": [
+                "member"
+              ]
+            },
+            "query": "listBookings",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "帮我把实验室仪器的预约管起来，大家自己选起止时间，别撞了。"
+      },
+      {
+        "id": "s2",
+        "text": "由指定的同事统一登记可预约仪器，所有成员都自助选择时间预约"
+      },
+      {
+        "id": "s3",
+        "text": "直接生效，端点相接不算冲突"
+      }
+    ]
+  },
+  "labels": {
+    "roles": {
+      "registrar": "指定登记同事",
+      "member": "成员"
+    },
+    "entities": {
+      "instrument": "可预约仪器",
+      "booking": "仪器预约"
+    },
+    "commands": {
+      "registerInstrument": "登记可预约仪器",
+      "reserveInstrument": "提交预约"
+    },
+    "queries": {
+      "listInstruments": "查看可预约仪器",
+      "listBookings": "查看预约占用"
+    },
+    "fields": {
+      "instrument.name": "仪器名称",
+      "booking.instrument": "仪器",
+      "booking.start": "开始时间",
+      "booking.end": "结束时间",
+      "booking._createdBy": "预约人"
+    },
+    "inputs": {
+      "registerInstrument.name": "仪器名称",
+      "reserveInstrument.instrument": "仪器",
+      "reserveInstrument.start": "开始时间",
+      "reserveInstrument.end": "结束时间"
+    }
+  },
+  "design": {
+    "goal": "让成员在已登记的仪器上自助预约互不重叠的连续时段，避免时间冲突。",
+    "tasks": [
+      {
+        "role": "registrar",
+        "task": "登记实验室可预约的仪器。",
+        "commands": [
+          "registerInstrument"
+        ],
+        "queries": [
+          "listInstruments",
+          "listBookings"
+        ]
+      },
+      {
+        "role": "member",
+        "task": "查看仪器和已有预约，选择连续起止时间完成预约。",
+        "commands": [
+          "reserveInstrument"
+        ],
+        "queries": [
+          "listInstruments",
+          "listBookings"
+        ]
+      }
+    ],
+    "flow": [
+      {
+        "role": "registrar",
+        "step": "登记仪器后，该仪器出现在可预约列表中。",
+        "command": "registerInstrument"
+      },
+      {
+        "role": "member",
+        "step": "查看可预约仪器，确定要预约的仪器。",
+        "query": "listInstruments"
+      },
+      {
+        "role": "member",
+        "step": "查看各仪器已被占用的起止区间。",
+        "query": "listBookings"
+      },
+      {
+        "role": "member",
+        "step": "提交连续时段；与其他预约重叠时不生成预约，端点相接时仍立即生效。",
+        "command": "reserveInstrument"
+      },
+      {
+        "role": "member",
+        "step": "在预约列表中看到新增的占用区间，或确认原占用区间未变化。",
+        "query": "listBookings"
+      }
+    ],
+    "layout": "登记端提供仪器名称输入和已登记仪器列表。成员端以仪器列表与按仪器分组的预约时间轴为主：先选仪器，再用可键入的日期时间输入框选择起止时间；已占用区间直接标在时间轴上，提交按钮旁显示所选时段是否相交。关键控件均可单击或使用键盘操作。",
+    "visual": "重点是同一仪器上的占用区间和冲突判断。可用时段与已占用时段清楚区分，冲突提示贴近时间选择区；预约成功后新占用区间立即显现，拒绝后保留原时间轴状态。整体信息密度适中。",
+    "direction": {
+      "focus": "同一仪器的已有预约区间与待选起止时间",
+      "action": "选择仪器和连续时段后提交预约",
+      "result": "不重叠的预约立即出现在占用时间轴上，重叠申请不生成预约",
+      "tone": "清晰、紧凑、便于快速避开占用时段"
+    }
+  }
+}

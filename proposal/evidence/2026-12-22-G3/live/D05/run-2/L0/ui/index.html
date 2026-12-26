@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>羽毛球馆场地预订</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">羽毛球馆场地预订</h1></header>
+<main class="stack">
+  <section class="stack-sm" id="bookSection" data-aisep-command="book">
+    <h2>提交预订</h2>
+    <div class="row">
+      <label for="court">场地名称</label>
+      <select id="court" name="court" data-aisep-input="court">
+        <option value="one">一号场</option>
+        <option value="two">二号场</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="companions">同行人数</label>
+      <input id="companions" name="companions" type="number" min="1" max="4" step="1" data-aisep-input="companions">
+    </div>
+    <button type="button" class="primary" id="bookBtn">预订</button>
+  </section>
+
+  <p role="status" id="tip"></p>
+
+  <h2 id="listTitle">预订记录</h2>
+  <ul class="list" id="list"></ul>
+  <p class="empty" id="empty" hidden>暂无记录</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const list = $('list'), tip = $('tip'), empty = $('empty');
+const bookSection = $('bookSection'), bookBtn = $('bookBtn');
+const courtSel = $('court'), companionsIn = $('companions'), listTitle = $('listTitle');
+
+const courtLabel = { one: '一号场', two: '二号场' };
+const statusLabel = { active: '有效', cancelled: '已取消' };
+
+function say(msg) { tip.textContent = msg; }
+
+async function run(action, okMsg) {
+  try {
+    await action();
+  } catch (e) {
+    const rule = '不满足业务规则，请核对场地与当前名额';
+    const reason = {
+      ROLE: '当前身份无权执行该操作',
+      GUARD: rule,
+      INVARIANT: rule,
+      ENSURES: rule,
+      TYPE: '输入有误，请检查场地名称与同行人数',
+      TARGET: '目标预订不存在或不可操作，已刷新记录'
+    };
+    say((reason[e.code] || '操作失败，请重试') + '。已保留输入，可修正后重试。');
+    if (e.code === 'TARGET') load();
+    return;
+  }
+  say(okMsg || '已完成');
+  await load();
+}
+
+bookBtn.addEventListener('click', () => {
+  const raw = companionsIn.value.trim();
+  const payload = { court: courtSel.value, companions: raw === '' ? null : Number(raw) };
+  run(async () => {
+    await aisep.command('book', payload);
+    companionsIn.value = '';
+  }, '预订成功');
+});
+
+async function load() {
+  const caps = await aisep.caps();
+  const cmds = caps.commands || [];
+  const qs = caps.queries || [];
+  const bookCmd = cmds.find(c => c.id === 'book');
+  const cancelCmd = cmds.find(c => c.id === 'cancel');
+
+  bookSection.hidden = !bookCmd;
+  listTitle.textContent = qs.some(q => q.id === 'allBookings') ? '全部预订' : '我的有效预订';
+
+  const rows = [], byId = new Map();
+  const add = rs => {
+    for (const r of rs || []) {
+      if (byId.has(r._id)) Object.assign(byId.get(r._id), r);
+      else { const item = Object.assign({}, r); byId.set(r._id, item); rows.push(item); }
+    }
+  };
+
+  if (qs.some(q => q.id === 'myBookings')) add((await aisep.query('myBookings', {})).rows);
+  if (qs.some(q => q.id === 'allBookings')) add((await aisep.query('allBookings', {})).rows);
+
+  rows.sort((a, b) => (a._id > b._id ? 1 : a._id < b._id ? -1 : 0));
+
+  list.replaceChildren();
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'booking';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = `${courtLabel[r.court] || r.court} · ${r.companions} 人`;
+
+    const info = document.createElement('span');
+    info.textContent = `预订编号 ${r._id} · 同行人数 ${r.companions}`;
+
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = statusLabel[r.status] || r.status;
+
+    main.append(title, info, tag);
+    li.append(main);
+
+    if (cancelCmd && Array.isArray(cancelCmd.ids) && cancelCmd.ids.includes(r._id)) {
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+      actions.dataset.aisepCommand = 'cancel';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'compact';
+      b.textContent = '取消预订';
+      b.addEventListener('click', () => run(() => aisep.command('cancel', { bookingId: r._id }), '已取消预订'));
+      actions.append(b);
+      li.append(actions);
+    }
+
+    list.append(li);
+  }
+
+  empty.hidden = rows.length > 0;
+  list.hidden = rows.length === 0;
+}
+
+load();
+</script>
+</body>
+</html>

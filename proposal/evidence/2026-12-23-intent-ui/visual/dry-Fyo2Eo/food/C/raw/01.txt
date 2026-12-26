@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>共享冰箱食品认领</title>
+<style>
+:root{--bg:#eef2ec;--surface:#fff;--ink:#16241d;--muted:#5d6f65;--line:#d6dfd8;--primary:#1f7a55;--accent:#2f8f66;--accent-soft:#e6f4ec}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+[hidden]{display:none!important}
+.wrap{max-width:880px;margin:0 auto;padding:22px 20px 40px}
+header.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-bottom:14px}
+h1{font-size:19px;margin:0;letter-spacing:.02em}
+.rule{margin:0;color:var(--muted);font-size:13px}
+.rule b{color:var(--primary);font-weight:600;margin-right:4px}
+.msg{margin:0 0 12px;font-size:13.5px;padding:8px 12px;border-radius:9px;display:none}
+.msg.show{display:block}
+.msg.ok{background:#e4f3ea;color:#1d6444}
+.msg.warn{background:#fdf3e2;color:#87550f}
+.msg.danger{background:#fbe9e7;color:#9b2c1f}
+.msg.info{background:#e9f0ec;color:#3d5247}
+.regbar{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:16px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}
+.regbar label{font-size:13px;color:var(--muted);font-weight:600}
+.regbar .row{display:flex;gap:8px;flex:1 1 250px;flex-wrap:wrap}
+input[type=text]{flex:1 1 150px;min-width:0;padding:9px 12px;border:1px solid #b9c8bd;border-radius:9px;font:inherit;background:#fff;color:inherit}
+input[type=text]::placeholder{color:#93a49a}
+input:focus-visible,button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+button{font:inherit;cursor:pointer}
+.primary{background:var(--primary);color:#fff;border:1px solid var(--primary);border-radius:9px;padding:9px 18px;font-weight:600;white-space:nowrap}
+.primary:hover{background:#196647}
+.primary:disabled{opacity:.62;cursor:progress}
+.listhead{display:flex;align-items:center;justify-content:space-between;margin:0 2px 10px}
+.listhead h2{font-size:13px;margin:0;color:var(--muted);font-weight:600;letter-spacing:.06em}
+.ghost{background:none;border:1px solid var(--line);border-radius:8px;padding:4px 11px;font-size:13px;color:var(--muted)}
+.ghost:hover{border-color:#9fb2a6;color:var(--ink)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+.card{display:flex;flex-direction:column;justify-content:space-between;gap:14px;min-height:104px;padding:13px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--accent);text-align:left;color:inherit}
+.card .name{font-size:17px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.status{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#2b6048}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block;flex:none}
+.card.claimed{background:#f0f3f1;border:1px dashed #c4cfc8;border-top:3px solid #c4cfc8;color:var(--muted)}
+.card.claimed .status,.card.claimed .name{color:#5b6c62}
+.card.claimed .name{font-weight:600}
+.act{color:var(--primary);font-weight:650;font-size:14px;white-space:nowrap}
+button.card.act{background:#f4fbf7;border:1.5px solid var(--accent);border-top:3px solid var(--accent);cursor:pointer}
+button.card.act:hover{background:var(--accent-soft)}
+button.card.act:disabled{opacity:.65;cursor:progress}
+button.card.act .act::after{content:" →"}
+button.card.act:disabled .act::after{content:""}
+.empty{padding:26px 18px;border:1px dashed #bccbc1;border-radius:12px;color:var(--muted);text-align:center;font-size:14px;grid-column:1/-1}
+@media(max-width:420px){.wrap{padding:16px 14px 32px}.cards{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>共享冰箱 · 食品认领</h1>
+    <p class="rule" data-aisep-rule><b>规则</b>每份食品只能由一人认领成功，认领后不再放回。</p>
+  </header>
+
+  <p id="msg" class="msg" role="status" aria-live="polite"></p>
+
+  <div id="regbar" class="regbar" data-aisep-command="registerFood" hidden>
+    <label for="fname">食品名称</label>
+    <div class="row">
+      <input id="fname" name="name" data-aisep-input="name" type="text" autocomplete="off" placeholder="输入食品名称">
+      <button id="btnReg" class="primary" type="button">登记</button>
+    </div>
+  </div>
+
+  <div class="listhead">
+    <h2>食品列表</h2>
+    <button id="btnRefresh" class="ghost" type="button">刷新</button>
+  </div>
+  <div id="list" class="cards"></div>
+</div>
+
+<script>
+const LOCK='<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+const $=id=>document.getElementById(id);
+let caps={commands:[],queries:[]},rows=[],busy=false,mt=null;
+
+function setMsg(t,tone){
+  const m=$('msg');clearTimeout(mt);
+  if(!t){m.className='msg';m.textContent='';return;}
+  m.className='msg show '+(tone||'info');m.textContent=t;
+  if(tone==='ok'||tone==='info'){mt=setTimeout(()=>{if(m.textContent===t){m.className='msg';m.textContent='';}},4500);}
+}
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}
+function canReg(){return caps.commands.some(c=>c.id==='registerFood');}
+
+function render(){
+  $('regbar').hidden=!canReg();
+  const list=$('list');list.replaceChildren();
+  if(!rows.length){
+    list.append(el('div','empty',canReg()?'还没有食品。在上方填写名称即可登记第一份。':'暂时没有食品，等待志愿者登记。'));
+    return;
+  }
+  const frag=document.createDocumentFragment();
+  const cc=caps.commands.find(c=>c.id==='claimFood');
+  for(const row of rows){
+    const claimed=row.claimed===true;
+    const idsOk=cc?(Array.isArray(cc.ids)?cc.ids.includes(row._id):true):false;
+    const canDo=cc&&!claimed&&idsOk;
+    let card;
+    if(canDo){
+      card=el('button');card.type='button';card.className='card act';
+      card.dataset.aisepCommand='claimFood';
+      card.addEventListener('click',()=>claim(row,card));
+    }else{
+      card=el('div');card.className='card '+(claimed?'claimed':'');
+    }
+    card.dataset.aisepEntity='Food';card.dataset.aisepId=row._id;
+    const nm=el('span','name');nm.dataset.aisepField='name';nm.textContent=row.name;
+    card.append(nm);
+    const foot=el('div','foot');
+    const st=el('span','status');
+    if(claimed){st.insertAdjacentHTML('beforeend',LOCK);}
+    else{st.append(el('i','dot'));}
+    const sv=el('span');sv.dataset.aisepField='claimed';sv.textContent=claimed?'已被认领':'待认领';
+    st.append(sv);foot.append(st);
+    if(canDo){foot.append(el('span','act','认领'));}
+    card.append(foot);
+    frag.append(card);
+  }
+  list.append(frag);
+}
+
+async function load(){
+  if(Array.isArray(caps.queries)&&caps.queries.some(q=>q.id==='listFoods')){
+    const r=await aisep.query('listFoods',{});
+    rows=(r&&Array.isArray(r.rows))?r.rows:[];
+  }else{rows=[];}
+  render();
+}
+
+async function register(){
+  const inp=$('fname'),btn=$('btnReg');
+  if(busy)return;
+  const cmd=caps.commands.find(c=>c.id==='registerFood');
+  if(!cmd)return;
+  const name=inp.value.trim();
+  if(!name){setMsg('请填写食品名称。','warn');inp.focus();return;}
+  busy=true;btn.disabled=true;btn.textContent='登记中…';setMsg('');
+  try{
+    await aisep.command('registerFood',{name:name});
+    caps=await aisep.caps();
+    inp.value='';
+    await load();
+    setMsg('已登记“'+name+'”，状态为待认领。','ok');
+  }catch(e){
+    const c=e&&e.code;let msg;
+    if(c==='ROLE')msg='当前身份不能登记食品。';
+    else if(c==='TYPE'||c==='GUARD'||c==='INVARIANT'||c==='ENSURES')msg='请填写食品名称后重试。';
+    else msg='登记未完成，请稍后重试。';
+    setMsg(msg,'danger');
+    try{caps=await aisep.caps();await load();}catch(_){}
+  }finally{busy=false;btn.disabled=false;btn.textContent='登记';inp.focus();}
+}
+
+async function claim(row,btn){
+  if(busy)return;
+  const cmd=caps.commands.find(c=>c.id==='claimFood');
+  if(!cmd)return;
+  if(Array.isArray(cmd.ids)&&!cmd.ids.includes(row._id))return;
+  busy=true;
+  const actEl=btn.querySelector('.act');
+  btn.disabled=true;
+  if(actEl)actEl.textContent='认领中…';
+  setMsg('');
+  try{
+    await aisep.command('claimFood',{id:row._id});
+    caps=await aisep.caps();
+    await load();
+    setMsg('认领成功：'+row.name+'。这份已锁定为已被认领，请到冰箱取用。','ok');
+  }catch(e){
+    const c=e&&e.code;let msg,tone='danger';
+    if(c==='ROLE'){msg='当前身份不能认领食品。';}
+    else if(c==='GUARD'||c==='INVARIANT'||c==='ENSURES'){msg='这份食品已被认领，无法再次认领。';tone='warn';}
+    else if(c==='TARGET'){msg='这份食品已不存在，列表已更新。';tone='warn';}
+    else if(c==='TYPE'){msg='操作未完成，请重试。';}
+    else{msg='认领未完成，请稍后重试。';}
+    try{
+      caps=await aisep.caps();
+      await load();
+    }catch(_){
+      if(btn.isConnected){btn.disabled=false;if(actEl)actEl.textContent='认领';}
+    }
+    setMsg(msg,tone);
+  }finally{busy=false;}
+}
+
+$('btnReg').addEventListener('click',register);
+$('fname').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();register();}});
+$('btnRefresh').addEventListener('click',async()=>{
+  if(busy)return;
+  try{await load();setMsg('列表已更新。','info');}
+  catch(e){setMsg('读取失败，请稍后重试。','danger');}
+});
+
+(async()=>{
+  try{
+    caps=await aisep.caps();
+    await load();
+  }catch(e){
+    if(!caps||!caps.commands)caps={commands:[],queries:[]};
+    render();
+    const c=e&&e.code;
+    setMsg(c==='ROLE'?'当前身份无法查看食品列表。':'读取列表失败，请点击“刷新”重试。','danger');
+  }
+})();
+</script>
+</body>
+</html>

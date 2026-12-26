@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><style data-aisep-composition>
+@layer aisep-composition {
+.aisep-focus-grid {
+  display: grid; grid-template-columns: repeat(var(--focus-columns, 2), minmax(0, 1fr));
+  gap: var(--work-gap, clamp(10px, 2.5vw, 24px));
+}
+.aisep-readout {
+  font-size: var(--readout-size, clamp(3rem, 12vw, 8rem)); font-weight: 720;
+  line-height: .98; letter-spacing: -.045em; font-variant-numeric: tabular-nums lining-nums;
+}
+.aisep-entry-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--field-width, 10rem)), 1fr));
+  align-items: end; gap: var(--work-gap, 12px);
+}
+.aisep-field { display: grid; gap: 5px; min-width: 0; }
+.aisep-field [aria-invalid="true"] { border-color: var(--danger); }
+.aisep-action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+:where(.aisep-focus-grid, .aisep-entry-grid, .aisep-action-row) > * { min-width: 0; }
+.aisep-scroll { min-width: 0; max-width: 100%; overflow-x: auto; }
+.aisep-feedback:empty {
+  display: block; position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); padding: 0; border: 0;
+}
+}
+</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>乒乓球记分器</title>
+<style>
+  :root {
+    --primary: #174c46;
+    --primary-strong: #0e3531;
+    --accent: #b8451d;
+    --ink: #12302c;
+    --paper: #eef3f1;
+    --card: #ffffff;
+    --line: #ccdbd6;
+    --muted: #5b7873;
+    --gutter: clamp(16px, 4vw, 36px);
+    --control-h: 44px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--ink);
+    background: radial-gradient(circle at 50% 0%, #ffffff, var(--paper) 62%);
+    font-family: "Segoe UI", system-ui, -apple-system, "Noto Sans SC", "PingFang SC", sans-serif;
+  }
+  main { max-width: 58rem; margin: 0 auto; padding: var(--gutter) var(--gutter) 2rem; }
+  h1 { margin: 0; font-size: clamp(1.45rem, 4vw, 2.3rem); letter-spacing: .02em; }
+  .sub { margin: 0; color: var(--muted); font-size: .95rem; line-height: 1.5; }
+  button {
+    font: inherit;
+    cursor: pointer;
+    border-radius: 14px;
+    border: 1px solid transparent;
+    transition: background .15s, box-shadow .15s, transform .05s;
+  }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  .primary {
+    background: var(--primary);
+    color: #fff;
+    font-weight: 700;
+    min-height: 52px;
+    padding: 0 16px;
+  }
+  .primary:hover:not(:disabled) { background: var(--primary-strong); }
+  .primary:disabled { background: #a6bab6; cursor: not-allowed; }
+
+  .statusbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: .85rem;
+    font-weight: 700;
+    border: 1px solid transparent;
+  }
+  .tag[data-tone="live"] { background: #e3f1ee; color: var(--primary); border-color: #bcdcd6; }
+  .tag[data-tone="finished"] { background: #fbe8e0; color: var(--accent); border-color: #f0c6b6; }
+  .aisep-field.winline {
+    display: inline-flex;
+    gap: .4em;
+    align-items: baseline;
+    margin: 0;
+    font-size: .95rem;
+    color: var(--muted);
+  }
+  .winline strong { color: var(--ink); font-size: 1.05rem; }
+
+  .board { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(10px, 2.5vw, 20px); }
+  .side {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: clamp(14px, 3vw, 26px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: clamp(10px, 2vw, 18px);
+    box-shadow: 0 8px 24px rgba(23, 76, 70, .07);
+  }
+  .side h2 {
+    margin: 0;
+    font-size: clamp(.88rem, 2vw, 1.05rem);
+    letter-spacing: .16em;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .score {
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(3.4rem, 17vw, 7.5rem);
+    line-height: .9;
+    font-weight: 800;
+    letter-spacing: -.02em;
+    color: var(--ink);
+  }
+  .side.is-winner { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(23, 76, 70, .13), 0 8px 24px rgba(23, 76, 70, .12); }
+  .side.is-winner .score { color: var(--primary); }
+  .scorebtn { width: 100%; min-height: clamp(56px, 10vw, 74px); font-size: clamp(.98rem, 2.6vw, 1.15rem); }
+
+  .aisep-focus-grid.startgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .startbtn { min-height: clamp(64px, 14vw, 96px); font-size: clamp(1.05rem, 3vw, 1.25rem); }
+
+  .footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+  .ghost {
+    background: #fff;
+    border-color: #e6c4b6;
+    color: var(--accent);
+    font-weight: 700;
+    min-height: 48px;
+    padding: 0 18px;
+  }
+  .ghost:hover:not(:disabled) { background: #fdf3ee; }
+  .ghost:disabled { color: #a6bab6; border-color: var(--line); cursor: not-allowed; }
+  .aisep-feedback { margin: 0; }
+</style>
+</head>
+<body>
+<main class="stack">
+  <h1>乒乓球记分器</h1>
+  <p class="sub">先到 11 分者获胜；10:10 之后须领先 2 分。本局结束后比分锁定，重新开局才能继续记分。</p>
+  <div id="work"></div>
+  <p id="feedback" class="aisep-feedback notice" role="status"></p>
+</main>
+<script>
+const aisepView = (paint, options) => (function viewSupport(aisep, paint, { notice, lang = typeof document === 'undefined' ? 'en' : document.documentElement.lang } = {}) {
+  const english = /^en(?:$|-)/i.test(lang);
+  const text = (en, zh) => english ? en : zh;
+  const readFailure = Symbol('read');
+  let caps = { commands:[], queries:[] };
+  let loading, writing = false;
+  const capability = id => caps.commands.find(op => op.id === id);
+  const hasQuery = id => caps.queries.some(op => op.id === id);
+  function feedback(element, value, tone) {
+    if (!element) return;
+    element.textContent = value;
+    element.dataset.tone = tone;
+  }
+  function reload() {
+    loading ??= Promise.resolve().then(async () => {
+      try {
+        caps = await aisep.caps().catch(() => { throw readFailure; });
+        await paint(view);
+        if (notice?.dataset.tone === 'warn') feedback(notice, '', 'info');
+        return true;
+      } catch (error) {
+        caps = { commands:[], queries:[] };
+        if (error !== readFailure) throw error;
+        feedback(notice, text('Could not read the current records. Retry reading.', '未能读取当前记录，请重试读取。'), 'warn');
+        return false;
+      }
+    }).finally(() => { loading = undefined; });
+    return loading;
+  }
+  const view = {
+    reload, hasQuery,
+    async rows(id, input = {}) {
+      if (!hasQuery(id)) return [];
+      try {
+        const result = await aisep.query(id, input);
+        if (!Array.isArray(result?.rows)) throw readFailure;
+        return result.rows;
+      } catch { throw readFailure; }
+    },
+    can(id, row) {
+      const op = capability(id);
+      return Boolean(op && op.availability !== 'unavailable' &&
+        (!Array.isArray(op.ids) || Number.isSafeInteger(row?._id) && op.ids.includes(row._id)));
+    },
+    markRow(element, entity, row) {
+      if (Number.isSafeInteger(row?._id)) {
+        element.dataset.aisepEntity = entity;
+        element.dataset.aisepId = String(row._id);
+      } else {
+        delete element.dataset.aisepEntity;
+        delete element.dataset.aisepId;
+      }
+      return element;
+    },
+    field(element, id, value) {
+      element.dataset.aisepField = id;
+      element.textContent = value == null ? '' : String(value);
+      return element;
+    },
+    values(form, id) {
+      const data = new FormData(form);
+      const fields = capability(id)?.input ?? [];
+      const entries = [];
+      for (const field of fields) {
+        const control = form.elements.namedItem(field.id);
+        if (!control || control.disabled) continue;
+        let value = data.get(field.id);
+        if (field.type === 'boolean' && control.type === 'checkbox') value = control.checked;
+        if (value === null || (value === '' && !field.required)) continue;
+        if (typeof value === 'string' && (field.type === 'integer' || field.type.startsWith('ref(')) && /^-?\d+$/u.test(value)) value = Number(value);
+        if (field.type === 'boolean' && (value === 'true' || value === 'false')) value = value === 'true';
+        if (field.type === 'time' && control.type === 'datetime-local' && value) {
+          const date = new Date(value);
+          if (Number.isFinite(date.getTime())) value = date.toISOString();
+        }
+        entries.push([field.id, value]);
+      }
+      return Object.fromEntries(entries);
+    },
+    async run(button, id, input = {}, options = {}) {
+      const op = capability(id);
+      if (writing || loading || !op || op.availability === 'unavailable') return false;
+      writing = true;
+      button?.setAttribute('aria-busy', 'true');
+      const local = options.notice ?? notice;
+      feedback(local, '', 'info');
+      try {
+        let outcome, code;
+        try {
+          outcome = await aisep.command(id, input);
+          if (outcome?.status !== 'ok') code = outcome?.code ?? 'REQUEST_FAILED';
+        } catch (error) { code = error?.code ?? 'REQUEST_FAILED'; }
+        const refreshed = await reload();
+        if (!code) {
+          options.saved?.(outcome);
+          feedback(local, refreshed ? options.success ?? '' :
+            text('Saved. Retry reading to see the updated result.', '已保存，请重新读取结果。'), refreshed ? 'ok' : 'warn');
+          return true;
+        }
+        const recourse = {
+          ROLE:text('This identity cannot perform the action.', '当前身份不能执行此操作。'),
+          TARGET:text('This record is no longer available. Refresh the list.', '该记录目前不可操作，请查看更新后的列表。'),
+          TYPE:text('Check the inputs and try again.', '请核对输入后重试。'),
+          GUARD:text('The action was declined. Check the current values and try again.', '操作被拒绝，请核对当前状态或输入。'),
+          INVARIANT:text('The action would conflict with the current records.', '操作与现有记录冲突，请核对后重试。'),
+          ENSURES:text('The result did not meet the rule. Check the input and try again.', '结果不符合规则，请核对输入。'),
+        };
+        feedback(local, options.errors?.[code] ?? recourse[code] ??
+          text('Could not confirm the action. Check the records before trying again.', '未能确认操作结果，请先查看记录再重试。'), 'danger');
+        return false;
+      } finally {
+        writing = false;
+        button?.removeAttribute('aria-busy');
+      }
+    },
+  };
+  reload();
+  return Object.freeze(view);
+})(aisep, paint, options);
+</script>
+<script>
+
+  const feedback = document.getElementById('feedback');
+  const work = document.getElementById('work');
+
+  function mk(tag, cls, text) {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text != null) el.textContent = text;
+    return el;
+  }
+
+  const view = aisepView(async live => {
+    work.textContent = '';
+
+    if (!live.hasQuery('currentGame')) {
+      work.append(mk('p', 'notice', '当前身份没有可查看的对局，无法记分。'));
+      return;
+    }
+
+    const rows = await live.rows('currentGame');
+    const game = rows[0];
+    const actions = [];
+
+    if (!game) {
+      feedback.textContent = '';
+      const hint = mk('p', 'sub', '还没有对局。由先得分的一方开始：');
+      const grid = mk('div', 'aisep-focus-grid startgrid');
+
+      const addStart = (label, cmd) => {
+        const b = mk('button', 'primary startbtn', label);
+        b.dataset.aisepCommand = cmd;
+        b.disabled = !live.can(cmd);
+        grid.append(b);
+        if (!b.disabled) {
+          actions.push({
+            btn: b,
+            cmd,
+            input: {},
+            opts: { notice: feedback, errors: '开局失败，请重试' }
+          });
+        }
+      };
+      addStart('左方首分', 'scoreLeftStart');
+      addStart('右方首分', 'scoreRightStart');
+
+      work.append(hint, grid);
+    } else {
+      const finished = !!game.finished;
+      const winner = game.winner || 'none';
+      const winnerText = winner === 'left' ? '左方' : winner === 'right' ? '右方' : '未定';
+
+      if (finished) {
+        feedback.textContent = '本局结束，' + winnerText + '获胜。重新开局后可继续记分。';
+      }
+
+      const bar = mk('div', 'statusbar');
+      const chip = mk('span', 'tag', finished ? '本局已结束' : '进行中');
+      chip.dataset.tone = finished ? 'finished' : 'live';
+      const winField = mk('strong');
+      live.field(winField, 'winner', winnerText);
+      const winLine = mk('p', 'aisep-field winline');
+      winLine.append(mk('span', null, '胜方'), winField);
+      bar.append(chip, winLine);
+
+      const board = mk('div', 'board');
+      const addSide = (label, scoreKey, cmd, isWinner) => {
+        const side = mk('section', 'side' + (isWinner ? ' is-winner' : ''));
+        live.markRow(side, 'Game', game);
+        side.append(mk('h2', null, label));
+
+        const score = mk('div', 'score aisep-readout');
+        live.field(score, scoreKey, String(game[scoreKey] == null ? 0 : game[scoreKey]));
+        side.append(score);
+
+        const b = mk('button', 'primary scorebtn', label + '加一分');
+        b.dataset.aisepCommand = cmd;
+        live.markRow(b, 'Game', game);
+        b.disabled = finished || !live.can(cmd, game);
+        side.append(b);
+
+        if (!b.disabled) {
+          actions.push({
+            btn: b,
+            cmd,
+            input: { id: game._id },
+            opts: { notice: feedback, errors: '加分失败，请重试' }
+          });
+        }
+        return side;
+      };
+      board.append(
+        addSide('左方', 'scoreLeft', 'scoreLeft', winner === 'left'),
+        addSide('右方', 'scoreRight', 'scoreRight', winner === 'right')
+      );
+
+      const footer = mk('div', 'footer');
+      const resetBtn = mk('button', 'ghost', '重新开局');
+      resetBtn.dataset.aisepCommand = 'resetGame';
+      live.markRow(resetBtn, 'Game', game);
+      resetBtn.disabled = !live.can('resetGame', game);
+      footer.append(resetBtn);
+
+      if (!resetBtn.disabled) {
+        actions.push({
+          btn: resetBtn,
+          cmd: 'resetGame',
+          input: { id: game._id },
+          opts: {
+            notice: feedback,
+            errors: '重新开局失败，请重试',
+            success: '已重新开局，比分归零'
+          }
+        });
+      }
+
+      work.append(bar, board, footer);
+    }
+
+    actions.forEach(a => view.run(a.btn, a.cmd, a.input, a.opts));
+  }, { notice: feedback });
+
+</script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+export default function(ctx) { const d = ctx.input.date; if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d)) { const e = new Error("GUARD"); e.code = "GUARD"; e.ruleId = "book"; throw e; } return { op: "insert", entity: "booking", set: { date: d, startHour: ctx.input.startHour, endHour: ctx.input.endHour, status: "booked" } }; }

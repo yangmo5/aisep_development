@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>甜品店下单计价</title>
+<style>
+.fields{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.item-main{display:flex;flex-direction:column;gap:4px}
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">甜品店下单计价</h1></header>
+<main class="stack">
+  <section class="stack-sm" id="placeArea" data-aisep-command="placeOrder">
+    <h2>下单</h2>
+    <div class="fields">
+      <div class="stack-sm">
+        <label for="name">甜品名称</label>
+        <input id="name" name="name" type="text" autocomplete="off" data-aisep-input="name">
+      </div>
+      <div class="stack-sm">
+        <label for="originalPrice">商品原价</label>
+        <input id="originalPrice" name="originalPrice" type="number" min="1" step="1" inputmode="numeric" data-aisep-input="originalPrice">
+      </div>
+      <div class="stack-sm">
+        <label for="pickup">取餐方式</label>
+        <select id="pickup" name="pickup" data-aisep-input="pickup">
+          <option value="自提">自提</option>
+          <option value="外送">外送</option>
+        </select>
+      </div>
+      <button type="button" class="primary" id="placeBtn">下单</button>
+    </div>
+  </section>
+
+  <p role="status" id="tip" class="notice" data-tone="info" hidden></p>
+
+  <section class="stack-sm">
+    <h2>订单</h2>
+    <ul class="list" id="list"></ul>
+    <p class="empty" id="empty" hidden>暂无订单</p>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const F={name:'甜品名称',originalPrice:'商品原价',pickup:'取餐方式',status:'订单状态',payable:'实付金额'};
+const nameIn=$('name'),priceIn=$('originalPrice'),pickupIn=$('pickup'),
+      placeBtn=$('placeBtn'),placeArea=$('placeArea'),tip=$('tip'),list=$('list'),empty=$('empty');
+
+function show(el,on){el.hidden=!on;el.style.display=on?'':'none';}
+function setTip(text,tone){
+  tip.textContent=text;
+  tip.dataset.tone=tone||'info';
+  show(tip,!!text);
+}
+function errMsg(e){
+  const rule='不满足业务规则，请核对订单内容';
+  const map={ROLE:'无权限执行该操作，请切换身份后再试',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改后重试',TARGET:'目标不可见或不存在，请刷新后重试'};
+  const code=e&&e.code;
+  return (map[code]||'操作失败，请稍后重试')+(code?'（'+code+'）':'');
+}
+
+let busy=false;
+async function run(action,okMsg){
+  if(busy)return;busy=true;
+  try{
+    await action();
+    setTip(okMsg,'ok');
+    await load();
+  }catch(e){
+    setTip(errMsg(e)+'。已保留输入。','danger');
+  }finally{busy=false;}
+}
+
+placeBtn.addEventListener('click',()=>{
+  const raw=priceIn.value.trim();
+  if(raw===''){setTip('请填写商品原价。已保留输入。','warn');priceIn.focus();return;}
+  run(async()=>{
+    await aisep.command('placeOrder',{name:nameIn.value,originalPrice:Number(raw),pickup:pickupIn.value});
+    nameIn.value='';priceIn.value='';
+  },'下单成功');
+});
+
+function rowEl(r,cancelCmd){
+  const li=document.createElement('li');
+  li.dataset.aisepEntity='order';
+  li.dataset.aisepId=String(r._id);
+
+  const main=document.createElement('div');main.className='item-main';
+  const title=document.createElement('div');title.className='item-title';title.textContent=r.name;
+  main.appendChild(title);
+
+  const meta=document.createElement('div');meta.className='row';
+  const mk=(k,v)=>{const s=document.createElement('span');s.textContent=F[k]+'：'+v;return s;};
+  meta.appendChild(mk('originalPrice',r.originalPrice+' 元'));
+  meta.appendChild(mk('pickup',r.pickup));
+  meta.appendChild(mk('payable',r.payable+' 元'));
+  const st=document.createElement('span');
+  st.className='tag';
+  st.dataset.tone=r.status==='已作废'?'warn':'ok';
+  st.textContent=r.status;
+  meta.appendChild(st);
+  main.appendChild(meta);
+  li.appendChild(main);
+
+  const ids=cancelCmd&&Array.isArray(cancelCmd.ids)?cancelCmd.ids:[];
+  if(ids.includes(r._id)){
+    const actions=document.createElement('div');
+    actions.className='item-actions';
+    actions.dataset.aisepCommand='cancelOrder';
+    const b=document.createElement('button');
+    b.type='button';b.className='compact';b.textContent='作废订单';
+    b.addEventListener('click',()=>run(()=>aisep.command('cancelOrder',{orderId:r._id}),'订单已作废'));
+    actions.appendChild(b);
+    li.appendChild(actions);
+  }
+  return li;
+}
+
+async function load(){
+  let caps;
+  try{caps=await aisep.caps();}
+  catch(e){setTip(errMsg(e)+'。请稍后重试。','danger');return;}
+
+  const cmds=(caps&&caps.commands)||[];
+  const placeCmd=cmds.find(c=>c&&c.id==='placeOrder');
+  const cancelCmd=cmds.find(c=>c&&c.id==='cancelOrder');
+  show(placeArea,!!placeCmd);
+
+  const canQ=((caps&&caps.queries)||[]).some(q=>(typeof q==='string'?q:q&&q.id)==='orders');
+  let rows=[];
+  if(canQ){
+    try{
+      const res=await aisep.query('orders',{});
+      rows=(res&&res.rows)||[];
+    }catch(e){
+      setTip(errMsg(e)+'。请刷新页面后重试。','danger');
+      rows=[];
+    }
+  }
+  list.replaceChildren();
+  for(const r of rows) list.appendChild(rowEl(r,cancelCmd));
+  empty.textContent=canQ?'暂无订单':'暂不可查看订单';
+  show(empty,rows.length===0);
+}
+
+load();
+</script>
+</body>
+</html>

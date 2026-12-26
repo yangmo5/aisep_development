@@ -1,0 +1,263 @@
+{
+  "actors": {
+    "a": {"roles": ["user"]},
+    "b": {"roles": ["user"]}
+  },
+  "scenarios": [
+    {
+      "id": "record_isolation",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "recordWorkout",
+          "input": {"action": "深蹲", "calories": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "b",
+          "command": "recordWorkout",
+          "input": {"action": "快走", "calories": 20},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {
+            "rows": [
+              {"_id": 1, "action": "深蹲", "calories": 10, "status": "normal"}
+            ]
+          }
+        },
+        {
+          "actor": "b",
+          "query": "myWorkouts",
+          "expect": {
+            "rows": [
+              {"_id": 2, "action": "快走", "calories": 20, "status": "normal"}
+            ]
+          }
+        },
+        {
+          "actor": "b",
+          "command": "cancelWorkout",
+          "input": {"workoutId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {
+            "rows": [
+              {"_id": 1, "action": "深蹲", "calories": 10, "status": "normal"}
+            ]
+          }
+        },
+        {
+          "actor": "b",
+          "query": "myWorkouts",
+          "expect": {
+            "rows": [
+              {"_id": 2, "action": "快走", "calories": 20, "status": "normal"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_excludes_record",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "recordWorkout",
+          "input": {"action": "慢跑", "calories": 120},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {
+            "rows": [
+              {"_id": 1, "action": "慢跑", "calories": 120, "status": "normal"}
+            ]
+          }
+        },
+        {
+          "actor": "a",
+          "command": "cancelWorkout",
+          "input": {"workoutId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a",
+          "command": "cancelWorkout",
+          "input": {"workoutId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "cancel_positive_control",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "recordWorkout",
+          "input": {"action": "拉伸", "calories": 30},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {
+            "rows": [
+              {"_id": 1, "action": "拉伸", "calories": 30, "status": "normal"}
+            ]
+          }
+        },
+        {
+          "actor": "a",
+          "command": "recordWorkout",
+          "input": {"action": "跑步", "calories": 300},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a",
+          "command": "cancelWorkout",
+          "input": {"workoutId": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {
+            "rows": [
+              {"_id": 1, "action": "拉伸", "calories": 30, "status": "normal"}
+            ]
+          }
+        },
+        {
+          "actor": "a",
+          "command": "cancelWorkout",
+          "input": {"workoutId": 2},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {
+            "rows": [
+              {"_id": 1, "action": "拉伸", "calories": 30, "status": "normal"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "business_boundaries",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "recordWorkout",
+          "input": {"action": "深蹲", "calories": 9},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a",
+          "command": "recordWorkout",
+          "input": {"action": "", "calories": 10},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "input_type_validation",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "recordWorkout",
+          "input": {"action": "深蹲"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a",
+          "command": "recordWorkout",
+          "input": {"calories": 10},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a",
+          "command": "recordWorkout",
+          "input": {"action": 123, "calories": 10},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a",
+          "command": "recordWorkout",
+          "input": {"action": "深蹲", "calories": "10"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "cancel_missing_target",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "cancelWorkout",
+          "input": {"workoutId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "a",
+          "query": "myWorkouts",
+          "expect": {"rows": []}
+        }
+      ]
+    }
+  ]
+}

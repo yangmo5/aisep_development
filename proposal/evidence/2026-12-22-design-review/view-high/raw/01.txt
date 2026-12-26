@@ -1,0 +1,425 @@
+这是可直接运行的乒乓球记分牌HTML代码，打开就能用，左右一键加分并自动判定胜负。
+```html
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>乒乓球记分牌</title>
+<style>
+  :root{
+    --bg:#0c1117; --surface:#141c25; --line:#26313d; --ink:#eaf1f7; --muted:#8ea0b0;
+    --left:#49d3ff; --right:#ffb547; --ok:#5ce6a5; --danger:#ff6b6b;
+    --primary:var(--left); --accent:var(--left); --accent-soft:#12222c;
+  }
+  *{box-sizing:border-box}
+  html{height:100%; -webkit-text-size-adjust:100%}
+  body{
+    margin:0; min-height:100vh; min-height:100dvh;
+    background:#0c1117;
+    background-image:radial-gradient(110% 70% at 50% -10%, #1a2733 0%, rgba(12,17,23,0) 62%);
+    background-attachment:fixed;
+    color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,"Segoe UI",sans-serif;
+    display:flex; justify-content:center; align-items:flex-start;
+    padding:24px 18px 28px;
+  }
+  .board{width:100%; max-width:760px; display:flex; flex-direction:column; gap:16px}
+  .head{display:flex; align-items:baseline; gap:12px; justify-content:space-between}
+  h1{margin:0; font-size:15px; font-weight:600; letter-spacing:.16em; color:#dfe9f2}
+
+  .table{display:flex; flex-direction:column; gap:14px}
+  .court{display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:stretch}
+  .cmd{display:flex; min-width:0}
+
+  .side{
+    position:relative; flex:1; min-width:0;
+    display:flex; flex-direction:column; align-items:center;
+    gap:4px; padding:22px 10px 18px;
+    border-radius:18px; border:1px solid var(--line);
+    background:var(--surface); color:var(--ink); font:inherit;
+    cursor:pointer; overflow:hidden;
+    transition:border-color .15s ease, background .15s ease, transform .07s ease, opacity .15s ease;
+  }
+  .side::before{content:""; position:absolute; left:0; top:0; width:100%; height:3px; background:var(--side)}
+  #cmdLeft .side{--side:#49d3ff}
+  #cmdRight .side{--side:#ffb547}
+  .side:hover:not(:disabled){border-color:var(--side); background:#18222d}
+  .side:active:not(:disabled){transform:translateY(1px)}
+  .side:focus-visible{outline:2px solid var(--side); outline-offset:3px}
+  .side:disabled{cursor:default; opacity:.62}
+  .side:disabled .plus{background:#1e2a36; color:#7b8c9c}
+  .side.lost{opacity:.5}
+  .side.won{opacity:1; border-color:var(--side); background:#18222d}
+  .side.won .score{color:var(--side)}
+
+  .who{font-size:12.5px; letter-spacing:.18em; color:var(--muted); margin-top:4px}
+  .score{
+    font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace;
+    font-variant-numeric:tabular-nums;
+    font-size:clamp(64px,17vw,128px);
+    line-height:.92; font-weight:700; letter-spacing:-.03em;
+    color:#f2f7fb; padding:4px 0 10px;
+    transition:color .15s ease;
+  }
+  .plus{
+    display:inline-flex; align-items:center; justify-content:center;
+    padding:9px 22px; border-radius:999px;
+    background:var(--side); color:#07121a;
+    font-size:15px; font-weight:700; letter-spacing:.02em;
+    transition:background .15s ease, color .15s ease;
+  }
+  .badge{
+    position:absolute; top:10px; right:10px;
+    font-size:11px; letter-spacing:.08em; font-weight:700;
+    padding:3px 8px; border-radius:6px;
+    background:var(--side); color:#07121a;
+  }
+
+  .status{
+    display:flex; flex-direction:column; gap:8px;
+    padding:14px 16px; border:1px solid var(--line); border-radius:14px;
+    background:#111922;
+  }
+  .statusline{display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:14px}
+  .led{width:9px; height:9px; border-radius:50%; background:#3a4756; flex:none}
+  .status[data-winner="left"] .led{background:#49d3ff}
+  .status[data-winner="right"] .led{background:#ffb547}
+  .status[data-winner="none"] .led{background:var(--ok)}
+  .status[data-winner="error"] .led{background:var(--danger)}
+  #winLabel{font-weight:600; color:#eaf1f7}
+  .status[data-winner="idle"] #winLabel{color:var(--muted)}
+  .note{color:var(--muted); font-size:13px}
+  .msg{margin:0; font-size:13px; line-height:1.55; color:#ffb4b4}
+  .msg[data-tone="ok"]{color:#9ff0c8}
+  .msg[data-tone="warn"]{color:#ffd08a}
+  .msg[data-tone="info"]{color:#b8cfe1}
+
+  .retry{
+    background:none; border:1px solid #3a4a5a; color:#cfe0ef;
+    font:inherit; font-size:12.5px; padding:3px 10px; border-radius:8px; cursor:pointer;
+  }
+  .retry:hover{border-color:#5b7086; color:#ffffff}
+  .retry:focus-visible{outline:2px solid #eaf1f7; outline-offset:2px}
+
+  .rule{
+    margin:0; padding-left:10px; border-left:2px solid #2c3a48;
+    font-size:12.5px; line-height:1.6; color:#7d8fa0;
+  }
+
+  .foot{display:flex; gap:12px; padding-top:2px}
+  .foot .cmd{flex:1}
+  .resetbtn{
+    flex:1; width:100%; display:flex; align-items:center; justify-content:center; gap:9px;
+    padding:14px 16px; border-radius:14px; border:1px solid #2b3846;
+    background:#131b24; color:#a9bccd;
+    font:inherit; font-size:15px; font-weight:600; cursor:pointer;
+    transition:background .15s ease, color .15s ease, border-color .15s ease, opacity .15s ease;
+  }
+  .resetbtn:hover:not(:disabled){color:#eaf1f7; border-color:#3d4f60; background:#18222d}
+  .resetbtn:focus-visible{outline:2px solid #eaf1f7; outline-offset:3px}
+  .resetbtn.hot{background:#eef4fa; color:#0c1117; border-color:#eef4fa}
+  .resetbtn.hot:hover:not(:disabled){background:#ffffff; color:#0c1117}
+  .resetbtn:disabled{opacity:.45; cursor:default}
+
+  body.busy .side, body.busy .resetbtn{cursor:progress}
+
+  @media (max-width:420px){
+    body{padding:18px 12px 22px}
+    .court{gap:10px}
+    .side{padding:16px 8px 14px}
+    .plus{padding:8px 16px; font-size:14px}
+  }
+</style>
+</head>
+<body>
+<main class="board">
+  <header class="head">
+    <h1>乒乓球记分牌</h1>
+  </header>
+
+  <section class="table" id="gameBox">
+    <div class="court">
+      <div class="cmd" id="cmdLeft" data-aisep-command="startLeft">
+        <button type="button" id="btnLeft" class="side" aria-label="左侧首分" disabled>
+          <span class="badge" id="badgeLeft" hidden>获胜</span>
+          <span class="who">左侧</span>
+          <span class="score" id="scoreLeft">0</span>
+          <span class="plus" aria-hidden="true">+1</span>
+        </button>
+      </div>
+      <div class="cmd" id="cmdRight" data-aisep-command="startRight">
+        <button type="button" id="btnRight" class="side" aria-label="右侧首分" disabled>
+          <span class="badge" id="badgeRight" hidden>获胜</span>
+          <span class="who">右侧</span>
+          <span class="score" id="scoreRight">0</span>
+          <span class="plus" aria-hidden="true">+1</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="status" id="statusBox" data-winner="idle">
+      <div class="statusline">
+        <span class="led" aria-hidden="true"></span>
+        <span id="winLabel">读取中</span>
+        <span class="note" id="note"></span>
+        <button type="button" class="retry" id="retry" hidden>重新读取</button>
+      </div>
+      <p class="msg" id="msg" role="status" aria-live="polite" hidden></p>
+    </div>
+
+    <p class="rule" data-aisep-rule>先到 11 分且领先 2 分获胜，分出胜负后锁定比分，清零后可继续下一局</p>
+  </section>
+
+  <footer class="foot">
+    <div class="cmd" id="cmdReset" data-aisep-command="resetGame">
+      <button type="button" id="btnReset" class="resetbtn" disabled>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3"/><path d="M3 4v5h5"/></svg>
+        <span>清零</span>
+      </button>
+    </div>
+  </footer>
+</main>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const gameBox = $('gameBox');
+  const scoreLeft = $('scoreLeft'), scoreRight = $('scoreRight');
+  const btnLeft = $('btnLeft'), btnRight = $('btnRight'), btnReset = $('btnReset');
+  const cmdLeft = $('cmdLeft'), cmdRight = $('cmdRight');
+  const winLabel = $('winLabel'), note = $('note'), msg = $('msg'), retry = $('retry');
+  const statusBox = $('statusBox');
+  const badgeLeft = $('badgeLeft'), badgeRight = $('badgeRight');
+
+  const WIN_TEXT = { none:'未分胜负', left:'左侧获胜', right:'右侧获胜' };
+
+  let caps = { commands: [], queries: [] };
+  let game = null;
+  let busy = false;
+  let loaded = false;
+  let loadFailed = false;
+
+  function findCmd(id){ return caps.commands.find(c => c.id === id); }
+  function rowOk(cmd){
+    return !!cmd && !!game && Array.isArray(cmd.ids) && cmd.ids.includes(game._id);
+  }
+
+  async function refresh(){
+    const c = await aisep.caps();
+    caps = {
+      commands: (c && Array.isArray(c.commands)) ? c.commands : [],
+      queries: (c && Array.isArray(c.queries)) ? c.queries : []
+    };
+    if (caps.queries.some(q => q.id === 'currentGame')) {
+      const res = await aisep.query('currentGame', {});
+      const rows = (res && Array.isArray(res.rows)) ? res.rows : [];
+      game = rows.length ? rows[0] : null;
+    } else {
+      game = null;
+    }
+  }
+
+  function setMsg(text, tone){
+    if (!text) { msg.textContent = ''; msg.hidden = true; msg.removeAttribute('data-tone'); return; }
+    msg.textContent = text;
+    msg.hidden = false;
+    msg.setAttribute('data-tone', tone || 'info');
+  }
+  function clearMsg(){ setMsg('', ''); }
+
+  function render(){
+    const has = !!game && !loadFailed;
+    const winner = has ? (game.winner || 'none') : 'none';
+    const locked = winner !== 'none';
+
+    if (has) {
+      gameBox.setAttribute('data-aisep-entity', 'Game');
+      gameBox.setAttribute('data-aisep-id', String(game._id));
+      scoreLeft.setAttribute('data-aisep-field', 'leftScore');
+      scoreRight.setAttribute('data-aisep-field', 'rightScore');
+      scoreLeft.textContent = String(game.leftScore);
+      scoreRight.textContent = String(game.rightScore);
+      winLabel.setAttribute('data-aisep-field', 'winner');
+      winLabel.textContent = WIN_TEXT[winner] || WIN_TEXT.none;
+      note.textContent = locked ? '比分已锁定，清零后继续下一局' : '进行中';
+    } else {
+      gameBox.removeAttribute('data-aisep-entity');
+      gameBox.removeAttribute('data-aisep-id');
+      scoreLeft.removeAttribute('data-aisep-field');
+      scoreRight.removeAttribute('data-aisep-field');
+      scoreLeft.textContent = '0';
+      scoreRight.textContent = '0';
+      winLabel.removeAttribute('data-aisep-field');
+      if (loadFailed) {
+        winLabel.textContent = '读取失败';
+        note.textContent = '';
+      } else {
+        winLabel.textContent = '未开始';
+        note.textContent = '点击任一侧 +1 开始记分';
+      }
+    }
+
+    statusBox.setAttribute('data-winner', loadFailed ? 'error' : (has ? winner : 'idle'));
+
+    badgeLeft.hidden = winner !== 'left';
+    badgeRight.hidden = winner !== 'right';
+    btnLeft.classList.toggle('won', winner === 'left');
+    btnRight.classList.toggle('won', winner === 'right');
+    btnLeft.classList.toggle('lost', winner === 'right');
+    btnRight.classList.toggle('lost', winner === 'left');
+
+    const startL = findCmd('startLeft');
+    const startR = findCmd('startRight');
+    const addL = findCmd('addLeft');
+    const addR = findCmd('addRight');
+    const rst = findCmd('resetGame');
+
+    cmdLeft.setAttribute('data-aisep-command', has ? 'addLeft' : 'startLeft');
+    cmdRight.setAttribute('data-aisep-command', has ? 'addRight' : 'startRight');
+
+    let lOk = false, rOk = false, zOk = false;
+    if (!loadFailed) {
+      if (has) {
+        lOk = !locked && Array.isArray(addL && addL.ids) && addL.ids.includes(game._id);
+        rOk = !locked && Array.isArray(addR && addR.ids) && addR.ids.includes(game._id);
+        zOk = Array.isArray(rst && rst.ids) && rst.ids.includes(game._id);
+      } else {
+        lOk = !!startL;
+        rOk = !!startR;
+      }
+    }
+
+    btnLeft.disabled = !lOk;
+    btnRight.disabled = !rOk;
+    btnReset.disabled = !zOk;
+
+    btnReset.classList.toggle('hot', has && locked);
+    retry.hidden = !loadFailed;
+
+    if (has) {
+      btnLeft.setAttribute('aria-label', locked ? '左侧加分已锁定' : '左侧加一分，当前 ' + game.leftScore + ' 分');
+      btnRight.setAttribute('aria-label', locked ? '右侧加分已锁定' : '右侧加一分，当前 ' + game.rightScore + ' 分');
+    } else {
+      btnLeft.setAttribute('aria-label', '左侧首分');
+      btnRight.setAttribute('aria-label', '右侧首分');
+    }
+  }
+
+  function moveFocus(btn){
+    if (btn && btn.disabled) {
+      if (!btnReset.disabled) btnReset.focus();
+      else if (!btnLeft.disabled) btnLeft.focus();
+      else if (!btnRight.disabled) btnRight.focus();
+    }
+  }
+
+  async function call(id, payload){
+    switch (id) {
+      case 'startLeft': return aisep.command('startLeft', {});
+      case 'startRight': return aisep.command('startRight', {});
+      case 'addLeft': return aisep.command('addLeft', payload);
+      case 'addRight': return aisep.command('addRight', payload);
+      case 'resetGame': return aisep.command('resetGame', payload);
+    }
+  }
+
+  async function handleError(e){
+    const code = e && e.code;
+    let t = '操作未生效，请重试。';
+    if (code === 'ROLE') t = '当前身份无权执行该操作。';
+    else if (code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') t = '规则拒绝：当前比分不满足该操作条件，比分未改变。';
+    else if (code === 'TYPE') t = '输入有误，比分未改变。';
+    else if (code === 'TARGET') t = '目标对局不存在，已重新获取当前比分。';
+    try { await refresh(); loadFailed = false; render(); } catch (_) {}
+    setMsg(t, 'danger');
+  }
+
+  async function exec(id, payload, btn){
+    if (busy || !loaded) return;
+    busy = true;
+    document.body.classList.add('busy');
+    clearMsg();
+    try {
+      await call(id, payload);
+      await refresh();
+      loadFailed = false;
+      render();
+      moveFocus(btn);
+    } catch (e) {
+      await handleError(e);
+      moveFocus(btn);
+    } finally {
+      busy = false;
+      document.body.classList.remove('busy');
+    }
+  }
+
+  btnLeft.addEventListener('click', function(){
+    if (busy || !loaded || loadFailed) return;
+    if (game) {
+      const c = findCmd('addLeft');
+      if (!rowOk(c)) return;
+      exec('addLeft', { id: game._id }, btnLeft);
+    } else {
+      if (!findCmd('startLeft')) return;
+      exec('startLeft', {}, btnLeft);
+    }
+  });
+
+  btnRight.addEventListener('click', function(){
+    if (busy || !loaded || loadFailed) return;
+    if (game) {
+      const c = findCmd('addRight');
+      if (!rowOk(c)) return;
+      exec('addRight', { id: game._id }, btnRight);
+    } else {
+      if (!findCmd('startRight')) return;
+      exec('startRight', {}, btnRight);
+    }
+  });
+
+  btnReset.addEventListener('click', function(){
+    if (busy || !loaded || loadFailed || !game) return;
+    const c = findCmd('resetGame');
+    if (!rowOk(c)) return;
+    exec('resetGame', { id: game._id }, btnReset);
+  });
+
+  retry.addEventListener('click', function(){
+    if (busy) return;
+    init();
+  });
+
+  async function init(){
+    clearMsg();
+    try {
+      await refresh();
+      loadFailed = false;
+      loaded = true;
+      render();
+    } catch (e) {
+      loaded = true;
+      loadFailed = true;
+      render();
+      setMsg('读取比分失败，请点击“重新读取”。', 'danger');
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
+```
+### 得分操作与计分规则
+
+打开页面就能看到左右两块大比分面板，每侧都有一个醒目的“+1”按钮，点击即加分。如果还没有对局，第一次点击左侧或右侧会直接创建首分并开始计分。
+
+- **得分与锁定**：每点一次“+1”，对应比分增加1分。当某侧先到11分且领先至少2分时，立即判定该侧获胜并锁定比分，加分按钮会自动禁用，直到清零。
+- **状态提示**：比分下方有状态条显示“进行中”“左侧获胜”等结果，获胜侧会高亮显示，同时出现“获胜”徽标。
+- **清零重来**：底部“清零”按钮可随时重置双方比分到0，重新开始下一局。
+---
+
+**优化建议：** 如果您想调整获胜分差或分数上限，可以在代码中搜索“先到 11 分且领先 2 分”这段提示文案，并同步修改对应判定逻辑中的数字。

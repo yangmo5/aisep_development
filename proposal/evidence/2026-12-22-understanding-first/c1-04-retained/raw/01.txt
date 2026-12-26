@@ -1,0 +1,390 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["owner"],
+    "entities": [
+      {
+        "id": "counter",
+        "fields": [
+          {"id": "leftCount", "type": "integer"},
+          {"id": "rightCount", "type": "integer"}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "startWithLeft",
+        "sources": ["s1"],
+        "roles": ["owner"],
+        "input": [],
+        "guard": [
+          "eq",
+          ["count", "counter", ["eq", ["row", "_createdBy"], ["actor.id"]]],
+          0
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "counter",
+            "set": {"leftCount": 1, "rightCount": 0}
+          }
+        ],
+        "modifies": ["counter.leftCount", "counter.rightCount"],
+        "ensures": [
+          ["eq", ["row", "leftCount"], 1],
+          ["eq", ["row", "rightCount"], 0]
+        ]
+      },
+      {
+        "id": "startWithRight",
+        "sources": ["s1"],
+        "roles": ["owner"],
+        "input": [],
+        "guard": [
+          "eq",
+          ["count", "counter", ["eq", ["row", "_createdBy"], ["actor.id"]]],
+          0
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "counter",
+            "set": {"leftCount": 0, "rightCount": 1}
+          }
+        ],
+        "modifies": ["counter.leftCount", "counter.rightCount"],
+        "ensures": [
+          ["eq", ["row", "leftCount"], 0],
+          ["eq", ["row", "rightCount"], 1]
+        ]
+      },
+      {
+        "id": "addLeft",
+        "sources": ["s1"],
+        "roles": ["owner"],
+        "target": {"entity": "counter", "by": "counterId"},
+        "input": [
+          {"id": "counterId", "type": "integer", "required": true}
+        ],
+        "guard": true,
+        "effects": [
+          {
+            "op": "update",
+            "entity": "counter",
+            "set": {"leftCount": ["add", ["row", "leftCount"], 1]}
+          }
+        ],
+        "modifies": ["counter.leftCount"],
+        "ensures": [
+          ["gte", ["row", "leftCount"], 1]
+        ]
+      },
+      {
+        "id": "addRight",
+        "sources": ["s1"],
+        "roles": ["owner"],
+        "target": {"entity": "counter", "by": "counterId"},
+        "input": [
+          {"id": "counterId", "type": "integer", "required": true}
+        ],
+        "guard": true,
+        "effects": [
+          {
+            "op": "update",
+            "entity": "counter",
+            "set": {"rightCount": ["add", ["row", "rightCount"], 1]}
+          }
+        ],
+        "modifies": ["counter.rightCount"],
+        "ensures": [
+          ["gte", ["row", "rightCount"], 1]
+        ]
+      },
+      {
+        "id": "clearBoth",
+        "sources": ["s1"],
+        "roles": ["owner"],
+        "target": {"entity": "counter", "by": "counterId"},
+        "input": [
+          {"id": "counterId", "type": "integer", "required": true}
+        ],
+        "guard": true,
+        "effects": [
+          {
+            "op": "update",
+            "entity": "counter",
+            "set": {"leftCount": 0, "rightCount": 0}
+          }
+        ],
+        "modifies": ["counter.leftCount", "counter.rightCount"],
+        "ensures": [
+          ["eq", ["row", "leftCount"], 0],
+          ["eq", ["row", "rightCount"], 0]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "myCounter",
+        "sources": ["s1"],
+        "roles": ["owner"],
+        "entity": "counter",
+        "input": [],
+        "where": ["eq", ["row", "_createdBy"], ["actor.id"]],
+        "fields": ["_id", "leftCount", "rightCount"]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "nonNegativeCounts",
+        "sources": ["s1"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "counter",
+            [
+              "or",
+              ["lt", ["row", "leftCount"], 0],
+              ["lt", ["row", "rightCount"], 0]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "onePairPerOwner",
+        "sources": ["s1"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "counter",
+            [
+              "gt",
+              [
+                "count",
+                "counter",
+                [
+                  "eq",
+                  ["row", "_createdBy"],
+                  ["row", "_createdBy", 1]
+                ]
+              ],
+              1
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "leftFirstThenAdjustAndClear",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "startWithLeft",
+            "input": {},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "addRight",
+            "input": {"counterId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "addLeft",
+            "input": {"counterId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftCount": 2, "rightCount": 1}]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "clearBoth",
+            "input": {"counterId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftCount": 0, "rightCount": 0}]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "addLeft",
+            "input": {"counterId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}]
+            }
+          }
+        ]
+      },
+      {
+        "id": "rightFirstThenAddBoth",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "startWithRight",
+            "input": {},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "addRight",
+            "input": {"counterId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "addLeft",
+            "input": {"counterId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftCount": 1, "rightCount": 2}]
+            }
+          }
+        ]
+      },
+      {
+        "id": "rejectDuplicateStartAndMissingTarget",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "startWithLeft",
+            "input": {},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "startWithRight",
+            "input": {},
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "startWithRight"
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "addLeft",
+            "input": {"counterId": 99},
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "addLeft"
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftCount": 1, "rightCount": 0}]
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "我给自己的胶片相机做两个数字计数器。左右各按一下加一，能一起清零。"
+      }
+    ]
+  },
+  "labels": {
+    "roles.owner": "使用者",
+    "entities.counter": "双计数器",
+    "entities.counter.leftCount": "左计数",
+    "entities.counter.rightCount": "右计数",
+    "commands.startWithLeft": "左键首次加一",
+    "commands.startWithRight": "右键首次加一",
+    "commands.addLeft": "左键加一",
+    "commands.addRight": "右键加一",
+    "commands.clearBoth": "一起清零",
+    "commands.addLeft.counterId": "计数编号",
+    "commands.addRight.counterId": "计数编号",
+    "commands.clearBoth.counterId": "计数编号",
+    "queries.myCounter": "查看当前计数"
+  },
+  "design": {
+    "goal": "记录胶片相机左右两个独立计数，并可把两项读数一起清零。",
+    "tasks": [
+      {
+        "role": "owner",
+        "task": "分别给左、右计数加一，需要时把两项一起归零并查看读数。",
+        "commands": [
+          "startWithLeft",
+          "startWithRight",
+          "addLeft",
+          "addRight",
+          "clearBoth"
+        ],
+        "queries": ["myCounter"]
+      }
+    ],
+    "flow": [
+      {
+        "role": "owner",
+        "step": "空库时第一次按左，建立这一组计数，显示左1、右0。",
+        "command": "startWithLeft"
+      },
+      {
+        "role": "owner",
+        "step": "按右一次，右侧从0变为1，左侧保持1。",
+        "command": "addRight"
+      },
+      {
+        "role": "owner",
+        "step": "选择一起清零，左右读数同时变为0。",
+        "command": "clearBoth"
+      },
+      {
+        "role": "owner",
+        "step": "清零后按左一次，左侧重新从0变为1。",
+        "command": "addLeft"
+      },
+      {
+        "role": "owner",
+        "step": "查看当前左右两项读数。",
+        "query": "myCounter"
+      }
+    ],
+    "layout": "主要区域并排显示左、右两枚大号数字；下方左右各放一个按压加一按钮，底部放一起清零按钮。首次从空库按压任一加一按钮时直接建立计数。",
+    "visual": "保持低密度相机操控式布局，左右数字清晰区分并突出当前读数；每次按压后立即更新对应数字，清零后两侧数字同时显示0。"
+  }
+}

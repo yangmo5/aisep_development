@@ -1,0 +1,591 @@
+{
+  "roles": {
+    "本人": "u1"
+  },
+  "objects": {
+    "当前记分板": {
+      "id": "scoreboard",
+      "fields": {
+        "leftScore": {
+          "type": "integer",
+          "required": true,
+          "min": 0
+        },
+        "rightScore": {
+          "type": "integer",
+          "required": true,
+          "min": 0
+        },
+        "winner": {
+          "type": "enum",
+          "required": true,
+          "values": [
+            "none",
+            "left",
+            "right"
+          ]
+        }
+      }
+    }
+  },
+  "rules": {
+    "r1": {
+      "id": "r1",
+      "kind": "create",
+      "when": [
+        "!rows.scoreboard.some(r => r._createdBy === actor.id)"
+      ],
+      "set": {
+        "leftScore": 1,
+        "rightScore": 0,
+        "winner": "'none'"
+      },
+      "ensures": [
+        "row.leftScore === 1",
+        "row.rightScore === 0",
+        "row.winner === 'none'"
+      ]
+    },
+    "r2": {
+      "id": "r2",
+      "kind": "create",
+      "when": [
+        "!rows.scoreboard.some(r => r._createdBy === actor.id)"
+      ],
+      "set": {
+        "leftScore": 0,
+        "rightScore": 1,
+        "winner": "'none'"
+      },
+      "ensures": [
+        "row.leftScore === 0",
+        "row.rightScore === 1",
+        "row.winner === 'none'"
+      ]
+    },
+    "r3": {
+      "id": "r3",
+      "kind": "update",
+      "by": "id",
+      "when": [
+        "rows.scoreboard.some(r => r._createdBy === actor.id) && row._createdBy === actor.id",
+        "row.winner === 'none'"
+      ],
+      "set": {
+        "leftScore": "row.leftScore + 1",
+        "winner": "(row.leftScore + 1 >= 11 && row.leftScore + 1 - row.rightScore >= 2) ? 'left' : 'none'"
+      },
+      "ensures": [
+        "row.winner === ((row.leftScore >= 11 && row.leftScore - row.rightScore >= 2) ? 'left' : 'none')"
+      ]
+    },
+    "r4": {
+      "id": "r4",
+      "kind": "update",
+      "by": "id",
+      "when": [
+        "rows.scoreboard.some(r => r._createdBy === actor.id) && row._createdBy === actor.id",
+        "row.winner === 'none'"
+      ],
+      "set": {
+        "rightScore": "row.rightScore + 1",
+        "winner": "(row.rightScore + 1 >= 11 && row.rightScore + 1 - row.leftScore >= 2) ? 'right' : 'none'"
+      },
+      "ensures": [
+        "row.winner === ((row.rightScore >= 11 && row.rightScore - row.leftScore >= 2) ? 'right' : 'none')"
+      ]
+    },
+    "r5": {
+      "id": "r5",
+      "kind": "update",
+      "by": "id",
+      "when": [
+        "rows.scoreboard.some(r => r._createdBy === actor.id) && row._createdBy === actor.id"
+      ],
+      "set": {
+        "leftScore": 0,
+        "rightScore": 0,
+        "winner": "'none'"
+      },
+      "ensures": [
+        "row.leftScore === 0",
+        "row.rightScore === 0",
+        "row.winner === 'none'"
+      ]
+    },
+    "r6": {
+      "id": "r6",
+      "kind": "read",
+      "when": [
+        "rows.scoreboard.some(r => r._createdBy === actor.id)"
+      ],
+      "fields": [
+        "_id",
+        "leftScore",
+        "rightScore",
+        "winner"
+      ],
+      "scope": "own"
+    }
+  },
+  "scenarios": {
+    "s1": {
+      "steps": [
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "r3"
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r1",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "query": "r6",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 1,
+                "rightScore": 0,
+                "winner": "none"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r1",
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "r1"
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "query": "r6",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 11,
+                "rightScore": 0,
+                "winner": "left"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "r3"
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r4",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "r4"
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r5",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "query": "r6",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 0,
+                "rightScore": 0,
+                "winner": "none"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r4",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "query": "r6",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 0,
+                "rightScore": 1,
+                "winner": "none"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "s2": {
+      "steps": [
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r1",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "bob",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r2",
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "bob",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "r3"
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "command": "r4",
+          "input": {
+            "id": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "r4"
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "u1"
+            ]
+          },
+          "query": "r6",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 1,
+                "rightScore": 0,
+                "winner": "none"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "bob",
+            "roles": [
+              "u1"
+            ]
+          },
+          "query": "r6",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "leftScore": 0,
+                "rightScore": 1,
+                "winner": "none"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

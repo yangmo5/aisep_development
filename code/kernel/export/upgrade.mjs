@@ -11,7 +11,20 @@ import { contract, filename, root, version } from './local.mjs';
 
 const reviews = join(root,'rehearsals');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
-const json = file => JSON.parse(readFileSync(file,'utf8'));
+const json = (file, code) => {
+  try { return JSON.parse(readFileSync(file,'utf8')); }
+  catch (error) {
+    if (code && (error?.code === 'ENOENT' || error instanceof SyntaxError)) check(false, code);
+    throw error;
+  }
+};
+const readBytes = (file, code) => {
+  try { return readFileSync(file); }
+  catch (error) {
+    if (code && error?.code === 'ENOENT') check(false, code);
+    throw error;
+  }
+};
 const save = (file,bytes) => writeFileSync(file,bytes,{flag:'wx',mode:0o600,flush:true});
 function check(ok, code) { if (!ok) throw Object.assign(new Error(code),{code}); }
 function offline(file) {
@@ -21,9 +34,9 @@ function previous(directory) {
   const folder = resolve(directory);
   const file = join(folder,'data','app.sqlite');
   offline(file);
-  check(lstatSync(file).isFile(),'SOURCE');
-  const spec = validateContract(json(join(folder,'contract.json')));
-  const base = json(join(folder,'version.json'));
+  check(lstatSync(file, { throwIfNoEntry:false })?.isFile(),'SOURCE');
+  const spec = validateContract(json(join(folder,'contract.json'), 'SOURCE'));
+  const base = json(join(folder,'version.json'), 'VERSION');
   check(Number.isSafeInteger(base.number) && base.number > 0 && base.number+1 === version.number &&
     base.hash === digest(spec) && version.hash === digest(contract),'VERSION');
   return {file,spec,base};
@@ -94,8 +107,8 @@ function blockedFields(db,before) {
 export function preview(directory,mapFile) {
   fresh();
   const {file,spec,base} = previous(directory);
-  const mapping = mapFile ? json(resolve(mapFile)) : {};
-  const stamp = sha(readFileSync(file));
+  const mapping = mapFile ? json(resolve(mapFile), 'MAPPING') : {};
+  const stamp = sha(readBytes(file, 'SOURCE'));
   mkdirSync(reviews,{recursive:true,mode:0o700});
   const id = randomUUID(), folder = join(reviews,id), copy = join(folder,'app.sqlite');
   mkdirSync(folder,{mode:0o700});
@@ -120,14 +133,13 @@ export function preview(directory,mapFile) {
       }
       impact = migrationImpact(draft,spec,mapping,stats);
     }
-    check(digest(previous(directory).base) === digest(base) && stamp === sha(readFileSync(file)),'STALE');
-    const review = {id,base,version,mapping,stamp,candidate:sha(readFileSync(copy)),stats,impact};
+    check(digest(previous(directory).base) === digest(base) && stamp === sha(readBytes(file, 'SOURCE')),'STALE');
+    const review = {id,base,version,mapping,stamp,candidate:sha(readBytes(copy, 'CANDIDATE')),stats,impact};
     const proof = digest(review);
     save(join(reviews,proof+'.json'),JSON.stringify(review,null,2)+'\n');
     return {proof,from:base.number,to:version.number,stats,impact};
   } catch (error) {
-    rmSync(copy,{force:true});
-    rmdirSync(folder);
+    rmSync(folder,{recursive:true,force:true});
     throw error;
   }
 }
@@ -137,20 +149,27 @@ export function preview(directory,mapFile) {
 export function upgrade(directory,proof) {
   fresh();
   check(/^[a-f0-9]{64}$/.test(proof),'PROOF');
-  const review = json(join(reviews,proof+'.json'));
+  const review = json(join(reviews,proof+'.json'), 'PROOF');
   check(digest(review) === proof && /^[a-f0-9-]{36}$/.test(review.id),'PROOF');
   const {file,spec,base} = previous(directory);
   check(digest(base) === digest(review.base) && digest(version) === digest(review.version),'VERSION');
   const copy = join(reviews,review.id,'app.sqlite');
   offline(copy);
-  const candidate = readFileSync(copy);
+  const candidate = readBytes(copy, 'CANDIDATE');
   check(sha(candidate) === review.candidate,'CANDIDATE');
   const fd = openSync(file,'r');
   try {
     using source = new DatabaseSync(file);
     source.exec('BEGIN EXCLUSIVE');
+    let backupPath;
     try {
       offline(file);
+      const pinned = fstatSync(fd,{bigint:true});
+      const sameFile = () => {
+        const live = statSync(file,{bigint:true});
+        return live.dev === pinned.dev && live.ino === pinned.ino;
+      };
+      check(sameFile(),'STALE');
       const original = readFileSync(fd);
       check(sha(original) === review.stamp,'STALE');
       inspectDatabase(source,spec);
@@ -158,6 +177,7 @@ export function upgrade(directory,proof) {
       mkdirSync(join(root,'backups'),{recursive:true,mode:0o700});
       const path = join(root,backup);
       save(path,original);
+      backupPath = path;
       verifySnapshot(path,spec);
       check(sha(readFileSync(path)) === review.stamp,'BACKUP');
       // Publish a new, non-empty data directory in a single same-filesystem rename.
@@ -171,15 +191,17 @@ export function upgrade(directory,proof) {
         fresh();
         offline(copy);
         check(digest(previous(directory).base) === digest(base),'VERSION');
-        const pinned = fstatSync(fd,{bigint:true}), live = statSync(file,{bigint:true});
-        check(live.dev === pinned.dev && live.ino === pinned.ino,'STALE');
+        check(sameFile(),'STALE');
         renameSync(stage,dirname(filename));
+        backupPath = undefined;
         return {version:version.number,backup,stats};
       } catch (error) {
-        rmSync(pending,{force:true});
-        rmdirSync(stage);
+        rmSync(stage,{recursive:true,force:true});
         throw error;
       }
+    } catch (error) {
+      if (backupPath) rmSync(backupPath,{force:true});
+      throw error;
     } finally { source.exec('ROLLBACK'); }
   } finally { closeSync(fd); }
 }

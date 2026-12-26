@@ -13,6 +13,43 @@ export function groupForView(view) {
   return workspaceGroups.find((group) => group.views.includes(view))?.id ?? 'prototype'
 }
 
+export function workspaceNavigation(initialView) {
+  const view = workspaceViews.includes(initialView) ? initialView : null
+  return { view, opened: view ? [view] : [], focuses: {}, trail: [] }
+}
+
+export function openWorkspaceView(state, view, selection) {
+  if (!workspaceViews.includes(view)) return state
+  const { view: previous, opened, focuses, trail } = state
+  const rules = groupForView(view) === 'understanding'
+  const detail = rules && view !== 'understanding'
+  let nextTrail = []
+  if (detail && view === previous) nextTrail = trail
+  else if (detail && groupForView(previous) === 'understanding') {
+    nextTrail = [...trail.filter((entry) => entry.view !== view && entry.view !== previous),
+      { view: previous, focus: focuses[previous] }]
+  } else if (detail) {
+    nextTrail = [{ view: 'understanding', focus: selection?.requestId ? { requestId: selection.requestId } : focuses.understanding }]
+  }
+  return {
+    view,
+    opened: opened.includes(view) ? opened : [...opened, view],
+    focuses: selection ? { ...focuses, [view]: { ...focuses[view], ...selection } } : focuses,
+    trail: nextTrail,
+  }
+}
+
+export function returnToRuleView(state) {
+  const origin = state.trail.at(-1)
+  if (!origin) return openWorkspaceView(state, 'understanding')
+  return {
+    view: origin.view,
+    opened: state.opened.includes(origin.view) ? state.opened : [...state.opened, origin.view],
+    focuses: { ...state.focuses, [origin.view]: origin.focus },
+    trail: state.trail.slice(0, -1),
+  }
+}
+
 export function activeRequestId(kernel) {
   return kernel?.preview?.request ?? kernel?.current?.appearances?.at(-1) ?? kernel?.current?.request
 }

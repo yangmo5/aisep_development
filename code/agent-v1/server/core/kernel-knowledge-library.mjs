@@ -53,25 +53,56 @@ function provenance(turns) {
   const origins = new Map();
   const remember = (value, data) => {
     if (!text(value)) return;
-    if (origins.has(value)) origins.set(value, null);
-    else origins.set(value, data);
+    let entries = origins.get(value);
+    if (!entries) {
+      entries = [];
+      origins.set(value, entries);
+    }
+    entries.push(data);
   };
   for (const turn of turns) {
-    if (!items(turn.answers).length) remember(turn.text, { requestId: turn.requestId, from: 'request' });
+    const blocked = turn.status === 'blocked';
+    if (!items(turn.answers).length) remember(turn.text, { requestId: turn.requestId, from: 'request', blocked });
     for (const answer of items(turn.answers)) remember(answer.text, { requestId: turn.requestId,
-      from: 'answer', questionId: answer.questionId });
+      from: 'answer', questionId: answer.questionId, blocked });
     if (items(turn.answers).length > 1) remember(turn.answers.map(a => a.text).join('\n'),
-      { requestId: turn.requestId, from: 'submission' });
+      { requestId: turn.requestId, from: 'submission', blocked });
   }
   return origins;
+}
+
+function resolveOrigin(entries, associated) {
+  if (!entries?.length) return undefined;
+  const nonBlocked = entries.filter(item => !item.blocked);
+  const pool = nonBlocked.length ? nonBlocked : entries;
+  const inRound = pool.filter(item => associated.has(item.requestId));
+  const pick = list => {
+    const requestIds = new Set(list.map(item => item.requestId));
+    if (requestIds.size !== 1) return undefined;
+    const { blocked, ...origin } = list[0];
+    return origin;
+  };
+  return pick(inRound) ?? pick(pool);
+}
+
+function associatedRequestIds(turn, turns) {
+  const associated = new Set([turn.requestId, parent(turn)].filter(Boolean));
+  for (const stepId of items(turn.result?.preview?.steps)) {
+    associated.add(stepId);
+    const stepTurn = turns.find(row => row.requestId === stepId);
+    if (stepTurn && parent(stepTurn)) associated.add(parent(stepTurn));
+  }
+  return associated;
 }
 
 function citationsFor(snapshot, versions, turns) {
   const position = turns.findIndex(turn => turn.requestId === snapshot.requestId);
   if (position === -1) return [];
-  const associated = new Set([snapshot.requestId, parent(turns[position])].filter(Boolean));
+  const associated = associatedRequestIds(turns[position], turns);
   const origins = provenance(turns.slice(0, position + 1));
-  const sources = new Map(snapshot.contract.sources.map(({ id, text }) => [id, { id, text, origin: origins.get(text) }]));
+  const sources = new Map(snapshot.contract.sources.map(({ id, text }) => [id, {
+    id, text, origin: resolveOrigin(origins.get(text), associated),
+  }]));
   const later = versions.slice(versions.indexOf(snapshot) + 1);
   return ruleKinds.flatMap(kind => snapshot.contract[kind].flatMap(rule => {
     const cited = items(rule.sources).map(id => sources.get(id)).filter(source => source?.origin);
@@ -124,9 +155,16 @@ export function readKernelKnowledge(directory) {
       }
     }
   }
+  const adoptedSteps = new Map();
+  for (const version of snapshots) {
+    const headTurn = turns.find(row => row.requestId === version.requestId);
+    for (const stepId of items(headTurn?.result?.preview?.steps)) {
+      if (!adoptedSteps.has(stepId)) adoptedSteps.set(stepId, version);
+    }
+  }
   const rounds = turns.map(turn => {
     const owner = parent(turn) ? turns.find(row => row.requestId === parent(turn)) : turn;
-    const snapshot = versions.find(row => row.requestId === turn.requestId);
+    const snapshot = versions.find(row => row.requestId === turn.requestId) ?? adoptedSteps.get(turn.requestId);
     const questions = recommendations(owner, turn);
     const linkedAnswers = new Set(questions.filter(q => q.answer).map(q => q.id));
     const unmatchedAnswers = items(turn.answers).filter(a => !linkedAnswers.has(a.questionId))

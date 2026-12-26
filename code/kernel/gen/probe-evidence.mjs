@@ -22,6 +22,7 @@ export function verifiedActions(scenarios,observations) {
       const facts=evidence.get(key);
       if (!success) {
         facts.denied++;
+        if (actual.code === 'ROLE') facts.roleDenied = true;
         if (command && unchanged===true) facts.unchanged++;
       } else if (command) facts.success++;
       else {
@@ -49,4 +50,61 @@ export function verifiedActions(scenarios,observations) {
     }
   }
   return [...evidence.values()];
+}
+
+const usesActorAttr = expr => Array.isArray(expr) &&
+  (expr[0] === 'actor.attr' || expr.slice(1).some(usesActorAttr));
+
+// Summarize whether authenticated non-member / out-of-group denial was actually
+// exercised, without inferring membership isolation from display labels alone.
+export function membershipCoverage(contract, scenarios, observations) {
+  const roles = Array.isArray(contract?.roles) ? contract.roles : [];
+  const commands = Array.isArray(contract?.commands) ? contract.commands : [];
+  const queries = Array.isArray(contract?.queries) ? contract.queries : [];
+  const invariants = Array.isArray(contract?.invariants) ? contract.invariants : [];
+  const activeRoles = new Set([...commands, ...queries].flatMap(op => op.roles ?? []));
+  const nonMemberRoles = roles.filter(role => !activeRoles.has(role));
+  const attrChecked = [...commands.map(c => c.guard), ...queries.map(q => q.where), ...invariants.map(i => i.check)]
+    .some(usesActorAttr);
+
+  const nonMemberSet = new Set(nonMemberRoles);
+  let list = false, detail = false, write = false;
+  for (const [index, scenario] of (scenarios ?? []).entries()) {
+    const report = observations?.[index];
+    if (!report?.passed) continue;
+    const positiveAttrs = [];
+    for (const [i, step] of scenario.steps.entries()) {
+      const actual = report.steps[i]?.actual;
+      if (actual?.status === 'ok' && step.actor?.attrs && Object.keys(step.actor.attrs).length) {
+        if (step.command || actual.rows?.length) positiveAttrs.push(step.actor.attrs);
+      }
+    }
+    for (const [i, step] of scenario.steps.entries()) {
+      const outcome = report.steps[i];
+      if (!outcome?.passed) continue;
+      const { actual, unchanged } = outcome;
+      const actorRoles = step.actor?.roles ?? [];
+      const isNonMemberRole = actorRoles.length > 0 && actorRoles.every(role => nonMemberSet.has(role));
+      const isDifferentAttr = attrChecked && positiveAttrs.length > 0 &&
+        positiveAttrs.every(attrs => !same(attrs, step.actor?.attrs ?? {}));
+      if (!isNonMemberRole && !isDifferentAttr) continue;
+      if (step.query && (actual.code === 'ROLE' || (actual.status === 'ok' && actual.rows?.length === 0))) {
+        if (Number.isSafeInteger(step.id)) detail = true;
+        else list = true;
+      } else if (step.command && actual.status !== 'ok' && unchanged === true) {
+        write = true;
+      }
+    }
+  }
+  const verified = list && detail && write;
+  const reason = verified ? undefined
+    : !nonMemberRoles.length && !attrChecked ? 'NO_NON_MEMBER_BOUNDARY' : 'INCOMPLETE_NON_MEMBER_PROBES';
+  return {
+    status: verified ? 'verified' : 'unmeasured',
+    ...(reason && { reason }),
+    declaredRoles: roles.length,
+    nonMemberRoles,
+    usesActorAttr: attrChecked,
+    checks: { list, detail, write },
+  };
 }

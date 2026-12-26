@@ -1,0 +1,628 @@
+{
+  "actors": {
+    "p1": {"roles": ["player"]},
+    "p2": {"roles": ["player"]},
+    "admin1": {"roles": ["admin"]}
+  },
+  "scenarios": [
+    {
+      "id": "visibility_roles",
+      "sources": ["s1", "s3"],
+      "steps": [
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "one", "companions": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p2",
+          "query": "myBookings",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p2",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "admin1",
+          "query": "allBookings",
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "admin1",
+          "query": "allBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "query": "allBookings",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "admin1",
+          "query": "myBookings",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "p2",
+          "command": "cancel",
+          "input": {"bookingId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "admin1",
+          "command": "book",
+          "input": {"court": "two", "companions": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "admin1",
+          "query": "allBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "admin1",
+          "command": "cancel",
+          "input": {"bookingId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "admin1",
+          "query": "allBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 2, "status": "active"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_visibility_control",
+      "sources": ["s1", "s3"],
+      "steps": [
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "one", "companions": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "two", "companions": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 1, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "court": "two", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "admin1",
+          "query": "allBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 1, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "command": "cancel",
+          "input": {"bookingId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "court": "two", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "expect": {
+            "rows": [
+              {"_id": 2, "court": "two", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "admin1",
+          "query": "allBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 1, "status": "cancelled"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "command": "cancel",
+          "input": {"bookingId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "court": "two", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "admin1",
+          "query": "allBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 1, "status": "cancelled"}
+            ]
+          }
+        },
+        {
+          "actor": "p2",
+          "command": "cancel",
+          "input": {"bookingId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "admin1",
+          "query": "allBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 1, "status": "cancelled"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "capacity_release_independence",
+      "sources": ["s1", "s3"],
+      "steps": [
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "one", "companions": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "p2",
+          "command": "book",
+          "input": {"court": "one", "companions": 3},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "one", "companions": 1},
+          "expect": {"id": 3}
+        },
+        {
+          "actor": "p2",
+          "command": "book",
+          "input": {"court": "one", "companions": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "p2",
+          "query": "myBookings",
+          "expect": {
+            "rows": [
+              {"_id": 2, "court": "one", "companions": 3, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 3,
+          "expect": {
+            "rows": [
+              {"_id": 3, "court": "one", "companions": 1, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p2",
+          "command": "book",
+          "input": {"court": "two", "companions": 4},
+          "expect": {"id": 4}
+        },
+        {
+          "actor": "p1",
+          "command": "cancel",
+          "input": {"bookingId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 3,
+          "expect": {
+            "rows": [
+              {"_id": 3, "court": "one", "companions": 1, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p2",
+          "command": "book",
+          "input": {"court": "one", "companions": 2},
+          "expect": {"id": 5}
+        },
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "one", "companions": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 3,
+          "expect": {
+            "rows": [
+              {"_id": 3, "court": "one", "companions": 1, "status": "active"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "book_input_validation",
+      "sources": ["s1", "s3"],
+      "steps": [
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "one", "companions": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 1, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "two", "companions": 4},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "court": "two", "companions": 4, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "one", "companions": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 1, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 3,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "one", "companions": 5},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 1, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 3,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "three", "companions": 2},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 1, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 3,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"companions": 2},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 1, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 3,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "one"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 1, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 3,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "one", "companions": "2"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "one", "companions": 1, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 3,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "court": "two", "companions": 4, "status": "active"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_input_validation",
+      "sources": ["s1", "s3"],
+      "steps": [
+        {
+          "actor": "p1",
+          "command": "book",
+          "input": {"court": "two", "companions": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "two", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "command": "cancel",
+          "input": {"bookingId": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "two", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "command": "cancel",
+          "input": {"bookingId": "1"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "two", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "command": "cancel",
+          "input": {},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "two", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "command": "cancel",
+          "input": {"bookingId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "court": "two", "companions": 2, "status": "active"}
+            ]
+          }
+        },
+        {
+          "actor": "p1",
+          "query": "myBookings",
+          "id": 999,
+          "expect": {"rows": []}
+        }
+      ]
+    }
+  ]
+}

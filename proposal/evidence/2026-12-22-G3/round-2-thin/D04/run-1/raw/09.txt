@@ -1,0 +1,590 @@
+{
+  "scenarios": [
+    {
+      "id": "submit_min_days",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"note": "家中有事", "days": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "家中有事", "days": 1, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_max_days",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"note": "陪家人就医", "days": 3},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "陪家人就医", "days": 3, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_invalid_days_or_type",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"note": "测试", "days": 0},
+          "expect": {"status": "denied", "code": "TYPE", "ruleId": "submitLeave"}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"note": "测试", "days": 4},
+          "expect": {"status": "denied", "code": "TYPE", "ruleId": "submitLeave"}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"note": "测试"},
+          "expect": {"status": "denied", "code": "TYPE", "ruleId": "submitLeave"}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "submit_missing_note",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"days": 2},
+          "expect": {"status": "denied", "code": "TYPE", "ruleId": "submitLeave"}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "submit_empty_note",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"note": "", "days": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitLeave"}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "manager_submit_denied",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "command": "submitLeave",
+          "input": {"note": "店长申请", "days": 2},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submitLeave"}
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "clerk_review_denied",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"note": "调休一天", "days": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "approveLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approveLeave"}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "rejectLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "rejectLeave"}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve_status_visibility",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"note": "调休一天", "days": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "command": "approveLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "approved"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve_cannot_reprocess",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"note": "调休一天", "days": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "command": "approveLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "command": "approveLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approveLeave"}
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "managerB", "roles": ["manager"]},
+          "command": "rejectLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "rejectLeave"}
+        },
+        {
+          "actor": {"id": "managerB", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "approved"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reject_status_visibility",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "command": "submitLeave",
+          "input": {"note": "调休一天", "days": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "command": "rejectLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "managerB", "roles": ["manager"]},
+          "command": "approveLeave",
+          "input": {"leaveId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approveLeave"}
+        },
+        {
+          "actor": {"id": "managerB", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "调休一天", "days": 1, "status": "rejected"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "existing_approved_retained",
+      "sources": ["s5", "s6"],
+      "initial": {
+        "leaveRequest": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "clerkA",
+            "note": "历史已通过调休",
+            "days": 2,
+            "status": "approved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "历史已通过调休", "days": 2, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkA", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "历史已通过调休", "days": 2, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "clerkB", "roles": ["clerk"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "历史已通过调休", "days": 2, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "历史已通过调休", "days": 2, "status": "approved"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "review_missing_target",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "command": "approveLeave",
+          "input": {"leaveId": 999},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "approveLeave"}
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "id": 999,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "command": "rejectLeave",
+          "input": {"leaveId": 999},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "rejectLeave"}
+        },
+        {
+          "actor": {"id": "managerA", "roles": ["manager"]},
+          "query": "visibleLeaves",
+          "id": 999,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ]
+}

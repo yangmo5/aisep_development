@@ -1,0 +1,105 @@
+这是一个用于展会标准展位认购与审批的桌面网页，展商提交申请、主办方审批，同一页面内按角色切换显示。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>展位认购与审批</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">展位认购与审批</h1></header>
+<main class="stack">
+  <section class="stack-sm" id="apply">
+    <label for="company">企业名称</label>
+    <input id="company" name="company" placeholder="填写企业名称">
+    <label for="boothCount">展位个数</label>
+    <input id="boothCount" name="boothCount" type="number" min="1" max="5" step="1" placeholder="1-5">
+    <button type="button" class="primary" id="submit">提交申请</button>
+  </section>
+  <p role="status" id="tip"></p>
+  <h2>申请记录</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),company=$('company'),count=$('boothCount'),tip=$('tip'),list=$('list'),form=$('apply'),submitBtn=$('submit');
+const STATUS={pending:'待审核',approved:'已批准',rejected:'已驳回'};
+let caps={commands:[],queries:[]};
+async function run(action){
+  try{await action();tip.textContent='已完成';}
+  catch(e){
+    const rule='不满足业务规则，请核对条件';
+    const reason={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'};
+    tip.textContent=(reason[e.code]||'操作失败，请重试')+'。已保留输入。';
+    return;
+  }
+  await load();
+}
+submitBtn.addEventListener('click',()=>run(async()=>{
+  const n=Number(count.value);
+  await aisep.command('submit',{company:company.value,boothCount:n});
+  company.value='';count.value='';
+}));
+function can(cmdId,row){
+  const c=caps.commands.find(x=>x.id===cmdId);
+  if(!c)return false;
+  if(c.ids)return c.ids.includes(row._id);
+  return true;
+}
+async function load(){
+  caps=await aisep.caps();
+  const hasSubmit=caps.commands.some(c=>c.id==='submit');
+  form.hidden=!hasSubmit;
+  const qs=(caps.queries||[]).map(q=>q.id);
+  let rows=[];
+  if(qs.includes('allApplications')){
+    const r=await aisep.query('allApplications',{});
+    rows=r.rows||[];
+  }else if(qs.includes('myApplications')){
+    const r=await aisep.query('myApplications',{});
+    rows=r.rows||[];
+  }
+  list.replaceChildren();
+  if(!rows.length){
+    const p=document.createElement('li');p.className='empty';p.textContent='暂无申请记录';list.append(p);return;
+  }
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='application';li.dataset.aisepId=String(r._id);
+    const main=document.createElement('div');main.className='item-main';
+    const title=document.createElement('div');title.className='item-title';
+    title.textContent=r.company;
+    const meta=document.createElement('div');meta.className='stack-sm';
+    meta.textContent='展位 '+r.boothCount+' 个 · 应付 '+r.amount+' 元';
+    const tag=document.createElement('span');tag.className='tag';tag.textContent=STATUS[r.status]||r.status;
+    main.append(title,meta,tag);
+    const actions=document.createElement('div');actions.className='item-actions';
+    if(can('approve',r)){
+      const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='批准';
+      b.addEventListener('click',()=>run(()=>aisep.command('approve',{applicationId:r._id})));
+      actions.append(b);
+    }
+    if(can('reject',r)){
+      const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='驳回';
+      b.addEventListener('click',()=>run(()=>aisep.command('reject',{applicationId:r._id})));
+      actions.append(b);
+    }
+    li.append(main,actions);
+    list.append(li);
+  }
+}
+load();
+</script>
+</body>
+</html>
+```
+### 展位认购与审批交互说明
+
+页面围绕“提交申请—查看记录—审批处理”的主线展开。
+
+- **提交申请**：只对展商角色显示企业名称和展位个数输入以及“提交申请”按钮，其他角色自动隐藏。提交后清空输入框，成功或失败均在状态区给出反馈。
+- **申请记录**：每条记录展示企业名称、展位个数、应付金额和状态标签，状态用“待审核”“已批准”“已驳回”三种标签区分。
+- **审批操作**：主办方在待审核记录上可以看到“批准”和“驳回”按钮，按钮是否显示由当前角色和记录的待处理状态共同决定，点击后立即更新列表。
+- **输入校验**：展位个数限定为 1 到 5 的整数，企业名称不能为空；错误提示会说明是输入问题还是业务规则限制，输入内容会保留以便修改。
+---
+
+**优化建议：** 如需调整展位个数限制，可以同步修改 boothCount 输入框的 min/max 属性以及提交逻辑中的范围判断，页面提示文案会保持一致。

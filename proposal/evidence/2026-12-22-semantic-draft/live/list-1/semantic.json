@@ -1,0 +1,855 @@
+{
+  "ok": true,
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": [
+      "u1"
+    ],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "我想做个自己用的购物清单，输入物品名称就能添加，可以勾选已买，也能取消勾选。"
+      },
+      {
+        "id": "s2",
+        "text": "同名物品允许重复添加，勾选或取消只影响点的那一条。每个人只能查看和修改自己添加的物品。"
+      }
+    ],
+    "entities": [
+      {
+        "id": "o1",
+        "fields": [
+          {
+            "id": "f1",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "f2",
+            "type": "boolean",
+            "default": false
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "r1",
+        "roles": [
+          "u1"
+        ],
+        "input": [
+          {
+            "id": "f1",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "guard": true,
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "o1",
+            "set": {
+              "f1": [
+                "input",
+                "f1"
+              ],
+              "f2": false
+            }
+          }
+        ],
+        "modifies": [
+          "o1.f1",
+          "o1.f2"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "f2"
+            ],
+            false
+          ]
+        ],
+        "sources": [
+          "s1",
+          "s2"
+        ]
+      },
+      {
+        "id": "r2",
+        "roles": [
+          "u1"
+        ],
+        "input": [
+          {
+            "id": "id",
+            "type": "ref(o1)",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "o1",
+          "by": "id"
+        },
+        "guard": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "f2"
+            ],
+            false
+          ]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "o1",
+            "set": {
+              "f2": true
+            }
+          }
+        ],
+        "modifies": [
+          "o1.f2"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "f2"
+            ],
+            true
+          ]
+        ],
+        "sources": [
+          "s1",
+          "s2"
+        ]
+      },
+      {
+        "id": "r3",
+        "roles": [
+          "u1"
+        ],
+        "input": [
+          {
+            "id": "id",
+            "type": "ref(o1)",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "o1",
+          "by": "id"
+        },
+        "guard": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "f2"
+            ],
+            true
+          ]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "o1",
+            "set": {
+              "f2": false
+            }
+          }
+        ],
+        "modifies": [
+          "o1.f2"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "f2"
+            ],
+            false
+          ]
+        ],
+        "sources": [
+          "s1",
+          "s2"
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "r4",
+        "roles": [
+          "u1"
+        ],
+        "input": [],
+        "entity": "o1",
+        "where": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ]
+        ],
+        "fields": [
+          "_id",
+          "f1",
+          "f2"
+        ],
+        "order": [
+          {
+            "field": "_id",
+            "direction": "asc"
+          }
+        ],
+        "sources": [
+          "s1",
+          "s2"
+        ]
+      }
+    ],
+    "invariants": [],
+    "scenarios": [
+      {
+        "id": "s1",
+        "steps": [
+          {
+            "actor": {
+              "id": "a1",
+              "roles": [
+                "u1"
+              ]
+            },
+            "command": "r1",
+            "input": {
+              "f1": "牛奶"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": [
+                "u1"
+              ]
+            },
+            "command": "r1",
+            "input": {
+              "f1": "牛奶"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "a2",
+              "roles": [
+                "u1"
+              ]
+            },
+            "command": "r1",
+            "input": {
+              "f1": "面包"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 3
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": [
+                "u1"
+              ]
+            },
+            "command": "r1",
+            "input": {
+              "f1": 123
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "r1"
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": [
+                "u1"
+              ]
+            },
+            "query": "r4",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "f1": "牛奶",
+                  "f2": false
+                },
+                {
+                  "_id": 2,
+                  "f1": "牛奶",
+                  "f2": false
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "a2",
+              "roles": [
+                "u1"
+              ]
+            },
+            "query": "r4",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 3,
+                  "f1": "面包",
+                  "f2": false
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": [
+                "u1"
+              ]
+            },
+            "command": "r2",
+            "input": {
+              "id": 3
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "r2"
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": [
+                "u1"
+              ]
+            },
+            "command": "r2",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": [
+                "u1"
+              ]
+            },
+            "query": "r4",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "f1": "牛奶",
+                  "f2": true
+                },
+                {
+                  "_id": 2,
+                  "f1": "牛奶",
+                  "f2": false
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": [
+                "u1"
+              ]
+            },
+            "command": "r2",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "r2"
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": [
+                "u1"
+              ]
+            },
+            "command": "r2",
+            "input": {
+              "id": 2
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": [
+                "u1"
+              ]
+            },
+            "command": "r3",
+            "input": {
+              "id": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "a1",
+              "roles": [
+                "u1"
+              ]
+            },
+            "query": "r4",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "f1": "牛奶",
+                  "f2": false
+                },
+                {
+                  "_id": 2,
+                  "f1": "牛奶",
+                  "f2": true
+                }
+              ]
+            }
+          }
+        ],
+        "sources": [
+          "s1",
+          "s2"
+        ]
+      }
+    ],
+    "gaps": []
+  },
+  "extern": {},
+  "trace": [
+    {
+      "rule": "r1",
+      "group": "commands",
+      "id": "r1"
+    },
+    {
+      "rule": "r2",
+      "group": "commands",
+      "id": "r2"
+    },
+    {
+      "rule": "r3",
+      "group": "commands",
+      "id": "r3"
+    },
+    {
+      "rule": "r4",
+      "group": "queries",
+      "id": "r4",
+      "scope": "own"
+    }
+  ],
+  "report": {
+    "passed": true,
+    "scenarios": [
+      {
+        "id": "s1",
+        "steps": [
+          {
+            "expected": {
+              "status": "ok",
+              "id": 1
+            },
+            "actual": {
+              "status": "ok",
+              "id": 1
+            },
+            "passed": true
+          },
+          {
+            "expected": {
+              "status": "ok",
+              "id": 2
+            },
+            "actual": {
+              "status": "ok",
+              "id": 2
+            },
+            "passed": true
+          },
+          {
+            "expected": {
+              "status": "ok",
+              "id": 3
+            },
+            "actual": {
+              "status": "ok",
+              "id": 3
+            },
+            "passed": true
+          },
+          {
+            "expected": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "r1"
+            },
+            "actual": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "r1"
+            },
+            "passed": true,
+            "unchanged": true
+          },
+          {
+            "expected": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "f1": "牛奶",
+                  "f2": false
+                },
+                {
+                  "_id": 2,
+                  "f1": "牛奶",
+                  "f2": false
+                }
+              ]
+            },
+            "actual": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "f1": "牛奶",
+                  "f2": false
+                },
+                {
+                  "_id": 2,
+                  "f1": "牛奶",
+                  "f2": false
+                }
+              ]
+            },
+            "passed": true
+          },
+          {
+            "expected": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 3,
+                  "f1": "面包",
+                  "f2": false
+                }
+              ]
+            },
+            "actual": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 3,
+                  "f1": "面包",
+                  "f2": false
+                }
+              ]
+            },
+            "passed": true
+          },
+          {
+            "expected": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "r2"
+            },
+            "actual": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "r2"
+            },
+            "passed": true,
+            "unchanged": true
+          },
+          {
+            "expected": {
+              "status": "ok",
+              "id": 1
+            },
+            "actual": {
+              "status": "ok",
+              "id": 1
+            },
+            "passed": true
+          },
+          {
+            "expected": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "f1": "牛奶",
+                  "f2": true
+                },
+                {
+                  "_id": 2,
+                  "f1": "牛奶",
+                  "f2": false
+                }
+              ]
+            },
+            "actual": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "f1": "牛奶",
+                  "f2": true
+                },
+                {
+                  "_id": 2,
+                  "f1": "牛奶",
+                  "f2": false
+                }
+              ]
+            },
+            "passed": true
+          },
+          {
+            "expected": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "r2"
+            },
+            "actual": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "r2"
+            },
+            "passed": true,
+            "unchanged": true
+          },
+          {
+            "expected": {
+              "status": "ok",
+              "id": 2
+            },
+            "actual": {
+              "status": "ok",
+              "id": 2
+            },
+            "passed": true
+          },
+          {
+            "expected": {
+              "status": "ok",
+              "id": 1
+            },
+            "actual": {
+              "status": "ok",
+              "id": 1
+            },
+            "passed": true
+          },
+          {
+            "expected": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "f1": "牛奶",
+                  "f2": false
+                },
+                {
+                  "_id": 2,
+                  "f1": "牛奶",
+                  "f2": true
+                }
+              ]
+            },
+            "actual": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "f1": "牛奶",
+                  "f2": false
+                },
+                {
+                  "_id": 2,
+                  "f1": "牛奶",
+                  "f2": true
+                }
+              ]
+            },
+            "passed": true
+          }
+        ],
+        "passed": true
+      }
+    ]
+  },
+  "draft": [
+    {
+      "who": [
+        "使用者"
+      ],
+      "action": "输入物品名称添加",
+      "object": "购物清单物品",
+      "when": [],
+      "result": "即使本人当前没有任何购物清单物品，也直接为本人新增一条未买状态的购物清单物品；允许添加同名物品，每添加一次就形成一条可单独操作的物品记录。"
+    },
+    {
+      "who": [
+        "使用者"
+      ],
+      "action": "勾选为已买",
+      "object": "购物清单物品",
+      "when": [
+        "所点购物清单物品由本人添加",
+        "所点物品当前为未买状态"
+      ],
+      "result": "仅将所点的那一条购物清单物品标记为已买；同名物品中的其他记录不受影响。"
+    },
+    {
+      "who": [
+        "使用者"
+      ],
+      "action": "取消勾选",
+      "object": "购物清单物品",
+      "when": [
+        "所点购物清单物品由本人添加",
+        "所点物品当前为已买状态"
+      ],
+      "result": "仅将所点的那一条购物清单物品标记为未买；同名物品中的其他记录不受影响。"
+    },
+    {
+      "who": [
+        "使用者"
+      ],
+      "action": "查看",
+      "object": "购物清单物品",
+      "when": [
+        "购物清单物品由本人添加"
+      ],
+      "result": "仅可查看本人添加的购物清单物品名称及每条物品的已买或未买状态，不能查看他人添加的物品。"
+    }
+  ],
+  "attempts": [
+    {
+      "ok": true
+    }
+  ],
+  "allowRevision": false,
+  "elapsedMs": 81159,
+  "usage": {
+    "mode": "live",
+    "limits": {
+      "calls": 20,
+      "tokens": 400000
+    },
+    "product": {
+      "calls": 2,
+      "tokens": 13265,
+      "retries": 0,
+      "ms": 81127,
+      "unknown": 0,
+      "knownTokens": 13265
+    },
+    "binding": {
+      "calls": 0,
+      "tokens": 0,
+      "retries": 0,
+      "ms": 0,
+      "unknown": 0,
+      "knownTokens": 0
+    },
+    "calls": 2,
+    "tokens": 13265,
+    "knownTokens": 13265,
+    "complete": true
+  }
+}

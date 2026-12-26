@@ -1,0 +1,439 @@
+{
+  "actors": {
+    "k1": {"roles": ["keeper"]},
+    "k2": {"roles": ["keeper"]},
+    "e1": {"roles": ["employee"]},
+    "e2": {"roles": ["employee"]}
+  },
+  "scenarios": [
+    {
+      "id": "inbound_auth_validation_visibility",
+      "sources": ["s1", "s2", "s5", "s6"],
+      "steps": [
+        {
+          "actor": "k1",
+          "command": "registerInbound",
+          "input": {"name": "A4纸", "boxes": 5},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "k2",
+          "query": "inboundList",
+          "expect": {"rows": [{"_id": 1, "name": "A4纸", "boxes": 5}]}
+        },
+        {
+          "actor": "e1",
+          "query": "inboundList",
+          "expect": {"rows": [{"_id": 1, "name": "A4纸", "boxes": 5}]}
+        },
+        {
+          "actor": "e2",
+          "query": "inboundList",
+          "expect": {"rows": [{"_id": 1, "name": "A4纸", "boxes": 5}]}
+        },
+        {
+          "actor": "e1",
+          "command": "registerInbound",
+          "input": {"name": "签字笔", "boxes": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "k2",
+          "query": "inboundList",
+          "expect": {"rows": [{"_id": 1, "name": "A4纸", "boxes": 5}]}
+        },
+        {
+          "actor": "k1",
+          "command": "registerInbound",
+          "input": {"name": "", "boxes": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "k2",
+          "query": "inboundList",
+          "expect": {"rows": [{"_id": 1, "name": "A4纸", "boxes": 5}]}
+        },
+        {
+          "actor": "k1",
+          "command": "registerInbound",
+          "input": {"name": "签字笔", "boxes": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "k2",
+          "query": "inboundList",
+          "expect": {"rows": [{"_id": 1, "name": "A4纸", "boxes": 5}]}
+        },
+        {
+          "actor": "k1",
+          "command": "registerInbound",
+          "input": {"boxes": 1},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "k2",
+          "query": "inboundList",
+          "expect": {"rows": [{"_id": 1, "name": "A4纸", "boxes": 5}]}
+        },
+        {
+          "actor": "k1",
+          "command": "registerInbound",
+          "input": {"name": "签字笔", "boxes": 1},
+          "expect": {"id": 2}
+        }
+      ]
+    },
+    {
+      "id": "requisition_input_and_role",
+      "sources": ["s1", "s3", "s4", "s6"],
+      "steps": [
+        {
+          "actor": "k1",
+          "command": "registerInbound",
+          "input": {"name": "复印纸", "boxes": 20},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "k2",
+          "command": "submitRequisition",
+          "input": {"name": "复印纸", "boxes": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequisition",
+          "input": {"name": "复印纸", "boxes": 11},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequisition",
+          "input": {"name": "复印纸", "boxes": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequisition",
+          "input": {"boxes": 1},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequisition",
+          "input": {"name": "复印纸", "boxes": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "复印纸", "boxes": 10, "status": "requested"}
+            ]
+          }
+        },
+        {
+          "actor": "k1",
+          "query": "allRequisitions",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "复印纸",
+                "boxes": 10,
+                "status": "requested",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "aggregate_batches_and_stock_limit",
+      "sources": ["s1", "s4", "s6"],
+      "steps": [
+        {
+          "actor": "k1",
+          "command": "registerInbound",
+          "input": {"name": "墨盒", "boxes": 3},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "k1",
+          "command": "registerInbound",
+          "input": {"name": "墨盒", "boxes": 4},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequisition",
+          "input": {"name": "墨盒", "boxes": 7},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequisition",
+          "input": {"name": "墨盒", "boxes": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "墨盒", "boxes": 7, "status": "requested"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "unregistered_consumable_rejected",
+      "sources": ["s1", "s6"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submitRequisition",
+          "input": {"name": "不存在的耗材", "boxes": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "return_release_and_duplicate",
+      "sources": ["s1", "s4", "s6"],
+      "steps": [
+        {
+          "actor": "k1",
+          "command": "registerInbound",
+          "input": {"name": "签字笔", "boxes": 5},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequisition",
+          "input": {"name": "签字笔", "boxes": 5},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequisition",
+          "input": {"name": "签字笔", "boxes": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "签字笔", "boxes": 5, "status": "requested"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "returnRequisition",
+          "input": {"requisitionId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "签字笔", "boxes": 5, "status": "returned"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "returnRequisition",
+          "input": {"requisitionId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "签字笔", "boxes": 5, "status": "returned"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequisition",
+          "input": {"name": "签字笔", "boxes": 1},
+          "expect": {"id": 2}
+        }
+      ]
+    },
+    {
+      "id": "visibility_and_cross_access",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {
+          "actor": "k1",
+          "command": "registerInbound",
+          "input": {"name": "笔记本", "boxes": 5},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequisition",
+          "input": {"name": "笔记本", "boxes": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "笔记本", "boxes": 2, "status": "requested"}
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "query": "myRequisitions",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "k2",
+          "query": "allRequisitions",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "笔记本",
+                "boxes": 2,
+                "status": "requested",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "query": "allRequisitions",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "笔记本", "boxes": 2, "status": "requested"}
+            ]
+          }
+        },
+        {
+          "actor": "k2",
+          "query": "myRequisitions",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "k2",
+          "query": "allRequisitions",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "笔记本",
+                "boxes": 2,
+                "status": "requested",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "returnRequisition",
+          "input": {},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "笔记本", "boxes": 2, "status": "requested"}
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "command": "returnRequisition",
+          "input": {"requisitionId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "笔记本", "boxes": 2, "status": "requested"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "returnRequisition",
+          "input": {"requisitionId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "笔记本", "boxes": 2, "status": "requested"}
+            ]
+          }
+        },
+        {
+          "actor": "k1",
+          "command": "returnRequisition",
+          "input": {"requisitionId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "e1",
+          "query": "myRequisitions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "笔记本", "boxes": 2, "status": "requested"}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

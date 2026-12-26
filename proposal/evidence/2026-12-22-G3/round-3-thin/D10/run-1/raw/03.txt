@@ -1,0 +1,190 @@
+{
+  "labels": {
+    "roles": { "student": "学员", "staff": "教务员" },
+    "entities": { "booking": "琴房预约" },
+    "commands": { "book": "提交预约", "cancel": "取消预约" },
+    "queries": { "schedule": "全部排期" },
+    "fields": {
+      "booking.date": "使用日期",
+      "booking.start": "开始整点",
+      "booking.end": "结束整点",
+      "booking.status": "状态"
+    },
+    "inputs": {
+      "book.date": "使用日期",
+      "book.start": "开始整点",
+      "book.end": "结束整点",
+      "cancel.bookingId": "预约记录"
+    },
+    "values": {
+      "booking.status.booked": "已预约",
+      "booking.status.cancelled": "已取消"
+    }
+  },
+  "roles": ["student", "staff"],
+  "entities": {
+    "booking": {
+      "fields": {
+        "date": { "type": "text", "required": true },
+        "start": { "type": "integer", "required": true, "min": 8, "max": 22 },
+        "end": { "type": "integer", "required": true, "min": 8, "max": 22 },
+        "status": {
+          "type": "enum",
+          "values": ["booked", "cancelled"],
+          "required": true,
+          "default": "booked"
+        }
+      }
+    }
+  },
+  "commands": {
+    "book": {
+      "roles": ["student"],
+      "input": {
+        "date": { "type": "text", "required": true },
+        "start": { "type": "integer", "required": true, "min": 8, "max": 22 },
+        "end": { "type": "integer", "required": true, "min": 8, "max": 22 }
+      },
+      "guard": "input.end > input.start && input.end - input.start <= 2 && rows.booking.filter(r => r.date === input.date && r.status === 'booked' && input.start < r.end && input.end > r.start).length === 0 && rows.booking.filter(r => r.date === input.date && r.status === 'booked' && r._createdBy === actor.id).length === 0",
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "booking",
+          "set": {
+            "date": "input.date",
+            "start": "input.start",
+            "end": "input.end",
+            "status": "'booked'"
+          }
+        }
+      ],
+      "modifies": ["booking.date", "booking.start", "booking.end", "booking.status"],
+      "ensures": ["row.status === 'booked'", "row._createdBy === actor.id"]
+    },
+    "cancel": {
+      "roles": ["student", "staff"],
+      "input": {
+        "bookingId": { "type": "ref(booking)", "required": true }
+      },
+      "target": { "entity": "booking", "by": "bookingId" },
+      "guard": "row.status === 'booked' && (actor.hasRole('staff') || (actor.hasRole('student') && row._createdBy === actor.id && now <= '2027-05-01T08:00:00Z'))",
+      "effects": [
+        {
+          "op": "update",
+          "entity": "booking",
+          "set": { "status": "'cancelled'" }
+        }
+      ],
+      "modifies": ["booking.status"],
+      "ensures": ["row.status === 'cancelled'"]
+    }
+  },
+  "queries": {
+    "schedule": {
+      "roles": ["student", "staff"],
+      "entity": "booking",
+      "where": "true",
+      "fields": ["_id", "date", "start", "end", "status", "_createdBy"],
+      "order": [{ "field": "_id", "direction": "asc" }]
+    }
+  },
+  "invariants": {
+    "noOverlap": {
+      "check": "rows.booking.filter(r => r.status === 'booked').every(r => rows.booking.filter(s => s.status === 'booked' && s.date === r.date && s._id !== r._id && r.start < s.end && r.end > s.start).length === 0)"
+    },
+    "onePerStudentDate": {
+      "check": "rows.booking.filter(r => r.status === 'booked').every(r => rows.booking.filter(s => s.status === 'booked' && s._createdBy === r._createdBy && s.date === r.date && s._id !== r._id).length === 0)"
+    }
+  },
+  "scenarios": {
+    "bookingFlow": {
+      "steps": [
+        {
+          "actor": { "id": "s1", "roles": ["student"] },
+          "command": "book",
+          "input": { "date": "2027-05-01", "start": 9, "end": 11 },
+          "expect": { "status": "ok", "id": 1 }
+        },
+        {
+          "actor": { "id": "s2", "roles": ["student"] },
+          "command": "book",
+          "input": { "date": "2027-05-01", "start": 10, "end": 12 },
+          "expect": { "status": "denied", "code": "GUARD", "ruleId": "book" }
+        },
+        {
+          "actor": { "id": "s1", "roles": ["student"] },
+          "command": "book",
+          "input": { "date": "2027-05-01", "start": 15, "end": 16 },
+          "expect": { "status": "denied", "code": "GUARD", "ruleId": "book" }
+        },
+        {
+          "actor": { "id": "staff1", "roles": ["staff"] },
+          "command": "book",
+          "input": { "date": "2027-05-02", "start": 9, "end": 10 },
+          "expect": { "status": "denied", "code": "ROLE", "ruleId": "book" }
+        },
+        {
+          "actor": { "id": "s2", "roles": ["student"] },
+          "command": "cancel",
+          "input": { "bookingId": 1 },
+          "expect": { "status": "denied", "code": "GUARD", "ruleId": "cancel" }
+        },
+        {
+          "actor": { "id": "staff1", "roles": ["staff"] },
+          "query": "schedule",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "date": "2027-05-01",
+                "start": 9,
+                "end": 11,
+                "status": "booked",
+                "_createdBy": "s1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": { "id": "staff1", "roles": ["staff"] },
+          "command": "cancel",
+          "input": { "bookingId": 1 },
+          "expect": { "status": "ok", "id": 1 }
+        },
+        {
+          "actor": { "id": "s2", "roles": ["student"] },
+          "command": "book",
+          "input": { "date": "2027-05-01", "start": 9, "end": 11 },
+          "expect": { "status": "ok", "id": 2 }
+        },
+        {
+          "actor": { "id": "s1", "roles": ["student"] },
+          "query": "schedule",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "date": "2027-05-01",
+                "start": 9,
+                "end": 11,
+                "status": "cancelled",
+                "_createdBy": "s1"
+              },
+              {
+                "_id": 2,
+                "date": "2027-05-01",
+                "start": 9,
+                "end": 11,
+                "status": "booked",
+                "_createdBy": "s2"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "gaps": []
+}

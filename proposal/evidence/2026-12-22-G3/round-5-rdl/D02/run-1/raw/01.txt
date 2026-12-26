@@ -1,0 +1,294 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["member"],
+    "sources": [
+      {
+        "id": "request",
+        "text": "帮我做个家庭储物箱物品清单工具，家里人往里记东西、取走时标一下。"
+      }
+    ],
+    "entities": [
+      {
+        "id": "item",
+        "fields": [
+          {
+            "id": "name",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "taken",
+            "type": "boolean",
+            "default": false
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "addItem",
+        "sources": ["request"],
+        "roles": ["member"],
+        "input": [
+          {
+            "id": "name",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "guard": ["gt", ["len", ["input", "name"]], 0],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "item",
+            "set": {
+              "name": ["input", "name"]
+            }
+          }
+        ],
+        "modifies": ["item.name", "item.taken"],
+        "ensures": [
+          ["eq", ["row", "_createdBy"], ["actor.id"]]
+        ]
+      },
+      {
+        "id": "markTaken",
+        "sources": ["request"],
+        "roles": ["member"],
+        "input": [
+          {
+            "id": "itemId",
+            "type": "ref(item)",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "item",
+          "by": "itemId"
+        },
+        "guard": ["not", ["row", "taken"]],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "item",
+            "set": {
+              "taken": true
+            }
+          }
+        ],
+        "modifies": ["item.taken"],
+        "ensures": [
+          ["row", "taken"]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "items",
+        "sources": ["request"],
+        "roles": ["member"],
+        "entity": "item",
+        "where": true,
+        "fields": ["_id", "name", "taken"]
+      }
+    ],
+    "invariants": [],
+    "scenarios": [
+      {
+        "id": "sharedInventory",
+        "sources": ["request"],
+        "steps": [
+          {
+            "actor": {
+              "id": "m1",
+              "roles": ["member"]
+            },
+            "command": "addItem",
+            "input": {
+              "name": "雨伞"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "m2",
+              "roles": ["member"]
+            },
+            "query": "items",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "雨伞",
+                  "taken": false
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "m2",
+              "roles": ["member"]
+            },
+            "command": "markTaken",
+            "input": {
+              "itemId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": ["member"]
+            },
+            "query": "items",
+            "id": 1,
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "雨伞",
+                  "taken": true
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "rejections",
+        "sources": ["request"],
+        "steps": [
+          {
+            "actor": {
+              "id": "m1",
+              "roles": ["member"]
+            },
+            "command": "markTaken",
+            "input": {
+              "itemId": 99
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "markTaken"
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": ["member"]
+            },
+            "command": "addItem",
+            "input": {
+              "name": ""
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "addItem"
+            }
+          },
+          {
+            "actor": {
+              "id": "m1",
+              "roles": ["member"]
+            },
+            "command": "markTaken",
+            "input": {
+              "itemId": "一号箱"
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "markTaken"
+            }
+          }
+        ]
+      },
+      {
+        "id": "alreadyTaken",
+        "sources": ["request"],
+        "initial": {
+          "item": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T00:00:00Z",
+              "_createdBy": "m1",
+              "name": "工具箱",
+              "taken": true
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {
+              "id": "m2",
+              "roles": ["member"]
+            },
+            "command": "markTaken",
+            "input": {
+              "itemId": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "markTaken"
+            }
+          },
+          {
+            "actor": {
+              "id": "m2",
+              "roles": ["member"]
+            },
+            "query": "items",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "name": "工具箱",
+                  "taken": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": []
+  },
+  "labels": {
+    "roles": {
+      "member": "家里人"
+    },
+    "entities": {
+      "item": "储物箱物品"
+    },
+    "commands": {
+      "addItem": "记入物品",
+      "markTaken": "标记取走"
+    },
+    "queries": {
+      "items": "物品清单"
+    },
+    "fields": {
+      "item.name": "物品名称",
+      "item.taken": "已取走"
+    },
+    "inputs": {
+      "addItem.name": "物品名称",
+      "markTaken.itemId": "物品"
+    }
+  }
+}

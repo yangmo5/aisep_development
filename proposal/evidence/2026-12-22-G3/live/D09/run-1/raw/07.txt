@@ -1,0 +1,379 @@
+{
+  "actors": {
+    "e1": {"roles": ["employee"]},
+    "e2": {"roles": ["employee"]},
+    "admin": {"roles": ["canteenAdmin"]}
+  },
+  "scenarios": [
+    {
+      "id": "visibility_and_peer_cancel",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "reserve",
+          "input": {"mealName": "A餐", "portions": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "orders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "A餐",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "query": "orders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "admin",
+          "query": "orders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "A餐",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "command": "cancel",
+          "input": {"orderId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "admin",
+          "query": "orders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "A餐",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "admin_read_only",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "reserve",
+          "input": {"mealName": "B餐", "portions": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "admin",
+          "query": "orders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "B餐",
+                "portions": 2,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "admin",
+          "command": "reserve",
+          "input": {"mealName": "C餐", "portions": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "admin",
+          "query": "orders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "B餐",
+                "portions": 2,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "admin",
+          "command": "cancel",
+          "input": {"orderId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "admin",
+          "query": "orders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "B餐",
+                "portions": 2,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reserve_input_boundaries",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "reserve",
+          "input": {"mealName": "X餐", "portions": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "orders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "reserve",
+          "input": {"mealName": "X餐", "portions": 3},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "orders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "reserve",
+          "input": {"mealName": "", "portions": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "orders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "reserve",
+          "input": {"portions": 1},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "orders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "reserve",
+          "input": {"mealName": "X餐"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "orders",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "per_employee_limit_and_two_portions",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "reserve",
+          "input": {"mealName": "C餐", "portions": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "reserve",
+          "input": {"mealName": "D餐", "portions": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "orders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "C餐",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "command": "reserve",
+          "input": {"mealName": "D餐", "portions": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "query": "orders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "C餐",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "query": "orders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 2,
+                "mealName": "D餐",
+                "portions": 2,
+                "status": "reserved",
+                "_createdBy": "e2"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_then_rebook",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "reserve",
+          "input": {"mealName": "E餐", "portions": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "cancel",
+          "input": {"orderId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "orders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "E餐",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "admin",
+          "query": "orders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "E餐",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "cancel",
+          "input": {"orderId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "orders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "E餐",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "reserve",
+          "input": {"mealName": "F餐", "portions": 2},
+          "expect": {"id": 2}
+        }
+      ]
+    },
+    {
+      "id": "cancel_missing_or_malformed",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "cancel",
+          "input": {},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "orders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "cancel",
+          "input": {"orderId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "admin",
+          "query": "orders",
+          "expect": {"rows": []}
+        }
+      ]
+    }
+  ]
+}

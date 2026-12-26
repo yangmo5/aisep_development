@@ -1,0 +1,440 @@
+{
+  "actors": {
+    "p1": {"roles": ["purchaser"]},
+    "p2": {"roles": ["purchaser"]},
+    "s1": {"roles": ["supervisor"]}
+  },
+  "scenarios": [
+    {
+      "id": "submit_visibility_and_roles",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "p1",
+          "command": "submit",
+          "input": {"item": "打印纸", "budget": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "p2",
+          "command": "submit",
+          "input": {"item": "订书机", "budget": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "打印纸", "budget": 1, "status": "pending"}]}
+        },
+        {
+          "actor": "p2",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "打印纸", "budget": 1, "status": "pending"}]}
+        },
+        {
+          "actor": "p2",
+          "query": "purchases",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "item": "订书机", "budget": 2, "status": "pending"}]}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "id": 2,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "item": "订书机", "budget": 2, "status": "pending"}]}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "expect": {"rows": [{"_id": 1, "item": "打印纸", "budget": 1, "status": "pending"}]}
+        },
+        {
+          "actor": "p2",
+          "query": "purchases",
+          "expect": {"rows": [{"_id": 2, "item": "订书机", "budget": 2, "status": "pending"}]}
+        },
+        {
+          "actor": "p1",
+          "command": "approve",
+          "input": {"purchaseId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "打印纸", "budget": 1, "status": "pending"}]}
+        },
+        {
+          "actor": "p1",
+          "command": "returnPurchase",
+          "input": {"purchaseId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "打印纸", "budget": 1, "status": "pending"}]}
+        },
+        {
+          "actor": "s1",
+          "command": "submit",
+          "input": {"item": "中性笔", "budget": 100},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 3,
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "submit_validation_boundaries",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "p1",
+          "command": "submit",
+          "input": {"item": "", "budget": 100},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "command": "submit",
+          "input": {"item": "笔", "budget": 0},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "command": "submit",
+          "input": {"item": "笔", "budget": 5001},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "command": "submit",
+          "input": {"item": "笔"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "command": "submit",
+          "input": {"budget": 100},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "command": "submit",
+          "input": {"item": "笔", "budget": "100"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "p1",
+          "command": "submit",
+          "input": {"item": "最高预算", "budget": 5000},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "最高预算", "budget": 5000, "status": "pending"}]}
+        }
+      ]
+    },
+    {
+      "id": "approve_at_2000_threshold",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "p1",
+          "command": "submit",
+          "input": {"item": "电脑配件", "budget": 2000},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "s1",
+          "command": "approve",
+          "input": {"purchaseId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "电脑配件", "budget": 2000, "status": "approved"}]}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "电脑配件", "budget": 2000, "status": "approved"}]}
+        },
+        {
+          "actor": "s1",
+          "command": "approve",
+          "input": {"purchaseId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "电脑配件", "budget": 2000, "status": "approved"}]}
+        },
+        {
+          "actor": "s1",
+          "command": "returnPurchase",
+          "input": {"purchaseId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "电脑配件", "budget": 2000, "status": "approved"}]}
+        }
+      ]
+    },
+    {
+      "id": "over_2000_approve_blocked_return_allowed",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "p1",
+          "command": "submit",
+          "input": {"item": "显示器", "budget": 2001},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "s1",
+          "command": "approve",
+          "input": {"purchaseId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "显示器", "budget": 2001, "status": "pending"}]}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "显示器", "budget": 2001, "status": "pending"}]}
+        },
+        {
+          "actor": "s1",
+          "command": "returnPurchase",
+          "input": {"purchaseId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "显示器", "budget": 2001, "status": "returned"}]}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "显示器", "budget": 2001, "status": "returned"}]}
+        }
+      ]
+    },
+    {
+      "id": "returned_cannot_be_reaudited",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "p1",
+          "command": "submit",
+          "input": {"item": "文件夹", "budget": 1000},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "s1",
+          "command": "returnPurchase",
+          "input": {"purchaseId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "文件夹", "budget": 1000, "status": "returned"}]}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "文件夹", "budget": 1000, "status": "returned"}]}
+        },
+        {
+          "actor": "s1",
+          "command": "approve",
+          "input": {"purchaseId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "文件夹", "budget": 1000, "status": "returned"}]}
+        },
+        {
+          "actor": "s1",
+          "command": "returnPurchase",
+          "input": {"purchaseId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "文件夹", "budget": 1000, "status": "returned"}]}
+        }
+      ]
+    },
+    {
+      "id": "legacy_high_budget_approved_unchanged",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "purchase": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "p1",
+            "item": "旧打印机",
+            "budget": 3000,
+            "status": "approved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "旧打印机", "budget": 3000, "status": "approved"}]}
+        },
+        {
+          "actor": "p1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "旧打印机", "budget": 3000, "status": "approved"}]}
+        },
+        {
+          "actor": "p2",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "s1",
+          "command": "returnPurchase",
+          "input": {"purchaseId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "旧打印机", "budget": 3000, "status": "approved"}]}
+        }
+      ]
+    },
+    {
+      "id": "missing_target",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "p1",
+          "command": "submit",
+          "input": {"item": "办公椅", "budget": 100},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "s1",
+          "command": "approve",
+          "input": {"purchaseId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "办公椅", "budget": 100, "status": "pending"}]}
+        },
+        {
+          "actor": "s1",
+          "command": "returnPurchase",
+          "input": {"purchaseId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "item": "办公椅", "budget": 100, "status": "pending"}]}
+        },
+        {
+          "actor": "s1",
+          "query": "purchases",
+          "id": 999,
+          "expect": {"rows": []}
+        }
+      ]
+    }
+  ]
+}

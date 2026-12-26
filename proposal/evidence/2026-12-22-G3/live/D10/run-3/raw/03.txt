@@ -1,0 +1,547 @@
+{
+  "actors": {
+    "stuA": {"roles": ["student"]},
+    "stuB": {"roles": ["student"]},
+    "staffA": {"roles": ["staff"]}
+  },
+  "scenarios": [
+    {
+      "id": "valid_booking_visibility",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 8, "endHour": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "staffA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-02", "startHour": 8, "endHour": 10},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "stuA",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "staffA",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "stuA",
+          "query": "schedule",
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "staffA",
+          "query": "schedule",
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 2,
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "input_boundaries",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 8, "endHour": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-02", "startHour": 20, "endHour": 22},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "date": "2027-05-02", "startHour": 20, "endHour": 22, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "input_validation",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 7, "endHour": 9},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 22, "endHour": 23},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"startHour": 8, "endHour": 10},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": "8", "endHour": 10},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "business_time_guards",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 10, "endHour": 10},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 10, "endHour": 9},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 8, "endHour": 11},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 8, "endHour": 9},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 9, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "overlap_and_adjacent",
+      "sources": ["s1", "s6"],
+      "steps": [
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 8, "endHour": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "stuB",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 9, "endHour": 11},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "stuB",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 10, "endHour": 12},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "date": "2027-05-01", "startHour": 10, "endHour": 12, "status": "booked", "_createdBy": "stuB"}
+            ]
+          }
+        },
+        {
+          "actor": "stuA",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "student_daily_quota",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 8, "endHour": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 10, "endHour": 12},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-02", "startHour": 10, "endHour": 12},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "date": "2027-05-02", "startHour": 10, "endHour": 12, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_release_slot_quota",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 8, "endHour": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "stuB",
+          "command": "createBooking",
+          "input": {"date": "2027-05-02", "startHour": 8, "endHour": 10},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "date": "2027-05-02", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuB"}
+            ]
+          }
+        },
+        {
+          "actor": "stuA",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "stuA",
+          "command": "cancelBooking",
+          "input": {"bookingId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "cancelled", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "date": "2027-05-02", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuB"}
+            ]
+          }
+        },
+        {
+          "actor": "stuB",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 8, "endHour": 10},
+          "expect": {"id": 3}
+        },
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 10, "endHour": 12},
+          "expect": {"id": 4}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 3,
+          "expect": {
+            "rows": [
+              {"_id": 3, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuB"}
+            ]
+          }
+        },
+        {
+          "actor": "stuA",
+          "query": "schedule",
+          "id": 4,
+          "expect": {
+            "rows": [
+              {"_id": 4, "date": "2027-05-01", "startHour": 10, "endHour": 12, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "date": "2027-05-02", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuB"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_permissions",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 8, "endHour": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "stuB",
+          "command": "cancelBooking",
+          "input": {"bookingId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "stuB",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "staffA",
+          "command": "cancelBooking",
+          "input": {"bookingId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "stuA",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "cancelled", "_createdBy": "stuA"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_repeat_and_missing",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "stuA",
+          "command": "createBooking",
+          "input": {"date": "2027-05-01", "startHour": 8, "endHour": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "staffA",
+          "command": "cancelBooking",
+          "input": {"bookingId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "staffA",
+          "command": "cancelBooking",
+          "input": {"bookingId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "staffA",
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "date": "2027-05-01", "startHour": 8, "endHour": 10, "status": "cancelled", "_createdBy": "stuA"}
+            ]
+          }
+        },
+        {
+          "actor": "staffA",
+          "command": "cancelBooking",
+          "input": {"bookingId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "staffA",
+          "query": "schedule",
+          "id": 999,
+          "expect": {"rows": []}
+        }
+      ]
+    }
+  ]
+}

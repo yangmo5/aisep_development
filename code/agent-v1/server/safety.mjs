@@ -5,11 +5,25 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import {
-  BANNED_PATTERNS,
-  MODULE_DEFINE_RE,
-  MODULE_MAX_BYTES,
-} from '../rilc/validate.mjs';
+const MODULE_MAX_BYTES = 200 * 1024;
+const MODULE_DEFINE_RE = /AisepModules\s*\.\s*define\s*\(\s*(["'])([^"']+)\1/g;
+const BANNED_PATTERNS = [
+  { name: 'fetch(', re: /\bfetch\s*\(/ },
+  { name: 'XMLHttpRequest', re: /\bXMLHttpRequest\b/ },
+  { name: 'WebSocket', re: /\bWebSocket\b/ },
+  { name: 'EventSource', re: /\bEventSource\b/ },
+  { name: 'sendBeacon', re: /\bsendBeacon\b/ },
+  { name: 'import(', re: /\bimport\s*\(/ },
+  { name: 'import 语句', re: /(^|[^\w$.])import\s+[^(]/ },
+  { name: 'export 语句', re: /(^|[^\w$.])export\s+(?:default|const|let|var|function|class|\{)/ },
+  { name: 'window.parent', re: /\bwindow\s*\.\s*parent\b/ },
+  { name: 'window.top', re: /\bwindow\s*\.\s*top\b/ },
+  { name: 'parent/top 访问', re: /\b(?:parent|top)\s*\.\s*(?:document|location|frames|postMessage)\b/ },
+  { name: 'document.cookie', re: /\bdocument\s*\.\s*cookie\b/ },
+  { name: 'location 赋值', re: /\blocation\s*(?:\.\s*href\s*)?=(?!=)/ },
+  { name: 'eval(', re: /\beval\s*\(/ },
+  { name: 'new Function', re: /\bnew\s+Function\b/ },
+];
 
 export const MAX_FILE_BYTES = 300 * 1024;
 

@@ -1,0 +1,239 @@
+这是可直接运行的耗材库存与申领登记工具HTML代码，打开即用，支持库管员登记入库、员工提交申领和退回，实时展示库存与申领状态，并按角色权限控制操作。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>耗材库存与申领</title>
+<style>
+#tip[hidden]{display:none}
+.row{flex-wrap:wrap;align-items:flex-end}
+.field{display:flex;flex-direction:column;gap:4px}
+.field input{width:9rem}
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">耗材库存与申领</h1></header>
+<main class="stack">
+<p class="notice" id="tip" role="status" data-tone="info" hidden></p>
+
+<section class="stack-sm" id="secIn" data-aisep-command="registerInbound">
+  <h2>登记入库</h2>
+  <div class="row">
+    <div class="field">
+      <label for="inName">耗材名称</label>
+      <input id="inName" name="name" data-aisep-input="name" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="inBoxes">入库盒数</label>
+      <input id="inBoxes" name="boxes" data-aisep-input="boxes" type="number" min="1" step="1">
+    </div>
+    <button type="button" class="primary" id="btnIn">登记入库</button>
+  </div>
+</section>
+
+<section class="stack-sm" id="secSub" data-aisep-command="submitRequisition">
+  <h2>提交申领</h2>
+  <div class="row">
+    <div class="field">
+      <label for="subName">耗材名称</label>
+      <input id="subName" name="name" data-aisep-input="name" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="subBoxes">申领盒数</label>
+      <input id="subBoxes" name="boxes" data-aisep-input="boxes" type="number" min="1" max="10" step="1">
+    </div>
+    <button type="button" class="primary" id="btnSub">提交申领</button>
+  </div>
+</section>
+
+<section class="stack-sm">
+  <h2>入库批次</h2>
+  <ul class="list" id="inList"></ul>
+</section>
+
+<section class="stack-sm">
+  <h2 id="reqTitle">申领单</h2>
+  <ul class="list" id="reqList"></ul>
+</section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const tipEl=$('tip');
+
+function say(msg,tone){
+  tipEl.textContent=msg;
+  tipEl.dataset.tone=tone||'info';
+  tipEl.hidden=false;
+}
+
+async function run(action){
+  try{
+    await action();
+  }catch(e){
+    const rule='不满足业务规则，请核对条件';
+    const map={
+      ROLE:'无权限，请切换身份',
+      GUARD:rule, INVARIANT:rule, ENSURES:rule,
+      TYPE:'输入有误，请修改',
+      TARGET:'目标不可见或不存在，请刷新'
+    };
+    say((map[e.code]||'操作失败，请重试')+'。已保留输入','danger');
+    return;
+  }
+  say('已完成','ok');
+  try{ await load(); }catch(e){ say('刷新失败，请稍后重试','warn'); }
+}
+
+let caps={commands:[],queries:[]};
+
+function statusText(s){ return s==='returned' ? '已退回' : '已申领'; }
+
+function emptyLi(text){
+  const li=document.createElement('li');
+  li.className='empty';
+  li.textContent=text;
+  return li;
+}
+
+async function load(){
+  caps=await aisep.caps();
+  const cmds=caps.commands||[];
+  const qs=caps.queries||[];
+
+  const canIn=cmds.some(c=>c.id==='registerInbound');
+  const canSub=cmds.some(c=>c.id==='submitRequisition');
+  const retCmd=cmds.find(c=>c.id==='returnRequisition');
+
+  $('secIn').hidden=!canIn;
+  $('secSub').hidden=!canSub;
+
+  const hasInbound=qs.some(q=>q.id==='inboundList');
+  const hasMine=qs.some(q=>q.id==='myRequisitions');
+  const hasAll=qs.some(q=>q.id==='allRequisitions');
+
+  $('reqTitle').textContent = me()==='all' ? '申领单' : '申领单';
+
+  let inbound=[];
+  if(hasInbound){
+    const res=await aisep.query('inboundList',{});
+    inbound=res.rows||[];
+  }
+
+  const byId=new Map();
+  if(hasMine){
+    const res=await aisep.query('myRequisitions',{});
+    for(const r of (res.rows||[])) byId.set(r._id,Object.assign(byId.get(r._id)||{},r));
+  }
+  if(hasAll){
+    const res=await aisep.query('allRequisitions',{});
+    for(const r of (res.rows||[])) byId.set(r._id,Object.assign(byId.get(r._id)||{},r));
+  }
+  const reqs=[...byId.values()];
+
+  // 入库批次
+  const inList=$('inList');
+  inList.replaceChildren();
+  if(!inbound.length){
+    inList.append(emptyLi('暂无入库批次'));
+  }else{
+    for(const r of inbound){
+      const li=document.createElement('li');
+      li.dataset.aisepEntity='inbound';
+      li.dataset.aisepId=String(r._id);
+      const main=document.createElement('div');
+      main.className='item-main';
+      const t=document.createElement('span');
+      t.className='item-title';
+      t.textContent=r.name;
+      const b=document.createElement('span');
+      b.textContent=r.boxes+' 盒';
+      main.append(t,b);
+      li.append(main);
+      inList.append(li);
+    }
+  }
+
+  // 申领单
+  const reqList=$('reqList');
+  reqList.replaceChildren();
+  if(!reqs.length){
+    reqList.append(emptyLi('暂无申领单'));
+  }else{
+    const retIds=(retCmd&&Array.isArray(retCmd.ids))?retCmd.ids:[];
+    for(const r of reqs){
+      const li=document.createElement('li');
+      li.dataset.aisepEntity='requisition';
+      li.dataset.aisepId=String(r._id);
+      const main=document.createElement('div');
+      main.className='item-main';
+      const t=document.createElement('span');
+      t.className='item-title';
+      t.textContent=r.name;
+      const b=document.createElement('span');
+      b.textContent=r.boxes+' 盒';
+      main.append(t,b);
+      if(r._createdBy!==undefined){
+        const who=document.createElement('span');
+        who.textContent='申领人：'+r._createdBy;
+        main.append(who);
+      }
+      const actions=document.createElement('div');
+      actions.className='item-actions';
+      const tag=document.createElement('span');
+      tag.className='tag';
+      tag.textContent=statusText(r.status);
+      actions.append(tag);
+      if(retIds.includes(r._id)){
+        const btn=document.createElement('button');
+        btn.type='button';
+        btn.className='compact';
+        btn.textContent='退回申领';
+        btn.dataset.aisepCommand='returnRequisition';
+        btn.addEventListener('click',()=>run(()=>aisep.command('returnRequisition',{requisitionId:r._id})));
+        actions.append(btn);
+      }
+      li.append(main,actions);
+      reqList.append(li);
+    }
+  }
+}
+
+function me(){ return 'x'; }
+
+$('btnIn').addEventListener('click',()=>run(async()=>{
+  const name=$('inName').value;
+  const boxes=Number($('inBoxes').value);
+  await aisep.command('registerInbound',{name:name,boxes:boxes});
+  $('inName').value='';
+  $('inBoxes').value='';
+}));
+
+$('btnSub').addEventListener('click',()=>run(async()=>{
+  const name=$('subName').value;
+  const boxes=Number($('subBoxes').value);
+  await aisep.command('submitRequisition',{name:name,boxes:boxes});
+  $('subName').value='';
+  $('subBoxes').value='';
+}));
+
+(async function(){
+  try{ await load(); }
+  catch(e){ say('加载失败，请稍后重试','warn'); }
+})();
+</script>
+</body>
+</html>
+```
+### 权限控制与操作反馈
+
+页面按库管员和员工两种角色显示不同操作区，库管员只看到入库登记，员工只看到申领提交和可退回的申领单。您可以在同一页看到入库批次和申领单的实时状态。
+
+- **登记入库**：库管员输入耗材名称和入库盒数，提交后入库批次立即出现在列表里。
+- **提交申领**：员工输入名称和申领盒数（1到10），提交后蓝标显示“已申领”，消耗量不会超过当前库存。
+- **退回申领**：在申领单行内点击“退回申领”按钮，状态变为“已退回”，盒数释放，按钮随即消失，不能重复操作。
+- **状态提示**：页面顶部会用不同颜色显示操作结果，失败时保留已填内容并说明原因，刷新后数据自动重载。
+---
+
+**优化建议：** 申领盒数的上限在输入框和提交接口里都固定为10，如果想改变每次最多申领的数量，需要同时调整输入框的max属性以及查询结果里的对应限制。

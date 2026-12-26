@@ -1,0 +1,176 @@
+这是可直接运行的HTML代码，实现了一个部门零星采购审批工具，采购员提交申请，主管审批并区分权限。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>部门零星采购审批</title>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">部门零星采购审批</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm" id="submitBox" data-aisep-command="submit">
+    <h2>提交申请</h2>
+    <div class="row">
+      <label for="itemName">物品名称</label>
+      <input id="itemName" name="itemName" type="text" data-aisep-input="itemName">
+    </div>
+    <div class="row">
+      <label for="budget">预算金额</label>
+      <input id="budget" name="budget" type="number" min="1" max="5000" step="1" data-aisep-input="budget">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="submitBtn">提交申请</button>
+    </div>
+  </section>
+
+  <p role="status" id="tip" class="notice" data-tone="info" hidden></p>
+
+  <h2>采购申请</h2>
+  <ul class="list" id="list"></ul>
+  <p class="empty" id="empty" hidden>暂无采购申请</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const L = {
+  commands: { submit: '提交申请', approve: '批准', reject: '退回' },
+  fields: { 'application.itemName': '物品名称', 'application.budget': '预算金额', 'application.status': '状态' },
+  values: {
+    'application.status.pending': '待审批',
+    'application.status.approved': '已批准',
+    'application.status.rejected': '已退回'
+  }
+};
+const statusText = v => L.values['application.status.' + v] || v;
+
+const tip = $('tip'), list = $('list'), empty = $('empty'), submitBox = $('submitBox');
+
+function say(message, tone) {
+  tip.textContent = message;
+  tip.dataset.tone = tone;
+  tip.hidden = false;
+}
+
+function errMsg(e) {
+  const code = e && e.code;
+  const rule = '不满足业务规则，请核对申请内容与状态';
+  const map = {
+    ROLE: '无权限执行该操作',
+    GUARD: rule,
+    INVARIANT: rule,
+    ENSURES: rule,
+    TYPE: '输入有误，请检查后重试',
+    TARGET: '目标申请不存在或不可见，请刷新列表'
+  };
+  return (map[code] || '操作失败，请重试') + '；已保留填写内容，可修改后重试或刷新页面。';
+}
+
+async function run(fn, okMessage) {
+  try {
+    await fn();
+    say(okMessage, 'ok');
+  } catch (e) {
+    say(errMsg(e), 'danger');
+  }
+  await refresh();
+}
+
+async function refresh() {
+  let caps;
+  try {
+    caps = await aisep.caps();
+  } catch (e) {
+    say('加载操作权限失败，请刷新页面重试。', 'danger');
+    return;
+  }
+  const commands = (caps && caps.commands) || [];
+  const queries = (caps && caps.queries) || [];
+  const cmdOf = id => commands.find(c => c.id === id);
+
+  const submitCmd = cmdOf('submit');
+  submitBox.hidden = !submitCmd;
+
+  let rows = [];
+  if (queries.some(q => q.id === 'applications')) {
+    try {
+      const res = await aisep.query('applications', {});
+      rows = (res && res.rows) || [];
+    } catch (e) {
+      say(errMsg(e), 'danger');
+    }
+  }
+
+  list.replaceChildren();
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'application';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = r.itemName;
+
+    const budget = document.createElement('span');
+    budget.textContent = L.fields['application.budget'] + ' ' + r.budget + ' 元';
+
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = statusText(r.status);
+
+    main.append(title, budget, tag);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+
+    for (const cid of ['approve', 'reject']) {
+      const cmd = cmdOf(cid);
+      if (cmd && Array.isArray(cmd.ids) && cmd.ids.includes(r._id)) {
+        const wrap = document.createElement('span');
+        wrap.dataset.aisepCommand = cid;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'compact';
+        b.textContent = L.commands[cid] || cid;
+        b.addEventListener('click', () => run(
+          () => aisep.command(cid, { applicationId: r._id }),
+          (L.commands[cid] || cid) + '成功'
+        ));
+        wrap.append(b);
+        actions.append(wrap);
+      }
+    }
+
+    li.append(main);
+    if (actions.childNodes.length) li.append(actions);
+    list.append(li);
+  }
+  empty.hidden = rows.length > 0;
+}
+
+$('submitBtn').addEventListener('click', () => run(async () => {
+  const itemName = $('itemName').value;
+  const budget = Number($('budget').value);
+  await aisep.command('submit', { itemName: itemName, budget: budget });
+  $('itemName').value = '';
+  $('budget').value = '';
+}, '已提交申请'));
+
+refresh();
+</script>
+</body>
+</html>
+```
+### 采购申请与审批核心操作
+
+- **提交申请**：采购员在顶部表单填写物品名称和预算金额，点击“提交申请”后生成一条待审批记录，提交后表单自动清空。
+- **申请列表**：展示申请的名称、预算和当前状态，采购员只能看到自己提交的记录，主管能看到全部记录。
+- **审批操作**：主管可在待审批记录旁执行“批准”或“退回”，操作后状态即时更新，已处理的记录不再显示审批按钮。
+- **状态提示**：所有操作无论成功或失败，都会在列表上方给出明确反馈。
+---
+
+**优化建议：** 预算金额范围在输入框上已设置最小1最大5000，如需调整可同时修改输入框的min/max属性和提交校验逻辑。

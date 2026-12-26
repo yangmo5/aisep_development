@@ -1,0 +1,682 @@
+{
+  "actors": {
+    "r1": {"roles": ["researcher"]},
+    "r2": {"roles": ["researcher"]},
+    "a1": {"roles": ["equipment_admin"]}
+  },
+  "scenarios": [
+    {
+      "id": "submit_validation",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "Alpha", "hours": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Alpha", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "", "hours": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Alpha", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"hours": 1},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Alpha", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "Zero", "hours": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Alpha", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "Eleven", "hours": 11},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Alpha", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "MissingHours"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Alpha", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "Ten", "hours": 10},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "title": "Ten", "hours": 10, "fee": 1500, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "role_and_target",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "Auth", "hours": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a1",
+          "command": "submitApplication",
+          "input": {"title": "AdminTry", "hours": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Auth", "hours": 2, "fee": 300, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Auth", "hours": 2, "fee": 300, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "command": "returnApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Auth", "hours": 2, "fee": 300, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 999,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Auth", "hours": 2, "fee": 300, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "returnApplication",
+          "input": {"applicationId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 999,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Auth", "hours": 2, "fee": 300, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "visibility_state_control",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "Target", "hours": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Target", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Target", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "r2",
+          "query": "myApplications",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "r2",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Target", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Target", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "Control", "hours": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "title": "Control", "hours": 2, "fee": 300, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Target", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Target", "hours": 1, "fee": 150, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "r2",
+          "query": "myApplications",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Target", "hours": 1, "fee": 150, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "title": "Control", "hours": 2, "fee": 300, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "budget_cumulative",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "Nine", "hours": 9},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "One", "hours": 1},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "Extra", "hours": 1},
+          "expect": {"id": 3}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "title": "One", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Nine", "hours": 9, "fee": 1350, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "title": "One", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 3,
+          "expect": {
+            "rows": [
+              {"_id": 3, "title": "Extra", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "title": "One", "hours": 1, "fee": 150, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 3,
+          "expect": {
+            "rows": [
+              {"_id": 3, "title": "Extra", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Nine", "hours": 9, "fee": 1350, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 3},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 3,
+          "expect": {
+            "rows": [
+              {"_id": 3, "title": "Extra", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Nine", "hours": 9, "fee": 1350, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "r2",
+          "command": "submitApplication",
+          "input": {"title": "Other", "hours": 10},
+          "expect": {"id": 4}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 3,
+          "expect": {
+            "rows": [
+              {"_id": 3, "title": "Extra", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 4},
+          "expect": {"id": 4}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 4,
+          "expect": {
+            "rows": [
+              {"_id": 4, "title": "Other", "hours": 10, "fee": 1500, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 3,
+          "expect": {
+            "rows": [
+              {"_id": 3, "title": "Extra", "hours": 1, "fee": 150, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "return_and_processed_guards",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "Returnable", "hours": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"title": "Approvable", "hours": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "title": "Approvable", "hours": 2, "fee": 300, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "returnApplication",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Returnable", "hours": 1, "fee": 150, "status": "returned"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "title": "Approvable", "hours": 2, "fee": 300, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "returnApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Returnable", "hours": 1, "fee": 150, "status": "returned"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Returnable", "hours": 1, "fee": 150, "status": "returned"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Returnable", "hours": 1, "fee": 150, "status": "returned"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "title": "Approvable", "hours": 2, "fee": 300, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "title": "Returnable", "hours": 1, "fee": 150, "status": "returned"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "title": "Approvable", "hours": 2, "fee": 300, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "returnApplication",
+          "input": {"applicationId": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a1",
+          "query": "allApplications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "title": "Approvable", "hours": 2, "fee": 300, "status": "approved"}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

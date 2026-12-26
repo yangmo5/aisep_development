@@ -1,0 +1,153 @@
+{
+  "roles": ["student", "registrar"],
+  "entities": {
+    "reservation": {
+      "fields": {
+        "useDate": { "type": "text", "required": true, "maxLength": 10 },
+        "startHour": { "type": "integer", "required": true, "min": 8, "max": 22 },
+        "endHour": { "type": "integer", "required": true, "min": 8, "max": 22 },
+        "status": { "type": "enum", "values": ["booked", "cancelled"], "default": "booked" }
+      }
+    }
+  },
+  "commands": {
+    "createReservation": {
+      "roles": ["student"],
+      "input": {
+        "useDate": { "type": "text", "required": true, "maxLength": 10 },
+        "startHour": { "type": "integer", "required": true, "min": 8, "max": 22 },
+        "endHour": { "type": "integer", "required": true, "min": 8, "max": 22 }
+      },
+      "guard": "input.useDate.length === 10 && !actor.hasRole('registrar') && input.endHour > input.startHour && input.endHour - input.startHour <= 2 && rows.reservation.filter(r => r.status === 'booked' && r.useDate === input.useDate && r.startHour < input.endHour && input.startHour < r.endHour).length === 0 && rows.reservation.filter(r => r.status === 'booked' && r.useDate === input.useDate && r._createdBy === actor.id).length === 0",
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "reservation",
+          "set": {
+            "useDate": "input.useDate",
+            "startHour": "input.startHour",
+            "endHour": "input.endHour",
+            "status": "'booked'"
+          }
+        }
+      ],
+      "modifies": ["reservation.useDate", "reservation.startHour", "reservation.endHour", "reservation.status"],
+      "ensures": ["row.status === 'booked'", "row._createdBy === actor.id"]
+    },
+    "cancelReservation": {
+      "roles": ["student", "registrar"],
+      "input": {
+        "reservationId": { "type": "ref(reservation)", "required": true }
+      },
+      "target": { "entity": "reservation", "by": "reservationId" },
+      "guard": "row.status === 'booked' && (actor.hasRole('registrar') || (row._createdBy === actor.id && now <= '2027-05-01T08:00:00Z'))",
+      "effects": [
+        {
+          "op": "update",
+          "entity": "reservation",
+          "set": { "status": "'cancelled'" }
+        }
+      ],
+      "modifies": ["reservation.status"],
+      "ensures": ["row.status === 'cancelled'"]
+    }
+  },
+  "queries": {
+    "schedule": {
+      "roles": ["student", "registrar"],
+      "entity": "reservation",
+      "where": "true",
+      "fields": ["_id", "useDate", "startHour", "endHour", "status", "_createdBy"],
+      "order": [{ "field": "_id", "direction": "asc" }]
+    }
+  },
+  "invariants": {},
+  "scenarios": {
+    "conflict_adjacent_quota_and_visibility": {
+      "steps": [
+        {
+          "actor": { "id": "stu1", "roles": ["student"] },
+          "command": "createReservation",
+          "input": { "useDate": "2027-05-01", "startHour": 8, "endHour": 10 },
+          "expect": { "status": "ok", "id": 1 }
+        },
+        {
+          "actor": { "id": "stu2", "roles": ["student"] },
+          "command": "createReservation",
+          "input": { "useDate": "2027-05-01", "startHour": 9, "endHour": 11 },
+          "expect": { "status": "denied", "code": "GUARD", "ruleId": "createReservation" }
+        },
+        {
+          "actor": { "id": "stu2", "roles": ["student"] },
+          "command": "createReservation",
+          "input": { "useDate": "2027-05-01", "startHour": 10, "endHour": 12 },
+          "expect": { "status": "ok", "id": 2 }
+        },
+        {
+          "actor": { "id": "stu1", "roles": ["student"] },
+          "command": "createReservation",
+          "input": { "useDate": "2027-05-01", "startHour": 12, "endHour": 14 },
+          "expect": { "status": "denied", "code": "GUARD", "ruleId": "createReservation" }
+        },
+        {
+          "actor": { "id": "reg1", "roles": ["registrar"] },
+          "query": "schedule",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              { "_id": 1, "useDate": "2027-05-01", "startHour": 8, "endHour": 10, "status": "booked", "_createdBy": "stu1" },
+              { "_id": 2, "useDate": "2027-05-01", "startHour": 10, "endHour": 12, "status": "booked", "_createdBy": "stu2" }
+            ]
+          }
+        }
+      ]
+    },
+    "cancellation_controls_and_read": {
+      "steps": [
+        {
+          "actor": { "id": "reg1", "roles": ["registrar"] },
+          "command": "createReservation",
+          "input": { "useDate": "2027-05-01", "startHour": 8, "endHour": 9 },
+          "expect": { "status": "denied", "code": "ROLE", "ruleId": "createReservation" }
+        },
+        {
+          "actor": { "id": "stu1", "roles": ["student"] },
+          "command": "createReservation",
+          "input": { "useDate": "2027-05-01", "startHour": 8, "endHour": 10 },
+          "expect": { "status": "ok", "id": 1 }
+        },
+        {
+          "actor": { "id": "stu2", "roles": ["student"] },
+          "command": "cancelReservation",
+          "input": { "reservationId": 1 },
+          "expect": { "status": "denied", "code": "GUARD", "ruleId": "cancelReservation" }
+        },
+        {
+          "actor": { "id": "reg1", "roles": ["registrar"] },
+          "command": "cancelReservation",
+          "input": { "reservationId": 1 },
+          "expect": { "status": "ok" }
+        },
+        {
+          "actor": { "id": "reg1", "roles": ["registrar"] },
+          "command": "cancelReservation",
+          "input": { "reservationId": 1 },
+          "expect": { "status": "denied", "code": "GUARD", "ruleId": "cancelReservation" }
+        },
+        {
+          "actor": { "id": "stu2", "roles": ["student"] },
+          "query": "schedule",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              { "_id": 1, "useDate": "2027-05-01", "startHour": 8, "endHour": 10, "status": "cancelled", "_createdBy": "stu1" }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "gaps": [
+    "填写使用日期（格式如 2027-05-01）"
+  ]
+}

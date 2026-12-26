@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>甜品下单计价</title>
+<style>
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.6rem}
+.grid input,.grid select{width:100%}
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">甜品下单计价</h1></header>
+<main class="stack">
+<section class="stack-sm" id="form">
+<h2>下单</h2>
+<div class="grid">
+<div><label for="name">甜品名称</label><input id="name" name="name"></div>
+<div><label for="originalPrice">商品原价（元）</label><input id="originalPrice" name="originalPrice" inputmode="numeric"></div>
+<div><label for="fulfillment">取餐方式</label><select id="fulfillment" name="fulfillment"><option value="pickup">自提</option><option value="delivery">外送</option></select></div>
+</div>
+<div class="row"><button type="button" class="primary" id="place">下单</button></div>
+</section>
+<p role="status" id="tip"></p>
+<h2>订单</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>暂无订单</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),tip=$('tip'),list=$('list');
+let caps={commands:[],queries:[]};
+
+const REASON={ROLE:'无权限执行该操作',GUARD:'不满足业务规则，请核对条件',INVARIANT:'不满足业务规则，请核对条件',ENSURES:'不满足业务规则，请核对条件',TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新后重试'};
+
+async function run(action,okMsg){
+ try{
+  await action();
+  tip.textContent=okMsg||'已完成';
+ }catch(e){
+  const code=e&&e.code;
+  tip.textContent=(REASON[code]||'操作失败，请重试')+'。已保留当前输入，可修改后重新提交或刷新页面。';
+  return false;
+ }
+ await load();
+ return true;
+}
+
+$('place').addEventListener('click',async()=>{
+ const name=$('name').value;
+ const rawPrice=$('originalPrice').value.trim();
+ const fulfillment=$('fulfillment').value;
+ const ok=await run(()=>aisep.command('placeOrder',{name:name,originalPrice:Number(rawPrice),fulfillment:fulfillment}),'下单成功');
+ if(ok){$('name').value='';$('originalPrice').value='';}
+});
+
+async function fetchRows(){
+ const map=new Map();
+ const ids=(caps.queries||[]).map(q=>q.id);
+ if(ids.includes('myOrders')){
+  const res=await aisep.query('myOrders',{});
+  for(const r of res.rows)map.set(r._id,r);
+ }
+ if(ids.includes('allOrders')){
+  const res=await aisep.query('allOrders',{});
+  for(const r of res.rows)map.set(r._id,r);
+ }
+ return [...map.values()];
+}
+
+async function load(){
+ try{caps=await aisep.caps();}catch(e){
+  tip.textContent='读取权限信息失败，请刷新页面重试。';
+  return;
+ }
+ const cmds=caps.commands||[];
+ const place=cmds.find(c=>c.id==='placeOrder');
+ const cancel=cmds.find(c=>c.id==='cancelOrder');
+ $('form').hidden=!place;
+ $('place').disabled=!place;
+ let rows=[];
+ try{rows=await fetchRows();}catch(e){
+  tip.textContent='读取订单失败，请刷新页面重试。';
+ }
+ list.replaceChildren();
+ for(const r of rows){
+  const li=document.createElement('li');
+  li.dataset.aisepEntity='order';
+  li.dataset.aisepId=String(r._id);
+  const main=document.createElement('div');
+  main.className='item-main';
+  const title=document.createElement('div');
+  title.className='item-title';
+  title.textContent=r.name;
+  const meta=document.createElement('div');
+  meta.textContent='原价 '+r.originalPrice+' 元 · '+(r.fulfillment==='delivery'?'外送':'自提')+' · 实付 '+r.payable+' 元';
+  main.append(title,meta);
+  const actions=document.createElement('div');
+  actions.className='item-actions';
+  const tag=document.createElement('span');
+  tag.className='tag';
+  tag.textContent=r.status==='void'?'已作废':'有效';
+  actions.append(tag);
+  if(cancel&&Array.isArray(cancel.ids)&&cancel.ids.includes(r._id)){
+   const b=document.createElement('button');
+   b.type='button';
+   b.className='compact';
+   b.textContent='作废';
+   b.addEventListener('click',()=>run(()=>aisep.command('cancelOrder',{orderId:r._id}),'订单已作废'));
+   actions.append(b);
+  }
+  li.append(main,actions);
+  list.append(li);
+ }
+ $('empty').hidden=rows.length>0;
+}
+
+load();
+</script>
+</body>
+</html>

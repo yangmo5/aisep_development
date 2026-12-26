@@ -1,0 +1,65 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>甜品店下单计价</title>
+<style>
+.grid{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+.field{display:flex;flex-direction:column;gap:4px}
+</style></head>
+<body>
+<header class="app"><h1 class="brand">甜品店下单计价</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<h2>下单</h2>
+<div class="grid">
+<div class="field"><label for="dessert">甜品名称</label><input id="dessert" name="dessert"></div>
+<div class="field"><label for="originalPrice">商品原价（元）</label><input id="originalPrice" name="originalPrice" inputmode="numeric"></div>
+<div class="field"><label for="pickup">取餐方式</label><select id="pickup" name="pickup"><option value="自提">自提</option><option value="外送">外送</option></select></div>
+<button type="button" class="primary" id="place">下单</button>
+</div>
+</section>
+<p role="status" id="tip"></p>
+<h2>订单</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),tip=$('tip'),list=$('list'),place=$('place')
+const REASON={ROLE:'无权限，请切换身份',GUARD:'不满足业务规则，请核对条件',INVARIANT:'不满足业务规则，请核对条件',ENSURES:'不满足业务规则，请核对条件',TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'}
+async function run(fn){
+ try{await fn();tip.textContent='已完成'}catch(e){tip.textContent=(REASON[e.code]||'操作失败，请重试')+'。已保留输入。';return}
+ await load()
+}
+place.addEventListener('click',()=>run(async()=>{
+ const p=$('originalPrice').value.trim()
+ await aisep.command('placeOrder',{dessert:$('dessert').value,originalPrice:/^-?\d+$/.test(p)?Number(p):p,pickup:$('pickup').value})
+}))
+async function load(){
+ const caps=await aisep.caps()
+ const cmds=caps.commands||[],qs=caps.queries||[]
+ place.hidden=!cmds.some(c=>c.id==='placeOrder')
+ const map=new Map()
+ for(const q of ['myOrders','allOrders']){
+  if(!qs.some(x=>(x&&x.id||x)===q))continue
+  const {rows}=await aisep.query(q,{})
+  for(const r of rows)map.set(r._id,Object.assign(map.get(r._id)||{},r))
+ }
+ const rows=[...map.values()].sort((a,b)=>String(a._id).localeCompare(String(b._id),undefined,{numeric:true}))
+ list.replaceChildren()
+ if(!rows.length){const li=document.createElement('li');li.className='empty';li.textContent='暂无订单';list.append(li);return}
+ const voidCmd=cmds.find(c=>c.id==='voidOrder')
+ for(const r of rows){
+  const li=document.createElement('li');li.dataset.aisepEntity='order';li.dataset.aisepId=String(r._id)
+  const main=document.createElement('div');main.className='item-main'
+  const t=document.createElement('div');t.className='item-title';t.textContent=r.dessert
+  const meta=document.createElement('div');meta.textContent='原价 '+r.originalPrice+' 元 · '+r.pickup+' · 实付 '+r.payable+' 元'
+  main.append(t,meta)
+  const acts=document.createElement('div');acts.className='item-actions'
+  const tag=document.createElement('span');tag.className='tag';tag.textContent=r.status
+  acts.append(tag)
+  if(voidCmd&&Array.isArray(voidCmd.ids)&&voidCmd.ids.includes(r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='作废'
+   b.addEventListener('click',()=>run(()=>aisep.command('voidOrder',{orderId:r._id})))
+   acts.append(b)
+  }
+  li.append(main,acts);list.append(li)
+ }
+}
+load()
+</script></body></html>

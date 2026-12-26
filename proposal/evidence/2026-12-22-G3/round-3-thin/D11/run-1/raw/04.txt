@@ -1,0 +1,182 @@
+这是一个展位认购与审批系统的HTML代码，展商可以提交展位申请，主办方则能对申请进行批准或驳回。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>展位认购与审批</title>
+<style>
+.form-grid{display:flex;flex-wrap:wrap;gap:.75rem;align-items:flex-end}
+.field{display:flex;flex-direction:column;gap:.25rem}
+.field input{min-width:8rem}
+.item-main{display:flex;flex-wrap:wrap;gap:.5rem;align-items:baseline}
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">展位认购与审批</h1></header>
+<main class="stack">
+<section class="stack-sm" id="submitSection" hidden>
+  <h2>提交展位申请</h2>
+  <div data-aisep-command="submit">
+    <div class="form-grid">
+      <div class="field">
+        <label for="companyName">企业名称</label>
+        <input id="companyName" name="companyName" type="text" data-aisep-input="companyName">
+      </div>
+      <div class="field">
+        <label for="boothCount">展位个数</label>
+        <input id="boothCount" name="boothCount" type="number" min="1" max="5" step="1" data-aisep-input="boothCount">
+      </div>
+      <button type="button" class="primary" id="submitBtn">提交展位申请</button>
+    </div>
+  </div>
+</section>
+
+<p class="notice" role="status" id="tip" hidden></p>
+
+<h2 id="listTitle">展位申请</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>暂无展位申请</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const tip = $('tip'), list = $('list'), empty = $('empty'), listTitle = $('listTitle');
+const submitSection = $('submitSection'), submitBtn = $('submitBtn');
+const company = $('companyName'), count = $('boothCount');
+
+const REASON = {
+  ROLE: '无权限，请切换身份后重试',
+  GUARD: '不满足业务规则，请核对条件后重试',
+  INVARIANT: '不满足业务规则，请核对条件后重试',
+  ENSURES: '不满足业务规则，请核对条件后重试',
+  TYPE: '输入有误，请修改后重试',
+  TARGET: '目标不可见或不存在，请刷新'
+};
+const STATUS_TEXT = { pending: '待审核', approved: '已批准', rejected: '已驳回' };
+
+function say(text, tone) {
+  tip.textContent = text;
+  tip.dataset.tone = tone;
+  tip.hidden = false;
+}
+
+async function run(action, okMsg, keepInput) {
+  try {
+    await action();
+    say(okMsg, 'ok');
+  } catch (e) {
+    say((REASON[e.code] || '操作失败，请重试') + (keepInput ? '。已保留输入' : ''), 'danger');
+  }
+  await load();
+}
+
+submitBtn.addEventListener('click', function () {
+  const raw = count.value.trim();
+  const payload = {
+    companyName: company.value,
+    boothCount: raw === '' ? '' : Number(raw)
+  };
+  run(async function () {
+    await aisep.command('submit', payload);
+    company.value = '';
+    count.value = '';
+  }, '申请已提交', true);
+});
+
+async function load() {
+  const caps = await aisep.caps();
+  const commands = caps.commands || [];
+  const queries = (caps.queries || []).map(q => q.id);
+  const cmd = id => commands.find(c => c.id === id) || null;
+
+  const submitCmd = cmd('submit');
+  submitSection.hidden = !submitCmd;
+  submitBtn.disabled = !submitCmd;
+
+  const approveCmd = cmd('approve');
+  const rejectCmd = cmd('reject');
+
+  let rows = [];
+  if (queries.includes('mine')) rows = (await aisep.query('mine', {})).rows || [];
+  if (queries.includes('all')) rows = (await aisep.query('all', {})).rows || [];
+
+  listTitle.textContent = queries.includes('all') ? '全部展位申请' : '我的展位申请';
+
+  list.replaceChildren();
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'application';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = r.companyName;
+
+    const meta = document.createElement('span');
+    meta.textContent = r.boothCount + ' 个展位 · 应付 ' + r.amount + ' 元';
+
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = STATUS_TEXT[r.status] || r.status;
+
+    main.append(title, meta, tag);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+
+    if (approveCmd && Array.isArray(approveCmd.ids) && approveCmd.ids.includes(r._id)) {
+      const wrap = document.createElement('span');
+      wrap.dataset.aisepCommand = 'approve';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'compact';
+      b.textContent = '批准申请';
+      b.addEventListener('click', function () {
+        run(function () { return aisep.command('approve', { applicationId: r._id }); }, '已批准', false);
+      });
+      wrap.append(b);
+      actions.append(wrap);
+    }
+
+    if (rejectCmd && Array.isArray(rejectCmd.ids) && rejectCmd.ids.includes(r._id)) {
+      const wrap = document.createElement('span');
+      wrap.dataset.aisepCommand = 'reject';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'compact';
+      b.textContent = '驳回申请';
+      b.addEventListener('click', function () {
+        run(function () { return aisep.command('reject', { applicationId: r._id }); }, '已驳回', false);
+      });
+      wrap.append(b);
+      actions.append(wrap);
+    }
+
+    li.append(main);
+    if (actions.childElementCount) li.append(actions);
+    list.append(li);
+  }
+
+  empty.hidden = rows.length > 0;
+}
+
+load();
+</script>
+</body>
+</html>
+```
+### 展位申请的提交与审批流程
+
+展商填写企业名称和展位个数提交申请，主办方逐条查看并做出批准或驳回操作。
+
+- **提交申请**：表单中的企业名称和展位个数均按接口契约校验，提交后立刻刷新申请列表，输入内容在提交成功后清空。
+- **待审批列表**：列表展示企业名称、展位个数、应付金额和状态标签，状态以“待审核”“已批准”“已驳回”区分。
+- **审批操作**：只有状态为待审核且接口返回可操作标识的申请，才会出现“批准申请”和“驳回申请”按钮。
+- **结果反馈**：每次操作后顶部提示区会显示成功或失败原因，失败时输入内容仍保留在表单中。
+---
+
+**优化建议：** 您可以将企业名称和展位个数的校验规则改用HTML原生约束，并在提交前增加前端长度检查，让错误提示更贴近输入位置。

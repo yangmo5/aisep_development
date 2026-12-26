@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>画框用料计算</title>
+<style>
+:root{
+  --primary:#a84a24;
+  --accent:#c96a33;
+  --accent-soft:#f6e4d6;
+  --ink:#232a28;
+  --surface:#fbf8f1;
+  --bg:#f3eee4;
+  --line:#ddd2be;
+  --muted:#7b7368;
+  --danger:#b3402f;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono","Roboto Mono",Menlo,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  min-height:100vh;
+  background-color:var(--bg);
+  background-image:linear-gradient(rgba(140,120,90,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(140,120,90,.07) 1px,transparent 1px);
+  background-size:28px 28px;
+  color:var(--ink);
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-size:15px;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+[hidden]{display:none !important}
+.app{max-width:760px;margin:0 auto;padding:clamp(18px,4vw,36px) clamp(12px,4vw,28px) 44px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand svg{width:28px;height:28px;flex:none}
+h1{margin:0;font-size:19px;line-height:1.2;font-weight:700;letter-spacing:.02em}
+.who{flex:none;font-size:12.5px;line-height:1.4;padding:3px 11px;border:1px solid var(--line);border-radius:999px;color:var(--muted);background:rgba(255,253,248,.65);white-space:nowrap}
+.workbench{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:clamp(14px,3vw,20px)}
+.cmd{display:block}
+.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.field{border:1px solid var(--line);border-radius:11px;background:#fffdf8;padding:9px 12px 8px;display:flex;flex-direction:column;min-width:0;transition:border-color .15s,box-shadow .15s}
+.field:focus-within{border-color:var(--primary);box-shadow:0 0 0 3px rgba(168,74,36,.13)}
+.field.invalid{border-color:var(--danger)}
+.field.invalid:focus-within{box-shadow:0 0 0 3px rgba(179,64,47,.14)}
+.field label{font-size:12.5px;line-height:1.4;color:#6b6256;font-weight:500;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ibox{display:flex;align-items:baseline;gap:5px;margin-top:2px;min-width:0}
+.ibox input{
+  flex:1 1 auto;width:100%;min-width:0;border:0;background:transparent;padding:0;margin:0;
+  font-family:var(--mono);font-variant-numeric:tabular-nums;
+  font-size:clamp(22px,5.2vw,28px);font-weight:600;color:var(--ink);line-height:1.3;
+  outline:none;border-radius:4px;
+}
+.ibox input:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.unit{flex:none;font-size:12.5px;color:var(--muted)}
+.hint{margin:4px 0 0;font-size:12px;line-height:1.35;color:#a43524;font-weight:500}
+.hint:empty{display:none}
+.inline-err{margin:12px 0 0;padding:9px 12px;border-left:3px solid var(--danger);border-radius:0 9px 9px 0;background:#fbeae4;color:#8a2f20;font-size:13.5px;line-height:1.5}
+.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+.actions .primary{
+  appearance:none;border:1px solid #8a3a19;background:var(--primary);color:#fff7ee;
+  font:inherit;font-weight:600;font-size:15.5px;letter-spacing:.02em;
+  padding:11px 22px;border-radius:10px;min-width:148px;cursor:pointer;
+  transition:background .15s,transform .05s;
+}
+.actions .primary:hover:not(:disabled){background:#8f3f1e}
+.actions .primary:active:not(:disabled){transform:translateY(1px)}
+.actions .primary:focus-visible{outline:2px solid #24312e;outline-offset:2px}
+.actions .primary:disabled{opacity:.55;cursor:not-allowed}
+.actions .ghost{
+  appearance:none;background:transparent;border:1px solid var(--line);color:#6b6256;
+  font:inherit;font-size:14px;padding:10px 16px;border-radius:10px;cursor:pointer;margin-left:auto;
+  transition:border-color .15s,color .15s,background .15s;
+}
+.actions .ghost:hover:not(:disabled){border-color:#b9ab92;color:var(--ink);background:rgba(255,253,248,.7)}
+.actions .ghost:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.actions .ghost:disabled{opacity:.5;cursor:not-allowed}
+@media (max-width:380px){
+  .fields{grid-template-columns:1fr}
+  .actions .ghost{margin-left:0}
+}
+.result{position:relative;overflow:hidden;margin-top:16px;background:#24312e;color:#f6f0e2;border:1px solid #1b2523;border-radius:13px;padding:clamp(16px,3.5vw,22px) clamp(16px,3.8vw,24px)}
+.result .corner{position:absolute;top:-6px;right:-6px;width:150px;height:150px;opacity:.09;pointer-events:none}
+.result-head{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+.result-label{font-size:13px;letter-spacing:.06em;color:#cfc6b4;font-weight:500}
+.state{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;line-height:1.5;padding:3px 10px;border-radius:999px;white-space:nowrap;border:1px solid transparent}
+.state::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.85;flex:none}
+.state[data-tone="idle"]{color:#d9d2c2;border-color:rgba(246,240,226,.28);background:rgba(246,240,226,.05)}
+.state[data-tone="done"]{background:#f0b27a;border-color:#f0b27a;color:#2c1a0d}
+.state[data-tone="danger"]{background:#7e2c1e;border-color:#a24a38;color:#ffe6de}
+.result-main{position:relative;display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-top:4px}
+.num{
+  display:inline-block;min-width:0;max-width:100%;overflow-wrap:anywhere;
+  font-family:var(--mono);font-variant-numeric:tabular-nums;
+  font-weight:700;font-size:clamp(46px,12vw,70px);line-height:1.05;letter-spacing:-.03em;
+  color:#fff8ec;
+}
+.num.empty{color:#8a9691}
+.result-unit{font-size:20px;font-weight:600;line-height:1;color:#f0b27a;padding-bottom:9px}
+.result-sub{position:relative;margin:12px 0 0;font-size:13.5px;line-height:1.75;color:#cfc6b4}
+.result-sub .v{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;color:#fff8ec}
+.rule{position:relative;margin:14px 0 0;padding-top:11px;border-top:1px solid rgba(246,240,226,.14);font-size:12.5px;line-height:1.65;color:#b9b09f}
+.loaderr{position:relative;margin:10px 0 0;font-size:13px;line-height:1.6;color:#ffc7b6}
+.loaderr button{appearance:none;background:transparent;border:0;padding:0;margin-left:8px;color:#fff3e6;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.loaderr button:focus-visible{outline:2px solid #f0b27a;outline-offset:3px;border-radius:3px}
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <rect x="3.5" y="3.5" width="25" height="25" rx="1.5" fill="none" stroke="#a84a24" stroke-width="2.4"/>
+        <rect x="10" y="10" width="12" height="12" rx="1" fill="none" stroke="#24312e" stroke-width="2"/>
+        <path d="M3.5 3.5l6.5 6.5M28.5 3.5l-6.5 6.5M3.5 28.5l6.5-6.5M28.5 28.5l-6.5-6.5" fill="none" stroke="#a84a24" stroke-width="2"/>
+      </svg>
+      <h1>画框用料计算</h1>
+    </div>
+    <span class="who">画框师傅</span>
+  </header>
+
+  <section class="workbench" aria-label="用料计算">
+    <div class="cmd" data-aisep-command="calculate">
+      <div class="fields">
+        <div class="field" data-field="widthCm">
+          <label for="inWidth">内框宽（厘米）</label>
+          <div class="ibox">
+            <input id="inWidth" name="widthCm" type="text" inputmode="numeric" data-aisep-input="widthCm" aria-describedby="hint-widthCm">
+            <span class="unit">厘米</span>
+          </div>
+          <p class="hint" id="hint-widthCm"></p>
+        </div>
+        <div class="field" data-field="heightCm">
+          <label for="inHeight">内框高（厘米）</label>
+          <div class="ibox">
+            <input id="inHeight" name="heightCm" type="text" inputmode="numeric" data-aisep-input="heightCm" aria-describedby="hint-heightCm">
+            <span class="unit">厘米</span>
+          </div>
+          <p class="hint" id="hint-heightCm"></p>
+        </div>
+        <div class="field" data-field="frameCount">
+          <label for="inFrameCount">框数</label>
+          <div class="ibox">
+            <input id="inFrameCount" name="frameCount" type="text" inputmode="numeric" data-aisep-input="frameCount" aria-describedby="hint-frameCount">
+            <span class="unit">框</span>
+          </div>
+          <p class="hint" id="hint-frameCount"></p>
+        </div>
+      </div>
+
+      <p class="inline-err" id="formErr" role="alert" hidden></p>
+
+      <div class="actions">
+        <button type="button" class="primary" id="calcBtn" disabled>计算总用料</button>
+        <button type="button" class="ghost" id="clearBtn">清空输入</button>
+      </div>
+    </div>
+
+    <section class="result" id="resultPanel" aria-label="总用料计算结果">
+      <svg class="corner" viewBox="0 0 150 150" aria-hidden="true" focusable="false">
+        <path d="M150 8H70v14h66v66h14z" fill="#f6f0e2"/>
+        <path d="M150 44H100v14h36v36h14z" fill="#f6f0e2" opacity=".7"/>
+      </svg>
+      <div class="result-head">
+        <span class="result-label">总用料</span>
+        <span class="state" id="resultState" data-tone="idle">尚未计算</span>
+      </div>
+      <div class="result-main">
+        <output class="num empty" id="metersBox" for="inWidth inHeight inFrameCount" aria-live="polite">—</output>
+        <span class="result-unit">米</span>
+      </div>
+      <p class="result-sub" id="resultSub" hidden></p>
+      <p class="rule" data-aisep-rule>四条边总用料（米）= 2 ×（内框宽 + 内框高）× 框数 ÷ 100，不计损耗。</p>
+      <p class="loaderr" id="loadErr" role="alert" hidden><span id="loadErrMsg"></span><button type="button" id="retryBtn" hidden>重试读取</button></p>
+    </section>
+  </section>
+</main>
+
+<script>
+(function(){
+  'use strict';
+
+  const FIELD_DEFS = [
+    { id: 'widthCm', inputId: 'inWidth' },
+    { id: 'heightCm', inputId: 'inHeight' },
+    { id: 'frameCount', inputId: 'inFrameCount' }
+  ];
+
+  const panelEl = document.getElementById('resultPanel');
+  const stateEl = document.getElementById('resultState');
+  const metersEl = document.getElementById('metersBox');
+  const subEl = document.getElementById('resultSub');
+  const loadErrEl = document.getElementById('loadErr');
+  const loadErrMsg = document.getElementById('loadErrMsg');
+  const retryBtn = document.getElementById('retryBtn');
+  const formErrEl = document.getElementById('formErr');
+  const btn = document.getElementById('calcBtn');
+  const clearBtn = document.getElementById('clearBtn');
+
+  let session = { commands: [], queries: [] };
+  let cmdAvailable = false;
+  let busy = false;
+  let savedRow = null;
+  let loadingLatest = false;
+
+  function fieldWrap(id){
+    return document.querySelector('.field[data-field="' + id + '"]');
+  }
+
+  function setState(text, tone){
+    stateEl.textContent = text;
+    stateEl.setAttribute('data-tone', tone);
+  }
+
+  function setFormError(msg, reason){
+    if (msg){
+      formErrEl.textContent = msg;
+      formErrEl.hidden = false;
+      formErrEl.dataset.reason = reason || '';
+    } else {
+      formErrEl.textContent = '';
+      formErrEl.hidden = true;
+      formErrEl.dataset.reason = '';
+    }
+  }
+
+  function setLoadError(msg, showRetry){
+    if (msg){
+      loadErrMsg.textContent = msg;
+      retryBtn.hidden = !showRetry;
+      loadErrEl.hidden = false;
+    } else {
+      loadErrMsg.textContent = '';
+      retryBtn.hidden = true;
+      loadErrEl.hidden = true;
+    }
+  }
+
+  function clearFieldError(id){
+    const wrap = fieldWrap(id);
+    if (!wrap) return;
+    wrap.classList.remove('invalid');
+    const hint = wrap.querySelector('.hint');
+    if (hint) hint.textContent = '';
+    const inp = wrap.querySelector('input');
+    if (inp) inp.removeAttribute('aria-invalid');
+  }
+
+  function setFieldError(id, msg){
+    const wrap = fieldWrap(id);
+    if (!wrap) return;
+    wrap.classList.add('invalid');
+    const hint = wrap.querySelector('.hint');
+    if (hint) hint.textContent = msg;
+    const inp = wrap.querySelector('input');
+    if (inp) inp.setAttribute('aria-invalid', 'true');
+  }
+
+  function clearErrors(){
+    FIELD_DEFS.forEach(f => clearFieldError(f.id));
+    setFormError('');
+  }
+
+  function formatMeters(value){
+    const s = value === null || value === undefined ? '' : String(value).trim();
+    if (/^-?\d+(\.\d+)?$/.test(s)){
+      const n = Number(s);
+      if (Number.isFinite(n)) return n.toFixed(2);
+    }
+    return s;
+  }
+
+  function applyCaps(){
+    const cmd = session.commands.find(c => c.id === 'calculate');
+    cmdAvailable = !!cmd;
+    btn.disabled = busy || !cmdAvailable;
+    clearBtn.disabled = busy;
+    if (!cmdAvailable){
+      setFormError('当前身份无法计算总用料。', 'cap');
+    } else if (formErrEl.dataset.reason === 'cap'){
+      setFormError('');
+    }
+  }
+
+  function appendVal(field, value){
+    const span = document.createElement('span');
+    span.className = 'v';
+    span.setAttribute('data-aisep-field', field);
+    span.textContent = String(value);
+    subEl.appendChild(span);
+  }
+
+  function appendText(text){
+    subEl.appendChild(document.createTextNode(text));
+  }
+
+  function buildSub(row){
+    subEl.textContent = '';
+    appendText('内框宽 ');
+    appendVal('widthCm', row.widthCm);
+    appendText(' 厘米 · 高 ');
+    appendVal('heightCm', row.heightCm);
+    appendText(' 厘米 · ');
+    appendVal('frameCount', row.frameCount);
+    appendText(' 框 · 合计 ');
+    appendVal('totalCm', row.totalCm);
+    appendText(' 厘米');
+  }
+
+  function renderResult(row, mode){
+    savedRow = row || null;
+    setLoadError('');
+    if (!row){
+      panelEl.removeAttribute('data-aisep-entity');
+      panelEl.removeAttribute('data-aisep-id');
+      metersEl.removeAttribute('data-aisep-field');
+      metersEl.textContent = '—';
+      metersEl.classList.add('empty');
+      subEl.hidden = true;
+      subEl.textContent = '';
+      setState('尚未计算', 'idle');
+      return;
+    }
+    panelEl.setAttribute('data-aisep-entity', 'calc');
+    panelEl.setAttribute('data-aisep-id', String(row._id));
+    metersEl.setAttribute('data-aisep-field', 'totalMeters');
+    metersEl.textContent = formatMeters(row.totalMeters);
+    metersEl.classList.remove('empty');
+    buildSub(row);
+    subEl.hidden = false;
+    setState(mode === 'fresh' ? '已算出' : '已保存的最新结果', 'done');
+  }
+
+  function showNoQuery(){
+    savedRow = null;
+    panelEl.removeAttribute('data-aisep-entity');
+    panelEl.removeAttribute('data-aisep-id');
+    metersEl.removeAttribute('data-aisep-field');
+    metersEl.textContent = '—';
+    metersEl.classList.add('empty');
+    subEl.hidden = true;
+    subEl.textContent = '';
+    setState('无法查看', 'danger');
+    setLoadError('当前身份无法查看已保存的结果。', false);
+  }
+
+  async function loadLatest(mode){
+    if (loadingLatest) return;
+    if (!session.queries.some(q => q.id === 'latestResult')){
+      showNoQuery();
+      return;
+    }
+    loadingLatest = true;
+    try {
+      const { rows } = await aisep.query('latestResult', {});
+      const row = rows && rows.length ? rows[0] : null;
+      renderResult(row, mode);
+    } catch (e) {
+      if (!savedRow){
+        panelEl.removeAttribute('data-aisep-entity');
+        panelEl.removeAttribute('data-aisep-id');
+        metersEl.removeAttribute('data-aisep-field');
+        metersEl.textContent = '—';
+        metersEl.classList.add('empty');
+        subEl.hidden = true;
+        subEl.textContent = '';
+        setState('读取失败', 'danger');
+      }
+      setLoadError('读取最新结果失败，请稍后重试。', true);
+    } finally {
+      loadingLatest = false;
+    }
+  }
+
+  function handleCommandError(e, vals){
+    const code = e && e.code ? String(e.code).toUpperCase() : '';
+    if (code === 'ROLE'){
+      setFormError('当前身份无权计算总用料，未产生结果。');
+    } else if (code === 'GUARD'){
+      let first = null;
+      FIELD_DEFS.forEach(f => {
+        if (typeof vals[f.id] === 'number' && vals[f.id] < 1){
+          setFieldError(f.id, '至少为 1');
+          if (!first) first = document.getElementById(f.inputId);
+        }
+      });
+      setFormError('未计算：内框宽、内框高和框数都需至少为 1。');
+      if (first) first.focus();
+    } else if (code === 'TYPE'){
+      setFormError('输入有误：宽、高和框数需为整数，未计算。');
+    } else if (code === 'INVARIANT' || code === 'ENSURES'){
+      setFormError('计算结果未通过校验，未保存。请检查输入后重试。');
+    } else if (code === 'TARGET'){
+      setFormError('目标记录不可见或不存在，请刷新页面后重试。');
+    } else {
+      setFormError(code ? '计算失败（' + code + '），请稍后重试。' : '计算失败，请检查后重试。');
+    }
+  }
+
+  async function submit(){
+    if (busy) return;
+    if (!cmdAvailable){
+      setFormError('当前身份无法计算总用料。', 'cap');
+      return;
+    }
+    clearErrors();
+
+    const vals = {};
+    const problems = [];
+
+    FIELD_DEFS.forEach(f => {
+      const inp = document.getElementById(f.inputId);
+      const raw = inp.value.trim();
+      if (raw === ''){
+        setFieldError(f.id, '请填写');
+        problems.push({ inp: inp, type: 'missing' });
+        return;
+      }
+      const n = Number(raw);
+      if (!Number.isFinite(n) || !Number.isInteger(n)){
+        setFieldError(f.id, '请输入整数');
+        problems.push({ inp: inp, type: 'type' });
+        return;
+      }
+      vals[f.id] = n;
+    });
+
+    if (problems.length){
+      const hasType = problems.some(p => p.type === 'type');
+      setFormError(hasType ? '输入有误：宽、高和框数需为整数，尚未计算。' : '有输入未填写，尚未计算。');
+      problems[0].inp.focus();
+      return;
+    }
+
+    busy = true;
+    const keepFocus = document.activeElement === btn;
+    btn.disabled = true;
+    clearBtn.disabled = true;
+    btn.textContent = '计算中…';
+    btn.setAttribute('aria-busy', 'true');
+
+    let ok = false;
+    try {
+      await aisep.command('calculate', {
+        widthCm: vals.widthCm,
+        heightCm: vals.heightCm,
+        frameCount: vals.frameCount
+      });
+      ok = true;
+    } catch (e) {
+      handleCommandError(e, vals);
+    }
+
+    if (ok){
+      try {
+        const caps = await aisep.caps();
+        session = caps;
+      } catch (e2) {
+        /* 保留原有 caps，继续尝试刷新结果 */
+      }
+      applyCaps();
+      if (session.queries.some(q => q.id === 'latestResult')){
+        try {
+          const { rows } = await aisep.query('latestResult', {});
+          const row = rows && rows.length ? rows[0] : null;
+          renderResult(row, 'fresh');
+        } catch (e3) {
+          setLoadError('已算出，但读取最新结果失败，请点击重试。', true);
+        }
+      } else {
+        setLoadError('已算出，但当前身份无法查看最新结果。', false);
+      }
+    }
+
+    busy = false;
+    btn.textContent = '计算总用料';
+    btn.removeAttribute('aria-busy');
+    btn.disabled = !cmdAvailable;
+    clearBtn.disabled = false;
+
+    const active = document.activeElement;
+    const inInvalidField = active && active.closest ? active.closest('.field.invalid') : null;
+    if (keepFocus && !inInvalidField && !btn.disabled){
+      btn.focus({ preventScroll: true });
+    }
+  }
+
+  FIELD_DEFS.forEach(f => {
+    const inp = document.getElementById(f.inputId);
+    inp.addEventListener('input', () => {
+      clearFieldError(f.id);
+      if (!formErrEl.hidden && !formErrEl.dataset.reason){
+        if (!document.querySelector('.field.invalid')){
+          setFormError('');
+        }
+      }
+    });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter'){
+        e.preventDefault();
+        submit();
+      }
+    });
+  });
+
+  btn.addEventListener('click', () => { submit(); });
+
+  clearBtn.addEventListener('click', () => {
+    if (busy) return;
+    FIELD_DEFS.forEach(f => {
+      document.getElementById(f.inputId).value = '';
+      clearFieldError(f.id);
+    });
+    if (formErrEl.dataset.reason !== 'cap'){
+      setFormError('');
+    }
+    document.getElementById(FIELD_DEFS[0].inputId).focus();
+  });
+
+  retryBtn.addEventListener('click', () => {
+    if (loadingLatest) return;
+    retryBtn.disabled = true;
+    loadLatest('saved').finally(() => { retryBtn.disabled = false; });
+  });
+
+  async function init(){
+    try {
+      const caps = await aisep.caps();
+      session = caps;
+    } catch (e) {
+      setFormError('无法读取可用操作，请刷新页面重试。', 'boot');
+      setState('读取失败', 'danger');
+      setLoadError('无法读取可用操作，请刷新页面重试。', false);
+      return;
+    }
+    applyCaps();
+    await loadLatest('saved');
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,204 @@
+{
+  "actors": {
+    "m1": {"roles": ["member"]},
+    "m2": {"roles": ["member"]},
+    "manager": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "id": "new_consumption_points_rounding",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "One", "amount": 1}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "One", "amount": 1, "points": 0, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "Four", "amount": 4}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "Four", "amount": 4, "points": 0, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "Five", "amount": 5}, "expect": {"id": 3}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 3, "expect": {"rows": [{"_id": 3, "itemName": "Five", "amount": 5, "points": 1, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "Nine", "amount": 9}, "expect": {"id": 4}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 4, "expect": {"rows": [{"_id": 4, "itemName": "Nine", "amount": 9, "points": 1, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "Large", "amount": 135}, "expect": {"id": 5}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 5, "expect": {"rows": [{"_id": 5, "itemName": "Large", "amount": 135, "points": 27, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "consumption_amount_zero_type",
+      "sources": ["s5"],
+      "steps": [
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "Zero", "amount": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "consumptionRecords", "expect": {"rows": []}},
+        {"actor": "manager", "query": "consumptionRecords", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "consumption_empty_name_guard",
+      "sources": ["s5"],
+      "steps": [
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "", "amount": 5}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "consumptionRecords", "expect": {"rows": []}},
+        {"actor": "manager", "query": "consumptionRecords", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "consumption_missing_item_name_type",
+      "sources": ["s5"],
+      "steps": [
+        {"actor": "m1", "command": "recordConsumption", "input": {"amount": 5}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "consumptionRecords", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "consumption_missing_amount_type",
+      "sources": ["s5"],
+      "steps": [
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "NoAmount"}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "consumptionRecords", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "redemption_min_balance_and_state_change",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "Beans", "amount": 25}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Beans", "amount": 25, "points": 5, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "Cup", "pointsSpent": 4}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "redemptionRecords", "expect": {"rows": []}},
+        {"actor": "manager", "query": "redemptionRecords", "expect": {"rows": []}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "Cup", "pointsSpent": 5}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "redemptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "Cup", "pointsSpent": 5, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Beans", "amount": 25, "points": 5, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "Spoon", "pointsSpent": 5}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "redemptionRecords", "expect": {"rows": [{"_id": 1, "giftName": "Cup", "pointsSpent": 5, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "redemptionRecords", "id": 2, "expect": {"rows": []}},
+        {"actor": "manager", "query": "redemptionRecords", "id": 2, "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "redemption_own_balance_excludes_other_member",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "M1Beans", "amount": 20}, "expect": {"id": 1}},
+        {"actor": "m2", "command": "recordConsumption", "input": {"itemName": "M2Beans", "amount": 25}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "M1Beans", "amount": 20, "points": 4, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "Cup", "pointsSpent": 5}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "redemptionRecords", "expect": {"rows": []}},
+        {"actor": "manager", "query": "redemptionRecords", "expect": {"rows": []}},
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "TopUp", "amount": 5}, "expect": {"id": 3}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 3, "expect": {"rows": [{"_id": 3, "itemName": "TopUp", "amount": 5, "points": 1, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "M1Beans", "amount": 20, "points": 4, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "Cup", "pointsSpent": 5}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "redemptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "Cup", "pointsSpent": 5, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "redemption_empty_name_guard",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "Beans", "amount": 25}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "", "pointsSpent": 5}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "redemptionRecords", "expect": {"rows": []}},
+        {"actor": "manager", "query": "redemptionRecords", "expect": {"rows": []}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Beans", "amount": 25, "points": 5, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "redemption_missing_gift_name_type",
+      "sources": ["s5"],
+      "steps": [
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "Beans", "amount": 25}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"pointsSpent": 5}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "redemptionRecords", "expect": {"rows": []}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Beans", "amount": 25, "points": 5, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "redemption_zero_points_type",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "Beans", "amount": 25}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "Cup", "pointsSpent": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "redemptionRecords", "expect": {"rows": []}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Beans", "amount": 25, "points": 5, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "redemption_missing_points_type",
+      "sources": ["s5"],
+      "steps": [
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "Beans", "amount": 25}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "Cup"}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "redemptionRecords", "expect": {"rows": []}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Beans", "amount": 25, "points": 5, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "consumption_visibility_own_only",
+      "sources": ["s5"],
+      "steps": [
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "M1Latte", "amount": 5}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "consumptionRecords", "expect": {"rows": [{"_id": 1, "itemName": "M1Latte", "amount": 5, "points": 1, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "M1Latte", "amount": 5, "points": 1, "_createdBy": "m1"}]}},
+        {"actor": "m2", "query": "consumptionRecords", "expect": {"rows": []}},
+        {"actor": "m2", "query": "consumptionRecords", "id": 1, "expect": {"rows": []}},
+        {"actor": "manager", "query": "consumptionRecords", "expect": {"rows": [{"_id": 1, "itemName": "M1Latte", "amount": 5, "points": 1, "_createdBy": "m1"}]}},
+        {"actor": "manager", "query": "consumptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "M1Latte", "amount": 5, "points": 1, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "redemption_visibility_own_only",
+      "sources": ["s5", "s6"],
+      "steps": [
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "Beans", "amount": 25}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "M1Cup", "pointsSpent": 5}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "redemptionRecords", "expect": {"rows": [{"_id": 1, "giftName": "M1Cup", "pointsSpent": 5, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "redemptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "M1Cup", "pointsSpent": 5, "_createdBy": "m1"}]}},
+        {"actor": "m2", "query": "redemptionRecords", "expect": {"rows": []}},
+        {"actor": "m2", "query": "redemptionRecords", "id": 1, "expect": {"rows": []}},
+        {"actor": "manager", "query": "redemptionRecords", "expect": {"rows": [{"_id": 1, "giftName": "M1Cup", "pointsSpent": 5, "_createdBy": "m1"}]}},
+        {"actor": "manager", "query": "redemptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "M1Cup", "pointsSpent": 5, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "old_records_preserved",
+      "sources": ["s5", "s6"],
+      "initial": {
+        "consumption": [
+          {"_id": 1, "_rev": 1, "itemName": "LegacyCoffee", "amount": 135, "points": 13, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "m1"}
+        ],
+        "redemption": [
+          {"_id": 1, "_rev": 1, "giftName": "LegacyGift", "pointsSpent": 3, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "m1"}
+        ]
+      },
+      "steps": [
+        {"actor": "m1", "query": "consumptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "LegacyCoffee", "amount": 135, "points": 13, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "redemptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "LegacyGift", "pointsSpent": 3, "_createdBy": "m1"}]}},
+        {"actor": "manager", "query": "redemptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "LegacyGift", "pointsSpent": 3, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "recordConsumption", "input": {"itemName": "NewCoffee", "amount": 135}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "LegacyCoffee", "amount": 135, "points": 13, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "consumptionRecords", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "NewCoffee", "amount": 135, "points": 27, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "NewGift", "pointsSpent": 5}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "redemptionRecords", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "LegacyGift", "pointsSpent": 3, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "redemptionRecords", "id": 2, "expect": {"rows": [{"_id": 2, "giftName": "NewGift", "pointsSpent": 5, "_createdBy": "m1"}]}},
+        {"actor": "manager", "query": "redemptionRecords", "id": 2, "expect": {"rows": [{"_id": 2, "giftName": "NewGift", "pointsSpent": 5, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "manager_record_consumption_denied",
+      "sources": ["s5"],
+      "steps": [
+        {"actor": "manager", "command": "recordConsumption", "input": {"itemName": "ManagerCoffee", "amount": 10}, "expect": {"reject": "ROLE"}},
+        {"actor": "manager", "query": "consumptionRecords", "expect": {"rows": []}},
+        {"actor": "m1", "query": "consumptionRecords", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "manager_submit_redemption_denied",
+      "sources": ["s5"],
+      "steps": [
+        {"actor": "manager", "command": "submitRedemption", "input": {"giftName": "ManagerGift", "pointsSpent": 5}, "expect": {"reject": "ROLE"}},
+        {"actor": "manager", "query": "redemptionRecords", "expect": {"rows": []}},
+        {"actor": "m1", "query": "redemptionRecords", "expect": {"rows": []}}
+      ]
+    }
+  ]
+}

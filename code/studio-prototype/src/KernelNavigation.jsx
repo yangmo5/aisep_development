@@ -1,31 +1,31 @@
 import React from 'react'
-import { ArrowsInSimple, ArrowsOutSimple, BookOpenText, Cube, Monitor } from '@phosphor-icons/react'
+import { ArrowLeft, ArrowsInSimple, ArrowsOutSimple, Cube, Monitor } from '@phosphor-icons/react'
 import { IconButton } from './ui.jsx'
 import { TrialActions, TrialIdentity } from './TrialToolbar.jsx'
 import { workspaceGroups } from './kernel-navigation.mjs'
 
 const detailLabels = {
-  understanding: ['概览', 'Overview'],
-  dsl: ['规则与 DSL', 'Rules & DSL'],
-  changes: ['变更', 'Changes'],
-  knowledge: ['知识库', 'Knowledge'],
+  dsl: ['可执行契约', 'Executable contract'],
+  changes: ['变更对照', 'Compare changes'],
+  knowledge: ['知识库', 'Knowledge library'],
 }
 
-export function WorkspaceDetailNavigation({ group, view, id, t, navigate }) {
+export function WorkspaceRuleReturn({ t, target, back, backButton, openKnowledge }) {
+  const [zh, en] = detailLabels[target] ?? workspaceGroups[0].label
   return (
-    <nav className="kw-subtabs" aria-label={t(`${group.label[0]}细分视图`, `${group.label[1]} detail views`)}>
-      {group.views.map((name) => (
-        <button key={name} type="button" aria-controls={`${id}-view-${name}`}
-          aria-current={view === name ? 'true' : undefined} onClick={() => navigate(name)}>
-          {t(...detailLabels[name])}
-        </button>
-      ))}
-    </nav>
+    <div className="kw-rule-return">
+      <button type="button" ref={backButton} className="kw-detail-link" onClick={back}>
+        <ArrowLeft size={15} aria-hidden="true" />{t(`返回${zh}`, `Back to ${en}`)}
+      </button>
+      {openKnowledge && <button type="button" className="kw-detail-link" onClick={openKnowledge}>
+        {t('查看本轮知识', 'Knowledge for this round')}
+      </button>}
+    </div>
   )
 }
 
-export function WorkspaceHeader({ t, projectTitle, developer, activeGroup, id, navigate, expanded, expand,
-  kernel, review, locked, trial }) {
+export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expanded, expand,
+  kernel, review, locked, trial, clarifying }) {
   function keyboard(e, index) {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const last = workspaceGroups.length - 1
@@ -34,7 +34,7 @@ export function WorkspaceHeader({ t, projectTitle, developer, activeGroup, id, n
     if (next === undefined) return
     e.preventDefault()
     const group = workspaceGroups[next]
-    navigate(group.id)
+    choose(group.id)
     document.getElementById(`${id}-tab-${group.id}`)?.focus()
   }
   const controls = (
@@ -72,30 +72,25 @@ export function WorkspaceHeader({ t, projectTitle, developer, activeGroup, id, n
   return (
     <>
       <header className="kw-heading">
-        <div className="kw-project-heading">
-          <span className="kw-project-icon"><BookOpenText size={19} aria-hidden="true" /></span>
-          <div className="kw-project-name">
-            <h2 title={projectTitle}>{projectTitle || t('新项目', 'New project')}</h2>
-            <small>{t('AISEP 开发者工作区', 'AISEP developer workspace')}</small>
-          </div>
+        <div className="kw-version">
+          {version ? <span>{t('工作版', 'Working')} {version}</span>
+            : clarifying ? <small>{t('等待澄清回答', 'Awaiting answers')}</small>
+              : <span>{t('暂无工作版', 'No working version yet')}</span>}
+          {kernel?.preview && <small>{t('预览未采用', 'Unadopted preview')}</small>}
         </div>
-        <div className="kw-heading-actions">
-          {version && <div className="kw-version">
-            <span>{t('工作版', 'Working')} {version}</span>
-            {kernel.preview && <small>{t('预览未采用', 'Unadopted preview')}</small>}
-          </div>}
-          <div className="tool-right">{controls}</div>
-        </div>
+        <div className="tool-right">{controls}</div>
       </header>
-      <div className="kw-tabs" role="tablist" aria-label={t('开发者工作区', 'Developer workspace')}>
-        {workspaceGroups.map((group, index) => (
-          <button key={group.id} type="button" id={`${id}-tab-${group.id}`} role="tab"
-            aria-selected={group.id === activeGroup} aria-controls={`${id}-panel-${group.id}`}
-            tabIndex={group.id === activeGroup ? 0 : -1}
-            onClick={() => navigate(group.id)} onKeyDown={(e) => keyboard(e, index)}>
-            {t(group.label[0], group.label[1])}
-          </button>
-        ))}
+      <div className="kw-navigation">
+        <div className="kw-tabs" role="tablist" aria-label={t('开发者工作区', 'Developer workspace')}>
+          {workspaceGroups.map((group, index) => (
+            <button key={group.id} type="button" id={`${id}-tab-${group.id}`} role="tab"
+              aria-selected={group.id === activeGroup} aria-controls={`${id}-panel-${group.id}`}
+              tabIndex={group.id === activeGroup ? 0 : -1}
+              onClick={() => choose(group.id)} onKeyDown={(e) => keyboard(e, index)}>
+              {t(...group.label)}
+            </button>
+          ))}
+        </div>
       </div>
       {inTrial && (
         <div className="k-toolbar kw-trial-tools">

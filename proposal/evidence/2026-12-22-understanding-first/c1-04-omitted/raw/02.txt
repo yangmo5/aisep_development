@@ -1,0 +1,315 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["owner"],
+    "entities": [
+      {
+        "id": "counter",
+        "fields": [
+          {"id": "left", "type": "integer", "required": true, "default": 0, "min": 0},
+          {"id": "right", "type": "integer", "required": true, "default": 0, "min": 0}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "pressLeft",
+        "sources": ["s1"],
+        "roles": ["owner"],
+        "input": [],
+        "guard": true,
+        "modifies": ["counter.left", "counter.right"],
+        "impl": {"extern": "incrementLeft"},
+        "ensures": []
+      },
+      {
+        "id": "pressRight",
+        "sources": ["s1"],
+        "roles": ["owner"],
+        "input": [],
+        "guard": true,
+        "modifies": ["counter.left", "counter.right"],
+        "impl": {"extern": "incrementRight"},
+        "ensures": []
+      },
+      {
+        "id": "clearBoth",
+        "sources": ["s1"],
+        "roles": ["owner"],
+        "input": [
+          {"id": "counterId", "type": "integer", "required": true}
+        ],
+        "target": {"entity": "counter", "by": "counterId"},
+        "guard": ["eq", ["row", "_createdBy"], ["actor.id"]],
+        "effects": [
+          {"op": "update", "entity": "counter", "set": {"left": 0, "right": 0}}
+        ],
+        "modifies": ["counter.left", "counter.right"],
+        "ensures": [
+          ["eq", ["row", "left"], 0],
+          ["eq", ["row", "right"], 0]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "myCounter",
+        "sources": ["s1"],
+        "roles": ["owner"],
+        "entity": "counter",
+        "where": ["eq", ["row", "_createdBy"], ["actor.id"]],
+        "fields": ["_id", "left", "right"],
+        "order": [{"field": "_id", "direction": "asc"}]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "nonNegative",
+        "sources": ["s1"],
+        "check": [
+          "not",
+          ["exists", "counter", ["or", ["lt", ["row", "left"], 0], ["lt", ["row", "right"], 0]]]
+        ]
+      },
+      {
+        "id": "onePerUser",
+        "sources": ["s1"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "counter",
+            [
+              "gt",
+              [
+                "count",
+                "counter",
+                ["eq", ["row", "_createdBy"], ["row", "_createdBy", 1]]
+              ],
+              1
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "s1_firstPressAndClear",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "pressLeft",
+            "input": {},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "pressLeft",
+            "input": {},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "pressRight",
+            "input": {},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {"status": "ok", "rows": [{"_id": 1, "left": 2, "right": 1}]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "clearBoth",
+            "input": {"counterId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {"status": "ok", "rows": [{"_id": 1, "left": 0, "right": 0}]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "pressRight",
+            "input": {},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {"status": "ok", "rows": [{"_id": 1, "left": 0, "right": 1}]}
+          }
+        ]
+      },
+      {
+        "id": "s2_separateCounters",
+        "sources": ["s1"],
+        "initial": {
+          "counter": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2024-05-01T08:00:00.000Z",
+              "_createdBy": "u1",
+              "left": 3,
+              "right": 2
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "u2", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {"status": "ok", "rows": []}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["owner"]},
+            "command": "pressLeft",
+            "input": {},
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {"status": "ok", "rows": [{"_id": 2, "left": 1, "right": 0}]}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["owner"]},
+            "command": "clearBoth",
+            "input": {"counterId": 1},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "clearBoth"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {"status": "ok", "rows": [{"_id": 1, "left": 3, "right": 2}]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "pressRight",
+            "input": {},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {"status": "ok", "rows": [{"_id": 1, "left": 3, "right": 3}]}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {"status": "ok", "rows": [{"_id": 2, "left": 1, "right": 0}]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "clearBoth",
+            "input": {"counterId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {"status": "ok", "rows": [{"_id": 1, "left": 0, "right": 0}]}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {"status": "ok", "rows": [{"_id": 2, "left": 1, "right": 0}]}
+          }
+        ]
+      },
+      {
+        "id": "s3_clearRejections",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "clearBoth",
+            "input": {"counterId": "1"},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "clearBoth"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "clearBoth",
+            "input": {"counterId": 1},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "clearBoth"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "pressLeft",
+            "input": {},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {"status": "ok", "rows": [{"_id": 1, "left": 1, "right": 0}]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "command": "clearBoth",
+            "input": {"counterId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["owner"]},
+            "query": "myCounter",
+            "expect": {"status": "ok", "rows": [{"_id": 1, "left": 0, "right": 0}]}
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {"id": "s1", "text": "我给自己的胶片相机做两个数字计数器。左右各按一下加一，能一起清零。"}
+    ]
+  },
+  "labels": {
+    "roles": {"owner": "使用者"},
+    "entities": {"counter": "计数器"},
+    "fields": {
+      "counter.left": "左计数器",
+      "counter.right": "右计数器"
+    },
+    "commands": {
+      "pressLeft": "左按一下",
+      "pressRight": "右按一下",
+      "clearBoth": "一起清零"
+    },
+    "queries": {"myCounter": "我的计数器"},
+    "inputs": {"clearBoth.counterId": "计数器编号"}
+  },
+  "design": {
+    "goal": "为胶片相机随手记下左右两边各按了多少下，并能把两边一起归零。",
+    "tasks": [
+      {
+        "role": "owner",
+        "task": "按一下左边或右边，让对应读数加一，并查看当前两边各是多少",
+        "commands": ["pressLeft", "pressRight"],
+        "queries": ["myCounter"]
+      },
+      {
+        "role": "owner",
+        "task": "把当前计数器左右两边一起清零",
+        "commands": ["clearBoth"],
+        "queries": ["myCounter"]
+      }
+    ],
+    "flow": [
+      {"role": "owner", "step": "第一次按左边就建好自己的计数器，左边变成 1", "command": "pressLeft"},
+      {"role": "owner", "step": "按右边，右边加一，两边各自累加", "command": "pressRight"},
+      {"role": "owner", "step": "读出左右两边当前的格数", "query": "myCounter"},
+      {"role": "owner", "step": "选当前计数器一起清零，两边同时回到 0", "command": "clearBoth"},
+      {"role": "owner", "step": "确认两边都已归零", "query": "myCounter"}
+    ],
+    "layout": "单页卡片：中部并排两个大号数字分别是左、右计数器；下方并排“左 +1”“右 +1”两个按钮；卡片底部单独一个“一起清零”按钮，位置与加号按钮分开。",
+    "visual": "数字用大字号高对比，按动后立即变化并给轻量反馈；清零按钮区别于加号按钮，清零后仍显示 0/0 便于确认。"
+  },
+  "extern": {
+    "incrementLeft": "export default function(ctx) {\n  const q = ctx.queries;\n  let rows = [];\n  if (typeof q === \"function\") {\n    rows = q(\"myCounter\") || [];\n  } else if (q && typeof q.myCounter === \"function\") {\n    rows = q.myCounter() || [];\n  }\n  const row = rows[0];\n  if (row) {\n    return { op: \"update\", entity: \"counter\", id: row._id, set: { left: row.left + 1 } };\n  }\n  return { op: \"insert\", entity: \"counter\", set: { left: 1, right: 0 } };\n}",
+    "incrementRight": "export default function(ctx) {\n  const q = ctx.queries;\n  let rows = [];\n  if (typeof q === \"function\") {\n    rows = q(\"myCounter\") || [];\n  } else if (q && typeof q.myCounter === \"function\") {\n    rows = q.myCounter() || [];\n  }\n  const row = rows[0];\n  if (row) {\n    return { op: \"update\", entity: \"counter\", id: row._id, set: { right: row.right + 1 } };\n  }\n  return { op: \"insert\", entity: \"counter\", set: { left: 0, right: 1 } };\n}"
+  }
+}

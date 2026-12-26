@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>恒温箱机时申请</title>
+<style>
+.row-inline{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.row-inline>div{display:flex;flex-direction:column;gap:4px}
+.item-main{display:flex;flex-direction:column;gap:4px}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">恒温箱机时申请</h1></header>
+<main class="stack">
+  <section class="stack-sm" id="submitBox" data-aisep-command="submitApplication" hidden>
+    <h2 id="submitTitle">提交申请</h2>
+    <div class="row-inline">
+      <div>
+        <label for="title">课题名称</label>
+        <input id="title" name="title" data-aisep-input="title" autocomplete="off">
+      </div>
+      <div>
+        <label for="hours">申请小时数</label>
+        <input id="hours" name="hours" type="number" min="1" max="10" step="1" data-aisep-input="hours">
+      </div>
+      <button type="button" class="primary" id="btnSubmit">提交申请</button>
+    </div>
+  </section>
+
+  <p class="notice" role="status" id="tip" hidden></p>
+
+  <h2 id="listTitle">机时申请</h2>
+  <ul class="list" id="list"></ul>
+  <p class="empty" id="empty" hidden>暂无记录</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const tip=$('tip'),list=$('list'),empty=$('empty'),submitBox=$('submitBox'),btnSubmit=$('btnSubmit'),
+      titleIn=$('title'),hoursIn=$('hours'),listTitle=$('listTitle');
+const LB=(typeof aisep!=='undefined'&&aisep&&aisep.labels)||{};
+let caps={commands:[],queries:[]};
+
+const cmdText=(id,fb)=>(LB.commands&&LB.commands[id])||fb;
+const fieldText=(f,fb)=>(LB.fields&&LB.fields['application.'+f])||fb;
+const queryText=(id,fb)=>(LB.queries&&LB.queries[id])||fb;
+const STATUS_FB={pending:'待审核',approved:'已批准',returned:'已退回'};
+const statusText=s=>(LB.values&&LB.values['application.status.'+s])||STATUS_FB[s]||s||'';
+
+function setTip(msg,tone){
+  tip.textContent=msg||'';
+  tip.dataset.tone=tone||'info';
+  tip.hidden=!msg;
+}
+const cmdOf=id=>(caps.commands||[]).find(c=>c.id===id);
+const canQuery=id=>(caps.queries||[]).some(q=>q.id===id);
+
+async function run(action){
+  try{
+    await action();
+    setTip('操作已完成','ok');
+  }catch(e){
+    const rule='未满足业务规则，请核对条件';
+    const map={ROLE:'无权限执行该操作',GUARD:rule,INVARIANT:rule,ENSURES:rule,
+      TYPE:'输入有误，请修改后重试',TARGET:'目标不可见或不存在，请刷新后重试'};
+    setTip((map[e.code]||'操作失败，请稍后重试')+'；已保留当前输入。','danger');
+  }
+  try{ await refresh(); }
+  catch(e){ setTip('数据刷新失败，请重新加载页面。','warn'); }
+}
+
+function renderRow(r){
+  const li=document.createElement('li');
+  li.dataset.aisepEntity='application';
+  li.dataset.aisepId=String(r._id);
+
+  const main=document.createElement('div');
+  main.className='item-main';
+
+  const title=document.createElement('div');
+  title.className='item-title';
+  title.textContent=r.title;
+
+  const tags=document.createElement('div');
+  tags.className='tags';
+
+  const hours=document.createElement('span');
+  hours.className='tag';
+  hours.textContent=fieldText('hours','申请小时数')+' '+r.hours;
+
+  const fee=document.createElement('span');
+  fee.className='tag';
+  fee.textContent=fieldText('fee','机时费')+' ¥'+r.fee;
+
+  const st=document.createElement('span');
+  st.className='tag';
+  st.textContent=statusText(r.status);
+
+  tags.append(hours,fee,st);
+  main.append(title,tags);
+  li.append(main);
+
+  const actions=document.createElement('div');
+  actions.className='item-actions';
+
+  const approve=cmdOf('approveApplication');
+  if(approve&&Array.isArray(approve.ids)&&approve.ids.includes(r._id)){
+    const wrap=document.createElement('span');
+    wrap.dataset.aisepCommand='approveApplication';
+    const b=document.createElement('button');
+    b.type='button';
+    b.className='compact';
+    b.textContent=cmdText('approveApplication','批准申请');
+    b.addEventListener('click',()=>run(()=>aisep.command('approveApplication',{applicationId:r._id})));
+    wrap.append(b);
+    actions.append(wrap);
+  }
+
+  const back=cmdOf('returnApplication');
+  if(back&&Array.isArray(back.ids)&&back.ids.includes(r._id)){
+    const wrap=document.createElement('span');
+    wrap.dataset.aisepCommand='returnApplication';
+    const b=document.createElement('button');
+    b.type='button';
+    b.className='compact';
+    b.textContent=cmdText('returnApplication','退回申请');
+    b.addEventListener('click',()=>run(()=>aisep.command('returnApplication',{applicationId:r._id})));
+    wrap.append(b);
+    actions.append(wrap);
+  }
+
+  if(actions.children.length) li.append(actions);
+  return li;
+}
+
+async function refresh(){
+  caps=(await aisep.caps())||{commands:[],queries:[]};
+  submitBox.hidden=!cmdOf('submitApplication');
+  btnSubmit.textContent=cmdText('submitApplication','提交申请');
+
+  const map=new Map();
+  const merge=rows=>rows.forEach(r=>{
+    const k=String(r._id);
+    map.set(k,Object.assign(map.get(k)||{},r));
+  });
+
+  if(canQuery('myApplications')){
+    const {rows}=await aisep.query('myApplications',{});
+    merge(rows||[]);
+    listTitle.textContent=queryText('myApplications','我的申请');
+  } else if(canQuery('allApplications')){
+    const {rows}=await aisep.query('allApplications',{});
+    merge(rows||[]);
+    listTitle.textContent=queryText('allApplications','全部申请');
+  }
+
+  const rows=[...map.values()].sort((a,b)=>a._id<b._id?-1:(a._id>b._id?1:0));
+  list.replaceChildren();
+  empty.hidden=rows.length>0;
+  for(const r of rows) list.append(renderRow(r));
+}
+
+btnSubmit.addEventListener('click',()=>{
+  const raw=hoursIn.value.trim();
+  const hours=raw===''?null:Number(raw);
+  run(async()=>{
+    await aisep.command('submitApplication',{title:titleIn.value,hours:hours});
+    titleIn.value='';
+    hoursIn.value='';
+  });
+});
+
+refresh().catch(()=>setTip('数据加载失败，请重新加载页面。','warn'));
+</script>
+</body>
+</html>

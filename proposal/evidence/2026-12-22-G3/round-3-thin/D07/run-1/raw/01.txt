@@ -1,0 +1,298 @@
+{
+  "labels": {
+    "roles": {
+      "customer": "顾客",
+      "manager": "店长"
+    },
+    "entities": {
+      "order": "订单"
+    },
+    "commands": {
+      "createOrder": "下单",
+      "voidOrder": "作废订单"
+    },
+    "queries": {
+      "mine": "我的订单",
+      "all": "全部订单"
+    },
+    "fields": {
+      "order.name": "甜品名称",
+      "order.originalPrice": "商品原价",
+      "order.pickupMethod": "取餐方式",
+      "order.discount": "优惠金额",
+      "order.deliveryFee": "配送费",
+      "order.paidAmount": "实付金额",
+      "order.status": "状态"
+    },
+    "inputs": {
+      "createOrder.name": "甜品名称",
+      "createOrder.originalPrice": "商品原价",
+      "createOrder.pickupMethod": "取餐方式",
+      "voidOrder.orderId": "订单"
+    },
+    "values": {
+      "order.pickupMethod.pickup": "自提",
+      "order.pickupMethod.delivery": "外送",
+      "order.status.active": "有效",
+      "order.status.voided": "已作废"
+    }
+  },
+  "roles": ["customer", "manager"],
+  "entities": {
+    "order": {
+      "fields": {
+        "name": {"type": "text", "required": true},
+        "originalPrice": {"type": "integer", "required": true, "min": 1},
+        "pickupMethod": {"type": "enum", "required": true, "values": ["pickup", "delivery"]},
+        "discount": {"type": "integer", "required": true},
+        "deliveryFee": {"type": "integer", "required": true},
+        "paidAmount": {"type": "integer", "required": true},
+        "status": {"type": "enum", "required": true, "values": ["active", "voided"]}
+      }
+    }
+  },
+  "commands": {
+    "createOrder": {
+      "roles": ["customer"],
+      "input": {
+        "name": {"type": "text", "required": true},
+        "originalPrice": {"type": "integer", "required": true, "min": 1},
+        "pickupMethod": {"type": "enum", "required": true, "values": ["pickup", "delivery"]}
+      },
+      "guard": "input.name.length > 0",
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "order",
+          "set": {
+            "name": "input.name",
+            "originalPrice": "input.originalPrice",
+            "pickupMethod": "input.pickupMethod",
+            "discount": "(input.originalPrice >= 100 ? 20 : 0)",
+            "deliveryFee": "(input.pickupMethod === 'delivery' ? 8 : 0)",
+            "paidAmount": "(input.originalPrice - (input.originalPrice >= 100 ? 20 : 0) + (input.pickupMethod === 'delivery' ? 8 : 0))",
+            "status": "'active'"
+          }
+        }
+      ],
+      "modifies": [
+        "order.name",
+        "order.originalPrice",
+        "order.pickupMethod",
+        "order.discount",
+        "order.deliveryFee",
+        "order.paidAmount",
+        "order.status"
+      ],
+      "ensures": [
+        "row._createdBy === actor.id",
+        "row.status === 'active'",
+        "row.discount === (row.originalPrice >= 100 ? 20 : 0)",
+        "row.deliveryFee === (row.pickupMethod === 'delivery' ? 8 : 0)",
+        "row.paidAmount === (row.originalPrice - row.discount + row.deliveryFee)"
+      ]
+    },
+    "voidOrder": {
+      "roles": ["customer"],
+      "input": {
+        "orderId": {"type": "ref(order)", "required": true}
+      },
+      "target": {
+        "entity": "order",
+        "by": "orderId"
+      },
+      "guard": "row._createdBy === actor.id && row.status === 'active'",
+      "effects": [
+        {
+          "op": "update",
+          "entity": "order",
+          "set": {
+            "status": "'voided'",
+            "paidAmount": 0
+          }
+        }
+      ],
+      "modifies": [
+        "order.status",
+        "order.paidAmount"
+      ],
+      "ensures": [
+        "row.status === 'voided'",
+        "row.paidAmount === 0"
+      ]
+    }
+  },
+  "queries": {
+    "mine": {
+      "roles": ["customer"],
+      "entity": "order",
+      "where": "row._createdBy === actor.id",
+      "fields": [
+        "_id",
+        "name",
+        "originalPrice",
+        "pickupMethod",
+        "discount",
+        "deliveryFee",
+        "paidAmount",
+        "status"
+      ],
+      "order": [{"field": "_id", "direction": "asc"}]
+    },
+    "all": {
+      "roles": ["manager"],
+      "entity": "order",
+      "where": "true",
+      "fields": [
+        "_id",
+        "name",
+        "originalPrice",
+        "pickupMethod",
+        "discount",
+        "deliveryFee",
+        "paidAmount",
+        "status"
+      ],
+      "order": [{"field": "_id", "direction": "asc"}]
+    }
+  },
+  "invariants": {},
+  "scenarios": {
+    "fullFlow": {
+      "steps": [
+        {
+          "actor": {"id": "a", "roles": ["customer"]},
+          "command": "createOrder",
+          "input": {
+            "name": "芒果千层",
+            "originalPrice": 120,
+            "pickupMethod": "delivery"
+          },
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "m", "roles": ["manager"]},
+          "command": "createOrder",
+          "input": {
+            "name": "店长测试单",
+            "originalPrice": 50,
+            "pickupMethod": "pickup"
+          },
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "createOrder"}
+        },
+        {
+          "actor": {"id": "a", "roles": ["customer"]},
+          "command": "createOrder",
+          "input": {
+            "name": "",
+            "originalPrice": 50,
+            "pickupMethod": "pickup"
+          },
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "createOrder"}
+        },
+        {
+          "actor": {"id": "b", "roles": ["customer"]},
+          "command": "createOrder",
+          "input": {
+            "name": "草莓布丁",
+            "originalPrice": 80,
+            "pickupMethod": "pickup"
+          },
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "a", "roles": ["customer"]},
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "a", "roles": ["customer"]},
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "voidOrder"}
+        },
+        {
+          "actor": {"id": "b", "roles": ["customer"]},
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "voidOrder"}
+        },
+        {
+          "actor": {"id": "m", "roles": ["manager"]},
+          "command": "voidOrder",
+          "input": {"orderId": 2},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "voidOrder"}
+        },
+        {
+          "actor": {"id": "a", "roles": ["customer"]},
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "芒果千层",
+                "originalPrice": 120,
+                "pickupMethod": "delivery",
+                "discount": 20,
+                "deliveryFee": 8,
+                "paidAmount": 0,
+                "status": "voided"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "b", "roles": ["customer"]},
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "name": "草莓布丁",
+                "originalPrice": 80,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 80,
+                "status": "active"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "m", "roles": ["manager"]},
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "芒果千层",
+                "originalPrice": 120,
+                "pickupMethod": "delivery",
+                "discount": 20,
+                "deliveryFee": 8,
+                "paidAmount": 0,
+                "status": "voided"
+              },
+              {
+                "_id": 2,
+                "name": "草莓布丁",
+                "originalPrice": 80,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 80,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "gaps": []
+}

@@ -1,0 +1,167 @@
+{
+  "instruction": "直接输出可操作的桌面应用。优先用 starter 的四段普通 HTML（title、style、main、script），宿主负责文档、布局基础与 aisepView。可自由改写各段。确需其他结构时，也可交闭合的完整 HTML，用 aisep.caps()、aisep.query(id,input) 和 aisep.command(id,input)。只交成品，不输出说明和围栏。\n按 sources 原话与实答、operations、design 和 labels 设计自己的工作区。首屏直达主要任务。高频操作使主值和热区形成一体，终局留下最终值和下一步。连续录入让主输入占足空间，数值和提交对齐，结果另起明晰的区块。按对象办理只选一次，当前对象的现状与下一步相邻。在 480、760 像素宽都能直接开始，宽窗口控制行长。用有辨识度的配色、留白和字体层次。复用宿主输入、.primary、.tag、.notice 和可组合布局，省略欢迎、假数据、重复标题和空统计。\n初始化只读。按 hasQuery 和 can 展示当前身份的区块，空库保留允许的第一步。操作区用 data-aisep-command，输入用 name、data-aisep-input 和关联 label，支持鼠标与键盘。把当前真实 _id 标在对应行，业务值单独标记，单位放外面。目标动作先过 can，再传该行 _id。写后更新实际读回，保留表单节点与拒绝时的输入。只在需要处标一次 data-aisep-rule，状态由内核决定。\n用 class、hidden 或 data 属性变更样式，禁止外部资源、独立存储、style 属性和事件属性。动态业务值用 textContent。\nSeparate page filters from authorization. A filtered list may need a lookup by target ID, using the command target key and the same row and parent access rules. Project only the fields each query needs.\nUse stable record and authenticated actor IDs for ownership, eligibility, and designated recipients. A name is a label and a shared role alone does not identify a recipient.\nFor a targeted action, intersect capability IDs with the rows read for the selected parent. Bind each control to that row and its parent by ID. Supply both keys at submission and enforce parent membership and current permissions in the command. Treat needs-input as requiring actual input, including keys supplied by the current context.\nRestore saved sets by actor and parent. Validate and replace a set in one command so any rejected item leaves the previous set intact. A scalar list encoding and one revision patch can support variable-length sets. Expose private selections and shared aggregates through separate projections.\nAfter a successful write, reread the result from the server. On parent or identity changes and after reload, restore only the authorized saved values for that context. On rejection, preserve the draft and verify that persisted records are unchanged.",
+  "data": {
+    "lang": "zh-CN",
+    "sources": [
+      "部门要个报销本，同事自己填事由和金额，只能看自己的。200 元以内提交就过，超过 200 元才要负责人点头。",
+      "由任一具备负责人身份的人员处理，先对该笔点头者即生效",
+      "不能，负责人只在待点头时看到该笔记录及其提交内容",
+      "不提交，负责人只处理同事超过 200 元的审批"
+    ],
+    "operations": {
+      "commands": [
+        {
+          "id": "submitClaim",
+          "roles": [
+            "colleague"
+          ],
+          "input": [
+            {
+              "id": "reason",
+              "type": "text",
+              "required": true
+            },
+            {
+              "id": "amount",
+              "type": "integer",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "approveClaim",
+          "roles": [
+            "manager"
+          ],
+          "input": [
+            {
+              "id": "claimId",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "target": {
+            "entity": "claim",
+            "by": "claimId"
+          }
+        }
+      ],
+      "queries": [
+        {
+          "id": "myClaims",
+          "roles": [
+            "colleague"
+          ],
+          "entity": "claim",
+          "input": [],
+          "fields": [
+            "_id",
+            "reason",
+            "amount",
+            "status"
+          ]
+        },
+        {
+          "id": "pendingApprovals",
+          "roles": [
+            "manager"
+          ],
+          "entity": "claim",
+          "input": [],
+          "fields": [
+            "_id",
+            "_createdBy",
+            "reason",
+            "amount",
+            "status"
+          ]
+        }
+      ]
+    },
+    "labels": {
+      "roles": {
+        "colleague": "同事",
+        "manager": "负责人"
+      },
+      "entities": {
+        "claim": "报销单"
+      },
+      "commands": {
+        "submitClaim": "提交报销",
+        "approveClaim": "点头通过"
+      },
+      "queries": {
+        "myClaims": "我的报销",
+        "pendingApprovals": "待点头报销"
+      },
+      "inputs": {
+        "submitClaim.reason": "事由",
+        "submitClaim.amount": "金额（元）",
+        "approveClaim.claimId": "报销编号"
+      },
+      "fields": {
+        "claim.reason": "事由",
+        "claim.amount": "金额（元）",
+        "claim.status": "状态"
+      },
+      "values": {
+        "claim.status.pending": "待负责人点头",
+        "claim.status.approved": "已通过"
+      }
+    },
+    "design": {
+      "goal": "为部门提供同事只登记和查看自己的报销、按单笔金额自动分流负责人审批的报销本。",
+      "tasks": [
+        {
+          "role": "colleague",
+          "task": "填写事由和金额提交报销，并查看自己的状态",
+          "commands": [
+            "submitClaim"
+          ],
+          "queries": [
+            "myClaims"
+          ]
+        },
+        {
+          "role": "manager",
+          "task": "查看待点头的超过 200 元报销并点头通过",
+          "commands": [
+            "approveClaim"
+          ],
+          "queries": [
+            "pendingApprovals"
+          ]
+        }
+      ],
+      "flow": [
+        {
+          "role": "colleague",
+          "step": "提交事由和金额；200 元以内直接通过，超过 200 元进入待负责人点头。",
+          "command": "submitClaim"
+        },
+        {
+          "role": "manager",
+          "step": "在待点头列表查看超过 200 元报销的提交人、事由和金额。",
+          "query": "pendingApprovals"
+        },
+        {
+          "role": "manager",
+          "step": "对一笔待点头报销点头后该笔通过并从待点头列表消失；先点头的负责人使其生效。",
+          "command": "approveClaim"
+        },
+        {
+          "role": "colleague",
+          "step": "在“我的报销”中看到该笔记账状态变为已通过。",
+          "query": "myClaims"
+        }
+      ],
+      "layout": "单页报销本分为同事区和负责人区：同事区提供事由、金额输入及“我的报销”列表；负责人区仅列出待点头的超过 200 元记录，显示提交人、事由、金额和“点头通过”按钮。金额输入旁提示 200 元边界，提交或点头后就地反馈结果。",
+      "visual": "紧凑清晰的列表布局，以金额和状态标签为视觉重点；提交后立即显示状态，点头后待办行即时消失。"
+    },
+    "starter": "<title>实际应用名</title>\n<style>\n  main { width: min(100%, 68rem); margin-inline: auto; padding: clamp(16px, 4vw, 40px); }\n  /* 用业务构图和色彩改造。 */\n</style>\n<main>\n  <!-- 在这里编排实际工作。可组合 aisep-focus-grid、aisep-entry-grid、aisep-field、aisep-action-row、aisep-scroll。 -->\n  <p id=\"feedback\" class=\"aisep-feedback notice\" role=\"status\"></p>\n</main>\n<script>\n  // 使用下面的 api 连接当前任务。\n</script>",
+    "api": "const view = aisepView(async live => { /* 用 live.rows 读取，更新工作区 */ }, { notice: status });\n自动初始化。live.hasQuery(id) 判断可见区。await live.rows(id, input?) 返回授权 rows。live.can(commandId, row?) 判断动作，目标传真实 row。live.markRow(element, entityId, row) 绑定实际 _id，live.field(element, fieldId, value) 标记并写入值。\nview.values(form, commandId) 取同名控件值。view.run(button, commandId, input?, { notice, errors, saved, success }) 防重复提交，写后重取 caps 和查询。notice 为就地 role=status 元素。errors 按拒绝 code 定制提示。saved 只在确认写入后运行，可清空表单并恢复焦点。success 用于无可见结果时的回执。view.reload() 重读。"
+  },
+  "hash": "2c268e8c653b5c5d02ae1363e8b006bbb5d89abc540ee052dee4febfa1673bd0",
+  "instructionBytes": 2840,
+  "payloadBytes": 4256
+}

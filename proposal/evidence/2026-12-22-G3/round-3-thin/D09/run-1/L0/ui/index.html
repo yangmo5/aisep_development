@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>园区晚餐预订</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">园区晚餐预订</h1></header>
+<main class="stack">
+<section class="stack-sm" data-aisep-command="createBooking">
+  <h2>提交预订</h2>
+  <div class="row-between">
+    <label for="mealName">套餐名称</label>
+    <input id="mealName" name="mealName" type="text" data-aisep-input="mealName" placeholder="请输入套餐名称">
+  </div>
+  <div class="row-between">
+    <label for="quantity">份数</label>
+    <input id="quantity" name="quantity" type="number" min="1" max="2" step="1" value="1" data-aisep-input="quantity">
+  </div>
+  <div class="row">
+    <button type="button" class="primary" id="submitBtn">提交预订</button>
+  </div>
+</section>
+
+<p role="status" id="tip"></p>
+
+<h2 id="listTitle">订餐记录</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>暂无订餐单</p>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const mealName=$('mealName'), quantity=$('quantity'), tip=$('tip'), list=$('list'), empty=$('empty'), listTitle=$('listTitle'), submitBtn=$('submitBtn');
+
+const STATUS_TEXT={booked:'已预订',cancelled:'已取消'};
+const QUERY_TITLE={mine:'我的订餐单',all:'全部订餐单'};
+
+function reasonOf(code){
+  const rule='不满足业务规则，请核对条件';
+  const map={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'};
+  return map[code]||'操作失败，请重试';
+}
+
+async function run(action,clearFields){
+  try{
+    await action();
+    tip.dataset.tone='ok';
+    tip.textContent='操作已完成';
+    if(clearFields){mealName.value='';quantity.value='1';}
+  }catch(e){
+    tip.dataset.tone='danger';
+    tip.textContent=reasonOf(e&&e.code)+'。已保留输入，可修改后重试。';
+  }
+  await load();
+}
+
+async function load(){
+  let caps;
+  try{
+    caps=await aisep.caps();
+  }catch(e){
+    tip.dataset.tone='danger';
+    tip.textContent='无法读取可用操作，请刷新页面重试。';
+    return;
+  }
+  const commands=caps.commands||[];
+  const queryIds=(caps.queries||[]).map(q=>q.id);
+  submitBtn.disabled=!commands.some(c=>c.id==='createBooking');
+
+  const merged=new Map();
+  const order=[];
+  let usedQuery=null;
+  for(const qid of ['mine','all']){
+    if(!queryIds.includes(qid))continue;
+    if(!usedQuery)usedQuery=qid;
+    let res;
+    try{
+      res=await aisep.query(qid,{});
+    }catch(e){
+      tip.dataset.tone='danger';
+      tip.textContent=reasonOf(e&&e.code)+'。请刷新页面重试。';
+      return;
+    }
+    for(const r of (res&&res.rows)||[]){
+      if(!merged.has(r._id)){merged.set(r._id,r);order.push(r._id);}
+      else Object.assign(merged.get(r._id),r);
+    }
+  }
+  listTitle.textContent=usedQuery?QUERY_TITLE[usedQuery]:'订餐记录';
+
+  const cancelCmd=commands.find(c=>c.id==='cancelBooking');
+  list.replaceChildren();
+  for(const id of order){
+    const r=merged.get(id);
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='booking';
+    li.dataset.aisepId=String(r._id);
+
+    const main=document.createElement('div');
+    main.className='item-main';
+    const title=document.createElement('span');
+    title.className='item-title';
+    title.textContent=r.mealName;
+    main.append(title);
+
+    const qty=document.createElement('span');
+    qty.textContent='份数：'+r.quantity;
+    main.append(qty);
+
+    const tag=document.createElement('span');
+    tag.className='tag';
+    tag.textContent=STATUS_TEXT[r.status]||r.status;
+    main.append(tag);
+    li.append(main);
+
+    if(cancelCmd&&Array.isArray(cancelCmd.ids)&&cancelCmd.ids.includes(r._id)){
+      li.dataset.aisepCommand='cancelBooking';
+      const actions=document.createElement('div');
+      actions.className='item-actions';
+      const btn=document.createElement('button');
+      btn.type='button';
+      btn.className='compact';
+      btn.textContent='取消预订';
+      btn.addEventListener('click',()=>run(()=>aisep.command('cancelBooking',{bookingId:r._id}),false));
+      actions.append(btn);
+      li.append(actions);
+    }
+    list.append(li);
+  }
+  empty.hidden=order.length>0;
+}
+
+submitBtn.addEventListener('click',()=>{
+  const raw=quantity.value.trim();
+  const payload={mealName:mealName.value,quantity:raw===''?'':Number(raw)};
+  run(()=>aisep.command('createBooking',payload),true);
+});
+
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,390 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["player"],
+    "entities": [
+      {
+        "id": "scoreboard",
+        "fields": [
+          {"id": "leftScore", "type": "integer", "required": true},
+          {"id": "rightScore", "type": "integer", "required": true}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "firstPoint",
+        "sources": ["s1"],
+        "roles": ["player"],
+        "input": [
+          {
+            "id": "side",
+            "type": "enum",
+            "values": ["left", "right"],
+            "required": true
+          }
+        ],
+        "guard": [
+          "not",
+          [
+            "exists",
+            "scoreboard",
+            ["eq", ["row", "_createdBy"], ["actor.id"]]
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "scoreboard",
+            "set": {
+              "leftScore": ["if", ["eq", ["input", "side"], "left"], 1, 0],
+              "rightScore": ["if", ["eq", ["input", "side"], "right"], 1, 0]
+            }
+          }
+        ],
+        "modifies": ["scoreboard.leftScore", "scoreboard.rightScore"],
+        "ensures": [
+          [
+            "eq",
+            ["add", ["row", "leftScore"], ["row", "rightScore"]],
+            1
+          ]
+        ]
+      },
+      {
+        "id": "addPoint",
+        "sources": ["s1"],
+        "roles": ["player"],
+        "target": {"entity": "scoreboard", "by": "id"},
+        "input": [
+          {"id": "id", "type": "integer", "required": true, "min": 1},
+          {
+            "id": "side",
+            "type": "enum",
+            "values": ["left", "right"],
+            "required": true
+          }
+        ],
+        "guard": true,
+        "effects": [
+          {
+            "op": "update",
+            "entity": "scoreboard",
+            "set": {
+              "leftScore": [
+                "if",
+                ["eq", ["input", "side"], "left"],
+                ["add", ["row", "leftScore"], 1],
+                ["row", "leftScore"]
+              ],
+              "rightScore": [
+                "if",
+                ["eq", ["input", "side"], "right"],
+                ["add", ["row", "rightScore"], 1],
+                ["row", "rightScore"]
+              ]
+            }
+          }
+        ],
+        "modifies": ["scoreboard.leftScore", "scoreboard.rightScore"],
+        "ensures": []
+      },
+      {
+        "id": "reset",
+        "sources": ["s1", "s2"],
+        "roles": ["player"],
+        "target": {"entity": "scoreboard", "by": "id"},
+        "input": [
+          {"id": "id", "type": "integer", "required": true, "min": 1}
+        ],
+        "guard": true,
+        "effects": [
+          {
+            "op": "update",
+            "entity": "scoreboard",
+            "set": {
+              "leftScore": 0,
+              "rightScore": 0
+            }
+          }
+        ],
+        "modifies": ["scoreboard.leftScore", "scoreboard.rightScore"],
+        "ensures": [
+          ["eq", ["row", "leftScore"], 0],
+          ["eq", ["row", "rightScore"], 0]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "getScoreboard",
+        "sources": ["s1"],
+        "roles": ["player"],
+        "entity": "scoreboard",
+        "where": ["eq", ["row", "_createdBy"], ["actor.id"]],
+        "fields": ["_id", "leftScore", "rightScore"]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "scoresNonNegative",
+        "sources": ["s1"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "scoreboard",
+            [
+              "or",
+              ["lt", ["row", "leftScore"], 0],
+              ["lt", ["row", "rightScore"], 0]
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "scoreAndReset",
+        "sources": ["s1", "s2"],
+        "steps": [
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "command": "firstPoint",
+            "input": {"side": "left"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "query": "getScoreboard",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftScore": 1, "rightScore": 0}]
+            }
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "command": "addPoint",
+            "input": {"id": 1, "side": "left"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "query": "getScoreboard",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftScore": 2, "rightScore": 0}]
+            }
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "command": "addPoint",
+            "input": {"id": 1, "side": "right"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "query": "getScoreboard",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftScore": 2, "rightScore": 1}]
+            }
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "command": "reset",
+            "input": {"id": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "query": "getScoreboard",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftScore": 0, "rightScore": 0}]
+            }
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "command": "addPoint",
+            "input": {"id": 1, "side": "right"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "query": "getScoreboard",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftScore": 0, "rightScore": 1}]
+            }
+          }
+        ]
+      },
+      {
+        "id": "firstRightAndRejections",
+        "sources": ["s1", "s2"],
+        "steps": [
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "command": "addPoint",
+            "input": {"id": 99, "side": "left"},
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "addPoint"
+            }
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "command": "firstPoint",
+            "input": {"side": "center"},
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "firstPoint"
+            }
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "command": "firstPoint",
+            "input": {"side": "right"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "query": "getScoreboard",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftScore": 0, "rightScore": 1}]
+            }
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "command": "firstPoint",
+            "input": {"side": "left"},
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "firstPoint"
+            }
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "command": "reset",
+            "input": {"id": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "query": "getScoreboard",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftScore": 0, "rightScore": 0}]
+            }
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "command": "addPoint",
+            "input": {"id": 1, "side": "center"},
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "addPoint"
+            }
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "command": "addPoint",
+            "input": {"id": 1, "side": "left"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "player_a", "roles": ["player"]},
+            "query": "getScoreboard",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "leftScore": 1, "rightScore": 0}]
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "我想做一个乒乓球记分器，左右各点一下就加一分，可以清零。"
+      },
+      {
+        "id": "s2",
+        "text": "一个清零入口，点击后左右两侧比分同时归零，直接开始下一场"
+      }
+    ]
+  },
+  "labels": {
+    "roles": {"player": "玩家"},
+    "entities": {"scoreboard": "记分板"},
+    "fields": {
+      "scoreboard.leftScore": "左方比分",
+      "scoreboard.rightScore": "右方比分"
+    },
+    "commands": {
+      "firstPoint": "首次得分",
+      "addPoint": "加一分",
+      "reset": "清零"
+    },
+    "queries": {"getScoreboard": "查看比分"},
+    "inputs": {
+      "firstPoint.side": "得分方",
+      "addPoint.id": "当前记分板",
+      "addPoint.side": "得分方",
+      "reset.id": "当前记分板"
+    }
+  },
+  "design": {
+    "goal": "用一块直观的单机记分板快速累计乒乓球左右双方比分，并能一键同时归零开始下一场。",
+    "tasks": [
+      {
+        "role": "player",
+        "task": "点击左方或右方区域累计比分，需要重新开始时清零。",
+        "commands": ["firstPoint", "addPoint", "reset"],
+        "queries": ["getScoreboard"]
+      }
+    ],
+    "flow": [
+      {
+        "role": "player",
+        "step": "第一次点击左方或右方区域，立即为所点一方记 1 分，另一侧为 0。",
+        "command": "firstPoint"
+      },
+      {
+        "role": "player",
+        "step": "看到左右两侧当前比分。",
+        "query": "getScoreboard"
+      },
+      {
+        "role": "player",
+        "step": "继续点击任一侧区域，只为该侧再加 1 分，另一侧不变。",
+        "command": "addPoint"
+      },
+      {
+        "role": "player",
+        "step": "点击唯一的清零入口，左右两侧比分同时变为 0，可直接继续下一场。",
+        "command": "reset"
+      },
+      {
+        "role": "player",
+        "step": "看到两侧都为 0，下一次点击将重新从 0 开始累计。",
+        "query": "getScoreboard"
+      }
+    ],
+    "layout": "页面主体并排设置左、右两块大面积比分点击区，各自显示该方的大号比分；清零按钮单独放在顶部或底部，位置固定且容易单击。",
+    "visual": "高对比、低干扰的记分板风格，比分数字占据视觉中心；点击一侧后只更新该侧数字，清零后两侧同时显示 0，反馈无需额外确认。",
+    "direction": {
+      "focus": "左右双方当前比分",
+      "action": "单击任一侧加分，单击唯一入口同时清零",
+      "result": "每次点击立即看到对应比分变化",
+      "tone": "简洁、明快、适合比赛中快速确认"
+    }
+  }
+}

@@ -1,0 +1,374 @@
+{
+  "ok": true,
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": [
+      "writer",
+      "viewer"
+    ],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "登记人可以记录一个正整数，每个人只能查看自己登记的数据。"
+      },
+      {
+        "id": "s2",
+        "text": "复核人只能看，不能登记。"
+      }
+    ],
+    "entities": [
+      {
+        "id": "reading",
+        "fields": [
+          {
+            "id": "value",
+            "type": "integer",
+            "required": true
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "add",
+        "roles": [
+          "writer"
+        ],
+        "input": [
+          {
+            "id": "value",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "guard": [
+          "gt",
+          [
+            "input",
+            "value"
+          ],
+          0
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "reading",
+            "set": {
+              "value": [
+                "input",
+                "value"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "reading.value"
+        ],
+        "ensures": [],
+        "sources": [
+          "s1",
+          "s2"
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "mine",
+        "roles": [
+          "writer",
+          "viewer"
+        ],
+        "input": [],
+        "entity": "reading",
+        "where": [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        "fields": [
+          "_id",
+          "value"
+        ],
+        "sources": [
+          "s1",
+          "s2"
+        ]
+      }
+    ],
+    "invariants": [],
+    "scenarios": [
+      {
+        "id": "start",
+        "steps": [
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "writer"
+              ]
+            },
+            "command": "add",
+            "input": {
+              "value": 4
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "writer"
+              ]
+            },
+            "command": "add",
+            "input": {
+              "value": 0
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "add"
+            }
+          },
+          {
+            "actor": {
+              "id": "b",
+              "roles": [
+                "viewer"
+              ]
+            },
+            "command": "add",
+            "input": {
+              "value": 2
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "add"
+            }
+          },
+          {
+            "actor": {
+              "id": "b",
+              "roles": [
+                "viewer"
+              ]
+            },
+            "query": "mine",
+            "id": 1,
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "a",
+              "roles": [
+                "writer"
+              ]
+            },
+            "query": "mine",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "value": 4
+                }
+              ]
+            }
+          }
+        ],
+        "sources": [
+          "s1",
+          "s2"
+        ]
+      }
+    ],
+    "gaps": []
+  },
+  "extern": {},
+  "trace": [
+    {
+      "rule": "r1",
+      "group": "commands",
+      "id": "add"
+    },
+    {
+      "rule": "r2",
+      "group": "queries",
+      "id": "mine"
+    }
+  ],
+  "report": {
+    "passed": true,
+    "scenarios": [
+      {
+        "id": "start",
+        "steps": [
+          {
+            "expected": {
+              "status": "ok",
+              "id": 1
+            },
+            "actual": {
+              "status": "ok",
+              "id": 1
+            },
+            "passed": true
+          },
+          {
+            "expected": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "add"
+            },
+            "actual": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "add"
+            },
+            "passed": true,
+            "unchanged": true
+          },
+          {
+            "expected": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "add"
+            },
+            "actual": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "add"
+            },
+            "passed": true,
+            "unchanged": true
+          },
+          {
+            "expected": {
+              "status": "ok",
+              "rows": []
+            },
+            "actual": {
+              "status": "ok",
+              "rows": []
+            },
+            "passed": true
+          },
+          {
+            "expected": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "value": 4
+                }
+              ]
+            },
+            "actual": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "value": 4
+                }
+              ]
+            },
+            "passed": true
+          }
+        ],
+        "passed": true
+      }
+    ]
+  },
+  "draft": [
+    {
+      "who": [
+        "登记人"
+      ],
+      "action": "登记",
+      "object": "读数",
+      "when": [
+        "数值大于零"
+      ],
+      "result": "保存这次读数，记下登记人。"
+    },
+    {
+      "who": [
+        "登记人",
+        "复核人"
+      ],
+      "action": "查看",
+      "object": "读数",
+      "when": [
+        "由本人登记"
+      ],
+      "result": "显示编号和数值。"
+    }
+  ],
+  "attempts": [
+    {
+      "ok": false,
+      "diagnostic": {
+        "phase": "replay",
+        "category": "replay-failed",
+        "path": "scenarios.start.steps[1]",
+        "reason": "预期与内核执行结果不一致。",
+        "suggestion": "按原话核对首处分歧，修正规则，保留原测试步骤、身份及预期。",
+        "code": "REPLAY_FAILED",
+        "rule": "r1",
+        "expected": {
+          "status": "denied",
+          "code": "GUARD",
+          "ruleId": "add"
+        },
+        "actual": {
+          "status": "ok",
+          "id": 2
+        },
+        "passed": false,
+        "unchanged": false
+      }
+    },
+    {
+      "ok": true
+    }
+  ],
+  "usage": {
+    "mode": "simulated",
+    "limits": {
+      "calls": 20,
+      "tokens": 400000
+    },
+    "product": {
+      "calls": 3,
+      "tokens": 0,
+      "retries": 1,
+      "ms": 0,
+      "unknown": 0,
+      "knownTokens": 0
+    },
+    "binding": {
+      "calls": 0,
+      "tokens": 0,
+      "retries": 0,
+      "ms": 0,
+      "unknown": 0,
+      "knownTokens": 0
+    },
+    "calls": 3,
+    "tokens": 0,
+    "knownTokens": 0,
+    "complete": true
+  }
+}

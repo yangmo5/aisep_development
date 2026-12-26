@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>社区工具柜</title>
+<style>
+*{box-sizing:border-box}
+:root{--primary:#1f6f5c;--accent:#b85c1e;--accent-soft:#e7f2ee;--ink:#17231f;--surface:#fff;--bg:#eef1ed;--line:#d7dfda;--muted:#64716b}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:12px}
+.cabinet{max-width:736px;margin:0 auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.04);overflow:hidden}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#fbfcfb,#fff)}
+h1{font-size:18px;line-height:1.2;margin:0;letter-spacing:.02em}
+.role{font-size:12px;color:var(--primary);background:var(--accent-soft);border:1px solid #cfe2db;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.section{padding:12px 14px}
+.section+.section{border-top:1px solid var(--line)}
+.sec-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:4px}
+h2{font-size:13px;font-weight:700;margin:0;color:#33443e;letter-spacing:.04em}
+.add-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.add-form label{font-size:13px;color:#3c4a45;white-space:nowrap}
+.add-form input{flex:1 1 120px;min-width:0;height:34px;border:1px solid #c7d2cc;border-radius:7px;padding:0 9px;font:inherit;color:var(--ink);background:#fff}
+.add-form input:focus{outline:2px solid #9dc7bb;outline-offset:1px;border-color:var(--primary)}
+button{font:inherit;cursor:pointer}
+button.primary{background:var(--primary);color:#fff;border:1px solid var(--primary);border-radius:7px;padding:7px 12px;font-weight:600;white-space:nowrap}
+button.primary:hover:not(:disabled){background:#185a4a}
+button.primary:focus-visible{outline:2px solid #9dc7bb;outline-offset:2px}
+button.compact{padding:4px 10px;font-size:13px;line-height:1.35;min-width:56px}
+button:disabled{opacity:.48;cursor:not-allowed}
+.rows{list-style:none;margin:0;padding:0}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 58px 74px;align-items:center;gap:8px;min-height:44px;padding:7px 2px;border-top:1px solid #edf0ee}
+.row:first-child{border-top:0}
+.row:focus{outline:2px solid #9dc7bb;outline-offset:-2px;background:#f7fbf9}
+.row.flash{animation:flash 1.1s ease-out}
+@keyframes flash{0%{background:#fff1c9}100%{background:transparent}}
+.no{font-weight:600;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;overflow-wrap:anywhere;min-width:0}
+.status{justify-self:start;font-size:12px;line-height:1;padding:4px 7px;border-radius:999px;white-space:nowrap;border:1px solid transparent}
+.status.free{color:#145a49;background:#e5f2ee;border-color:#cbe3da}
+.status.borrowed{color:#7a4a12;background:#fbefdd;border-color:#f0d9b7}
+.act{display:flex;justify-content:flex-end;align-items:center;min-height:1px}
+.msg{margin:8px 0 0;padding:6px 9px;border-radius:6px;font-size:12.5px;line-height:1.4;overflow-wrap:anywhere}
+.msg.err{background:#fdeceb;color:#8a1f1f;border:1px solid #f3cccc}
+.msg.warn{background:#fff6e5;color:#7a4a12;border:1px solid #f0d9b7}
+.msg.info{background:#eef4fb;color:#274b72;border:1px solid #d2e0f0}
+.msg.global{margin:10px 14px 0}
+.link-btn{background:none;border:0;padding:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer;margin-left:4px}
+.link-btn:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.empty{padding:12px 2px;color:var(--muted);font-size:13px}
+[hidden]{display:none!important}
+@media(max-width:520px){
+ body{padding:8px}
+ .top{padding:10px 11px}
+ .section{padding:10px 11px}
+ .row{grid-template-columns:minmax(0,1fr) 54px 68px;gap:6px}
+ .msg.global{margin:8px 11px 0}
+}
+</style>
+</head>
+<body>
+<main class="cabinet">
+  <header class="top">
+    <h1>社区工具柜</h1>
+    <span id="roleTag" class="role" hidden></span>
+  </header>
+
+  <div id="globalMsg" class="msg global" role="status" aria-live="polite" hidden></div>
+
+  <section id="adminPanel" class="section" hidden>
+    <form id="addForm" class="add-form" data-aisep-command="addTool">
+      <label for="toolNo">编号</label>
+      <input id="toolNo" name="toolNo" data-aisep-input="toolNo" type="text" placeholder="如 A-01">
+      <button id="addBtn" type="button" class="primary">放入工具</button>
+    </form>
+    <div id="adminMsg" class="msg" role="status" aria-live="polite" hidden></div>
+  </section>
+
+  <section id="minePanel" class="section" hidden>
+    <div class="sec-head"><h2>我的借用</h2></div>
+    <div id="mineMsg" class="msg" role="status" aria-live="polite" hidden></div>
+    <ul id="mineList" class="rows"></ul>
+  </section>
+
+  <section id="listPanel" class="section" hidden>
+    <div class="sec-head"><h2>工具列表</h2></div>
+    <div id="listMsg" class="msg" role="status" aria-live="polite" hidden></div>
+    <ul id="toolList" class="rows"><li class="empty">正在读取…</li></ul>
+  </section>
+</main>
+
+<script>
+(function(){
+  const $ = s => document.querySelector(s);
+  const addForm = $('#addForm'), toolNo = $('#toolNo'), addBtn = $('#addBtn');
+  const adminPanel = $('#adminPanel'), minePanel = $('#minePanel'), listPanel = $('#listPanel');
+  const roleTag = $('#roleTag'), toolList = $('#toolList'), mineList = $('#mineList');
+  const msgEls = { admin: $('#adminMsg'), mine: $('#mineMsg'), list: $('#listMsg'), global: $('#globalMsg') };
+  const STATUS = { free: '空闲', borrowed: '借出' };
+
+  let caps = { commands: [], queries: [] };
+  let tools = [], mine = [], ownIds = new Set();
+  let busy = false, flashSet = new Set(), listOk = true, mineOk = true;
+
+  function hasCmd(id){ return caps.commands.some(c => c.id === id); }
+  function getCmd(id){ return caps.commands.find(c => c.id === id); }
+  function hasQ(id){ return caps.queries.some(q => q.id === id); }
+  function normCode(e){ return String((e && e.code) || '').toUpperCase(); }
+  function idInput(v){ const n = Number(v); return Number.isInteger(n) ? n : v; }
+  function cleanRows(rows){ return (Array.isArray(rows) ? rows : []).filter(r => r && r._id != null); }
+  function cmpId(a, b){
+    const an = Number(a._id), bn = Number(b._id);
+    if (!Number.isNaN(an) && !Number.isNaN(bn)) return an - bn;
+    return String(a._id).localeCompare(String(b._id));
+  }
+  function canTarget(cmdId, rowId){
+    const c = getCmd(cmdId);
+    if (!c || !Array.isArray(c.ids)) return false;
+    return c.ids.some(x => String(x) === String(rowId));
+  }
+
+  function setMsg(slot, text, kind, retryFn){
+    const el = msgEls[slot];
+    if (!el) return;
+    el.textContent = '';
+    el.className = 'msg' + (slot === 'global' ? ' global' : '') + (kind ? ' ' + kind : '');
+    if (!text){ el.hidden = true; return; }
+    el.hidden = false;
+    el.textContent = text;
+    if (retryFn){
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'link-btn';
+      b.textContent = '重试读取';
+      b.addEventListener('click', retryFn);
+      el.append(' ', b);
+    }
+  }
+
+  function setBusy(b){
+    busy = b;
+    addBtn.disabled = b || !hasCmd('addTool');
+    document.querySelectorAll('#toolList button, #mineList button').forEach(btn => {
+      btn.disabled = b || btn.dataset.blocked === '1';
+    });
+  }
+
+  function restoreFocus(keys){
+    const all = Array.from(document.querySelectorAll('[data-focus-key]'));
+    for (const k of keys || []){
+      const el = all.find(x => x.dataset.focusKey === k && !x.disabled);
+      if (el){ el.focus(); return; }
+    }
+  }
+
+  async function fetchData(){
+    const qList = hasQ('listTools'), qMine = hasQ('myBorrowed');
+    let listResult = null, mineResult = null, gotList = false, gotMine = false;
+    let lOk = true, mOk = true;
+
+    const jobs = [];
+    if (qList){
+      jobs.push(aisep.query('listTools', {}).then(r => { gotList = true; listResult = cleanRows(r && r.rows); }).catch(() => { lOk = false; }));
+    }
+    if (qMine){
+      jobs.push(aisep.query('myBorrowed', {}).then(r => { gotMine = true; mineResult = cleanRows(r && r.rows); }).catch(() => { mOk = false; }));
+    }
+    await Promise.all(jobs);
+
+    listOk = lOk; mineOk = mOk;
+
+    if (!qList) tools = [];
+    else if (gotList) tools = listResult.map(r => Object.assign({}, r));
+
+    if (!qMine){ mine = []; ownIds = new Set(); }
+    else if (gotMine){
+      mine = mineResult.map(r => Object.assign({}, r));
+      ownIds = new Set(mine.map(r => String(r._id)));
+    }
+
+    if (gotMine){
+      const map = new Map(tools.map(t => [String(t._id), t]));
+      for (const m of mine){
+        const k = String(m._id);
+        if (map.has(k)){
+          const t = map.get(k);
+          for (const f of Object.keys(m)) if (t[f] === undefined) t[f] = m[f];
+        } else {
+          const nt = Object.assign({}, m);
+          map.set(k, nt);
+          tools.push(nt);
+        }
+      }
+      tools.sort(cmpId);
+    }
+    return lOk && mOk;
+  }
+
+  async function reload(){
+    try { caps = await aisep.caps(); } catch (_) { return false; }
+    try { return await fetchData(); } catch (_) { return false; }
+  }
+
+  function roleText(){
+    const isAdmin = hasCmd('addTool');
+    const isMember = hasQ('myBorrowed') || hasCmd('borrowTool') || hasCmd('returnTool');
+    if (isAdmin) return '管理员';
+    if (isMember) return '居民';
+    return '';
+  }
+
+  function makeRow(t, mode, flashing){
+    const idStr = String(t._id);
+    const li = document.createElement('li');
+    li.className = 'row' + (flashing.has(idStr) ? ' flash' : '');
+    li.dataset.aisepEntity = 'tool';
+    li.dataset.aisepId = idStr;
+    li.tabIndex = -1;
+    li.dataset.focusKey = 'row:' + idStr;
+
+    const no = document.createElement('span');
+    no.className = 'no';
+    no.dataset.aisepField = 'toolNo';
+    no.textContent = t.toolNo == null ? '' : String(t.toolNo);
+
+    const st = document.createElement('span');
+    st.className = 'status ' + (t.status === 'free' ? 'free' : (t.status === 'borrowed' ? 'borrowed' : 'other'));
+    const stTxt = document.createElement('span');
+    stTxt.dataset.aisepField = 'status';
+    stTxt.textContent = STATUS[t.status] || (t.status == null ? '' : String(t.status));
+    st.append(stTxt);
+
+    const act = document.createElement('span');
+    act.className = 'act';
+
+    if (mode === 'list'){
+      if (hasCmd('borrowTool') && t.status === 'free'){
+        const allowed = canTarget('borrowTool', t._id);
+        act.dataset.aisepCommand = 'borrowTool';
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'primary compact';
+        b.textContent = '借用';
+        b.dataset.blocked = allowed ? '0' : '1';
+        b.disabled = busy || !allowed;
+        b.dataset.focusKey = 'borrow:' + idStr;
+        b.addEventListener('click', () => doBorrow(t));
+        act.append(b);
+      }
+    } else if (hasCmd('returnTool')){
+      const allowed = canTarget('returnTool', t._id);
+      act.dataset.aisepCommand = 'returnTool';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'primary compact';
+      b.textContent = '归还';
+      b.dataset.blocked = allowed ? '0' : '1';
+      b.disabled = busy || !allowed;
+      b.dataset.focusKey = 'return:' + idStr;
+      b.addEventListener('click', () => doReturn(t));
+      act.append(b);
+    }
+
+    li.append(no, st, act);
+    return li;
+  }
+
+  function renderTools(flashing){
+    const ul = toolList;
+    ul.textContent = '';
+    if (tools.length === 0){
+      const li = document.createElement('li');
+      li.className = 'empty';
+      const isAdmin = hasCmd('addTool');
+      if (!listOk) li.textContent = '工具列表尚未读取。';
+      else if (isAdmin) li.textContent = '还没有工具。填写编号后放入第一件工具。';
+      else li.textContent = '还没有工具，需管理员先放入工具。';
+      ul.append(li);
+      return;
+    }
+    for (const t of tools) ul.append(makeRow(t, 'list', flashing));
+  }
+
+  function renderMine(flashing){
+    const ul = mineList;
+    ul.textContent = '';
+    if (mine.length === 0){
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = !mineOk ? '我的借用尚未读取。' : '当前没有未归还的工具。';
+      ul.append(li);
+      return;
+    }
+    for (const t of mine) ul.append(makeRow(t, 'mine', flashing));
+  }
+
+  function render(){
+    const isAdmin = hasCmd('addTool');
+    const flashing = flashSet;
+    flashSet = new Set();
+
+    roleTag.textContent = roleText();
+    roleTag.hidden = !roleTag.textContent;
+    adminPanel.hidden = !isAdmin;
+    minePanel.hidden = !hasQ('myBorrowed');
+    listPanel.hidden = !hasQ('listTools');
+    addBtn.disabled = busy || !isAdmin;
+
+    renderTools(flashing);
+    renderMine(flashing);
+  }
+
+  function errorText(cmd, code){
+    if (code === 'ROLE') return '当前身份无权执行此操作。';
+    if (cmd === 'addTool'){
+      if (code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') return '编号已存在或不可用，请更换编号后再放入。';
+      if (code === 'TYPE') return '编号格式不正确，请检查后重试。';
+      if (code === 'TARGET') return '目标不可见或不存在，请刷新后重试。';
+    } else if (cmd === 'borrowTool'){
+      if (code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') return '该工具当前不可借用，可能已被借出。';
+      if (code === 'TYPE') return '工具目标无效，请刷新后重试。';
+      if (code === 'TARGET') return '目标工具不可见或不存在，请刷新后重试。';
+    } else if (cmd === 'returnTool'){
+      if (code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') return '只能归还本人当前借出的工具，或该工具已归还。';
+      if (code === 'TYPE') return '工具目标无效，请刷新后重试。';
+      if (code === 'TARGET') return '目标工具不可见或不存在，请刷新后重试。';
+    }
+    return '操作未完成，请稍后重试。';
+  }
+
+  const SYNC_CODES = ['GUARD', 'INVARIANT', 'ENSURES', 'TARGET'];
+
+  async function doAdd(){
+    if (busy || !getCmd('addTool')) return;
+    const val = toolNo.value.trim();
+    setMsg('admin', '');
+    if (!val){
+      setMsg('admin', '请输入工具编号。', 'err');
+      toolNo.focus();
+      return;
+    }
+    const before = new Set(tools.map(t => String(t._id)));
+    setBusy(true);
+    try {
+      await aisep.command('addTool', { toolNo: val });
+    } catch (e) {
+      const code = normCode(e);
+      setBusy(false);
+      setMsg('admin', errorText('addTool', code), 'err');
+      toolNo.focus();
+      return;
+    }
+
+    toolNo.value = '';
+    let ok = false;
+    try { ok = await reload(); } catch (_) { ok = false; }
+    setBusy(false);
+
+    if (ok){
+      const added = tools.filter(t => !before.has(String(t._id)) && String(t.toolNo) === val);
+      if (added.length) flashSet = new Set(added.map(t => String(t._id)));
+      render();
+      if (!added.length) setMsg('admin', '工具「' + val + '」已放入。', 'info');
+    } else {
+      render();
+      setMsg('admin', '工具「' + val + '」已放入，但列表尚未更新。', 'warn', () => retryRead('admin'));
+    }
+    toolNo.focus();
+  }
+
+  async function doBorrow(t){
+    if (busy) return;
+    const idStr = String(t._id);
+    if (t.status !== 'free' || !canTarget('borrowTool', t._id)) return;
+    setMsg('list', '');
+    setBusy(true);
+    try {
+      await aisep.command('borrowTool', { toolId: idInput(t._id) });
+    } catch (e) {
+      const code = normCode(e);
+      setMsg('list', errorText('borrowTool', code), 'err');
+      let synced = false;
+      if (SYNC_CODES.includes(code)) { try { synced = await reload(); } catch (_) { synced = false; } }
+      setBusy(false);
+      if (synced) render();
+      restoreFocus(['borrow:' + idStr, 'row:' + idStr]);
+      return;
+    }
+
+    let ok = false;
+    try { ok = await reload(); } catch (_) { ok = false; }
+    setBusy(false);
+    if (ok) flashSet = new Set([idStr]);
+    render();
+
+    if (ok){
+      const tr = tools.find(x => String(x._id) === idStr);
+      const mineRow = mine.find(x => String(x._id) === idStr);
+      const reflected = !!mineRow && ownIds.has(idStr) && (tr ? tr.status === 'borrowed' : true);
+      if (!reflected) setMsg('list', '借用已登记，但当前列表尚未显示最新状态。', 'warn', () => retryRead('list'));
+    } else {
+      setMsg('list', '借用已登记，但列表尚未更新。', 'warn', () => retryRead('list'));
+    }
+    restoreFocus(['return:' + idStr, 'row:' + idStr]);
+  }
+
+  async function doReturn(t){
+    if (busy) return;
+    const idStr = String(t._id);
+    if (!canTarget('returnTool', t._id)) return;
+    setMsg('mine', '');
+    setBusy(true);
+    try {
+      await aisep.command('returnTool', { toolId: idInput(t._id) });
+    } catch (e) {
+      const code = normCode(e);
+      setMsg('mine', errorText('returnTool', code), 'err');
+      let synced = false;
+      if (SYNC_CODES.includes(code)) { try { synced = await reload(); } catch (_) { synced = false; } }
+      setBusy(false);
+      if (synced) render();
+      restoreFocus(['return:' + idStr, 'row:' + idStr]);
+      return;
+    }
+
+    let ok = false;
+    try { ok = await reload(); } catch (_) { ok = false; }
+    setBusy(false);
+    if (ok) flashSet = new Set([idStr]);
+    render();
+
+    if (ok){
+      const tr = tools.find(x => String(x._id) === idStr);
+      const reflected = !ownIds.has(idStr) && (tr ? tr.status === 'free' : true);
+      if (!reflected) setMsg('mine', '归还已登记，但当前列表尚未显示最新状态。', 'warn', () => retryRead('mine'));
+    } else {
+      setMsg('mine', '归还已登记，但列表尚未更新。', 'warn', () => retryRead('mine'));
+    }
+    restoreFocus(['borrow:' + idStr, 'row:' + idStr]);
+  }
+
+  async function retryRead(slot){
+    if (busy) return;
+    setMsg(slot, '正在读取…', 'info');
+    setBusy(true);
+    let ok = false;
+    try { ok = await reload(); } catch (_) { ok = false; }
+    setBusy(false);
+    render();
+    if (ok){
+      setMsg(slot, '');
+      setMsg('global', '');
+    } else {
+      setMsg(slot, '读取仍未成功，请稍后重试。', 'err', () => retryRead(slot));
+    }
+  }
+
+  addBtn.addEventListener('click', doAdd);
+  addForm.addEventListener('submit', e => { e.preventDefault(); doAdd(); });
+  toolNo.addEventListener('keydown', e => {
+    if (e.key === 'Enter'){ e.preventDefault(); doAdd(); }
+  });
+
+  (async function init(){
+    let ok = false;
+    try {
+      caps = await aisep.caps();
+      ok = await fetchData();
+    } catch (_) {
+      ok = false;
+    }
+    render();
+    if (!ok){
+      let slot = 'global';
+      if (hasQ('listTools') && !listOk) slot = 'list';
+      else if (hasQ('myBorrowed') && !mineOk) slot = 'mine';
+      setMsg(slot, '读取失败，请重试。', 'err', () => retryRead(slot));
+    }
+  })();
+})();
+</script>
+</body>
+</html>

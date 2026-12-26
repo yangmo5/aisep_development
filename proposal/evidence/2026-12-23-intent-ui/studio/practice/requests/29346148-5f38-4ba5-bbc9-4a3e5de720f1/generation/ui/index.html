@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice log</title>
+<style>
+:root{
+  --primary:#1f6b55;
+  --accent:#1f6b55;
+  --accent-soft:#e2eee8;
+  --ink:#1f2a27;
+  --surface:#fffdf8;
+  --bg:#f4f1ea;
+  --line:#d8d3c7;
+  --muted:#68736d;
+}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{
+  margin:0;
+  min-width:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:"Avenir Next","Segoe UI",system-ui,-apple-system,sans-serif;
+  font-size:15px;
+  line-height:1.42;
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit}
+[hidden]{display:none!important}
+.app{width:100%;max-width:720px;margin:0 auto;padding:20px 16px 36px}
+h1{margin:0 0 14px;font-size:1.28rem;line-height:1.2;font-weight:650;letter-spacing:-.01em}
+.add-form{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 110px auto;
+  gap:10px;
+  align-items:end;
+}
+.field{min-width:0}
+.field label{
+  display:block;
+  margin:0 0 4px;
+  color:var(--muted);
+  font-size:12px;
+  font-weight:650;
+}
+.field input{
+  width:100%;
+  height:38px;
+  padding:0 10px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:var(--surface);
+  color:var(--ink);
+  font:inherit;
+  outline:none;
+}
+.field input:focus-visible{
+  border-color:var(--primary);
+  outline:2px solid var(--primary);
+  outline-offset:1px;
+}
+.field input:disabled{opacity:.6;cursor:not-allowed}
+button.primary{
+  height:38px;
+  padding:0 15px;
+  border:1px solid var(--primary);
+  border-radius:7px;
+  background:var(--primary);
+  color:#fff;
+  font-weight:650;
+  white-space:nowrap;
+  cursor:pointer;
+}
+button.primary:hover:not(:disabled){filter:brightness(1.06)}
+button.primary:focus-visible,.link-btn:focus-visible,.tick-btn:focus-visible,.piece:focus-visible{
+  outline:2px solid var(--primary);
+  outline-offset:2px;
+}
+button:disabled{opacity:.45;cursor:not-allowed}
+.form-note{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:6px 10px;
+  margin:8px 0 0;
+  font-size:13px;
+}
+.form-note.error,.row-note.error{color:#9a3b2f}
+.form-note.receipt,.row-note.receipt{color:var(--primary)}
+.log{margin-top:22px;padding-top:14px;border-top:1px solid var(--line)}
+.list-head{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:5px 14px;
+  margin-bottom:6px;
+}
+.list-head h2{
+  margin:0;
+  color:var(--muted);
+  font-size:11px;
+  font-weight:750;
+  letter-spacing:.09em;
+  text-transform:uppercase;
+}
+.rule{margin:0;color:var(--muted);font-size:12px}
+.pieces{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.piece{border-bottom:1px solid var(--line);outline:none}
+.piece:focus-visible{outline-offset:-2px;background:var(--surface)}
+.piece.is-new{animation:newRow 1.55s ease-out both}
+@keyframes newRow{
+  0%{background:var(--accent-soft)}
+  100%{background:transparent}
+}
+.piece-line{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto auto;
+  gap:12px;
+  align-items:center;
+  padding:11px 2px;
+}
+.piece-name{min-width:0;overflow-wrap:anywhere;font-size:.98rem;font-weight:570}
+.target{
+  min-width:68px;
+  color:var(--muted);
+  font-size:.9rem;
+  text-align:right;
+  white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+.unit{margin-left:3px;color:var(--muted);font-size:.78rem}
+.piece-action{
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:8px;
+  min-width:118px;
+}
+.state{color:var(--muted);font-size:12px;white-space:nowrap}
+.state.done{color:var(--primary);font-weight:650}
+.tick-btn{
+  height:31px;
+  padding:0 11px;
+  border:1px solid #b9c9c1;
+  border-radius:999px;
+  background:transparent;
+  color:var(--primary);
+  font-size:13px;
+  font-weight:650;
+  white-space:nowrap;
+  cursor:pointer;
+}
+.tick-btn:hover:not(:disabled){border-color:var(--primary);background:var(--accent-soft)}
+.row-note{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:6px 10px;
+  margin:-3px 2px 10px;
+  font-size:12.5px;
+}
+.link-btn{
+  padding:0;
+  border:0;
+  background:none;
+  color:var(--primary);
+  font-size:12.5px;
+  font-weight:650;
+  text-decoration:underline;
+  text-underline-offset:2px;
+  cursor:pointer;
+}
+.link-btn:disabled{opacity:.5;cursor:default}
+.state-msg{margin:0;padding:18px 2px;color:var(--muted);font-size:.92rem}
+.load-fail{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:6px 10px;
+  padding:14px 2px;
+  color:#9a3b2f;
+  font-size:.92rem;
+}
+@media (max-width:540px){
+  .add-form{grid-template-columns:minmax(0,1fr) 92px auto;gap:8px}
+  button.primary{padding:0 11px}
+  .piece-line{gap:9px}
+  .piece-action{min-width:108px}
+}
+@media (min-width:700px){
+  .app{padding:26px 28px 44px}
+}
+</style>
+</head>
+<body>
+<main class="app">
+  <h1>Practice log</h1>
+
+  <form id="addForm" class="add-form" data-aisep-command="addPiece" novalidate>
+    <div class="field">
+      <label for="addName">Name</label>
+      <input id="addName" name="name" data-aisep-input="name" type="text" required autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="addMinutes">Target (minutes)</label>
+      <input id="addMinutes" name="targetMinutes" data-aisep-input="targetMinutes" type="number" min="1" step="1" inputmode="numeric" required>
+    </div>
+    <button id="addBtn" class="primary" type="button" disabled>Add piece</button>
+  </form>
+  <div id="addError" class="form-note error" role="alert" hidden></div>
+  <div id="addReceipt" class="form-note receipt" role="status" hidden></div>
+
+  <section class="log" aria-labelledby="listTitle">
+    <div class="list-head">
+      <h2 id="listTitle">Practice list</h2>
+      <p class="rule" data-aisep-rule>Once ticked off, a piece stays ticked off.</p>
+    </div>
+    <div id="list"><p class="state-msg">Loading…</p></div>
+  </section>
+</main>
+
+<script>
+(function(){
+  "use strict";
+
+  var addForm=document.getElementById("addForm");
+  var addName=document.getElementById("addName");
+  var addMinutes=document.getElementById("addMinutes");
+  var addBtn=document.getElementById("addBtn");
+  var addError=document.getElementById("addError");
+  var addReceiptEl=document.getElementById("addReceipt");
+  var listEl=document.getElementById("list");
+
+  var caps={commands:[],queries:[]};
+  var pieces=[];
+  var loaded=false;
+  var loading=true;
+  var loadError=null;
+
+  var addBusy=false;
+  var addErrorText="";
+  var addReceipt=null;
+
+  var tickBusy={};
+  var rowNotes={};
+  var pendingDone={};
+  var highlightKey=null;
+  var highlightTimer=null;
+  var focusKey=null;
+  var focusTickKey=null;
+
+  function keyOf(v){return String(v)}
+  function findCommand(id){
+    return Array.isArray(caps.commands)
+      ? caps.commands.find(function(c){return c&&c.id===id})||null
+      : null;
+  }
+  function hasQuery(id){
+    return Array.isArray(caps.queries)&&caps.queries.some(function(q){return q&&q.id===id});
+  }
+  function normalize(rows){
+    if(!Array.isArray(rows))return [];
+    return rows.filter(function(r){
+      return r&&r._id!==undefined&&r._id!==null;
+    }).map(function(r){
+      return {_id:r._id,name:r.name,targetMinutes:r.targetMinutes,done:r.done===true};
+    });
+  }
+  function addFailText(err){
+    var c=err&&err.code;
+    if(c==="ROLE")return "You don't have permission to add a piece.";
+    if(c==="GUARD"||c==="INVARIANT"||c==="ENSURES")
+      return "A piece needs a name and a target above 0 minutes. Check the entry and try again.";
+    if(c==="TYPE")return "Enter the target as a whole number of minutes.";
+    if(c==="TARGET")return "That entry isn't available. Refresh the list and try again.";
+    return "Couldn't add the piece. Try again.";
+  }
+  function tickFail(err){
+    var c=err&&err.code;
+    if(c==="ROLE")return {text:"You don't have permission to tick this off.",retry:false};
+    if(c==="GUARD"||c==="INVARIANT"||c==="ENSURES")
+      return {text:"This piece can't be ticked off. Refresh to check its status.",retry:true};
+    if(c==="TYPE"||c==="TARGET")
+      return {text:"This piece is no longer available. Refresh the list.",retry:true};
+    return {text:"Couldn't tick off this piece. Try again.",retry:false};
+  }
+  function rowById(k){
+    var rows=listEl.querySelectorAll('[data-aisep-entity="piece"]');
+    for(var i=0;i<rows.length;i++)if(rows[i].dataset.aisepId===k)return rows[i];
+    return null;
+  }
+  function makeLink(text,fn){
+    var b=document.createElement("button");
+    b.type="button";
+    b.className="link-btn";
+    b.textContent=loading?"Reading…":text;
+    b.disabled=loading;
+    b.addEventListener("click",fn);
+    return b;
+  }
+
+  function renderForm(){
+    var cmd=findCommand("addPiece");
+    var locked=addBusy||loading;
+    addBtn.disabled=locked||!cmd;
+    addBtn.textContent=addBusy?"Adding…":"Add piece";
+    addName.disabled=addBusy;
+    addMinutes.disabled=addBusy;
+
+    addError.hidden=!addErrorText;
+    addError.textContent=addErrorText;
+
+    addReceiptEl.replaceChildren();
+    if(!addReceipt){addReceiptEl.hidden=true;return}
+    addReceiptEl.hidden=false;
+    var t=document.createElement("span");
+    t.textContent=addReceipt.text;
+    addReceiptEl.appendChild(t);
+    if(addReceipt.retry){
+      addReceiptEl.appendChild(makeLink("Retry reading",function(){
+        retryRead({type:"add",prevIds:addReceipt.prevIds});
+      }));
+    }
+  }
+
+  function renderRow(p){
+    var k=keyOf(p._id);
+    var row=document.createElement("li");
+    row.className="piece";
+    row.tabIndex=-1;
+    row.dataset.aisepEntity="piece";
+    row.dataset.aisepId=k;
+    if(highlightKey===k)row.classList.add("is-new");
+
+    var line=document.createElement("div");
+    line.className="piece-line";
+
+    var name=document.createElement("span");
+    name.className="piece-name";
+    name.dataset.aisepField="name";
+    name.textContent=p.name==null?"":String(p.name);
+
+    var target=document.createElement("span");
+    target.className="target";
+    var number=document.createElement("span");
+    number.dataset.aisepField="targetMinutes";
+    number.textContent=p.targetMinutes==null?"":String(p.targetMinutes);
+    var unit=document.createElement("span");
+    unit.className="unit";
+    unit.textContent="min";
+    target.appendChild(number);
+    target.appendChild(unit);
+
+    var action=document.createElement("div");
+    action.className="piece-action";
+    action.dataset.aisepCommand="tickOff";
+
+    var isPending=!!pendingDone[k];
+    var done=p.done===true||isPending;
+    var state=document.createElement("span");
+    state.className="state"+(done?" done":"");
+    state.dataset.aisepField="done";
+    state.textContent=done?"Ticked off":"Open";
+    action.appendChild(state);
+
+    if(!done){
+      var busy=!!tickBusy[k];
+      var cmd=findCommand("tickOff");
+      var canTick=!!cmd&&Array.isArray(cmd.ids)&&cmd.ids.includes(p._id);
+      var btn=document.createElement("button");
+      btn.type="button";
+      btn.className="tick-btn";
+      btn.textContent=busy?"Ticking…":"Tick off";
+      btn.disabled=busy||loading||!canTick;
+      btn.setAttribute("aria-label","Tick off "+(p.name==null?"piece":String(p.name)));
+      btn.addEventListener("click",function(){doTick(p._id)});
+      action.appendChild(btn);
+    }
+
+    line.appendChild(name);
+    line.appendChild(target);
+    line.appendChild(action);
+    row.appendChild(line);
+
+    var note=rowNotes[k];
+    if(note){
+      var box=document.createElement("div");
+      box.className="row-note "+(note.type==="error"?"error":"receipt");
+      box.setAttribute("role",note.type==="error"?"alert":"status");
+      var text=document.createElement("span");
+      text.textContent=note.text;
+      box.appendChild(text);
+      if(note.retry){
+        box.appendChild(makeLink("Retry reading",function(){
+          retryRead({type:"tick",tickKey:note.tickKey||p._id,focusKey:k});
+        }));
+      }
+      row.appendChild(box);
+    }
+    return row;
+  }
+
+  function renderList(){
+    listEl.replaceChildren();
+
+    if(loading&&pieces.length===0&&!loadError){
+      var msg=document.createElement("p");
+      msg.className="state-msg";
+      msg.textContent="Loading…";
+      listEl.appendChild(msg);
+      return;
+    }
+
+    if(loadError){
+      var fail=document.createElement("div");
+      fail.className="load-fail";
+      fail.setAttribute("role","alert");
+      var ft=document.createElement("span");
+      ft.textContent=loadError;
+      fail.appendChild(ft);
+      fail.appendChild(makeLink("Retry",function(){retryRead({})}));
+      listEl.appendChild(fail);
+      return;
+    }
+
+    if(!loaded){
+      var wait=document.createElement("p");
+      wait.className="state-msg";
+      wait.textContent="Loading…";
+      listEl.appendChild(wait);
+      return;
+    }
+
+    if(pieces.length===0){
+      var empty=document.createElement("p");
+      empty.className="state-msg";
+      empty.textContent="No pieces yet. Add a piece above to start your log.";
+      listEl.appendChild(empty);
+      return;
+    }
+
+    var ul=document.createElement("ul");
+    ul.className="pieces";
+    for(var i=0;i<pieces.length;i++)ul.appendChild(renderRow(pieces[i]));
+    listEl.appendChild(ul);
+
+    if(highlightKey!==null){
+      var hk=highlightKey;
+      highlightKey=null;
+      var hrow=rowById(hk);
+      if(hrow){
+        if(highlightTimer)clearTimeout(highlightTimer);
+        highlightTimer=setTimeout(function(){hrow.classList.remove("is-new")},1600);
+      }
+    }
+  }
+
+  function render(){
+    renderForm();
+    renderList();
+  }
+
+  function applyFocus(){
+    if(focusTickKey!==null){
+      var fk=focusTickKey;
+      focusTickKey=null;
+      var r=rowById(fk);
+      if(r){
+        var b=r.querySelector(".tick-btn");
+        if(b&&!b.disabled){b.focus();return}
+        r.focus();return;
+      }
+    }
+    if(focusKey!==null){
+      var key=focusKey;
+      focusKey=null;
+      var row=rowById(key);
+      if(row){row.focus();return}
+    }
+  }
+
+  async function refresh(opts){
+    opts=opts||{};
+    loading=true;
+    if(!opts.afterWrite){loadError=null}
+    render();
+
+    try{
+      caps=(await aisep.caps())||{commands:[],queries:[]};
+    }catch(err){
+      caps={commands:[],queries:[]};
+      loading=false;
+      if(opts.afterWrite){
+        setWriteReceipt(opts,"Saved, but the list isn't refreshed yet.");
+        render();
+      }else{
+        loaded=true;
+        loadError="Couldn't check which actions are available.";
+        render();
+      }
+      return false;
+    }
+
+    if(!hasQuery("listPieces")){
+      pieces=[];
+      loaded=true;
+      loadError="Practice list isn't available in this session.";
+      loading=false;
+      if(opts.afterWrite)setWriteReceipt(opts,"Saved, but the list isn't refreshed yet.");
+      render();
+      return false;
+    }
+
+    try{
+      var res=await aisep.query("listPieces",{});
+      var rows=normalize(res&&res.rows);
+
+      if(opts.prevIds){
+        for(var i=0;i<rows.length;i++){
+          if(!opts.prevIds.has(keyOf(rows[i]._id))){
+            highlightKey=keyOf(rows[i]._id);
+            break;
+          }
+        }
+      }
+
+      pieces=rows;
+      loaded=true;
+      loadError=null;
+      pendingDone={};
+      rowNotes={};
+      if(opts.prevIds)addReceipt=null;
+      if(opts.tickKey!==undefined)delete rowNotes[keyOf(opts.tickKey)];
+
+      if(opts.type==="add"){
+        addName.value="";
+        addMinutes.value="";
+        addErrorText="";
+      }
+
+      loading=false;
+      render();
+      if(opts.type==="add")addName.focus();
+      else applyFocus();
+      return true;
+    }catch(err){
+      loading=false;
+      if(err&&err.code==="ROLE"){
+        pieces=[];
+        loaded=true;
+        loadError="You don't have access to the practice list.";
+        pendingDone={};
+        rowNotes={};
+      }
+      if(opts.afterWrite){
+        setWriteReceipt(opts,"Saved, but the list isn't refreshed yet.");
+      }else if(!loadError){
+        loadError="Couldn't load your pieces.";
+      }
+      render();
+      applyFocus();
+      return false;
+    }
+  }
+
+  function setWriteReceipt(opts,text){
+    if(opts.type==="tick"){
+      var k=keyOf(opts.tickKey);
+      pendingDone[k]=true;
+      rowNotes[k]={type:"receipt",text:text,retry:true,tickKey:opts.tickKey};
+      focusKey=k;
+    }else{
+      addReceipt={text:text,retry:true,prevIds:opts.prevIds};
+    }
+  }
+
+  function retryRead(opts){
+    if(loading)return;
+    opts=opts||{};
+    if(opts.type==="tick"){
+      refresh({type:"tick",tickKey:opts.tickKey,focusKey:opts.focusKey,afterWrite:true});
+    }else if(opts.type==="add"){
+      addReceipt=null;
+      refresh({type:"add",prevIds:opts.prevIds,afterWrite:true});
+    }else{
+      refresh({});
+    }
+  }
+
+  async function doAdd(){
+    if(addBusy||loading)return;
+    var cmd=findCommand("addPiece");
+    if(!cmd)return;
+
+    addReceipt=null;
+    addErrorText="";
+
+    var rawMinutes=addMinutes.value;
+    var minutes=Number(rawMinutes);
+    if(rawMinutes===""||!Number.isFinite(minutes)||!Number.isInteger(minutes)){
+      addErrorText="Enter the target as a whole number of minutes.";
+      renderForm();
+      addMinutes.focus();
+      return;
+    }
+
+    var input={name:addName.value,targetMinutes:minutes};
+    var prevIds=new Set(pieces.map(function(p){return keyOf(p._id)}));
+
+    addBusy=true;
+    renderForm();
+
+    try{
+      await aisep.command("addPiece",input);
+    }catch(err){
+      addBusy=false;
+      addErrorText=addFailText(err);
+      renderForm();
+      return;
+    }
+
+    addBusy=false;
+    await refresh({type:"add",prevIds:prevIds,afterWrite:true});
+  }
+
+  async function doTick(id){
+    var k=keyOf(id);
+    if(tickBusy[k]||loading||pendingDone[k])return;
+    var cmd=findCommand("tickOff");
+    if(!cmd||!Array.isArray(cmd.ids)||!cmd.ids.includes(id))return;
+
+    delete rowNotes[k];
+    tickBusy[k]=true;
+    focusTickKey=k;
+    renderList();
+
+    try{
+      await aisep.command("tickOff",{pieceId:id});
+    }catch(err){
+      delete tickBusy[k];
+      var f=tickFail(err);
+      rowNotes[k]={type:"error",text:f.text,retry:f.retry,tickKey:id};
+      focusTickKey=k;
+      render();
+      return;
+    }
+
+    delete tickBusy[k];
+    pendingDone[k]=true;
+    focusKey=k;
+    await refresh({type:"tick",tickKey:id,focusKey:k,afterWrite:true});
+  }
+
+  addBtn.addEventListener("click",doAdd);
+  addForm.addEventListener("submit",function(e){
+    e.preventDefault();
+    doAdd();
+  });
+
+  render();
+  refresh({});
+})();
+</script>
+</body>
+</html>

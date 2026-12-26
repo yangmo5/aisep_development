@@ -1,0 +1,20 @@
+export {
+  PRESENTATION_VERSION,
+  ALL_NODE_TYPES,
+  CONTAINER_TYPES,
+  DISPLAY_TYPES,
+  INTERACTION_TYPES,
+  walkPresentationNode,
+  collectPresentationNodeIds,
+  validatePresentation,
+  applyPresentationPatch,
+  deriveFallbackPresentation,
+} from './presentation.mjs';
+
+export {
+  canonicalJson,
+  shortHash,
+  extractViewDependencies,
+  buildImpactGraph,
+  verifyChangeStability,
+} from './stability-guard.mjs';

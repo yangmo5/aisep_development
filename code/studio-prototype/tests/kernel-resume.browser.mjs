@@ -1,7 +1,8 @@
 // Isolated Chrome, bundled in memory. No Studio server, real projects or model.
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { mkdtemp, readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
@@ -25,7 +26,7 @@ before(async () => {
       .replace('/src/main.jsx', '/assets/main.js'),
   })
   if (process.env.INSPECTOR_SHOTS === '1') {
-    output = await mkdtemp(join(import.meta.dirname, 'inspector-offline-'))
+    output = process.env.INSPECTOR_SHOTS_DIR || await mkdtemp(join(tmpdir(), 'aisep-inspector-offline-'))
     console.log('Offline Chrome captures', output)
   }
   browser = await chromium.launch({ channel: 'chrome', headless: true, args: [
@@ -33,7 +34,12 @@ before(async () => {
     '--host-resolver-rules=MAP * ~NOTFOUND',
   ] })
 })
-after(async () => browser?.close())
+after(async () => {
+  await browser?.close()
+  if (output && !process.env.INSPECTOR_SHOTS_DIR) {
+    await rm(output, { recursive: true, force: true })
+  }
+})
 
 function project(id = 'points') {
   return { id, title: id, trialBackend: 'kernel', turns: [], kernel: { session: id, history: [] } }
@@ -130,6 +136,10 @@ async function view(page, name) {
     await page.getByRole('tab', { name: name === 'Developer' ? 'Understanding & rules' : '理解与规则', exact: true }).click()
   }
 }
+async function disclose(page, label) {
+  const summary = page.locator('.kernel-inspector details.ki-impact-disclosure > summary').filter({ hasText: label })
+  if (!(await summary.evaluate((element) => element.parentElement.open))) await summary.click()
+}
 async function language(page, label) {
   await page.locator('.sidebar button.language').click()
   await click(page.locator('.sidebar .side-bottom .dropdown'), label)
@@ -179,15 +189,16 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 800
     await trial.waitFor()
     const session = await trial.getAttribute('data-kernel-frame')
     const messages = {}
-    for (const [locale, languageName, mode, title] of [
-      ['zh', '简体中文', '开发者版', '独立检查'],
-      ['en', 'English', 'Developer', 'Independent checks'],
+    for (const [locale, languageName, mode, disclosure, title] of [
+      ['zh', '简体中文', '开发者版', '检查记录', '独立检查'],
+      ['en', 'English', 'Developer', 'Check records', 'Independent checks'],
     ]) {
       if (locale === 'en') await language(page, languageName)
       await card.scrollIntoViewIfNeeded()
       messages[`${locale}User`] = await card.innerText()
       await checkLayout(page, `${size}-frame-${locale}-user`)
       await view(page, mode)
+      await disclose(page, disclosure)
       const checks = page.locator('.ki-block').filter({ has: page.getByRole('heading', { name: title, exact: true }) })
       await checks.scrollIntoViewIfNeeded()
       messages[`${locale}Developer`] = await checks.innerText()
@@ -228,11 +239,14 @@ test('frame history and an unmeasured version retain only their own visibility e
   const rounds = page.getByRole('combobox', { name: '查看需求轮次' })
   const checks = page.locator('.ki-block').filter({ has: page.getByRole('heading', { name: '独立检查', exact: true }) })
   await rounds.selectOption('0')
+  await disclose(page, '检查记录')
   assert.match(await checks.innerText(), /3\/3/)
   assert.doesNotMatch(await checks.innerText(), /2\/3|实测查询者|修正未采纳/)
   await rounds.selectOption('1')
+  await disclose(page, '检查记录')
   assert.match(await checks.innerText(), /2\/3.*实测查询者 m2.*修正未采纳/s)
   await rounds.selectOption('2')
+  await disclose(page, '检查记录')
   assert.match(await checks.innerText(), /未记录完整结论/)
   assert.doesNotMatch(await checks.innerText(), /2\/3|3\/3|实测查询者|修正未采纳/)
   assert.deepEqual(sent, [])
@@ -291,49 +305,37 @@ function answeredPoints() {
   return p
 }
 
-async function tabTo(page, target) {
+async function tabTo(page, target, key = 'Tab') {
   await target.waitFor()
   for (let i = 0; i < 50; i++) {
     if (await target.evaluate((element) => document.activeElement === element)) return
-    await page.keyboard.press('Tab')
+    await page.keyboard.press(key)
   }
-  assert.fail(`Tab could not reach ${await target.innerText()}`)
+  assert.fail(`${key} could not reach ${await target.innerText()}`)
 }
 
-test('a rule citation goes to the cited question without changing the selected answer filter', async (t) => {
+test('streamlined inspector exposes modular graph, check records, and calls/timing without legacy Journey dump', async (t) => {
   const { page, sent } = await open(t, [answeredPoints()])
   await view(page, '开发者版')
-  const card = (n) => page.locator(`[data-ki-question="${n}"]`)
-  const filter = (n) => card(n).locator('button[aria-pressed]')
-  await tabTo(page, filter(1))
-  await page.keyboard.press('Enter')
-  assert.equal(await filter(1).getAttribute('aria-pressed'), 'true')
-  const citation = page.locator('.ki-sources').getByRole('button', { name: /2/ })
-  await tabTo(page, citation)
-  await page.keyboard.press('Enter')
-  assert.equal(await card(2).evaluate((el) => el === document.activeElement), true)
-  assert.equal(await filter(1).getAttribute('aria-pressed'), 'true')
-  await page.keyboard.press('Tab')
-  assert.equal(await filter(2).evaluate((el) => el === document.activeElement), true)
+  await page.getByTestId('kernel-module-graph').waitFor()
+  await disclose(page, '检查记录')
+  await disclose(page, '调用与耗时记录')
+  assert.equal(await page.locator('.ki-journey').count(), 0)
   assert.deepEqual(sent, [])
 })
 
-test('clearing the answer filter and opening the same trial leave usable keyboard focus', async (t) => {
+test('switching to Prototype and back to Understanding & rules preserves keyboard navigation', async (t) => {
   const { page, sent } = await open(t, [answeredPoints()])
   await language(page, 'English')
   await view(page, 'Developer')
-  const inspector = page.locator('.kernel-inspector')
-  const filter = page.locator('[data-ki-question="1"] button[aria-pressed]')
-  await filter.click()
-  await tabTo(page, button(inspector, 'Show all'))
-  await page.keyboard.press('Enter')
-  const afterClear = await filter.evaluate((el) => el === document.activeElement && el.getAttribute('aria-pressed') === 'false')
-  await tabTo(page, button(inspector, 'Prototype · Open'))
-  await page.keyboard.press('Enter')
+  await page.getByTestId('kernel-module-graph').waitFor()
+  await disclose(page, 'Check records')
+  await disclose(page, 'Calls and timing')
   const trial = page.getByRole('tab', { name: 'Prototype', exact: true })
-  const afterOpen = await trial.evaluate((el) => el === document.activeElement && el.getAttribute('aria-selected') === 'true')
+  await trial.click()
+  await page.locator('iframe[data-kernel-frame]').waitFor()
   assert.equal(await page.locator('iframe[data-kernel-frame]').getAttribute('data-kernel-frame'), 'points')
-  assert.deepEqual({ afterClear, afterOpen }, { afterClear: true, afterOpen: true })
+  await trial.focus()
   await page.keyboard.press('ArrowLeft')
   assert.equal(await page.getByRole('tab', { name: 'Understanding & rules', exact: true })
     .evaluate((el) => el === document.activeElement && el.getAttribute('aria-selected') === 'true'), true)
@@ -357,17 +359,19 @@ test('failed intake, reload, language, edits and a stale explicit retry never au
   const field = page.locator('.k-questions textarea')
   assert.equal(await field.inputValue(), '每天 20 分')
   await view(page, '开发者版')
-  const submitted = page.locator('[data-ki-question="2"] .ki-response')
-  assert.match(await submitted.innerText(), /每天 20 分/)
+  const submitted = page.getByRole('region', { name: '需求理解' }).getByRole('region', { name: '需求澄清' })
+    .getByText('每天 20 分', { exact: true })
+  await submitted.first().waitFor()
   await field.fill('每天 30 分')
   await button(page, '提交修改').waitFor()
   await page.reload()
   assert.equal(await field.inputValue(), '每天 30 分')
   await page.getByRole('tab', { name: '理解与规则', exact: true }).click()
-  assert.match(await submitted.innerText(), /每天 20 分/)
+  await submitted.first().waitFor()
   await page.locator('.sidebar .projects button').filter({ hasText: 'other' }).click()
   await page.locator('.k-questions h3').filter({ hasText: '积分何时入账' }).waitFor()
-  assert.equal(await page.locator('.k-questions [aria-pressed=true], .k-page-notice, .ki-response').count(), 0)
+  assert.equal(await page.locator('.k-questions [aria-pressed=true], .k-page-notice').count(), 0)
+  assert.equal(await submitted.count(), 0)
   await page.locator('.sidebar .projects button').filter({ hasText: 'points' }).click()
   assert.equal(await field.inputValue(), '每天 30 分')
   await language(page, 'English')
@@ -511,7 +515,7 @@ test('feedback drafts and unpublished replies are private to the submitting acto
   await page.locator('.k-questions h3').filter({ hasText: '积分何时入账' }).waitFor()
   assert.equal(await page.locator('.k-questions [aria-pressed=true],.k-page-notice,.k-error').count(), 0)
   await view(page, '开发者版')
-  assert.equal(await page.locator('.ki-response').count(), 0)
+  assert.doesNotMatch(await page.getByRole('region', { name: '需求理解' }).innerText(), /次日入账|每天 20 分/)
   await view(page, '用户版')
   await click(page, '当天入账')
   await switchActor(page, 1)
@@ -558,8 +562,10 @@ test('fresh browser restores free text, Enter cannot resume and a successful cli
   assert.equal(await page.locator('.k-page-notice,.kernel-design button[title]').count(), 0)
   assert.ok(await page.locator('.kernel-design button[aria-label]').count())
   await view(page, '开发者版')
-  await page.getByText('续画前的中断记录').click()
-  assert.match(await page.locator('.ki-journey').innerText(), /页面生成中断/)
+  await page.getByTestId('kernel-module-graph').waitFor()
+  await disclose(page, '检查记录')
+  await disclose(page, '调用与耗时记录')
+  assert.equal(await page.locator('.ki-journey').count(), 0)
 })
 
 test('refresh during submission reads the failed result once and never replays the POST', async (t) => {

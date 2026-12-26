@@ -1,0 +1,745 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "做个园区晚餐预订登记：角色有员工和食堂管理员。员工预订晚餐时填写套餐名称和份数（整数，1 到 2 份，套餐名称不能为空），初始状态为已预订。规则是：只有在截止时间 2027-04-10T10:00:00Z 之前（含该时刻）员工才能提交预订或取消自己的已预订记录（取消后状态变为已取消，已取消的不能重复取消）；一旦当前时间超过 2027-04-10T10:00:00Z，既不能新提交预订也不能取消已有预订。每位员工同时最多只能有 1 条状态为已预订的记录（截止时间前取消后可重新预订）。员工只能查看和操作自己的订餐单，食堂管理员能查看所有人的订餐单但不能代订或代取消。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "visibility_owner_bystander_admin",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐A",
+            "portions": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "packageName": "套餐A",
+                "portions": 1,
+                "status": "booked",
+                "_createdBy": "emp1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "emp2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "canteen_admin"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "packageName": "套餐A",
+                "portions": 1,
+                "status": "booked",
+                "_createdBy": "emp1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "admin_cannot_create",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "canteen_admin"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐B",
+            "portions": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "createBooking"
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "canteen_admin"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "admin_cannot_cancel",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐C",
+            "portions": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "canteen_admin"
+            ]
+          },
+          "command": "cancelBooking",
+          "input": {
+            "mealOrderId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "cancelBooking"
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "packageName": "套餐C",
+                "portions": 1,
+                "status": "booked",
+                "_createdBy": "emp1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "employee_cannot_cancel_other",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐D",
+            "portions": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "emp2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancelBooking",
+          "input": {
+            "mealOrderId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "cancelBooking"
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "packageName": "套餐D",
+                "portions": 1,
+                "status": "booked",
+                "_createdBy": "emp1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_missing_target",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancelBooking",
+          "input": {
+            "mealOrderId": 999
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "cancelBooking"
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "repeated_cancel_rejected_and_retained",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐E",
+            "portions": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancelBooking",
+          "input": {
+            "mealOrderId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "packageName": "套餐E",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "emp1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancelBooking",
+          "input": {
+            "mealOrderId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "cancelBooking"
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "packageName": "套餐E",
+                "portions": 1,
+                "status": "cancelled",
+                "_createdBy": "emp1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rebook_after_cancel",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐F",
+            "portions": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancelBooking",
+          "input": {
+            "mealOrderId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐G",
+            "portions": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "max_one_booked_per_employee",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐H",
+            "portions": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐I",
+            "portions": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "createBooking"
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "packageName": "套餐H",
+                "portions": 1,
+                "status": "booked",
+                "_createdBy": "emp1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "different_employees_each_allowed",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐J",
+            "portions": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "emp2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐K",
+            "portions": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "empty_package_rejected",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "",
+            "portions": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "createBooking"
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "portions_above_range_rejected",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐L",
+            "portions": 3
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "createBooking"
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "portions_below_range_rejected",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐M",
+            "portions": 0
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "createBooking"
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalid_required_and_type_inputs",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐N"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "createBooking"
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "createBooking",
+          "input": {
+            "packageName": "套餐N",
+            "portions": "two"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "createBooking"
+          }
+        },
+        {
+          "actor": {
+            "id": "emp1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

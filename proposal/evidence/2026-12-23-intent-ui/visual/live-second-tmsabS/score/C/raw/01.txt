@@ -1,0 +1,256 @@
+这是为您自己用的乒乓球记分牌HTML代码，左右两侧可一键加分手动翻分，自动按标准规则判定胜负并支持清零重开。
+```html
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>乒乓球记分牌</title>
+<style>
+:root{--bg:#0e1116;--surface:#161b22;--ink:#f4f6f8;--muted:#8b97a6;--line:#26303b;--primary:#3ddc97;--accent:#3ddc97;--accent-soft:#1b3b31}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+.board{max-width:720px;margin:0 auto;padding:16px 18px 22px}
+.status{margin:0 0 2px;text-align:center;font-size:14px;letter-spacing:.12em;color:var(--muted);min-height:24px;line-height:24px}
+.status .win{color:var(--primary);font-weight:700;font-size:17px;letter-spacing:.04em;margin-left:10px}
+.status .win:empty{display:none}
+.scores{display:flex;align-items:center;justify-content:center;margin:0}
+.side{flex:1;min-width:0}
+.num{display:block;text-align:center;font-size:clamp(72px,22vw,150px);font-weight:800;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;transition:color .22s}
+.scores.idle .num{color:#4d5866}
+.colon{font-size:clamp(34px,8vw,58px);font-weight:700;color:#33404e;line-height:1;padding:0 4px}
+.side .lbl{display:block;text-align:center;font-size:13px;letter-spacing:.18em;color:var(--muted);margin-top:8px}
+.side.win .num{color:var(--primary)}
+.side.win .lbl{color:var(--primary)}
+.num.flash{animation:pop .4s ease-out}
+@keyframes pop{0%{transform:scale(1.14);color:var(--primary)}100%{transform:scale(1)}}
+.actions{display:flex;gap:14px;margin-top:20px}
+.actions button{flex:1;min-height:84px;border-radius:16px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:20px;font-weight:700;letter-spacing:.04em;cursor:pointer;touch-action:manipulation;transition:background .15s,border-color .15s,transform .08s}
+.actions button:hover:not(:disabled){border-color:var(--primary);background:#1c2530}
+.actions button:active:not(:disabled){transform:scale(.985)}
+.actions.pending button{opacity:.6}
+button:disabled{opacity:.36;cursor:default}
+:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
+.msg{margin:14px 0 0;text-align:center;font-size:14px;line-height:1.5;color:#ffcb6b}
+.msg button{margin-left:10px;padding:4px 12px;border-radius:8px;border:1px solid #6b5a2a;background:transparent;color:#ffcb6b;font:inherit;font-size:13px;cursor:pointer}
+.msg button:hover{border-color:#ffcb6b}
+.foot{margin-top:16px;display:flex;justify-content:center}
+#btnReset{padding:10px 24px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--muted);font:inherit;font-size:14px;letter-spacing:.06em;cursor:pointer;transition:color .15s,border-color .15s}
+#btnReset:hover:not(:disabled){color:var(--ink);border-color:#3a4a5c}
+.rule{margin:18px 0 0;padding-top:12px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.65;color:var(--muted);text-align:center}
+@media (max-width:520px){.board{padding:12px 14px 18px}.actions button{min-height:76px;font-size:18px}}
+</style>
+</head>
+<body>
+<main class="board">
+  <section id="panel" class="panel" aria-label="当前比分">
+    <p class="status"><span data-aisep-field="status" id="fStatus">未开始</span><span class="win" data-aisep-field="winner" id="fWin"></span></p>
+    <div class="scores idle" id="scores">
+      <div class="side" id="sideL"><span class="num" data-aisep-field="leftScore" id="numL">0</span><span class="lbl">左方</span></div>
+      <div class="colon" aria-hidden="true">:</div>
+      <div class="side" id="sideR"><span class="num" data-aisep-field="rightScore" id="numR">0</span><span class="lbl">右方</span></div>
+    </div>
+  </section>
+
+  <div class="actions" id="actions">
+    <button type="button" id="btnL" aria-label="左方加一分" disabled>左方 +1</button>
+    <button type="button" id="btnR" aria-label="右方加一分" disabled>右方 +1</button>
+  </div>
+
+  <p class="msg" id="msg" role="status" aria-live="polite" hidden><span id="msgText"></span><button type="button" id="msgRetry" hidden>重试读取</button></p>
+
+  <div class="foot">
+    <button type="button" id="btnReset" disabled>清零重开</button>
+  </div>
+
+  <p class="rule" data-aisep-rule>任一方先到 11 分且领先至少 2 分时本局结束（10 平后须领先 2 分），结束后比分锁定，清零后重新开始。</p>
+</main>
+
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id);};
+  var panel=$('panel'),scores=$('scores'),numL=$('numL'),numR=$('numR'),fStatus=$('fStatus'),fWin=$('fWin'),
+      sideL=$('sideL'),sideR=$('sideR'),btnL=$('btnL'),btnR=$('btnR'),btnReset=$('btnReset'),
+      actions=$('actions'),msg=$('msg'),msgText=$('msgText'),msgRetry=$('msgRetry');
+
+  var caps={commands:[],queries:[]},game=null,pending=false;
+
+  function cmd(id){return caps.commands.find(function(c){return c.id===id;});}
+  function hasTarget(id,rowId){var c=cmd(id);return !!c&&Array.isArray(c.ids)&&c.ids.indexOf(rowId)!==-1;}
+
+  function render(){
+    var started=!!game;
+    if(started){panel.setAttribute('data-aisep-entity','game');panel.setAttribute('data-aisep-id',String(game._id));}
+    else{panel.removeAttribute('data-aisep-entity');panel.removeAttribute('data-aisep-id');}
+
+    scores.classList.toggle('idle',!started);
+    numL.textContent=started?String(game.leftScore):'0';
+    numR.textContent=started?String(game.rightScore):'0';
+
+    var fin=started&&game.status==='finished';
+    fStatus.textContent=started?(fin?'已结束':'进行中'):'未开始';
+    if(fin&&game.winner&&game.winner!=='none'){
+      fWin.textContent=game.winner==='left'?'左方获胜':'右方获胜';
+      fWin.setAttribute('data-aisep-field','winner');
+    }else{
+      fWin.textContent='';
+      fWin.removeAttribute('data-aisep-field');
+    }
+    sideL.classList.toggle('win',fin&&game.winner==='left');
+    sideR.classList.toggle('win',fin&&game.winner==='right');
+
+    var cFirst=cmd('first_point'),cAdd=cmd('add_point'),cReset=cmd('reset');
+    var canFirst=!!cFirst&&!started;
+    var canAdd=started&&hasTarget('add_point',game._id)&&game.status==='playing';
+    var scorable=canFirst||canAdd;
+
+    btnL.disabled=!scorable;
+    btnR.disabled=!scorable;
+    var cid=canFirst?'first_point':'add_point';
+    btnL.dataset.aisepCommand=cid;
+    btnR.dataset.aisepCommand=cid;
+
+    btnReset.disabled=!(started&&hasTarget('reset',game._id));
+    btnReset.dataset.aisepCommand='reset';
+
+    actions.classList.toggle('pending',pending);
+  }
+
+  function showMsg(text,retry){
+    msgText.textContent=text;
+    msgRetry.hidden=!retry;
+    msg.hidden=false;
+  }
+  function clearMsg(){
+    msg.hidden=true;msgText.textContent='';msgRetry.hidden=true;
+  }
+
+  function errorText(e){
+    var code=e&&e.code?String(e.code).toUpperCase():'';
+    if(code==='ROLE')return '当前身份无权限执行该操作。';
+    if(code==='GUARD'||code==='INVARIANT'||code==='ENSURES')return '操作被业务规则拒绝，比分未改变（本局已结束或状态不允许）。';
+    if(code==='TYPE')return '输入有误，请检查后重试。';
+    if(code==='TARGET')return '该记分记录不可见或不存在。';
+    return '操作失败，请重试。';
+  }
+
+  function flash(side){
+    var el=side==='left'?numL:numR;
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+    setTimeout(function(){el.classList.remove('flash');},420);
+  }
+
+  async function loadAll(){
+    var c=await aisep.caps();
+    var g=null;
+    if(c.queries.some(function(q){return q.id==='read_scoreboard';})){
+      var r=await aisep.query('read_scoreboard',{});
+      g=(r&&r.rows&&r.rows.length)?r.rows[0]:null;
+    }
+    caps=c;game=g;
+  }
+
+  async function refreshAfterWrite(side){
+    try{
+      await loadAll();
+      clearMsg();
+      render();
+      if(side)flash(side);
+    }catch(err){
+      render();
+      showMsg('提交已成功，但比分尚未更新（读取失败）。',true);
+    }
+  }
+
+  async function score(side){
+    if(pending)return;
+    var useFirst=!game&&cmd('first_point');
+    var useAdd=game&&hasTarget('add_point',game._id)&&game.status==='playing';
+    if(!useFirst&&!useAdd)return;
+    pending=true;render();
+    try{
+      if(useFirst)await aisep.command('first_point',{side:side});
+      else await aisep.command('add_point',{id:game._id,side:side});
+    }catch(e){
+      pending=false;render();
+      showMsg(errorText(e),false);
+      return;
+    }
+    pending=false;
+    await refreshAfterWrite(side);
+  }
+
+  async function doReset(){
+    if(pending||!game)return;
+    if(!hasTarget('reset',game._id))return;
+    pending=true;render();
+    try{
+      await aisep.command('reset',{id:game._id});
+    }catch(e){
+      pending=false;render();
+      showMsg(errorText(e),false);
+      return;
+    }
+    pending=false;
+    await refreshAfterWrite(null);
+  }
+
+  btnL.addEventListener('click',function(){score('left');});
+  btnR.addEventListener('click',function(){score('right');});
+  btnReset.addEventListener('click',doReset);
+
+  msgRetry.addEventListener('click',async function(){
+    if(msgRetry.disabled)return;
+    msgRetry.disabled=true;
+    try{
+      await loadAll();
+      clearMsg();
+      render();
+    }catch(e){
+      showMsg('读取仍未成功，请稍后重试。',true);
+    }
+    msgRetry.disabled=false;
+  });
+
+  async function init(){
+    render();
+    try{
+      await loadAll();
+      clearMsg();
+    }catch(e){
+      showMsg('读取比分失败，请重试。',true);
+    }
+    render();
+  }
+  init();
+})();
+</script>
+</body>
+</html>
+```
+### 玩法与交互设计
+
+这个记分牌把“看比分”和“点一下加分”放在同一个操作面上。
+
+**一、计分起点与状态**
+- 开局前左右比分都显示为灰色 0:0，状态文字为“未开始”。
+- 您点击任意一侧的加分按钮，就自动完成开局并记下第一分——这一步不需要额外确认。
+
+**二、自动判胜与锁定**
+- 每加一分，数字会有一个轻微的缩放高亮，让视线跟上变化。
+- 当任一方达到 11 分且领先至少 2 分时，比分立即锁定，状态变为“已结束”，胜方那一侧的比分和文字会变为绿色。
+- 如果打到 10 平，就需要领先 2 分才能结束，避免出现 11:10 就结束的情况。
+
+**三、清零重开**
+- 点击“清零重开”后，比分回到 0:0，状态回到“进行中”，可以开始下一局。
+- 这个操作同时解除了锁定，不会出现上一局数据残留。
+
+**四、异常反馈**
+- 加分或清零提交失败时，错误提示会出现在按钮下方，并说明是否影响当前比分。
+- 如果提交成功但页面暂时拿不到最新比分，会显示“提交已成功，但比分尚未更新”，并提供一个“重试读取”按钮，而不是让您重复点击加分。
+---
+
+**优化建议：** 比分锁定规则是写死在命令逻辑里的，如果您想改成 21 分制或其他胜负条件，需要调整后台的判定规则，而不是页面代码。

@@ -120,13 +120,222 @@
   // A host-initiated pick consumes the interaction before generated handlers see it.
   const selector = '[data-aisep-entity][data-aisep-id]';
   const pickHighlight = 'data-aisep-pick-highlight';
+  const skipTags = new Set(['HTML', 'BODY', 'HEAD', 'SCRIPT', 'STYLE', 'META', 'LINK', 'TITLE', 'NOSCRIPT']);
+  const svgShapes = new Set(['PATH', 'CIRCLE', 'RECT', 'LINE', 'POLYLINE', 'POLYGON', 'ELLIPSE', 'G', 'USE']);
+  const controlSelector = 'button, a, [role="button"], [role="tab"], [role="link"]';
   const pickTabStops = new Set();
   let picking = false;
   let pickObserver;
   let highlightedRow;
+  let highlightedTarget;
 
   function rowFor(target) {
     return target?.closest?.(selector) ?? target?.parentElement?.closest?.(selector);
+  }
+
+  function postHover(el, row) {
+    if (window.parent === window) return;
+    if (!picking || !el || !isVisibleElement(el)) {
+      window.parent.postMessage({ type: 'aisep:pick-hover', rect: null, label: '' }, '*');
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    window.parent.postMessage({
+      type: 'aisep:pick-hover',
+      rect: {
+        left: Math.round(r.left),
+        top: Math.round(r.top),
+        right: Math.round(r.right),
+        bottom: Math.round(r.bottom),
+        width: Math.max(2, Math.round(r.width)),
+        height: Math.max(2, Math.round(r.height)),
+      },
+      label: formatTip(el, row),
+      hasRecord: Boolean(row),
+    }, '*');
+  }
+
+  function cleanText(raw, max) {
+    const text = String(raw ?? '').replace(/\s+/g, ' ').trim();
+    if (!text) return '';
+    return max && text.length > max ? text.slice(0, max - 1) + '…' : text;
+  }
+
+  function labelForElement(el) {
+    if (!el || el.nodeType !== 1) return '';
+    const aria = cleanText(el.getAttribute('aria-label'), 40);
+    if (aria) return aria;
+    const tag = el.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+      if (el.id) {
+        const linked = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+        const linkedText = cleanText(linked?.textContent, 40);
+        if (linkedText) return linkedText;
+      }
+      const wrapping = el.closest?.('label');
+      if (wrapping) {
+        const wrappingText = cleanText(wrapping.textContent, 40);
+        if (wrappingText) return wrappingText;
+      }
+      const placeholder = cleanText(el.getAttribute('placeholder'), 40);
+      if (placeholder) return placeholder;
+      const title = cleanText(el.getAttribute('title'), 40);
+      if (title) return title;
+      if (tag === 'SELECT') {
+        const opt = el.selectedOptions?.[0];
+        const optText = cleanText(opt?.textContent, 40);
+        if (optText) return optText;
+      }
+      if (tag === 'INPUT' && el.type !== 'password' && !['hidden', 'file'].includes((el.type || '').toLowerCase())) {
+        const val = cleanText(el.value, 32);
+        if (val) return val;
+      }
+      return cleanText(el.getAttribute('name') || el.getAttribute('data-aisep-input'), 40);
+    }
+    const title = cleanText(el.getAttribute('title'), 40);
+    if (title) return title;
+    const alt = cleanText(el.getAttribute('alt'), 40);
+    if (alt) return alt;
+    const text = cleanText(el.innerText || el.textContent, 40);
+    return text;
+  }
+
+  function snippetForElement(el) {
+    if (!el || el.nodeType !== 1) return '';
+    const tag = el.tagName;
+    if (tag === 'INPUT' && (el.type || '').toLowerCase() === 'password') {
+      return cleanText(el.getAttribute('placeholder') || el.getAttribute('aria-label'), 120);
+    }
+    if (tag === 'INPUT' || tag === 'TEXTAREA') {
+      return cleanText(el.value || el.getAttribute('placeholder') || labelForElement(el), 120);
+    }
+    if (tag === 'SELECT') {
+      return cleanText(el.selectedOptions?.[0]?.textContent || labelForElement(el), 120);
+    }
+    return cleanText(el.innerText || el.textContent, 120);
+  }
+
+  function cssPathFor(el) {
+    const parts = [];
+    let cur = el;
+    while (cur && cur.nodeType === 1 && !skipTags.has(cur.tagName) && parts.length < 5) {
+      let seg = cur.tagName.toLowerCase();
+      if (cur.id && /^[A-Za-z_][\w-]*$/.test(cur.id)) {
+        parts.unshift(`#${CSS.escape(cur.id)}`);
+        break;
+      }
+      const fieldAttr = cur.getAttribute('data-aisep-field');
+      const cmdAttr = cur.getAttribute('data-aisep-command');
+      const nameAttr = cur.getAttribute('name');
+      if (fieldAttr) seg += `[data-aisep-field="${CSS.escape(fieldAttr)}"]`;
+      else if (cmdAttr) seg += `[data-aisep-command="${CSS.escape(cmdAttr)}"]`;
+      else if (nameAttr) seg += `[name="${CSS.escape(nameAttr)}"]`;
+      else {
+        const cls = [...(cur.classList || [])].filter(c => c && c.length <= 24 && /^[A-Za-z_][\w-]*$/.test(c)).slice(0, 2);
+        if (cls.length) seg += '.' + cls.map(c => CSS.escape(c)).join('.');
+      }
+      const parent = cur.parentElement;
+      if (parent && !fieldAttr && !nameAttr) {
+        const sameTag = [...parent.children].filter(sib => sib.tagName === cur.tagName);
+        if (sameTag.length > 1) {
+          seg += `:nth-of-type(${sameTag.indexOf(cur) + 1})`;
+        }
+      }
+      parts.unshift(seg);
+      cur = parent;
+    }
+    return parts.join(' > ');
+  }
+
+  function describeElement(el) {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const dslNode = el.closest?.('[data-dsl-target]');
+    let dslAnchor = null;
+    if (dslNode?.dataset?.dslAnchor) {
+      try { dslAnchor = JSON.parse(dslNode.dataset.dslAnchor); } catch {}
+    }
+    return {
+      tag: el.tagName.toLowerCase(),
+      role: el.getAttribute('role') || '',
+      label: dslNode?.dataset?.dslLabel || labelForElement(el),
+      textSnippet: snippetForElement(el),
+      cssPath: cssPathFor(el),
+      field: el.getAttribute('data-aisep-field') || el.getAttribute('data-aisep-input') || el.getAttribute('name') || '',
+      ...(dslNode?.dataset?.dslTarget ? {
+        dslTarget: dslNode.dataset.dslTarget,
+        dslLabel: dslNode.dataset.dslLabel || dslNode.dataset.dslTarget,
+        ...(dslAnchor ? { dslAnchor } : {}),
+      } : {}),
+      rect: {
+        x: Math.round(r.x),
+        y: Math.round(r.y),
+        width: Math.max(2, Math.round(r.width)),
+        height: Math.max(2, Math.round(r.height)),
+      },
+      styles: {
+        fontSize: cs.fontSize,
+        color: cs.color,
+        backgroundColor: cs.backgroundColor,
+        borderRadius: cs.borderRadius,
+        padding: cs.padding,
+      },
+    };
+  }
+
+  function isVisibleElement(el) {
+    if (!el || el.nodeType !== 1 || !el.isConnected) return false;
+    if (skipTags.has(el.tagName)) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= 1 && r.height >= 1;
+  }
+
+  function pickTargetFor(raw) {
+    let el = raw?.nodeType === 1 ? raw : raw?.parentElement;
+    if (!el) return null;
+    const dslHit = el.closest?.('[data-dsl-target]');
+    if (dslHit && isVisibleElement(dslHit)) return dslHit;
+    if (svgShapes.has(el.tagName.toUpperCase())) {
+      const ctrl = el.closest?.(controlSelector) ?? el.closest?.('svg');
+      if (ctrl && isVisibleElement(ctrl)) return ctrl;
+    }
+    while (el && el.nodeType === 1 && !skipTags.has(el.tagName)) {
+      if (isVisibleElement(el)) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  function formatTip(el, row) {
+    if (el?.dataset?.dslTarget) {
+      const suffix = row ? ` (#${row.dataset.aisepId})` : '';
+      return `${el.dataset.dslTarget} · ${el.dataset.dslLabel || el.dataset.dslTarget}${suffix}`;
+    }
+    const tag = el.tagName.toLowerCase();
+    const label = cleanText(labelForElement(el), 24);
+    const en = /^en(?:-|$)/i.test(document.documentElement.lang);
+    const suffix = row ? ` (#${row.dataset.aisepId})` : '';
+    if (label) {
+      return en ? `${tag} · "${label}"${suffix}` : `${tag} · 「${label}」${suffix}`;
+    }
+    if (row) return `#${row.dataset.aisepId}`;
+    const field = el.getAttribute('data-aisep-field') || el.getAttribute('name');
+    return field ? `${tag}[${field}]` : tag;
+  }
+
+  function highlightPickTarget(target) {
+    const el = target ? pickTargetFor(target) : null;
+    const row = target ? rowFor(target) : null;
+    highlightedTarget = el;
+    highlightPickRow(row);
+    postHover(el, row);
+  }
+
+  function refreshOverlay() {
+    if (!picking || !highlightedTarget) return;
+    postHover(highlightedTarget, highlightedRow);
   }
 
   function highlightPickRow(row) {
@@ -165,6 +374,10 @@
       if (!row.isConnected || !row.matches(selector)) releasePickRow(row);
     }
     if (highlightedRow && (!highlightedRow.isConnected || !highlightedRow.matches(selector))) highlightPickRow();
+    if (highlightedTarget && !highlightedTarget.isConnected) {
+      highlightedTarget = undefined;
+      postHover(null, null);
+    }
   }
 
   function pickMode(active) {
@@ -176,46 +389,257 @@
       pickObserver.observe(document.documentElement, {
         childList: true, subtree: true, attributes: true, attributeFilter: ['data-aisep-entity', 'data-aisep-id'],
       });
-      if (document.hasFocus()) highlightPickRow(rowFor(document.activeElement));
+      if (document.hasFocus()) highlightPickTarget(document.activeElement);
     } else {
       pickObserver.disconnect();
       pickObserver = undefined;
+      highlightedTarget = undefined;
       highlightPickRow();
+      postHover(null, null);
       for (const row of pickTabStops) releasePickRow(row);
     }
   }
 
+  function collectStylesheetText() {
+    const chunks = [];
+    try {
+      for (const sheet of document.styleSheets || []) {
+        try {
+          const rules = sheet.cssRules;
+          if (!rules) continue;
+          for (const rule of rules) chunks.push(rule.cssText);
+        } catch {
+          const owner = sheet.ownerNode;
+          if (owner && owner.tagName === 'STYLE' && owner.textContent) chunks.push(owner.textContent);
+        }
+      }
+    } catch {
+      for (const style of document.querySelectorAll('style')) {
+        if (style.textContent) chunks.push(style.textContent);
+      }
+    }
+    return chunks.join('\n');
+  }
+
+  function snapshotDocument(seq, rect) {
+    try {
+      const cloneBody = document.body.cloneNode(true);
+      const liveControls = document.body.querySelectorAll('input, textarea, select');
+      const cloneControls = cloneBody.querySelectorAll('input, textarea, select');
+      const count = Math.min(liveControls.length, cloneControls.length);
+      for (let i = 0; i < count; i++) {
+        const live = liveControls[i];
+        const copy = cloneControls[i];
+        if (live.tagName === 'INPUT') {
+          const kind = (live.type || '').toLowerCase();
+          if (kind === 'checkbox' || kind === 'radio') {
+            if (live.checked) copy.setAttribute('checked', '');
+            else copy.removeAttribute('checked');
+          } else if (kind === 'password') {
+            copy.setAttribute('value', live.value ? '•'.repeat(Math.min(12, live.value.length)) : '');
+          } else if (kind !== 'file') {
+            copy.setAttribute('value', live.value ?? '');
+          }
+        } else if (live.tagName === 'TEXTAREA') {
+          copy.textContent = live.value ?? '';
+        } else if (live.tagName === 'SELECT') {
+          const liveOpts = live.options || [];
+          const copyOpts = copy.options || [];
+          for (let j = 0; j < Math.min(liveOpts.length, copyOpts.length); j++) {
+            if (liveOpts[j].selected) copyOpts[j].setAttribute('selected', '');
+            else copyOpts[j].removeAttribute('selected');
+          }
+        }
+      }
+      for (const stray of cloneBody.querySelectorAll('script, noscript, iframe, object, embed, link[rel="stylesheet"]')) {
+        stray.remove();
+      }
+      for (const marked of cloneBody.querySelectorAll(`[${pickHighlight}]`)) {
+        marked.removeAttribute(pickHighlight);
+      }
+      cloneBody.removeAttribute(pickHighlight);
+      const html = new XMLSerializer().serializeToString(cloneBody);
+      const css = collectStylesheetText();
+      const bodyBg = getComputedStyle(document.body).backgroundColor;
+      const rootBg = getComputedStyle(document.documentElement).backgroundColor;
+      const background = bodyBg && bodyBg !== 'rgba(0, 0, 0, 0)' && bodyBg !== 'transparent'
+        ? bodyBg
+        : rootBg && rootBg !== 'rgba(0, 0, 0, 0)' && rootBg !== 'transparent'
+          ? rootBg
+          : '#ffffff';
+      const width = Math.max(1, Math.round(window.innerWidth || document.documentElement.clientWidth || 800));
+      const height = Math.max(1, Math.round(window.innerHeight || document.documentElement.clientHeight || 600));
+      const scrollX = Math.round(window.scrollX || 0);
+      const scrollY = Math.round(window.scrollY || 0);
+      window.parent.postMessage({ type: 'aisep:captured', seq, html, css, width, height, scrollX, scrollY, background, rect: rect ?? null }, '*');
+    } catch (err) {
+      window.parent.postMessage({ type: 'aisep:captured', seq, error: String(err?.name || 'CAPTURE_FAILED') }, '*');
+    }
+  }
+
   window.addEventListener('message', event => {
-    if (event.source === window.parent && event.data?.type === 'aisep:pick') pickMode(event.data.active === true);
+    if (event.source !== window.parent) return;
+    if (event.data?.type === 'aisep:pick') pickMode(event.data.active === true);
+    if (event.data?.type === 'aisep:capture' && Number.isSafeInteger(event.data.seq)) {
+      snapshotDocument(event.data.seq, event.data.rect);
+    }
   });
-  // The last pointer or focus movement identifies a single record. Events still resolve their own target when picking.
+  // Track pointer and focus across any visible element while keeping record highlights synced.
   window.addEventListener('pointermove', event => {
-    if (picking) highlightPickRow(rowFor(event.target));
+    if (picking) highlightPickTarget(event.target);
   }, true);
   window.addEventListener('pointerout', event => {
-    if (picking && highlightedRow === rowFor(event.target)) highlightPickRow(rowFor(event.relatedTarget));
+    if (!picking) return;
+    if (!event.relatedTarget) {
+      highlightedTarget = undefined;
+      highlightPickRow();
+      postHover(null, null);
+    } else if (highlightedRow === rowFor(event.target)) {
+      highlightPickTarget(event.relatedTarget);
+    }
   }, true);
   window.addEventListener('focusin', event => {
-    if (picking) highlightPickRow(rowFor(event.target));
+    if (picking) highlightPickTarget(event.target);
   }, true);
   window.addEventListener('focusout', event => {
-    if (picking && highlightedRow === rowFor(event.target) && highlightedRow !== rowFor(event.relatedTarget)) highlightPickRow();
+    if (picking && highlightedRow === rowFor(event.target) && highlightedRow !== rowFor(event.relatedTarget)) {
+      if (event.relatedTarget) highlightPickTarget(event.relatedTarget);
+      else {
+        highlightedTarget = undefined;
+        highlightPickRow();
+        postHover(null, null);
+      }
+    }
   }, true);
+  window.addEventListener('scroll', refreshOverlay, true);
+  window.addEventListener('resize', refreshOverlay);
   window.addEventListener('blur', () => {
-    if (picking) highlightPickRow();
+    if (picking) {
+      highlightedTarget = undefined;
+      highlightPickRow();
+      postHover(null, null);
+    }
   });
   function capture(event) {
     if (!picking || (event.type === 'keydown' && !['Enter', ' ', 'Escape'].includes(event.key))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (event.key === 'Escape') {
+      pickMode(false);
+      window.parent.postMessage({ type: 'aisep:picked' }, '*');
+      return;
+    }
     const row = rowFor(event.target);
-    if (!row && event.key !== 'Escape') return;
+    const target = pickTargetFor(event.target) || row;
+    if (!target) return;
+    const uiElement = describeElement(target);
     pickMode(false);
-    const data = event.key === 'Escape' ? {} : { entity: row.dataset.aisepEntity, id: Number(row.dataset.aisepId) };
+    const data = row
+      ? { entity: row.dataset.aisepEntity, id: Number(row.dataset.aisepId), uiElement }
+      : { uiElement };
     window.parent.postMessage({ type: 'aisep:picked', ...data }, '*');
   }
   window.addEventListener('click', capture, true);
   window.addEventListener('keydown', capture, true);
+  // Sandbox frames without allow-forms suppress native form submit events.
+  // Track observed submits per form and synthesize exactly one when blocked.
+  if (typeof document !== 'undefined') {
+    const submitCounts = new WeakMap();
+    const isSubmitControl = el => {
+      if (!el || typeof el !== 'object') return false;
+      const tag = el.tagName;
+      if (tag === 'BUTTON') {
+        const raw = el.getAttribute?.('type');
+        return !raw || /^submit$/i.test(raw) || el.type === 'submit';
+      }
+      if (tag === 'INPUT') {
+        const kind = (el.type || '').toLowerCase();
+        return kind === 'submit' || kind === 'image';
+      }
+      return false;
+    };
+    const isDisabledControl = el => {
+      if (!el || el.disabled) return true;
+      try { return Boolean(el.matches?.(':disabled')); } catch { return false; }
+    };
+    const formOf = el => {
+      if (!el) return null;
+      if (el.form) return el.form;
+      return el.closest?.('form') ?? null;
+    };
+    const findDefaultSubmitter = form => {
+      if (!form?.elements) return null;
+      for (const el of form.elements) {
+        if (isSubmitControl(el)) return el;
+      }
+      return null;
+    };
+    const implicitSubmitType = el => {
+      if (!el || el.tagName !== 'INPUT') return false;
+      const kind = (el.type || 'text').toLowerCase();
+      return ['text', 'search', 'url', 'tel', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'number'].includes(kind);
+    };
+    const countImplicitInputs = form => {
+      if (!form?.elements) return 0;
+      let count = 0;
+      for (const el of form.elements) {
+        if (implicitSubmitType(el) && ['text', 'search', 'url', 'tel', 'email', 'password', 'number'].includes((el.type || 'text').toLowerCase())) {
+          count++;
+        }
+      }
+      return count;
+    };
+    const emitSyntheticSubmit = (form, submitter) => {
+      if (!form?.isConnected || typeof form.dispatchEvent !== 'function') return;
+      if (submitter && isDisabledControl(submitter)) return;
+      const bypassValidation = Boolean(form.noValidate || submitter?.formNoValidate);
+      if (!bypassValidation && typeof form.reportValidity === 'function' && !form.reportValidity()) return;
+      let submitEvent;
+      if (typeof SubmitEvent === 'function') {
+        submitEvent = new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: submitter ?? null });
+      } else {
+        submitEvent = new Event('submit', { bubbles: true, cancelable: true });
+        try { Object.defineProperty(submitEvent, 'submitter', { value: submitter ?? null }); } catch {}
+      }
+      form.dispatchEvent(submitEvent);
+    };
+    const scheduleFallback = (event, form, submitter) => {
+      if (!form || event.defaultPrevented) return;
+      const before = submitCounts.get(form) ?? 0;
+      setTimeout(() => {
+        if (picking || event.defaultPrevented) return;
+        if ((submitCounts.get(form) ?? 0) !== before) return;
+        emitSyntheticSubmit(form, submitter);
+      }, 0);
+    };
+    window.addEventListener('submit', event => {
+      const form = event.target;
+      if (form && typeof form === 'object') {
+        submitCounts.set(form, (submitCounts.get(form) ?? 0) + 1);
+      }
+    }, true);
+    window.addEventListener('click', event => {
+      if (picking || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const control = event.target?.closest?.('button, input');
+      if (!isSubmitControl(control) || isDisabledControl(control)) return;
+      const form = formOf(control);
+      if (!form) return;
+      scheduleFallback(event, form, control);
+    }, true);
+    window.addEventListener('keydown', event => {
+      if (picking || event.key !== 'Enter' || event.isComposing || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = event.target;
+      if (!implicitSubmitType(target) || isDisabledControl(target)) return;
+      const form = formOf(target);
+      if (!form) return;
+      const submitter = findDefaultSubmitter(form);
+      // When a default submitter exists, browsers dispatch a click on it for Enter,
+      // which the click listener above handles once without double-firing.
+      if (!submitter && countImplicitInputs(form) === 1) {
+        scheduleFallback(event, form, null);
+      }
+    }, true);
+  }
   // A DOM token can select a row the page actually read. The query supplies the type.
   const hasRecordId = row => Number.isSafeInteger(row?._id) && row._id > 0;
   function recordFromDom(rows, token) {

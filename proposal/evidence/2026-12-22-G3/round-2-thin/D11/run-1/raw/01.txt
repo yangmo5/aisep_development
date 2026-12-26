@@ -1,0 +1,254 @@
+{
+  "roles": ["exhibitor", "organizer"],
+  "entities": {
+    "application": {
+      "fields": {
+        "companyName": {"type": "text", "required": true},
+        "boothCount": {"type": "integer", "required": true, "min": 1, "max": 5},
+        "amount": {"type": "integer", "required": true},
+        "status": {"type": "enum", "required": true, "values": ["pending", "approved", "rejected"]}
+      }
+    }
+  },
+  "commands": {
+    "submit": {
+      "roles": ["exhibitor"],
+      "input": {
+        "companyName": {"type": "text", "required": true},
+        "boothCount": {"type": "integer", "required": true, "min": 1, "max": 5}
+      },
+      "guard": "input.companyName.length > 0 && rows.application.filter(r => r.status === 'pending' || r.status === 'approved').reduce((n,r) => n + r.boothCount, 0) + input.boothCount <= 10",
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "application",
+          "set": {
+            "companyName": "input.companyName",
+            "boothCount": "input.boothCount",
+            "amount": "input.boothCount * 3000 - (input.boothCount >= 3 ? 1000 : 0)",
+            "status": "'pending'"
+          }
+        }
+      ],
+      "modifies": [
+        "application.companyName",
+        "application.boothCount",
+        "application.amount",
+        "application.status"
+      ],
+      "ensures": [
+        "row.status === 'pending'",
+        "row.amount === row.boothCount * 3000 - (row.boothCount >= 3 ? 1000 : 0)"
+      ]
+    },
+    "approve": {
+      "roles": ["organizer"],
+      "input": {
+        "appId": {"type": "ref(application)", "required": true}
+      },
+      "target": {
+        "entity": "application",
+        "by": "appId"
+      },
+      "guard": "row.status === 'pending'",
+      "effects": [
+        {
+          "op": "update",
+          "entity": "application",
+          "set": {"status": "'approved'"}
+        }
+      ],
+      "modifies": ["application.status"],
+      "ensures": ["row.status === 'approved'"]
+    },
+    "reject": {
+      "roles": ["organizer"],
+      "input": {
+        "appId": {"type": "ref(application)", "required": true}
+      },
+      "target": {
+        "entity": "application",
+        "by": "appId"
+      },
+      "guard": "row.status === 'pending'",
+      "effects": [
+        {
+          "op": "update",
+          "entity": "application",
+          "set": {"status": "'rejected'"}
+        }
+      ],
+      "modifies": ["application.status"],
+      "ensures": ["row.status === 'rejected'"]
+    }
+  },
+  "queries": {
+    "mine": {
+      "roles": ["exhibitor"],
+      "entity": "application",
+      "where": "row._createdBy === actor.id",
+      "fields": ["_id", "companyName", "boothCount", "amount", "status"],
+      "order": [{"field": "_id", "direction": "asc"}]
+    },
+    "all": {
+      "roles": ["organizer"],
+      "entity": "application",
+      "where": "true",
+      "fields": ["_id", "companyName", "boothCount", "amount", "status"],
+      "order": [{"field": "_id", "direction": "asc"}]
+    }
+  },
+  "invariants": {
+    "capacity": {
+      "check": "rows.application.filter(r => r.status === 'pending' || r.status === 'approved').reduce((n,r) => n + r.boothCount, 0) <= 10"
+    },
+    "amountFormula": {
+      "check": "rows.application.every(r => r.amount === r.boothCount * 3000 - (r.boothCount >= 3 ? 1000 : 0))"
+    }
+  },
+  "scenarios": {
+    "flow": {
+      "steps": [
+        {
+          "actor": {"id": "a", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "甲公司", "boothCount": 4},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "b", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "乙公司", "boothCount": 5},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "b", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "丙公司", "boothCount": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "a", "roles": ["exhibitor"]},
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "甲公司", "boothCount": 4, "amount": 11000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "o", "roles": ["organizer"]},
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "甲公司", "boothCount": 4, "amount": 11000, "status": "pending"},
+              {"_id": 2, "companyName": "乙公司", "boothCount": 5, "amount": 14000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "o", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"appId": 1},
+          "expect": {"status": "ok"}
+        },
+        {
+          "actor": {"id": "o", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"appId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "o", "roles": ["organizer"]},
+          "command": "reject",
+          "input": {"appId": 2},
+          "expect": {"status": "ok"}
+        },
+        {
+          "actor": {"id": "o", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"appId": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "b", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "乙公司", "boothCount": 5},
+          "expect": {"status": "ok", "id": 3}
+        },
+        {
+          "actor": {"id": "a", "roles": ["exhibitor"]},
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "甲公司", "boothCount": 4, "amount": 11000, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "o", "roles": ["organizer"]},
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "甲公司", "boothCount": 4, "amount": 11000, "status": "approved"},
+              {"_id": 2, "companyName": "乙公司", "boothCount": 5, "amount": 14000, "status": "rejected"},
+              {"_id": 3, "companyName": "乙公司", "boothCount": 5, "amount": 14000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    "permissions": {
+      "steps": [
+        {
+          "actor": {"id": "o", "roles": ["organizer"]},
+          "command": "submit",
+          "input": {"companyName": "丁公司", "boothCount": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "a", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "甲公司", "boothCount": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "a", "roles": ["exhibitor"]},
+          "command": "approve",
+          "input": {"appId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "b", "roles": ["exhibitor"]},
+          "query": "mine",
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "o", "roles": ["organizer"]},
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "甲公司", "boothCount": 1, "amount": 3000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "a", "roles": ["exhibitor"]},
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "甲公司", "boothCount": 1, "amount": 3000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "gaps": []
+}

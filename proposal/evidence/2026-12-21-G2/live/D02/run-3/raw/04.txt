@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>家庭储物箱物品清单</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">家庭储物箱物品清单</h1></header>
+<main class="stack">
+  <section class="stack-sm">
+    <div class="row">
+      <div class="stack-sm">
+        <label for="name">物品名称</label>
+        <input id="name" name="name">
+      </div>
+      <div class="stack-sm">
+        <label for="boxNo">箱号</label>
+        <input id="boxNo" name="boxNo">
+      </div>
+      <div class="stack-sm">
+        <label for="quantity">件数</label>
+        <input id="quantity" name="quantity" inputmode="numeric">
+      </div>
+      <button type="button" class="primary" id="addBtn">登记物品</button>
+    </div>
+  </section>
+  <p role="status" id="tip"></p>
+  <h2>物品记录</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+const list = $('list'), tip = $('tip')
+const nameInput = $('name'), boxInput = $('boxNo'), qtyInput = $('quantity'), addBtn = $('addBtn')
+
+function reason(e) {
+  const rule = '不满足业务规则，请核对物品信息或当前状态'
+  const map = {
+    ROLE: '无权限，请使用具备权限的成员操作',
+    GUARD: rule,
+    INVARIANT: rule,
+    ENSURES: rule,
+    TYPE: '输入有误，请检查填写内容',
+    TARGET: '目标不可见或不存在，请刷新后重试'
+  }
+  return map[e && e.code] || '操作失败，请重试'
+}
+
+async function run(action, onOk) {
+  try {
+    await action()
+    if (onOk) onOk()
+    tip.textContent = '已完成'
+    await load()
+  } catch (e) {
+    tip.textContent = reason(e) + '。已保留输入'
+  }
+}
+
+addBtn.addEventListener('click', () => run(async () => {
+  const raw = qtyInput.value.trim()
+  const quantity = /^-?\d+$/.test(raw) ? Number(raw) : raw
+  await aisep.command('addItem', {
+    name: nameInput.value,
+    boxNo: boxInput.value,
+    quantity: quantity
+  })
+}, () => {
+  nameInput.value = ''
+  boxInput.value = ''
+  qtyInput.value = ''
+}))
+
+function emptyRow(text) {
+  const li = document.createElement('li')
+  li.className = 'empty'
+  li.textContent = text
+  list.replaceChildren(li)
+}
+
+async function load() {
+  const caps = await aisep.caps()
+  const commands = Array.isArray(caps.commands) ? caps.commands : []
+  const queries = Array.isArray(caps.queries) ? caps.queries : []
+
+  addBtn.disabled = !commands.some(c => c.id === 'addItem')
+
+  if (!queries.some(q => q.id === 'items')) {
+    emptyRow('暂无可查看的物品记录')
+    return
+  }
+
+  let rows = []
+  try {
+    const result = await aisep.query('items', {})
+    rows = Array.isArray(result.rows) ? result.rows : []
+  } catch (e) {
+    tip.textContent = reason(e)
+    emptyRow('无法查看物品记录')
+    return
+  }
+
+  const markCmd = commands.find(c => c.id === 'markTaken')
+
+  if (rows.length === 0) {
+    emptyRow('暂无物品记录')
+    return
+  }
+
+  list.replaceChildren()
+  for (const r of rows) {
+    const li = document.createElement('li')
+    li.dataset.aisepEntity = 'item'
+    li.dataset.aisepId = String(r._id)
+
+    const main = document.createElement('div')
+    main.className = 'item-main'
+
+    const title = document.createElement('div')
+    title.className = 'item-title'
+    title.textContent = r.name
+
+    const meta = document.createElement('div')
+    meta.textContent = '箱号 ' + r.boxNo + ' · ' + r.quantity + ' 件'
+
+    const status = document.createElement('span')
+    status.className = 'tag'
+    status.textContent = r.status === 'taken' ? '已取走' : '存放中'
+
+    main.append(title, meta, status)
+    li.append(main)
+
+    if (markCmd && Array.isArray(markCmd.ids) && markCmd.ids.includes(r._id) && r.status === 'stored') {
+      const actions = document.createElement('div')
+      actions.className = 'item-actions'
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'compact'
+      btn.textContent = '标为已取走'
+      btn.addEventListener('click', () => run(() => aisep.command('markTaken', { itemId: r._id })))
+      actions.append(btn)
+      li.append(actions)
+    }
+
+    list.append(li)
+  }
+}
+
+load()
+</script>
+</body>
+</html>

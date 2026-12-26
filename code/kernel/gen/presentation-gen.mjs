@@ -1,0 +1,272 @@
+// 8-tuple Composable Native Presentation (P) Generator & Surgical Patcher
+// Zero raw HTML/JS authoring by LLMs. Outputs strictly validated JSON Presentation (P)
+// or surgical patches (appPatch, themePatch, ops[], styleOverrides[]), then compiles
+// deterministically via code/kernel/render/index.mjs.
+
+import {
+  PRESENTATION_VERSION,
+  validatePresentation,
+  applyPresentationPatch,
+  deriveFallbackPresentation,
+  verifyChangeStability,
+} from '../dsl/index.mjs';
+import { renderPresentationHtml } from '../render/index.mjs';
+
+const PRESENTATION_AUTHOR_GUIDE = `你负责根据已验证的 rdl-k/1 业务契约与设计线索，生成 8 元组原生展示层 Presentation (P) 的严格 JSON。严禁编写任何 HTML、CSS 或 JavaScript。
+
+返回严格 JSON 对象：
+{
+  "version": "aisep-p/1",
+  "brandTitle": "<应用名称>",
+  "navigation": "single" | "top-tabs" | "sidebar",
+  "theme": {
+    "preset": "clean-saas" | "compact-erp" | "editorial",
+    "accent": "indigo" | "blue" | "emerald" | "slate" | "amber" | "rose",
+    "density": "comfortable" | "compact",
+    "radius": "sharp" | "medium" | "soft"
+  },
+  "homeByRole": { "<roleId>": "<viewId>" },
+  "views": [
+    {
+      "id": "<ascii_view_id>",
+      "title": "<中文页面标题>",
+      "roles": ["<roleId>"],
+      "root": { "id": "<unique_node_id>", "type": "stack", "dir": "v", "gap": "md", "children": [...] }
+    }
+  ]
+}
+
+可用零领域原生原语（全部节点必须带全局唯一 id）：
+- 容器：stack(dir:"v"|"h", gap:"sm"|"md"|"lg", align?:"between"|"center"), grid(cols|ratios[], gap?), tabs(items:[{id,label,content}]), stepper(steps:[{id,label,content}]), card(title?, subtitle?, surface?:"plain"|"subtle"|"elevated", accentEdge?:"none"|"info"|"warning"|"danger"|"success", visibleTo?, headerActions?, children[]), drawer/modal(title, triggerLabel, triggerVariant?, content), repeat(query, layout?:"list"|"grid", cols?, emptyText?, item)
+- 展示：metric(label, query, aggregate?:"count"|"sum"|"avg"|"first", field?, filter?:{field,op,value}, unit?, tone?), table(query, columns:[{field,label,kind?:"text"|"number"|"badge",toneMap?}], rowActions?, rowToneWhen?, emptyText?), tree(query, parentField?, labelField?, metaField?, selectCommand?), workflow(label, entity, query, field, states:[{id,label,tone}]), diff(beforeField, afterField, beforeLabel?, afterLabel?), progress(label, query, field, max?, unit?, tone?), chart(title, kind:"bar"|"line"|"donut", query, xField, yField), callout(title, body, tone?), text(field?|text?, role?:"title"|"body"|"muted"|"display"|"code", mono?, align?), badge(field, toneMap?)
+- 交互：form(command, submitLabel?, layout?:"vertical"|"inline", fields?:[{name,label,widget:"text"|"textarea"|"number"|"select"|"checkbox"|"datetime-local",required?,placeholder?,options?}]), checkbox(command, field?, label?, labelField?, args?), button(label, command, variant?:"primary"|"secondary"|"danger"|"ghost", size?:"sm"|"lg", args?)
+
+硬性规则：
+1. 静态绑定 β_P：所有 query、command、roles、visibleTo 必须精确取自输入 contract；table.columns[].field、metric.field、chart.xField/yField 必须在对应 query.fields 中；form.fields[].name 必须在对应 command.input 中。
+2. 同业务页面所有角色共享同一棵 view 树（由运行时按权限自动裁剪不可用控件），切勿为每个角色复制页面。
+3. 多实体/多模块系统使用 navigation:"sidebar" 与多个 views；单主题简洁系统使用 navigation:"single"。
+4. 只返回严格 JSON，不要解释文字。`;
+
+const PRESENTATION_PATCH_GUIDE = `你是 AISEP 原生展示层 Presentation (P) 的局部修订器。根据用户的样式/布局要求、可选的「已点选元素 selectedTarget」与当前 Presentation (P)，输出最小局部补丁 JSON（严禁重写整棵树，绝不修改业务规则绑定）：
+
+{
+  "summary": "<一句话说明本次外观或布局调整>",
+  "appPatch"?: { "navigation"?: "single"|"top-tabs"|"sidebar", "brandTitle"?: "<应用名>" },
+  "themePatch"?: { "preset"?: "clean-saas"|"compact-erp"|"editorial", "accent"?: "indigo"|"blue"|"emerald"|"slate"|"amber"|"rose", "density"?: "comfortable"|"compact", "radius"?: "sharp"|"medium"|"soft" },
+  "ops"?: [
+    { "op": "update", "id": "<nodeId>", "set": { ... } },
+    { "op": "reorder", "parentId": "<容器 id>", "order": ["<childId1>", "<childId2>"] },
+    { "op": "move", "id": "<nodeId>", "toParentId": "<目标容器 id>", "slot"?: "children"|"headerActions"|"rowActions", "index"?: 0 }
+  ],
+  "styleOverrides"?: [
+    {
+      "target": "<精确寻址：app::shell | app::sidebar | app::brand | app::nav.<viewId> | view.<viewId>::title | <nodeId>::<part>>",
+      "targetLabel": "<人可读目标名>",
+      "semanticAnchor"?: { "query"?: "<queryId>", "field"?: "<field>", "filterKey"?: "<key>", "command"?: "<cmdId>", "part"?: "<part>" },
+      "style": {
+        "color"?: "accent"|"ink"|"muted"|"indigo"|"blue"|"emerald"|"amber"|"rose"|"purple"|"slate"|"white"|"#RRGGBB",
+        "bg"?: "transparent"|"surface"|"subtle"|"dark"|"accent-soft"|"info-soft"|"success-soft"|"warning-soft"|"danger-soft"|"#RRGGBB",
+        "fontSize"?: "xs"|"sm"|"md"|"lg"|"xl"|"2xl"|"3xl",
+        "fontWeight"?: "normal"|"medium"|"semibold"|"bold",
+        "fontFamily"?: "sans"|"mono",
+        "align"?: "left"|"center"|"right",
+        "italic"?: true|false,
+        "underline"?: true|false,
+        "borderColor"?: "accent"|"indigo"|"blue"|"emerald"|"amber"|"rose"|"slate"|"#RRGGBB",
+        "accentEdge"?: "none"|"info"|"warning"|"danger"|"success",
+        "radius"?: "sharp"|"medium"|"soft"|"pill",
+        "width"?: "narrow"|"normal"|"wide"
+      }
+    }
+  ]
+}
+
+关键规则：
+1. 若传入 selectedTarget，样式改动必须写入 styleOverrides 并将 target 精确设为 selectedTarget.target。
+2. 绝不改动任何 query/command 绑定，只返回严格 JSON。`;
+
+function parseJsonObject(raw) {
+  if (raw && typeof raw === 'object') return raw;
+  const text = String(raw ?? '').trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/iu.exec(text);
+  const candidate = fenced ? fenced[1].trim() : text;
+  const start = candidate.indexOf('{');
+  const end = candidate.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('JSON_NOT_FOUND');
+  return JSON.parse(candidate.slice(start, end + 1));
+}
+
+function slimContractForPresentation(contract) {
+  return {
+    roles: contract.roles || [],
+    entities: contract.entities || [],
+    queries: (contract.queries || []).map((q) => ({
+      id: q.id,
+      roles: q.roles,
+      entity: q.entity,
+      fields: q.fields,
+      ...(q.input?.length ? { input: q.input } : {}),
+    })),
+    commands: (contract.commands || []).map((c) => ({
+      id: c.id,
+      roles: c.roles,
+      ...(c.target ? { target: c.target } : {}),
+      input: c.input || [],
+    })),
+  };
+}
+
+function preserveOverrides(nextPresentation, previousPresentation) {
+  const prevOverrides = Array.isArray(previousPresentation?.overrides) ? previousPresentation.overrides : [];
+  if (!prevOverrides.length) return nextPresentation;
+  const next = structuredClone(nextPresentation);
+  const merged = new Map();
+  for (const ovr of prevOverrides) merged.set(ovr.target, ovr);
+  for (const ovr of Array.isArray(next.overrides) ? next.overrides : []) merged.set(ovr.target, ovr);
+  next.overrides = [...merged.values()];
+  return next;
+}
+
+/**
+ * Generates or surgically patches an 8-tuple Native Presentation (P), validates beta_P bindings
+ * and change stability, and compiles deterministic self-contained HTML via renderPresentationHtml.
+ */
+export async function generateNativePresentation({
+  ask,
+  contract,
+  labels = {},
+  design = {},
+  previous = null,
+  request = '',
+  cosmetic = false,
+  selectedTarget = null,
+  lang = 'zh-CN',
+}) {
+  const prevP = previous?.presentation || (previous?.contract ? deriveFallbackPresentation(previous.contract, previous.labels, previous.design) : null);
+
+  // Path A: Cosmetic / Style / Layout surgical patch on existing Presentation (P)
+  if ((cosmetic || selectedTarget) && prevP && typeof ask === 'function' && request) {
+    let attempts = 0;
+    let lastErrors = null;
+    for (let retry = 0; retry < 2; retry++) {
+      attempts++;
+      try {
+        const raw = await ask('ui', PRESENTATION_PATCH_GUIDE, {
+          request,
+          ...(selectedTarget ? { selectedTarget } : {}),
+          ...(prevP.overrides?.length ? { existingOverrides: prevP.overrides } : {}),
+          currentPresentation: prevP,
+          ...(lastErrors ? { failure: lastErrors } : {}),
+        }, retry, { effort: 'off', responseFormat: 'json_object' });
+        const patch = parseJsonObject(raw);
+        const { presentation: candidate, applied, overrideCount } = applyPresentationPatch(prevP, patch, {
+          userPrompt: request,
+          selectedTarget,
+        });
+        const check = validatePresentation(contract, candidate);
+        if (check.ok) {
+          const html = renderPresentationHtml({ contract, presentation: candidate, labels, lang });
+          return {
+            presentation: candidate,
+            html,
+            title: candidate.brandTitle || candidate.views?.[0]?.title,
+            attempts,
+            mode: 'patch',
+            patchSummary: patch.summary || '',
+            applied,
+            overrideCount,
+          };
+        }
+        lastErrors = check.errors;
+      } catch (err) {
+        lastErrors = [{ code: 'PATCH_PARSE_ERROR', detail: String(err?.code || err) }];
+      }
+    }
+    // Safe fallback: preserve previous valid Presentation without losing overrides
+    const html = renderPresentationHtml({ contract, presentation: prevP, labels, lang });
+    return {
+      presentation: prevP,
+      html,
+      title: prevP.brandTitle || prevP.views?.[0]?.title,
+      attempts,
+      mode: 'patch-fallback',
+    };
+  }
+
+  // Path B: Full 8-tuple Presentation (P) authoring (initial build or business rule evolution)
+  let presentation = null;
+  let attempts = 0;
+  let lastErrors = null;
+
+  if (typeof ask === 'function') {
+    for (let retry = 0; retry < 2; retry++) {
+      attempts++;
+      try {
+        const raw = await ask('ui', PRESENTATION_AUTHOR_GUIDE, {
+          contract: slimContractForPresentation(contract),
+          ...(labels && Object.keys(labels).length ? { labels } : {}),
+          ...(design && Object.keys(design).length ? { design } : {}),
+          ...(request ? { request } : {}),
+          ...(prevP ? { previousPresentation: prevP } : {}),
+          ...(lastErrors ? { failure: lastErrors } : {}),
+        }, retry, { effort: 'low', responseFormat: 'json_object' });
+        const parsed = parseJsonObject(raw);
+        if (!parsed.version) parsed.version = PRESENTATION_VERSION;
+        const withOverrides = preserveOverrides(parsed, prevP);
+        const check = validatePresentation(contract, withOverrides);
+        if (check.ok) {
+          presentation = withOverrides;
+          break;
+        }
+        lastErrors = check.errors;
+      } catch (err) {
+        lastErrors = [{ code: 'PRESENTATION_PARSE_ERROR', detail: String(err?.code || err) }];
+      }
+    }
+  }
+
+  let mode = 'native';
+  if (!presentation) {
+    presentation = preserveOverrides(deriveFallbackPresentation(contract, labels, design), prevP);
+    mode = 'fallback';
+  }
+
+  let stabilityReceipt = null;
+  if (previous?.contract && prevP) {
+    // Infer changed entities so untouched modules/views are audited as Frozen
+    const changedEntities = [];
+    for (const ent of contract.entities || []) {
+      const oldEnt = (previous.contract.entities || []).find((e) => e.id === ent.id);
+      if (!oldEnt || JSON.stringify(oldEnt) !== JSON.stringify(ent)) changedEntities.push(ent.id);
+    }
+    for (const cmd of contract.commands || []) {
+      const oldCmd = (previous.contract.commands || []).find((c) => c.id === cmd.id);
+      if (!oldCmd || JSON.stringify(oldCmd) !== JSON.stringify(cmd)) {
+        if (cmd.target?.entity) changedEntities.push(cmd.target.entity);
+        for (const eff of cmd.effects || []) if (eff?.entity) changedEntities.push(eff.entity);
+      }
+    }
+    const unlockedEntities = [...new Set(changedEntities)];
+    stabilityReceipt = verifyChangeStability({
+      beforeContract: previous.contract,
+      afterContract: contract,
+      beforePresentation: prevP,
+      afterPresentation: presentation,
+      scopeConfig: {
+        entities: unlockedEntities.length ? unlockedEntities : (contract.entities || []).map((e) => e.id),
+        allowShellChange: true,
+      },
+      replayControls: true,
+    });
+  }
+
+  const html = renderPresentationHtml({ contract, presentation, labels, lang });
+  return {
+    presentation,
+    html,
+    title: presentation.brandTitle || presentation.views?.[0]?.title,
+    attempts,
+    mode,
+    ...(stabilityReceipt ? { stabilityReceipt } : {}),
+  };
+}

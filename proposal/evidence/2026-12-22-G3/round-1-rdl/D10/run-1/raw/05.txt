@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>音乐教室预约</title>
+<style>
+.field { display:flex; flex-direction:column; gap:.25rem; }
+.row input { flex:1 1 0; min-width:0; }
+.slot { font-variant-numeric: tabular-nums; }
+</style></head>
+<body>
+<header class="app"><h1 class="brand">音乐教室预约</h1></header>
+<main class="stack">
+<section class="stack-sm">
+  <div class="row">
+    <div class="field"><label for="date">使用日期</label><input id="date" name="date" placeholder="2027-05-01"></div>
+    <div class="field"><label for="start">开始整点</label><input id="start" name="start" type="number" min="8" max="22"></div>
+    <div class="field"><label for="end">结束整点</label><input id="end" name="end" type="number" min="8" max="22"></div>
+  </div>
+  <div class="toolbar"><button type="button" class="primary" id="reserve">提交预约</button></div>
+</section>
+<p role="status" id="tip"></p>
+<h2>排期记录</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const date=$('date'),start=$('start'),end=$('end'),tip=$('tip'),list=$('list'),reserveBtn=$('reserve');
+const RULES='不满足业务规则，请核对时段与预约条件';
+const REASON={ROLE:'无权限，请切换身份后再试',GUARD:RULES,INVARIANT:RULES,ENSURES:RULES,TYPE:'输入有误，请检查日期与整点填写',TARGET:'目标不可见或不存在，已刷新列表'};
+function num(v){return v.trim()===''?'':Number(v)}
+async function run(action,keepInput){
+ try{
+  await action();
+  tip.textContent='已完成';
+ }catch(e){
+  tip.textContent=(REASON[e.code]||'操作失败，请重试')+'；已保留输入，可修改后重新提交。';
+  if(e.code==='TARGET'){load();}
+  return;
+ }
+ if(!keepInput){}
+ await load();
+}
+reserveBtn.addEventListener('click',()=>run(()=>aisep.command('reserve',{date:date.value,start:num(start.value),end:num(end.value)})));
+async function load(){
+ const caps=await aisep.caps();
+ const cmds=caps.commands||[];
+ reserveBtn.disabled=!cmds.some(c=>c.id==='reserve');
+ const {rows}=await aisep.query('bookings',{});
+ const cancelCmd=cmds.find(c=>c.id==='cancel');
+ const ids=cancelCmd&&Array.isArray(cancelCmd.ids)?cancelCmd.ids:[];
+ list.replaceChildren();
+ if(!rows.length){const li=document.createElement('li');li.className='empty';li.textContent='暂无排期记录';list.append(li);return;}
+ for(const r of rows){
+  const li=document.createElement('li');
+  li.dataset.aisepEntity='booking';li.dataset.aisepId=String(r._id);
+  const main=document.createElement('div');main.className='item-main';
+  const title=document.createElement('span');title.className='item-title slot';
+  title.textContent=r.date+' '+r.start+':00–'+r.end+':00';
+  const stu=document.createElement('span');stu.textContent='学员 '+r.student;
+  const st=document.createElement('span');st.className='tag';
+  st.textContent=r.status==='booked'?'已预约':(r.status==='cancelled'?'已取消':String(r.status));
+  main.append(title,stu,st);
+  li.append(main);
+  if(ids.includes(r._id)){
+   const actions=document.createElement('div');actions.className='item-actions';
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='取消预约';
+   b.addEventListener('click',()=>run(()=>aisep.command('cancel',{bookingId:r._id})));
+   actions.append(b);li.append(actions);
+  }
+  list.append(li);
+ }
+}
+load();
+</script></body></html>

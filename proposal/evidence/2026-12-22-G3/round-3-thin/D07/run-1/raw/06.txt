@@ -1,0 +1,451 @@
+{
+  "actors": {
+    "c1": {"roles": ["customer"]},
+    "c2": {"roles": ["customer"]},
+    "m1": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "id": "new_price_99_pickup",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "createOrder",
+          "input": {"name": "小蛋糕", "originalPrice": 99, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "小蛋糕",
+                "originalPrice": 99,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 99,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "new_price_100_pickup",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "createOrder",
+          "input": {"name": "满减蛋糕", "originalPrice": 100, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "满减蛋糕",
+                "originalPrice": 100,
+                "pickupMethod": "pickup",
+                "discount": 30,
+                "deliveryFee": 0,
+                "paidAmount": 70,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "new_price_1_delivery",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "createOrder",
+          "input": {"name": "棒棒糖", "originalPrice": 1, "pickupMethod": "delivery"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "棒棒糖",
+                "originalPrice": 1,
+                "pickupMethod": "delivery",
+                "discount": 0,
+                "deliveryFee": 10,
+                "paidAmount": 11,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "void_own_order_and_repeat_void",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "createOrder",
+          "input": {"name": "外送蛋糕", "originalPrice": 100, "pickupMethod": "delivery"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "外送蛋糕",
+                "originalPrice": 100,
+                "pickupMethod": "delivery",
+                "discount": 30,
+                "deliveryFee": 10,
+                "paidAmount": 80,
+                "status": "active"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "c1",
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "外送蛋糕",
+                "originalPrice": 100,
+                "pickupMethod": "delivery",
+                "discount": 30,
+                "deliveryFee": 10,
+                "paidAmount": 0,
+                "status": "voided"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "c1",
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "外送蛋糕",
+                "originalPrice": 100,
+                "pickupMethod": "delivery",
+                "discount": 30,
+                "deliveryFee": 10,
+                "paidAmount": 0,
+                "status": "voided"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "create_empty_name_guard",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "createOrder",
+          "input": {"name": "", "originalPrice": 50, "pickupMethod": "pickup"},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "create_missing_name_type",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "createOrder",
+          "input": {"originalPrice": 50, "pickupMethod": "pickup"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "create_zero_price_type",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "createOrder",
+          "input": {"name": "零元蛋糕", "originalPrice": 0, "pickupMethod": "pickup"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "create_invalid_pickup_type",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "createOrder",
+          "input": {"name": "快递蛋糕", "originalPrice": 50, "pickupMethod": "express"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "manager_cannot_create",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "m1",
+          "command": "createOrder",
+          "input": {"name": "店长下单", "originalPrice": 50, "pickupMethod": "pickup"},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "m1",
+          "query": "all",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "visibility_and_cross_customer_void",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "createOrder",
+          "input": {"name": "顾客一的蛋糕", "originalPrice": 50, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "顾客一的蛋糕",
+                "originalPrice": 50,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 50,
+                "status": "active"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "c2",
+          "query": "mine",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "m1",
+          "query": "all",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "顾客一的蛋糕",
+                "originalPrice": 50,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 50,
+                "status": "active"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "c2",
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "顾客一的蛋糕",
+                "originalPrice": 50,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 50,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "manager_cannot_void",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "createOrder",
+          "input": {"name": "待作废蛋糕", "originalPrice": 50, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "待作废蛋糕",
+                "originalPrice": 50,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 50,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "customer_cannot_all",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "createOrder",
+          "input": {"name": "查询权限蛋糕", "originalPrice": 50, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "all",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "m1",
+          "query": "all",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "查询权限蛋糕",
+                "originalPrice": 50,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 50,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "old_order_not_recalculated",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "order": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-12-31T00:00:00.000Z",
+            "_createdBy": "c1",
+            "name": "旧规则外送蛋糕",
+            "originalPrice": 100,
+            "pickupMethod": "delivery",
+            "discount": 20,
+            "deliveryFee": 8,
+            "paidAmount": 88,
+            "status": "active"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": "c1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "name": "旧规则外送蛋糕",
+                "originalPrice": 100,
+                "pickupMethod": "delivery",
+                "discount": 20,
+                "deliveryFee": 8,
+                "paidAmount": 88,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

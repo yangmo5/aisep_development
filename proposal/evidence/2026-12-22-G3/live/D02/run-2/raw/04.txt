@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>家庭储物箱物品清单</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">家庭储物箱物品清单</h1></header>
+<main class="stack">
+<section class="stack-sm" data-aisep-command="registerItem">
+<h2>登记物品</h2>
+<div class="row">
+<div class="stack-sm">
+<label for="name">物品名称</label>
+<input id="name" name="name" data-aisep-input="name" type="text">
+</div>
+<div class="stack-sm">
+<label for="boxNo">箱号</label>
+<input id="boxNo" name="boxNo" data-aisep-input="boxNo" type="text">
+</div>
+<div class="stack-sm">
+<label for="quantity">件数</label>
+<input id="quantity" name="quantity" data-aisep-input="quantity" type="number" min="1" step="1" inputmode="numeric">
+</div>
+<div class="stack-sm">
+<label>&nbsp;</label>
+<button type="button" class="primary" id="registerBtn">登记物品</button>
+</div>
+</div>
+</section>
+<p role="status" id="tip"></p>
+<section class="stack-sm">
+<h2>物品清单</h2>
+<ul class="list" id="list"></ul>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+const nameInput = $('name'), boxInput = $('boxNo'), quantityInput = $('quantity')
+const registerBtn = $('registerBtn'), tip = $('tip'), list = $('list')
+
+const STATUS_LABELS = { stored: '存放中', taken: '已取走' }
+
+function reasonText(code) {
+  if (code === 'ROLE') return '无权限操作，请确认当前身份后重试'
+  if (code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') return '不满足业务规则，请核对填写内容和物品状态'
+  if (code === 'TYPE') return '输入有误，请修改后重试'
+  if (code === 'TARGET') return '目标不可见或不存在，请刷新后重试'
+  return '操作失败，请重试'
+}
+
+async function run(action) {
+  try {
+    await action()
+    tip.textContent = '已完成'
+    await load()
+    return true
+  } catch (e) {
+    tip.textContent = reasonText(e.code) + '。已保留填写内容'
+    return false
+  }
+}
+
+registerBtn.addEventListener('click', async () => {
+  const payload = {
+    name: nameInput.value,
+    boxNo: boxInput.value,
+    quantity: quantityInput.value === '' ? null : Number(quantityInput.value)
+  }
+  const ok = await run(() => aisep.command('registerItem', payload))
+  if (ok) {
+    nameInput.value = ''
+    boxInput.value = ''
+    quantityInput.value = ''
+  }
+})
+
+function showEmpty(text) {
+  const li = document.createElement('li')
+  li.className = 'empty'
+  li.textContent = text
+  list.replaceChildren(li)
+}
+
+function renderRows(rows, markCmd) {
+  if (!rows || rows.length === 0) {
+    showEmpty('还没有登记物品')
+    return
+  }
+  list.replaceChildren()
+  for (const r of rows) {
+    const li = document.createElement('li')
+    li.dataset.aisepEntity = 'item'
+    li.dataset.aisepId = String(r._id)
+
+    const main = document.createElement('div')
+    main.className = 'item-main'
+
+    const title = document.createElement('span')
+    title.className = 'item-title'
+    title.textContent = r.name
+    main.append(title)
+
+    const box = document.createElement('span')
+    box.textContent = '箱号：' + r.boxNo
+    main.append(box)
+
+    const qty = document.createElement('span')
+    qty.textContent = '件数：' + r.quantity
+    main.append(qty)
+
+    const status = document.createElement('span')
+    status.className = 'tag'
+    status.textContent = STATUS_LABELS[r.status] || r.status
+    main.append(status)
+
+    li.append(main)
+
+    const canTake = markCmd && Array.isArray(markCmd.ids) && markCmd.ids.includes(r._id)
+    if (canTake) {
+      const actions = document.createElement('div')
+      actions.className = 'item-actions'
+      actions.dataset.aisepCommand = 'markTaken'
+
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'compact'
+      btn.textContent = '标记已取走'
+      btn.addEventListener('click', () => {
+        run(() => aisep.command('markTaken', { itemId: r._id }))
+      })
+      actions.append(btn)
+      li.append(actions)
+    }
+
+    list.append(li)
+  }
+}
+
+async function load() {
+  try {
+    const caps = await aisep.caps()
+    const commands = caps.commands || []
+    const queries = caps.queries || []
+
+    const registerCmd = commands.find(c => c.id === 'registerItem')
+    registerBtn.disabled = !registerCmd
+
+    if (!queries.some(q => q.id === 'items')) {
+      showEmpty('当前没有可查看的物品清单')
+      return
+    }
+
+    const markCmd = commands.find(c => c.id === 'markTaken')
+    const { rows } = await aisep.query('items', {})
+    renderRows(rows, markCmd)
+  } catch (e) {
+    showEmpty('清单加载失败，请刷新重试')
+  }
+}
+
+load()
+</script>
+</body>
+</html>

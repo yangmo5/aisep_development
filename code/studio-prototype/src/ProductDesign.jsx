@@ -166,12 +166,14 @@ const layoutMessages = new Map([
   ['调整覆盖元素的位置或层叠顺序，给控件留出可点击区域。', 'Move or reorder overlapping elements so the control can be clicked.'],
   ['扩大控件实际可点击的区域。', 'Increase the clickable area of the control.'],
 ])
-function measurementText(text, t) {
+export function measurementText(text, t) {
+  if (typeof text !== 'string') return ''
   const [prefix = ''] = text.match(/^\d+×\d+\s+/u) ?? []
   const rest = text.slice(prefix.length)
   return prefix + t(rest, layoutMessages.get(rest) ?? rest)
 }
-function findingText(text, t) {
+export function findingText(text, t) {
+  if (typeof text !== 'string') return ''
   const names = {
     'page-horizontal-overflow': t('页面横向溢出', 'Horizontal overflow'),
     'control-clipped': t('控件被裁切', 'Clipped control'),

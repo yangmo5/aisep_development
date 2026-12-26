@@ -1,0 +1,1105 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "做个展会标准展位认购与审批系统：角色有展商和主办方。全场总共只有 10 个展位。展商提交展位申请，填写企业名称和展位个数（整数，1 到 5 个，企业名称不能为空）。系统自动计算应付金额：每个展位 3000 元，单笔申请满 3 个展位总价立减 1000 元，不满 3 个不减。提交时，全场所有待审核与已批准申请的展位个数总和加上本次展位个数不能超过 10 个，超过则拒绝；提交成功后状态为待审核。主办方对待审核申请可批准（状态变为已批准）或驳回（状态变为已驳回，该申请占用的展位名额立即释放），已批准或已驳回的不能再审批。展商只能看到自己提交的申请，主办方能看到全部申请但不能提交申请。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "submit_one_booth",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "Alpha",
+            "booths": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "Alpha",
+                "booths": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_two_booths_no_discount",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "ex2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "Beta",
+            "booths": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "ex2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "Beta",
+                "booths": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_three_booths_discount",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "ex3",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "Gamma",
+            "booths": 3
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "ex3",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "Gamma",
+                "booths": 3,
+                "amount": 8000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_five_booths_discount",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "ex4",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "Delta",
+            "booths": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "ex4",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "Delta",
+                "booths": 5,
+                "amount": 14000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalid_booths_bounds",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "Epsilon",
+            "booths": 0
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitApplication"
+          }
+        },
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "Epsilon",
+            "booths": 6
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitApplication"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "empty_company_name_rejected",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "",
+            "booths": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitApplication"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "capacity_full_reject",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "CapA",
+            "booths": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "ex2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "CapB",
+            "booths": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "ex3",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "CapC",
+            "booths": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitApplication"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "CapA",
+                "booths": 5,
+                "amount": 14000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rejected_releases_capacity_and_no_reapprove",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "RelA",
+            "booths": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "ex2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "RelB",
+            "booths": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "rejectApplication",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "RelA",
+                "booths": 5,
+                "amount": 14000,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "RelA",
+                "booths": 5,
+                "amount": 14000,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "ex3",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "RelC",
+            "booths": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 3,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 3,
+                "companyName": "RelC",
+                "booths": 5,
+                "amount": 14000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approveApplication",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approveApplication"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "RelA",
+                "booths": 5,
+                "amount": 14000,
+                "status": "rejected"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve_status_and_no_reapprove",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "Appr",
+            "booths": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approveApplication",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "Appr",
+                "booths": 2,
+                "amount": 6000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "Appr",
+                "booths": 2,
+                "amount": 6000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approveApplication",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approveApplication"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "rejectApplication",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "rejectApplication"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "Appr",
+                "booths": 2,
+                "amount": 6000,
+                "status": "approved"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approved_occupies_capacity",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "OccA",
+            "booths": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approveApplication",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "ex2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "OccB",
+            "booths": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "ex3",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "OccC",
+            "booths": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitApplication"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "OccA",
+                "booths": 5,
+                "amount": 14000,
+                "status": "approved"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "role_denials",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "ex1",
+            "companyName": "RoleA",
+            "booths": 2,
+            "amount": 6000,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "submitApplication",
+          "input": {
+            "companyName": "OrgTry",
+            "booths": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitApplication"
+          }
+        },
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "approveApplication",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approveApplication"
+          }
+        },
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "rejectApplication",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "rejectApplication"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "RoleA",
+                "booths": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "target_missing",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approveApplication",
+          "input": {
+            "applicationId": 999
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "approveApplication"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "rejectApplication",
+          "input": {
+            "applicationId": 999
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "rejectApplication"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "visibility_same_record",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "ex1",
+            "companyName": "VisA",
+            "booths": 3,
+            "amount": 8000,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "VisA",
+                "booths": 3,
+                "amount": 8000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "ex1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "VisA",
+                "booths": 3,
+                "amount": 8000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "ex2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "ex2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "VisA",
+                "booths": 3,
+                "amount": 8000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "VisA",
+                "booths": 3,
+                "amount": 8000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>展位认购与审批</title></head><body>
+<header class="app"><h1 class="brand">展位认购与审批</h1></header>
+<main class="stack">
+<section class="stack-sm" id="form" hidden>
+<label for="companyName">企业名称</label>
+<input id="companyName" name="companyName" type="text">
+<label for="booths">展位个数</label>
+<input id="booths" name="booths" type="number">
+<div class="row"><button type="button" class="primary" id="submit">提交申请</button></div>
+</section>
+<p role="status" id="tip"></p>
+<h2>申请记录</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>暂无申请记录</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),form=$('form'),company=$('companyName'),booths=$('booths'),tip=$('tip'),list=$('list'),empty=$('empty');
+const statusText={pending:'待审核',approved:'已批准',rejected:'已驳回'};
+const reason={ROLE:'无权限，请切换身份',GUARD:'不满足业务规则，请核对条件',INVARIANT:'不满足业务规则，请核对条件',ENSURES:'不满足业务规则，请核对条件',TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'};
+async function refresh(){
+ const caps=await aisep.caps(),commands=caps.commands||[],queries=caps.queries||[];
+ form.hidden=!commands.some(c=>c.id==='submitApplication');
+ list.replaceChildren();
+ let rows=[];
+ if(queries.some(q=>q.id==='applications')){rows=(await aisep.query('applications',{})).rows||[]}
+ empty.hidden=rows.length>0;
+ for(const r of rows){
+  const li=document.createElement('li');li.dataset.aisepEntity='application';li.dataset.aisepId=String(r._id);
+  const main=document.createElement('div');main.className='item-main';
+  const title=document.createElement('div');title.className='item-title';title.textContent=r.companyName;
+  const meta=document.createElement('div');meta.textContent='展位 '+r.booths+' 个 · 应付 '+r.amount+' 元';
+  const tag=document.createElement('span');tag.className='tag';tag.textContent=statusText[r.status]||r.status;
+  main.append(title,meta,tag);
+  const actions=document.createElement('div');actions.className='item-actions';
+  const approve=commands.find(c=>c.id==='approveApplication');
+  if(approve&&Array.isArray(approve.ids)&&approve.ids.includes(r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='批准';
+   b.addEventListener('click',()=>run(()=>aisep.command('approveApplication',{applicationId:r._id})));
+   actions.append(b);
+  }
+  const reject=commands.find(c=>c.id==='rejectApplication');
+  if(reject&&Array.isArray(reject.ids)&&reject.ids.includes(r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='驳回';
+   b.addEventListener('click',()=>run(()=>aisep.command('rejectApplication',{applicationId:r._id})));
+   actions.append(b);
+  }
+  li.append(main,actions);list.append(li);
+ }
+}
+async function run(action){
+ try{await action();tip.textContent='已完成'}catch(e){
+  tip.textContent=(reason[e.code]||'操作失败，请重试')+'。已保留输入';return;
+ }
+ try{await refresh()}catch(e){tip.textContent='刷新失败，请稍后重试'}
+}
+$('submit').addEventListener('click',()=>run(async()=>{
+ const n=booths.value===''?null:Number(booths.value);
+ await aisep.command('submitApplication',{companyName:company.value,booths:n});
+ company.value='';booths.value='';
+}));
+refresh().catch(()=>tip.textContent='加载失败，请刷新页面');
+</script></body></html>

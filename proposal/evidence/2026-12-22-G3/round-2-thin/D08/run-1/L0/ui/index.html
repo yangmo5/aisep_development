@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>会员积分与礼品兑换台账</title></head><body>
+<header class="app"><h1 class="brand">会员积分与礼品兑换台账</h1></header>
+<main class="stack">
+<section class="stack-sm" id="consForm" hidden>
+<h2>登记消费单</h2>
+<div class="stack-sm">
+<label for="drinkName">饮品名称</label>
+<input id="drinkName" name="drinkName">
+<label for="amount">消费金额（元）</label>
+<input id="amount" name="amount" type="number" min="1">
+<button type="button" class="primary" id="doCons">提交消费单</button>
+</div>
+</section>
+<section class="stack-sm" id="redForm" hidden>
+<h2>提交兑换单</h2>
+<div class="stack-sm">
+<label for="giftName">礼品名称</label>
+<input id="giftName" name="giftName">
+<label for="pointsSpent">消耗积分</label>
+<input id="pointsSpent" name="pointsSpent" type="number" min="1">
+<button type="button" class="primary" id="doRed">提交兑换单</button>
+</div>
+</section>
+<p role="status" id="tip"></p>
+<p id="balance" hidden></p>
+<h2>消费单</h2>
+<ul class="list" id="consList"></ul>
+<h2>兑换单</h2>
+<ul class="list" id="redList"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),tip=$('tip'),consList=$('consList'),redList=$('redList'),balance=$('balance')
+const reason={ROLE:'无权限，请切换身份',GUARD:'不满足业务规则，请核对条件',INVARIANT:'不满足业务规则，请核对条件',ENSURES:'不满足业务规则，请核对条件',TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'}
+let caps={commands:[],queries:[]}
+function num(el){const v=el.value.trim();return v===''?'':Number(v)}
+async function run(action,reset){
+ try{await action();tip.textContent='已完成';if(reset)reset()}
+ catch(e){tip.textContent=(reason[e.code]||'操作失败，请重试')+'。已保留输入';return}
+ await load()
+}
+$('doCons').addEventListener('click',()=>run(()=>aisep.command('registerConsumption',{drinkName:$('drinkName').value,amount:num($('amount'))}),()=>{ $('drinkName').value='';$('amount').value='' }))
+$('doRed').addEventListener('click',()=>run(()=>aisep.command('submitRedemption',{giftName:$('giftName').value,pointsSpent:num($('pointsSpent'))}),()=>{ $('giftName').value='';$('pointsSpent').value='' }))
+function row(entity,r,title,detail,extra){
+ const li=document.createElement('li');li.dataset.aisepEntity=entity;li.dataset.aisepId=String(r._id)
+ const main=document.createElement('div');main.className='item-main'
+ const t=document.createElement('span');t.className='item-title';t.textContent=title;main.append(t)
+ const d=document.createElement('span');d.textContent=detail;main.append(d)
+ if(extra){const s=document.createElement('span');s.className='tag';s.textContent=extra;main.append(s)}
+ li.append(main);return li
+}
+async function load(){
+ caps=await aisep.caps()
+ const qids=(caps.queries||[]).map(q=>q.id),cids=(caps.commands||[]).map(c=>c.id)
+ $('consForm').hidden=!cids.includes('registerConsumption')
+ $('redForm').hidden=!cids.includes('submitRedemption')
+ const manager=qids.includes('allConsumptions')
+ let cons=[],red=[],own=false
+ if(qids.includes('myConsumptions')){cons=(await aisep.query('myConsumptions',{})).rows;own=true}
+ if(qids.includes('allConsumptions'))cons=(await aisep.query('allConsumptions',{})).rows
+ if(qids.includes('myRedemptions')){red=(await aisep.query('myRedemptions',{})).rows;own=true}
+ if(qids.includes('allRedemptions'))red=(await aisep.query('allRedemptions',{})).rows
+ consList.replaceChildren();redList.replaceChildren()
+ for(const r of cons){
+  consList.append(row('consumption',r,r.drinkName,'消费 '+r.amount+' 元 · 获得 '+r.pointsEarned+' 积分',manager?'会员 '+r._createdBy:''))
+ }
+ for(const r of red){
+  redList.append(row('redemption',r,r.giftName,'消耗 '+r.pointsSpent+' 积分',manager?'会员 '+r._createdBy:''))
+ }
+ if(!cons.length)consList.append(Object.assign(document.createElement('li'),{className:'empty',textContent:'暂无消费单'}))
+ if(!red.length)redList.append(Object.assign(document.createElement('li'),{className:'empty',textContent:'暂无兑换单'}))
+ if(own){
+  const earned=cons.reduce((a,r)=>a+Number(r.pointsEarned||0),0),spent=red.reduce((a,r)=>a+Number(r.pointsSpent||0),0)
+  balance.hidden=false;balance.textContent='可用积分余额：'+(earned-spent)+' 积分'
+ }else{balance.hidden=true}
+}
+load()
+</script></body></html>

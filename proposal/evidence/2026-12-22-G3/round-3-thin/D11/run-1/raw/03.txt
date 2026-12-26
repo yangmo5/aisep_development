@@ -1,0 +1,581 @@
+{
+  "actors": {
+    "e1": {"roles": ["exhibitor"]},
+    "e2": {"roles": ["exhibitor"]},
+    "e3": {"roles": ["exhibitor"]},
+    "o1": {"roles": ["organizer"]}
+  },
+  "scenarios": [
+    {
+      "id": "submit_visibility",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"companyName": "甲公司", "boothCount": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "甲公司", "boothCount": 1, "amount": 3000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "query": "mine",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "o1",
+          "query": "all",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "甲公司", "boothCount": 1, "amount": 3000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "amount_two_three",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"companyName": "乙公司", "boothCount": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e2",
+          "command": "submit",
+          "input": {"companyName": "丙公司", "boothCount": 3},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "乙公司", "boothCount": 2, "amount": 6000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 2, "companyName": "丙公司", "boothCount": 3, "amount": 8000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "amount_four_five",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"companyName": "丁公司", "boothCount": 4},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e2",
+          "command": "submit",
+          "input": {"companyName": "戊公司", "boothCount": 5},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "丁公司", "boothCount": 4, "amount": 11000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 2, "companyName": "戊公司", "boothCount": 5, "amount": 14000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "company_name_validation",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"companyName": "", "boothCount": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"boothCount": 2},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "booth_count_validation",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"companyName": "己公司", "boothCount": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"companyName": "己公司", "boothCount": 6},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"companyName": "己公司"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"companyName": "己公司", "boothCount": "2"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "auth_roles",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"companyName": "庚公司", "boothCount": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "o1",
+          "command": "submit",
+          "input": {"companyName": "辛公司", "boothCount": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "o1",
+          "query": "all",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "庚公司", "boothCount": 1, "amount": 3000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "approve",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "庚公司", "boothCount": 1, "amount": 3000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "庚公司", "boothCount": 1, "amount": 3000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "query": "all",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "o1",
+          "query": "all",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "庚公司", "boothCount": 1, "amount": 3000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "o1",
+          "query": "mine",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "o1",
+          "query": "all",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "庚公司", "boothCount": 1, "amount": 3000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve_lifecycle",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"companyName": "壬公司", "boothCount": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "o1",
+          "command": "approve",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "壬公司", "boothCount": 2, "amount": 6000, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "o1",
+          "command": "approve",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "壬公司", "boothCount": 2, "amount": 6000, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "o1",
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "壬公司", "boothCount": 2, "amount": 6000, "status": "approved"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reject_lifecycle",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"companyName": "癸公司", "boothCount": 3},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "o1",
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "癸公司", "boothCount": 3, "amount": 8000, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": "o1",
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "癸公司", "boothCount": 3, "amount": 8000, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": "o1",
+          "command": "approve",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "癸公司", "boothCount": 3, "amount": 8000, "status": "rejected"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "capacity_approved_pending",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"companyName": "子企业", "boothCount": 5},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "o1",
+          "command": "approve",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "子企业", "boothCount": 5, "amount": 14000, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "command": "submit",
+          "input": {"companyName": "丑企业", "boothCount": 5},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e2",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 2, "companyName": "丑企业", "boothCount": 5, "amount": 14000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "e3",
+          "command": "submit",
+          "input": {"companyName": "寅企业", "boothCount": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e3",
+          "query": "mine",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "子企业", "boothCount": 5, "amount": 14000, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 2, "companyName": "丑企业", "boothCount": 5, "amount": 14000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rejected_releases_capacity",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"companyName": "卯企业", "boothCount": 5},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e2",
+          "command": "submit",
+          "input": {"companyName": "辰企业", "boothCount": 5},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "o1",
+          "command": "reject",
+          "input": {"applicationId": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e2",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 2, "companyName": "辰企业", "boothCount": 5, "amount": 14000, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": "e3",
+          "command": "submit",
+          "input": {"companyName": "巳企业", "boothCount": 5},
+          "expect": {"id": 3}
+        },
+        {
+          "actor": "e3",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 3, "companyName": "巳企业", "boothCount": 5, "amount": 14000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 1, "companyName": "卯企业", "boothCount": 5, "amount": 14000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "query": "mine",
+          "expect": {
+            "rows": [
+              {"_id": 2, "companyName": "辰企业", "boothCount": 5, "amount": 14000, "status": "rejected"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "target_and_ref_validation",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "o1",
+          "command": "approve",
+          "input": {"applicationId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "o1",
+          "query": "all",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "o1",
+          "command": "reject",
+          "input": {"applicationId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "o1",
+          "query": "all",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "o1",
+          "command": "approve",
+          "input": {},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "o1",
+          "query": "all",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "o1",
+          "command": "reject",
+          "input": {"applicationId": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "o1",
+          "query": "all",
+          "expect": {"rows": []}
+        }
+      ]
+    }
+  ]
+}

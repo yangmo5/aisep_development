@@ -39,23 +39,34 @@ export function needsUi(previous, candidate, requested = false) {
   return changes.some(({ group, kind, before, after }) => {
     if (group === 'entities') return true;
     if (group !== 'commands' && group !== 'queries') return false;
-    if (kind !== 'changed' || !isDeepStrictEqual(before.input ?? [], after.input ?? [])) return true;
+    if (kind !== 'changed' || !isDeepStrictEqual(before.input ?? [], after.input ?? []) ||
+        !isDeepStrictEqual(before.roles ?? [], after.roles ?? [])) return true;
     return group === 'commands' ? !isDeepStrictEqual(before.target, after.target)
       : !isDeepStrictEqual(before.fields, after.fields);
   });
 }
 
-function snapshot({ contract, extern = {}, html, selection, verification, labels, design:brief }) {
+function snapshot({ contract, extern = {}, html, presentation, stabilityReceipt, selection, verification, labels, design:brief }) {
   if (contract.gaps.length) fail('GAPS');
   compileContract(contract);
   const design = productDesign(contract, brief);
-  return structuredClone({ contract, extern, html, selection, verification, ...(labels && {labels}), ...(design && {design}) });
+  return structuredClone({
+    contract, extern, html,
+    ...(presentation && { presentation }),
+    ...(stabilityReceipt && { stabilityReceipt }),
+    selection, verification,
+    ...(labels && { labels }),
+    ...(design && { design }),
+  });
 }
 
 // Appearance edits are an overlay. Immutable business snapshots and their
 // validation sources remain the ones the user originally adopted.
 function hasViews(db) {
   return db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='_appearances'").get();
+}
+function hasAppearancePresentationCol(db) {
+  return db.prepare("PRAGMA table_info('_appearances')").all().some((c) => c.name === 'presentation');
 }
 function getVersion(db, number) {
   const row = number === undefined ? db.prepare('SELECT * FROM _versions ORDER BY number DESC LIMIT 1').get()
@@ -71,7 +82,12 @@ function getVersion(db, number) {
     const views=db.prepare('SELECT request FROM _appearances WHERE version=? ORDER BY seq').all(row.number);
     if (views.length) {
       spec.appearances=views.map(v=>v.request);
-      spec.html=db.prepare('SELECT html FROM _appearances WHERE request=?').get(spec.appearances.at(-1)).html;
+      const hasPres = hasAppearancePresentationCol(db);
+      const latest=db.prepare(hasPres ? 'SELECT html, presentation FROM _appearances WHERE request=?' : 'SELECT html FROM _appearances WHERE request=?').get(spec.appearances.at(-1));
+      spec.html=latest.html;
+      if (hasPres && latest.presentation) {
+        try { spec.presentation = JSON.parse(latest.presentation); } catch {}
+      }
     }
   }
   return spec;
@@ -246,7 +262,9 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
     const layoutChanged = digest(base.contract.entities) !== digest(spec.contract.entities);
     const noChange = presentationOnly && spec.html === base.html;
     if (presentationOnly) {
-      if (!isDeepStrictEqual({...spec,html:base.html},snapshot(base))) fail('PRESENTATION_CONFLICT');
+      const { selection: _specSel, presentation: _specPres, stabilityReceipt: _specStab, ...specBasis } = { ...spec, html: base.html };
+      const { selection: _baseSel, presentation: _basePres, stabilityReceipt: _baseStab, ...baseBasis } = snapshot(base);
+      if (!isDeepStrictEqual(specBasis, baseBasis)) fail('PRESENTATION_CONFLICT');
       if (typeof spec.html!=='string' || !spec.html.trim() || (noChange && !allowNoChange)) fail('NO_PRESENTATION_CHANGE');
     } else if (!layoutChanged && !changes.length) fail('NO_BUSINESS_CHANGE');
     const transfer = layoutChanged && preserveRows;
@@ -304,8 +322,10 @@ export function previewChange({ filename, candidate, actors, nextActors = actors
         // Only the reviewed rules travel back. Preview commands must never enter the working data.
         // A chain that returned to its starting point needs no history row.
         if (presentationOnly && !noChange) {
-          db.exec('CREATE TABLE IF NOT EXISTS _appearances(seq INTEGER PRIMARY KEY, version INTEGER NOT NULL, request TEXT NOT NULL UNIQUE, html TEXT NOT NULL) STRICT');
-          db.prepare('INSERT INTO _appearances(version,request,html) VALUES(?,?,?)').run(base.number,request,spec.html);
+          db.exec('CREATE TABLE IF NOT EXISTS _appearances(seq INTEGER PRIMARY KEY, version INTEGER NOT NULL, request TEXT NOT NULL UNIQUE, html TEXT NOT NULL, presentation TEXT) STRICT');
+          if (!hasAppearancePresentationCol(db)) db.exec('ALTER TABLE _appearances ADD COLUMN presentation TEXT');
+          db.prepare('INSERT INTO _appearances(version,request,html,presentation) VALUES(?,?,?,?)')
+            .run(base.number, request, spec.html, spec.presentation ? JSON.stringify(spec.presentation) : null);
         } else if (!presentationOnly) {
           if (transfer) migrateLayout(db);
           else if (layoutChanged) rebuildTrialTables(db, base.contract, spec.contract);

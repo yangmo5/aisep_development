@@ -1,0 +1,323 @@
+{
+  "actors": {
+    "m1": { "roles": ["member"] },
+    "m2": { "roles": ["member"] },
+    "g1": { "roles": ["guest"] }
+  },
+  "scenarios": [
+    {
+      "id": "add_and_member_visibility",
+      "sources": ["s1", "s2", "s3", "s4"],
+      "steps": [
+        {
+          "actor": "m1",
+          "command": "addItem",
+          "input": { "name": "冬衣", "box": "A1", "quantity": 2 },
+          "expect": { "id": 1 }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {
+            "rows": [
+              { "_id": 1, "name": "冬衣", "box": "A1", "quantity": 2, "status": "stored" }
+            ]
+          }
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "expect": {
+            "rows": [
+              { "_id": 1, "name": "冬衣", "box": "A1", "quantity": 2, "status": "stored" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "required_and_nonempty_validation",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": "m1",
+          "command": "addItem",
+          "input": { "name": "", "box": "B1", "quantity": 1 },
+          "expect": { "reject": "GUARD" }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": { "rows": [] }
+        },
+        {
+          "actor": "m1",
+          "command": "addItem",
+          "input": { "box": "B1", "quantity": 1 },
+          "expect": { "reject": "TYPE" }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": { "rows": [] }
+        },
+        {
+          "actor": "m1",
+          "command": "addItem",
+          "input": { "name": "书", "box": "", "quantity": 1 },
+          "expect": { "reject": "GUARD" }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": { "rows": [] }
+        },
+        {
+          "actor": "m1",
+          "command": "addItem",
+          "input": { "name": "书", "quantity": 1 },
+          "expect": { "reject": "TYPE" }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": { "rows": [] }
+        }
+      ]
+    },
+    {
+      "id": "quantity_positive_integer_boundary",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": "m1",
+          "command": "addItem",
+          "input": { "name": "杯", "box": "C1", "quantity": 0 },
+          "expect": { "reject": "GUARD" }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": { "rows": [] }
+        },
+        {
+          "actor": "m1",
+          "command": "addItem",
+          "input": { "name": "杯", "box": "C1", "quantity": -1 },
+          "expect": { "reject": "GUARD" }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": { "rows": [] }
+        },
+        {
+          "actor": "m1",
+          "command": "addItem",
+          "input": { "name": "杯", "box": "C1", "quantity": "1" },
+          "expect": { "reject": "TYPE" }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": { "rows": [] }
+        },
+        {
+          "actor": "m1",
+          "command": "addItem",
+          "input": { "name": "杯", "box": "C1" },
+          "expect": { "reject": "TYPE" }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": { "rows": [] }
+        },
+        {
+          "actor": "m1",
+          "command": "addItem",
+          "input": { "name": "杯", "box": "C1", "quantity": 1 },
+          "expect": { "id": 1 }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {
+            "rows": [
+              { "_id": 1, "name": "杯", "box": "C1", "quantity": 1, "status": "stored" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "owner_only_mark_and_state_change",
+      "sources": ["s1", "s2", "s3", "s4"],
+      "steps": [
+        {
+          "actor": "m1",
+          "command": "addItem",
+          "input": { "name": "登山杖", "box": "B2", "quantity": 2 },
+          "expect": { "id": 1 }
+        },
+        {
+          "actor": "m2",
+          "command": "addItem",
+          "input": { "name": "雨伞", "box": "B3", "quantity": 1 },
+          "expect": { "id": 2 }
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "expect": {
+            "rows": [
+              { "_id": 1, "name": "登山杖", "box": "B2", "quantity": 2, "status": "stored" },
+              { "_id": 2, "name": "雨伞", "box": "B3", "quantity": 1, "status": "stored" }
+            ]
+          }
+        },
+        {
+          "actor": "m2",
+          "command": "markTaken",
+          "input": { "itemId": 1 },
+          "expect": { "reject": "GUARD" }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {
+            "rows": [
+              { "_id": 1, "name": "登山杖", "box": "B2", "quantity": 2, "status": "stored" },
+              { "_id": 2, "name": "雨伞", "box": "B3", "quantity": 1, "status": "stored" }
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "command": "markTaken",
+          "input": { "itemId": 1 },
+          "expect": { "id": 1 }
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "expect": {
+            "rows": [
+              { "_id": 1, "name": "登山杖", "box": "B2", "quantity": 2, "status": "taken" },
+              { "_id": 2, "name": "雨伞", "box": "B3", "quantity": 1, "status": "stored" }
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {
+            "rows": [
+              { "_id": 1, "name": "登山杖", "box": "B2", "quantity": 2, "status": "taken" },
+              { "_id": 2, "name": "雨伞", "box": "B3", "quantity": 1, "status": "stored" }
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "command": "markTaken",
+          "input": { "itemId": 1 },
+          "expect": { "reject": "GUARD" }
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "expect": {
+            "rows": [
+              { "_id": 1, "name": "登山杖", "box": "B2", "quantity": 2, "status": "taken" },
+              { "_id": 2, "name": "雨伞", "box": "B3", "quantity": 1, "status": "stored" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "outsider_forbidden_all_operations",
+      "sources": ["s3", "s4"],
+      "steps": [
+        {
+          "actor": "m1",
+          "command": "addItem",
+          "input": { "name": "钥匙", "box": "D1", "quantity": 1 },
+          "expect": { "id": 1 }
+        },
+        {
+          "actor": "g1",
+          "query": "items",
+          "expect": { "reject": "ROLE" }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {
+            "rows": [
+              { "_id": 1, "name": "钥匙", "box": "D1", "quantity": 1, "status": "stored" }
+            ]
+          }
+        },
+        {
+          "actor": "g1",
+          "command": "addItem",
+          "input": { "name": "外人物品", "box": "D2", "quantity": 1 },
+          "expect": { "reject": "ROLE" }
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {
+            "rows": [
+              { "_id": 1, "name": "钥匙", "box": "D1", "quantity": 1, "status": "stored" }
+            ]
+          }
+        },
+        {
+          "actor": "g1",
+          "command": "markTaken",
+          "input": { "itemId": 1 },
+          "expect": { "reject": "ROLE" }
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "expect": {
+            "rows": [
+              { "_id": 1, "name": "钥匙", "box": "D1", "quantity": 1, "status": "stored" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "mark_missing_target",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": "m1",
+          "command": "addItem",
+          "input": { "name": "电池", "box": "E1", "quantity": 3 },
+          "expect": { "id": 1 }
+        },
+        {
+          "actor": "m1",
+          "command": "markTaken",
+          "input": { "itemId": 999 },
+          "expect": { "reject": "TARGET" }
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "expect": {
+            "rows": [
+              { "_id": 1, "name": "电池", "box": "E1", "quantity": 3, "status": "stored" }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -145,7 +145,7 @@ function openTask(record, orchestration, actualIds) {
       if (!binding) throw planError(task.bindings.length ? 'PLAN_INPUT' : 'PLAN_CAPABILITY_UNAVAILABLE', { task: task.id });
     } catch (reason) { refusal = { status: 'rejected', reason }; }
   }
-  const dependsOn = [...new Set([...dependencies, ...drains].map(dep => dep.actualId).filter(Boolean))];
+  const dependsOn = [...new Set([...dependencies, ...drains.filter(dep => dep.executed)].map(dep => dep.actualId).filter(Boolean))];
   const actualId = orchestration?.start ? orchestration.start({ id: task.id, stage: task.stage,
     executor: binding?.executor ?? task.executor, dependsOn,
     ...(!refusal && task.artifact && { artifact: task.artifact }),
@@ -164,18 +164,50 @@ function supersededResult(task) {
   return { status: 'blocked', reason: planError('PLAN_SUPERSEDED', { task: task.id }) };
 }
 
-function finishTask(record, result, orchestration, binding) {
+function stageRole(stage) {
+  switch (stage) {
+    case 'verify': return { agent: 'expectation-verifier', kind: 'verify' };
+    case 'preserve': return { agent: 'preservation-guard', kind: 'preserve' };
+    case 'render': return { agent: 'ui-builder', kind: 'ui' };
+    case 'inspectView': return { agent: 'visual-critic', kind: 'ui' };
+    case 'contract': return { agent: 'contract-author', kind: 'draft' };
+    default: return { agent: 'coordinator', kind: 'route' };
+  }
+}
+
+function finishTask(record, result, orchestration, binding, { ledger, lane, usage } = {}) {
   const { task, actualId } = record;
   record.result = Object.freeze(record.superseded ? supersededResult(task) : result);
+  const meter = usage ? { ...(usage.tokens !== null && Number.isSafeInteger(usage.tokens) && { tokens: usage.tokens }), ...(Number.isFinite(usage.durationMs) && { durationMs: usage.durationMs }) } : {};
+  const recordTerminal = (status, summary, refs = []) => {
+    if (record.ledgerEntry) {
+      record.ledgerEntry.finish({ status, refs, summary, ...meter });
+    } else if (ledger) {
+      const { agent, kind } = stageRole(task.stage);
+      ledger.record({
+        lane: lane ?? ledger.latestLane() ?? 'lane-4-structural',
+        agent,
+        kind,
+        status,
+        refs: [task.id, ...(task.artifact ? [task.artifact] : []), ...refs],
+        summary,
+        ...meter,
+      });
+    }
+  };
   if (record.superseded) {
     orchestration?.end?.(actualId, { status: 'superseded', code: 'PLAN_SUPERSEDED' });
+    recordTerminal('superseded', `${task.stage} superseded`);
   } else if (result.status === 'fulfilled') {
     const artifact = binding?.artifact ?? task.artifact;
     orchestration?.end?.(actualId, { status: 'completed', ...(artifact && { artifact }) });
+    recordTerminal('completed', `${task.stage} completed`, artifact ? [artifact] : []);
   } else {
     const code = result.reason?.code;
-    orchestration?.end?.(actualId, { status: result.status === 'blocked' ? 'blocked' : 'failed',
-      code: typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/u.test(code) ? code : 'PLAN_TASK_FAILED' });
+    const safeCode = typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/u.test(code) ? code : 'PLAN_TASK_FAILED';
+    const status = result.status === 'blocked' ? 'blocked' : 'failed';
+    orchestration?.end?.(actualId, { status, code: safeCode });
+    recordTerminal(status, `${task.stage} ${safeCode}`);
   }
 }
 
@@ -195,9 +227,9 @@ function makeRecords(tasks, retained, superseded) {
     const dependencies = [...task.dependsOn].map(id => graph.get(id));
     const ancestors = new Set(dependencies.flatMap(dep => [dep.task.id, ...dep.ancestors]));
     const upstreamDrains = new Set(dependencies.flatMap(dep => [...dep.upstreamDrains]));
-    // Drain obsolete writers before a replacement touches their scope. Their
-    // result and failure can never become inputs to the replacement.
-    const drains = superseded.filter(record => record.executing && !upstreamDrains.has(record) && (record.task.id === task.id ||
+    // Drain all unsettled obsolete tasks before a replacement touches their scope.
+    // Their result and failure can never become inputs to the replacement.
+    const drains = superseded.filter(record => !record.result && !upstreamDrains.has(record) && (record.task.id === task.id ||
       overlaps(record.task.writes, [...task.reads, ...task.writes]) || overlaps(record.task.reads, task.writes)));
     const record = { task, dependencies, ancestors, drains, upstreamDrains: new Set([...upstreamDrains, ...drains]) };
     graph.set(task.id, record);
@@ -208,7 +240,7 @@ function makeRecords(tasks, retained, superseded) {
 
 // The recorder object identifies one logical run across calls. Each invocation
 // receives just its declared or inferred inputs and returns its submitted tasks.
-export async function runPlan({ tasks: proposed, orchestration, capabilities = [], invalidate = [] }) {
+export async function runPlan({ tasks: proposed, orchestration, capabilities = [], invalidate = [], ledger, lane, getUsage }) {
   checkRecorder(orchestration);
   const state = activeRuns.get(orchestration) ?? { records: new Map(), actualIds: new Set(), draining: new Set() };
   if (orchestration) activeRuns.set(orchestration, state);
@@ -221,17 +253,35 @@ export async function runPlan({ tasks: proposed, orchestration, capabilities = [
     const ready = Promise.all([Promise.all(dependencies.map(dep => dep.promise)),
       Promise.allSettled(drains.map(dep => dep.promise))]);
     record.promise = ready.then(async () => {
-      const { results, refusal, binding } = openTask(record, orchestration, state.actualIds);
+      let opened;
+      try { opened = openTask(record, orchestration, state.actualIds); }
+      catch (reason) {
+        record.result = Object.freeze({ status: 'rejected', reason });
+        throw reason;
+      }
+      const { results, refusal, binding } = opened;
       let result = record.superseded ? supersededResult(task) : refusal;
+      if (ledger && !result) {
+        const { agent, kind } = stageRole(task.stage);
+        record.ledgerEntry = ledger.begin({
+          lane: lane ?? ledger.latestLane() ?? 'lane-4-structural',
+          agent,
+          kind,
+          refs: [task.id, ...(task.artifact ? [task.artifact] : [])],
+          summary: `${task.stage} started`,
+        });
+      }
       if (!result) {
         record.executing = true;
+        record.executed = true;
         try {
           const value = await binding.run(results, { id: record.actualId, signal: record.controller.signal });
           result = record.superseded ? supersededResult(task) : outputFor(task, binding, results, value);
         } catch (reason) { result = { status: 'rejected', reason }; }
         finally { record.executing = false; }
       }
-      finishTask(record, result, orchestration, binding);
+      const usage = typeof getUsage === 'function' ? getUsage(task.id) : undefined;
+      finishTask(record, result, orchestration, binding, { ledger, lane, usage });
     });
   }
   const completion = Promise.allSettled(added.map(record => record.promise));

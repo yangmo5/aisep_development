@@ -1,0 +1,205 @@
+import { currentPractices, practiceDisplay, reviewPracticeScope, uniqueDecisionBasis } from './practices.mjs';
+
+const practiceLimit = 4;
+const conceptLimit = 12;
+const conceptLength = 80;
+const implementationOnly = new Set(['form-errors', 'stock-retry']);
+const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
+const stopWords = new Set((
+  'a an and as at be by can for from in is of on or that the to when where which who will with ' +
+  'record data value unit quantity measurement system tool 的 可以 需要 使用 进行 相关 工具 系统 功能 记录 数据 单位 数量 测量'
+).split(' '));
+const fold = value => value.normalize('NFKC').trim().toLowerCase();
+
+function terms(value) {
+  const words = new Set();
+  for (const { segment, isWordLike } of segmenter.segment(fold(value))) {
+    if (!isWordLike || segment.length < 2 || /^\d+$/u.test(segment)) continue;
+    // Match ordinary English plurals without changing Chinese word boundaries.
+    const word = segment.replace(/^([a-z]{3,})ies$/u, '$1y').replace(/^([a-z]{3,}[^siu])s$/u, '$1');
+    if (!stopWords.has(word)) words.add(word);
+  }
+  return words;
+}
+
+// Index the maintained scope in both languages. Advice and examples contain
+// comparisons and exceptions that should not attract unrelated queries.
+const catalog = currentPractices.map(practice => {
+  const { id, title, scope } = practiceDisplay(practice);
+  return { practice, title, terms: terms([id.replaceAll('-', ' '), title, scope].flat().join(' ')) };
+});
+const termFrequency = new Map();
+for (const document of catalog) {
+  for (const term of document.terms) termFrequency.set(term, (termFrequency.get(term) ?? 0) + 1);
+}
+
+function normalizeConcepts(concepts) {
+  if (!Array.isArray(concepts)) return [];
+  const phrases = new Map();
+  for (const value of concepts) {
+    if (typeof value !== 'string') continue;
+    const phrase = value.trim();
+    if (!phrase || phrase.length > conceptLength || /[\r\n\0]/u.test(phrase)) continue;
+    const key = fold(phrase);
+    if (!phrases.has(key)) phrases.set(key, phrase);
+    if (phrases.size === conceptLimit) break;
+  }
+  return [...phrases.values()];
+}
+
+function matchConcept(phrase) {
+  const words = terms(phrase);
+  const scoped = reviewPracticeScope(fold(phrase));
+  const ids = catalog.filter(document => {
+    const { id } = document.practice;
+    if (scoped.excluded.has(id)) return false;
+    const hits = [...words].filter(term => document.terms.has(term));
+    const lexical = hits.length >= 2 && hits.length * 2 >= words.size ||
+      words.size === 1 && hits.length === 1 && termFrequency.get(hits[0]) === 1;
+    // The legacy form and retry patterns are too broad for concept phrases.
+    // Keep lexical hits so the scope gate can explain why they were excluded.
+    return lexical || scoped.matched.has(id) && !implementationOnly.has(id);
+  }).map(({ practice }) => practice.id);
+  return { phrase, ids };
+}
+
+function selectForReview(text, concepts) {
+  const scope = reviewPracticeScope(text);
+  const hints = normalizeConcepts(concepts).map(matchConcept);
+  const rows = catalog.map(({ practice, title }) => {
+    const { id, version, hash } = practice;
+    const textMatch = scope.matched.has(id);
+    const matchedConcepts = hints.filter(hint => hint.ids.includes(id)).map(hint => hint.phrase);
+    const matchedBy = [...(textMatch ? ['text'] : []), ...(matchedConcepts.length ? ['concepts'] : [])];
+    let reason = 'review-budget';
+    if (scope.excluded.has(id)) reason = 'excluded-by-text';
+    else if (!matchedBy.length) reason = 'no-match';
+    else if (implementationOnly.has(id)) reason = 'implementation-detail';
+    else if (id === 'game-scoring-rules' && !textMatch) reason = 'requires-text-scope';
+    const detail = { id, version, hash, matchedBy, matchedConcepts, status: 'not-selected', reason };
+    return { practice, title, textMatch, detail, inScope: reason === 'review-budget' };
+  });
+  const selected = rows.filter(row => row.inScope).sort((a, b) =>
+    Number(b.textMatch) - Number(a.textMatch) || b.detail.matchedConcepts.length - a.detail.matchedConcepts.length,
+  ).slice(0, practiceLimit);
+  for (const row of selected) {
+    row.decisionBasis = row.textMatch ? uniqueDecisionBasis(row.practice.id) : undefined;
+    row.detail.status = row.decisionBasis ? 'recommendation-eligible' : 'candidate';
+    row.detail.reason = row.textMatch ? 'matched-text' : 'matched-concepts';
+  }
+  const byId = new Map(rows.map(row => [row.practice.id, row]));
+  const scopedHints = hints.map(hint => ({
+    ...hint, inScope: !hint.ids.length || hint.ids.some(id => byId.get(id).inScope),
+  }));
+  return { selected, rows, excluded: scope.excluded, scopedHints };
+}
+
+const checks = [
+  {
+    id: 'first-data',
+    title: ['第一笔业务的数据来源', 'Data for the first operation'],
+    text: '从空状态走一遍主要业务。每步依赖的对象、候选值或数据从哪来、由谁提供？沿用原话给定的来源；外部已提供时不增加维护流程。',
+  },
+  {
+    id: 'visibility',
+    title: ['角色权限与可见范围', 'Role permissions and visibility'],
+    pattern: /权限|保密|隐私|公开范围|可见范围|匿名|不同(?:角色|身份)|\b(?:permissions?|confidential(?:ity)?|privacy|visibility|anonymity|(?:access|read) (?:control|polic(?:y|ies))|different (?:roles?|actors?))\b/iu,
+    practices: ['scoped-visibility', 'guarded-transitions'],
+    text: '有不同参与者时，核对谁创建、修改或完成，谁能看哪些信息，归属或状态变更后是否还可见、可操作。初始筛选与读取权限分别理解。',
+  },
+  {
+    id: 'completion',
+    title: ['完成条件与重复操作', 'Completion and repeat actions'],
+    pattern: /判胜|输赢|胜负|平局|(?:完成|结束|终止)(?:条件|规则|后)|到期|截止|重复提交|\b(?:winning|finish(?:ing)?|completion) (?:conditions?|criteria)\b|\b(?:expiry|expiration|tie[- ]?break|terminal state|duplicate submissions?)\b/iu,
+    practices: ['game-scoring-rules', 'guarded-transitions'],
+    text: '有完成或结束判定时，核对边界值、并列或重复操作，以及结束后能否继续或重新开始。显式变体优先；只记下已有结果时，不补自动裁定或终止规则。',
+  },
+  {
+    id: 'resource-conflict',
+    title: ['资源占用与冲突', 'Resource use and conflicts'],
+    pattern: /争用|抢占|争抢|超卖|稀缺|名额|容量限制|\b(?:scarce resources?|limited capacity|available slots?|last slot|overbook\w*|contention)\b/iu,
+    practices: ['interval-policy', 'reserve-release', 'concurrent-edits'],
+    text: '确有稀缺资源或同一对象可能被重复占用或并发修改时，核对按哪个对象和范围判断冲突，何时占用和释放。允许共用或重叠的场景保留原规则。',
+  },
+  {
+    id: 'quantities',
+    title: ['数量、单位与计算边界', 'Quantities, units, and calculation limits'],
+    pattern: /换算|数量|用量|单位|精度|舍入|合计|总额|阈值|上限|下限|\b(?:quantit(?:y|ies)|units?|convert|conversion|rounding|precision|totals?|thresholds?|limits?)\b/iu,
+    practices: ['allocation-total', 'money-boundaries', 'stock-consistency', 'coordinate-units'],
+    text: '确有计算或数量约束时，核对单位、单笔与合计，以及边界相等时的结果。样例值不成为上限，不从字段类型推断业务限额。',
+  },
+  {
+    id: 'correction',
+    title: ['撤销、更正与历史', 'Reversals, corrections, and history'],
+    pattern: /撤销|作废|冲正|回滚|更正|追溯|取消(?:后|申请|操作)|\b(?:revok\w*|reversals?|undo|retroactiv\w*|cancellation|historical corrections?)\b/iu,
+    practices: ['change-history', 'reserve-release', 'snapshot-membership'],
+    text: '撤销或更正影响已办结果时，核对谁可操作、恢复哪些占用或数量、已履行的部分与历史如何处理。用户只要求记录时，不增设业务撤销流程。',
+  },
+  {
+    id: 'open-decisions',
+    title: ['仍需确认的业务选择', 'Business decisions still open'],
+    text: '把排除的功能和外部流程留在范围之外。用两个合理答案各走一遍，只有可观察结果不同、且原话没有解决的业务选择才值得追问。相同业务决定只问一次。',
+  },
+];
+
+// An excluded feature should not reappear through a generic check trigger.
+const featureExclusion = /^(?:也?\s*(?:不做|不涉及|不需要|不加|不设|不要|不用|无[须需]|排除)|(?:without|exclude|do not|don't|no)\s+(?!overlapping\b))/iu;
+
+function scopedChecks(text, hints, selected, excluded) {
+  const clauses = text.split(/[，,。；;！!？?\n]|\.\s+|但是|但要|\bbut\b|\s+(?=without\b)/iu).map(clause => clause.trim());
+  return checks.map(({ id, title, pattern, practices, text }) => {
+    if (!pattern) return { text, title,
+      detail: { id, matchedBy: [], practiceIds: [], status: 'provided', reason: 'baseline' } };
+    const supporting = selected.filter(row => practices.includes(row.practice.id));
+    const mentions = clauses.filter(clause => pattern.test(clause));
+    const textMatch = mentions.some(clause => !featureExclusion.test(clause)) || supporting.some(row => row.textMatch);
+    const conceptMentions = hints.filter(({ phrase }) => pattern.test(phrase));
+    const conceptMatch = conceptMentions.some(hint => hint.inScope) ||
+      supporting.some(row => row.detail.matchedConcepts.length);
+    const blocked = !textMatch && (mentions.length > 0 || practices.some(practice => excluded.has(practice)));
+    const status = !blocked && (textMatch || conceptMatch) ? 'provided' : 'not-selected';
+    let reason = 'no-match';
+    if (status === 'provided') reason = textMatch ? 'matched-text' : 'matched-concepts';
+    else if (blocked && (mentions.length || conceptMentions.length || conceptMatch)) reason = 'excluded-by-text';
+    const matchedBy = [...(textMatch ? ['text'] : []), ...(conceptMatch ? ['concepts'] : [])];
+    return { text, title, detail: { id, matchedBy, practiceIds: supporting.map(row => row.practice.id), status, reason } };
+  });
+}
+
+const displayReasons = {
+  baseline: ['每次产品复核都检查这一点。', 'This check is part of every product review.'],
+  'matched-text': ['用户原话涉及这项参考的适用场景。', 'The user’s request covers this reference’s scope.'],
+  'matched-concepts': ['首轮识别的业务概念提示可核对这一点。', 'A business concept from the first draft prompted this check.'],
+  'recommendation-eligible': ['用户原话符合适用条件，可用于核对首项建议。', 'The user’s request fits the scope for checking a first-option recommendation.'],
+  'excluded-by-text': ['用户原话限定的范围与此项的适用条件不符。', 'The applicable scope falls outside what the user requested.'],
+  'implementation-detail': ['这项实践用于实现阶段的检查。', 'This practice is for implementation checks.'],
+  'requires-text-scope': ['原话未满足使用这项标准规则的适用条件。', 'The user’s request does not meet the conditions for applying this standard rule.'],
+};
+
+function displayTrace(rows, language) {
+  return rows.flatMap(({ title, detail: { id, version, status, reason } }) => {
+    const canRecommend = status === 'recommendation-eligible';
+    const message = displayReasons[canRecommend ? status : reason];
+    if (!message) return [];
+    return [{
+      id, ...(version && { version }), title: Array.isArray(title) ? title[language] : title,
+      purpose: canRecommend ? 'recommend' : 'check',
+      status: status === 'not-selected' ? 'excluded' : 'provided',
+      reason: message[language],
+    }];
+  });
+}
+
+export function retrieveForProductReview(text, concepts, openScoringCheck) {
+  const { selected, rows, excluded, scopedHints } = selectForReview(text, concepts);
+  const reviewedChecks = scopedChecks(text, scopedHints, selected, excluded);
+  if (openScoringCheck) reviewedChecks.push({ text: openScoringCheck,
+    title: ['一局如何结束', 'How a game ends'],
+    detail: { id: 'scoring-end', matchedBy: ['text'], practiceIds: [], status: 'provided', reason: 'matched-text' } });
+  return {
+    selected,
+    checks: reviewedChecks.filter(check => check.detail.status === 'provided').map(check => check.text),
+    trace: displayTrace([...rows, ...reviewedChecks], /\p{Script=Han}/u.test(text) ? 0 : 1),
+    diagnostics: { practices: rows.map(row => row.detail), checks: reviewedChecks.map(row => row.detail) },
+  };
+}

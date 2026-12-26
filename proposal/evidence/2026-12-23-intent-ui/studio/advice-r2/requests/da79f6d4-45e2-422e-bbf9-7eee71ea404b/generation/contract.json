@@ -1,0 +1,295 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "member",
+    "host"
+  ],
+  "entities": [
+    {
+      "id": "feedback",
+      "fields": [
+        {
+          "id": "body",
+          "type": "text",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "submit_feedback",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "roles": [
+        "member"
+      ],
+      "input": [
+        {
+          "id": "body",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "body"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "feedback",
+          "set": {
+            "body": [
+              "input",
+              "body"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "feedback.body"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "body"
+          ],
+          [
+            "input",
+            "body"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "list_feedback",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "roles": [
+        "host"
+      ],
+      "entity": "feedback",
+      "where": true,
+      "fields": [
+        "_id",
+        "body"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "feedback_body_nonempty",
+      "sources": [
+        "s1"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "feedback",
+          [
+            "lte",
+            [
+              "len",
+              [
+                "row",
+                "body"
+              ]
+            ],
+            0
+          ]
+        ]
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "member_submits_and_host_reads_anonymously",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "member1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submit_feedback",
+          "input": {
+            "body": "希望增加晚间活动"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "member1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_feedback",
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "list_feedback"
+          }
+        },
+        {
+          "actor": {
+            "id": "host1",
+            "roles": [
+              "host"
+            ]
+          },
+          "query": "list_feedback",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "body": "希望增加晚间活动"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reject_empty_feedback",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "member1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submit_feedback",
+          "input": {
+            "body": ""
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit_feedback"
+          }
+        },
+        {
+          "actor": {
+            "id": "host1",
+            "roles": [
+              "host"
+            ]
+          },
+          "query": "list_feedback",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "reject_non_text_feedback",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "member1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submit_feedback",
+          "input": {
+            "body": 123
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submit_feedback"
+          }
+        }
+      ]
+    },
+    {
+      "id": "host_cannot_submit_feedback",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "host1",
+            "roles": [
+              "host"
+            ]
+          },
+          "command": "submit_feedback",
+          "input": {
+            "body": "主持人的意见"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submit_feedback"
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": [],
+  "sources": [
+    {
+      "id": "s1",
+      "text": "小组里大家想给主持人提意见，只有主持人能读，别让他知道是谁写的。"
+    },
+    {
+      "id": "s2",
+      "text": "系统内部保留提交者与意见的关联，但主持人任何可见位置都不显示，主持人只读到匿名正文"
+    }
+  ]
+}

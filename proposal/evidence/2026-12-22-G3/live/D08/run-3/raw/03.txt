@@ -1,0 +1,134 @@
+{
+  "actors": {
+    "m1": {"roles": ["member"]},
+    "m2": {"roles": ["member"]},
+    "mgr": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "id": "consumption_points_calculation",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": "矿泉水", "amount": 1}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drink": "矿泉水", "amount": 1, "earned": 0, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": "红茶", "amount": 9}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "consumptions", "id": 2, "expect": {"rows": [{"_id": 2, "drink": "红茶", "amount": 9, "earned": 0, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": "咖啡", "amount": 10}, "expect": {"id": 3}},
+        {"actor": "m1", "query": "consumptions", "id": 3, "expect": {"rows": [{"_id": 3, "drink": "咖啡", "amount": 10, "earned": 1, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": "大杯咖啡", "amount": 135}, "expect": {"id": 4}},
+        {"actor": "m1", "query": "consumptions", "id": 4, "expect": {"rows": [{"_id": 4, "drink": "大杯咖啡", "amount": 135, "earned": 13, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "record_visibility_owner_other_manager",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": "拿铁", "amount": 100}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drink": "拿铁", "amount": 100, "earned": 10, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"gift": "马克杯", "cost": 3}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drink": "拿铁", "amount": 100, "earned": 10, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "consumptions", "expect": {"rows": [{"_id": 1, "drink": "拿铁", "amount": 100, "earned": 10, "_createdBy": "m1"}]}},
+        {"actor": "m2", "query": "consumptions", "expect": {"rows": []}},
+        {"actor": "mgr", "query": "consumptions", "expect": {"rows": [{"_id": 1, "drink": "拿铁", "amount": 100, "earned": 10, "_createdBy": "m1"}]}},
+        {"actor": "m2", "query": "consumptions", "id": 1, "expect": {"rows": []}},
+        {"actor": "mgr", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drink": "拿铁", "amount": 100, "earned": 10, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "gift": "马克杯", "cost": 3, "_createdBy": "m1"}]}},
+        {"actor": "m2", "query": "redemptions", "id": 1, "expect": {"rows": []}},
+        {"actor": "mgr", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "gift": "马克杯", "cost": 3, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": [{"_id": 1, "gift": "马克杯", "cost": 3, "_createdBy": "m1"}]}},
+        {"actor": "m2", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "mgr", "query": "redemptions", "expect": {"rows": [{"_id": 1, "gift": "马克杯", "cost": 3, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "redemption_balance_equal_and_exceed",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": "蛋糕", "amount": 35}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drink": "蛋糕", "amount": 35, "earned": 3, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"gift": "杯子", "cost": 3}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drink": "蛋糕", "amount": 35, "earned": 3, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "gift": "杯子", "cost": 3, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"gift": "勺子", "cost": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "gift": "杯子", "cost": 3, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": [{"_id": 1, "gift": "杯子", "cost": 3, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "member_cannot_use_another_member_points",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": "咖啡豆", "amount": 100}, "expect": {"id": 1}},
+        {"actor": "m2", "command": "submitRedemption", "input": {"gift": "礼盒", "cost": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m2", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drink": "咖啡豆", "amount": 100, "earned": 10, "_createdBy": "m1"}]}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"gift": "磨豆机", "cost": 10}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drink": "咖啡豆", "amount": 100, "earned": 10, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "gift": "磨豆机", "cost": 10, "_createdBy": "m1"}]}},
+        {"actor": "mgr", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "gift": "磨豆机", "cost": 10, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "consumption_empty_drink_name",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": "", "amount": 10}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "consumptions", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "redemption_empty_gift_name",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": "茶", "amount": 10}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"gift": "", "cost": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drink": "茶", "amount": 10, "earned": 1, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "consumption_input_type_required_min",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": "茶", "amount": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "consumptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "addConsumption", "input": {"amount": 10}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "consumptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": "茶"}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "consumptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": 123, "amount": 10}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "consumptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": "茶", "amount": "10"}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "consumptions", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "redemption_input_type_required_min",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "addConsumption", "input": {"drink": "茶", "amount": 100}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"gift": "杯子", "cost": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"cost": 1}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"gift": "杯子"}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"gift": 123, "cost": 1}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"gift": "杯子", "cost": "1"}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drink": "茶", "amount": 100, "earned": 10, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "manager_cannot_register_records",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "mgr", "command": "addConsumption", "input": {"drink": "拿铁", "amount": 10}, "expect": {"reject": "ROLE"}},
+        {"actor": "mgr", "query": "consumptions", "expect": {"rows": []}},
+        {"actor": "mgr", "command": "submitRedemption", "input": {"gift": "杯子", "cost": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "mgr", "query": "redemptions", "expect": {"rows": []}}
+      ]
+    }
+  ]
+}

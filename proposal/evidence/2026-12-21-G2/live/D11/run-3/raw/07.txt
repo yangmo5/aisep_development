@@ -1,0 +1,640 @@
+{
+  "scenarios": [
+    {
+      "id": "s01_submit_one_booth",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"company": "OneCo", "boothCount": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "company": "OneCo", "boothCount": 1, "amount": 3000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s02_submit_two_no_discount",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"company": "TwoCo", "boothCount": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "company": "TwoCo", "boothCount": 2, "amount": 6000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s03_submit_three_new_discount",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"company": "ThreeCo", "boothCount": 3},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "company": "ThreeCo", "boothCount": 3, "amount": 7500, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s04_submit_missing_required_company",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"boothCount": 1},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "s05_submit_non_integer_booth_count",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"company": "BadIntegerCo", "boothCount": 1.5},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "s06_submit_booth_count_out_of_range",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"company": "ZeroCo", "boothCount": 0},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"company": "SixCo", "boothCount": 6},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "s07_submit_empty_company",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"company": "", "boothCount": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "s08_organizer_cannot_submit",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "submit",
+          "input": {"company": "OrgCo", "boothCount": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "s09_visibility_self_outsider_organizer",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "initial": {
+            "application": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2026-01-01T00:00:00.000Z",
+                "_createdBy": "ex1",
+                "company": "VisibleCo",
+                "boothCount": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "company": "VisibleCo", "boothCount": 2, "amount": 6000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "ex2", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "VisibleCo",
+                "boothCount": 2,
+                "amount": 6000,
+                "status": "pending",
+                "_createdBy": "ex1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "allApplications"}
+        }
+      ]
+    },
+    {
+      "id": "s10_exhibitor_cannot_approve",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "initial": {
+            "application": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2026-01-01T00:00:00.000Z",
+                "_createdBy": "ex1",
+                "company": "PendingCo",
+                "boothCount": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "command": "approve",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "company": "PendingCo", "boothCount": 2, "amount": 6000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s11_approve_missing_target",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "initial": {
+            "application": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2026-01-01T00:00:00.000Z",
+                "_createdBy": "ex1",
+                "company": "ExistingCo",
+                "boothCount": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"applicationId": 999},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "ExistingCo",
+                "boothCount": 2,
+                "amount": 6000,
+                "status": "pending",
+                "_createdBy": "ex1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s12_approve_preserves_old_amount_and_blocks_repeat",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "initial": {
+            "application": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2026-01-01T00:00:00.000Z",
+                "_createdBy": "ex1",
+                "company": "LegacyCo",
+                "boothCount": 3,
+                "amount": 8000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "LegacyCo",
+                "boothCount": 3,
+                "amount": 8000,
+                "status": "pending",
+                "_createdBy": "ex1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"applicationId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "LegacyCo",
+                "boothCount": 3,
+                "amount": 8000,
+                "status": "approved",
+                "_createdBy": "ex1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "LegacyCo",
+                "boothCount": 3,
+                "amount": 8000,
+                "status": "approved",
+                "_createdBy": "ex1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s13_reject_and_blocks_reapproval",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "initial": {
+            "application": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2026-01-01T00:00:00.000Z",
+                "_createdBy": "ex1",
+                "company": "RejectCo",
+                "boothCount": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "company": "RejectCo", "boothCount": 2, "amount": 6000, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "ex1", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "company": "RejectCo", "boothCount": 2, "amount": 6000, "status": "rejected"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s14_old_rejected_application_preserved",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "initial": {
+            "application": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2026-01-01T00:00:00.000Z",
+                "_createdBy": "ex1",
+                "company": "OldRejectedCo",
+                "boothCount": 3,
+                "amount": 8000,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "OldRejectedCo",
+                "boothCount": 3,
+                "amount": 8000,
+                "status": "rejected",
+                "_createdBy": "ex1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s15_capacity_exactly_fourteen_allowed",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "initial": {
+            "application": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2026-01-01T00:00:00.000Z",
+                "_createdBy": "ex1",
+                "company": "FivePendingCo",
+                "boothCount": 5,
+                "amount": 14000,
+                "status": "pending"
+              },
+              {
+                "_id": 2,
+                "_rev": 1,
+                "_createdAt": "2026-01-01T00:00:00.000Z",
+                "_createdBy": "ex2",
+                "company": "FiveApprovedCo",
+                "boothCount": 5,
+                "amount": 14000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "ex3", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"company": "FitCo", "boothCount": 4},
+          "expect": {"status": "ok", "id": 3}
+        },
+        {
+          "actor": {"id": "ex3", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 3, "company": "FitCo", "boothCount": 4, "amount": 10500, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s16_rejection_releases_capacity",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "initial": {
+            "application": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2026-01-01T00:00:00.000Z",
+                "_createdBy": "ex1",
+                "company": "ApprovedFiveCo",
+                "boothCount": 5,
+                "amount": 14000,
+                "status": "approved"
+              },
+              {
+                "_id": 2,
+                "_rev": 1,
+                "_createdAt": "2026-01-01T00:00:00.000Z",
+                "_createdBy": "ex2",
+                "company": "PendingFiveCo",
+                "boothCount": 5,
+                "amount": 14000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "ex3", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"company": "BlockedCo", "boothCount": 5},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "ex3", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "org1", "roles": ["organizer"]},
+          "command": "reject",
+          "input": {"applicationId": 2},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "ex2", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 2, "company": "PendingFiveCo", "boothCount": 5, "amount": 14000, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "ex3", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"company": "ReleaseCo", "boothCount": 5},
+          "expect": {"status": "ok", "id": 3}
+        },
+        {
+          "actor": {"id": "ex3", "roles": ["exhibitor"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 3, "company": "ReleaseCo", "boothCount": 5, "amount": 13500, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

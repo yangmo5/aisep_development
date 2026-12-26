@@ -9,6 +9,7 @@ import { checkTargetSwitch } from './ui-target-switch.mjs';
 
 import { prototypeHtml } from './client/page.mjs';
 import { queryArgs } from './client/protocol.mjs';
+import { checkUiFollowUp } from './gen/route-follow-up.mjs';
 export { prototypeHtml, checkResources } from './client/page.mjs';
 
 const clientScript = readFileSync(new URL('./client/aisep-client.js', import.meta.url), 'utf8');
@@ -410,7 +411,7 @@ async function createEntryReplay(browser, prototype, contract) {
     entry.rejected = true;
     return route.abort();
   });
-  return async (kernel, actor, inspect) => {
+  const run = async (kernel, actor, inspect) => {
     const entry = { origin: `https://entry-${++sequence}.invalid`, kernel, actor, queries: 0, reads: new Map() };
     attempt = entry;
     const ready = () => entry.capabilityRead && entry.queries > 0 && !entry.rejected;
@@ -427,6 +428,7 @@ async function createEntryReplay(browser, prototype, contract) {
     }
     return { status: 'observed', reason: 'page-not-ready' };
   };
+  return Object.assign(run, { close: () => page.close().catch(() => {}) });
 }
 
 async function settled(page) {
@@ -560,36 +562,40 @@ function failEntryActivation({ command, actor, status }, commands) {
 async function checkEntry(browser, contract, prototype, externDir) {
   const observations = [];
   let replay;
-  for (const op of contract.commands.filter(op => !op.target)) {
-    for (const role of op.roles) {
-      const actor = { id: `${role}-1`, roles: [role] };
-      using kernel = openKernel(contract, { externDir });
-      const cap = kernel.caps(actor).commands.find(command => command.id === op.id);
-      const name = { command: op.id, actor: actor.id };
-      const zero = op.input.length === 0;
-      if (!['needs-input', 'available'].includes(cap?.availability)) {
-        observations.push({ ...name, status: 'observed', reason: 'unavailable' });
-        continue;
+  try {
+    for (const op of contract.commands.filter(op => !op.target)) {
+      for (const role of op.roles) {
+        const actor = { id: `${role}-1`, roles: [role] };
+        using kernel = openKernel(contract, { externDir });
+        const cap = kernel.caps(actor).commands.find(command => command.id === op.id);
+        const name = { command: op.id, actor: actor.id };
+        const zero = op.input.length === 0;
+        if (!['needs-input', 'available'].includes(cap?.availability)) {
+          observations.push({ ...name, status: 'observed', reason: 'unavailable' });
+          continue;
+        }
+        if (!op.input.every(f => ['text', 'integer'].includes(f.type))) {
+          observations.push({ ...name, status: 'observed', reason: 'unsupported-input' });
+          continue;
+        }
+        replay ??= await createEntryReplay(browser, prototype, contract);
+        const entry = await replay(kernel, actor, (page, ready, reads, activate) =>
+          inspectEntry(page, ready, op, cap, input => {
+            using proof = openKernel(contract, { externDir });
+            const result = proof.command(op.id, actor, input);
+            if (result.status !== 'ok') return 'kernel-rejected';
+            if (zero && !hasFirstResult(contract, op, proof, actor, result.id, reads)) return 'no-first-result';
+          }, activate));
+        if (entry.status === 'disabled' && !zero) {
+          const fields = op.input.map(f => f.id).join('、');
+          disabledEntry(name, `${actor.id} 在独立空库可执行 ${op.id}（${cap.availability}），填写 ${fields} 后对应按钮仍处于 disabled。请在加载能力和表单数据后重新同步该按钮状态，按当前身份、输入和校验启用，保留原授权与业务规则。`);
+        }
+        if (entry.status === 'sandbox-submit' && !zero) failEntryActivation({ ...name, ...entry }, [op.id]);
+        observations.push({ ...name, ...entry });
       }
-      if (!op.input.every(f => ['text', 'integer'].includes(f.type))) {
-        observations.push({ ...name, status: 'observed', reason: 'unsupported-input' });
-        continue;
-      }
-      replay ??= await createEntryReplay(browser, prototype, contract);
-      const entry = await replay(kernel, actor, (page, ready, reads, activate) =>
-        inspectEntry(page, ready, op, cap, input => {
-          using proof = openKernel(contract, { externDir });
-          const result = proof.command(op.id, actor, input);
-          if (result.status !== 'ok') return 'kernel-rejected';
-          if (zero && !hasFirstResult(contract, op, proof, actor, result.id, reads)) return 'no-first-result';
-        }, activate));
-      if (entry.status === 'disabled' && !zero) {
-        const fields = op.input.map(f => f.id).join('、');
-        disabledEntry(name, `${actor.id} 在独立空库可执行 ${op.id}（${cap.availability}），填写 ${fields} 后对应按钮仍处于 disabled。请在加载能力和表单数据后重新同步该按钮状态，按当前身份、输入和校验启用，保留原授权与业务规则。`);
-      }
-      if (entry.status === 'sandbox-submit' && !zero) failEntryActivation({ ...name, ...entry }, [op.id]);
-      observations.push({ ...name, ...entry });
     }
+  } finally {
+    await replay?.close?.();
   }
   // Require the same evidence on every possible zero-input entry for this identity.
   return observations.map(entry => {
@@ -704,7 +710,7 @@ function layoutPlan(previous, contract) {
   return commands.length ? { commands } : missingLayout('两稿没有可对应的命令。');
 }
 
-export async function validateUi(contract, html, { externDir, checkCreate = false, sampleTargets = false, previous } = {}) {
+export async function validateUi(contract, html, { externDir, checkCreate = false, checkFollowUp, sampleTargets = false, previous } = {}) {
   const prototype = prototypeHtml(html, `<script>${clientScript}</script>`);
   const current = probeData(contract, { externDir, sampleTargets });
   let plan;
@@ -736,6 +742,13 @@ export async function validateUi(contract, html, { externDir, checkCreate = fals
     }
     const targets = await checkTargetSwitch(browser, prototype, contract, externDir);
     const entries = checkCreate ? await checkEntry(browser, contract, prototype, externDir) : undefined;
-    return { ...observed, ...(entries && { entries }), ...(targets.length && { targets }) };
+    const shouldCheckFollowUp = (checkFollowUp ?? (checkCreate && !previous)) && Boolean(entries?.length);
+    const followUpFailure = shouldCheckFollowUp ? await checkUiFollowUp(contract, html, externDir, { browser }) : undefined;
+    return {
+      ...observed,
+      ...(entries && { entries }),
+      ...(targets.length && { targets }),
+      ...(shouldCheckFollowUp && { followUpChecked: true, ...(followUpFailure && { followUpFailure }) }),
+    };
   } finally { await browser.close(); }
 }

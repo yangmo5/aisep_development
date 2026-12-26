@@ -1,0 +1,146 @@
+{
+  "actors": {
+    "st1": {"roles": ["staff"]},
+    "st2": {"roles": ["staff"]},
+    "mg1": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "id": "pending_visibility",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {"actor": "st1", "command": "submitLeave", "input": {"reason": "shift handover", "days": 1}, "expect": {"id": 1}},
+        {"actor": "st1", "query": "leaveRequests", "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "shift handover", "days": 1, "status": "pending"}]}},
+        {"actor": "st1", "query": "leaveRequests", "id": 1, "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "shift handover", "days": 1, "status": "pending"}]}},
+        {"actor": "st2", "query": "leaveRequests", "expect": {"rows": []}},
+        {"actor": "st2", "query": "leaveRequests", "id": 1, "expect": {"rows": []}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "shift handover", "days": 1, "status": "pending"}]}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 1, "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "shift handover", "days": 1, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "submit_input_boundaries",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "st1", "command": "submitLeave", "input": {"reason": "boundary low", "days": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": []}},
+        {"actor": "st1", "command": "submitLeave", "input": {"reason": "boundary high", "days": 4}, "expect": {"reject": "TYPE"}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": []}},
+        {"actor": "st1", "command": "submitLeave", "input": {"reason": "", "days": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": []}},
+        {"actor": "st1", "command": "submitLeave", "input": {"days": 1}, "expect": {"reject": "TYPE"}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": []}},
+        {"actor": "st1", "command": "submitLeave", "input": {"reason": "boundary missing days"}, "expect": {"reject": "TYPE"}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": []}},
+        {"actor": "st1", "command": "submitLeave", "input": {"reason": 123, "days": 1}, "expect": {"reject": "TYPE"}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": []}},
+        {"actor": "st1", "command": "submitLeave", "input": {"reason": "boundary wrong day type", "days": "1"}, "expect": {"reject": "TYPE"}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "manager_submit_forbidden",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "mg1", "command": "submitLeave", "input": {"reason": "manager leave", "days": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "staff_approval_forbidden",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "st1", "command": "submitLeave", "input": {"reason": "role check", "days": 2}, "expect": {"id": 1}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 1, "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "role check", "days": 2, "status": "pending"}]}},
+        {"actor": "st1", "command": "approveLeave", "input": {"leaveId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 1, "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "role check", "days": 2, "status": "pending"}]}},
+        {"actor": "st1", "command": "rejectLeave", "input": {"leaveId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 1, "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "role check", "days": 2, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "approved_visibility",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {"actor": "st1", "command": "submitLeave", "input": {"reason": "approved request", "days": 3}, "expect": {"id": 1}},
+        {"actor": "mg1", "command": "approveLeave", "input": {"leaveId": 1}, "expect": {"id": 1}},
+        {"actor": "st1", "query": "leaveRequests", "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "approved request", "days": 3, "status": "approved"}]}},
+        {"actor": "st1", "query": "leaveRequests", "id": 1, "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "approved request", "days": 3, "status": "approved"}]}},
+        {"actor": "st2", "query": "leaveRequests", "expect": {"rows": []}},
+        {"actor": "st2", "query": "leaveRequests", "id": 1, "expect": {"rows": []}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "approved request", "days": 3, "status": "approved"}]}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 1, "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "approved request", "days": 3, "status": "approved"}]}}
+      ]
+    },
+    {
+      "id": "approve_positive_control_and_no_rereview",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {"actor": "st2", "command": "submitLeave", "input": {"reason": "control record", "days": 1}, "expect": {"id": 1}},
+        {"actor": "st1", "command": "submitLeave", "input": {"reason": "target record", "days": 2}, "expect": {"id": 2}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 1, "expect": {"rows": [{"_id": 1, "_createdBy": "st2", "reason": "control record", "days": 1, "status": "pending"}]}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 2, "expect": {"rows": [{"_id": 2, "_createdBy": "st1", "reason": "target record", "days": 2, "status": "pending"}]}},
+        {"actor": "mg1", "command": "approveLeave", "input": {"leaveId": 2}, "expect": {"id": 2}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 1, "expect": {"rows": [{"_id": 1, "_createdBy": "st2", "reason": "control record", "days": 1, "status": "pending"}]}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 2, "expect": {"rows": [{"_id": 2, "_createdBy": "st1", "reason": "target record", "days": 2, "status": "approved"}]}},
+        {"actor": "st1", "query": "leaveRequests", "expect": {"rows": [{"_id": 2, "_createdBy": "st1", "reason": "target record", "days": 2, "status": "approved"}]}},
+        {"actor": "st1", "query": "leaveRequests", "id": 2, "expect": {"rows": [{"_id": 2, "_createdBy": "st1", "reason": "target record", "days": 2, "status": "approved"}]}},
+        {"actor": "st2", "query": "leaveRequests", "expect": {"rows": [{"_id": 1, "_createdBy": "st2", "reason": "control record", "days": 1, "status": "pending"}]}},
+        {"actor": "st2", "query": "leaveRequests", "id": 2, "expect": {"rows": []}},
+        {"actor": "mg1", "command": "approveLeave", "input": {"leaveId": 2}, "expect": {"reject": "GUARD"}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 2, "expect": {"rows": [{"_id": 2, "_createdBy": "st1", "reason": "target record", "days": 2, "status": "approved"}]}},
+        {"actor": "mg1", "command": "rejectLeave", "input": {"leaveId": 2}, "expect": {"reject": "GUARD"}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 2, "expect": {"rows": [{"_id": 2, "_createdBy": "st1", "reason": "target record", "days": 2, "status": "approved"}]}}
+      ]
+    },
+    {
+      "id": "rejected_visibility",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {"actor": "st1", "command": "submitLeave", "input": {"reason": "rejected request", "days": 2}, "expect": {"id": 1}},
+        {"actor": "mg1", "command": "rejectLeave", "input": {"leaveId": 1}, "expect": {"id": 1}},
+        {"actor": "st1", "query": "leaveRequests", "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "rejected request", "days": 2, "status": "rejected"}]}},
+        {"actor": "st1", "query": "leaveRequests", "id": 1, "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "rejected request", "days": 2, "status": "rejected"}]}},
+        {"actor": "st2", "query": "leaveRequests", "expect": {"rows": []}},
+        {"actor": "st2", "query": "leaveRequests", "id": 1, "expect": {"rows": []}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "rejected request", "days": 2, "status": "rejected"}]}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 1, "expect": {"rows": [{"_id": 1, "_createdBy": "st1", "reason": "rejected request", "days": 2, "status": "rejected"}]}}
+      ]
+    },
+    {
+      "id": "reject_positive_control_and_no_rereview",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {"actor": "st2", "command": "submitLeave", "input": {"reason": "control record", "days": 1}, "expect": {"id": 1}},
+        {"actor": "st1", "command": "submitLeave", "input": {"reason": "target record", "days": 2}, "expect": {"id": 2}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 1, "expect": {"rows": [{"_id": 1, "_createdBy": "st2", "reason": "control record", "days": 1, "status": "pending"}]}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 2, "expect": {"rows": [{"_id": 2, "_createdBy": "st1", "reason": "target record", "days": 2, "status": "pending"}]}},
+        {"actor": "mg1", "command": "rejectLeave", "input": {"leaveId": 2}, "expect": {"id": 2}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 1, "expect": {"rows": [{"_id": 1, "_createdBy": "st2", "reason": "control record", "days": 1, "status": "pending"}]}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 2, "expect": {"rows": [{"_id": 2, "_createdBy": "st1", "reason": "target record", "days": 2, "status": "rejected"}]}},
+        {"actor": "st1", "query": "leaveRequests", "expect": {"rows": [{"_id": 2, "_createdBy": "st1", "reason": "target record", "days": 2, "status": "rejected"}]}},
+        {"actor": "st1", "query": "leaveRequests", "id": 2, "expect": {"rows": [{"_id": 2, "_createdBy": "st1", "reason": "target record", "days": 2, "status": "rejected"}]}},
+        {"actor": "st2", "query": "leaveRequests", "expect": {"rows": [{"_id": 1, "_createdBy": "st2", "reason": "control record", "days": 1, "status": "pending"}]}},
+        {"actor": "st2", "query": "leaveRequests", "id": 2, "expect": {"rows": []}},
+        {"actor": "mg1", "command": "rejectLeave", "input": {"leaveId": 2}, "expect": {"reject": "GUARD"}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 2, "expect": {"rows": [{"_id": 2, "_createdBy": "st1", "reason": "target record", "days": 2, "status": "rejected"}]}},
+        {"actor": "mg1", "command": "approveLeave", "input": {"leaveId": 2}, "expect": {"reject": "GUARD"}},
+        {"actor": "mg1", "query": "leaveRequests", "id": 2, "expect": {"rows": [{"_id": 2, "_createdBy": "st1", "reason": "target record", "days": 2, "status": "rejected"}]}}
+      ]
+    },
+    {
+      "id": "manager_target_and_required_errors",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "mg1", "command": "approveLeave", "input": {"leaveId": 999}, "expect": {"reject": "TARGET"}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": []}},
+        {"actor": "mg1", "command": "rejectLeave", "input": {"leaveId": 999}, "expect": {"reject": "TARGET"}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": []}},
+        {"actor": "mg1", "command": "approveLeave", "input": {}, "expect": {"reject": "TYPE"}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": []}},
+        {"actor": "mg1", "command": "rejectLeave", "input": {}, "expect": {"reject": "TYPE"}},
+        {"actor": "mg1", "query": "leaveRequests", "expect": {"rows": []}}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1073 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "equipment_admin",
+    "member"
+  ],
+  "entities": [
+    {
+      "id": "instrument",
+      "fields": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true,
+          "maxLength": 80
+        },
+        {
+          "id": "active",
+          "type": "boolean",
+          "required": true,
+          "default": true
+        }
+      ]
+    },
+    {
+      "id": "reservation",
+      "fields": [
+        {
+          "id": "instrumentId",
+          "type": "ref(instrument)",
+          "required": true
+        },
+        {
+          "id": "start",
+          "type": "time",
+          "required": true
+        },
+        {
+          "id": "end",
+          "type": "time",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "create_instrument",
+      "sources": [
+        "s2"
+      ],
+      "roles": [
+        "equipment_admin"
+      ],
+      "input": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true,
+          "maxLength": 80
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "name"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "instrument",
+          "set": {
+            "name": [
+              "input",
+              "name"
+            ],
+            "active": true
+          }
+        }
+      ],
+      "modifies": [
+        "instrument.name",
+        "instrument.active"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "name"
+          ],
+          [
+            "input",
+            "name"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "active"
+          ],
+          true
+        ]
+      ]
+    },
+    {
+      "id": "update_instrument",
+      "sources": [
+        "s2"
+      ],
+      "roles": [
+        "equipment_admin"
+      ],
+      "input": [
+        {
+          "id": "id",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "id": "name",
+          "type": "text",
+          "required": true,
+          "maxLength": 80
+        },
+        {
+          "id": "active",
+          "type": "boolean",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "instrument",
+        "by": "id"
+      },
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "name"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "instrument",
+          "set": {
+            "name": [
+              "input",
+              "name"
+            ],
+            "active": [
+              "input",
+              "active"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "instrument.name",
+        "instrument.active"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "name"
+          ],
+          [
+            "input",
+            "name"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "active"
+          ],
+          [
+            "input",
+            "active"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "book_instrument",
+      "sources": [
+        "s1",
+        "s2",
+        "s3"
+      ],
+      "roles": [
+        "member"
+      ],
+      "input": [
+        {
+          "id": "instrumentId",
+          "type": "ref(instrument)",
+          "required": true
+        },
+        {
+          "id": "start",
+          "type": "time",
+          "required": true
+        },
+        {
+          "id": "end",
+          "type": "time",
+          "required": true
+        }
+      ],
+      "guard": [
+        "and",
+        [
+          "exists",
+          "instrument",
+          [
+            "and",
+            [
+              "eq",
+              [
+                "row",
+                "_id"
+              ],
+              [
+                "input",
+                "instrumentId"
+              ]
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "active"
+              ],
+              true
+            ]
+          ]
+        ],
+        [
+          "gt",
+          [
+            "input",
+            "end"
+          ],
+          [
+            "input",
+            "start"
+          ]
+        ],
+        [
+          "not",
+          [
+            "exists",
+            "reservation",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "instrumentId"
+                ],
+                [
+                  "input",
+                  "instrumentId"
+                ]
+              ],
+              [
+                "lt",
+                [
+                  "input",
+                  "start"
+                ],
+                [
+                  "row",
+                  "end"
+                ]
+              ],
+              [
+                "gt",
+                [
+                  "input",
+                  "end"
+                ],
+                [
+                  "row",
+                  "start"
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "reservation",
+          "set": {
+            "instrumentId": [
+              "input",
+              "instrumentId"
+            ],
+            "start": [
+              "input",
+              "start"
+            ],
+            "end": [
+              "input",
+              "end"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "reservation.instrumentId",
+        "reservation.start",
+        "reservation.end"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "instrumentId"
+          ],
+          [
+            "input",
+            "instrumentId"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "start"
+          ],
+          [
+            "input",
+            "start"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "end"
+          ],
+          [
+            "input",
+            "end"
+          ]
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "list_instruments",
+      "sources": [
+        "s2"
+      ],
+      "roles": [
+        "equipment_admin",
+        "member"
+      ],
+      "entity": "instrument",
+      "where": [
+        "or",
+        [
+          "eq",
+          [
+            "row",
+            "active"
+          ],
+          true
+        ],
+        [
+          "actor.hasRole",
+          "equipment_admin"
+        ]
+      ],
+      "fields": [
+        "_id",
+        "name",
+        "active"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    },
+    {
+      "id": "list_reservations",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "roles": [
+        "equipment_admin",
+        "member"
+      ],
+      "entity": "reservation",
+      "where": true,
+      "fields": [
+        "_id",
+        "instrumentId",
+        "start",
+        "end"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "positive_time_range",
+      "sources": [
+        "s1"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "reservation",
+          [
+            "lte",
+            [
+              "row",
+              "end"
+            ],
+            [
+              "row",
+              "start"
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "no_overlapping_reservations",
+      "sources": [
+        "s1",
+        "s3"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "reservation",
+          [
+            "exists",
+            "reservation",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "instrumentId"
+                ],
+                [
+                  "row",
+                  "instrumentId",
+                  1
+                ]
+              ],
+              [
+                "gt",
+                [
+                  "row",
+                  "_id"
+                ],
+                [
+                  "row",
+                  "_id",
+                  1
+                ]
+              ],
+              [
+                "lt",
+                [
+                  "row",
+                  "start"
+                ],
+                [
+                  "row",
+                  "end",
+                  1
+                ]
+              ],
+              [
+                "lt",
+                [
+                  "row",
+                  "start",
+                  1
+                ],
+                [
+                  "row",
+                  "end"
+                ]
+              ]
+            ]
+          ]
+        ]
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "first_booking_from_empty",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "command": "create_instrument",
+          "input": {
+            "name": "液相色谱仪"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "query": "list_instruments",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "液相色谱仪",
+                "active": true
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_instruments",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "液相色谱仪",
+                "active": true
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2025-06-01T09:00:00Z",
+            "end": "2025-06-01T10:00:00Z"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_reservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "instrumentId": 1,
+                "start": "2025-06-01T09:00:00Z",
+                "end": "2025-06-01T10:00:00Z"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "back_to_back_allowed",
+      "sources": [
+        "s1",
+        "s3"
+      ],
+      "initial": {
+        "instrument": [
+          {
+            "name": "离心机",
+            "active": true,
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-05-31T08:00:00Z",
+            "_createdBy": "admin1"
+          }
+        ],
+        "reservation": [
+          {
+            "instrumentId": 1,
+            "start": "2025-06-01T09:00:00Z",
+            "end": "2025-06-01T10:00:00Z",
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-05-31T09:00:00Z",
+            "_createdBy": "m0"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2025-06-01T10:00:00Z",
+            "end": "2025-06-01T11:00:00Z"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_reservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "instrumentId": 1,
+                "start": "2025-06-01T09:00:00Z",
+                "end": "2025-06-01T10:00:00Z"
+              },
+              {
+                "_id": 2,
+                "instrumentId": 1,
+                "start": "2025-06-01T10:00:00Z",
+                "end": "2025-06-01T11:00:00Z"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "overlap_rejected_keeps_original",
+      "sources": [
+        "s1",
+        "s3"
+      ],
+      "initial": {
+        "instrument": [
+          {
+            "name": "离心机",
+            "active": true,
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-05-31T08:00:00Z",
+            "_createdBy": "admin1"
+          }
+        ],
+        "reservation": [
+          {
+            "instrumentId": 1,
+            "start": "2025-06-01T09:00:00Z",
+            "end": "2025-06-01T10:00:00Z",
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-05-31T09:00:00Z",
+            "_createdBy": "m0"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2025-06-01T09:30:00Z",
+            "end": "2025-06-01T10:30:00Z"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "book_instrument"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_reservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "instrumentId": 1,
+                "start": "2025-06-01T09:00:00Z",
+                "end": "2025-06-01T10:00:00Z"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalid_booking_and_roles",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "initial": {
+        "instrument": [
+          {
+            "name": "天平台",
+            "active": true,
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-05-31T08:00:00Z",
+            "_createdBy": "admin1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "create_instrument",
+          "input": {
+            "name": "天平台"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "create_instrument"
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2025-06-01T09:00:00Z",
+            "end": "2025-06-01T10:00:00Z"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "book_instrument"
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "command": "create_instrument",
+          "input": {
+            "name": ""
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "create_instrument"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2025-06-01T11:00:00Z",
+            "end": "2025-06-01T11:00:00Z"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "book_instrument"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2025-06-01T12:00:00Z",
+            "end": "2025-06-01T11:00:00Z"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "book_instrument"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": 123,
+            "end": "2025-06-01T13:00:00Z"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "book_instrument"
+          }
+        }
+      ]
+    },
+    {
+      "id": "admin_disables_instrument",
+      "sources": [
+        "s2"
+      ],
+      "initial": {
+        "instrument": [
+          {
+            "name": "离心机",
+            "active": true,
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-05-31T08:00:00Z",
+            "_createdBy": "admin1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "query": "list_instruments",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "离心机",
+                "active": true
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "command": "update_instrument",
+          "input": {
+            "id": 1,
+            "name": "离心机",
+            "active": false
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "query": "list_instruments",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "离心机",
+                "active": false
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_instruments",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2025-06-01T09:00:00Z",
+            "end": "2025-06-01T10:00:00Z"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "book_instrument"
+          }
+        }
+      ]
+    },
+    {
+      "id": "unknown_instrument_target",
+      "sources": [
+        "s2"
+      ],
+      "initial": {
+        "instrument": [
+          {
+            "name": "离心机",
+            "active": true,
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-05-31T08:00:00Z",
+            "_createdBy": "admin1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "command": "update_instrument",
+          "input": {
+            "id": 99,
+            "name": "不存在",
+            "active": true
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "update_instrument"
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": [],
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮我把实验室仪器的预约管起来，大家自己选起止时间，别撞了。"
+    },
+    {
+      "id": "s2",
+      "text": "由实验室设备管理员先建立并维护仪器清单，实验室成员从已有清单中自行预约"
+    },
+    {
+      "id": "s3",
+      "text": "不算撞期，前一场结束后可以立即开始下一场"
+    }
+  ]
+}

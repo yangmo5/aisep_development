@@ -1,0 +1,428 @@
+{
+  "actors": {
+    "c1": {"roles": ["colleague"]},
+    "c2": {"roles": ["colleague"]},
+    "m1": {"roles": ["manager"]},
+    "m2": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "sources": ["s1", "s3", "s5", "s8"],
+      "actor": "c1",
+      "steps": [
+        {
+          "command": "submitClaim",
+          "input": {"reason": "新单刚好五百", "amount": 500},
+          "expect": {"id": 1}
+        },
+        {
+          "command": "submitClaim",
+          "input": {"reason": "新单超过五百", "amount": 501},
+          "expect": {"id": 2}
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "新单刚好五百", "amount": 500, "status": "approved"},
+              {"_id": 2, "reason": "新单超过五百", "amount": 501, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "query": "myClaims",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "reason": "新单超过五百", "amount": 501, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "c2",
+          "query": "myClaims",
+          "expect": {"rows": [], "hiddenIds": [1, 2]}
+        },
+        {
+          "query": "myClaims",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "c1",
+          "query": "pendingApprovals",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "m1",
+          "query": "pendingApprovals",
+          "expect": {
+            "rows": [
+              {"_id": 2, "_createdBy": "c1", "reason": "新单超过五百", "amount": 501, "status": "pending"}
+            ],
+            "hiddenIds": [1]
+          }
+        },
+        {
+          "query": "pendingApprovals",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "_createdBy": "c1", "reason": "新单超过五百", "amount": 501, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "query": "pendingApprovals",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "command": "approveClaim",
+          "input": {"claimId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "c1",
+          "query": "myClaims",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "新单刚好五百", "amount": 500, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "query": "pendingApprovals",
+          "expect": {
+            "rows": [
+              {"_id": 2, "_createdBy": "c1", "reason": "新单超过五百", "amount": 501, "status": "pending"}
+            ],
+            "hiddenIds": [1]
+          }
+        }
+      ]
+    },
+    {
+      "sources": ["s1", "s3", "s5", "s8"],
+      "actor": "c1",
+      "steps": [
+        {
+          "command": "submitClaim",
+          "input": {"reason": "待负责人点头", "amount": 501},
+          "expect": {"id": 1}
+        },
+        {
+          "command": "approveClaim",
+          "input": {"claimId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "query": "myClaims",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "待负责人点头", "amount": 501, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "query": "pendingApprovals",
+          "expect": {
+            "rows": [
+              {"_id": 1, "_createdBy": "c1", "reason": "待负责人点头", "amount": 501, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "m2",
+          "query": "pendingApprovals",
+          "expect": {
+            "rows": [
+              {"_id": 1, "_createdBy": "c1", "reason": "待负责人点头", "amount": 501, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "command": "approveClaim",
+          "input": {"claimId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "myClaims",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "待负责人点头", "amount": 501, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "m2",
+          "query": "pendingApprovals",
+          "expect": {"rows": [], "hiddenIds": [1]}
+        },
+        {
+          "command": "approveClaim",
+          "input": {"claimId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "c1",
+          "query": "myClaims",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "待负责人点头", "amount": 501, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "command": "approveClaim",
+          "input": {"claimId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "c1",
+          "query": "myClaims",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "待负责人点头", "amount": 501, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "query": "pendingApprovals",
+          "expect": {"rows": [], "hiddenIds": [1]}
+        }
+      ]
+    },
+    {
+      "sources": ["s1", "s3", "s5", "s8"],
+      "actor": "c2",
+      "steps": [
+        {
+          "command": "submitClaim",
+          "input": {"reason": "其他同事待批", "amount": 600},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m2",
+          "query": "pendingApprovals",
+          "expect": {
+            "rows": [
+              {"_id": 1, "_createdBy": "c2", "reason": "其他同事待批", "amount": 600, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "command": "approveClaim",
+          "input": {"claimId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c2",
+          "query": "myClaims",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "其他同事待批", "amount": 600, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "query": "pendingApprovals",
+          "expect": {"rows": [], "hiddenIds": [1]}
+        },
+        {
+          "query": "pendingApprovals",
+          "id": 1,
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "sources": ["s1", "s3", "s5", "s8"],
+      "initial": {
+        "claim": [
+          {
+            "_id": 1,
+            "_createdBy": "c1",
+            "reason": "旧单待批",
+            "amount": 250,
+            "status": "pending",
+            "_createdAt": "2025-12-31T23:59:59Z"
+          }
+        ]
+      },
+      "actor": "c1",
+      "steps": [
+        {
+          "query": "myClaims",
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "旧单待批", "amount": 250, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {"reason": "新单同额", "amount": 250},
+          "expect": {"id": 2}
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "旧单待批", "amount": 250, "status": "pending"},
+              {"_id": 2, "reason": "新单同额", "amount": 250, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "c2",
+          "query": "myClaims",
+          "expect": {"rows": [], "hiddenIds": [1, 2]}
+        },
+        {
+          "actor": "m1",
+          "query": "pendingApprovals",
+          "expect": {
+            "rows": [
+              {"_id": 1, "_createdBy": "c1", "reason": "旧单待批", "amount": 250, "status": "pending"}
+            ],
+            "hiddenIds": [2]
+          }
+        },
+        {
+          "command": "approveClaim",
+          "input": {"claimId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "myClaims",
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "旧单待批", "amount": 250, "status": "approved"},
+              {"_id": 2, "reason": "新单同额", "amount": 250, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "query": "pendingApprovals",
+          "expect": {"rows": [], "hiddenIds": [1, 2]}
+        }
+      ]
+    },
+    {
+      "sources": ["s1", "s3", "s5", "s7"],
+      "actor": "m1",
+      "steps": [
+        {
+          "command": "submitClaim",
+          "input": {"reason": "负责人自报", "amount": 100},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "query": "pendingApprovals",
+          "expect": {"rows": []}
+        },
+        {
+          "query": "myClaims",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "command": "approveClaim",
+          "input": {"claimId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "query": "pendingApprovals",
+          "id": 999,
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "sources": ["s1"],
+      "actor": "c1",
+      "steps": [
+        {
+          "command": "submitClaim",
+          "input": {"reason": "正常报销", "amount": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "正常报销", "amount": 1, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {"reason": "零金额", "amount": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "正常报销", "amount": 1, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {"reason": "", "amount": 10},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "正常报销", "amount": 1, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {"reason": "缺金额"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "正常报销", "amount": 1, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {"reason": "类型错误", "amount": "10"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "rows": [
+              {"_id": 1, "reason": "正常报销", "amount": 1, "status": "approved"}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

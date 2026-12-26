@@ -1,0 +1,825 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "exhibitor",
+    "organizer"
+  ],
+  "sources": [
+    {
+      "id": "s1",
+      "text": "做个展会标准展位认购与审批系统：角色有展商和主办方。全场总共只有 10 个展位。展商提交展位申请，填写企业名称和展位个数（整数，1 到 5 个，企业名称不能为空）。系统自动计算应付金额：每个展位 3000 元，单笔申请满 3 个展位总价立减 1000 元，不满 3 个不减。提交时，全场所有待审核与已批准申请的展位个数总和加上本次展位个数不能超过 10 个，超过则拒绝；提交成功后状态为待审核。主办方对待审核申请可批准（状态变为已批准）或驳回（状态变为已驳回，该申请占用的展位名额立即释放），已批准或已驳回的不能再审批。展商只能看到自己提交的申请，主办方能看到全部申请但不能提交申请。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "application",
+      "fields": [
+        {
+          "id": "companyName",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "boothCount",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 5
+        },
+        {
+          "id": "amount",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "required": true,
+          "values": [
+            "pending",
+            "approved",
+            "rejected"
+          ]
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "submit",
+      "roles": [
+        "exhibitor"
+      ],
+      "input": [
+        {
+          "id": "companyName",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "boothCount",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 5
+        }
+      ],
+      "guard": [
+        "and",
+        [
+          "gt",
+          [
+            "len",
+            [
+              "input",
+              "companyName"
+            ]
+          ],
+          0
+        ],
+        [
+          "lte",
+          [
+            "add",
+            [
+              "sum",
+              "application",
+              [
+                "or",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "pending"
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "approved"
+                ]
+              ],
+              [
+                "row",
+                "boothCount"
+              ]
+            ],
+            [
+              "input",
+              "boothCount"
+            ]
+          ],
+          10
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "application",
+          "set": {
+            "companyName": [
+              "input",
+              "companyName"
+            ],
+            "boothCount": [
+              "input",
+              "boothCount"
+            ],
+            "amount": [
+              "sub",
+              [
+                "mul",
+                [
+                  "input",
+                  "boothCount"
+                ],
+                3000
+              ],
+              [
+                "if",
+                [
+                  "gte",
+                  [
+                    "input",
+                    "boothCount"
+                  ],
+                  3
+                ],
+                1000,
+                0
+              ]
+            ],
+            "status": "pending"
+          }
+        }
+      ],
+      "modifies": [
+        "application.companyName",
+        "application.boothCount",
+        "application.amount",
+        "application.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "pending"
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "amount"
+          ],
+          [
+            "sub",
+            [
+              "mul",
+              [
+                "row",
+                "boothCount"
+              ],
+              3000
+            ],
+            [
+              "if",
+              [
+                "gte",
+                [
+                  "row",
+                  "boothCount"
+                ],
+                3
+              ],
+              1000,
+              0
+            ]
+          ]
+        ]
+      ],
+      "sources": [
+        "s1"
+      ]
+    },
+    {
+      "id": "approve",
+      "roles": [
+        "organizer"
+      ],
+      "input": [
+        {
+          "id": "appId",
+          "type": "ref(application)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "application",
+        "by": "appId"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "pending"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "application",
+          "set": {
+            "status": "approved"
+          }
+        }
+      ],
+      "modifies": [
+        "application.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "approved"
+        ]
+      ],
+      "sources": [
+        "s1"
+      ]
+    },
+    {
+      "id": "reject",
+      "roles": [
+        "organizer"
+      ],
+      "input": [
+        {
+          "id": "appId",
+          "type": "ref(application)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "application",
+        "by": "appId"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "pending"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "application",
+          "set": {
+            "status": "rejected"
+          }
+        }
+      ],
+      "modifies": [
+        "application.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "rejected"
+        ]
+      ],
+      "sources": [
+        "s1"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "mine",
+      "roles": [
+        "exhibitor"
+      ],
+      "entity": "application",
+      "where": [
+        "eq",
+        [
+          "row",
+          "_createdBy"
+        ],
+        [
+          "actor.id"
+        ]
+      ],
+      "fields": [
+        "_id",
+        "companyName",
+        "boothCount",
+        "amount",
+        "status"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ],
+      "sources": [
+        "s1"
+      ],
+      "input": []
+    },
+    {
+      "id": "all",
+      "roles": [
+        "organizer"
+      ],
+      "entity": "application",
+      "where": true,
+      "fields": [
+        "_id",
+        "companyName",
+        "boothCount",
+        "amount",
+        "status"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ],
+      "sources": [
+        "s1"
+      ],
+      "input": []
+    }
+  ],
+  "invariants": [
+    {
+      "id": "capacity",
+      "check": [
+        "lte",
+        [
+          "sum",
+          "application",
+          [
+            "or",
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "pending"
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "approved"
+            ]
+          ],
+          [
+            "row",
+            "boothCount"
+          ]
+        ],
+        10
+      ],
+      "sources": [
+        "s1"
+      ]
+    },
+    {
+      "id": "amountFormula",
+      "check": [
+        "not",
+        [
+          "exists",
+          "application",
+          [
+            "not",
+            [
+              "eq",
+              [
+                "row",
+                "amount"
+              ],
+              [
+                "sub",
+                [
+                  "mul",
+                  [
+                    "row",
+                    "boothCount"
+                  ],
+                  3000
+                ],
+                [
+                  "if",
+                  [
+                    "gte",
+                    [
+                      "row",
+                      "boothCount"
+                    ],
+                    3
+                  ],
+                  1000,
+                  0
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "sources": [
+        "s1"
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "flow",
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "companyName": "甲公司",
+            "boothCount": 4
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "companyName": "乙公司",
+            "boothCount": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "companyName": "丙公司",
+            "boothCount": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "甲公司",
+                "boothCount": 4,
+                "amount": 11000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "甲公司",
+                "boothCount": 4,
+                "amount": 11000,
+                "status": "pending"
+              },
+              {
+                "_id": 2,
+                "companyName": "乙公司",
+                "boothCount": 5,
+                "amount": 14000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "appId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "o",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "appId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "o",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "appId": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "o",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "appId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "companyName": "乙公司",
+            "boothCount": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "甲公司",
+                "boothCount": 4,
+                "amount": 11000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "甲公司",
+                "boothCount": 4,
+                "amount": 11000,
+                "status": "approved"
+              },
+              {
+                "_id": 2,
+                "companyName": "乙公司",
+                "boothCount": 5,
+                "amount": 14000,
+                "status": "rejected"
+              },
+              {
+                "_id": 3,
+                "companyName": "乙公司",
+                "boothCount": 5,
+                "amount": 14000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ],
+      "sources": [
+        "s1"
+      ]
+    },
+    {
+      "id": "permissions",
+      "steps": [
+        {
+          "actor": {
+            "id": "o",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "companyName": "丁公司",
+            "boothCount": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "companyName": "甲公司",
+            "boothCount": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "appId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "o",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "甲公司",
+                "boothCount": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "companyName": "甲公司",
+                "boothCount": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ],
+      "sources": [
+        "s1"
+      ]
+    }
+  ],
+  "gaps": []
+}

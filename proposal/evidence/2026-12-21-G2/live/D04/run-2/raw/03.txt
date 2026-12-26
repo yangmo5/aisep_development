@@ -1,0 +1,506 @@
+{
+  "scenarios": [
+    {
+      "id": "S01_submit_and_pending_visibility",
+      "sources": ["s1", "s2", "s3", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "command": "submit",
+          "input": {"note": "家中有事需调休", "days": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "query": "requests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "家中有事需调休", "days": 2, "status": "pending", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "query": "requests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "家中有事需调休", "days": 2, "status": "pending", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "staff_u2", "roles": ["staff"]},
+          "query": "requests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "staff_u2", "roles": ["staff"]},
+          "query": "requests",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "query": "requests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "家中有事需调休", "days": 2, "status": "pending", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "query": "requests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "家中有事需调休", "days": 2, "status": "pending", "_createdBy": "staff_u1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S02_manager_cannot_submit",
+      "sources": ["s2", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "command": "submit",
+          "input": {"note": "店长试图提交", "days": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "query": "requests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S03_staff_cannot_review",
+      "sources": ["s1", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "command": "submit",
+          "input": {"note": "店员提交待审", "days": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "command": "approve",
+          "input": {"requestId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "query": "requests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "店员提交待审", "days": 2, "status": "pending", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "command": "reject",
+          "input": {"requestId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "query": "requests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "店员提交待审", "days": 2, "status": "pending", "_createdBy": "staff_u1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S04_submit_invalid_day_type",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "command": "submit",
+          "input": {"note": "类型错误测试", "days": "2"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "query": "requests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S05_submit_business_guards",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "command": "submit",
+          "input": {"note": "天数过少", "days": 0},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "query": "requests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "command": "submit",
+          "input": {"note": "天数过多", "days": 4},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "query": "requests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "command": "submit",
+          "input": {"note": "", "days": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "query": "requests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S06_approve_expands_visibility",
+      "sources": ["s1", "s3", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "command": "submit",
+          "input": {"note": "看病调休", "days": 3},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "staff_u2", "roles": ["staff"]},
+          "query": "requests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "command": "approve",
+          "input": {"requestId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "query": "requests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "看病调休", "days": 3, "status": "approved", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "query": "requests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "看病调休", "days": 3, "status": "approved", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "staff_u2", "roles": ["staff"]},
+          "query": "requests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "看病调休", "days": 3, "status": "approved", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "staff_u2", "roles": ["staff"]},
+          "query": "requests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "看病调休", "days": 3, "status": "approved", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "manager_m2", "roles": ["manager"]},
+          "query": "requests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "看病调休", "days": 3, "status": "approved", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "manager_m2", "roles": ["manager"]},
+          "query": "requests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "看病调休", "days": 3, "status": "approved", "_createdBy": "staff_u1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S07_reject_keeps_restricted_visibility",
+      "sources": ["s3", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "command": "submit",
+          "input": {"note": "家事调休", "days": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "command": "reject",
+          "input": {"requestId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "query": "requests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "家事调休", "days": 1, "status": "rejected", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "query": "requests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "家事调休", "days": 1, "status": "rejected", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "staff_u2", "roles": ["staff"]},
+          "query": "requests",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "staff_u2", "roles": ["staff"]},
+          "query": "requests",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "manager_m2", "roles": ["manager"]},
+          "query": "requests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "家事调休", "days": 1, "status": "rejected", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "manager_m2", "roles": ["manager"]},
+          "query": "requests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "家事调休", "days": 1, "status": "rejected", "_createdBy": "staff_u1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S08_approved_cannot_be_reviewed_again",
+      "sources": ["s1", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "command": "submit",
+          "input": {"note": "已批后禁再审", "days": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "command": "approve",
+          "input": {"requestId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "manager_m2", "roles": ["manager"]},
+          "command": "approve",
+          "input": {"requestId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "manager_m2", "roles": ["manager"]},
+          "query": "requests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "已批后禁再审", "days": 2, "status": "approved", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "command": "reject",
+          "input": {"requestId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "query": "requests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "已批后禁再审", "days": 2, "status": "approved", "_createdBy": "staff_u1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S09_rejected_cannot_be_reviewed_again",
+      "sources": ["s1", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "command": "submit",
+          "input": {"note": "已驳回后禁再审", "days": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "command": "reject",
+          "input": {"requestId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "manager_m2", "roles": ["manager"]},
+          "command": "approve",
+          "input": {"requestId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "manager_m2", "roles": ["manager"]},
+          "query": "requests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "已驳回后禁再审", "days": 2, "status": "rejected", "_createdBy": "staff_u1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "command": "reject",
+          "input": {"requestId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "query": "requests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "已驳回后禁再审", "days": 2, "status": "rejected", "_createdBy": "staff_u1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S10_missing_target_rejected",
+      "sources": ["s1", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "staff_u1", "roles": ["staff"]},
+          "command": "submit",
+          "input": {"note": "目标不存在测试", "days": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "command": "approve",
+          "input": {"requestId": 999},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "manager_m1", "roles": ["manager"]},
+          "query": "requests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "note": "目标不存在测试", "days": 2, "status": "pending", "_createdBy": "staff_u1"}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

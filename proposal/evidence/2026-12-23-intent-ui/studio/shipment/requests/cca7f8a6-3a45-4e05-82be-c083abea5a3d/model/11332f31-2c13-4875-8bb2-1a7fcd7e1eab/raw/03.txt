@@ -1,0 +1,434 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["member", "order_taker", "shipper"],
+    "entities": [
+      {
+        "id": "order",
+        "fields": [
+          {"id": "total_qty", "type": "integer", "required": true},
+          {"id": "shipped_qty", "type": "integer", "required": true, "default": 0},
+          {"id": "remaining_qty", "type": "integer", "required": true}
+        ]
+      },
+      {
+        "id": "shipment",
+        "fields": [
+          {"id": "order", "type": "ref(order)", "required": true},
+          {"id": "qty", "type": "integer", "required": true}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "createOrder",
+        "sources": ["s1", "s2"],
+        "roles": ["order_taker"],
+        "input": [
+          {"id": "total_qty", "type": "integer", "required": true}
+        ],
+        "guard": ["gt", ["input", "total_qty"], 0],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "order",
+            "set": {
+              "total_qty": ["input", "total_qty"],
+              "shipped_qty": 0,
+              "remaining_qty": ["input", "total_qty"]
+            }
+          }
+        ],
+        "modifies": ["order.total_qty", "order.shipped_qty", "order.remaining_qty"],
+        "ensures": [
+          ["eq", ["row", "shipped_qty"], 0],
+          ["eq", ["row", "remaining_qty"], ["row", "total_qty"]],
+          ["gt", ["row", "total_qty"], 0]
+        ]
+      },
+      {
+        "id": "registerShipment",
+        "sources": ["s1", "s2", "s3"],
+        "roles": ["shipper"],
+        "target": {"entity": "order", "by": "order_id"},
+        "input": [
+          {"id": "order_id", "type": "integer", "required": true},
+          {"id": "qty", "type": "integer", "required": true}
+        ],
+        "guard": [
+          "and",
+          ["gt", ["input", "qty"], 0],
+          ["lte", ["input", "qty"], ["row", "remaining_qty"]]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "shipment",
+            "set": {
+              "order": ["input", "order_id"],
+              "qty": ["input", "qty"]
+            }
+          },
+          {
+            "op": "update",
+            "entity": "order",
+            "set": {
+              "shipped_qty": ["add", ["row", "shipped_qty"], ["input", "qty"]],
+              "remaining_qty": ["sub", ["row", "remaining_qty"], ["input", "qty"]]
+            }
+          }
+        ],
+        "modifies": ["order.shipped_qty", "order.remaining_qty", "shipment.order", "shipment.qty"],
+        "ensures": [
+          ["gte", ["row", "remaining_qty"], 0],
+          ["eq", ["add", ["row", "shipped_qty"], ["row", "remaining_qty"]], ["row", "total_qty"]],
+          [
+            "exists",
+            "shipment",
+            [
+              "and",
+              ["eq", ["row", "order"], ["input", "order_id"]],
+              ["eq", ["row", "qty"], ["input", "qty"]]
+            ]
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "orderList",
+        "sources": ["s1", "s2"],
+        "roles": ["member", "order_taker", "shipper"],
+        "entity": "order",
+        "where": true,
+        "fields": ["_id", "total_qty", "shipped_qty", "remaining_qty"],
+        "order": [{"field": "_id", "direction": "asc"}]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "invRemainingNonNegative",
+        "sources": ["s1", "s3"],
+        "check": ["not", ["exists", "order", ["lt", ["row", "remaining_qty"], 0]]]
+      },
+      {
+        "id": "invBalance",
+        "sources": ["s1"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "order",
+            [
+              "ne",
+              ["add", ["row", "shipped_qty"], ["row", "remaining_qty"]],
+              ["row", "total_qty"]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "invShippedMatchesShipments",
+        "sources": ["s1"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "order",
+            [
+              "ne",
+              ["row", "shipped_qty"],
+              [
+                "sum",
+                "shipment",
+                ["eq", ["row", "order"], ["row", "_id", 1]],
+                ["row", "qty"]
+              ]
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "emptyToComplete",
+        "sources": ["s1", "s2", "s3"],
+        "steps": [
+          {
+            "actor": {"id": "u_taker", "roles": ["order_taker"]},
+            "command": "createOrder",
+            "input": {"total_qty": 5},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u_member", "roles": ["member"]},
+            "query": "orderList",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "total_qty": 5, "shipped_qty": 0, "remaining_qty": 5}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u_shipper", "roles": ["shipper"]},
+            "command": "registerShipment",
+            "input": {"order_id": 1, "qty": 2},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u_member", "roles": ["member"]},
+            "query": "orderList",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "total_qty": 5, "shipped_qty": 2, "remaining_qty": 3}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u_shipper", "roles": ["shipper"]},
+            "command": "registerShipment",
+            "input": {"order_id": 1, "qty": 4},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "registerShipment"}
+          },
+          {
+            "actor": {"id": "u_shipper", "roles": ["shipper"]},
+            "command": "registerShipment",
+            "input": {"order_id": 1, "qty": 3},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u_member", "roles": ["member"]},
+            "query": "orderList",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "total_qty": 5, "shipped_qty": 5, "remaining_qty": 0}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u_shipper", "roles": ["shipper"]},
+            "command": "registerShipment",
+            "input": {"order_id": 1, "qty": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "registerShipment"}
+          }
+        ]
+      },
+      {
+        "id": "roleTargetAndBoundary",
+        "sources": ["s2", "s3"],
+        "initial": {
+          "order": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T00:00:00Z",
+              "_createdBy": "u_taker",
+              "total_qty": 10,
+              "shipped_qty": 4,
+              "remaining_qty": 6
+            }
+          ],
+          "shipment": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-02T00:00:00Z",
+              "_createdBy": "u_shipper",
+              "order": 1,
+              "qty": 4
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "u_taker", "roles": ["order_taker"]},
+            "command": "registerShipment",
+            "input": {"order_id": 1, "qty": 1},
+            "expect": {"status": "denied", "code": "ROLE", "ruleId": "registerShipment"}
+          },
+          {
+            "actor": {"id": "u_shipper", "roles": ["shipper"]},
+            "command": "createOrder",
+            "input": {"total_qty": 2},
+            "expect": {"status": "denied", "code": "ROLE", "ruleId": "createOrder"}
+          },
+          {
+            "actor": {"id": "u_shipper", "roles": ["shipper"]},
+            "command": "registerShipment",
+            "input": {"order_id": 99, "qty": 1},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "registerShipment"}
+          },
+          {
+            "actor": {"id": "u_shipper", "roles": ["shipper"]},
+            "command": "registerShipment",
+            "input": {"order_id": 1, "qty": "2"},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "registerShipment"}
+          },
+          {
+            "actor": {"id": "u_shipper", "roles": ["shipper"]},
+            "command": "registerShipment",
+            "input": {"order_id": 1, "qty": 7},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "registerShipment"}
+          },
+          {
+            "actor": {"id": "u_shipper", "roles": ["shipper"]},
+            "command": "registerShipment",
+            "input": {"order_id": 1, "qty": 6},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u_member", "roles": ["member"]},
+            "query": "orderList",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "total_qty": 10, "shipped_qty": 10, "remaining_qty": 0}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u_shipper", "roles": ["shipper"]},
+            "command": "registerShipment",
+            "input": {"order_id": 1, "qty": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "registerShipment"}
+          }
+        ]
+      },
+      {
+        "id": "positiveQuantities",
+        "sources": ["s1", "s2"],
+        "steps": [
+          {
+            "actor": {"id": "u_taker", "roles": ["order_taker"]},
+            "command": "createOrder",
+            "input": {"total_qty": 0},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "createOrder"}
+          },
+          {
+            "actor": {"id": "u_taker", "roles": ["order_taker"]},
+            "command": "createOrder",
+            "input": {"total_qty": 3},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u_shipper", "roles": ["shipper"]},
+            "command": "registerShipment",
+            "input": {"order_id": 1, "qty": 0},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "registerShipment"}
+          },
+          {
+            "actor": {"id": "u_member", "roles": ["member"]},
+            "query": "orderList",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "total_qty": 3, "shipped_qty": 0, "remaining_qty": 3}
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "我们工作室接到一笔订单，经常分好几次发货。想有个工具，看每单还欠客户多少件。"
+      },
+      {
+        "id": "s2",
+        "text": "由接单的成员建单，负责发货的成员逐次登记发货"
+      },
+      {
+        "id": "s3",
+        "text": "不允许录入超过当前欠数的件数，本次最多录到当前欠数"
+      }
+    ]
+  },
+  "labels": {
+    "roles": {
+      "member": "工作室成员",
+      "order_taker": "接单成员",
+      "shipper": "负责发货的成员"
+    },
+    "entities": {
+      "order": "订单",
+      "shipment": "发货记录"
+    },
+    "commands": {
+      "createOrder": "登记订单",
+      "registerShipment": "登记发货"
+    },
+    "queries": {
+      "orderList": "欠货清单"
+    },
+    "fields": {
+      "order.total_qty": "订购总件数",
+      "order.shipped_qty": "已发件数",
+      "order.remaining_qty": "还欠件数",
+      "shipment.order": "订单",
+      "shipment.qty": "本次发货件数"
+    },
+    "inputs": {
+      "createOrder.total_qty": "订购总件数",
+      "registerShipment.order_id": "订单编号",
+      "registerShipment.qty": "本次发货件数"
+    }
+  },
+  "design": {
+    "goal": "跟踪每笔订单分批发货后的已发和还欠件数。",
+    "tasks": [
+      {
+        "role": "member",
+        "task": "查看每笔订单的已发和还欠件数",
+        "commands": [],
+        "queries": ["orderList"]
+      },
+      {
+        "role": "order_taker",
+        "task": "登记新订单及订购总件数",
+        "commands": ["createOrder"],
+        "queries": ["orderList"]
+      },
+      {
+        "role": "shipper",
+        "task": "按当前欠数逐次登记发货",
+        "commands": ["registerShipment"],
+        "queries": ["orderList"]
+      }
+    ],
+    "flow": [
+      {
+        "role": "order_taker",
+        "step": "登记订单并填写订购总件数，生成该单的还欠件数",
+        "command": "createOrder"
+      },
+      {
+        "role": "shipper",
+        "step": "查看订单当前已发和还欠件数，确认本次最多可录件数",
+        "query": "orderList"
+      },
+      {
+        "role": "shipper",
+        "step": "登记本次发货件数；超过当前欠数时不能提交，成功后更新已发和还欠件数",
+        "command": "registerShipment"
+      },
+      {
+        "role": "member",
+        "step": "在欠货清单查看最新已发和还欠件数，还欠为0即已发完",
+        "query": "orderList"
+      }
+    ],
+    "layout": "以欠货清单为主要区域，每行显示订单编号、订购总件数、已发件数和还欠件数；顶部提供“登记订单”入口，订单行提供“登记发货”入口。登记发货时显示该单当前欠数和本次最多可录件数，提交后清单立即更新。",
+    "visual": "表格紧凑清晰，突出还欠件数；还欠为0时明确标示“已发完”。本次件数超过当前欠数时阻止提交并提示本次最多可录件数。主要入口在桌面端清晰可见，可用鼠标单击或键盘完成。",
+    "direction": {
+      "focus": "每单还欠客户多少件",
+      "action": "逐次登记本次发货件数",
+      "result": "已发和还欠件数随每次发货及时更新",
+      "tone": "简洁、清楚、便于快速核对"
+    }
+  }
+}

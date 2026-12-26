@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>乒乓球记分牌</title>
+<style>
+  :root{
+    --primary:#0f5f52;
+    --accent:#c8522c;
+    --accent-soft:#fdece5;
+    --ink:#16211d;
+    --surface:#ffffff;
+    --bg:#eef1ec;
+    --line:#d6dcd4;
+    --muted:#6d7a72;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    font-family:"PingFang SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+    background:var(--bg);
+    color:var(--ink);
+    min-height:100vh;
+    display:flex;
+    justify-content:center;
+    padding:22px 16px 36px;
+  }
+  .app{width:100%;max-width:760px;display:flex;flex-direction:column;gap:12px}
+  h1{margin:0;font-size:14px;font-weight:700;letter-spacing:.22em;color:var(--muted)}
+
+  .board{display:flex;flex-direction:column;gap:14px}
+  .statusbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .pill{
+    font-size:13px;font-weight:700;letter-spacing:.08em;
+    padding:5px 13px;border-radius:999px;
+    border:1px solid var(--line);background:var(--surface);color:var(--muted);
+  }
+  .pill-play{background:#e6f0ec;border-color:#b9d6cb;color:var(--primary)}
+  .pill-fin{background:var(--accent-soft);border-color:#f0c3b0;color:#b8431c}
+  .winner{font-size:14px;font-weight:700;letter-spacing:.02em}
+
+  .rule{
+    margin:0;font-size:13px;line-height:1.55;color:var(--muted);
+    padding-left:11px;border-left:3px solid #c3cdc5;
+  }
+
+  .sides{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .side{
+    position:relative;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    min-height:296px;padding:26px 12px 18px;
+    border:1.5px solid var(--line);border-radius:20px;
+    background:var(--surface);color:var(--ink);font:inherit;
+    cursor:pointer;user-select:none;
+    transition:border-color .15s,background .15s,transform .08s;
+  }
+  .side::before{
+    content:"";position:absolute;top:15px;left:50%;transform:translateX(-50%);
+    width:34px;height:5px;border-radius:3px;background:var(--primary);
+  }
+  .side.right::before{background:var(--accent)}
+  .side:hover:not(:disabled){border-color:var(--primary);background:#f7fbf9}
+  .side.right:hover:not(:disabled){border-color:var(--accent);background:#fdf8f5}
+  .side:active:not(:disabled){transform:translateY(1px)}
+  .side:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+  .side:disabled{cursor:default}
+  .side.lose .score{opacity:.45}
+  .side.win{border-color:var(--accent);border-width:2px;background:#fff8f4}
+  .side.win::after{
+    content:"胜方";position:absolute;top:12px;right:14px;
+    font-size:11px;font-weight:800;letter-spacing:.12em;
+    color:#b8431c;background:var(--accent-soft);border-radius:6px;padding:3px 8px;
+  }
+
+  .who{font-size:13px;font-weight:700;letter-spacing:.18em;color:var(--muted);margin-top:14px}
+  .score{
+    font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    font-variant-numeric:tabular-nums;
+    font-size:clamp(84px,16vw,146px);
+    line-height:1;font-weight:700;letter-spacing:-.04em;
+    margin:8px 0 10px;
+  }
+  @keyframes bump{0%{transform:scale(1)}38%{transform:scale(1.1)}100%{transform:scale(1)}}
+  .bump{animation:bump .24s ease-out}
+
+  .plus{
+    font-size:13px;font-weight:700;letter-spacing:.08em;
+    color:var(--primary);background:#f2faf6;
+    border:1px dashed #b9d6cb;border-radius:999px;padding:6px 16px;
+  }
+  .side.right .plus{color:var(--accent);background:#fdf5f0;border-color:#eec3ae}
+  .side:disabled .plus{color:var(--muted);background:transparent;border-color:var(--line)}
+
+  .foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .hint{font-size:13px;color:var(--muted)}
+  .reset{
+    font:inherit;font-size:13px;font-weight:700;letter-spacing:.06em;
+    padding:9px 18px;border-radius:10px;
+    border:1px solid var(--line);background:var(--surface);color:var(--ink);
+    cursor:pointer;transition:border-color .15s,background .15s;
+  }
+  .reset:hover{border-color:var(--ink)}
+  .reset:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+  .msg{
+    margin:0;font-size:13px;line-height:1.5;
+    padding:10px 14px;border-radius:10px;
+    background:var(--accent-soft);color:#8d3413;border:1px solid #f0c3b0;
+  }
+  @media (max-width:420px){
+    .sides{grid-template-columns:1fr}
+    .side{min-height:184px}
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <h1>记分牌</h1>
+  <section class="board" id="board">
+    <div class="statusbar">
+      <span class="pill" id="stStatus">未开始</span>
+      <span class="winner" id="stWinner"></span>
+    </div>
+    <p class="rule" data-aisep-rule>任一方先到 11 分且领先至少 2 分时结束；10 平后须领先 2 分。结束后比分锁定。</p>
+    <div class="sides">
+      <button type="button" class="side left" id="sideLeft" data-aisep-input="side" aria-label="左方加一分">
+        <span class="who">左方</span>
+        <span class="score" id="scoreLeft">0</span>
+        <span class="plus" id="plusLeft">＋1 分 · 开始记分</span>
+      </button>
+      <button type="button" class="side right" id="sideRight" data-aisep-input="side" aria-label="右方加一分">
+        <span class="who">右方</span>
+        <span class="score" id="scoreRight">0</span>
+        <span class="plus" id="plusRight">＋1 分 · 开始记分</span>
+      </button>
+    </div>
+    <div class="foot">
+      <span class="hint" id="hint">点击左侧或右侧开始记分</span>
+      <button type="button" class="reset" id="resetBtn" hidden>清零重开</button>
+    </div>
+  </section>
+  <p class="msg" id="msg" role="alert" hidden></p>
+</main>
+
+<script>
+(function(){
+  var board = document.getElementById('board');
+  var btnLeft = document.getElementById('sideLeft');
+  var btnRight = document.getElementById('sideRight');
+  var scoreLeft = document.getElementById('scoreLeft');
+  var scoreRight = document.getElementById('scoreRight');
+  var plusLeft = document.getElementById('plusLeft');
+  var plusRight = document.getElementById('plusRight');
+  var stStatus = document.getElementById('stStatus');
+  var stWinner = document.getElementById('stWinner');
+  var hint = document.getElementById('hint');
+  var resetBtn = document.getElementById('resetBtn');
+  var msg = document.getElementById('msg');
+
+  var caps = { commands: [], queries: [] };
+  var game = null;
+  var busy = false;
+
+  function normalize(c){
+    var o = c || {};
+    return {
+      commands: Array.isArray(o.commands) ? o.commands : [],
+      queries: Array.isArray(o.queries) ? o.queries : []
+    };
+  }
+  function cmdOf(id){ return caps.commands.find(function(c){ return c.id === id; }); }
+  function hasId(c, id){
+    return !!(c && Array.isArray(c.ids) && c.ids.indexOf(id) !== -1);
+  }
+  function sideName(s){ return s === 'left' ? '左方' : '右方'; }
+
+  function setField(el, field, text, mark){
+    if(mark){ el.setAttribute('data-aisep-field', field); }
+    else { el.removeAttribute('data-aisep-field'); }
+    el.textContent = text;
+  }
+
+  function flash(el){
+    el.classList.remove('bump');
+    void el.offsetWidth;
+    el.classList.add('bump');
+  }
+
+  function showError(e){
+    var code = (e && e.code) ? String(e.code) : 'ERR';
+    var t;
+    if(code === 'ROLE'){ t = '当前身份不能执行这一步。'; }
+    else if(code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES'){ t = '规则不允许这一步，比分没有变化。'; }
+    else if(code === 'TYPE'){ t = '输入不符合要求，请重试。'; }
+    else if(code === 'TARGET'){ t = '这条对局已不可见或不存在，已重新读取。'; }
+    else { t = '操作未完成，请再试一次。'; }
+    msg.textContent = t + '（' + code + '）';
+    msg.hidden = false;
+  }
+
+  async function reload(){
+    var c = await aisep.caps();
+    caps = normalize(c);
+    if(caps.queries.some(function(q){ return q.id === 'read_scoreboard'; })){
+      var res = await aisep.query('read_scoreboard', {});
+      var rows = (res && res.rows) ? res.rows : [];
+      game = rows.length ? rows[0] : null;
+    } else {
+      game = null;
+    }
+  }
+
+  function render(){
+    var has = !!game;
+    var playing = has && game.status === 'playing';
+    var finished = has && game.status === 'finished';
+
+    if(has){
+      board.setAttribute('data-aisep-entity', 'game');
+      board.setAttribute('data-aisep-id', String(game._id));
+    } else {
+      board.removeAttribute('data-aisep-entity');
+      board.removeAttribute('data-aisep-id');
+    }
+
+    setField(scoreLeft, 'leftScore', has ? String(game.leftScore) : '0', has);
+    setField(scoreRight, 'rightScore', has ? String(game.rightScore) : '0', has);
+
+    stStatus.className = 'pill' + (finished ? ' pill-fin' : (playing ? ' pill-play' : ''));
+    setField(stStatus, 'status', finished ? '已结束' : (playing ? '进行中' : '未开始'), has);
+    setField(stWinner, 'winner', has ? ('胜方：' + (finished ? sideName(game.winner) : '未定')) : '', has);
+
+    var cFirst = cmdOf('first_point');
+    var cAdd = cmdOf('add_point');
+    var cReset = cmdOf('reset');
+
+    var liveCmd = null;
+    var canHit = false;
+    if(!has){
+      if(cFirst){ canHit = true; liveCmd = 'first_point'; }
+    } else if(playing && hasId(cAdd, game._id)){
+      canHit = true; liveCmd = 'add_point';
+    }
+
+    [[btnLeft, 'left'], [btnRight, 'right']].forEach(function(pair){
+      var b = pair[0], side = pair[1];
+      b.disabled = !canHit;
+      if(canHit && liveCmd){ b.setAttribute('data-aisep-command', liveCmd); }
+      else { b.removeAttribute('data-aisep-command'); }
+      b.classList.toggle('win', finished && game.winner === side);
+      b.classList.toggle('lose', finished && game.winner !== side);
+    });
+
+    var plusText;
+    if(!has){ plusText = cFirst ? '＋1 分 · 开始记分' : '暂不可用'; }
+    else if(playing){ plusText = (hasId(cAdd, game._id)) ? '＋1 分' : '已锁定'; }
+    else { plusText = '已锁定'; }
+    plusLeft.textContent = plusText;
+    plusRight.textContent = plusText;
+
+    if(!has){ hint.textContent = cFirst ? '点击左侧或右侧开始记分' : '当前无法开始新的一局'; }
+    else if(playing){ hint.textContent = hasId(cAdd, game._id) ? '点击任一侧加 1 分' : '当前无法继续加分'; }
+    else { hint.textContent = '比分已锁定，清零后可重开一局'; }
+
+    var canReset = has && cReset && hasId(cReset, game._id);
+    resetBtn.hidden = !canReset;
+    if(canReset){ resetBtn.setAttribute('data-aisep-command', 'reset'); }
+    else { resetBtn.removeAttribute('data-aisep-command'); }
+  }
+
+  async function hit(side){
+    if(busy) return;
+    msg.hidden = true;
+
+    if(!game){
+      var cf = cmdOf('first_point');
+      if(!cf) return;
+      busy = true;
+      try{
+        await aisep.command('first_point', { side: side });
+        await reload();
+        render();
+        flash(side === 'left' ? scoreLeft : scoreRight);
+      }catch(e){ showError(e); if(e && e.code === 'TARGET'){ try{ await reload(); }catch(_){} } }
+      finally{ busy = false; render(); }
+      return;
+    }
+
+    if(game.status !== 'playing') return;
+    var ca = cmdOf('add_point');
+    if(!hasId(ca, game._id)) return;
+    var id = game._id;
+
+    busy = true;
+    try{
+      await aisep.command('add_point', { id: id, side: side });
+      await reload();
+      render();
+      flash(side === 'left' ? scoreLeft : scoreRight);
+    }catch(e){ showError(e); if(e && e.code === 'TARGET'){ try{ await reload(); }catch(_){} } }
+    finally{ busy = false; render(); }
+  }
+
+  async function doReset(){
+    if(busy) return;
+    msg.hidden = true;
+    var cr = cmdOf('reset');
+    if(!game || !hasId(cr, game._id)) return;
+    var id = game._id;
+    busy = true;
+    try{
+      await aisep.command('reset', { id: id });
+      await reload();
+      render();
+      flash(scoreLeft);
+      flash(scoreRight);
+    }catch(e){ showError(e); if(e && e.code === 'TARGET'){ try{ await reload(); }catch(_){} } }
+    finally{ busy = false; render(); }
+  }
+
+  btnLeft.addEventListener('click', function(){ hit('left'); });
+  btnRight.addEventListener('click', function(){ hit('right'); });
+  resetBtn.addEventListener('click', doReset);
+
+  (async function init(){
+    try{
+      var c = await aisep.caps();
+      caps = normalize(c);
+    }catch(e){
+      showError(e);
+      render();
+      return;
+    }
+    try{ await reload(); }catch(e){ showError(e); }
+    render();
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { parseUnique } from '../parse-unique.mjs';
@@ -10,16 +10,20 @@ import { authoredTimeDiagnostic } from './contract-time.mjs';
 import { productDesign } from './design.mjs';
 import { displayLabels } from './labels.mjs';
 import { diffRules, needsUi } from './change.mjs';
-import { actionAvailabilityGuidance, targetAvailabilityDiagnostic } from './action-availability.mjs';
-import { draftNotes, productDraftPrompt, productReviewPrompt, traceReview } from './product-review.mjs';
+import { backendActionGuidance, targetAvailabilityDiagnostic } from './action-availability.mjs';
+import { draftNotes, normalizeAiDefaults, productDraftPrompt, productReviewPrompt, traceReview } from './product-review.mjs';
+import { classifyLane, createCoordLedger } from './coord-ledger.mjs';
 import { isCompleteDesign, viewDirection } from './view-design.mjs';
 import { applyViewEdits, viewRevisionGuidance } from './view-revision.mjs';
 import { includeVisualFoundation } from './visual-foundation.mjs';
-import { changePreservationGuidance, changePrompt, contractPrompt, exploreIntakePrompt, intakePrompt, intakeReviewPrompt, questionRevisionPrompt, uiBriefGuidance, uiCompositionGuidance, uiPrompt, viewBindings } from './prompts.mjs';
-import { applyRuleEdits, isIndependentViewPlan, localRuleContext, localTurnGuidance, planGuidance, splitTurn, turnGuidance } from './route-turn.mjs';
+import { buildContractPrompt, changePreservationGuidance, changePrompt, contractPrompt, exploreIntakePrompt, intakePrompt, intakeReviewPrompt, questionRevisionPrompt, uiBriefGuidance, uiInteractionGuidance, uiPrompt, viewBindings } from './prompts.mjs';
+import { approvedPlanGuidance, assessTurnStrategy, grillMePrompt, isProceedConfirmation, normalizePlanProposal, normalizeThinkingMode, planProposalPrompt } from './thinking-mode.mjs';
+import { applyRuleEdits, hasStructuralRuleEdits, isIndependentViewPlan, localRuleContext, localTurnGuidance, planGuidance, splitTurn, turnGuidance } from './route-turn.mjs';
 import { applyScopedStyles, retainScopedStyles, styleContext, uiCapabilityGuidance } from './route-view.mjs';
 import { checkUiFollowUp } from './route-follow-up.mjs';
 import { generationPlan, turnExecution } from './route-plan.mjs';
+import { generateNativePresentation } from './presentation-gen.mjs';
+export { generateNativePresentation } from './presentation-gen.mjs';
 
 const nonempty = s => typeof s === 'string' && s.trim().length > 0;
 const problem = (code, details) => Object.assign(new Error(code), { code, ...details });
@@ -43,18 +47,22 @@ export function intakeEvidence(text, evidence) {
   };
   const whole = value => {
     if (!nonempty(value)) return false;
-    const at=text.indexOf(value);
-    if (at<0) return false;
-    let start=at-1, end=at+value.length;
-    while (start>=0 && /[ \t]/u.test(text[start])) start--;
-    while (end<text.length && /[ \t]/u.test(text[end])) end++;
-    return dividesClause(start) && (dividesClause(at+value.length-1) || dividesClause(end));
+    for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + 1)) {
+      let start = at - 1, end = at + value.length;
+      while (start >= 0 && /[ \t]/u.test(text[start])) start--;
+      while (end < text.length && /[ \t]/u.test(text[end])) end++;
+      if (dividesClause(start) && (dividesClause(at + value.length - 1) || dividesClause(end))) return true;
+    }
+    return false;
   };
   return [...new Set(evidence.filter(whole))];
 }
 
 function isCard(raw) {
-  try { return Object.hasOwn(JSON.parse(raw) ?? {}, 'decisions'); }
+  try {
+    const parsed = JSON.parse(raw);
+    return Object.hasOwn(parsed ?? {}, 'decisions') || Object.hasOwn(parsed?.turn ?? {}, 'decisions');
+  }
   catch { return /^\s*\{\s*"decisions"\s*:/u.test(raw); } // A truncated card still gets a card revision.
 }
 
@@ -86,7 +94,8 @@ function checkCard(decisions, text, saved = false) {
       if (seen.has(option.trim())) invalid(`${path}.options[${j}]`, '去除首尾空白后选项不能重复。');
       seen.add(option.trim());
     }
-    const card = { source: text, text: q.text, options: q.options, reason: q.reason };
+    const card = { source: text, text: q.text, options: q.options, reason: q.reason,
+      ...(q.optional === true || q.required === false ? { optional: true, required: false } : {}) };
     const quote = (saved ? [q.quote] : [q.source, q.quote]).find(s => nonempty(s) && text.includes(s));
     if (quote) card.quote = quote;
     if (!saved && nonempty(q.tradeoff)) card.tradeoff = q.tradeoff;
@@ -100,17 +109,28 @@ function readIntake(value, text) {
   return {brief:value.brief.trim(),decisions,evidence:intakeEvidence(text,value.evidence)};
 }
 
-async function reviewProduct({ ask, dir, text, reviewContext, coordination, input, trackCall }) {
-  const instruction = coordination ? `${coordination}\n若证据不足以直接交付，且需要查适用实践及复核分歧，可输出 {"designDraft":"用用户语言写业务梳理，逐项解释首笔任务、结果、条件和例外。每个确实有业务后果的分歧单独以 ? 开头，最后以 @ 开头、用竖线分隔需要查找的业务概念。"}。已有充分依据时直接交付。` : productDraftPrompt;
-  const first = await receive(ask, 'productDraft', instruction, coordination ? input : { text }, undefined, trackCall);
+async function reviewProduct({ ask, dir, text, reviewContext, coordination, input, trackCall, analysisHandle, effort }) {
+  const coordDraftPrompt = `${productDraftPrompt}\n请以 JSON 对象返回：{"designDraft":"上述 Markdown 业务理解"}。不要输出额外字段或代码块围栏。`;
+  const instruction = coordination ? coordDraftPrompt : productDraftPrompt;
+  const draftOptions = {
+    ...(coordination && { responseFormat: 'json_object' }),
+    ...(effort && { effort }),
+    ...(analysisHandle && { onCallEnd: facts => analysisHandle.addUsage?.(facts) }),
+  };
+  const first = await receive(ask, 'productDraft', instruction, { text }, undefined, trackCall, Object.keys(draftOptions).length ? draftOptions : undefined);
   let { raw: draft, truncation } = first;
   if (truncation) throw truncation;
   if (!nonempty(draft)) throw problem('PRODUCT_DRAFT_INVALID');
-  if (coordination && /^\s*\{/u.test(draft)) {
-    let value;
-    try { value = parseUnique(draft); } catch { return { first }; }
-    if (!value || Object.keys(value).length !== 1 || !nonempty(value.designDraft)) return { first };
-    draft = value.designDraft;
+  if (coordination) {
+    const unwrapped = draft.trim().replace(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu, '$1').trim();
+    if (unwrapped.startsWith('{')) {
+      let value;
+      try { value = parseUnique(unwrapped); } catch { return { first }; }
+      if (!value || Object.keys(value).length !== 1 || !nonempty(value.designDraft)) {
+        return { first: unwrapped === first.raw ? first : { ...first, raw: unwrapped } };
+      }
+      draft = value.designDraft;
+    }
   }
   writeFileSync(join(dir, 'product-draft.md'), draft);
 
@@ -123,15 +143,22 @@ async function reviewProduct({ ask, dir, text, reviewContext, coordination, inpu
   const prompt = decisionGuidance?.length
     ? productReviewPrompt + '\n逐项核对 decisionGuidance 的适用性。只有确实适用、原话尚未决定，且同一操作的两种合理做法会产生实质不同的业务结果时才提问。按影响选择并合并重复分歧，所有来源合计零到四题。'
     : productReviewPrompt;
+  const reviewOptions = {
+    ...(effort && { effort }),
+    ...(analysisHandle && { onCallEnd: facts => analysisHandle.addUsage?.(facts) }),
+  };
   const { attempts, ...intake } = await checked({ ask, dir, stage:'productReview', data, parse:parseUnique,
     invalidCode:'PRODUCT_REVIEW_INVALID', prompt,
     retryPrompt:prompt + '\n根据 failure 修正 previousOutput，重新返回完整审查结果。保留原话约束。',
+    extraOptions: Object.keys(reviewOptions).length ? reviewOptions : undefined,
     check(value) {
       const result = readIntake(value, text);
       const understanding = traceReview({ text, notes, value, decisions:result.decisions, evidence:intakeEvidence });
       if (understanding) result.understanding = understanding;
       if (Array.isArray(trace)) result.knowledge = trace;
       if (Array.isArray(value.removed) && value.removed.every(nonempty)) result.removed = value.removed;
+      const aiDefaults = normalizeAiDefaults(value.aiDefaults);
+      if (aiDefaults.length) result.aiDefaults = aiDefaults;
       return result;
     },
   });
@@ -172,8 +199,18 @@ async function reviewIntake({ ask, dir, reviewReady, text, brief, decisions }) {
 function referredOptions(reply,options,legacy) {
   if (options.includes(reply)) return;
   const ordinal=/(?:^|选|按|用|就|照)\s*第\s*([一二三四1234])\s*(?:个|项|种|条|套|案)(?=选项|方案|建议|做法|[，。、,\s]|$)|选项\s*([一二三四1234ABCD])|按.{0,5}(?:建议|推荐)|\b(?:option|choice)\s*#?\s*([1-4a-d])\b|\b(first|second|third|fourth|recommended) (?:one|choice|option)\b/giu;
+  const negation=/(?:不要|不选|别选|别|排除|不是|不用|不按|不采用|不能选|勿选|切勿|绝不|不想选|\b(?:not|no|don't|dont|do\s+not|never|avoid|exclude|skip|rather\s+than)\b)/iu;
+  const clauseBreak=/[，。；、,;.!?\r\n]/u;
   const positions=new Set();
-  for (const [,cn,label,en,word] of reply.matchAll(ordinal)) {
+  for (const match of reply.matchAll(ordinal)) {
+    const [matched,cn,label,en,word] = match;
+    const at = match.index ?? 0;
+    let start = Math.max(0, at - 24);
+    for (let i = at - 1; i >= start; i--) {
+      if (clauseBreak.test(reply[i])) { start = i + 1; break; }
+    }
+    const before = reply.slice(start, at);
+    if (negation.test(before) || (/^[选按用就照]/u.test(matched) && /不\s*$/u.test(before))) continue;
     if (legacy) return options;
     const ref=(cn ?? label ?? en ?? word ?? 'recommended').toLowerCase();
     const index=['first','second','third','fourth'].indexOf(ref);
@@ -210,9 +247,12 @@ export function materialize(dir, contract, files) {
 }
 
 // Preserve a clipped first response so we can route a partial question card to its own revision.
-async function receive(ask, stage, prompt, data, retry, trackCall) {
+async function receive(ask, stage, prompt, data, retry, trackCall, extraOptions) {
   let callId;
-  const tracking = trackCall ? [{ onCallId:id=>{ callId = id; } }] : [];
+  const merged = (trackCall || extraOptions)
+    ? { ...(extraOptions ?? {}), ...(trackCall && { onCallId: id => { callId = id; } }) }
+    : undefined;
+  const tracking = merged && Object.keys(merged).length ? [merged] : [];
   try {
     const raw = await ask(stage,prompt,data,retry,...tracking);
     return { raw, callId };
@@ -223,26 +263,28 @@ async function receive(ask, stage, prompt, data, retry, trackCall) {
   }
 }
 
-async function checked({ ask, stage, prompt, retryPrompt = prompt, dir, data, first, parse = JSON.parse, check, trackCall, invalidCode = `${stage.toUpperCase()}_INVALID` }) {
+async function checked({ ask, stage, prompt, retryPrompt = prompt, dir, data, first, parse = JSON.parse, check, trackCall, extraOptions, attemptOffset = 0, invalidCode = `${stage.toUpperCase()}_INVALID` }) {
   let previousOutput, failure;
   for (let retry = 0; retry <= 1; retry++) {
     let response = first;
     if (retry || first === undefined) {
-      try { response = await receive(ask, stage, retry ? retryPrompt : prompt, retry ? { ...data, previousOutput, failure } : data, retry, trackCall); }
+      try { response = await receive(ask, stage, retry ? retryPrompt : prompt, retry ? { ...data, previousOutput, failure } : data, retry, trackCall, extraOptions); }
       catch (error) {
         // The first candidate already failed even if a revision could not be obtained.
         if (retry) error.failedStage = stage;
         throw error;
       }
     }
-    const attempts = retry + 1;
+    const attempts = attemptOffset + retry + 1;
     const { raw, truncation } = response;
     try {
       if (truncation) throw truncation;
       return { ...await check(parse(raw), attempts), attempts, ...(response.callId && {callId:response.callId}) };
     } catch (e) {
       if (e.syscall) throw e;
-      failure = e.diagnostic ?? (stage === 'ui' && e.code === 'UI_RECORD_PROJECTION' ? {code:e.code} : String(e));
+      failure = e.diagnostic ?? (e.code === 'OUTPUT_TRUNCATED'
+        ? { code: 'OUTPUT_TRUNCATED', reason: '上一次输出因长度限制被截断，请减少思考并直接输出完整精简的结果。' }
+        : (stage === 'ui' && e.code === 'UI_RECORD_PROJECTION' ? {code:e.code} : String(e)));
       previousOutput = raw;
       save(dir, `${stage}-failure-${attempts}.json`, { failure, previousOutput });
       // Redrawing the same contract cannot supply a missing query projection.
@@ -455,23 +497,80 @@ function projectionBasis(contract, extern, eligible) {
   return {contract:copy, extern};
 }
 
-export async function generateCandidate({ ask, text, intake = false, designReview = false, reviewContext, reviewReady, conversation = false, previous, selection, answer, resume, dir, now, sources = [], authoring = 'rdl', orchestration }) {
+function mergeAiDefaults(previousDefaults, authoredDefaults, revokeDefault) {
+  const byId = new Map();
+  for (const item of normalizeAiDefaults(previousDefaults, { limit: 16 })) {
+    byId.set(item.id.toLowerCase(), { ...item });
+  }
+  for (const item of normalizeAiDefaults(authoredDefaults, { limit: 16 })) {
+    byId.set(item.id.toLowerCase(), { ...item });
+  }
+  if (revokeDefault?.id) {
+    const key = String(revokeDefault.id).trim().toLowerCase();
+    const existing = byId.get(key);
+    if (existing) existing.active = false;
+    else if (typeof revokeDefault.id === 'string' && revokeDefault.id.trim()) {
+      const normalized = normalizeAiDefaults([{
+        id: revokeDefault.id,
+        label: revokeDefault.label || revokeDefault.id,
+        summary: revokeDefault.summary || revokeDefault.label || revokeDefault.id,
+        ruleRefs: revokeDefault.ruleRefs ?? [],
+        active: false,
+      }], { limit: 1 });
+      if (normalized[0]) byId.set(key, normalized[0]);
+    }
+  }
+  return [...byId.values()];
+}
+
+export async function generateCandidate({ ask, text: rawText, intake = false, designReview = false, reviewContext, reviewReady, conversation = false, previous, selection, answer, resume, answers, confirmProceed = false, dir, now, sources = [], authoring = 'rdl', orchestration, revokeDefault, onLedgerEvent, ledger: externalLedger, thinkingMode: rawThinkingMode, approvedPlan, historyScope, priorFailure, enablePlanGate = false }) {
+  const explicitThinkingMode = normalizeThinkingMode(rawThinkingMode);
+  const planNote = approvedPlanGuidance(approvedPlan);
   if (!['rdl','thin'].includes(authoring)) throw problem('AUTHORING_UNKNOWN');
+  const text = nonempty(rawText) ? rawText
+    : revokeDefault?.id ? `停用 AI 默认项：${revokeDefault.label || revokeDefault.id}，保留全部用户已确认规则。` : rawText;
+  const strategyDecision = assessTurnStrategy({
+    text, previous, selection, reviewContext, answers, resume, confirmProceed, approvedPlan, historyScope, priorFailure, enablePlanGate,
+    revokeDefault: Boolean(revokeDefault?.id),
+  });
+  const effectiveGrillMe = explicitThinkingMode === 'grill-me' || (explicitThinkingMode === 'standard' && strategyDecision.triggerGrillMe);
+  const effectivePlanGate = explicitThinkingMode === 'plan' || (explicitThinkingMode === 'standard' && strategyDecision.triggerPlanGate);
+  const boost = explicitThinkingMode === 'boost' || (explicitThinkingMode === 'standard' && strategyDecision.triggerBoost);
+  const boostEffort = boost ? 'high' : undefined;
+  const ledger = externalLedger ?? ((orchestration || onLedgerEvent) ? createCoordLedger({ onEvent: onLedgerEvent ?? orchestration?.onLedgerEvent }) : undefined);
+  const strategyMeta = {
+    shape: strategyDecision.shape,
+    activeStrategies: strategyDecision.activeStrategies,
+    reasons: strategyDecision.reasons,
+  };
   const thin = authoring === 'thin';
   const trackCall = Boolean(orchestration?.acceptContract);
   const interactive = conversation && !!previous;
-  const compact = orchestration && previous && !resume;
+  const compact = orchestration && previous && !resume && !boost;
   const compiler = thin ? await import('./thin.mjs') : null;
+  const baseContractPrompt = buildContractPrompt({ includeClarification: !resume });
   const standardPrompt = thin
-    ? [(await import('./thin-prompt.mjs')).thinPrompt, actionAvailabilityGuidance(), previous && changePreservationGuidance].filter(Boolean).join('\n')
-    : !orchestration && (selection || previous) ? changePrompt : contractPrompt;
-  const fullPrompt = orchestration ? [turnGuidance,
-    '交可运行的业务稿或必要的问题卡。可同时附 turn.reply、turn.view:true，首版可附 turn.view:{"html":"完整桌面页面"}，仍须检查。',
-    !previous && `若直接附 turn.view.html，遵循以下页面构图约定。\n${uiCompositionGuidance}`,
-    planGuidance, previous && !thin && 'previous.contract 是基版。只改本轮涉及的部分。保留实体、字段、接口、来源、兼容旧数据及未变行为。',
-    previous && !thin && changePreservationGuidance, standardPrompt].filter(Boolean).join('\n')
-    : interactive && !resume ? standardPrompt + followUp : standardPrompt;
-  const firstPrompt = compact ? localTurnGuidance : fullPrompt;
+    ? [(await import('./thin-prompt.mjs')).thinPrompt, backendActionGuidance(), previous && changePreservationGuidance].filter(Boolean).join('\n')
+    : !orchestration && (selection || previous)
+      ? (resume ? `${baseContractPrompt}\n本次为改口。previous 是当前工作版，selection 是用户选中记录的实体与编号，仅提供上下文，选择本身不执行写入。以本轮原话为准，只改涉及的规则。保留其他行为、来源、角色、接口编号与输入输出，现有实体及字段声明按原样保留。只有用户明确要求记录新信息且现有结构无法承载时才增加实体或字段，新增字段按原话给出兼容旧数据的默认值或允许为空，不能替历史数据编造业务值。${changePreservationGuidance} 仍输出完整契约。` : changePrompt)
+      : baseContractPrompt;
+  const revokeGuidance = revokeDefault?.id
+    ? `\n本轮是停用单个 AI 默认项（id=${revokeDefault.id}${revokeDefault.label ? `，名称=${revokeDefault.label}` : ''}${revokeDefault.ruleRefs?.length ? `，关联规则=${revokeDefault.ruleRefs.join(', ')}` : ''}）。只移除或停用该默认项引入的约束，严格保留全部用户原话和回答已确认的业务规则与数据兼容。`
+    : '';
+  const buildFullPrompt = ({ includeClarification = true } = {}) => {
+    const chosenContractPrompt = thin
+      ? standardPrompt
+      : !includeClarification
+        ? buildContractPrompt({ includeClarification: false })
+        : standardPrompt;
+    return orchestration ? [turnGuidance,
+      '交可运行的业务稿或必要的问题卡。可同时附 turn.reply、turn.view:true（宿主会独立安排制页）。可在顶层附 0 到 2 项轻量可逆的 aiDefaults:[{id,label,summary,ruleRefs}]，严禁将其混入 sources。',
+      planGuidance, previous && !thin && 'previous.contract 是基版。只改本轮涉及的部分。保留实体、字段、接口、来源、兼容旧数据及未变行为。',
+      previous && !thin && changePreservationGuidance, revokeGuidance, chosenContractPrompt].filter(Boolean).join('\n')
+      : interactive && !resume ? chosenContractPrompt + revokeGuidance + followUp : chosenContractPrompt + revokeGuidance;
+  };
+  const fullPrompt = buildFullPrompt({ includeClarification: !resume });
+  const firstPrompt = (compact ? localTurnGuidance + revokeGuidance : fullPrompt) + planNote;
   const continueDraft = '\n本阶段需要可执行稿或一项必须由用户决定的分歧。pendingTurn 是前次已提出的局部结果或安排，依据本轮原话保留有效部分。';
   // Expanded authoring sees the old editable artifact and its fixtures. The
   // compact request uses one set of compiled anchors in either authoring mode.
@@ -483,24 +582,99 @@ export async function generateCandidate({ ask, text, intake = false, designRevie
   }
   const context = compact ? {previous:localRuleContext(previous)} : fullContext();
   if (orchestration) {
-    context.historyScope = { workingVersion:previous ? 'available' : 'none', existingRecords:'unknown' };
+    context.historyScope = historyScope && typeof historyScope === 'object'
+      ? { workingVersion: previous ? 'available' : 'none', existingRecords: 'unknown', ...historyScope }
+      : { workingVersion: previous ? 'available' : 'none', existingRecords: 'unknown' };
     context.capabilities = ['verify','render','inspectView',...(previous && orchestration.preserve ? ['preserve'] : [])];
     const known = new Set(previous?.contract.sources.map(source=>source.text));
-    const historyEvidence = sources.filter(source=>!known.has(source.text) || source.options)
-      .map(({text,options})=>({text,...(options && {options})}));
+    const historyEvidence = sources.filter(source=>!known.has(source.text) || source.options || source.kind==='question')
+      .map(({text,options,kind})=>({text,...(kind==='question' && {kind}),...(options && {options})}));
     if (historyEvidence.length) context.historyEvidence = historyEvidence;
     const blocks = styleContext(previous?.html);
     if (blocks) context.styleBlocks = blocks;
+  } else if (previous && historyScope && typeof historyScope === 'object') {
+    context.historyScope = { workingVersion: 'available', existingRecords: 'unknown', ...historyScope };
   }
-  const data = { text, ...context, ...(selection && { selection }) };
+  const data = { text, ...context, ...(selection && { selection }), ...(revokeDefault?.id && { revokeDefault }) };
+  // Autonomous plan gate (or explicit legacy plan mode): return lightweight proposal with zero side effects.
+  if (effectivePlanGate && !approvedPlan && !isProceedConfirmation(text, { resume, answers, confirmProceed })) {
+    const proposed = await generatePlanProposal({
+      ask, text, previous, selection, dir, reviewContext, onLedgerEvent, ledger, strategyDecision,
+    });
+    return { ...proposed, strategyDecision };
+  }
+  // Autonomous or explicit grill-me runs focused alignment and returns decisions
+  // unless the user already supplied answers or explicitly confirmed proceeding.
+  if (effectiveGrillMe && !isProceedConfirmation(text, { resume, answers, confirmProceed })) {
+    const grillHandle = ledger?.begin({
+      lane: 'lane-2-clarify',
+      agent: 'product-analyst',
+      kind: 'clarify',
+      strategyDecision: strategyMeta,
+      edgeType: 'ambiguity',
+      reusedArtifacts: previous ? ['contract', 'data'] : [],
+      summary: 'Running focused grill-me alignment questions.',
+    });
+    const grillData = { text, ...(previous && { previous: localRuleContext(previous) }), ...(selection && { selection }) };
+    const grillOpts = {
+      responseFormat: 'json_object',
+      effort: 'high',
+      ...(grillHandle && { onCallEnd: facts => grillHandle.addUsage?.(facts) }),
+    };
+    const { attempts: _grillAttempts, ...grilled } = await checked({
+      ask, dir, stage: 'productReview', data: grillData, parse: parseUnique,
+      invalidCode: 'QUESTION_INVALID', prompt: grillMePrompt,
+      retryPrompt: grillMePrompt + '\n根据 failure 修正 previousOutput，重新返回完整问题卡。',
+      extraOptions: grillOpts,
+      check(value) {
+        const brief = nonempty(value?.brief) ? value.brief.trim() : text;
+        const decisions = Array.isArray(value?.decisions) && !value.decisions.length
+          ? [] : checkCard(value?.decisions, text);
+        return { brief, decisions };
+      },
+    });
+    grillHandle?.finish({
+      status: grilled.decisions.length ? 'clarifying' : 'completed',
+      lane: grilled.decisions.length ? 'lane-2-clarify' : 'lane-4-structural',
+      edgeType: grilled.decisions.length ? 'ambiguity' : 'artifact',
+      summary: grilled.decisions.length
+        ? `Grill-me prepared ${grilled.decisions.length} boundary question(s).`
+        : 'Grill-me found no unresolved boundary questions.',
+    });
+    if (grilled.decisions.length) {
+      save(dir, 'questions.json', grilled.decisions);
+      return {
+        decisions: grilled.decisions,
+        brief: grilled.brief,
+        thinkingMode: explicitThinkingMode !== 'standard' ? explicitThinkingMode : 'grill-me',
+        strategyDecision,
+        ...(ledger && { ledger }),
+      };
+    }
+  }
   // The host may persist a validated question card across separate HTTP requests.
   const cold = (intake || designReview) && !previous && !selection && !resume;
-  const reviewed = cold && designReview ? await reviewProduct({ask,dir,text,reviewContext,input:data,coordination:orchestration && fullPrompt,trackCall}) : undefined;
+  const analysisHandle = cold ? ledger?.begin({
+    lane: 'lane-4-structural',
+    agent: 'product-analyst',
+    kind: 'analysis',
+    strategyDecision: strategyMeta,
+    edgeType: 'artifact',
+    summary: designReview ? 'Analyzing initial request and reference practices.' : 'Analyzing initial user request.',
+  }) : undefined;
+  const reviewed = cold && designReview ? await reviewProduct({ask,dir,text,reviewContext,input:data,coordination:Boolean(orchestration),trackCall,analysisHandle,effort:boostEffort}) : undefined;
   const product = reviewed?.first ? undefined : reviewed;
+  analysisHandle?.finish({
+    status: product?.decisions?.length ? 'clarifying' : 'completed',
+    lane: product?.decisions?.length ? 'lane-2-clarify' : 'lane-4-structural',
+    edgeType: product?.decisions?.length ? 'ambiguity' : 'artifact',
+    summary: product?.decisions?.length ? `Prepared ${product.decisions.length} clarification question(s).` : 'Completed initial product analysis.',
+  });
+  const firstExtraOpts = boostEffort ? { effort: boostEffort } : undefined;
   let first = reviewed?.first ?? (resume || product ? undefined : cold
-    ? await receive(ask,'intake',orchestration ? firstPrompt : intakePrompt,orchestration ? data : {text},undefined,trackCall)
-    : await receive(ask,'contract',firstPrompt,data,undefined,trackCall));
-  let route, patchCandidate, expanded;
+    ? await receive(ask,'intake',orchestration ? firstPrompt : intakePrompt,orchestration ? data : {text},undefined,trackCall,firstExtraOpts)
+    : await receive(ask,'contract',firstPrompt,data,undefined,trackCall,firstExtraOpts));
+  let route, patchCandidate, structuralRevision, expanded;
   if (orchestration && first && !first.truncation) {
     let value, turn;
     try {
@@ -509,17 +683,18 @@ export async function generateCandidate({ ask, text, intake = false, designRevie
     } catch { /* Keep the raw attempt for checked correction. */ }
     route = turn?.route;
     patchCandidate = Boolean(value && Object.hasOwn(value,'ruleEdits'));
+    structuralRevision = compact && patchCandidate && hasStructuralRuleEdits(value.ruleEdits,previous.contract);
     if (route && !Object.keys(turn.output).length) {
       const needsRules = route.plan?.tasks?.some(({use})=>use === 'verify' || use === 'preserve');
       const independentView = isIndependentViewPlan(route);
       if ((route.view || independentView) && !needsRules) {
         if (!previous?.html) throw problem('UI_EDIT_BASE_REQUIRED');
         save(dir,'request.json',{text,selection});
-        return { presentationOnly:true, route, ...(route.reply && {note:route.reply}) };
+        return { presentationOnly:true, route, strategyDecision, ...(route.reply && {note:route.reply}), ...(ledger && { ledger }) };
       }
       if (route.reply && !route.plan) {
         save(dir,'request.json',{text,selection});
-        return { reply:route.reply };
+        return { reply:route.reply, strategyDecision, ...(ledger && { ledger }) };
       }
       first = undefined;
       if (compact) {
@@ -530,6 +705,8 @@ export async function generateCandidate({ ask, text, intake = false, designRevie
           try { route = { ...route, ...splitTurn(parseUnique(first.raw)).route }; }
           catch { /* The normal question-card validator handles correction. */ }
         }
+      } else {
+        Object.assign(data,{pendingTurn:route});
       }
     }
   }
@@ -578,7 +755,7 @@ export async function generateCandidate({ ask, text, intake = false, designRevie
   const intent = interactive && !expanded && conversationResult(first);
   if (intent) {
     save(dir,'request.json',{text,selection});
-    return intent;
+    return { ...intent, strategyDecision, ...(ledger && { ledger }) };
   }
   if (resume) {
     decisions = checkCard(resume.decisions, text, true);
@@ -587,32 +764,54 @@ export async function generateCandidate({ ask, text, intake = false, designRevie
     if (!previous && !selection && nonempty(resume.brief)) data.brief=resume.brief;
   } else if (first && (isCard(first.raw) || reviewing)) {
     const card = await checked({ ask, stage: 'question', prompt: questionRevisionPrompt, data, dir, first, parse:parseUnique,
-      check: value => ({ decisions: checkCard(value?.decisions, text) }) });
+      check: value => {
+        const { output } = orchestration ? splitTurn(value) : { output: value };
+        return { decisions: checkCard(output?.decisions, text) };
+      } });
     decisions = card.decisions;
   }
   const guidance = data.brief ? {brief:data.brief} : {};
   const designRecord = product ? { productDraft:product.draft, ...(product.removed !== undefined && {removed:product.removed}),
-    ...(product.understanding && {understanding:product.understanding}), ...(product.knowledge && {knowledge:product.knowledge}) } : {};
+    ...(product.understanding && {understanding:product.understanding}), ...(product.knowledge && {knowledge:product.knowledge}),
+    ...(product.aiDefaults?.length && {aiDefaults:product.aiDefaults}) } : {};
   if (decisions.length && !resume) {
     save(dir, 'questions.json', decisions);
-    if (!answer) return { decisions, ...guidance, ...designRecord, ...(route?.reply && {note:route.reply}) };
+    if (!answer) return { decisions, ...guidance, ...designRecord, strategyDecision, ...(route?.reply && {note:route.reply}), ...(ledger && { ledger }) };
     data.answer = await answer(structuredClone(decisions));
     if (!nonempty(data.answer)) throw problem('ANSWER_REQUIRED');
     first = undefined;
   }
-  if (decisions.length) data.decisions=answeredQuestions(decisions,data.answer,resume?.replies,!data.brief);
+  if (decisions.length) {
+    const legacyOptions = !data.brief && !(orchestration && resume?.replies);
+    data.decisions = answeredQuestions(decisions,data.answer,resume?.replies,legacyOptions);
+  }
   save(dir, 'request.json', { text, decisions, answer: data.answer, selection, ...guidance, ...(resume?.replies && {replies:resume.replies}) });
-  let submitted, projection, refreshUi=false;
+  let submitted, projection, refreshUi=false, authoredAiDefaults=[];
   function check(output, attempt, amendment) {
+    authoredAiDefaults = [];
     const turn = orchestration ? splitTurn(output) : {output};
     let raw=turn.output;
+    if (orchestration && turn.route && (!raw || !Object.keys(raw).length)) {
+      throw problem('CONTRACT_REQUIRED', { diagnostic:{ code:'CONTRACT_REQUIRED', path:'turn',
+        reason:'本阶段已提供完整起稿资料，不能只返回 turn 计划或说明。请在同一 JSON 对象中提交完整可执行业务稿或必要的问题卡。' } });
+    }
     const wantsRefresh = (interactive || orchestration) && raw?.refreshUi===true;
-    if (wantsRefresh) {
+    const hasAiDefaults = raw && typeof raw === 'object' && !Array.isArray(raw) && Object.hasOwn(raw, 'aiDefaults');
+    if (wantsRefresh || hasAiDefaults) {
       raw={...raw};
-      delete raw.refreshUi;
+      if (wantsRefresh) delete raw.refreshUi;
+      if (hasAiDefaults) {
+        authoredAiDefaults = normalizeAiDefaults(raw.aiDefaults);
+        delete raw.aiDefaults;
+      }
     }
     const edits = orchestration && Object.hasOwn(raw ?? {},'ruleEdits');
-    const value = edits ? applyRuleEdits(previous,raw,[text,data.answer,...(resume?.replies ?? [])])
+    if (attempt === 2 && structuralRevision && edits) {
+      throw problem('RULE_EDIT_INVALID',{diagnostic:{code:'RULE_EDIT_INVALID',path:'ruleEdits',
+        reason:'本轮涉及结构变更，须提交完整可执行业务稿。'}});
+    }
+    const editSources = resume?.replies?.length ? [text, ...resume.replies] : [text, data.answer];
+    const value = edits ? applyRuleEdits(previous,raw,editSources)
       : thin ? compiler.compileDraft(raw,{previous,text,answer:data.answer},amendment) : raw;
     submitted = raw;
     const contract = thin && !edits ? validateContract(value?.contract ?? value) : validateAuthoredContract(value?.contract ?? value, output, dir, attempt);
@@ -665,38 +864,173 @@ export async function generateCandidate({ ask, text, intake = false, designRevie
     if (edits) save(dir,'rule-edits.json',{attempt, paths:raw.ruleEdits.map(edit => edit.at)});
     return { contract, extern, report, externDir, ...(labels && {labels}), ...(design && {design}) };
   }
-  const answered = decisions.length ? '\ndecisions 按原顺序给出问题和用户实际回答。options 仅用来解读明确的选项引用。未选方案不生效。保留全部回答原文。' : '';
+  const answered = decisions.length ? '\ndecisions 按原顺序给出问题和实际回答。问题只帮助理解回答，options 只解读明确的选项引用。问题中预设的动作、状态和权限，原话或实际回答未确认就不落实。自由回答只确认其实际表达的内容。保留所有回答原文及既有约束，纠偏同样遵守。' : '';
   const citation = !thin && resume?.replies?.length > 1
     ? '\n多题回答须逐题保留原文。每一题的 answer 分别作为 contract.sources 中独立的一条 text，不拼接，不改写。每个命令、查询、整体约束通过 sources 只引用实际决定其行为的回答和原始需求，不能无差别引用全部回答。'
     : '';
   const guidanceRules = data.brief ? '\nbrief 仅为模型提出的产品建议，结合它设计可操作的流程、可观察的结果和界面。原话及实际回答优先，最新改口覆盖冲突的建议。不能据此新增业务条件或写入来源，不得把建议、问题、未选项当成已确认需求。已结束澄清，直接输出契约。' : '';
-  const revisePatch = compact && first && patchCandidate;
-  if (compact && !expanded && !revisePatch) Object.assign(data,fullContext(),!first && route ? {pendingTurn:route} : {});
-  const continuation = !orchestration ? '' : revisePatch
-    ? '\n按诊断修正同一基版上的 ruleEdits，保留本轮仍有效的各项要求。'
-    : continueDraft;
-  const drafting = (revisePatch ? localTurnGuidance : fullPrompt) +
-    (ready ? '\n已完成首轮业务梳理。依据完整 text 交可运行的业务稿及同级 labels、design，保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : answered+citation) + guidanceRules + continuation;
-  const {callId,...result} = await checked({ ask, stage:'contract', prompt:drafting, data, dir, first, parse:parseUnique, check, trackCall });
+  let escalatedFrom;
+  if (structuralRevision) {
+    escalatedFrom = 'lane-3-local-rule';
+    ledger?.record({
+      lane: 'lane-4-structural',
+      escalatedFrom: 'lane-3-local-rule',
+      agent: 'coordinator',
+      kind: 'escalation',
+      status: 'completed',
+      strategyDecision: strategyMeta,
+      edgeType: 'replan',
+      replanInserted: true,
+      reusedArtifacts: previous ? ['data'] : [],
+      summary: 'Detected structural change inside ruleEdits; escalated to lane-4-structural.',
+    });
+  }
+  const revisePatch = compact && first && patchCandidate && !structuralRevision;
+  if (compact && !expanded && !revisePatch) {
+    Object.assign(data,fullContext(),(!first || structuralRevision) && route ? {pendingTurn:route} : {});
+  }
+  const continuation = !orchestration ? '' : structuralRevision
+    ? '\nprevious 已含完整起稿资料。previousOutput 的局部提案未应用。按 failure 和本轮原话直接提交完整可执行业务稿，保留有效的独立页面任务和未涉及的原规则。不要再提交局部补丁或只用计划索要资料。'
+    : revisePatch ? '\n按诊断修正同一基版上的 ruleEdits，保留本轮仍有效的各项要求。'
+      : continueDraft;
+  const clarificationAnswered = Boolean(product || decisions.length || resume);
+  const effectiveFullPrompt = clarificationAnswered ? buildFullPrompt({ includeClarification: false }) : fullPrompt;
+  const drafting = (revisePatch ? localTurnGuidance + revokeGuidance : effectiveFullPrompt) +
+    (ready ? '\n已完成首轮业务梳理。依据完整 text 交可运行的业务稿及同级 labels、design，保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : answered+citation) + guidanceRules + planNote + continuation;
+  const draftLane = revisePatch ? 'lane-3-local-rule' : 'lane-4-structural';
+  const draftHandle = ledger?.begin({
+    lane: draftLane,
+    agent: 'contract-author',
+    kind: 'draft',
+    summary: revisePatch ? 'Drafting local rule patch.' : 'Drafting full executable contract.',
+  });
+  const draftOpts = {
+    ...(boostEffort && { effort: boostEffort }),
+    ...(draftHandle && { onCallEnd: facts => draftHandle.addUsage?.(facts) }),
+  };
+  let checkedResult;
+  try {
+    checkedResult = await checked({ ask, stage:'contract', prompt:drafting, data, dir, first, parse:parseUnique, check, trackCall, extraOptions: Object.keys(draftOpts).length ? draftOpts : undefined });
+  } catch (error) {
+    // Auto-escalation safety valve: when lane-3-local-rule fails RULE_EDIT_INVALID after retry,
+    // escalate in-flight to lane-4-structural with full authoring context instead of failing 409.
+    if (orchestration && revisePatch && error.code === 'CONTRACT_INVALID' && error.failure?.code === 'RULE_EDIT_INVALID') {
+      draftHandle?.finish({ status: 'failed', summary: `Local patch failed: ${error.failure.code}` });
+      escalatedFrom = 'lane-3-local-rule';
+      ledger?.record({
+        lane: 'lane-4-structural',
+        escalatedFrom: 'lane-3-local-rule',
+        agent: 'coordinator',
+        kind: 'escalation',
+        status: 'completed',
+        refs: error.failure?.path ? [error.failure.path] : [],
+        strategyDecision: strategyMeta,
+        edgeType: 'replan',
+        replanInserted: true,
+        reusedArtifacts: previous ? ['data'] : [],
+        summary: 'Local ruleEdits failed after retry; auto-escalated to lane-4-structural.',
+      });
+      const escHandle = ledger?.begin({
+        lane: 'lane-4-structural',
+        escalatedFrom: 'lane-3-local-rule',
+        agent: 'contract-author',
+        kind: 'draft',
+        edgeType: 'replan',
+        replanInserted: true,
+        summary: 'Drafting escalated full contract after local ruleEdits failure.',
+      });
+      Object.assign(data, fullContext(), route ? { pendingTurn: route } : {});
+      const escPrompt = effectiveFullPrompt + (ready ? '' : answered + citation) + guidanceRules + planNote +
+        '\n局部 ruleEdits 连续未通过校验，已自动升级为完整结构修订。previous 已含完整起稿资料，请直接提交完整可执行业务稿；若仍存在未决业务分歧则交 decisions 问题卡。';
+      const escOpts = {
+        ...(boostEffort && { effort: boostEffort }),
+        ...(escHandle && { onCallEnd: facts => escHandle.addUsage?.(facts) }),
+      };
+      const escExtra = Object.keys(escOpts).length ? escOpts : undefined;
+      let escResponse;
+      try {
+        escResponse = await receive(ask, 'contract', escPrompt, { ...data, failure: error.failure }, 1, trackCall, escExtra);
+      } catch (escRecvErr) {
+        escHandle?.finish({ status: 'failed', summary: `Escalated draft request failed: ${escRecvErr.code ?? 'MODEL_ERROR'}` });
+        throw escRecvErr;
+      }
+      if (escResponse.truncation) {
+        escHandle?.finish({ status: 'failed', summary: 'Escalated draft truncated.' });
+        throw problem('CONTRACT_INVALID', { attempts: (error.attempts ?? 2) + 1, failure: escResponse.truncation.diagnostic ?? String(escResponse.truncation) });
+      }
+      if (isCard(escResponse.raw)) {
+        try {
+          const cardVal = parseUnique(escResponse.raw);
+          const { output: cardOut, route: cardRoute } = splitTurn(cardVal);
+          const cardDecisions = checkCard(cardOut?.decisions, text);
+          save(dir, 'questions.json', cardDecisions);
+          escHandle?.finish({ status: 'completed', lane: 'lane-2-clarify', summary: `Escalated draft raised ${cardDecisions.length} clarification question(s).` });
+          return { decisions: cardDecisions, ...guidance, ...designRecord, ...(cardRoute?.reply && { note: cardRoute.reply }), escalatedFrom, strategyDecision, ...(ledger && { ledger }) };
+        } catch (cardErr) {
+          if (cardErr.syscall) {
+            escHandle?.finish({ status: 'failed', summary: `Escalated card write failed: ${cardErr.code ?? 'IO_ERROR'}` });
+            throw cardErr;
+          }
+          const cardFail = cardErr.diagnostic ?? String(cardErr);
+          save(dir, 'contract-failure-escalation.json', { failure: cardFail, previousOutput: escResponse.raw });
+          escHandle?.finish({ status: 'failed', summary: `Escalated clarification card invalid: ${cardErr.code ?? 'QUESTION_INVALID'}` });
+          throw problem('CONTRACT_INVALID', { attempts: (error.attempts ?? 2) + 1, failure: cardFail });
+        }
+      }
+      try {
+        const escChecked = await checked({
+          ask, stage: 'contract', prompt: escPrompt, data, dir, first: escResponse,
+          parse: parseUnique, check, trackCall, extraOptions: escExtra, attemptOffset: error.attempts ?? 2,
+          invalidCode: 'CONTRACT_INVALID',
+        });
+        checkedResult = { ...escChecked, attempts: (error.attempts ?? 2) + (escChecked.attempts - (error.attempts ?? 2)) };
+        escHandle?.finish({ status: 'completed', summary: 'Escalated full contract passed validation and self-test replay.' });
+      } catch (escErr) {
+        escHandle?.finish({ status: 'failed', summary: `Escalated full contract failed: ${escErr.code ?? 'CONTRACT_INVALID'}` });
+        throw escErr;
+      }
+    } else {
+      draftHandle?.finish({ status: 'failed', summary: `Contract draft failed: ${error.code ?? 'CONTRACT_INVALID'}` });
+      throw error;
+    }
+  }
+  const {callId,...result} = checkedResult;
+  draftHandle?.finish({ status: 'completed', summary: 'Contract passed validation and self-test replay.' });
+  const mergedDefaults = mergeAiDefaults(previous?.aiDefaults, [...(product?.aiDefaults ?? []), ...authoredAiDefaults], revokeDefault);
   const history = [...sources, { text }];
   if (decisions.length) {
     for (const {text,options,answer} of data.decisions) {
-      history.push({text,...(options && {options})});
+      history.push({text,kind:'question',...(options && {options})});
       if (answer) history.push({text:answer});
     }
     // A single free-form answer to several questions has no reliable line boundaries.
     if (!data.decisions[0].answer) history.push({text:data.answer});
   }
-  const revise = async (failure, send = ask) => {
-    const patch = orchestration && Object.hasOwn(submitted,'ruleEdits');
-    const request = { ...data, previousOutput:JSON.stringify(patch || thin ? submitted : {contract:result.contract,extern:result.extern,labels:result.labels,design:result.design}), failure };
+  const revise = async (failure, send = ask, current) => {
+    const active = current?.contract ? current : result;
+    const isLatestResult = active === result;
+    const patch = isLatestResult && orchestration && Object.hasOwn(submitted,'ruleEdits');
+    const expandedRevise = (patch || !isLatestResult) && compact;
+    const reviseData = expandedRevise ? { ...data, ...fullContext() } : data;
+    const reviseBasePrompt = expandedRevise
+      ? effectiveFullPrompt + (ready ? '\n已完成首轮业务梳理。依据完整 text 交可运行的业务稿及同级 labels、design，保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : answered+citation) + guidanceRules + planNote + '\nprevious 已含完整起稿资料。若局部 ruleEdits 无法解决独立验收分歧，可直接提交完整可执行业务稿，否则可继续提交修正后的 ruleEdits。'
+      : drafting;
+    const activePayload = patch || (isLatestResult && thin)
+      ? submitted
+      : { contract: active.contract, extern: active.extern ?? {}, labels: active.labels, design: active.design };
+    const request = { ...reviseData, previousOutput: JSON.stringify(activePayload), failure };
     const disagreements = Array.isArray(failure?.disagreements) ? failure.disagreements : [];
     const ordering=disagreements.some(d=>d.kind==='order')
       ? '标记 order 的分歧仅列表顺序不同，行与值完全一致。保留用户明确要求的排序和旧版排序。新列表无排序要求时按默认编号升序返回，核对自测顺序，不要改动权限、值或过滤条件来消除顺序差异。' : '';
-    const response = await receive(send, 'contract', drafting + '\n独立验收与试运行有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。' + ordering, request, 1);
+    const isRegression = failure?.code === 'BUSINESS_REGRESSION';
+    const reviseHint = isRegression
+      ? '\n本次改口后的业务回归检查未通过（BUSINESS_REGRESSION）。请依据 diagnostic 和原规则，仅修复破坏既有已确认行为或历史记录兼容性的规则，保留本轮新需求、全部公开接口签名及未受影响的自测意图。'
+      : '\n独立验收与试运行有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。同一对象有多个查询时先核对各自职责及合法读取路径。已有精确长度的合成输入时复用样例值，不重写长串，不从实测倒推预期。' + ordering;
+    const peerHint = failure?.ledgerSummary ? `\n对照黑板反例 ${failure.ledgerSummary} 精准修正受影响规则。` : '';
+    const response = await receive(send, 'contract', reviseBasePrompt + reviseHint + peerHint, request, 1, undefined, boostEffort ? { effort: boostEffort } : undefined);
     try {
       if (response.truncation) throw response.truncation;
-      return check(parseUnique(response.raw), 'alignment', result);
+      return check(parseUnique(response.raw), 'alignment', active);
     } catch (e) {
       if (e.syscall) throw e;
       const error = e.code ?? 'CONTRACT_INVALID';
@@ -707,15 +1041,112 @@ export async function generateCandidate({ ask, text, intake = false, designRevie
   save(dir, 'contract.json', result.contract);
   save(dir, 'replay.json', result.report);
   if (callId) orchestration.acceptContract(callId);
+  const reportedThinkingMode = explicitThinkingMode !== 'standard' ? explicitThinkingMode : (boost ? 'boost' : 'standard');
   return { ...result, decisions, ...guidance, ...designRecord, sources:history, revise, ...(refreshUi && {refreshUi:true}),
-    ...(orchestration && Object.hasOwn(submitted,'ruleEdits') && {localRuleEdit:true}),
+    ...(orchestration && Object.hasOwn(submitted,'ruleEdits') && !escalatedFrom && {localRuleEdit:true}),
+    ...(escalatedFrom && {escalatedFrom}),
+    ...(reportedThinkingMode !== 'standard' && {thinkingMode:reportedThinkingMode}),
+    strategyDecision,
+    ...(mergedDefaults.length && {aiDefaults:mergedDefaults}),
+    ...(ledger && {ledger}),
     ...(route && {route}), ...(route?.reply && {note:route.reply}) };
+}
+
+// Lightweight plan proposal gate (zero SQLite/HTML mutation).
+export async function generatePlanProposal({ ask, text, previous, selection, dir, reviewContext, onLedgerEvent, ledger: externalLedger, usage, strategyDecision: providedStrategy, historyScope, priorFailure }) {
+  const strategyDecision = providedStrategy ?? assessTurnStrategy({
+    text, previous, selection, reviewContext, historyScope, priorFailure, enablePlanGate: true,
+  });
+  const strategyMeta = {
+    shape: strategyDecision.shape,
+    activeStrategies: strategyDecision.activeStrategies,
+    reasons: strategyDecision.reasons,
+  };
+  const ledger = externalLedger ?? createCoordLedger({ onEvent: onLedgerEvent });
+  const planHandle = ledger.begin({
+    lane: previous ? 'lane-3-local-rule' : 'lane-4-structural',
+    agent: 'coordinator',
+    kind: 'route',
+    strategyDecision: strategyMeta,
+    edgeType: 'gate',
+    reusedArtifacts: previous ? ['contract', 'data'] : [],
+    summary: 'Generating lightweight plan proposal gate.',
+  });
+  let references = {};
+  if (reviewContext) {
+    try { references = await reviewContext(text, { concepts: [] }) ?? {}; }
+    catch { references = {}; }
+  }
+  const data = {
+    text,
+    ...(previous && { previous: localRuleContext(previous) }),
+    ...(selection && { selection }),
+    ...(references.practices?.length && { practices: references.practices }),
+    ...(references.checks?.length && { checks: references.checks }),
+  };
+  const callOpts = {
+    responseFormat: 'json_object',
+    effort: 'high',
+    onCallEnd: facts => planHandle.addUsage?.(facts),
+  };
+  const fallbackLane = previous ? 'lane-3-local-rule' : 'lane-4-structural';
+  let result;
+  try {
+    result = await checked({
+      ask, dir, stage: 'productReview', data, parse: parseUnique,
+      invalidCode: 'PLAN_PROPOSAL_INVALID', prompt: planProposalPrompt,
+      retryPrompt: planProposalPrompt + '\n根据 failure 修正 previousOutput，重新返回完整实施计划 JSON。',
+      extraOptions: callOpts,
+      check(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+          throw problem('PLAN_PROPOSAL_INVALID', { diagnostic: { path: '$', reason: '返回包含 title/lane/summary/modules/risks/steps 的 JSON 对象。' } });
+        }
+        const planProposal = normalizePlanProposal(value, {
+          fallbackTitle: text.slice(0, 48),
+          fallbackLane,
+          strategyReasons: strategyDecision.reasons,
+          signals: strategyDecision.signals,
+          activeStrategies: strategyDecision.activeStrategies,
+        });
+        const decisions = Array.isArray(value.decisions) && value.decisions.length
+          ? checkCard(value.decisions, text) : [];
+        return { planProposal, decisions };
+      },
+    });
+  } catch (error) {
+    planHandle.finish({ status: 'failed', summary: `Plan proposal failed: ${error.code ?? 'PLAN_PROPOSAL_INVALID'}` });
+    throw error;
+  }
+  const { planProposal, decisions } = result;
+  const lane = decisions.length ? 'lane-2-clarify' : planProposal.lane;
+  planHandle.finish({
+    lane,
+    status: decisions.length ? 'clarifying' : 'completed',
+    edgeType: decisions.length ? 'ambiguity' : 'gate',
+    summary: `Prepared plan proposal "${planProposal.title}" (${lane}).`,
+  });
+  save(dir, 'plan-proposal.json', planProposal);
+  if (decisions.length) save(dir, 'questions.json', decisions);
+  return {
+    planProposal,
+    lane,
+    ledger: ledger.snapshot(),
+    usage: usage ?? null,
+    thinkingMode: 'plan',
+    strategyDecision,
+    strategyReasons: strategyDecision.reasons,
+    signals: strategyDecision.signals,
+    activeStrategies: strategyDecision.activeStrategies,
+    ...(decisions.length && { decisions }),
+  };
 }
 
 // Studio and the interactive ladder start from a user turn. Direct compilation,
 // archived contract diagnostics and upgrades keep their existing entry point.
 export function generateTurn(options) {
-  return generateContract({...options,intake:true});
+  const mode = normalizeThinkingMode(options?.thinkingMode);
+  if (mode === 'plan') return generatePlanProposal(options);
+  return generateContract({ ...options, intake: true, thinkingMode: mode });
 }
 
 // Test fixtures describe counterexamples and other identities, never the live view.
@@ -730,10 +1161,11 @@ export async function generateContract(options) {
   const { ask, dir, parallelUi } = options;
   const { decisions, sources, revise, attempts, brief, productDraft, removed, understanding, knowledge, ...initial } = candidate;
   const verify = send => verifyExpectations({ ask:send, dir, candidate:initial, sources, previous:options.previous,
-    orchestration:options.orchestration, revise:failure=>revise(failure,send) });
+    orchestration:options.orchestration, revise:(failure, current)=>revise(failure,send,current) });
   const render = ({contract,labels,design,externDir}, target, send) =>
     generateUi({ contract, labels, design, externDir, brief, dir:target, ask:send, inspect:parallelUi.inspect,
-      previous:options.previous, uiRequested:options.uiRequested, request:options.request });
+      previous:options.previous, uiRequested:options.uiRequested, request:options.request, approvedPlan:options.approvedPlan,
+      native:Boolean(options.native), selectedTarget:options.selectedTarget || null });
 
   let result, provisional;
   const provisionalDir = join(dir, 'ui-before-alignment');
@@ -795,7 +1227,12 @@ function publishView(dir, provisionalDir, page) {
   const uiDir = join(dir,'ui');
   const uiFile = join(uiDir,'index.html');
   mkdirSync(uiDir);
-  renameSync(join(provisionalDir,'ui-check.json'),join(dir,'ui-check.json'));
+  if (existsSync(join(provisionalDir,'ui-check.json'))) {
+    renameSync(join(provisionalDir,'ui-check.json'),join(dir,'ui-check.json'));
+  }
+  for (const extra of ['presentation.json', 'stability-receipt.json']) {
+    if (existsSync(join(provisionalDir, extra))) renameSync(join(provisionalDir, extra), join(dir, extra));
+  }
   renameSync(page.uiFile,uiFile);
   return { ...page, uiFile };
 }
@@ -811,62 +1248,157 @@ function routeFacts(previous, rules, route) {
 
 async function generateCoordinated(candidate, options) {
   const { orchestration, previous, dir, checkCurrent } = options;
-  const { route, revise, sources, localRuleEdit, ...initial } = candidate;
-  const execution = turnExecution(options);
+  const { route, revise, sources, localRuleEdit, escalatedFrom, ledger: existingLedger, strategyDecision, ...initial } = candidate;
+  const strategyMeta = strategyDecision ? {
+    shape: strategyDecision.shape,
+    activeStrategies: strategyDecision.activeStrategies,
+    reasons: strategyDecision.reasons,
+  } : null;
+  const ledger = existingLedger ?? createCoordLedger({ onEvent: options.onLedgerEvent ?? orchestration?.onLedgerEvent });
+  const lane = initial.planProposal ? (initial.lane ?? 'lane-4-structural') : classifyLane({ initial, localRuleEdit, escalated: Boolean(escalatedFrom) });
+  const execution = turnExecution({ ...options, ledger, lane });
+  const withTelemetry = payload => ({
+    ...payload,
+    lane,
+    ...(strategyDecision && { strategyDecision }),
+    ledger: Array.isArray(ledger) ? ledger : ledger.snapshot(),
+  });
   checkCurrent?.();
+  if (initial.planProposal) {
+    return withTelemetry(initial);
+  }
   if (initial.reply) {
     execution.decide({route:'direct',source:'model',reason:'DIRECT_RESULT',targets:['answer'],preserve:['rules','view','data']});
-    return initial;
+    ledger.record({
+      lane,
+      agent:'coordinator',
+      kind:'answer',
+      status:'completed',
+      strategyDecision: strategyMeta,
+      edgeType: 'artifact',
+      reusedArtifacts: previous ? ['contract', 'view', 'data'] : [],
+      summary:'Answered read-only question directly without mutating rules.',
+    });
+    return withTelemetry(initial);
   }
   if (!initial.contract && !initial.presentationOnly) {
     execution.decide({route:'clarify',source:'model',reason:'OPEN_DECISION',preserve:['rules','view','data']});
-    return initial;
+    if (!ledger.snapshot().some(entry => entry.agent === 'product-analyst' && (entry.kind === 'analysis' || entry.kind === 'clarify'))) {
+      ledger.record({
+        lane,
+        agent:'product-analyst',
+        kind:'clarify',
+        status:'clarifying',
+        strategyDecision: strategyMeta,
+        edgeType: 'ambiguity',
+        reusedArtifacts: previous ? ['contract', 'data'] : [],
+        summary:`Prepared ${initial.decisions?.length ?? 0} clarification question(s).`,
+      });
+    }
+    ledger.record({
+      lane,
+      agent:'coordinator',
+      kind:'clarify',
+      status:'clarifying',
+      strategyDecision: strategyMeta,
+      edgeType: 'ambiguity',
+      reusedArtifacts: previous ? ['contract', 'data'] : [],
+      summary:`Requested user clarification (${initial.decisions?.length ?? 0} question(s)).`,
+    });
+    return withTelemetry(initial);
   }
   if (initial.contract?.gaps.length) {
     execution.decide({route:'direct',source:'kernel',reason:'CONTRACT_GAPS',targets:['contract']});
-    return initial;
+    ledger.record({
+      lane,
+      agent:'coordinator',
+      kind:'route',
+      status:'completed',
+      strategyDecision: strategyMeta,
+      edgeType: 'gate',
+      summary:`Stopped on ${initial.contract.gaps.length} unimplemented gap(s).`,
+    });
+    return withTelemetry(initial);
   }
 
+  const explicitThinkingMode = normalizeThinkingMode(options.thinkingMode);
+  const boost = explicitThinkingMode === 'boost' || (explicitThinkingMode === 'standard' && Boolean(strategyDecision?.triggerBoost));
   const inspect = orchestration.inspect ?? options.parallelUi?.inspect;
   const request = options.request ?? (previous && [options.text,options.resume?.answer].filter(Boolean).join('\n'));
   const { view } = route ?? {};
+  const nativeMode = Boolean(options.native);
   let styledHtml, styleFailure;
-  if (view?.edits) {
+  if (!nativeMode && view?.edits) {
     try { styledHtml = applyScopedStyles(previous?.html,view.edits); }
     catch (error) { styleFailure = error; }
   }
   const retainedStyles = styledHtml && (html=>retainScopedStyles(previous.html,html,view.edits));
-  const render = (spec, target, send, { base = previous, authoredHtml, refresh, scoped, cosmetic, keepStyles } = {}) =>
+  const render = (spec, target, send, { base = previous, authoredHtml, refresh, scoped, cosmetic, keepStyles, viewFailure } = {}) =>
     generateUi({ contract:spec.contract, labels:spec.labels, design:spec.design, externDir:spec.externDir, brief:initial.brief,
-      dir:target, ask:send, inspect, previous:base, uiRequested:refresh, request, authoredHtml, scoped, cosmetic,
+      dir:target, ask:send, inspect, previous:base, uiRequested:refresh, request, authoredHtml, scoped, cosmetic, viewFailure,
+      approvedPlan:options.approvedPlan, native:nativeMode, selectedTarget:options.selectedTarget || null,
       inspectionParent:execution.id('render'), retainStyle:keepStyles ? retainedStyles : undefined });
 
   if (initial.presentationOnly) {
     const preserve = ['rules','data'];
     const pageSpec = { ...previous, externDir:materialize(dir,previous.contract,previous.extern ?? {}) };
     const direct = !!styledHtml;
+    ledger.record({
+      lane,
+      agent:'coordinator',
+      kind:'route',
+      status:'completed',
+      strategyDecision: strategyMeta,
+      edgeType: 'dependency',
+      reusedArtifacts: ['contract', 'verification', 'data'],
+      summary:direct ? 'Routed to scoped style edit.' : 'Routed to presentation-only view revision.',
+    });
     if (direct) {
       execution.decide({route:'direct',source:'model',reason:'LOCAL_CHANGE',targets:['style'],preserve});
       const {render:result} = await execution.run([{id:'render',stage:'inspectView',executor:'tool',artifact:'ui/index.html',
         writes:['view'],run:()=>render(pageSpec,dir,undefined,{authoredHtml:styledHtml,scoped:true})}]);
       checkCurrent?.();
-      if (result.status === 'fulfilled') return { ...initial, page:result.value, runNodes:execution.nodeIds(['render']) };
+      if (result.status === 'fulfilled') return withTelemetry({ ...initial, page:result.value, runNodes:execution.nodeIds(['render']) });
       if (!recoverableView(result.reason)) throw result.reason;
       styleFailure = result.reason;
     }
     const source = styleFailure || view?.html ? 'kernel' : 'model';
+    const planEffort = route?.plan?.tasks?.find(task => task.use === 'inspectView' || task.use === 'render')?.effort;
+    const renderEffort = planEffort ?? (previous?.html ? 'low' : 'medium');
+    const keepScoped = Boolean(view?.edits) && styleFailure?.code !== 'UI_EDIT_SCOPE';
+    const viewFailure = styleFailure ? (styleFailure.diagnostic ?? { code:styleFailure.code ?? 'UI_INVALID', reason:reviewLine(String(styleFailure)) }) : undefined;
     execution.decide({route:'delegate',source,reason:styleFailure ? 'STYLE_REPLAN' : 'VIEW_DELEGATED',targets:['view'],preserve});
     const {render:result} = await execution.run([{id:'render',stage:'render',artifact:'ui/index.html',writes:['view'],
-      run:()=>render(pageSpec,dir,execution.ask('render',view?.edits ? {effort:'low'} : undefined),
-        {refresh:true,scoped:!!view?.edits,cosmetic:!!view?.edits || initial.cosmetic})}]);
+      run:()=>render(pageSpec,dir,execution.ask('render',{effort:renderEffort}),
+        {refresh:true,scoped:keepScoped,cosmetic:keepScoped || initial.cosmetic,viewFailure})}]);
     checkCurrent?.();
-    if (result.status === 'fulfilled') return { ...initial, page:result.value, runNodes:execution.nodeIds(['render']) };
+    if (result.status === 'fulfilled') return withTelemetry({ ...initial, page:result.value, runNodes:execution.nodeIds(['render']) });
     if (!recoverableView(result.reason)) throw result.reason;
-    return { ...initial, pageError:result.reason };
+    return withTelemetry({ ...initial, pageError:result.reason });
   }
 
   const ruleScopes = changedRuleScopes(previous,initial);
   const facts = routeFacts(previous,ruleScopes,route);
+  const reusedArtifacts = previous
+    ? [
+      ...(localRuleEdit ? ['schema'] : []),
+      ...(previous.html && !needsUi(previous, initial) ? ['view'] : []),
+      'data',
+    ]
+    : [];
+  ledger.record({
+    lane,
+    agent:'coordinator',
+    kind:'route',
+    status:'completed',
+    refs:ruleScopes,
+    ...(escalatedFrom && { escalatedFrom }),
+    strategyDecision: strategyMeta,
+    edgeType: escalatedFrom ? 'replan' : 'dependency',
+    replanInserted: Boolean(escalatedFrom),
+    reusedArtifacts,
+    summary:`Routed to ${lane} (${ruleScopes.length ? ruleScopes.join(', ') : 'full contract'}).`,
+  });
   if (localRuleEdit && ruleScopes.length) {
     execution.decide({route:'direct',source:'model',reason:'LOCAL_CHANGE',targets:['rules',...ruleScopes],preserve:facts.preserve});
   }
@@ -886,12 +1418,19 @@ async function generateCoordinated(candidate, options) {
     return {base:styledHtml && base === previous ? {...previous,html:styledHtml} : base, refresh:true, keepStyles:!!styledHtml};
   };
   const viewStage = viewInput(initial).authoredHtml ? 'inspectView' : 'render';
-  const {parallel,method,source,verifyEffort,renderEffort} = generationPlan(route?.plan,
-    {canParallel:!!inspect || !!options.parallelUi,viewStage});
+  const plan = generationPlan(route?.plan, { canParallel: !boost && (!!inspect || !!options.parallelUi), viewStage });
+  const parallel = boost ? false : plan.parallel;
+  const method = boost ? 'contract' : plan.method;
+  const source = boost ? 'kernel' : plan.source;
+  const verifyEffort = boost ? 'high' : plan.verifyEffort;
+  const renderEffort = boost ? 'low' : plan.renderEffort;
+  const maxFixRounds = boost ? 2 : Math.min(2, Math.max(1, Number.isSafeInteger(options.maxFixRounds) ? options.maxFixRounds : 2));
+  let totalPeerFixes = 0;
   const verification = { id:'verify',stage:'verify',artifact:'comparison.json',writes:['verification'],async run() {
     const send = execution.ask('verify',{parallel,effort:verifyEffort});
     const result = await verifyExpectations({ ask:send, dir, candidate:initial, sources, previous, orchestration,
-      revise:failure=>revise(failure,send) });
+      ledger, lane, maxFixRounds, revise:(failure, current)=>revise(failure,send,current) });
+    totalPeerFixes += result.peerFixes ?? 0;
     checkCurrent?.();
     const { verification:proof } = result;
     if (!proof.aligned || proof.revisionError || proof.strictAligned === false || proof.denialDifferences?.length) {
@@ -899,13 +1438,15 @@ async function generateCoordinated(candidate, options) {
     }
     return result;
   }};
-  const pageTask = (spec,target,{base,redraw,afterVerify,parallelCall = false} = {}) => {
+  const pageTask = (spec,target,{base,redraw,afterVerify,parallelCall = false,viewFailure} = {}) => {
     const input = viewInput(spec,{base,redraw});
     const stage = input.authoredHtml ? 'inspectView' : 'render';
+    const dynamicUiEffort = stage === viewStage && renderEffort ? renderEffort : (stage === 'render' ? 'low' : undefined);
     return uiTask(stage,afterVerify ? ['verify'] : [],target,({verify})=>{
       checkCurrent?.();
       const checked = verify ? {...verify.value,externDir:spec.externDir} : spec;
-      return render(checked,target,execution.ask('render',{parallel:parallelCall,effort:stage===viewStage ? renderEffort : undefined}),input);
+      return render(checked,target,execution.ask('render',{parallel:parallelCall,effort:dynamicUiEffort}),
+        { ...input, viewFailure });
     });
   };
   const preserve = {
@@ -932,17 +1473,17 @@ async function generateCoordinated(candidate, options) {
   }
   const settled = await execution.run(tasks);
   assertCurrent(settled.render);
-  const checked = settled.verify.value ?? settled.verify.reason?.candidate;
+  let checked = settled.verify.value ?? settled.verify.reason?.candidate;
   if (settled.verify.status === 'rejected') {
     if (settled.render?.status === 'fulfilled') execution.supersede('render','VERIFY_FAILED');
     if (!parallel) await execution.run([pageTask(initial,dir,{afterVerify:true})]);
     if (!checked) throw settled.verify.reason;
-    return { ...checked, externDir:finalizeCandidate(dir,initial,checked), pageError:settled.verify.reason };
+    return withTelemetry({ ...checked, externDir:finalizeCandidate(dir,initial,checked), pageError:settled.verify.reason });
   }
-  const final = { ...checked, externDir:finalizeCandidate(dir,initial,checked) };
+  let final = { ...checked, externDir:finalizeCandidate(dir,initial,checked) };
   if (final.contract.gaps.length) {
     if (settled.render?.status === 'fulfilled') execution.supersede('render','CONTRACT_GAPS');
-    return { ...final, pageError:problem('CONTRACT_GAPS') };
+    return withTelemetry({ ...final, pageError:problem('CONTRACT_GAPS') });
   }
   let page = settled.render;
   let preservation = settled.preserve;
@@ -956,8 +1497,68 @@ async function generateCoordinated(candidate, options) {
     assertCurrent(page);
   }
   if (preservation?.status === 'rejected') {
-    if (page?.status === 'fulfilled') execution.supersede('render','BUSINESS_REGRESSION');
-    throw preservation.reason;
+    const diag = preservation.reason?.diagnostic;
+    const ce = ledger.record({
+      lane,
+      agent: 'preservation-guard',
+      kind: 'counterexample',
+      status: 'failed',
+      refs: diag?.rule ? [diag.rule] : [],
+      mismatch: {
+        expected: diag?.expected ?? 'preserved',
+        actual: diag?.actual ?? diag?.reason ?? preservation.reason?.code ?? 'BUSINESS_REGRESSION',
+        ruleRef: diag?.rule ?? 'preservation',
+      },
+      summary: `Preservation guard failed: ${preservation.reason?.code ?? 'BUSINESS_REGRESSION'}${diag?.rule ? ` (${diag.rule})` : ''}.`,
+    });
+    let healed = false;
+    if (preservation.reason?.code === 'BUSINESS_REGRESSION' && revise && totalPeerFixes < maxFixRounds) {
+      const fixHandle = ledger.begin({
+        lane,
+        agent: 'contract-author',
+        kind: 'peer-fix',
+        refs: [`#${ce.seq}`, ...(diag?.rule ? [diag.rule] : [])],
+        edgeType: 'replan',
+        replanInserted: true,
+        summary: 'Peer fix attempting to resolve preservation regression.',
+      });
+      totalPeerFixes++;
+      try {
+        const send = execution.ask('verify', { effort: 'high' });
+        const fixed = await revise({
+          code: 'BUSINESS_REGRESSION',
+          diagnostic: diag,
+          ledgerSeq: ce.seq,
+          ledgerSummary: ledger.formatRefs([ce.seq]),
+        }, send, checked);
+        if (!fixed.error && !isDeepStrictEqual(fixed.contract, checked.contract)) {
+          const reverified = await verifyExpectations({
+            ask: send, dir, candidate: fixed, sources, previous, orchestration,
+            ledger, lane, maxFixRounds: 1, existingPlan: checked.verification,
+            revise: (f, cur) => revise(f, send, cur ?? fixed),
+          });
+          const proof = reverified.verification;
+          if (proof.aligned && !proof.revisionError && proof.strictAligned !== false && !proof.denialDifferences?.length) {
+            const preserved = await orchestration.preserve(reverified);
+            checked = reverified;
+            final = { ...checked, externDir: finalizeCandidate(dir, initial, checked), preservation: preserved };
+            preservation = { status: 'fulfilled', value: preserved };
+            healed = true;
+            fixHandle.finish({ status: 'completed', summary: 'Peer fix resolved preservation regression and passed re-verification.' });
+          } else {
+            fixHandle.finish({ status: 'failed', summary: 'Peer fix failed expectation re-verification.' });
+          }
+        } else {
+          fixHandle.finish({ status: 'failed', summary: fixed.error ? `Peer fix rejected: ${fixed.error}` : 'Peer fix returned unchanged contract.' });
+        }
+      } catch (healErr) {
+        fixHandle.finish({ status: 'failed', summary: `Peer fix failed: ${healErr?.code ?? 'REGRESSION_UNRESOLVED'}` });
+      }
+    }
+    if (!healed) {
+      if (page?.status === 'fulfilled') execution.supersede('render','BUSINESS_REGRESSION');
+      throw preservation.reason;
+    }
   }
   if (preservation?.value) final.preservation = preservation.value;
 
@@ -982,7 +1583,7 @@ async function generateCoordinated(candidate, options) {
   }
   if (recoverableView(page.reason) && page.reason.attempts === 0 && page.reason.code === 'UI_INVALID') {
     replan('VIEW_REPLAN');
-    ({render:page} = await execution.run([pageTask(final,dir,{afterVerify:true,redraw:true})]));
+    ({render:page} = await execution.run([pageTask(final,dir,{afterVerify:true,redraw:true,viewFailure:page.reason.failure})]));
     provisional = false;
     assertCurrent(page);
   }
@@ -992,10 +1593,10 @@ async function generateCoordinated(candidate, options) {
       execution.decide({...currentDecision,...provenFacts});
     }
     const nodes = ['verify',...(preservation?.value ? ['preserve'] : []),'render'];
-    return { ...final, page:readyPage,runNodes:execution.nodeIds(nodes) };
+    return withTelemetry({ ...final, page:readyPage,runNodes:execution.nodeIds(nodes) });
   }
   if (!recoverableView(page.reason)) throw page.reason;
-  return { ...final, pageError:page.reason };
+  return withTelemetry({ ...final, pageError:page.reason });
 }
 
 export function parseHtml(raw) {
@@ -1048,8 +1649,28 @@ function visualReview(direction, display) {
   if (Object.keys(review).length) return review;
 }
 
-export async function generateUi({ ask, contract, labels, design:rawDesign, brief, dir, externDir, inspect = validateUi, previous, uiRequested, request, cosmetic = false, authoredHtml, scoped = false, inspectionParent, retainStyle }) {
+export async function generateUi({ ask, contract, labels, design:rawDesign, brief, dir, externDir, inspect = validateUi, previous, uiRequested, request, cosmetic = false, authoredHtml, scoped = false, inspectionParent, retainStyle, viewFailure, approvedPlan, native = false, selectedTarget = null }) {
   const design = productDesign(contract, rawDesign);
+  if (native && !authoredHtml) {
+    const out = await generateNativePresentation({
+      ask, contract, labels, design, previous, request, cosmetic, selectedTarget,
+    });
+    mkdirSync(join(dir, 'ui'), { recursive: true });
+    const uiFile = join(dir, 'ui', 'index.html');
+    writeFileSync(uiFile, out.html);
+    save(dir, 'presentation.json', out.presentation);
+    save(dir, 'ui-check.json', { native: true, mode: out.mode, ...(out.title && { title: out.title }), controls: [] });
+    if (out.stabilityReceipt) save(dir, 'stability-receipt.json', out.stabilityReceipt);
+    return {
+      html: out.html,
+      presentation: out.presentation,
+      ...(out.stabilityReceipt && { stabilityReceipt: out.stabilityReceipt }),
+      ...(out.title && { title: out.title }),
+      attempts: out.attempts,
+      mode: out.mode,
+      uiFile,
+    };
+  }
   const previousHtml = nonempty(previous?.html) ? previous.html : undefined;
   const hasSources = Array.isArray(contract?.sources) && contract.sources.some(source => nonempty(source?.text));
   // A complete validated design covers the brief for page composition. Keep
@@ -1061,9 +1682,11 @@ export async function generateUi({ ask, contract, labels, design:rawDesign, brie
   async function check(html) {
     const priorPage = previous && previousHtml !== html ? { html: previousHtml, contract: previous.contract } : undefined;
     const observed = await inspect(contract, html, { externDir, ...(priorPage && { previous: priorPage }),
-      ...(inspectionParent && {parentId:inspectionParent}) });
+      ...(inspectionParent && {parentId:inspectionParent}), checkFollowUp: !previousHtml });
     if (!previousHtml && observed.entries?.length) {
-      const failure = await checkUiFollowUp(contract, html, externDir);
+      const failure = observed.followUpChecked
+        ? observed.followUpFailure
+        : await checkUiFollowUp(contract, html, externDir);
       if (failure) throw problem(failure.code, { diagnostic:failure });
     }
     save(dir, 'ui-check.json', observed);
@@ -1078,7 +1701,8 @@ export async function generateUi({ ask, contract, labels, design:rawDesign, brie
     }
     catch (error) {
       if (error.syscall || error.code === 'UI_RECORD_PROJECTION') throw error;
-      throw problem('UI_INVALID',{attempts:0,failure:error.diagnostic ?? {code:error.code}});
+      const reason = reviewLine(String(error));
+      throw problem('UI_INVALID',{attempts:0,failure:error.diagnostic ?? {code:error.code ?? 'UI_INVALID', ...(reason && {reason})}});
     }
   } else if (reuse) {
     result = { ...await check(previousHtml), attempts: 0 };
@@ -1090,7 +1714,7 @@ export async function generateUi({ ask, contract, labels, design:rawDesign, brie
     const changes = previousHtml && previous.contract
       ? diffRules(previous, { contract, extern:previous.extern }).map(({ group, id, kind }) => ({ group, id, kind })) : [];
     const instruction = [uiPrompt, uiCapabilityGuidance, viewBindings(contract), useBriefFallback && uiBriefGuidance,
-      previousHtml && viewRevisionGuidance].filter(Boolean).join('\n');
+      previousHtml && viewRevisionGuidance, approvedPlanGuidance(approvedPlan)].filter(Boolean).join('\n');
     const parse = raw => {
       const updated = scoped ? applyScopedStyles(previousHtml,parseUnique(raw)?.edits)
         : previousHtml && raw.trimStart().startsWith('{') ? applyViewEdits(previousHtml, raw) : raw;
@@ -1101,7 +1725,7 @@ export async function generateUi({ ask, contract, labels, design:rawDesign, brie
       ask, stage: 'ui', dir, parse, check, prompt: instruction,
       data: { contract:contractForUi(contract), direction, ...(labels && {labels}),
         ...(Object.keys(displayDesign).length && {design:displayDesign}), ...(useBriefFallback && {brief}),
-        ...(currentRequest && {request:currentRequest}),
+        ...(currentRequest && {request:currentRequest}), ...(viewFailure && {failure:viewFailure}),
         ...(previousHtml && {previousHtml, revision:{changes}, ...(cosmetic && {cosmetic:true})}) },
     });
   }

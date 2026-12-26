@@ -1,0 +1,177 @@
+这是可直接运行的HTML代码，帮您快速完成园区晚餐预订登记，支持提交预订、取消预订和查看订餐单。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>园区晚餐预订登记</title>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">园区晚餐预订登记</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm" id="bookForm" data-aisep-command="book">
+    <div class="row-between">
+      <h2>提交预订</h2>
+    </div>
+    <div class="stack-sm">
+      <label for="planName">套餐名称</label>
+      <input id="planName" name="planName" type="text" data-aisep-input="planName" autocomplete="off">
+    </div>
+    <div class="stack-sm">
+      <label for="servings">份数</label>
+      <input id="servings" name="servings" type="number" min="1" max="2" step="1" data-aisep-input="servings" autocomplete="off">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="bookBtn">提交预订</button>
+    </div>
+  </section>
+
+  <p class="notice" id="tip" role="status" data-tone="info">请填写套餐名称与份数后提交预订。</p>
+
+  <section class="stack-sm">
+    <h2>订餐单</h2>
+    <ul class="list" id="list"></ul>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const form = $('bookForm'), plan = $('planName'), servings = $('servings'), tip = $('tip'), list = $('list');
+let cmds = [];
+
+function say(text, tone) {
+  tip.textContent = text;
+  tip.dataset.tone = tone || 'info';
+}
+
+async function run(action) {
+  try {
+    await action();
+    say('操作已完成。', 'ok');
+  } catch (e) {
+    const rule = '不满足业务规则，请核对条件';
+    const reason = {
+      ROLE: '无权限，请切换身份',
+      GUARD: rule,
+      INVARIANT: rule,
+      ENSURES: rule,
+      TYPE: '输入有误，请修改',
+      TARGET: '目标不可见或不存在，请刷新'
+    };
+    say((reason[e && e.code] || '操作失败，请重试') + '。已保留输入。', 'warn');
+    return;
+  }
+  await load();
+}
+
+async function load() {
+  let caps;
+  try {
+    caps = await aisep.caps();
+  } catch (e) {
+    say('无法获取页面权限，请刷新后重试。', 'danger');
+    return;
+  }
+  cmds = caps.commands || [];
+  const qids = (caps.queries || []).map(q => q.id);
+  const map = new Map();
+
+  try {
+    if (qids.includes('myOrders')) {
+      const { rows } = await aisep.query('myOrders', {});
+      rows.forEach(r => map.set(String(r._id), r));
+    }
+    if (qids.includes('allOrders')) {
+      const { rows } = await aisep.query('allOrders', {});
+      rows.forEach(r => map.set(String(r._id), r));
+    }
+  } catch (e) {
+    say('查询订餐单失败，请刷新后重试。', 'danger');
+    return;
+  }
+
+  const bookCmd = cmds.find(c => c.id === 'book');
+  const cancelCmd = cmds.find(c => c.id === 'cancel');
+  form.hidden = !bookCmd;
+
+  list.replaceChildren();
+  const rows = Array.from(map.values());
+  if (!rows.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '暂无订餐单。';
+    list.append(li);
+    return;
+  }
+
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'mealOrder';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = r.planName == null ? '' : String(r.planName);
+
+    const sv = document.createElement('span');
+    sv.textContent = String(r.servings == null ? '' : r.servings) + ' 份';
+
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = r.status == null ? '' : String(r.status);
+
+    main.append(title, sv, tag);
+    li.append(main);
+
+    if (cancelCmd && Array.isArray(cancelCmd.ids) && cancelCmd.ids.includes(r._id)) {
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+      actions.dataset.aisepCommand = 'cancel';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = '取消预订';
+      btn.addEventListener('click', () => run(() => aisep.command('cancel', { orderId: r._id })));
+
+      actions.append(btn);
+      li.append(actions);
+    }
+
+    list.append(li);
+  }
+}
+
+$('bookBtn').addEventListener('click', () => run(async () => {
+  const raw = servings.value;
+  const n = raw.trim() === '' ? NaN : Number(raw);
+  const payload = {
+    planName: plan.value,
+    servings: Number.isFinite(n) ? n : raw
+  };
+  await aisep.command('book', payload);
+  plan.value = '';
+  servings.value = '';
+}));
+
+load();
+</script>
+</body>
+</html>
+```
+### 预订登记的核心操作与状态反馈
+
+页面提供了完整的预订登记流程，您可以通过顶部表单填写套餐和份数，下方列表实时展示订餐单状态。
+
+- **提交预订**：填写“套餐名称”和“份数”（1到2份），点击“提交预订”按钮后，系统会按规则判断是否允许提交，并在提示区给出结果。
+- **取消预订**：每条状态为“已预订”的订餐单右侧都有“取消预订”按钮，点击后状态变为“已取消”，并立即刷新列表。
+- **输入校验与提示**：如果输入不完整或份数超出范围，或当前时间已超过截止时刻，提示区会显示相应原因，并保留您已填写的内容。
+- **记录列表**：列表按订餐单展示套餐名称、份数和状态标签，已取消的记录仍会保留，方便查看历史。
+---
+
+**优化建议：** 截止时间“2027-04-10T10:00:00Z”目前写在校验规则中，如果后续需要调整截止时刻，可以在页面脚本中搜索这个时间并替换为新值，同时确认开始和截止条件一致。

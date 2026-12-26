@@ -127,11 +127,14 @@ async function isolate(t, pageOptions) {
     assert.equal(response.status, status, data.error)
     return data
   }
-  async function project(title, archive) {
+  async function newProject(title) {
     const { project: { id } } = await request('/api/projects', { title })
-    const root = join(dataRoot, 'projects', id, 'kernel')
+    return { id, path: `/api/projects/${id}/requirement-space`, url: `${origin}/?project=${id}` }
+  }
+  async function project(title, archive) {
+    const view = await newProject(title)
+    const root = join(dataRoot, 'projects', view.id, 'kernel')
     await mkdir(root, { recursive: true })
-    const view = { id, path: `/api/projects/${id}/requirement-space`, url: `${origin}/?project=${id}` }
     if (archive) {
       await Promise.all(['conversation.json', 'working.sqlite', 'previews'].map((name) =>
         cp(join(archive, name), join(root, name), { recursive: true }),
@@ -154,16 +157,15 @@ async function isolate(t, pageOptions) {
       throw new Error(`${await page.locator('body').innerText()}\n${JSON.stringify({ responses, errors })}`, { cause: error })
     }
   }
-  return { page, project, visit, request, posts, calls, queue }
+  return { page, newProject, project, visit, request, posts, calls, queue }
 }
 
 const tab = (page, name) => page.getByRole('tab', { name, exact: true })
 const button = (page, name) => page.getByRole('button', { name, exact: true })
-const ruleNavigation = (page) => page.getByRole('navigation', { name: '理解与规则细分视图' })
-const ruleView = (page, name) => button(ruleNavigation(page), name)
+const inspector = (page) => page.getByRole('region', { name: '需求理解', exact: true })
 async function openRuleView(page, name) {
   await tab(page, '理解与规则').click()
-  await ruleView(page, name).click()
+  await button(inspector(page), name).click()
 }
 const form = (page) => page.frameLocator('iframe[data-kernel-frame]')
 const editor = (page) => page.locator('.composer textarea')
@@ -297,6 +299,45 @@ function memoCandidate(text, answer, html) {
   return [contract, proof, page]
 }
 
+test('first clarification opens understanding, preserves an explicit view, and shows the answered version', async (t) => {
+  const f = await isolate(t)
+  const p = await f.newProject('报销本 · 首轮澄清')
+  const { page } = f
+  const [intake, installed] = expenseTurns
+  const decisions = intake.result.intake.questions.map(({ text, options }) => ({
+    text, options: options.map((option) => option.text), reason: '明确不同试用身份可以执行的操作。',
+  }))
+  await page.goto(p.url)
+  f.queue.push({ decisions })
+  await send(page, intake.text)
+  const questions = page.getByRole('region', { name: '确认需求' })
+  await questions.getByRole('heading', { name: decisions[0].text }).waitFor()
+  await button(page, '开发者版').click()
+  await inspector(page).getByRole('heading', { name: '待回答', exact: true }).waitFor()
+  assert.equal(await tab(page, '理解与规则').getAttribute('aria-selected'), 'true')
+  await shot(page, '00-first-clarification-1440')
+
+  await tab(page, '原型').click()
+  await button(page, '用户版').click()
+  await button(page, '开发者版').click()
+  assert.equal(await tab(page, '原型').getAttribute('aria-selected'), 'true')
+  await tab(page, '理解与规则').click()
+  for (const [index, { text }] of installed.answers.entries()) {
+    await questions.getByRole('button').filter({ hasText: text }).click()
+    if (index < installed.answers.length - 1) await button(questions, '下一题').click()
+  }
+  f.queue.push(fixture.contract, fixture.checks, fixture.html)
+  await button(questions, '提交回答').click()
+  await page.locator('.kw-version').getByText('工作版 V1', { exact: true }).waitFor()
+  await inspector(page).getByText(installed.answers[0].text, { exact: true }).first().waitFor()
+  assert.deepEqual(conversations(f).at(-1).answers.map(({ text }) => text), installed.answers.map(({ text }) => text))
+  assert.equal((await state(f, p)).current.number, 1)
+  await tab(page, '原型').click()
+  await form(page).locator('#reason').waitFor()
+  assert.equal(f.calls.length, 4)
+  assert.deepEqual(f.queue, [])
+})
+
 test('four workspace groups keep all views, keyboard navigation and the same trial state', async (t) => {
   const f = await isolate(t)
   const p = await f.project('报销本 · 导航验收')
@@ -322,31 +363,43 @@ test('four workspace groups keep all views, keyboard navigation and the same tri
   await tab(page, '原型').press('ArrowLeft')
   const understanding = tab(page, '理解与规则')
   const workflow = page.getByRole('tabpanel', { name: '理解与规则' })
-  assert.deepEqual(await ruleNavigation(page).getByRole('button').allTextContents(), ['概览', '规则与 DSL', '变更', '知识库'])
-  assert.equal(await ruleView(page, '概览').getAttribute('aria-current'), 'true')
-  await page.keyboard.press('Tab')
-  assert.equal(await ruleView(page, '概览').evaluate((el) => el === document.activeElement), true)
-  await page.keyboard.press('Tab')
-  assert.equal(await ruleView(page, '规则与 DSL').evaluate((el) => el === document.activeElement), true)
-  await page.keyboard.press('Space')
+  const allRules = button(inspector(page), '全部规则')
+  const back = button(workflow, '返回理解与规则')
+  await inspector(page).waitFor()
+  assert.equal(await understanding.evaluate((el) => el === document.activeElement), true)
+  await allRules.press('Space')
   await workflow.getByRole('heading', { name: '可执行契约' }).waitFor()
-  assert.equal(await ruleView(page, '规则与 DSL').getAttribute('aria-current'), 'true')
-  assert.equal(await ruleView(page, '规则与 DSL').evaluate((el) =>
-    document.getElementById(el.getAttribute('aria-controls'))?.hidden), false)
-  await page.keyboard.press('Shift+Tab')
+  assert.equal(await back.evaluate((el) => el === document.activeElement), true)
   await page.keyboard.press('Enter')
-  assert.equal(await ruleView(page, '概览').getAttribute('aria-current'), 'true')
+  assert.equal(await allRules.evaluate((el) => el === document.activeElement), true)
   assert.equal(await workflow.getByRole('heading', { name: '可执行契约' }).count(), 0)
-  await page.locator('.ki-original-request').getByText(/200/u).waitFor()
-  await page.locator('.ki-recorded-answers dt').first().waitFor()
+  await inspector(page).getByText(expenseTurns[0].text, { exact: true }).first().waitFor()
+  await inspector(page).getByText(expenseTurns[1].answers[0].text, { exact: true }).first().waitFor()
+  await inspector(page).getByRole('heading', { name: '本轮核对' }).scrollIntoViewIfNeeded()
   await shot(page, '02-understanding-1440')
   assert.equal(await understanding.getAttribute('aria-selected'), 'true')
-  await page.locator('.ki-effect').filter({ hasText: /提交/u }).getByRole('button', { name: '查看 DSL' }).first().click()
+  const submitRule = inspector(page).getByRole('region', { name: '业务影响' })
+    .locator('details[data-impact-rule="submitClaim"]').first()
+  await submitRule.locator('summary').press('Enter')
+  const inspectDsl = button(submitRule, '查看 DSL')
+  await inspectDsl.press('Enter')
   await page.getByRole('heading', { name: '可执行契约' }).waitFor()
   assert.equal(await workflow.getAttribute('id'), await understanding.getAttribute('aria-controls'))
   assert.equal(await page.getByRole('tabpanel').count(), 1)
-  assert.equal(await ruleView(page, '规则与 DSL').getAttribute('aria-current'), 'true')
   assert.match(await workflow.innerText(), /提交/u)
+  const knowledgeLink = button(workflow, '查看本轮知识')
+  const citedKnowledge = workflow.getByRole('region', { name: '知识库' })
+  await knowledgeLink.press('Enter')
+  await button(citedKnowledge, '实践全库').click()
+  await button(workflow, '返回可执行契约').press('Enter')
+  assert.equal(await knowledgeLink.evaluate((el) => el === document.activeElement), true)
+  await page.keyboard.press('Enter')
+  await citedKnowledge.locator('.kl-request-id').getByText(expenseTurns[1].requestId, { exact: true }).waitFor()
+  assert.equal(await button(citedKnowledge, '项目时间线').getAttribute('aria-pressed'), 'true')
+  await button(workflow, '返回可执行契约').press('Enter')
+  await back.press('Enter')
+  assert.equal(await inspectDsl.evaluate((el) => el === document.activeElement), true)
+  await inspectDsl.press('Enter')
   await shot(page, '03-dsl-1440')
   await workflow.getByText('依据与页面绑定', { exact: true }).click()
   const trialWrites = f.posts.filter(({ method }) => method === 'command').length
@@ -361,7 +414,7 @@ test('four workspace groups keep all views, keyboard navigation and the same tri
   await tab(page, '交付').click()
   await page.getByRole('tabpanel', { name: '交付' }).getByText('contract.json', { exact: true }).first().waitFor()
   await shot(page, '05-delivery-1440')
-  await openRuleView(page, '变更')
+  await openRuleView(page, '变更对照')
   await page.getByRole('heading', { name: '变更对照' }).waitFor()
   await understanding.press('End')
   assert.equal(await tab(page, '交付').getAttribute('aria-selected'), 'true')
@@ -369,7 +422,7 @@ test('four workspace groups keep all views, keyboard navigation and the same tri
   await page.getByRole('heading', { name: '历史阶段' }).waitFor()
   assert.equal(await tab(page, '运行').getAttribute('aria-selected'), 'true')
   await page.keyboard.press('Home')
-  assert.equal(await ruleView(page, '概览').getAttribute('aria-current'), 'true')
+  await inspector(page).waitFor()
   await page.keyboard.press('ArrowRight')
   await hasValue(form(page).locator('#reason'), '尚未填写完的事由')
   assert.equal(await editor(page).inputValue(), '稍后再发送的草稿')
@@ -384,18 +437,18 @@ test('four workspace groups keep all views, keyboard navigation and the same tri
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.emulateMedia({ colorScheme: 'dark' })
   await tab(page, 'Prototype').press('ArrowLeft')
-  await page.getByRole('heading', { name: 'Requirement understanding' }).waitFor()
+  await page.getByRole('region', { name: 'Requirement understanding' }).waitFor()
   const englishTabs = page.getByRole('tablist', { name: 'Developer workspace' }).getByRole('tab')
-  const englishDetails = page.getByRole('navigation', { name: 'Understanding & rules detail views' }).getByRole('button')
   assert.deepEqual(await englishTabs.allTextContents(), ['Understanding & rules', 'Prototype', 'Runs', 'Delivery'])
-  assert.deepEqual(await englishDetails.allTextContents(), ['Overview', 'Rules & DSL', 'Changes', 'Knowledge'])
+  const resources = page.getByRole('navigation', { name: 'Browse further evidence' }).getByRole('button')
+  assert.deepEqual(await resources.allTextContents(), ['All rules', 'Compare changes', 'Knowledge library'])
   const englishUnderstanding = tab(page, 'Understanding & rules')
   assert.equal(await englishUnderstanding.evaluate((el) => el === document.activeElement), true)
   const resizer = page.getByRole('separator', { name: 'Resize chat' })
   for (let step = 0; step < 12; step++) await resizer.press('ArrowRight')
   const tabs = page.locator('.kw-tabs')
   assert.ok(await tabs.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.clientWidth <= 480))
-  assert.ok(await page.locator('.kw-subtabs:visible').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  assert.ok(await resources.first().locator('..').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
   await page.getByRole('tabpanel', { name: 'Understanding & rules' }).locator('.kw-view:visible')
     .evaluate((el) => { el.scrollTop = 0 })
   await shot(page, '06-understanding-en-dark-1280')
@@ -500,7 +553,7 @@ test('continue, fail, undo, discard and adopt against the exact preview the user
   await submitClaim(page, '第三稿的测试单', 140)
   await form(page).getByText('预览内的备注', { exact: true }).waitFor()
   await shot(page, '10-preview-3-steps-1440')
-  await openRuleView(page, '变更')
+  await openRuleView(page, '变更对照')
   await page.getByRole('heading', { name: '变更对照' }).waitFor()
   await shot(page, '11-preview-changes-1440')
   await tab(page, '原型').click()
@@ -547,11 +600,41 @@ test('continue, fail, undo, discard and adopt against the exact preview the user
   assert.equal(await form(page).locator('#amount').evaluate((el) => getComputedStyle(el).fontSize), '30px')
   await hasValue(reason, '只在工作版暂存的事由')
   await tab(page, '理解与规则').click()
-  await page.getByRole('combobox', { name: '查看需求轮次' }).selectOption({ index: 0 })
-  await page.getByText('只读查看本轮，试用页面保持不变。', { exact: true }).waitFor()
-  assert.equal(await page.getByRole('button', { name: '原型 · 打开试用' }).count(), 0)
+  const rounds = page.getByRole('combobox', { name: '查看需求轮次' })
+  const returnToUnderstanding = button(page, '返回理解与规则')
+  const technicalDetails = inspector(page).locator('details.ki-impact-disclosure > summary')
+    .filter({ hasText: '处理过程与技术详情' })
+  const openTrial = inspector(page).getByRole('button', { name: /^(进入原型|原型 · 打开试用)$/u })
+  const historyRequest = adopted.current.request
+  assert.ok(historyRequest && historyRequest !== last)
+  await rounds.selectOption({ index: 0 })
+  await inspector(page).getByText('历史只读 · V1', { exact: true }).waitFor()
+  await shot(page, '13-history-understanding-1440')
+  for (const name of ['全部规则', '变更对照', '知识库']) {
+    const entry = button(inspector(page), name)
+    await entry.press('Enter')
+    if (name === '知识库') {
+      await page.getByRole('region', { name: '知识库' }).locator('.kl-request-id')
+        .getByText(historyRequest, { exact: true }).waitFor()
+    } else {
+      const version = page.getByRole('combobox', { name: '查看的版本' })
+      await version.waitFor()
+      assert.equal(await version.inputValue(), historyRequest)
+    }
+    await returnToUnderstanding.press('Enter')
+    await inspector(page).getByText('历史只读 · V1', { exact: true }).waitFor()
+    assert.equal(await entry.evaluate(node => node === document.activeElement), true)
+  }
   assert.equal(await page.locator('iframe[data-kernel-frame]').getAttribute('data-kernel-frame'), adopted.session)
+  await rounds.selectOption({ index: await rounds.getByRole('option').count() - 1 })
+  const writesBeforeOpen = f.posts.filter(({ method }) => method === 'command').length
   await tab(page, '原型').click()
+  assert.equal(await tab(page, '原型').getAttribute('aria-selected'), 'true')
+  assert.equal(await tab(page, '原型').evaluate(node => node === document.activeElement), true)
+  await hasValue(reason, '只在工作版暂存的事由')
+  assert.equal(await page.locator('iframe[data-kernel-frame]').getAttribute('data-kernel-frame'), adopted.session)
+  assert.equal(f.posts.filter(({ method }) => method === 'command').length, writesBeforeOpen)
+  await shot(page, '14-back-to-live-trial-1440')
 
   const missingText = '允许报销单导入附件，不改变已有规则。'
   const unsupported = structuredClone(fixture.contract)

@@ -1,0 +1,44 @@
+{
+  "stage": "productReview",
+  "instruction": "只根据 text 设计一版用户能亲手试的业务。draft 是其他设计者的假设，open 是他标出的疑问，两者都会漏项或凭空加人。checks、practices 也只作参考。先独立确定你现在必须交给用户的 decisions，再处理旧分歧，最后写共同成立的 brief。\n假如现在要给两个人试用，能否凭原话给每个必要动作分配权限？当用户只说一个组织、场所或业务流程，却没说谁在软件里执行时，请先问清哪些人能分别做这些操作。本人自助、由专人统一办理、分工交接，若都讲得通就合在一个实际问题里。不能用“当前身份”“经办人”代替未定分工。自动记下操作者无需提问。个人使用或原话已明确分工时不要问。保密时区分谁能看到内容和身份。若依赖先有对象，还要知道谁来提供。\n同一笔正常操作，两个合理答案会造成什么不同的重要结果？关注原动作在累计超量、占用冲突、临界或重复时的结果。用户未要求的全新动作、应用重开与普通交互取舍，不主动扩成必答题。惯例在用户允许的范围内用，不能覆盖例外。每个备选都须满足明确条件，不能为了凑选项提供相反做法。只问最影响首次试用的问题，合并重复，零到四题。约束完整时用 []。把来源和范围说明写得简短，不复述原话。\n\n输出一个 JSON 对象，先写 decisions，再说明分歧去向，最后写 brief。\ndecisions 是数组。每题有 text、options（2 到 4 个简短互斥的字符串，首项给出适用实践或合理建议，不加标签）、reason（首项的业务好处或影响，一句话）。\nchoices 按 open 的编号 n 每项交代一次去向。问了就给 {\"n\":1,\"question\":1}，题号从 1 起。多项可对应一题，可补问初稿遗漏的题。未问的写 {\"n\":2,\"disposition\":\"given\",\"quote\":\"完整原话分句\"}。given 只用于原话已决定，quote 逐字包含否定、条件和单位，可补充 reason。其他可用 design（可逆的界面选择）、outside（额外设想或明确排除）、deferred（不影响主流程，暂不实现），说明具体 reason，省略 quote。没有 open 时 choices 用 []。\ninferences 与 suggestions 是简短字符串数组，分别给出直接推导的业务结果和可选的交互建议，不复述原话或未选方案。可选 removed 只列确实删掉的额外功能，用字符串数组。\nbrief 是非空字符串。独立可读，不引用题号，不代答。\n\nUse the language of the original text for every user-facing string, including the questions, choices, reasons and brief. Do not follow the language of the reference material.",
+  "data": {
+    "text": "A reading group needs private feedback on submitted drafts. Writers can see comments on their own work, never the reviewers’ names.",
+    "draft": "# Business Understanding\n\n**Goal.** A reading group wants private feedback on submitted drafts. Each writer can see comments on their own drafts only. Reviewer names never appear in any writer-facing view.\n\n**Shortest path from blank to first completion**\n1. A writer submits a draft. The draft is now in `submitted` state and belongs to that writer.\n2. A reviewer reads the submitted draft and adds at least one comment. The group may have one or more reviewers and one or more comments per draft.\n3. The writer opens their own draft and sees the comment(s). First completion occurs when the writer has viewed at least one reviewer comment. No reviewer name is shown.\n\n**Actors and results**\n- **Writer:** identified by “writers.” Submits drafts and views feedback only on their own drafts. Other writers do not see those comments.\n- **Reviewer:** identified by “reviewers.” Reads the draft and provides comments. The user does not say who assigns or selects reviewers; no coordinator, approver, or confirmation step is named. If reviewers self-select, no assignment action is needed for first completion.\n- **Group:** receives a private feedback round. No additional group-wide visibility is stated.\n\n**Boundaries**\n- “Never the reviewers’ names” applies to every writer-facing view. A pseudonym that maps back to a reviewer’s name does not satisfy this.\n- Feedback is attached to a specific draft. A writer cannot open feedback for another writer’s draft.\n- No review count, deadline, approval/release step, or revision loop is stated; do not add these to the main flow.\n- Whether reviewers can see each other’s identities or comments is not specified.\n\n**Interaction highlight.** A writer’s “My feedback” view lists only that writer’s submitted drafts and opens each draft’s anonymous comment list in one step.\n\n? When the same reviewer leaves multiple comments on one draft, the writer either sees each comment as a separate anonymous entry or sees them grouped under one persistent anonymous label; both satisfy “never the reviewers’ names” but give the writer different results.\n\n@ draft | writer | reviewer | private feedback | anonymous comment | own-draft visibility",
+    "open": [
+      {
+        "n": 1,
+        "text": "When the same reviewer leaves multiple comments on one draft, the writer either sees each comment as a separate anonymous entry or sees them grouped under one persistent anonymous label; both satisfy “never the reviewers’ names” but give the writer different results."
+      }
+    ],
+    "practices": [
+      {
+        "id": "guarded-transitions",
+        "scope": "Approvals, reviews and handoffs that depend on an actor, object and current state.",
+        "guidance": "Evaluate actor, chosen record and current state together. A refusal leaves business data unchanged. Model a requested return, hold or discrepancy as its own outcome. Retest the next actor after each handoff.",
+        "exceptions": "Do not infer a manager, second review, escalation or required reason. If an author also reviews, keep their stated exception. If unclear and consequential, ask whether their own work needs review.",
+        "sourceNote": "SCXML describes conditional transitions. Row policies illustrate data scope. The business outcomes are project choices.",
+        "version": "2.2.0",
+        "hash": "339534665841c907a369942f12c5a0cf7a86d481cb6f32605014f1cc33a540a0",
+        "reviewOnly": true
+      },
+      {
+        "id": "concurrent-edits",
+        "scope": "Two writers can change the same record or compete for a scarce resource.",
+        "guidance": "Check the current revision or capacity when committing. Preserve the losing draft for review and show the latest accepted result. Honor any declared merge rule.",
+        "exceptions": "Independent append-only events may both succeed. An agreed merge or last-writer policy must identify what can be overwritten.",
+        "sourceNote": "HTTP conditional updates and transactions illustrate ways to avoid lost updates. They impose no particular database or conflict status code.",
+        "version": "2.2.0",
+        "hash": "095547515a163004b3450d628a02b66aead045687b5709abdc7e964cfaa27fb2",
+        "reviewOnly": true
+      }
+    ],
+    "checks": [
+      "从空状态走一遍主要业务。每步依赖的对象、候选值或数据从哪来、由谁提供？沿用原话给定的来源；外部已提供时不增加维护流程。",
+      "有不同参与者时，核对谁创建、修改或完成，谁能看哪些信息，归属或状态变更后是否还可见、可操作。初始筛选与读取权限分别理解。",
+      "有完成或结束判定时，核对边界值、并列或重复操作，以及结束后能否继续或重新开始。显式变体优先；只记下已有结果时，不补自动裁定或终止规则。",
+      "确有稀缺资源或同一对象可能被重复占用或并发修改时，核对按哪个对象和范围判断冲突，何时占用和释放。允许共用或重叠的场景保留原规则。",
+      "把排除的功能和外部流程留在范围之外。用两个合理答案各走一遍，只有可观察结果不同、且原话没有解决的业务选择才值得追问。相同业务决定只问一次。"
+    ]
+  },
+  "retry": 0
+}

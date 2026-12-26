@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>调休申请</title>
+<style>
+  .leave-meta{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap}
+  .row-between{align-items:center}
+  .item-actions{display:flex;gap:.5rem;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">调休申请</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm" id="form" data-aisep-command="submitLeave">
+    <h2>提交调休申请</h2>
+    <label for="note">调休说明</label>
+    <input id="note" name="note" type="text" data-aisep-input="note" placeholder="请填写调休说明">
+    <label for="days">调休天数</label>
+    <div class="row">
+      <input id="days" name="days" type="number" step="1" data-aisep-input="days" placeholder="调休天数">
+      <button type="button" class="primary" id="submitBtn">提交调休申请</button>
+    </div>
+  </section>
+
+  <p class="notice" data-tone="info" role="status" id="tip">请先填写调休说明与调休天数。</p>
+
+  <h2>调休申请记录</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const noteEl=$('note'),daysEl=$('days'),tip=$('tip'),list=$('list'),form=$('form'),submitBtn=$('submitBtn');
+
+const toneOf={pending:'warn',approved:'ok',rejected:'danger'};
+const statusText={pending:'待审核',approved:'已通过',rejected:'已驳回'};
+
+const reasons={
+  ROLE:'无权限，请切换身份后重试',
+  GUARD:'不满足业务规则，请核对申请内容',
+  INVARIANT:'不满足业务规则，请核对申请内容',
+  ENSURES:'不满足业务规则，请核对申请内容',
+  TYPE:'输入有误，请修改后重试',
+  TARGET:'目标不可见或不存在，请刷新列表'
+};
+
+function setTip(tone,text){tip.dataset.tone=tone;tip.textContent=text;}
+
+async function run(action,okMsg,after){
+  try{
+    await action();
+    if(after) after();
+  }catch(e){
+    setTip('danger',(reasons[e.code]||'操作失败，请重试')+'。已保留输入。');
+    return;
+  }
+  setTip('ok',okMsg);
+  await load();
+}
+
+function emptyItem(text){
+  const li=document.createElement('li');
+  li.className='empty';
+  li.textContent=text;
+  return li;
+}
+
+async function load(){
+  const caps=await aisep.caps();
+  const cmds=caps.commands||[];
+  const hasCmd=id=>cmds.some(c=>c.id===id);
+
+  form.hidden=!hasCmd('submitLeave');
+
+  list.replaceChildren();
+
+  const canQuery=(caps.queries||[]).some(q=>q.id==='leaveRequests');
+  if(!canQuery){
+    list.append(emptyItem('暂无可查看的调休申请'));
+    return;
+  }
+
+  let rows=[];
+  try{
+    rows=(await aisep.query('leaveRequests',{})).rows||[];
+  }catch(e){
+    setTip('danger',(reasons[e.code]||'查询失败，请稍后重试')+'。');
+    list.append(emptyItem('暂无数据'));
+    return;
+  }
+
+  if(!rows.length){
+    list.append(emptyItem('暂无调休申请记录'));
+    return;
+  }
+
+  const approveCmd=cmds.find(c=>c.id==='approveLeave');
+  const rejectCmd=cmds.find(c=>c.id==='rejectLeave');
+
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='leaveRequest';
+    li.dataset.aisepId=String(r._id);
+
+    const main=document.createElement('div');
+    main.className='item-main';
+
+    const title=document.createElement('div');
+    title.className='item-title';
+    title.textContent=r.note;
+    main.append(title);
+
+    const meta=document.createElement('div');
+    meta.className='leave-meta';
+    const days=document.createElement('span');
+    days.textContent='调休天数：'+r.days+' 天';
+    const tag=document.createElement('span');
+    tag.className='tag';
+    tag.dataset.tone=toneOf[r.status]||'info';
+    tag.textContent=statusText[r.status]||r.status;
+    meta.append(days,tag);
+    main.append(meta);
+    li.append(main);
+
+    const canApprove=!!approveCmd&&Array.isArray(approveCmd.ids)&&approveCmd.ids.includes(r._id);
+    const canReject=!!rejectCmd&&Array.isArray(rejectCmd.ids)&&rejectCmd.ids.includes(r._id);
+
+    if(canApprove||canReject){
+      const actions=document.createElement('div');
+      actions.className='item-actions';
+      if(canApprove){
+        const b=document.createElement('button');
+        b.type='button';
+        b.className='compact';
+        b.textContent='通过';
+        b.addEventListener('click',()=>run(()=>aisep.command('approveLeave',{requestId:r._id}),'已通过该调休申请。'));
+        actions.append(b);
+      }
+      if(canReject){
+        const b=document.createElement('button');
+        b.type='button';
+        b.className='compact';
+        b.textContent='驳回';
+        b.addEventListener('click',()=>run(()=>aisep.command('rejectLeave',{requestId:r._id}),'已驳回该调休申请。'));
+        actions.append(b);
+      }
+      li.append(actions);
+    }
+
+    list.append(li);
+  }
+}
+
+submitBtn.addEventListener('click',()=>{
+  const raw=daysEl.value.trim();
+  const days=/^-?\d+$/.test(raw)?Number(raw):raw;
+  run(
+    ()=>aisep.command('submitLeave',{note:noteEl.value,days:days}),
+    '调休申请已提交，等待审核。',
+    ()=>{noteEl.value='';daysEl.value='';}
+  );
+});
+
+load();
+</script>
+</body>
+</html>

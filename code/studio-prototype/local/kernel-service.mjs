@@ -6,10 +6,12 @@ import { readStudioConfig } from '../../studio-config.mjs'
 // per project and no additional port or translation of the kernel protocol.
 const routes = {
   GET: ['workbench', 'conversation', 'kernel-frame', 'kernel'],
-  POST: ['conversation', 'kernel', 'dsl-translations'],
+  POST: ['conversation', 'kernel', 'dsl-translations', 'context-compact'],
 }
 const matchProject =
-  /^\/api\/projects\/(p_\d{8}_[a-f0-9]{6})\/(?:title|requirement-space\/([a-z-]+))$/
+  /^\/api\/projects\/(p_\d{8}_[a-f0-9]{6})(?:\/(title|archive|requirement-space\/([a-z-]+)))?$/
+const matchKernelApi =
+  /^\/api\/kernel\/(p_\d{8}_[a-f0-9]{6})\/(revoke-default|perspective|plan)$/
 function send(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
   res.end(JSON.stringify(body))
@@ -33,24 +35,54 @@ export function studioKernel({ dataRoot, modelClient, orchestration,
     if (path === '/api/health' && req.method === 'GET') {
       return send(res, 200, { ok: true, studioInstanceId: options.studioInstanceId })
     }
-    if (req.method !== 'GET' && req.headers['content-type']?.split(';')[0] !== 'application/json') {
+    if (path === '/api/providers' && req.method === 'GET') {
+      return app.server.emit('request', req, res)
+    }
+    if (path === '/api/providers/sync' && req.method === 'POST') {
+      return app.server.emit('request', req, res)
+    }
+    if (!['GET', 'DELETE'].includes(req.method) && req.headers['content-type']?.split(';')[0] !== 'application/json') {
       return send(res, 415, { error: 'JSON_REQUIRED' })
     }
     if (path === '/api/projects' && req.method === 'GET') {
-      const projects = app.store
+      const all = app.store
         .listProjects()
         .filter((p) => trialBackend(app.store.projectDir(p.id)) === 'kernel')
-        .map(({ id, title, updatedAt }) => ({ id, title, updatedAt, trialBackend: 'kernel' }))
-      return send(res, 200, { projects })
+        .map(({ id, title, titleSource, updatedAt, archived, archivedAt }) => ({
+          id,
+          title,
+          ...(titleSource ? { titleSource } : {}),
+          updatedAt,
+          archived: Boolean(archived),
+          archivedAt: archivedAt || null,
+          trialBackend: 'kernel',
+        }))
+      return send(res, 200, {
+        projects: all.filter((p) => !p.archived),
+        archivedProjects: all.filter((p) => p.archived),
+      })
     }
     if (path !== '/api/projects' || req.method !== 'POST') {
+      const kernelMatch = matchKernelApi.exec(path)
+      if (kernelMatch) {
+        if (req.method !== 'POST' || trialBackend(app.store.projectDir(kernelMatch[1])) !== 'kernel') {
+          return send(res, 404, { error: 'NOT_FOUND' })
+        }
+        return app.server.emit('request', req, res)
+      }
       const match = matchProject.exec(path)
-      if (
-        !match ||
-        !(match[2] ? routes[req.method]?.includes(match[2]) : req.method === 'PUT') ||
-        trialBackend(app.store.projectDir(match[1])) !== 'kernel'
-      )
-      return send(res, 404, { error: 'NOT_FOUND' })
+      const pid = match?.[1]
+      const sub = match?.[2]
+      const spaceEndpoint = match?.[3]
+      const allowed =
+        match &&
+        trialBackend(app.store.projectDir(pid)) === 'kernel' &&
+        (spaceEndpoint
+          ? routes[req.method]?.includes(spaceEndpoint)
+          : sub === 'title' || sub === 'archive'
+            ? req.method === 'PUT'
+            : !sub && req.method === 'DELETE')
+      if (!allowed) return send(res, 404, { error: 'NOT_FOUND' })
     }
     app.server.emit('request', req, res)
   }

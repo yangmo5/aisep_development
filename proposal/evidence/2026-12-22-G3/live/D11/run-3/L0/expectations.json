@@ -1,0 +1,2252 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "做个展会标准展位认购与审批系统：角色有展商和主办方。全场总共只有 10 个展位。展商提交展位申请，填写企业名称和展位个数（整数，1 到 5 个，企业名称不能为空）。系统自动计算应付金额：每个展位 3000 元，单笔申请满 3 个展位总价立减 1000 元，不满 3 个不减。提交时，全场所有待审核与已批准申请的展位个数总和加上本次展位个数不能超过 10 个，超过则拒绝；提交成功后状态为待审核。主办方对待审核申请可批准（状态变为已批准）或驳回（状态变为已驳回，该申请占用的展位名额立即释放），已批准或已驳回的不能再审批。展商只能看到自己提交的申请，主办方能看到全部申请但不能提交申请。"
+    },
+    {
+      "id": "s2",
+      "text": "展商提交申请后能否主动撤回？撤回或驳回后，由谁释放名额？"
+    },
+    {
+      "id": "s3",
+      "text": "同一展商能否同时提交多笔展位申请？"
+    },
+    {
+      "id": "s4",
+      "text": "角色有展商和主办方。全场共 10 个展位。展商填企业名称（非空）和展位个数（1 到 5 整数）提交，单价 3000 元，满 3 个立减 1000 元，自动算应付金额。待审核与已批准的展位总和不能超过 10 个，初始待审核。主办方可批准或驳回（驳回释放名额），不能重审。展商只看自己的，主办方看全部但不能提交。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "valid_single_booth",
+      "sources": [
+        "s1",
+        "s4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "alpha",
+            "count": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "amount_threshold_counts",
+      "sources": [
+        "s1",
+        "s4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "beta",
+            "count": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "beta",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "gamma",
+            "count": 3
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "gamma",
+                "count": 3,
+                "amount": 8000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e3",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "delta",
+            "count": 4
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          }
+        },
+        {
+          "actor": {
+            "id": "e3",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 3,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 3,
+                "company": "delta",
+                "count": 4,
+                "amount": 11000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "max_count_five",
+      "sources": [
+        "s1",
+        "s4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "epsilon",
+            "count": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "epsilon",
+                "count": 5,
+                "amount": 14000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "blank_company_rejected",
+      "sources": [
+        "s1",
+        "s4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "alpha",
+            "count": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "",
+            "count": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "missing_company_rejected",
+      "sources": [
+        "s1",
+        "s4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "alpha",
+            "count": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "count": 1
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "count_type_and_required",
+      "sources": [
+        "s1",
+        "s4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "alpha",
+            "count": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "beta",
+            "count": "2"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "gamma"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "count_business_range",
+      "sources": [
+        "s1",
+        "s4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "alpha",
+            "count": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "beta",
+            "count": 0
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e3",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "gamma",
+            "count": 6
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e3",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "organizer_cannot_submit",
+      "sources": [
+        "s1",
+        "s4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "alpha",
+            "count": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "exhibitor_cannot_review",
+      "sources": [
+        "s1",
+        "s4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "alpha",
+            "count": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "reject"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "review_missing_target",
+      "sources": [
+        "s1",
+        "s4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "alpha",
+            "count": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "applicationId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "reject"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "capacity_and_rejection_release",
+      "sources": [
+        "s1",
+        "s4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "alpha",
+            "count": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 5,
+                "amount": 14000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "beta",
+            "count": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 5,
+                "amount": 14000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e3",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "gamma",
+            "count": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 5,
+                "amount": 14000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 5,
+                "amount": 14000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e3",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 5,
+                "amount": 14000,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e3",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "gamma",
+            "count": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          }
+        },
+        {
+          "actor": {
+            "id": "e3",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 3,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 3,
+                "company": "gamma",
+                "count": 5,
+                "amount": 14000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 5,
+                "amount": 14000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 5,
+                "amount": 14000,
+                "status": "rejected"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve_visibility_and_terminal",
+      "sources": [
+        "s1",
+        "s4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "alpha",
+            "count": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "beta",
+            "count": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 2,
+                "amount": 6000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 2,
+                "amount": 6000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 2,
+                "amount": 6000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 1,
+                "amount": 3000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 2,
+                "amount": 6000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "reject"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 2,
+                "amount": 6000,
+                "status": "approved"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reject_visibility_and_terminal",
+      "sources": [
+        "s1",
+        "s4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "alpha",
+            "count": 3
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "beta",
+            "count": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 3,
+                "amount": 8000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 3,
+                "amount": 8000,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 3,
+                "amount": 8000,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 3,
+                "amount": 8000,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "beta",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "reject"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 3,
+                "amount": 8000,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "o1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "alpha",
+                "count": 3,
+                "amount": 8000,
+                "status": "rejected"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

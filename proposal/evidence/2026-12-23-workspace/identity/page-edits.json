@@ -1,0 +1,40 @@
+{
+  "edits": [
+    {
+      "find": "const can = mc && mc.available !== false && Array.isArray(mc.ids) && mc.ids.includes(slot._id) && st === 'pending';",
+      "replace": "const can = st === 'pending' && aisep.actionRows(mc, [slot], { field:'batchId', id:state.selectedBatch }).length > 0;"
+    },
+    {
+      "find": "const canAdd = add && add.available !== false && Array.isArray(add.ids) && add.ids.includes(state.selectedBatch);",
+      "replace": "const canAdd = Boolean(aisep.recordFromDom(aisep.actionRows(add, state.batches), state.selectedBatch));"
+    },
+    {
+      "find": "name=\"cellCode\" data-key=\"add.cellCode\"",
+      "replace": "name=\"cellCode\" data-key=\"add.'+esc(state.selectedBatch)+'.cellCode\""
+    },
+    {
+      "find": "  async function loadSlots(){\n    state.slots = [];\n    state.remarks = [];\n    if(state.role === 'supervisor'){\n      if(state.selectedBatch) state.slots = (await safeQuery('supervisorSlots', { batchId: state.selectedBatch })) || [];\n    } else if(state.role === 'counter'){\n      state.slots = (await safeQuery('counterSlots', { batchId: state.selectedBatch || null })) || [];\n    } else {\n      state.slots = (await safeQuery('reviewerSlots', {})) || [];\n      state.remarks = (await safeQuery('reviewerRemarks', {})) || [];\n    }\n  }",
+      "replace": "  let detailRead = 0;\n  async function loadSlots(){\n    const read = ++detailRead;\n    const batchId = state.selectedBatch;\n    let slots = [], remarks = [];\n    if(state.role === 'supervisor'){\n      if(batchId !== null) slots = (await safeQuery('supervisorSlots', { batchId })) || [];\n    } else if(state.role === 'counter'){\n      slots = (await safeQuery('counterSlots', { batchId })) || [];\n    } else {\n      [slots, remarks] = await Promise.all([\n        safeQuery('reviewerSlots', {}).then(rows => rows || []),\n        safeQuery('reviewerRemarks', {}).then(rows => rows || []),\n      ]);\n    }\n    if(read !== detailRead || batchId !== state.selectedBatch) return false;\n    state.slots = slots;\n    state.remarks = remarks;\n    return true;\n  }"
+    },
+    {
+      "find": "    state.flashId = null;\n    await loadSlots();",
+      "replace": "    state.flashId = null;\n    state.slots = [];\n    state.remarks = [];\n    render();\n    if(!await loadSlots()) return;"
+    },
+    {
+      "find": "    if(cmdId === 'addSlot'){\n      input.cellCode",
+      "replace": "    if(cmdId === 'addSlot'){\n      const batch = aisep.recordFromDom(aisep.actionRows(cmd, state.batches), state.selectedBatch);\n      if(!batch){ live('目标不可见或不存在，请刷新后重试。'); return; }\n      input.batchId = batch._id;\n      input.cellCode"
+    },
+    {
+      "find": "    if(cmdId === 'markCounted'){\n      const r =",
+      "replace": "    if(cmdId === 'markCounted'){\n      const row = region.closest('[data-aisep-entity=\"slot\"][data-aisep-id]');\n      const eligible = aisep.actionRows(cmd, state.slots, { field:'batchId', id:state.selectedBatch });\n      const slot = aisep.recordFromDom(eligible, row?.dataset.aisepId);\n      if(!slot || input.slotId !== String(slot._id)){ live('目标不可见或不存在，请刷新后重试。'); return; }\n      input.slotId = slot._id;\n      const r ="
+    },
+    {
+      "find": "delete state.draft['add.cellCode']",
+      "replace": "delete state.draft['add.' + input.batchId + '.cellCode']"
+    },
+    {
+      "find": "    if(bb){ selectBatch(bb.dataset.batchId); return; }",
+      "replace": "    if(bb){\n      const batch = aisep.recordFromDom(state.batches, bb.dataset.aisepId);\n      if(batch) selectBatch(batch._id);\n      return;\n    }"
+    }
+  ]
+}

@@ -12,9 +12,117 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { canonicalJson, readProject as readPrototypeInputs, sha256 } from '../rilc/build.mjs';
 import { limitProjectTitle } from '../ui/shared/project-title.js';
 import { isValidProjectId, isValidRevisionName, isValidRunId } from './safety.mjs';
+
+function sha256(text) {
+  return createHash('sha256').update(String(text), 'utf8').digest('hex');
+}
+
+function sortValue(value) {
+  if (Array.isArray(value)) return value.map((item) => sortValue(item));
+  if (value && typeof value === 'object') {
+    const result = {};
+    for (const key of Object.keys(value).sort()) {
+      if (value[key] === undefined) continue;
+      result[key] = sortValue(value[key]);
+    }
+    return result;
+  }
+  return value;
+}
+
+function canonicalJson(value) {
+  return JSON.stringify(sortValue(value));
+}
+
+function normalizeSource(text) {
+  return String(text ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+}
+
+function readPrototypeInputs(projectDir) {
+  const dir = path.resolve(projectDir);
+  const specPath = path.join(dir, 'spec.ril');
+  const dataPath = path.join(dir, 'data.json');
+  const requirementsPath = path.join(dir, 'requirements.md');
+  const modulesDir = path.join(dir, 'modules');
+  const assetsDir = path.join(dir, 'assets');
+
+  let specText = '';
+  let specError = null;
+  try {
+    specText = normalizeSource(fs.readFileSync(specPath, 'utf8'));
+  } catch (err) {
+    specError = err.code === 'ENOENT' ? '文件不存在：spec.ril' : err.message;
+  }
+
+  let data = { datasets: {}, metrics: {} };
+  let dataText = null;
+  let dataError = null;
+  if (fs.existsSync(dataPath)) {
+    try {
+      const raw = normalizeSource(fs.readFileSync(dataPath, 'utf8'));
+      dataText = raw;
+      if (raw.trim()) {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          dataError = 'data.json 顶层必须是对象';
+        } else {
+          data = parsed;
+        }
+      }
+    } catch (err) {
+      dataError = err.message;
+    }
+  }
+
+  let requirementsText = '';
+  let requirementsError = null;
+  try {
+    requirementsText = normalizeSource(fs.readFileSync(requirementsPath, 'utf8'));
+  } catch (err) {
+    if (err.code !== 'ENOENT') requirementsError = err.message;
+  }
+
+  const modules = [];
+  try {
+    for (const entry of fs.readdirSync(modulesDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isFile() || !entry.name.endsWith('.js')) continue;
+      const filePath = path.join(modulesDir, entry.name);
+      const record = { id: entry.name.slice(0, -3), name: entry.name, path: filePath, source: '', byteLength: 0, decodeError: null, readError: null };
+      try {
+        const buffer = fs.readFileSync(filePath);
+        record.byteLength = buffer.length;
+        try {
+          record.source = normalizeSource(new TextDecoder('utf-8', { fatal: true }).decode(buffer));
+        } catch {
+          record.decodeError = '含无效 UTF-8 字节';
+        }
+      } catch (err) {
+        record.readError = err.message;
+      }
+      modules.push(record);
+    }
+  } catch { /* no modules dir */ }
+
+  const assets = [];
+  const mimeByExt = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+  try {
+    for (const entry of fs.readdirSync(assetsDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isFile()) continue;
+      const dot = entry.name.lastIndexOf('.');
+      if (dot <= 0) continue;
+      const id = entry.name.slice(0, dot);
+      const mime = mimeByExt[entry.name.slice(dot + 1).toLowerCase()];
+      if (!mime || !/^[a-z][a-z0-9_-]{0,40}$/.test(id)) continue;
+      const buffer = fs.readFileSync(path.join(assetsDir, entry.name));
+      if (buffer.length > 8 * 1024 * 1024) continue;
+      assets.push({ name: id, mime, dataUrl: `data:${mime};base64,${buffer.toString('base64')}`, byteLength: buffer.length });
+    }
+  } catch { /* no assets dir */ }
+
+  return { projectDir: dir, specPath, specText, specError, dataPath, data, dataText, dataError, requirementsPath, requirementsText, requirementsError, modulesDir, modules, assetsDir, assets };
+}
 
 export const PROJECT_TEMPLATE = `# 新项目需求
 
@@ -72,22 +180,36 @@ export function jsonText(value) {
 }
 
 let tmpSeq = 0;
+const WINDOWS_RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const RETRY_WAIT = new Int32Array(new SharedArrayBuffer(4));
 
-/** 原子写：写临时文件后 rename 覆盖目标 */
+function sleepSync(ms) {
+  Atomics.wait(RETRY_WAIT, 0, 0, ms);
+}
+
+/** 原子写：写临时文件后 rename 覆盖目标（含 Windows 瞬时锁 5 次重试） */
 export function writeFileAtomic(filePath, content, { encoding = 'utf8' } = {}) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   tmpSeq += 1;
   const tmpPath = `${filePath}.tmp-${process.pid}-${tmpSeq}-${randomBytes(2).toString('hex')}`;
   fs.writeFileSync(tmpPath, content, { encoding });
-  try {
-    fs.renameSync(tmpPath, filePath);
-  } catch (err) {
+  const maxAttempts = 5;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      fs.rmSync(tmpPath, { force: true });
-    } catch {
-      /* 忽略清理失败 */
+      fs.renameSync(tmpPath, filePath);
+      return;
+    } catch (err) {
+      if (attempt < maxAttempts && WINDOWS_RETRY_CODES.has(err?.code)) {
+        sleepSync(20 * attempt);
+        continue;
+      }
+      try {
+        fs.rmSync(tmpPath, { force: true });
+      } catch {
+        /* 忽略清理失败 */
+      }
+      throw err;
     }
-    throw err;
   }
 }
 
@@ -283,6 +405,14 @@ export class Store {
     }
     projects.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
     return projects;
+  }
+
+  deleteProject(pid) {
+    if (!isValidProjectId(pid)) throw new StoreError(`非法项目 id：${pid}`, { status: 404 });
+    const dir = this.projectDir(pid);
+    if (!fs.existsSync(dir)) return false;
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 80 });
+    return true;
   }
 
   // ---------- run ----------

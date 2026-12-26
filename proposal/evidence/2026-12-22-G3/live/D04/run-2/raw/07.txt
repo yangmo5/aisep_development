@@ -1,0 +1,158 @@
+{
+  "actors": {
+    "c1": {"roles": ["clerk"]},
+    "c2": {"roles": ["clerk"]},
+    "m1": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "id": "pending_visibility",
+      "sources": ["s4", "s5"],
+      "steps": [
+        {"actor": "c1", "command": "submitLeave", "input": {"note": "调休一天", "days": 1}, "expect": {"id": 1}},
+        {"actor": "c1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休一天", "days": 1, "status": "pending", "_createdBy": "c1"}]}},
+        {"actor": "c1", "query": "visibleLeaves", "expect": {"rows": [{"_id": 1, "note": "调休一天", "days": 1, "status": "pending", "_createdBy": "c1"}]}},
+        {"actor": "c2", "query": "visibleLeaves", "id": 1, "expect": {"rows": []}},
+        {"actor": "c2", "query": "visibleLeaves", "expect": {"rows": []}},
+        {"actor": "m1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休一天", "days": 1, "status": "pending", "_createdBy": "c1"}]}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": [{"_id": 1, "note": "调休一天", "days": 1, "status": "pending", "_createdBy": "c1"}]}}
+      ]
+    },
+    {
+      "id": "approve_flow",
+      "sources": ["s4", "s5"],
+      "steps": [
+        {"actor": "c1", "command": "submitLeave", "input": {"note": "调休两天", "days": 2}, "expect": {"id": 1}},
+        {"actor": "c1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休两天", "days": 2, "status": "pending", "_createdBy": "c1"}]}},
+        {"actor": "c2", "query": "visibleLeaves", "id": 1, "expect": {"rows": []}},
+        {"actor": "m1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休两天", "days": 2, "status": "pending", "_createdBy": "c1"}]}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": [{"_id": 1, "note": "调休两天", "days": 2, "status": "pending", "_createdBy": "c1"}]}},
+        {"actor": "c2", "command": "submitLeave", "input": {"note": "始终可见对照", "days": 1}, "expect": {"id": 2}},
+        {"actor": "c2", "query": "visibleLeaves", "id": 2, "expect": {"rows": [{"_id": 2, "note": "始终可见对照", "days": 1, "status": "pending", "_createdBy": "c2"}]}},
+        {"actor": "m1", "command": "approveLeave", "input": {"requestId": 1}, "expect": {"id": 1}},
+        {"actor": "c1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休两天", "days": 2, "status": "approved", "_createdBy": "c1"}]}},
+        {"actor": "c1", "query": "visibleLeaves", "expect": {"rows": [{"_id": 1, "note": "调休两天", "days": 2, "status": "approved", "_createdBy": "c1"}]}},
+        {"actor": "c2", "query": "visibleLeaves", "id": 1, "expect": {"rows": []}},
+        {"actor": "c2", "query": "visibleLeaves", "expect": {"rows": [{"_id": 2, "note": "始终可见对照", "days": 1, "status": "pending", "_createdBy": "c2"}]}},
+        {"actor": "c2", "query": "visibleLeaves", "id": 2, "expect": {"rows": [{"_id": 2, "note": "始终可见对照", "days": 1, "status": "pending", "_createdBy": "c2"}]}},
+        {"actor": "m1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休两天", "days": 2, "status": "approved", "_createdBy": "c1"}]}},
+        {"actor": "m1", "command": "approveLeave", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休两天", "days": 2, "status": "approved", "_createdBy": "c1"}]}},
+        {"actor": "m1", "command": "rejectLeave", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休两天", "days": 2, "status": "approved", "_createdBy": "c1"}]}}
+      ]
+    },
+    {
+      "id": "reject_flow",
+      "sources": ["s4", "s5"],
+      "steps": [
+        {"actor": "c1", "command": "submitLeave", "input": {"note": "调休三天", "days": 3}, "expect": {"id": 1}},
+        {"actor": "c1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休三天", "days": 3, "status": "pending", "_createdBy": "c1"}]}},
+        {"actor": "c2", "query": "visibleLeaves", "id": 1, "expect": {"rows": []}},
+        {"actor": "m1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休三天", "days": 3, "status": "pending", "_createdBy": "c1"}]}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": [{"_id": 1, "note": "调休三天", "days": 3, "status": "pending", "_createdBy": "c1"}]}},
+        {"actor": "c2", "command": "submitLeave", "input": {"note": "始终可见对照", "days": 2}, "expect": {"id": 2}},
+        {"actor": "c2", "query": "visibleLeaves", "id": 2, "expect": {"rows": [{"_id": 2, "note": "始终可见对照", "days": 2, "status": "pending", "_createdBy": "c2"}]}},
+        {"actor": "m1", "command": "rejectLeave", "input": {"requestId": 1}, "expect": {"id": 1}},
+        {"actor": "c1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休三天", "days": 3, "status": "rejected", "_createdBy": "c1"}]}},
+        {"actor": "c1", "query": "visibleLeaves", "expect": {"rows": [{"_id": 1, "note": "调休三天", "days": 3, "status": "rejected", "_createdBy": "c1"}]}},
+        {"actor": "c2", "query": "visibleLeaves", "id": 1, "expect": {"rows": []}},
+        {"actor": "c2", "query": "visibleLeaves", "expect": {"rows": [{"_id": 2, "note": "始终可见对照", "days": 2, "status": "pending", "_createdBy": "c2"}]}},
+        {"actor": "c2", "query": "visibleLeaves", "id": 2, "expect": {"rows": [{"_id": 2, "note": "始终可见对照", "days": 2, "status": "pending", "_createdBy": "c2"}]}},
+        {"actor": "m1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休三天", "days": 3, "status": "rejected", "_createdBy": "c1"}]}},
+        {"actor": "m1", "command": "approveLeave", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休三天", "days": 3, "status": "rejected", "_createdBy": "c1"}]}},
+        {"actor": "m1", "command": "rejectLeave", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "调休三天", "days": 3, "status": "rejected", "_createdBy": "c1"}]}}
+      ]
+    },
+    {
+      "id": "initial_approved_status_preserved",
+      "sources": ["s4", "s5"],
+      "initial": {
+        "leaveRequest": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "c1",
+            "note": "历史已通过记录",
+            "days": 2,
+            "status": "approved"
+          }
+        ]
+      },
+      "steps": [
+        {"actor": "c1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "历史已通过记录", "days": 2, "status": "approved", "_createdBy": "c1"}]}},
+        {"actor": "c1", "query": "visibleLeaves", "expect": {"rows": [{"_id": 1, "note": "历史已通过记录", "days": 2, "status": "approved", "_createdBy": "c1"}]}},
+        {"actor": "c2", "query": "visibleLeaves", "id": 1, "expect": {"rows": []}},
+        {"actor": "c2", "query": "visibleLeaves", "expect": {"rows": []}},
+        {"actor": "m1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "历史已通过记录", "days": 2, "status": "approved", "_createdBy": "c1"}]}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": [{"_id": 1, "note": "历史已通过记录", "days": 2, "status": "approved", "_createdBy": "c1"}]}}
+      ]
+    },
+    {
+      "id": "valid_submit_bounds",
+      "sources": ["s4"],
+      "steps": [
+        {"actor": "c1", "command": "submitLeave", "input": {"note": "一天调休", "days": 1}, "expect": {"id": 1}},
+        {"actor": "c1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "一天调休", "days": 1, "status": "pending", "_createdBy": "c1"}]}},
+        {"actor": "c1", "command": "submitLeave", "input": {"note": "三天调休", "days": 3}, "expect": {"id": 2}},
+        {"actor": "c1", "query": "visibleLeaves", "id": 2, "expect": {"rows": [{"_id": 2, "note": "三天调休", "days": 3, "status": "pending", "_createdBy": "c1"}]}}
+      ]
+    },
+    {
+      "id": "invalid_submit_checks",
+      "sources": ["s4"],
+      "steps": [
+        {"actor": "c1", "command": "submitLeave", "input": {"note": "合法说明", "days": 0}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": []}},
+        {"actor": "c1", "command": "submitLeave", "input": {"note": "合法说明", "days": 4}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": []}},
+        {"actor": "c1", "command": "submitLeave", "input": {"note": "", "days": 2}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": []}},
+        {"actor": "c1", "command": "submitLeave", "input": {"note": "合法说明", "days": "2"}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": []}},
+        {"actor": "c1", "command": "submitLeave", "input": {"days": 2}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": []}},
+        {"actor": "c1", "command": "submitLeave", "input": {"note": "合法说明"}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "role_checks",
+      "sources": ["s4"],
+      "steps": [
+        {"actor": "c1", "command": "submitLeave", "input": {"note": "待审申请", "days": 2}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitLeave", "input": {"note": "店长提交", "days": 2}, "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": [{"_id": 1, "note": "待审申请", "days": 2, "status": "pending", "_createdBy": "c1"}]}},
+        {"actor": "c1", "command": "approveLeave", "input": {"requestId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "待审申请", "days": 2, "status": "pending", "_createdBy": "c1"}]}},
+        {"actor": "c1", "command": "rejectLeave", "input": {"requestId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "visibleLeaves", "id": 1, "expect": {"rows": [{"_id": 1, "note": "待审申请", "days": 2, "status": "pending", "_createdBy": "c1"}]}}
+      ]
+    },
+    {
+      "id": "missing_target_checks",
+      "sources": ["s4"],
+      "steps": [
+        {"actor": "m1", "command": "approveLeave", "input": {"requestId": 999}, "expect": {"reject": "TARGET"}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": []}},
+        {"actor": "m1", "command": "rejectLeave", "input": {"requestId": 999}, "expect": {"reject": "TARGET"}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "invalid_request_ref_checks",
+      "sources": ["s4"],
+      "steps": [
+        {"actor": "m1", "command": "approveLeave", "input": {"requestId": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": []}},
+        {"actor": "m1", "command": "rejectLeave", "input": {"requestId": "1"}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": []}},
+        {"actor": "m1", "command": "approveLeave", "input": {}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "visibleLeaves", "expect": {"rows": []}}
+      ]
+    }
+  ]
+}

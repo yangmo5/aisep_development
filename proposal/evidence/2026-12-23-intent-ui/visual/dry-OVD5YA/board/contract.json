@@ -1,0 +1,198 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "member"
+  ],
+  "entities": [
+    {
+      "id": "Message",
+      "fields": [
+        {
+          "id": "text",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "author",
+          "type": "actor",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "post_message",
+      "sources": [
+        "s_text",
+        "s_post"
+      ],
+      "roles": [
+        "member"
+      ],
+      "input": [
+        {
+          "id": "text",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "text"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "Message",
+          "set": {
+            "text": [
+              "input",
+              "text"
+            ],
+            "author": [
+              "actor.id"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "Message.text",
+        "Message.author"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "author"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "text"
+          ],
+          [
+            "input",
+            "text"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "delete_message",
+      "sources": [
+        "s_text",
+        "s_post"
+      ],
+      "roles": [
+        "member"
+      ],
+      "target": {
+        "entity": "Message",
+        "by": "messageId"
+      },
+      "input": [
+        {
+          "id": "messageId",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "guard": [
+        "eq",
+        [
+          "row",
+          "author"
+        ],
+        [
+          "actor.id"
+        ]
+      ],
+      "effects": [
+        {
+          "op": "delete",
+          "entity": "Message"
+        }
+      ],
+      "modifies": [
+        "Message.text",
+        "Message.author"
+      ],
+      "ensures": []
+    }
+  ],
+  "queries": [
+    {
+      "id": "list_messages",
+      "sources": [
+        "s_text",
+        "s_see"
+      ],
+      "roles": [
+        "member"
+      ],
+      "entity": "Message",
+      "where": true,
+      "fields": [
+        "_id",
+        "text",
+        "author"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "message_author_is_creator",
+      "sources": [
+        "s_post"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "Message",
+          [
+            "ne",
+            [
+              "row",
+              "author"
+            ],
+            [
+              "row",
+              "_createdBy"
+            ]
+          ]
+        ]
+      ]
+    }
+  ],
+  "gaps": [],
+  "sources": [
+    {
+      "id": "s_text",
+      "text": "我想做一个轻量的留言板软件。"
+    },
+    {
+      "id": "s_see",
+      "text": "只有被加入这面墙的成员能看。"
+    },
+    {
+      "id": "s_post",
+      "text": "成员都能发文字留言，只有作者能删自己的留言，不能删别人的。"
+    }
+  ],
+  "scenarios": []
+}

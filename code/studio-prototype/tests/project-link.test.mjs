@@ -51,3 +51,19 @@ test('the collaboration entry applies only to a single valid project and exact v
   assert.equal(withoutProjectParam('/?qa=1&project=p_one&view=collaboration&run=' + runId + '#build'), '/?qa=1#build')
   assert.equal(withoutProjectParam('/?project=p_one&run=build-7'), '/?run=build-7')
 })
+
+test('readViewLink supports all developer workspace views and strips valid view params cleanly', async () => {
+  const { readViewLink, withoutProjectParam } = await projectLinkModule()
+  assert.deepEqual(readViewLink('?project=p_20261223_b7f6c5&view=understanding'), {
+    projectId: 'p_20261223_b7f6c5', view: 'understanding', runId: null, requestId: null,
+  })
+  assert.deepEqual(readViewLink('?project=p_20261223_b7f6c5&view=delivery'), {
+    projectId: 'p_20261223_b7f6c5', view: 'delivery', runId: null, requestId: null,
+  })
+  assert.deepEqual(readViewLink('?project=p_20261223_b7f6c5&view=collaboration&request=req-2'), {
+    projectId: 'p_20261223_b7f6c5', view: 'collaboration', runId: null, requestId: 'req-2',
+  })
+  assert.equal(readViewLink('?project=p_20261223_b7f6c5&view=developer'), null)
+  assert.equal(withoutProjectParam('/?qa=1&project=p_20261223_b7f6c5&view=understanding'), '/?qa=1')
+  assert.equal(withoutProjectParam('/?project=p_20261223_b7f6c5&view=collaboration&request=req-2'), '/')
+})

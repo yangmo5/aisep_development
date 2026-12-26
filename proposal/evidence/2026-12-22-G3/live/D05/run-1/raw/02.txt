@@ -1,0 +1,447 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["player", "admin"],
+    "sources": [
+      {
+        "id": "request",
+        "text": "做个羽毛球馆场地预订登记：角色有球友和管理员。馆里只有一号场和二号场两块场地，每块场地状态为有效的预订总人数上限都是 6 人，两块场地互不影响。球友提交预订时填写场地名称（只能是一号场或二号场）和同行人数（整数，1 到 4 人），不超过该场地剩余名额即可成功，初始状态为有效；超过剩余名额则拒绝。球友只能查看和取消自己的有效预订（取消后状态变为已取消，名额立即释放；已取消的不能重复取消），管理员能查看全部预订记录但不能代订或代取消。"
+      },
+      {
+        "id": "answer",
+        "text": "角色有球友和管理员。只有一号场和二号场两块场地，各自有效预订总人数上限为 6 人且互不影响。球友填场地名称和同行人数（1 到 4 整数）预订，超剩余名额拒绝，初始有效。球友只看和取消自己的有效预订，取消后状态已取消并释放名额，不能重复取消。管理员看全部但不能代订或代取消。"
+      }
+    ],
+    "entities": [
+      {
+        "id": "booking",
+        "fields": [
+          {
+            "id": "court",
+            "type": "enum",
+            "values": ["court1", "court2"],
+            "required": true
+          },
+          {
+            "id": "people",
+            "type": "integer",
+            "required": true,
+            "min": 1,
+            "max": 4
+          },
+          {
+            "id": "status",
+            "type": "enum",
+            "values": ["active", "cancelled"],
+            "required": true,
+            "default": "active"
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "book",
+        "sources": ["request", "answer"],
+        "roles": ["player"],
+        "input": [
+          {
+            "id": "court",
+            "type": "enum",
+            "values": ["court1", "court2"],
+            "required": true
+          },
+          {
+            "id": "people",
+            "type": "integer",
+            "required": true,
+            "min": 1,
+            "max": 4
+          }
+        ],
+        "guard": [
+          "lte",
+          [
+            "add",
+            [
+              "sum",
+              "booking",
+              [
+                "and",
+                ["eq", ["row", "status"], "active"],
+                ["eq", ["row", "court"], ["input", "court"]]
+              ],
+              ["row", "people"]
+            ],
+            ["input", "people"]
+          ],
+          6
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "booking",
+            "set": {
+              "court": ["input", "court"],
+              "people": ["input", "people"],
+              "status": "active"
+            }
+          }
+        ],
+        "modifies": ["booking.court", "booking.people", "booking.status"],
+        "ensures": [
+          ["eq", ["row", "status"], "active"]
+        ]
+      },
+      {
+        "id": "cancel",
+        "sources": ["request", "answer"],
+        "roles": ["player"],
+        "input": [
+          {
+            "id": "bookingId",
+            "type": "ref(booking)",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "booking",
+          "by": "bookingId"
+        },
+        "guard": [
+          "and",
+          ["eq", ["row", "_createdBy"], ["actor.id"]],
+          ["eq", ["row", "status"], "active"]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "booking",
+            "set": {
+              "status": "cancelled"
+            }
+          }
+        ],
+        "modifies": ["booking.status"],
+        "ensures": [
+          ["eq", ["row", "status"], "cancelled"]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "bookings",
+        "sources": ["request", "answer"],
+        "roles": ["player", "admin"],
+        "entity": "booking",
+        "where": [
+          "or",
+          ["actor.hasRole", "admin"],
+          [
+            "and",
+            ["eq", ["row", "_createdBy"], ["actor.id"]],
+            ["eq", ["row", "status"], "active"]
+          ]
+        ],
+        "fields": ["_id", "court", "people", "status"],
+        "order": [
+          {
+            "field": "_id",
+            "direction": "asc"
+          }
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "courtCapacity",
+        "sources": ["request", "answer"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "booking",
+            [
+              "and",
+              ["eq", ["row", "status"], "active"],
+              [
+                "gt",
+                [
+                  "sum",
+                  "booking",
+                  [
+                    "and",
+                    ["eq", ["row", "status"], "active"],
+                    ["eq", ["row", "court"], ["row", "court", 1]]
+                  ],
+                  ["row", "people"]
+                ],
+                6
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "peopleRange",
+        "sources": ["request", "answer"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "booking",
+            [
+              "or",
+              ["lt", ["row", "people"], 1],
+              ["gt", ["row", "people"], 4]
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "bookingAndCapacity",
+        "sources": ["request", "answer"],
+        "steps": [
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "book",
+            "input": {"court": "court1", "people": 4},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p2", "roles": ["player"]},
+            "command": "book",
+            "input": {"court": "court2", "people": 4},
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "p3", "roles": ["player"]},
+            "command": "book",
+            "input": {"court": "court1", "people": 2},
+            "expect": {"status": "ok", "id": 3}
+          },
+          {
+            "actor": {"id": "p4", "roles": ["player"]},
+            "command": "book",
+            "input": {"court": "court1", "people": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "book"}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "query": "bookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "court": "court1", "people": 4, "status": "active"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "a1", "roles": ["admin"]},
+            "query": "bookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "court": "court1", "people": 4, "status": "active"},
+                {"_id": 2, "court": "court2", "people": 4, "status": "active"},
+                {"_id": 3, "court": "court1", "people": 2, "status": "active"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "a1", "roles": ["admin"]},
+            "command": "book",
+            "input": {"court": "court2", "people": 1},
+            "expect": {"status": "denied", "code": "ROLE", "ruleId": "book"}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "cancel",
+            "input": {"bookingId": 2},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancel"}
+          }
+        ]
+      },
+      {
+        "id": "cancelAndRelease",
+        "sources": ["request", "answer"],
+        "steps": [
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "book",
+            "input": {"court": "court1", "people": 4},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p2", "roles": ["player"]},
+            "command": "book",
+            "input": {"court": "court1", "people": 2},
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "book",
+            "input": {"court": "court2", "people": 1},
+            "expect": {"status": "ok", "id": 3}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "query": "bookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "court": "court1", "people": 4, "status": "active"},
+                {"_id": 3, "court": "court2", "people": 1, "status": "active"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "cancel",
+            "input": {"bookingId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "query": "bookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 3, "court": "court2", "people": 1, "status": "active"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "cancel",
+            "input": {"bookingId": 1},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancel"}
+          },
+          {
+            "actor": {"id": "p3", "roles": ["player"]},
+            "command": "book",
+            "input": {"court": "court1", "people": 4},
+            "expect": {"status": "ok", "id": 4}
+          },
+          {
+            "actor": {"id": "p4", "roles": ["player"]},
+            "command": "book",
+            "input": {"court": "court1", "people": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "book"}
+          },
+          {
+            "actor": {"id": "a1", "roles": ["admin"]},
+            "query": "bookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "court": "court1", "people": 4, "status": "cancelled"},
+                {"_id": 2, "court": "court1", "people": 2, "status": "active"},
+                {"_id": 3, "court": "court2", "people": 1, "status": "active"},
+                {"_id": 4, "court": "court1", "people": 4, "status": "active"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "a1", "roles": ["admin"]},
+            "command": "cancel",
+            "input": {"bookingId": 2},
+            "expect": {"status": "denied", "code": "ROLE", "ruleId": "cancel"}
+          },
+          {
+            "actor": {"id": "p2", "roles": ["player"]},
+            "query": "bookings",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 2, "court": "court1", "people": 2, "status": "active"}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "validationAndAdminLimits",
+        "sources": ["request", "answer"],
+        "steps": [
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "book",
+            "input": {"court": "court3", "people": 1},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "book"}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "book",
+            "input": {"court": "court1", "people": 5},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "book"}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "book",
+            "input": {"court": "court1", "people": 0},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "book"}
+          },
+          {
+            "actor": {"id": "a1", "roles": ["admin"]},
+            "query": "bookings",
+            "expect": {"status": "ok", "rows": []}
+          },
+          {
+            "actor": {"id": "a1", "roles": ["admin"]},
+            "command": "book",
+            "input": {"court": "court1", "people": 1},
+            "expect": {"status": "denied", "code": "ROLE", "ruleId": "book"}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "cancel",
+            "input": {"bookingId": 1},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancel"}
+          },
+          {
+            "actor": {"id": "a1", "roles": ["admin"]},
+            "command": "cancel",
+            "input": {"bookingId": 1},
+            "expect": {"status": "denied", "code": "ROLE", "ruleId": "cancel"}
+          }
+        ]
+      }
+    ],
+    "gaps": []
+  },
+  "labels": {
+    "roles": {
+      "player": "球友",
+      "admin": "管理员"
+    },
+    "entities": {
+      "booking": "预订记录"
+    },
+    "commands": {
+      "book": "提交预订",
+      "cancel": "取消预订"
+    },
+    "queries": {
+      "bookings": "预订记录"
+    },
+    "fields": {
+      "booking.court": "场地名称",
+      "booking.people": "同行人数",
+      "booking.status": "状态"
+    },
+    "inputs": {
+      "book.court": "场地名称",
+      "book.people": "同行人数",
+      "cancel.bookingId": "预订编号"
+    },
+    "values": {
+      "booking.court.court1": "一号场",
+      "booking.court.court2": "二号场",
+      "booking.status.active": "有效",
+      "booking.status.cancelled": "已取消"
+    }
+  }
+}

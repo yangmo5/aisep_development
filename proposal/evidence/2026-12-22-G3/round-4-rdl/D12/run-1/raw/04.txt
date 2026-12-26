@@ -1,0 +1,175 @@
+这是一个可直接运行的机时申请与计费工具HTML代码，涵盖申请提交、审核和费用自动计算。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>机时申请与计费</title>
+<style>
+.field-row{display:flex;flex-wrap:wrap;gap:.75rem;align-items:flex-end}
+.field-row label{display:block;font-size:.9em;margin-bottom:.25rem}
+.fee-preview{font-weight:600}
+.meta{font-size:.9em;opacity:.8}
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">机时申请与计费</h1></header>
+<main class="stack">
+  <p class="notice" role="status" id="tip" hidden></p>
+
+  <section class="stack-sm" id="submitSection" data-aisep-command="submitApplication">
+    <div class="row-between">
+      <h2 id="submitTitle">提交申请</h2>
+      <span class="tag fee-preview" id="feePreview">机时费：—</span>
+    </div>
+    <div class="field-row">
+      <div>
+        <label for="projectName">课题名称</label>
+        <input id="projectName" name="projectName" data-aisep-input="projectName" type="text" autocomplete="off">
+      </div>
+      <div>
+        <label for="hours">申请小时数</label>
+        <input id="hours" name="hours" data-aisep-input="hours" type="number" min="1" max="10" step="1">
+      </div>
+      <button type="button" class="primary" id="submitBtn">提交申请</button>
+    </div>
+  </section>
+
+  <section class="stack-sm">
+    <h2 id="listTitle">机时申请列表</h2>
+    <ul class="list" id="list"></ul>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const L={
+  commands:{submitApplication:'提交申请',approveApplication:'批准申请',rejectApplication:'退回申请'},
+  values:{pending:'待审核',approved:'已批准',rejected:'已退回'}
+};
+const list=$('list'),tip=$('tip'),projectEl=$('projectName'),hoursEl=$('hours'),
+      submitBtn=$('submitBtn'),preview=$('feePreview'),submitSection=$('submitSection'),
+      submitTitle=$('submitTitle'),listTitle=$('listTitle');
+
+submitTitle.textContent=L.commands.submitApplication;
+submitBtn.textContent=L.commands.submitApplication;
+listTitle.textContent='机时申请列表';
+
+function say(msg,tone){
+  tip.hidden=!msg;
+  if(tone) tip.dataset.tone=tone;
+  tip.textContent=msg||'';
+}
+
+function statusText(s){ return L.values[s]||s; }
+
+function updatePreview(){
+  const raw=hoursEl.value.trim();
+  const n=Number(raw);
+  preview.textContent='机时费：'+(raw!==''&&Number.isFinite(n)&&n>0?(n*150)+' 元':'—');
+}
+hoursEl.addEventListener('input',updatePreview);
+
+async function run(action,okMsg){
+  try{
+    await action();
+    say(okMsg||'已完成','ok');
+    await load();
+    return true;
+  }catch(e){
+    const rule='不满足业务规则，请核对条件';
+    const map={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新后重试'};
+    say((map[e.code]||'操作失败，请重试')+'。已保留输入，可修改后重试','danger');
+    return false;
+  }
+}
+
+submitBtn.addEventListener('click',async()=>{
+  const raw=hoursEl.value.trim();
+  const payload={projectName:projectEl.value,hours:raw===''?null:Number(raw)};
+  const ok=await run(()=>aisep.command('submitApplication',payload),'申请已提交');
+  if(ok){ projectEl.value=''; hoursEl.value=''; updatePreview(); }
+});
+
+function addEmpty(text){
+  const li=document.createElement('li');
+  li.className='empty';
+  li.textContent=text;
+  list.append(li);
+}
+
+function addAction(container,cmd,row){
+  const wrap=document.createElement('div');
+  wrap.dataset.aisepCommand=cmd.id;
+  const b=document.createElement('button');
+  b.type='button';
+  b.className='compact';
+  b.textContent=L.commands[cmd.id]||cmd.id;
+  b.addEventListener('click',()=>run(()=>aisep.command(cmd.id,{applicationId:row._id}),'已处理'));
+  wrap.append(b);
+  container.append(wrap);
+}
+
+async function load(){
+  let caps;
+  try{ caps=await aisep.caps(); }
+  catch(e){ say('无法读取当前权限，请刷新重试','danger'); return; }
+  const cmds=caps.commands||[];
+  const submit=cmds.find(c=>c.id==='submitApplication');
+  const approve=cmds.find(c=>c.id==='approveApplication');
+  const reject=cmds.find(c=>c.id==='rejectApplication');
+
+  submitSection.hidden=!submit;
+  submitBtn.disabled=!submit;
+
+  const canQuery=(caps.queries||[]).some(q=>q.id==='applications');
+  list.replaceChildren();
+  if(!canQuery){ addEmpty('暂无可查看的申请'); return; }
+
+  let rows=[];
+  try{ rows=(await aisep.query('applications',{})).rows||[]; }
+  catch(e){ say('读取申请列表失败，请刷新重试','danger'); addEmpty('列表加载失败'); return; }
+  if(!rows.length){ addEmpty('暂无申请记录'); return; }
+
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='application';
+    li.dataset.aisepId=String(r._id);
+
+    const main=document.createElement('div');
+    main.className='item-main';
+
+    const title=document.createElement('div');
+    title.className='item-title';
+    title.textContent=r.projectName;
+
+    const meta=document.createElement('div');
+    meta.className='meta';
+    meta.textContent='申请 '+r.hours+' 小时 · 机时费 '+r.fee+' 元';
+
+    const tag=document.createElement('span');
+    tag.className='tag';
+    tag.textContent=statusText(r.status);
+
+    main.append(title,meta,tag);
+
+    const actions=document.createElement('div');
+    actions.className='item-actions';
+    if(approve&&Array.isArray(approve.ids)&&approve.ids.includes(r._id)) addAction(actions,approve,r);
+    if(reject&&Array.isArray(reject.ids)&&reject.ids.includes(r._id)) addAction(actions,reject,r);
+
+    li.append(main,actions);
+    list.append(li);
+  }
+}
+
+updatePreview();
+load();
+</script>
+</body></html>
+```
+### 申请提交、审核与计费的核心操作拆解
+
+研究员可以填写课题名称和申请小时数后提交申请，机时费根据小时数乘以150元实时预览。设备管理员在申请列表中针对待审核记录执行批准或退回操作，处理完成后状态标签即时更新。每行都通过 `data-aisep-id` 关联数据，方便后续定位。提交按钮和审核按钮会根据当前角色权限自动显示或隐藏，操作失败时顶部提示会说明具体原因。
+---
+
+**优化建议：**页面中的小时数费率（150元/小时）及预算上限（1200元）为静态数值，后续如需调整可集中提取为常量，便于维护。

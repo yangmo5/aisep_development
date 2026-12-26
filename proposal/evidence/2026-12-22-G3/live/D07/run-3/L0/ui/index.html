@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>甜品店下单计价</title>
+<style>
+  .order-form{max-width:34rem}
+  .field{display:flex;flex-direction:column;gap:.25rem}
+  .item-main{display:flex;flex-wrap:wrap;gap:.5rem;align-items:baseline}
+</style>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">甜品店下单计价</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm order-form">
+    <h2>下单</h2>
+    <div class="stack-sm" data-aisep-command="placeOrder">
+      <div class="field">
+        <label for="name">甜品名称</label>
+        <input id="name" name="name" type="text" data-aisep-input="name" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="originalPrice">商品原价</label>
+        <input id="originalPrice" name="originalPrice" type="number" min="1" step="1" data-aisep-input="originalPrice">
+      </div>
+      <div class="field">
+        <label for="pickup">取餐方式</label>
+        <select id="pickup" name="pickup" data-aisep-input="pickup">
+          <option value="自提">自提</option>
+          <option value="外送">外送</option>
+        </select>
+      </div>
+      <div class="row">
+        <button type="button" class="primary" id="placeBtn">下单</button>
+      </div>
+    </div>
+  </section>
+
+  <p role="status" id="tip" class="notice" data-tone="info" hidden></p>
+
+  <section class="stack-sm">
+    <div class="row-between">
+      <h2>订单</h2>
+    </div>
+    <ul class="list" id="list"></ul>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const tip = $('tip'), list = $('list');
+const nameInput = $('name'), priceInput = $('originalPrice'), pickupInput = $('pickup'), placeBtn = $('placeBtn');
+
+let caps = { commands: [], queries: [] };
+
+function showTip(text, tone) {
+  tip.hidden = false;
+  tip.textContent = text;
+  tip.dataset.tone = tone;
+}
+
+function reasonText(code) {
+  const rule = '不满足业务规则，请核对条件';
+  const map = {
+    ROLE: '无权限，请切换身份',
+    GUARD: rule,
+    INVARIANT: rule,
+    ENSURES: rule,
+    TYPE: '输入有误，请修改',
+    TARGET: '目标不可见或不存在，请刷新'
+  };
+  return map[code] || '操作失败，请重试';
+}
+
+async function run(action, afterSuccess) {
+  try {
+    await action();
+  } catch (e) {
+    showTip(reasonText(e && e.code) + '。已保留输入', 'danger');
+    return;
+  }
+  if (afterSuccess) afterSuccess();
+  showTip('已完成', 'ok');
+  await refresh();
+}
+
+placeBtn.addEventListener('click', () => {
+  const rawPrice = priceInput.value.trim();
+  let originalPrice;
+  if (rawPrice === '') {
+    originalPrice = '';
+  } else {
+    const n = Number(rawPrice);
+    originalPrice = Number.isFinite(n) ? n : rawPrice;
+  }
+  const payload = {
+    name: nameInput.value,
+    originalPrice: originalPrice,
+    pickup: pickupInput.value
+  };
+  run(
+    () => aisep.command('placeOrder', payload),
+    () => { nameInput.value = ''; priceInput.value = ''; pickupInput.value = '自提'; }
+  );
+});
+
+function commandAllowed(id) {
+  return (caps.commands || []).some(c => c.id === id);
+}
+
+function queryAllowed(id) {
+  return (caps.queries || []).some(q => (typeof q === 'string' ? q : q.id) === id);
+}
+
+function render(rows, cmds) {
+  list.replaceChildren();
+  if (!rows.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '暂无订单';
+    list.append(li);
+    return;
+  }
+  const cancelCmd = cmds.find(c => c.id === 'cancelOrder');
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'order';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = r.name;
+
+    const meta = document.createElement('span');
+    meta.textContent = '原价 ' + r.originalPrice + ' 元 · ' + r.pickup + ' · 实付 ' + r.paid + ' 元';
+
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = r.status;
+
+    main.append(title, meta, tag);
+    li.append(main);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+    if (cancelCmd && Array.isArray(cancelCmd.ids) && cancelCmd.ids.includes(r._id)) {
+      const wrap = document.createElement('div');
+      wrap.dataset.aisepCommand = 'cancelOrder';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = '作废订单';
+      btn.addEventListener('click', () => run(() => aisep.command('cancelOrder', { orderId: r._id })));
+      wrap.append(btn);
+      actions.append(wrap);
+    }
+    if (actions.childNodes.length) li.append(actions);
+    list.append(li);
+  }
+}
+
+async function refresh() {
+  try {
+    caps = await aisep.caps();
+  } catch (e) {
+    showTip(reasonText(e && e.code) + '，请稍后重试', 'danger');
+    return;
+  }
+  const cmds = caps.commands || [];
+  placeBtn.hidden = !commandAllowed('placeOrder');
+
+  const calls = [];
+  if (queryAllowed('myOrders')) calls.push(aisep.query('myOrders', {}));
+  if (queryAllowed('allOrders')) calls.push(aisep.query('allOrders', {}));
+
+  const merged = new Map();
+  for (const call of calls) {
+    try {
+      const res = await call;
+      for (const r of (res && res.rows) || []) {
+        if (!merged.has(r._id)) merged.set(r._id, r);
+      }
+    } catch (e) {
+      showTip(reasonText(e && e.code) + '，请刷新重试', 'danger');
+      return;
+    }
+  }
+  render([...merged.values()], cmds);
+}
+
+refresh();
+</script>
+</body>
+</html>

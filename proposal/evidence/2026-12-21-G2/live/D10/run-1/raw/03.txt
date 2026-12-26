@@ -1,0 +1,510 @@
+{
+  "version": "rdl-k/1",
+  "roles": ["student", "staff"],
+  "sources": [
+    {
+      "id": "request",
+      "text": "帮音乐教室做个一号琴房按整点预约排期的工具，别让两个人撞在同一时段。"
+    },
+    {
+      "id": "answer",
+      "text": "角色有学员和教务员。学员预约时填写使用日期（格式如 2027-05-01）、开始整点和结束整点（都是 8 到 22 之间的整数，结束整点必须大于开始整点，且单次预约时长即结束整点减开始整点不能超过 2 小时），初始状态为已预约。同一使用日期内，所有状态为已预约的记录时段不能重叠（前一条结束整点等于后一条开始整点不算重叠，可以首尾相接）；并且每位学员在同一使用日期最多只能有 1 条状态为已预约的记录。学员本人只能在 2027-05-01T08:00:00Z 开馆时间之前（含该时刻）取消自己的已预约记录（变为已取消，释放时段和当日限额），超过该时刻学员不能再取消；教务员任何时刻都能取消任意已预约记录，但不能提交预约。所有学员和教务员都能查看全部排期记录。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "reservation",
+      "fields": [
+        {
+          "id": "date",
+          "type": "text",
+          "required": true,
+          "maxLength": 10
+        },
+        {
+          "id": "start",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "id": "end",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": ["booked", "cancelled"],
+          "required": true,
+          "default": "booked"
+        },
+        {
+          "id": "student",
+          "type": "actor",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "book",
+      "sources": ["request", "answer"],
+      "roles": ["student"],
+      "input": [
+        {
+          "id": "date",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "start",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "id": "end",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "guard": [
+        "and",
+        ["eq", ["len", ["input", "date"]], 10],
+        ["gte", ["input", "start"], 8],
+        ["lte", ["input", "start"], 22],
+        ["gte", ["input", "end"], 8],
+        ["lte", ["input", "end"], 22],
+        ["gt", ["input", "end"], ["input", "start"]],
+        ["lte", ["sub", ["input", "end"], ["input", "start"]], 2],
+        [
+          "eq",
+          [
+            "count",
+            "reservation",
+            [
+              "and",
+              ["eq", ["row", "date"], ["input", "date"]],
+              ["eq", ["row", "status"], "booked"],
+              ["lt", ["row", "start"], ["input", "end"]],
+              ["gt", ["row", "end"], ["input", "start"]]
+            ]
+          ],
+          0
+        ],
+        [
+          "eq",
+          [
+            "count",
+            "reservation",
+            [
+              "and",
+              ["eq", ["row", "date"], ["input", "date"]],
+              ["eq", ["row", "status"], "booked"],
+              ["eq", ["row", "student"], ["actor.id"]]
+            ]
+          ],
+          0
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "reservation",
+          "set": {
+            "date": ["input", "date"],
+            "start": ["input", "start"],
+            "end": ["input", "end"],
+            "status": "booked",
+            "student": ["actor.id"]
+          }
+        }
+      ],
+      "modifies": [
+        "reservation.date",
+        "reservation.start",
+        "reservation.end",
+        "reservation.status",
+        "reservation.student"
+      ],
+      "ensures": [
+        ["eq", ["row", "status"], "booked"],
+        ["eq", ["row", "student"], ["actor.id"]]
+      ]
+    },
+    {
+      "id": "cancel",
+      "sources": ["answer"],
+      "roles": ["student", "staff"],
+      "input": [
+        {
+          "id": "reservationId",
+          "type": "ref(reservation)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "reservation",
+        "by": "reservationId"
+      },
+      "guard": [
+        "and",
+        ["eq", ["row", "status"], "booked"],
+        [
+          "or",
+          ["actor.hasRole", "staff"],
+          [
+            "and",
+            ["eq", ["row", "student"], ["actor.id"]],
+            ["lte", ["now"], "2027-05-01T08:00:00Z"]
+          ]
+        ]
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "reservation",
+          "set": {
+            "status": "cancelled"
+          }
+        }
+      ],
+      "modifies": ["reservation.status"],
+      "ensures": [
+        ["eq", ["row", "status"], "cancelled"]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "schedule",
+      "sources": ["answer"],
+      "roles": ["student", "staff"],
+      "entity": "reservation",
+      "where": true,
+      "fields": ["_id", "date", "start", "end", "status", "student"],
+      "order": [
+        {"field": "date", "direction": "asc"},
+        {"field": "start", "direction": "asc"},
+        {"field": "_id", "direction": "asc"}
+      ]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "book_and_view",
+      "sources": ["request", "answer"],
+      "steps": [
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-05-01", "start": 8, "end": 10},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "schedule",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "date": "2027-05-01",
+                "start": 8,
+                "end": 10,
+                "status": "booked",
+                "student": "s1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "t1", "roles": ["staff"]},
+          "query": "schedule",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "date": "2027-05-01",
+                "start": 8,
+                "end": 10,
+                "status": "booked",
+                "student": "s1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "no_overlap_but_adjacent_allowed",
+      "sources": ["request", "answer"],
+      "steps": [
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-05-01", "start": 8, "end": 10},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-05-01", "start": 9, "end": 11},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "book"}
+        },
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-05-01", "start": 10, "end": 12},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "schedule",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "date": "2027-05-01",
+                "start": 8,
+                "end": 10,
+                "status": "booked",
+                "student": "s1"
+              },
+              {
+                "_id": 2,
+                "date": "2027-05-01",
+                "start": 10,
+                "end": 12,
+                "status": "booked",
+                "student": "s2"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "one_booked_per_student_per_day",
+      "sources": ["answer"],
+      "steps": [
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-05-01", "start": 8, "end": 9},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-05-01", "start": 15, "end": 16},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "book"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-05-02", "start": 15, "end": 16},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "schedule",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "date": "2027-05-01",
+                "start": 8,
+                "end": 9,
+                "status": "booked",
+                "student": "s1"
+              },
+              {
+                "_id": 2,
+                "date": "2027-05-02",
+                "start": 15,
+                "end": 16,
+                "status": "booked",
+                "student": "s1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalid_booking_and_role_denial",
+      "sources": ["answer"],
+      "steps": [
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-05-01", "start": 7, "end": 9},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "book"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-05-01", "start": 20, "end": 23},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "book"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-05-01", "start": 10, "end": 13},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "book"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-05-01", "start": 12, "end": 12},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "book"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-5-1", "start": 8, "end": 9},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "book"}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["staff"]},
+          "command": "book",
+          "input": {"date": "2027-05-01", "start": 8, "end": 9},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "book"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-05-01", "start": 8},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "book"}
+        }
+      ]
+    },
+    {
+      "id": "student_cancel_only_own_before_deadline",
+      "sources": ["answer"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00Z",
+            "_createdBy": "s1",
+            "date": "2027-05-01",
+            "start": 8,
+            "end": 10,
+            "status": "booked",
+            "student": "s1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "s2", "roles": ["student"]},
+          "command": "cancel",
+          "input": {"reservationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "cancel"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "cancel",
+          "input": {"reservationId": 99},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancel"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "cancel",
+          "input": {"reservationId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "query": "schedule",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "date": "2027-05-01",
+                "start": 8,
+                "end": 10,
+                "status": "cancelled",
+                "student": "s1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "cancel",
+          "input": {"reservationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "cancel"}
+        }
+      ]
+    },
+    {
+      "id": "staff_cancel_releases_slot_and_daily_limit",
+      "sources": ["answer"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00Z",
+            "_createdBy": "s1",
+            "date": "2027-05-01",
+            "start": 8,
+            "end": 10,
+            "status": "booked",
+            "student": "s1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "t1", "roles": ["staff"]},
+          "command": "cancel",
+          "input": {"reservationId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["student"]},
+          "command": "book",
+          "input": {"date": "2027-05-01", "start": 8, "end": 10},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "t1", "roles": ["staff"]},
+          "query": "schedule",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "date": "2027-05-01",
+                "start": 8,
+                "end": 10,
+                "status": "cancelled",
+                "student": "s1"
+              },
+              {
+                "_id": 2,
+                "date": "2027-05-01",
+                "start": 8,
+                "end": 10,
+                "status": "booked",
+                "student": "s1"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

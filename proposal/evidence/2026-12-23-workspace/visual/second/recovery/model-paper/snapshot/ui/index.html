@@ -1,0 +1,876 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><style data-aisep-composition>
+@layer aisep-composition {
+.aisep-focus-grid {
+  display: grid; grid-template-columns: repeat(var(--focus-columns, 2), minmax(0, 1fr));
+  gap: var(--work-gap, clamp(10px, 2.5vw, 24px));
+}
+.aisep-readout {
+  font-size: var(--readout-size, clamp(3rem, 12vw, 8rem)); font-weight: 720;
+  line-height: .98; letter-spacing: -.045em; font-variant-numeric: tabular-nums lining-nums;
+}
+.aisep-entry-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--field-width, 10rem)), 1fr));
+  align-items: end; gap: var(--work-gap, 12px);
+}
+.aisep-field { display: grid; gap: 5px; min-width: 0; }
+.aisep-field [aria-invalid="true"] { border-color: var(--danger); }
+.aisep-action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+:where(.aisep-focus-grid, .aisep-entry-grid, .aisep-action-row) > * { min-width: 0; }
+.aisep-scroll { min-width: 0; max-width: 100%; overflow-x: auto; }
+.aisep-feedback:empty {
+  display: block; position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); padding: 0; border: 0;
+}
+}
+</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>部门报销本</title>
+<style>
+  :root {
+    --paper: #f4efe4;
+    --paper-strong: #fffdf8;
+    --ink: #1e2a28;
+    --muted: #6b6458;
+    --muted-strong: #4d4a42;
+    --line: #d9d0bf;
+    --teal: #0d5c54;
+    --teal-strong: #08453f;
+    --teal-soft: #e5f1ee;
+    --coral: #b94d36;
+    --coral-soft: #fae8e2;
+    --amber: #9a5b0b;
+    --amber-soft: #fbefd9;
+    --green: #1e6a4f;
+    --green-soft: #e4f2e9;
+    --shadow: 0 12px 30px rgba(42, 37, 28, 0.07);
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  body {
+    margin: 0;
+    background:
+      radial-gradient(circle at 12% 0%, #fff8e8 0, transparent 42%),
+      linear-gradient(180deg, #f7f2e8 0%, var(--paper) 100%);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
+  main {
+    width: min(100%, 68rem);
+    margin-inline: auto;
+    padding: clamp(16px, 4vw, 40px);
+  }
+
+  h1, h2, h3, p {
+    margin-top: 0;
+  }
+
+  h1, h2 {
+    font-family: ui-serif, "Songti SC", "STSong", Georgia, serif;
+    letter-spacing: -0.02em;
+  }
+
+  .app-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 1rem;
+    padding-bottom: 1rem;
+    margin-bottom: 1.25rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .app-header h1 {
+    margin: 0;
+    font-size: clamp(1.8rem, 4vw, 2.55rem);
+    line-height: 1.05;
+  }
+
+  .header-note {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.82rem;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .workspace-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+    gap: clamp(1rem, 2.2vw, 1.5rem);
+    align-items: start;
+  }
+
+  .panel {
+    min-width: 0;
+    padding: clamp(1rem, 2.2vw, 1.5rem);
+    background: rgba(255, 253, 248, 0.92);
+    border: 1px solid var(--line);
+    border-top: 4px solid var(--teal);
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+  }
+
+  .colleague-panel {
+    border-top-color: var(--coral);
+  }
+
+  .panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.9rem;
+  }
+
+  .panel-head h2 {
+    margin: 0;
+    font-size: clamp(1.35rem, 2.5vw, 1.72rem);
+    line-height: 1.1;
+  }
+
+  .panel-sub {
+    margin: 0.4rem 0 0;
+    color: var(--muted);
+    font-size: 0.82rem;
+    line-height: 1.45;
+    max-width: 36rem;
+  }
+
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.22rem 0.58rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+
+  .role-tag {
+    flex: none;
+    margin-top: 0.12rem;
+    color: var(--coral);
+    background: var(--coral-soft);
+    border: 1px solid #efc8bc;
+  }
+
+  .manager-role {
+    color: var(--teal-strong);
+    background: var(--teal-soft);
+    border-color: #c4ddd6;
+  }
+
+  .claim-form {
+    margin-top: 1.1rem;
+  }
+
+  .claim-form-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(8.5rem, 10.5rem) auto;
+    gap: 0.75rem;
+    align-items: start;
+  }
+
+  .aisep-field {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  .field-label {
+    color: var(--muted-strong);
+    font-size: 0.8rem;
+    font-weight: 750;
+    letter-spacing: 0.02em;
+  }
+
+  .claim-form input {
+    width: 100%;
+    height: 2.9rem;
+    padding: 0 0.85rem;
+    color: var(--ink);
+    background: #fffefb;
+    border: 1px solid #c9bea9;
+    border-radius: 10px;
+    font: inherit;
+    font-size: 1rem;
+    box-shadow: inset 0 1px 2px rgba(46, 38, 25, 0.04);
+  }
+
+  .claim-form input[type="number"] {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+  }
+
+  .claim-form input::placeholder {
+    color: #a49a89;
+    font-weight: 400;
+  }
+
+  .claim-form input:focus-visible {
+    outline: 3px solid rgba(13, 92, 84, 0.2);
+    outline-offset: 1px;
+    border-color: var(--teal);
+  }
+
+  .amount-field-wrap {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .amount-hint {
+    margin: 0;
+    padding-left: 0.55rem;
+    color: #7b5a20;
+    border-left: 2px solid #dfc185;
+    font-size: 0.75rem;
+    line-height: 1.42;
+  }
+
+  .form-actions {
+    padding-top: 1.34rem;
+  }
+
+  .form-actions .primary {
+    height: 2.9rem;
+    min-width: 6.5rem;
+    padding: 0 1.1rem;
+    white-space: nowrap;
+  }
+
+  .primary {
+    color: #fff;
+    background: var(--teal);
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font: inherit;
+    font-weight: 750;
+    cursor: pointer;
+    box-shadow: 0 5px 14px rgba(13, 92, 84, 0.18);
+  }
+
+  .primary:hover {
+    background: var(--teal-strong);
+  }
+
+  .primary:active {
+    transform: translateY(1px);
+  }
+
+  .primary:focus-visible {
+    outline: 3px solid rgba(13, 92, 84, 0.24);
+    outline-offset: 2px;
+  }
+
+  .primary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .aisep-feedback {
+    margin: 0.85rem 0 0;
+    padding: 0.68rem 0.82rem;
+    color: var(--teal-strong);
+    background: var(--teal-soft);
+    border: 1px solid #c4ddd6;
+    border-radius: 10px;
+    font-size: 0.88rem;
+    line-height: 1.45;
+  }
+
+  .aisep-feedback:empty {
+    display: none;
+  }
+
+  .aisep-feedback.success {
+    color: var(--green);
+    background: var(--green-soft);
+    border-color: #bfdccb;
+  }
+
+  .aisep-feedback.error {
+    color: #8d3524;
+    background: #fdece7;
+    border-color: #efc5b9;
+  }
+
+  .notice.empty {
+    margin: 0.85rem 0 0;
+    padding: 0.95rem 0.9rem;
+    color: var(--muted);
+    background: rgba(255, 253, 248, 0.7);
+    border: 1px dashed #cbbfa9;
+    border-radius: 12px;
+    text-align: center;
+    font-size: 0.88rem;
+  }
+
+  .list-block {
+    margin-top: 1.35rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .list-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .list-head h3 {
+    margin: 0;
+    font-size: 0.94rem;
+    letter-spacing: 0.04em;
+  }
+
+  .aisep-scroll {
+    max-height: 26rem;
+    margin-top: 0.75rem;
+    padding-right: 0.15rem;
+    overflow: auto;
+  }
+
+  .claim-list {
+    display: grid;
+    gap: 0.65rem;
+  }
+
+  .claim-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.85rem;
+    align-items: center;
+    min-width: 0;
+    padding: 0.85rem 0.9rem;
+    background: #fffefb;
+    border: 1px solid var(--line);
+    border-left: 3px solid #d8c9a7;
+    border-radius: 14px;
+    box-shadow: 0 1px 0 rgba(46, 38, 25, 0.04);
+  }
+
+  .manager-panel .claim-row {
+    border-left-color: var(--teal);
+  }
+
+  .claim-main {
+    display: grid;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .claim-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  .claim-reason {
+    flex: 1;
+    min-width: 0;
+    color: var(--ink);
+    font-weight: 700;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .amount-block {
+    flex: none;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.18rem;
+    color: var(--teal-strong);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .amount-value {
+    font-size: 1.15rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+  }
+
+  .unit {
+    font-size: 0.75rem;
+    font-weight: 700;
+    opacity: 0.82;
+  }
+
+  .claim-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.85rem;
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+
+  .meta-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  .meta-label {
+    color: #7a7162;
+    font-size: 0.73rem;
+    letter-spacing: 0.02em;
+  }
+
+  .submitter {
+    color: var(--ink);
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .tag.pending {
+    color: var(--amber);
+    background: var(--amber-soft);
+    border: 1px solid #edd39f;
+  }
+
+  .tag.approved {
+    color: var(--green);
+    background: var(--green-soft);
+    border: 1px solid #bfdccb;
+  }
+
+  .tag.neutral {
+    color: var(--muted-strong);
+    background: #eee9df;
+    border: 1px solid #ddd3c2;
+  }
+
+  .approve-btn {
+    align-self: center;
+    min-width: 6.4rem;
+    height: 2.55rem;
+    padding: 0 1rem;
+  }
+
+  @media (max-width: 560px) {
+    .app-header {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.4rem;
+    }
+
+    .header-note {
+      white-space: normal;
+    }
+
+    .claim-form-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .form-actions {
+      padding-top: 0;
+    }
+
+    .form-actions .primary {
+      width: 100%;
+    }
+
+    .claim-row {
+      grid-template-columns: 1fr;
+    }
+
+    .approve-btn {
+      width: 100%;
+    }
+
+    .claim-top {
+      flex-wrap: wrap;
+    }
+  }
+
+  /* Keep the model's paper, type, and state colors. Reflow the entry and ledger. */
+  main { max-width: 52rem; }
+  :root { --accent: var(--teal); }
+  .app-header { flex-direction: row; align-items: baseline; flex-wrap: wrap; }
+  .header-note { font-weight: 650; }
+  .panel { padding: clamp(18px, 3.9vw, 32px); }
+  .claim-form-grid {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: end;
+    gap: 0.85rem;
+  }
+  .claim-form-grid > label { grid-column: 1 / -1; }
+  .amount-field-wrap { display: contents; }
+  .amount-field-wrap label { grid-row: 2; grid-column: 1; }
+  .form-actions { grid-row: 2; grid-column: 2; padding: 0; }
+  .claim-form input[type="number"], .form-actions .primary { height: 3.5rem; }
+  .claim-form input[type="number"] { font-size: clamp(1.4rem, 4vw, 2rem); }
+  .form-actions .primary { min-width: 7.4rem; }
+  .amount-hint { grid-row: 3; grid-column: 1 / -1; color: #72551f; }
+  .claim-form input::placeholder { color: #796f61; }
+  .claim-form input:focus-visible, .primary:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+  .primary[aria-busy="true"] { cursor: progress; box-shadow: none; opacity: .72; }
+  .list-block { margin-top: clamp(1.5rem, 4vw, 2.2rem); padding-top: 1.2rem; }
+  .list-head h3 { letter-spacing: 0; }
+  .list-count { color: var(--muted); font-size: .8rem; white-space: nowrap; }
+  .claim-list { gap: 0; padding: 0; list-style: none; margin: .55rem 0 0; }
+  .claim-list:empty { margin: 0; }
+  .claim-row, .manager-panel .claim-row {
+    border: 0;
+    border-radius: 0;
+    border-bottom: 1px solid var(--line);
+    padding: .85rem 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .claim-row:last-child { border-bottom: 0; padding-bottom: 0; }
+  .claim-main { gap: .25rem; }
+  .claim-top { flex-wrap: nowrap; }
+  .claim-reason { font-size: .97rem; }
+  .claim-row > .tag { min-width: 5.75rem; }
+  .tag { gap: .3rem; }
+  .tag::before { background: currentColor; }
+  .approve-btn { min-height: 2.75rem; width: auto; }
+  .aisep-feedback[data-tone="danger"] { color: #8d3524; background: #fdece7; border-color: #efc5b9; }
+  .aisep-feedback[data-tone="warn"] { color: var(--amber); background: var(--amber-soft); border-color: #edd39f; }
+  .aisep-feedback:empty {
+    display: block; position: absolute; width: 1px; height: 1px;
+    overflow: hidden; clip-path: inset(50%); padding: 0; border: 0;
+  }
+  .read-feedback:has(button:not([hidden])) { margin-bottom: .85rem; }
+  .read-feedback button { margin-top: .5rem; }
+  @media (min-width: 420px) {
+    .claim-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .claim-row > .tag, .approve-btn { justify-self: end; }
+  }
+  @media (max-width: 419px) {
+    .app-header h1 { font-size: 1.65rem; }
+    .form-actions .primary { min-width: 6.5rem; }
+    .claim-row > .tag, .approve-btn { justify-self: start; }
+  }
+
+</style>
+</head>
+<body>
+<main>
+  <header class="app-header">
+    <h1>部门报销本</h1>
+    <p class="header-note" id="identity" hidden></p>
+  </header>
+
+  <div class="read-feedback"><p id="viewStatus" class="aisep-feedback notice" role="status"></p><button id="retry" type="button" hidden>重试读取</button></div>
+
+  <div class="workspace-grid">
+    <section id="colleagueSection" class="panel colleague-panel" hidden aria-labelledby="colleagueTitle">
+      <div class="panel-head">
+        <div>
+          <h2 id="colleagueTitle">新报销</h2>
+          <p class="panel-sub">填写事由和金额；记录只归本人查看。</p>
+        </div>
+      </div>
+
+      <form id="claimForm" class="claim-form" data-aisep-command="submitClaim" hidden>
+        <div class="claim-form-grid">
+          <label class="aisep-field" for="reasonInput">
+            <span class="field-label">事由</span>
+            <input
+              id="reasonInput"
+              name="reason"
+              data-aisep-input="reason"
+              type="text"
+              required
+              autocomplete="off"
+              placeholder="例如：市内交通"
+            >
+          </label>
+
+          <div class="amount-field-wrap">
+            <label class="aisep-field" for="amountInput">
+              <span class="field-label">金额（元）</span>
+              <input
+                id="amountInput"
+                name="amount"
+                data-aisep-input="amount"
+                type="number"
+                inputmode="numeric"
+                min="1"
+                step="1"
+                required
+                placeholder="0"
+                aria-describedby="amountRule"
+              >
+            </label>
+            <p id="amountRule" class="amount-hint" data-aisep-rule>200 元以内提交即通过；超过 200 元需负责人点头。</p>
+          </div>
+
+          <div class="aisep-action-row form-actions">
+            <button id="submitClaimBtn" type="submit" class="primary" data-aisep-command="submitClaim">提交报销</button>
+          </div>
+        </div>
+      </form>
+      <p id="claimFeedback" class="aisep-feedback notice" role="status"></p>
+      <section class="list-block" aria-labelledby="mineTitle">
+        <div class="list-head"><h3 id="mineTitle">我的记录</h3><span id="myCount" class="list-count"></span></div>
+        <ul id="myList" class="claim-list"></ul>
+        <p id="myEmpty" class="notice empty">提交后，可在这里查看处理状态。</p>
+      </section>
+    </section>
+    <section id="managerSection" class="panel manager-panel" hidden aria-labelledby="managerTitle">
+      <header class="panel-head">
+        <div><h2 id="managerTitle" tabindex="-1">待审批</h2><p class="panel-sub">同一笔单据以首位负责人的审批为准。</p></div>
+        <span id="pendingCount" class="list-count"></span>
+      </header>
+      <p id="pendingFeedback" class="aisep-feedback notice" role="status"></p>
+      <ul id="pendList" class="claim-list"></ul>
+      <p id="pendEmpty" class="notice empty">目前没有待审批的报销。</p>
+    </section>
+  </div>
+</main>
+<script>
+const aisepView = (paint, options) => (function viewSupport(aisep, paint, { notice, lang = typeof document === 'undefined' ? 'en' : document.documentElement.lang } = {}) {
+  const english = /^en(?:$|-)/i.test(lang);
+  const text = (en, zh) => english ? en : zh;
+  const readFailure = Symbol('read');
+  let caps = { commands:[], queries:[] };
+  let loading, writing = false;
+  const capability = id => caps.commands.find(op => op.id === id);
+  const hasQuery = id => caps.queries.some(op => op.id === id);
+  function feedback(element, value, tone) {
+    if (!element) return;
+    element.textContent = value;
+    element.dataset.tone = tone;
+  }
+  function reload() {
+    loading ??= Promise.resolve().then(async () => {
+      try {
+        caps = await aisep.caps().catch(() => { throw readFailure; });
+        await paint(view);
+        if (notice?.dataset.tone === 'warn') feedback(notice, '', 'info');
+        return true;
+      } catch (error) {
+        caps = { commands:[], queries:[] };
+        if (error !== readFailure) throw error;
+        feedback(notice, text('Could not read the current records. Retry reading.', '未能读取当前记录，请重试读取。'), 'warn');
+        return false;
+      }
+    }).finally(() => { loading = undefined; });
+    return loading;
+  }
+  const view = {
+    reload, hasQuery,
+    async rows(id, input = {}) {
+      if (!hasQuery(id)) return [];
+      try {
+        const result = await aisep.query(id, input);
+        if (!Array.isArray(result?.rows)) throw readFailure;
+        return result.rows;
+      } catch { throw readFailure; }
+    },
+    can(id, row) {
+      const op = capability(id);
+      return Boolean(op && op.availability !== 'unavailable' &&
+        (!Array.isArray(op.ids) || Number.isSafeInteger(row?._id) && op.ids.includes(row._id)));
+    },
+    markRow(element, entity, row) {
+      if (Number.isSafeInteger(row?._id)) {
+        element.dataset.aisepEntity = entity;
+        element.dataset.aisepId = String(row._id);
+      } else {
+        delete element.dataset.aisepEntity;
+        delete element.dataset.aisepId;
+      }
+      return element;
+    },
+    field(element, id, value) {
+      element.dataset.aisepField = id;
+      element.textContent = value == null ? '' : String(value);
+      return element;
+    },
+    values(form, id) {
+      const data = new FormData(form);
+      const fields = capability(id)?.input ?? [];
+      const entries = [];
+      for (const field of fields) {
+        const control = form.elements.namedItem(field.id);
+        if (!control || control.disabled) continue;
+        let value = data.get(field.id);
+        if (field.type === 'boolean' && control.type === 'checkbox') value = control.checked;
+        if (value === null || (value === '' && !field.required)) continue;
+        if (typeof value === 'string' && (field.type === 'integer' || field.type.startsWith('ref(')) && /^-?\d+$/u.test(value)) value = Number(value);
+        if (field.type === 'boolean' && (value === 'true' || value === 'false')) value = value === 'true';
+        if (field.type === 'time' && control.type === 'datetime-local' && value) {
+          const date = new Date(value);
+          if (Number.isFinite(date.getTime())) value = date.toISOString();
+        }
+        entries.push([field.id, value]);
+      }
+      return Object.fromEntries(entries);
+    },
+    async run(button, id, input = {}, options = {}) {
+      const op = capability(id);
+      if (writing || loading || !op || op.availability === 'unavailable') return false;
+      writing = true;
+      button?.setAttribute('aria-busy', 'true');
+      const local = options.notice ?? notice;
+      feedback(local, '', 'info');
+      try {
+        let outcome, code;
+        try {
+          outcome = await aisep.command(id, input);
+          if (outcome?.status !== 'ok') code = outcome?.code ?? 'REQUEST_FAILED';
+        } catch (error) { code = error?.code ?? 'REQUEST_FAILED'; }
+        const refreshed = await reload();
+        if (!code) {
+          options.saved?.(outcome);
+          feedback(local, refreshed ? options.success ?? '' :
+            text('Saved. Retry reading to see the updated result.', '已保存，请重新读取结果。'), refreshed ? 'ok' : 'warn');
+          return true;
+        }
+        const recourse = {
+          ROLE:text('This identity cannot perform the action.', '当前身份不能执行此操作。'),
+          TARGET:text('This record is no longer available. Refresh the list.', '该记录目前不可操作，请查看更新后的列表。'),
+          TYPE:text('Check the inputs and try again.', '请核对输入后重试。'),
+          GUARD:text('The action was declined. Check the current values and try again.', '操作被拒绝，请核对当前状态或输入。'),
+          INVARIANT:text('The action would conflict with the current records.', '操作与现有记录冲突，请核对后重试。'),
+          ENSURES:text('The result did not meet the rule. Check the input and try again.', '结果不符合规则，请核对输入。'),
+        };
+        feedback(local, options.errors?.[code] ?? recourse[code] ??
+          text('Could not confirm the action. Check the records before trying again.', '未能确认操作结果，请先查看记录再重试。'), 'danger');
+        return false;
+      } finally {
+        writing = false;
+        button?.removeAttribute('aria-busy');
+      }
+    },
+  };
+  reload();
+  return Object.freeze(view);
+})(aisep, paint, options);
+</script>
+<script>
+
+const $ = id => document.getElementById(id);
+const statusText = { pending:'待审批', approved:'已通过' };
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function claimRow(live, row, approver) {
+  const item = live.markRow(el('li', 'claim-row'), 'claim', row);
+  const details = el('div', 'claim-main');
+  const headline = el('div', 'claim-top');
+  const amount = el('span', 'amount-block');
+  amount.append(live.field(el('span', 'amount-value'), 'amount', row.amount), el('span', 'unit', '元'));
+  headline.append(live.field(el('span', 'claim-reason'), 'reason', row.reason), amount);
+  details.append(headline);
+  item.append(details);
+  if (approver) {
+    const info = el('div', 'claim-meta');
+    info.append(el('span', 'meta-label', '提交人'), live.field(el('span', 'submitter'), '_createdBy', row._createdBy));
+    details.append(info);
+  }
+  const status = live.field(el('span', `tag ${row.status === 'approved' ? 'approved' : 'pending'}`),
+    'status', statusText[row.status] ?? row.status);
+  if (approver) details.append(status);
+  else item.append(status);
+  if (approver && live.can('approveClaim', row)) {
+    const button = el('button', 'primary approve-btn', '点头通过');
+    button.type = 'button';
+    button.dataset.aisepCommand = 'approveClaim';
+    button.setAttribute('aria-label', `点头通过 ${row.reason}`);
+    button.addEventListener('click', async () => {
+      await live.run(button, 'approveClaim', { claimId:row._id }, {
+        notice:$('pendingFeedback'), success:'已点头通过。',
+        errors:{ TARGET:'这笔报销已不可审批，待办列表已更新。' },
+      });
+      if (!button.isConnected) $('managerTitle').focus({ preventScroll:true });
+    });
+    item.append(button);
+  }
+  return item;
+}
+
+function showRows(live, rows, approver) {
+  const list = $(approver ? 'pendList' : 'myList');
+  const empty = $(approver ? 'pendEmpty' : 'myEmpty');
+  list.replaceChildren(...rows.slice().reverse().map(row => claimRow(live, row, approver)));
+  empty.hidden = rows.length > 0;
+  $(approver ? 'pendingCount' : 'myCount').textContent = `${rows.length} 笔`;
+}
+
+const view = aisepView(async live => {
+  const mine = live.hasQuery('myClaims');
+  const pending = live.hasQuery('pendingApprovals');
+  const [myRows, pendingRows] = await Promise.all([
+    mine ? live.rows('myClaims') : [], pending ? live.rows('pendingApprovals') : [],
+  ]);
+  $('identity').textContent = [mine && '同事', pending && '负责人'].filter(Boolean).join(' / ');
+  $('identity').hidden = !mine && !pending;
+  $('colleagueSection').hidden = !mine;
+  $('managerSection').hidden = !pending;
+  $('claimForm').hidden = !live.can('submitClaim');
+  showRows(live, myRows, false);
+  showRows(live, pendingRows, true);
+}, { notice:$('viewStatus') });
+
+const form = $('claimForm');
+const reason = $('reasonInput');
+reason.addEventListener('input', () => reason.setCustomValidity(''));
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const values = view.values(form, 'submitClaim');
+  const trimmed = values.reason?.trim();
+  if (!trimmed) {
+    reason.setCustomValidity('请填写事由');
+    reason.reportValidity();
+    return;
+  }
+  await view.run($('submitClaimBtn'), 'submitClaim', { ...values, reason:trimmed }, {
+    notice:$('claimFeedback'),
+    errors:{ TYPE:'请检查事由和金额。', GUARD:'报销金额须为正整数，请更正后提交。' },
+    saved() { form.reset(); reason.focus({ preventScroll:true }); },
+  });
+});
+
+const refresh = $('retry');
+const readNotice = $('viewStatus');
+new MutationObserver(() => { refresh.hidden = readNotice.dataset.tone !== 'warn'; })
+  .observe(readNotice, { attributes:true, attributeFilter:['data-tone'] });
+refresh.addEventListener('click', async () => {
+  refresh.disabled = true;
+  if (await view.reload()) {
+    for (const id of ['claimFeedback', 'pendingFeedback']) {
+      const notice = $(id);
+      if (notice.dataset.tone === 'warn') notice.textContent = '';
+    }
+    if (!$('claimForm').hidden) reason.focus();
+    else if (!$('managerSection').hidden) $('managerTitle').focus();
+  }
+  refresh.disabled = false;
+});
+
+
+</script>
+</body>
+</html>

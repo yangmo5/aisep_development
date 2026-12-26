@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { ownedFile } from '../../../kernel/export/release-record.mjs';
+import { digest } from '../../../kernel/runtime/storage.mjs';
 import { previewBasis } from './kernel-preview.mjs';
 
 export const items = value => Array.isArray(value) ? value : [];
@@ -13,7 +14,8 @@ export function libraryError(status, code) {
 // context never participate in this view. The initial request predates _versions.request.
 export function libraryState(directory) {
   const journal = ownedFile(directory, 'kernel', 'conversation.json');
-  const { turns = [], preview: recipes, interruptedView } = journal ? JSON.parse(readFileSync(journal, 'utf8')) : {};
+  const data = journal ? JSON.parse(readFileSync(journal, 'utf8')) : {};
+  const { turns = [], preview: recipes, interruptedView, authoring = 'rdl', resetId, decisions, pendingRead } = data;
   const file = ownedFile(directory, 'kernel', 'working.sqlite');
   const snapshots = [];
   if (file) {
@@ -47,5 +49,23 @@ export function libraryState(directory) {
       businessRequestId: presentationOnly ? current.businessRequestId : requestId,
       parentRequestId: candidate.parentRequestId, contract, html, extern, verification, presentationOnly }];
   }) : [];
-  return { turns, snapshots, current, previews, interrupted: interruptedView?.failures?.at(-1)?.requestId };
+  let interrupted;
+  if (interruptedView) {
+    const { key, ...point } = interruptedView;
+    const last = turns.findLast(t => t.status !== 'answered');
+    const expectedKey = key && digest({
+      mode: authoring,
+      base: current && { revision: current.number, hash: digest(current.contract) },
+      preview: previews.at(-1)?.requestId,
+      appearance: current?.appearances?.at(-1),
+      reset: resetId,
+      last: last?.requestId,
+      card: decisions && last,
+      decisions,
+      read: pendingRead,
+      point,
+    });
+    if (!key || key === expectedKey) interrupted = interruptedView.failures?.at(-1)?.requestId;
+  }
+  return { turns, snapshots, current, previews, interrupted };
 }

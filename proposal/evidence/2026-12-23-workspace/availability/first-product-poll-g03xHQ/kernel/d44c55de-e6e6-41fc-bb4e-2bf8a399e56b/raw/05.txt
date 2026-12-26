@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>一起选时间</title>
+</head>
+<body>
+<main class="stack">
+  <h1>一起选时间</h1>
+  <section id="create" data-aisep-command="createPoll" hidden>
+    <label for="title">活动名称</label>
+    <input id="title" name="title" data-aisep-input="title">
+    <button type="button" id="create-button">创建活动</button>
+  </section>
+  <label for="poll">活动</label>
+  <select id="poll"></select>
+  <section id="add" data-aisep-command="addOption" hidden>
+    <label for="label">候选时间</label>
+    <input id="label" name="label" data-aisep-input="label">
+    <button type="button" id="add-button">添加空档</button>
+  </section>
+  <section id="saved" aria-label="候选时间与人数"></section>
+  <button type="button" id="save-button" data-aisep-command="saveChoices" hidden>保存整组选项</button>
+  <p role="status" id="status"></p>
+</main>
+<script>
+  const get = id => document.getElementById(id);
+  const picker = get('poll');
+  const results = get('saved');
+  const feedback = get('status');
+  let capabilities;
+  let draft = new Set();
+  let loading = 0;
+  let busy = false;
+  const command = id => capabilities?.commands.find(item => item.id === id);
+  const query = id => capabilities?.queries.some(item => item.id === id);
+  const allowed = (id, key) => command(id)?.ids?.includes(key) === true;
+  function node(tag, value) {
+    const element = document.createElement(tag);
+    if (value !== undefined) element.textContent = value;
+    return element;
+  }
+  function mark(element, entity, id) {
+    element.dataset.aisepEntity = entity;
+    element.dataset.aisepId = id;
+    return element;
+  }
+  async function read(id, pollId) { return (await aisep.query(id, { pollId })).rows; }
+  function decoded(row, field, empty) {
+    if (!row) return empty;
+    try { return JSON.parse(row[field]); }
+    catch { feedback.textContent = '暂时无法读回已保存的结果，请重新选择活动。'; return empty; }
+  }
+  async function detail(request = ++loading) {
+    results.replaceChildren();
+    const pollId = Number(picker.value);
+    results.dataset.poll = '';
+    draft = new Set();
+    get('add').hidden = !allowed('addOption', pollId);
+    get('save-button').hidden = true;
+    if (!pollId) return;
+    const [options, saved, totals] = await Promise.all([
+      read('viewOptions', pollId), query('readMyChoices') ? read('readMyChoices', pollId) : [], read('readTotals', pollId),
+    ]);
+    if (request !== loading) return;
+    draft = new Set(decoded(saved[0], 'selected', []));
+    const { counts, leading } = decoded(totals[0], 'result', { counts: {}, leading: [] });
+    const selectable = allowed('saveChoices', pollId);
+    const heading = node('h2', picker.selectedOptions[0].textContent);
+    mark(heading, 'Poll', pollId);
+    heading.dataset.aisepField = 'title';
+    results.append(heading);
+    const list = node('ul');
+    options.sort((a, b) => (counts[b._id] ?? 0) - (counts[a._id] ?? 0) || a._id - b._id);
+    for (const option of options) {
+      const item = mark(node('li'), 'Entry', option._id);
+      const label = node(selectable ? 'label' : 'span');
+      const name = node('span', option.label);
+      name.dataset.aisepField = 'label';
+      if (selectable) {
+        const check = node('input');
+        check.type = 'checkbox';
+        check.checked = draft.has(option._id);
+        check.addEventListener('change', () => {
+          if (check.checked) draft.add(option._id); else draft.delete(option._id);
+        });
+        label.append(check);
+      }
+      label.append(name);
+      const position = leading.includes(option._id) ? (leading.length > 1 ? ' · 并列领先' : ' · 领先') : '';
+      item.append(label, node('span', ` ${counts[option._id] ?? 0} 人${position} `));
+      if (allowed('removeOption', option._id)) {
+        const remove = node('button', '移除空档');
+        remove.type = 'button';
+        remove.dataset.aisepCommand = 'removeOption';
+        remove.addEventListener('click', () => run('removeOption', { entryId: option._id, pollId }, '空档已移除'));
+        item.append(remove);
+      }
+      list.append(item);
+    }
+    results.append(list);
+    get('save-button').hidden = !selectable || !options.length;
+    results.dataset.poll = pollId;
+  }
+  async function load() {
+    const request = ++loading;
+    const old = picker.value;
+    capabilities = await aisep.caps();
+    const polls = query('listPolls') ? (await aisep.query('listPolls')).rows : [];
+    if (request !== loading) return;
+    get('create').hidden = !command('createPoll');
+    picker.replaceChildren(...polls.map(row => new Option(row.title, row._id)));
+    if (polls.some(row => String(row._id) === old)) picker.value = old;
+    await detail(request);
+  }
+  async function run(id, data, confirmation, field) {
+    if (busy) return;
+    busy = true;
+    try {
+      try { await aisep.command(id, data); }
+      catch (error) {
+        feedback.textContent = ['GUARD', 'TARGET', 'EXTERN_RESULT'].includes(error.code)
+          ? '提交被拒绝，请检查当前活动和选择。已保存内容仍可读回。' : '提交未完成，请检查输入后重试。';
+        return;
+      }
+      if (field) field.value = '';
+      feedback.textContent = confirmation;
+      try { await load(); } catch { failRead(); }
+    } finally { busy = false; }
+  }
+  const failRead = () => { feedback.textContent = '读回未完成，请重新载入。'; };
+  picker.addEventListener('change', () => detail().catch(failRead));
+  get('create-button').addEventListener('click', () => run('createPoll', { title: get('title').value }, '活动已创建', get('title')));
+  get('add-button').addEventListener('click', () => run('addOption', { pollId: Number(picker.value), label: get('label').value }, '空档已添加', get('label')));
+  get('save-button').addEventListener('click', () => run('saveChoices', { pollId: Number(picker.value), selected: JSON.stringify([...draft]) }, '整组选项已保存'));
+  load().catch(failRead);
+</script>
+</body>
+</html>

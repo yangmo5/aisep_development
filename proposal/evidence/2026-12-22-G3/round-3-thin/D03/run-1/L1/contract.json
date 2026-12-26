@@ -1,0 +1,630 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "buyer",
+    "supervisor"
+  ],
+  "sources": [
+    {
+      "id": "s1",
+      "text": "做一个部门零星采购审批工具：角色有采购员和主管。采购员提交采购申请，填写物品名称和预算金额（整数元，1 到 5000 元，物品名称不能为空），提交后状态为待审批。采购员只能看到自己提交的申请，主管能看到所有人的申请。主管可对状态为待审批的申请执行批准（状态变为已批准）或退回（状态变为已退回）；已批准或已退回的申请不能再审批。采购员不能审批，主管也不能提交采购申请。"
+    },
+    {
+      "id": "s2",
+      "text": "收紧审批权限：预算金额超过 2000 元的待审批申请，主管不能批准（只能退回）；2000 元及以下的照常批准。此前已经批准过的老申请保持已批准不变。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "request",
+      "fields": [
+        {
+          "id": "itemName",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "budget",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 5000
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "pending",
+            "approved",
+            "returned"
+          ],
+          "required": true,
+          "default": "pending"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "submit",
+      "roles": [
+        "buyer"
+      ],
+      "input": [
+        {
+          "id": "itemName",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "budget",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 5000
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "itemName"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "request",
+          "set": {
+            "itemName": [
+              "input",
+              "itemName"
+            ],
+            "budget": [
+              "input",
+              "budget"
+            ],
+            "status": "pending"
+          }
+        }
+      ],
+      "modifies": [
+        "request.itemName",
+        "request.budget",
+        "request.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "pending"
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    },
+    {
+      "id": "approve",
+      "roles": [
+        "supervisor"
+      ],
+      "input": [
+        {
+          "id": "requestId",
+          "type": "ref(request)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "request",
+        "by": "requestId"
+      },
+      "guard": [
+        "and",
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "pending"
+        ],
+        [
+          "lte",
+          [
+            "row",
+            "budget"
+          ],
+          2000
+        ]
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "request",
+          "set": {
+            "status": "approved"
+          }
+        }
+      ],
+      "modifies": [
+        "request.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "approved"
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    },
+    {
+      "id": "returnRequest",
+      "roles": [
+        "supervisor"
+      ],
+      "input": [
+        {
+          "id": "requestId",
+          "type": "ref(request)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "request",
+        "by": "requestId"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "pending"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "request",
+          "set": {
+            "status": "returned"
+          }
+        }
+      ],
+      "modifies": [
+        "request.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "returned"
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "mine",
+      "roles": [
+        "buyer"
+      ],
+      "entity": "request",
+      "where": [
+        "eq",
+        [
+          "row",
+          "_createdBy"
+        ],
+        [
+          "actor.id"
+        ]
+      ],
+      "fields": [
+        "_id",
+        "itemName",
+        "budget",
+        "status"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ],
+      "input": [],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    },
+    {
+      "id": "all",
+      "roles": [
+        "supervisor"
+      ],
+      "entity": "request",
+      "where": true,
+      "fields": [
+        "_id",
+        "itemName",
+        "budget",
+        "status"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ],
+      "input": [],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "procurement",
+      "steps": [
+        {
+          "actor": {
+            "id": "buyerA",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "",
+            "budget": 100
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "buyerA",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "打印纸",
+            "budget": 200
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "buyerC",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "鼠标",
+            "budget": 100
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "buyerA",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "打印纸",
+                "budget": 200,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "supervisorB",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "打印纸",
+                "budget": 200,
+                "status": "pending"
+              },
+              {
+                "_id": 2,
+                "itemName": "鼠标",
+                "budget": 100,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "buyerA",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "requestId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "supervisorB",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "键盘",
+            "budget": 300
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "supervisorB",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "requestId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "supervisorB",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "returnRequest",
+          "input": {
+            "requestId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "returnRequest"
+          }
+        },
+        {
+          "actor": {
+            "id": "supervisorB",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "returnRequest",
+          "input": {
+            "requestId": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "buyerC",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "itemName": "鼠标",
+                "budget": 100,
+                "status": "returned"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "buyerA",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "服务器",
+            "budget": 2500
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          }
+        },
+        {
+          "actor": {
+            "id": "supervisorB",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "requestId": 3
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "supervisorB",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "returnRequest",
+          "input": {
+            "requestId": 3
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          }
+        },
+        {
+          "actor": {
+            "id": "buyerA",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "办公桌",
+            "budget": 2000
+          },
+          "expect": {
+            "status": "ok",
+            "id": 4
+          }
+        },
+        {
+          "actor": {
+            "id": "supervisorB",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "requestId": 4
+          },
+          "expect": {
+            "status": "ok",
+            "id": 4
+          }
+        },
+        {
+          "actor": {
+            "id": "buyerA",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "打印纸",
+                "budget": 200,
+                "status": "approved"
+              },
+              {
+                "_id": 3,
+                "itemName": "服务器",
+                "budget": 2500,
+                "status": "returned"
+              },
+              {
+                "_id": 4,
+                "itemName": "办公桌",
+                "budget": 2000,
+                "status": "approved"
+              }
+            ]
+          }
+        }
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    }
+  ],
+  "gaps": []
+}

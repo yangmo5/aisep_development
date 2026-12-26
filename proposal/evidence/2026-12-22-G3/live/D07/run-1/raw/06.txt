@@ -1,0 +1,311 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["customer", "manager"],
+    "sources": [
+      {
+        "id": "request",
+        "text": "做一个甜品店下单计价工具：角色有顾客和店长。顾客下单填写甜品名称、商品原价（正整数元，甜品名称不能为空）和取餐方式（只能是自提或外送）。系统自动计算实付金额：商品原价满 100 元立减 20 元，不满 100 元不减；取餐方式选外送另加 8 元配送费，选自提配送费为 0 元；实付金额等于优惠后商品价加配送费。下单后状态为有效；顾客可作废自己的有效订单（作废后状态变为已作废，实付金额归 0 元，商品原价保持不变；已作废的不能重复作废）。顾客只能查看自己的订单，店长能查看所有人的订单但不能代下单或作废。"
+      },
+      {
+        "id": "adjust",
+        "text": "调整优惠和运费：今后新下的订单改成商品原价满 100 元立减 30 元，外送配送费改成 10 元（自提仍为 0 元）。以前已下的老订单实付金额和状态都保持原样不重算。"
+      }
+    ],
+    "entities": [
+      {
+        "id": "order",
+        "fields": [
+          {"id": "name", "type": "text", "required": true},
+          {"id": "originalPrice", "type": "integer", "required": true, "min": 1},
+          {"id": "pickup", "type": "enum", "values": ["自提", "外送"], "required": true},
+          {"id": "status", "type": "enum", "values": ["有效", "已作废"], "required": true, "default": "有效"},
+          {"id": "payable", "type": "integer", "required": true, "min": 0}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "placeOrder",
+        "sources": ["request", "adjust"],
+        "roles": ["customer"],
+        "input": [
+          {"id": "name", "type": "text", "required": true},
+          {"id": "originalPrice", "type": "integer", "required": true, "min": 1},
+          {"id": "pickup", "type": "enum", "values": ["自提", "外送"], "required": true}
+        ],
+        "guard": ["and", ["gt", ["len", ["input", "name"]], 0], ["gte", ["input", "originalPrice"], 1]],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "order",
+            "set": {
+              "name": ["input", "name"],
+              "originalPrice": ["input", "originalPrice"],
+              "pickup": ["input", "pickup"],
+              "status": "有效",
+              "payable": [
+                "add",
+                [
+                  "sub",
+                  ["input", "originalPrice"],
+                  ["if", ["gte", ["input", "originalPrice"], 100], 30, 0]
+                ],
+                ["if", ["eq", ["input", "pickup"], "外送"], 10, 0]
+              ]
+            }
+          }
+        ],
+        "modifies": ["order.name", "order.originalPrice", "order.pickup", "order.status", "order.payable"],
+        "ensures": [
+          ["eq", ["row", "status"], "有效"],
+          ["gt", ["len", ["row", "name"]], 0],
+          ["gte", ["row", "originalPrice"], 1],
+          [
+            "eq",
+            ["row", "payable"],
+            [
+              "add",
+              [
+                "sub",
+                ["row", "originalPrice"],
+                ["if", ["gte", ["row", "originalPrice"], 100], 30, 0]
+              ],
+              ["if", ["eq", ["row", "pickup"], "外送"], 10, 0]
+            ]
+          ],
+          ["eq", ["row", "_createdBy"], ["actor.id"]]
+        ]
+      },
+      {
+        "id": "cancelOrder",
+        "sources": ["request"],
+        "roles": ["customer"],
+        "input": [{"id": "orderId", "type": "ref(order)", "required": true}],
+        "target": {"entity": "order", "by": "orderId"},
+        "guard": ["and", ["eq", ["row", "status"], "有效"], ["eq", ["row", "_createdBy"], ["actor.id"]]],
+        "effects": [{"op": "update", "entity": "order", "set": {"status": "已作废", "payable": 0}}],
+        "modifies": ["order.status", "order.payable"],
+        "ensures": [["eq", ["row", "status"], "已作废"], ["eq", ["row", "payable"], 0]]
+      }
+    ],
+    "queries": [
+      {
+        "id": "orders",
+        "sources": ["request"],
+        "roles": ["customer", "manager"],
+        "entity": "order",
+        "where": ["or", ["eq", ["row", "_createdBy"], ["actor.id"]], ["actor.hasRole", "manager"]],
+        "fields": ["_id", "name", "originalPrice", "pickup", "status", "payable"],
+        "order": [{"field": "_id", "direction": "asc"}]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "validOrderInput",
+        "sources": ["request"],
+        "check": [
+          "and",
+          ["not", ["exists", "order", ["lte", ["len", ["row", "name"]], 0]]],
+          ["not", ["exists", "order", ["lt", ["row", "originalPrice"], 1]]]
+        ]
+      },
+      {
+        "id": "consistentPayable",
+        "sources": ["request"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "order",
+            ["and", ["eq", ["row", "status"], "已作废"], ["ne", ["row", "payable"], 0]]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "pricingAndOrdering",
+        "sources": ["request", "adjust"],
+        "steps": [
+          {
+            "actor": {"id": "c1", "roles": ["customer"]},
+            "command": "placeOrder",
+            "input": {"name": "芒果班戟", "originalPrice": 120, "pickup": "外送"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "c1", "roles": ["customer"]},
+            "command": "placeOrder",
+            "input": {"name": "红豆双皮奶", "originalPrice": 99, "pickup": "自提"},
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "c1", "roles": ["customer"]},
+            "query": "orders",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "name": "芒果班戟", "originalPrice": 120, "pickup": "外送", "status": "有效", "payable": 100},
+                {"_id": 2, "name": "红豆双皮奶", "originalPrice": 99, "pickup": "自提", "status": "有效", "payable": 99}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "m1", "roles": ["manager"]},
+            "command": "placeOrder",
+            "input": {"name": "杨枝甘露", "originalPrice": 100, "pickup": "自提"},
+            "expect": {"status": "denied", "code": "ROLE", "ruleId": "placeOrder"}
+          },
+          {
+            "actor": {"id": "c1", "roles": ["customer"]},
+            "command": "placeOrder",
+            "input": {"name": "", "originalPrice": 50, "pickup": "自提"},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "placeOrder"}
+          },
+          {
+            "actor": {"id": "c1", "roles": ["customer"]},
+            "command": "placeOrder",
+            "input": {"name": "双皮奶", "originalPrice": 0, "pickup": "自提"},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "placeOrder"}
+          },
+          {
+            "actor": {"id": "c1", "roles": ["customer"]},
+            "command": "placeOrder",
+            "input": {"name": "双皮奶", "originalPrice": 50, "pickup": "堂食"},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "placeOrder"}
+          }
+        ]
+      },
+      {
+        "id": "discountBoundary",
+        "sources": ["request", "adjust"],
+        "steps": [
+          {
+            "actor": {"id": "c1", "roles": ["customer"]},
+            "command": "placeOrder",
+            "input": {"name": "生日蛋糕", "originalPrice": 100, "pickup": "自提"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "c1", "roles": ["customer"]},
+            "query": "orders",
+            "id": 1,
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "name": "生日蛋糕", "originalPrice": 100, "pickup": "自提", "status": "有效", "payable": 70}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "cancellationAndVisibility",
+        "sources": ["request", "adjust"],
+        "initial": {
+          "order": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T10:00:00Z",
+              "_createdBy": "c1",
+              "name": "芒果班戟",
+              "originalPrice": 120,
+              "pickup": "外送",
+              "status": "有效",
+              "payable": 108
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T10:05:00Z",
+              "_createdBy": "c2",
+              "name": "红豆双皮奶",
+              "originalPrice": 80,
+              "pickup": "自提",
+              "status": "有效",
+              "payable": 80
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "c1", "roles": ["customer"]},
+            "query": "orders",
+            "id": 1,
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "name": "芒果班戟", "originalPrice": 120, "pickup": "外送", "status": "有效", "payable": 108}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "c2", "roles": ["customer"]},
+            "command": "cancelOrder",
+            "input": {"orderId": 1},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancelOrder"}
+          },
+          {
+            "actor": {"id": "m1", "roles": ["manager"]},
+            "command": "cancelOrder",
+            "input": {"orderId": 1},
+            "expect": {"status": "denied", "code": "ROLE", "ruleId": "cancelOrder"}
+          },
+          {
+            "actor": {"id": "c1", "roles": ["customer"]},
+            "command": "cancelOrder",
+            "input": {"orderId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "c1", "roles": ["customer"]},
+            "query": "orders",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "name": "芒果班戟", "originalPrice": 120, "pickup": "外送", "status": "已作废", "payable": 0}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "c2", "roles": ["customer"]},
+            "query": "orders",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 2, "name": "红豆双皮奶", "originalPrice": 80, "pickup": "自提", "status": "有效", "payable": 80}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "m1", "roles": ["manager"]},
+            "query": "orders",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "name": "芒果班戟", "originalPrice": 120, "pickup": "外送", "status": "已作废", "payable": 0},
+                {"_id": 2, "name": "红豆双皮奶", "originalPrice": 80, "pickup": "自提", "status": "有效", "payable": 80}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "c1", "roles": ["customer"]},
+            "command": "cancelOrder",
+            "input": {"orderId": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "cancelOrder"}
+          },
+          {
+            "actor": {"id": "c1", "roles": ["customer"]},
+            "command": "cancelOrder",
+            "input": {"orderId": 2},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancelOrder"}
+          }
+        ]
+      }
+    ],
+    "gaps": []
+  },
+  "labels": {}
+}

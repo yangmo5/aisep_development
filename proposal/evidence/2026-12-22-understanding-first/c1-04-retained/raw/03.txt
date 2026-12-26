@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>胶片双计数</title>
+<style>
+:root{
+  --bg:#efeae0;
+  --surface:#faf7f0;
+  --ink:#1b1813;
+  --line:#d7cfbe;
+  --muted:#7b7364;
+  --primary:#1c1916;
+  --accent:#c4452b;
+  --accent-soft:#f7e7e0;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  min-height:100vh;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+  display:flex;
+  justify-content:center;
+  align-items:flex-start;
+  padding:26px 20px 44px;
+  -webkit-font-smoothing:antialiased;
+}
+.rig{width:100%;max-width:760px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{
+  margin:0;
+  font-size:15px;
+  font-weight:700;
+  letter-spacing:.15em;
+  display:flex;
+  align-items:center;
+  gap:9px;
+}
+h1::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--accent)}
+.state{
+  font-size:12px;
+  letter-spacing:.06em;
+  color:var(--muted);
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:999px;
+  padding:4px 12px;
+  white-space:nowrap;
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  font-variant-numeric:tabular-nums;
+}
+.state::before{content:"";width:6px;height:6px;border-radius:50%;background:#c3baa7}
+.state[data-on="1"]{color:#221d16;border-color:#cbc2ae}
+.state[data-on="1"]::before{background:var(--accent)}
+.state[data-busy="1"]::before{background:#d5a03a}
+.rule{margin:9px 0 0;font-size:12.5px;line-height:1.5;color:var(--muted)}
+
+.counter{
+  margin-top:14px;
+  border-radius:16px;
+  overflow:hidden;
+  border:1px solid #2c261e;
+  background:
+    repeating-linear-gradient(90deg,#332d24 0 10px,transparent 10px 26px) 14px 0/100% 8px no-repeat,
+    #1a1815;
+}
+.halves{display:grid;grid-template-columns:1fr 1fr;padding-top:18px}
+.dial-wrap{display:flex;min-width:0}
+.dial-wrap + .dial-wrap{border-left:1px solid #2e2820}
+.dial{
+  width:100%;
+  height:100%;
+  border:0;
+  background:transparent;
+  color:#f4eee1;
+  font:inherit;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:9px;
+  padding:14px 12px 22px;
+  cursor:pointer;
+  border-radius:12px;
+  transition:background .16s ease;
+}
+.dial:hover{background:rgba(255,255,255,.045)}
+.dial:active{background:rgba(255,255,255,.09)}
+.dial:focus-visible{outline:2px solid #e59a7e;outline-offset:-6px}
+.dial:disabled{cursor:not-allowed;opacity:.38}
+.dial:disabled:hover,.dial:disabled:active{background:transparent}
+.side{
+  font-size:11.5px;
+  letter-spacing:.34em;
+  color:#a79c89;
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+}
+.side i{font-style:normal;font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-size:10.5px;letter-spacing:0;color:#6e6455}
+.digit{
+  display:block;
+  font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  font-size:clamp(58px,11.5vw,104px);
+  line-height:.92;
+  font-weight:600;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-.03em;
+  color:#f8f3e7;
+  min-width:2ch;
+  text-align:center;
+}
+.digit.void{color:#6b6253}
+.digit.narrow{font-size:clamp(44px,8.4vw,74px)}
+.digit.narrow2{font-size:clamp(36px,6.8vw,60px)}
+@keyframes bump{
+  0%{transform:translateY(0) scale(1)}
+  35%{transform:translateY(-3px) scale(1.06)}
+  100%{transform:translateY(0) scale(1)}
+}
+.digit.bump{animation:bump .3s ease-out}
+.act{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  font-size:12.5px;
+  font-weight:600;
+  letter-spacing:.06em;
+  color:#e2d8c6;
+  border:1px solid #3b342a;
+  background:rgba(255,255,255,.03);
+  border-radius:999px;
+  padding:5px 13px;
+  font-variant-numeric:tabular-nums;
+}
+.act svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round}
+
+.foot{margin-top:18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.clear-wrap{display:inline-flex}
+.clear{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  border:1px solid var(--line);
+  background:transparent;
+  color:var(--ink);
+  font:inherit;
+  font-size:13.5px;
+  font-weight:600;
+  border-radius:999px;
+  padding:9px 18px;
+  cursor:pointer;
+  transition:border-color .15s,color .15s,background .15s;
+}
+.clear svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.clear:hover:not(:disabled){border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.clear:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.clear:active:not(:disabled){background:#f1d9cf}
+.clear:disabled{opacity:.4;cursor:not-allowed}
+.msg{
+  margin:0;
+  flex:1 1 220px;
+  min-height:1.4em;
+  font-size:12.5px;
+  line-height:1.4;
+  color:var(--muted);
+}
+.msg[data-tone="danger"]{color:#a4361d}
+
+@media (max-width:430px){
+  body{padding:18px 14px 32px}
+  .dial{padding:12px 8px 18px;gap:7px}
+  .act{padding:4px 10px;font-size:12px}
+  .clear{padding:8px 14px;font-size:13px}
+}
+</style>
+</head>
+<body>
+<main class="rig" id="rig" aria-busy="true">
+  <header class="top">
+    <h1>胶片双计数</h1>
+    <span class="state" id="state" data-on="0" data-busy="1">读取中…</span>
+  </header>
+  <p class="rule" data-aisep-rule>左右各按一下加一；清零时两项同时归零。</p>
+
+  <section class="counter" id="counter" aria-label="左右计数">
+    <div class="halves">
+      <div class="dial-wrap" id="wrapLeft" data-aisep-command="startWithLeft">
+        <button type="button" class="dial" id="btnLeft" aria-label="左侧计数加一">
+          <span class="side">左<i>L</i></span>
+          <span class="digit" id="vLeft">–</span>
+          <span class="act"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>+1</span>
+        </button>
+      </div>
+      <div class="dial-wrap" id="wrapRight" data-aisep-command="startWithRight">
+        <button type="button" class="dial" id="btnRight" aria-label="右侧计数加一">
+          <span class="side">右<i>R</i></span>
+          <span class="digit" id="vRight">–</span>
+          <span class="act"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>+1</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <div class="foot">
+    <div class="clear-wrap" id="wrapClear" data-aisep-command="clearBoth">
+      <button type="button" class="clear" id="btnClear" disabled>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 8a5.2 5.2 0 1 1-1.75-3.9"/><path d="M13.4 2.1v3.1h-3.1"/></svg>
+        左右一起清零
+      </button>
+    </div>
+    <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  </div>
+</main>
+<script>
+(async function(){
+  'use strict';
+
+  const rig = document.getElementById('rig');
+  const stateEl = document.getElementById('state');
+  const counterEl = document.getElementById('counter');
+  const wrapLeft = document.getElementById('wrapLeft');
+  const wrapRight = document.getElementById('wrapRight');
+  const wrapClear = document.getElementById('wrapClear');
+  const btnLeft = document.getElementById('btnLeft');
+  const btnRight = document.getElementById('btnRight');
+  const btnClear = document.getElementById('btnClear');
+  const vLeft = document.getElementById('vLeft');
+  const vRight = document.getElementById('vRight');
+  const msgEl = document.getElementById('msg');
+
+  let caps = { commands: [], queries: [] };
+  let row = null;
+  let phase = 'loading';
+  let loadFailed = false;
+
+  function sameId(a, b){
+    return a === b || String(a) === String(b);
+  }
+
+  function setMsg(text, tone){
+    msgEl.textContent = text || '';
+    if (tone) msgEl.setAttribute('data-tone', tone);
+    else msgEl.removeAttribute('data-tone');
+  }
+
+  function setDigit(el, txt){
+    el.textContent = txt;
+    el.classList.toggle('void', txt === '–');
+    el.classList.toggle('narrow', txt.length >= 3);
+    el.classList.toggle('narrow2', txt.length >= 4);
+  }
+
+  function bump(el){
+    el.classList.remove('bump');
+    void el.offsetWidth;
+    el.classList.add('bump');
+  }
+
+  function updateState(){
+    let text = '尚未开始';
+    let on = '0';
+    let busy = '0';
+    if (phase === 'loading'){
+      text = '读取中…';
+      busy = '1';
+    } else if (loadFailed){
+      text = '读取失败';
+    } else if (phase === 'saving'){
+      text = '保存中…';
+      busy = '1';
+      on = row ? '1' : '0';
+    } else if (row){
+      text = '已保存';
+      on = '1';
+    }
+    stateEl.textContent = text;
+    stateEl.setAttribute('data-on', on);
+    stateEl.setAttribute('data-busy', busy);
+    rig.setAttribute('aria-busy', busy === '1' ? 'true' : 'false');
+  }
+
+  function canLeft(){
+    if (!row){
+      return caps.commands.some(c => c.id === 'startWithLeft');
+    }
+    const c = caps.commands.find(x => x.id === 'addLeft');
+    return !!(c && Array.isArray(c.ids) && c.ids.some(id => sameId(id, row._id)));
+  }
+
+  function canRight(){
+    if (!row){
+      return caps.commands.some(c => c.id === 'startWithRight');
+    }
+    const c = caps.commands.find(x => x.id === 'addRight');
+    return !!(c && Array.isArray(c.ids) && c.ids.some(id => sameId(id, row._id)));
+  }
+
+  function canClear(){
+    if (!row) return false;
+    const c = caps.commands.find(x => x.id === 'clearBoth');
+    return !!(c && Array.isArray(c.ids) && c.ids.some(id => sameId(id, row._id)));
+  }
+
+  function render(){
+    const has = !!row;
+
+    if (has){
+      counterEl.setAttribute('data-aisep-entity', 'counter');
+      counterEl.setAttribute('data-aisep-id', String(row._id));
+      vLeft.setAttribute('data-aisep-field', 'leftCount');
+      vRight.setAttribute('data-aisep-field', 'rightCount');
+      setDigit(vLeft, String(row.leftCount));
+      setDigit(vRight, String(row.rightCount));
+    } else {
+      counterEl.removeAttribute('data-aisep-entity');
+      counterEl.removeAttribute('data-aisep-id');
+      vLeft.removeAttribute('data-aisep-field');
+      vRight.removeAttribute('data-aisep-field');
+      setDigit(vLeft, '–');
+      setDigit(vRight, '–');
+    }
+
+    wrapLeft.setAttribute('data-aisep-command', has ? 'addLeft' : 'startWithLeft');
+    wrapRight.setAttribute('data-aisep-command', has ? 'addRight' : 'startWithRight');
+
+    const loading = phase === 'loading';
+    btnLeft.disabled = loading || !canLeft();
+    btnRight.disabled = loading || !canRight();
+    btnClear.disabled = loading || !canClear();
+
+    updateState();
+  }
+
+  function describe(e){
+    const code = String((e && e.code) || '').toUpperCase();
+    if (code.includes('ROLE')) return '当前身份不能执行此操作，未做任何改动。';
+    if (code.includes('TARGET')) return '没有找到这组计数，读数已刷新，请重试。';
+    if (code.includes('TYPE')) return '输入有误，操作未发送。';
+    if (code.includes('GUARD') || code.includes('INVARIANT') || code.includes('ENSURES')){
+      return '规则校验未通过，操作未生效，读数已刷新为最新。';
+    }
+    return '操作未完成，读数保持原样，请稍后重试。';
+  }
+
+  async function refresh(){
+    caps = await aisep.caps();
+    let nextRow = null;
+    if (caps.queries && caps.queries.some(q => q.id === 'myCounter')){
+      const res = await aisep.query('myCounter', {});
+      const rows = (res && res.rows) || [];
+      nextRow = rows.length ? rows[0] : null;
+    }
+    row = nextRow;
+    loadFailed = false;
+    render();
+  }
+
+  async function exec(id, input, bumps){
+    if (phase !== 'idle') return;
+    phase = 'saving';
+    setMsg('');
+    render();
+    try {
+      await aisep.command(id, input);
+    } catch (e){
+      phase = 'idle';
+      setMsg(describe(e), 'danger');
+      try { await refresh(); } catch (_){}
+      render();
+      return;
+    }
+    phase = 'idle';
+    try {
+      await refresh();
+    } catch (e){
+      render();
+      setMsg('读数刷新失败，请重新打开页面确认结果。', 'danger');
+      return;
+    }
+    if (bumps) bumps.forEach(bump);
+  }
+
+  async function pressLeft(){
+    if (phase !== 'idle') return;
+    if (!row){
+      const cmd = caps.commands.find(c => c.id === 'startWithLeft');
+      if (!cmd) return;
+      await exec('startWithLeft', {}, null);
+    } else {
+      const cmd = caps.commands.find(c => c.id === 'addLeft');
+      if (!cmd || !Array.isArray(cmd.ids) || !cmd.ids.some(id => sameId(id, row._id))) return;
+      await exec('addLeft', { counterId: row._id }, [vLeft]);
+    }
+  }
+
+  async function pressRight(){
+    if (phase !== 'idle') return;
+    if (!row){
+      const cmd = caps.commands.find(c => c.id === 'startWithRight');
+      if (!cmd) return;
+      await exec('startWithRight', {}, null);
+    } else {
+      const cmd = caps.commands.find(c => c.id === 'addRight');
+      if (!cmd || !Array.isArray(cmd.ids) || !cmd.ids.some(id => sameId(id, row._id))) return;
+      await exec('addRight', { counterId: row._id }, [vRight]);
+    }
+  }
+
+  async function pressClear(){
+    if (phase !== 'idle' || !row) return;
+    const cmd = caps.commands.find(c => c.id === 'clearBoth');
+    if (!cmd || !Array.isArray(cmd.ids) || !cmd.ids.some(id => sameId(id, row._id))) return;
+    await exec('clearBoth', { counterId: row._id }, [vLeft, vRight]);
+  }
+
+  wrapLeft.addEventListener('click', () => { pressLeft(); });
+  wrapRight.addEventListener('click', () => { pressRight(); });
+  wrapClear.addEventListener('click', () => { pressClear(); });
+
+  render();
+
+  try {
+    await refresh();
+    phase = 'idle';
+    render();
+  } catch (e){
+    phase = 'idle';
+    loadFailed = true;
+    render();
+    const code = String((e && e.code) || '').toUpperCase();
+    setMsg(code.includes('ROLE') ? '当前身份不能读取这组计数。' : '读取计数失败，请重新打开页面重试。', 'danger');
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,180 @@
+## 标签编号生成器
+
+这是一个单独的网页文件，双击就能用，不用装任何东西，也不需要联网。
+
+**使用方法：**
+
+1. 把下面这段代码复制到记事本，另存为 `编号生成器.html`（编码选 UTF-8）。
+2. 双击这个文件，用浏览器打开。
+3. 在“前缀”里填 `AA-` 这类前缀；不需要前缀就留空。起止数字就是你要的编号范围，首尾都包含在内。
+4. 点“生成”，编号会一行一个出现在下面的框里。
+5. 点“复制全部”，粘贴到标签打印软件或表格里即可。
+
+```html
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>标签编号生成器</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #f4f5f7; color: #222;
+         font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  .box { max-width: 660px; margin: 0 auto; background: #fff;
+         border-radius: 10px; padding: 20px 22px 22px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  h1 { font-size: 17px; margin: 0 0 16px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .field { flex: 1; min-width: 130px; }
+  label { display: block; font-size: 13px; color: #555; margin-bottom: 5px; }
+  input { width: 100%; padding: 8px 10px; font-size: 15px;
+          border: 1px solid #cfd4da; border-radius: 6px; }
+  input:focus { outline: none; border-color: #2f6feb; }
+  button { padding: 9px 18px; font-size: 15px; border: none; border-radius: 6px;
+           background: #2f6feb; color: #fff; cursor: pointer; }
+  button.ghost { background: #e8ecf2; color: #333; }
+  button:active { transform: translateY(1px); }
+  .err { color: #c0392b; font-size: 13px; min-height: 18px; }
+  .info { color: #666; font-size: 13px; margin: 6px 0 8px; }
+  textarea { width: 100%; height: 260px; padding: 10px; margin-top: 6px;
+             font-family: ui-monospace, Consolas, "Courier New", monospace;
+             font-size: 14px; line-height: 1.6; border: 1px solid #cfd4da;
+             border-radius: 6px; resize: vertical; }
+  .tip { font-size: 12px; color: #888; margin-top: 8px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>标签编号生成器</h1>
+
+  <div class="row">
+    <div class="field">
+      <label>前缀（不用就留空）</label>
+      <input id="prefix" placeholder="例如 AA-">
+    </div>
+    <div class="field">
+      <label>起始数字（含）</label>
+      <input id="start" type="number" value="1" step="1">
+    </div>
+    <div class="field">
+      <label>结束数字（含）</label>
+      <input id="end" type="number" value="10" step="1">
+    </div>
+  </div>
+
+  <div class="row">
+    <button id="gen">生成</button>
+    <button id="copy" class="ghost">复制全部</button>
+    <button id="clear" class="ghost">清空</button>
+  </div>
+
+  <div id="err" class="err"></div>
+  <div id="info" class="info"></div>
+
+  <textarea id="out" readonly placeholder="点“生成”，编号会一行一个出现在这里"></textarea>
+
+  <div class="tip">数字不足四位时前面补 0；超过四位的数字原样输出，不截断。</div>
+</div>
+
+<script>
+(function () {
+  var prefixEl = document.getElementById('prefix');
+  var startEl  = document.getElementById('start');
+  var endEl    = document.getElementById('end');
+  var outEl    = document.getElementById('out');
+  var errEl    = document.getElementById('err');
+  var infoEl   = document.getElementById('info');
+  var genBtn   = document.getElementById('gen');
+  var copyBtn  = document.getElementById('copy');
+  var clearBtn = document.getElementById('clear');
+
+  function fail(msg) {
+    errEl.textContent = msg;
+    infoEl.textContent = '';
+    outEl.value = '';
+  }
+
+  function generate() {
+    errEl.textContent = '';
+    infoEl.textContent = '';
+
+    var sRaw = startEl.value.trim();
+    var eRaw = endEl.value.trim();
+    if (sRaw === '' || eRaw === '') { fail('请填写起始数字和结束数字'); return; }
+
+    var s = Number(sRaw), e = Number(eRaw);
+    if (!Number.isInteger(s) || !Number.isInteger(e)) { fail('起止数字必须是整数'); return; }
+    if (s < 0) { fail('数字不能是负数'); return; }
+    if (s > e) { fail('起始数字不能大于结束数字'); return; }
+
+    var count = e - s + 1;
+    if (count > 50000) { fail('一次最多生成 50000 个，请缩小范围'); return; }
+
+    var prefix = prefixEl.value;
+    var lines = new Array(count);
+    for (var i = 0; i < count; i++) {
+      lines[i] = prefix + String(s + i).padStart(4, '0');
+    }
+    outEl.value = lines.join('\n');
+    infoEl.textContent = '共 ' + count + ' 个编号';
+  }
+
+  genBtn.addEventListener('click', generate);
+
+  [prefixEl, startEl, endEl].forEach(function (el) {
+    el.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') generate();
+    });
+  });
+
+  copyBtn.addEventListener('click', function () {
+    if (!outEl.value) { errEl.textContent = '还没有可复制的编号'; return; }
+    var done = function () {
+      flashCopy('已复制 ' + outEl.value.split('\n').length + ' 行');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(outEl.value).then(done, function () { legacyCopy(); done(); });
+    } else {
+      legacyCopy(); done();
+    }
+  });
+
+  function legacyCopy() {
+    outEl.select();
+    document.execCommand('copy');
+  }
+
+  var copyTimer = null;
+  function flashCopy(text) {
+    copyBtn.textContent = text;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(function () { copyBtn.textContent = '复制全部'; }, 1500);
+  }
+
+  clearBtn.addEventListener('click', function () {
+    outEl.value = '';
+    errEl.textContent = '';
+    infoEl.textContent = '';
+  });
+})();
+</script>
+</body>
+</html>
+```
+
+**举例**：前缀 `AA-`，起始数字 1，结束数字 12，就是：
+
+```
+AA-0001
+AA-0002
+...
+AA-0012
+```
+
+**以下几处是按常见做法设定的，请你确认是否符合工坊的习惯：**
+
+1. **前缀与数字之间不自动加符号**：想用 `AA-0001` 就填前缀 `AA-`；想用 `AA0001` 就填 `AA`。如果你的工坊固定要用某种分隔符，我可以改成自动加。
+2. **超过四位的数字原样输出**：例如 12345 会写成 `12345`，不会截成 `2345`，以免重号。如果你们的标签位宽有限，就必须截断或直接报错，请告诉我，我会改。
+3. **是否要跳过某些号码**：例如跳过带 4 的编号，或跳过已经用掉的号段。目前没有做；如果有这个需求，加一个“排除含 4”的勾选即可。
+
+另有两点小提示：会提示数字写成负数、起始数字大于结束数字、数量超过 5 万条的错误，不会盲目生成；起止数字按普通整数理解，填 `0005` 和填 `5` 是一样的。

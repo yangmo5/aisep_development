@@ -1,0 +1,1342 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "exhibitor",
+    "organizer"
+  ],
+  "sources": [
+    {
+      "id": "request",
+      "text": "做个展会标准展位认购与审批系统：角色有展商和主办方。全场总共只有 10 个展位。展商提交展位申请，填写企业名称和展位个数（整数，1 到 5 个，企业名称不能为空）。系统自动计算应付金额：每个展位 3000 元，单笔申请满 3 个展位总价立减 1000 元，不满 3 个不减。提交时，全场所有待审核与已批准申请的展位个数总和加上本次展位个数不能超过 10 个，超过则拒绝；提交成功后状态为待审核。主办方对待审核申请可批准（状态变为已批准）或驳回（状态变为已驳回，该申请占用的展位名额立即释放），已批准或已驳回的不能再审批。展商只能看到自己提交的申请，主办方能看到全部申请但不能提交申请。"
+    },
+    {
+      "id": "answer",
+      "text": "角色有展商和主办方。全场共 10 个展位。展商填企业名称（非空）和展位个数（1 到 5 整数）提交，单价 3000 元，满 3 个立减 1000 元，自动算应付金额。待审核与已批准的展位总和不能超过 10 个，初始待审核。主办方可批准或驳回（驳回释放名额），不能重审。展商只看自己的，主办方看全部但不能提交。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "application",
+      "fields": [
+        {
+          "id": "company",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "count",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "id": "amount",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "pending",
+            "approved",
+            "rejected"
+          ],
+          "required": true,
+          "default": "pending"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "submit",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "roles": [
+        "exhibitor"
+      ],
+      "input": [
+        {
+          "id": "company",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "count",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "guard": [
+        "and",
+        [
+          "gt",
+          [
+            "len",
+            [
+              "input",
+              "company"
+            ]
+          ],
+          0
+        ],
+        [
+          "gte",
+          [
+            "input",
+            "count"
+          ],
+          1
+        ],
+        [
+          "lte",
+          [
+            "input",
+            "count"
+          ],
+          5
+        ],
+        [
+          "lte",
+          [
+            "add",
+            [
+              "sum",
+              "application",
+              [
+                "or",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "pending"
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "approved"
+                ]
+              ],
+              [
+                "row",
+                "count"
+              ]
+            ],
+            [
+              "input",
+              "count"
+            ]
+          ],
+          10
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "application",
+          "set": {
+            "company": [
+              "input",
+              "company"
+            ],
+            "count": [
+              "input",
+              "count"
+            ],
+            "amount": [
+              "if",
+              [
+                "gte",
+                [
+                  "input",
+                  "count"
+                ],
+                3
+              ],
+              [
+                "sub",
+                [
+                  "mul",
+                  [
+                    "input",
+                    "count"
+                  ],
+                  3000
+                ],
+                1000
+              ],
+              [
+                "mul",
+                [
+                  "input",
+                  "count"
+                ],
+                3000
+              ]
+            ],
+            "status": "pending"
+          }
+        }
+      ],
+      "modifies": [
+        "application.company",
+        "application.count",
+        "application.amount",
+        "application.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "pending"
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "amount"
+          ],
+          [
+            "if",
+            [
+              "gte",
+              [
+                "row",
+                "count"
+              ],
+              3
+            ],
+            [
+              "sub",
+              [
+                "mul",
+                [
+                  "row",
+                  "count"
+                ],
+                3000
+              ],
+              1000
+            ],
+            [
+              "mul",
+              [
+                "row",
+                "count"
+              ],
+              3000
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "approve",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "roles": [
+        "organizer"
+      ],
+      "input": [
+        {
+          "id": "applicationId",
+          "type": "ref(application)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "application",
+        "by": "applicationId"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "pending"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "application",
+          "set": {
+            "status": "approved"
+          }
+        }
+      ],
+      "modifies": [
+        "application.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "approved"
+        ]
+      ]
+    },
+    {
+      "id": "reject",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "roles": [
+        "organizer"
+      ],
+      "input": [
+        {
+          "id": "applicationId",
+          "type": "ref(application)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "application",
+        "by": "applicationId"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "pending"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "application",
+          "set": {
+            "status": "rejected"
+          }
+        }
+      ],
+      "modifies": [
+        "application.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "rejected"
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "applications",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "roles": [
+        "exhibitor",
+        "organizer"
+      ],
+      "entity": "application",
+      "where": [
+        "or",
+        [
+          "actor.hasRole",
+          "organizer"
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ],
+      "fields": [
+        "_id",
+        "company",
+        "count",
+        "amount",
+        "status"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "companyRequired",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "application",
+          [
+            "eq",
+            [
+              "len",
+              [
+                "row",
+                "company"
+              ]
+            ],
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "countRange",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "application",
+          [
+            "or",
+            [
+              "lt",
+              [
+                "row",
+                "count"
+              ],
+              1
+            ],
+            [
+              "gt",
+              [
+                "row",
+                "count"
+              ],
+              5
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "amountCalculation",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "application",
+          [
+            "ne",
+            [
+              "row",
+              "amount"
+            ],
+            [
+              "if",
+              [
+                "gte",
+                [
+                  "row",
+                  "count"
+                ],
+                3
+              ],
+              [
+                "sub",
+                [
+                  "mul",
+                  [
+                    "row",
+                    "count"
+                  ],
+                  3000
+                ],
+                1000
+              ],
+              [
+                "mul",
+                [
+                  "row",
+                  "count"
+                ],
+                3000
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "boothCapacity",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "check": [
+        "lte",
+        [
+          "sum",
+          "application",
+          [
+            "or",
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "pending"
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "approved"
+            ]
+          ],
+          [
+            "row",
+            "count"
+          ]
+        ],
+        10
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "visibility",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "星海科技",
+            "count": 3
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "远景展览",
+            "count": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "星海科技",
+                "count": 3,
+                "amount": 8000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "远景展览",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "星海科技",
+                "count": 3,
+                "amount": 8000,
+                "status": "pending"
+              },
+              {
+                "_id": 2,
+                "company": "远景展览",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "主办方自营",
+            "count": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "reject"
+          }
+        }
+      ]
+    },
+    {
+      "id": "approvalAndRejection",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "甲展览",
+            "count": 4
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "乙展览",
+            "count": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "甲展览",
+                "count": 4,
+                "amount": 11000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "reject"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "乙展览",
+                "count": 2,
+                "amount": 6000,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "applicationId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "reject"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "甲展览",
+                "count": 4,
+                "amount": 11000,
+                "status": "approved"
+              },
+              {
+                "_id": 2,
+                "company": "乙展览",
+                "count": 2,
+                "amount": 6000,
+                "status": "rejected"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "capacityAndRelease",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "甲公司",
+            "count": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "乙公司",
+            "count": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "甲公司",
+            "count": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "甲公司",
+            "count": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "甲公司",
+                "count": 5,
+                "amount": 14000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "乙公司",
+            "count": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 3
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "乙公司",
+            "count": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 4
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "company": "乙公司",
+                "count": 5,
+                "amount": 14000,
+                "status": "rejected"
+              },
+              {
+                "_id": 4,
+                "company": "乙公司",
+                "count": 5,
+                "amount": 14000,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "reject"
+          }
+        }
+      ]
+    },
+    {
+      "id": "inputAndTargetValidation",
+      "sources": [
+        "request",
+        "answer"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "",
+            "count": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "甲",
+            "count": 0
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "甲",
+            "count": 6
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "甲",
+            "count": "3"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "company": "甲",
+            "count": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "applicationId": 99
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "org1",
+            "roles": [
+              "organizer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "applicationId": 99
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "reject"
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "exhibitor"
+            ]
+          },
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "company": "甲",
+                "count": 2,
+                "amount": 6000,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

@@ -1,0 +1,272 @@
+{
+  "stage": "ui",
+  "prompt": "只输出完整可用的桌面网页。从 <!doctype html> 开始输出纯 HTML，用语义化 HTML、head、简短业务 title、style 和普通内联 script。样式和脚本保持紧凑。不要围栏或解释。收到 failure 时保留产品设计并修复故障。\n读 contract.sources 的原话与回答，参考 design 的任务、流程和布局。业务以 contract 为准，实时 caps 决定可用操作。原话、身份选择和工程依据由宿主展示。\n按用户最近一次明确指定的界面语言展示，包括明确要求中文或英文。未指定时，首轮跟随用户原话的语言，后续沿用现有界面语言。看不到现有界面时沿用已有项目的展示语言，缺少依据时参考首轮原话。参考资料和格式示例的语言不代表用户偏好。保留用户原话、专名、业务值与单位。 本轮明确要求看 request，现有语言看 previousHtml 的文案和 lang。html 的 lang 与界面一致。labels 仅作显示名，表单值和接口编号保持原样。标题用用户用语或显示名，缺值可省略可见标题，勿展示契约编号充数。\n首屏直接呈现能操作的内容。选一个最需要看清的对象，把高频动作放在手边。连续录入要顺手，查找对比要对齐，逐项处理让对象和操作相邻。小工具可以让内容本身成为操作面。每个区域只承担一项任务，分隔确实有助于辨认时才用卡片。省去欢迎语、教程、装饰性统计和重复标题。按钮已说清的动作不用再作区标题。\n让任务决定构图、密度和配色。先看使用距离、阅读时长和操作节奏，再选明暗对比、底色与强调色，避免每页套用相同的浅底、白卡和按钮色。用对齐、留白、字重划分层级。面板标题紧凑，大字留给真正需要一眼读出的内容。可比较的数值对齐，变化时预留位数。\n常用少量选项可并排，多选项用选择器，二元值用复选或开关，数量用数值控件。窄面板能换行，宽窗口能舒展，密集表格局部滚动。核对长文本、加载、空白、失败和键盘焦点，内容变化时控件不跳动。\n可选 data.direction.business 的 focus、action、result、tone 分别指首屏焦点、关键操作、可见结果、视觉气质。缺项参考 design 和原话。data.direction.visibility 的 currentRoleRead 和 otherRoleRead 分别提示执行角色和其他角色可能有读路径，不保证任何人可见具体记录。按需采用 data.direction.practices 的 use，按 data.direction.checks 自查。\n宿主在 head 注入 aisep 和 aisep-base.css。按 480 至 760 像素宽的桌面嵌入区设计，在 head 的 style 中自由写 CSS，按需覆盖 :root 的 --primary、--accent、--accent-soft、--ink、--surface、--bg、--line、--muted。基础类可选 .stack、.row、.split、.tiles、.toolbar、nav.tabs、button.primary、button.compact、ul.list、.tag、.notice、.empty。\n空库提供本身份能做的第一步。须由他人开始时只提示已确认的分工。无需预先建档时首屏直接保留主工作面，规则确定起点才显示初值，区分未开始和已保存。禁止加载时自动写入。各身份沿用相同布局，只展示获准的内容和操作。切换视图保留未提交输入，提交中防重复请求，更新后保持焦点可追踪。\n字段标签、状态名称和动作按钮简洁中性。placeholder、页头副标题和状态标签不写死可变的权限范围、审核流程或上限。已确认且会改变结果、终局或下一步操作的业务规则，要有契约和原话或实答支持，在相关位置只概括一次，标记 data-aisep-rule。身份与状态的图形、缩写和颜色只取对应的已授权值，缺值省略，禁止从正文、顺序或操作能力猜测。状态用文字表达，查询缺少状态时只说明实际操作可用性。收到终局结果才宣告结束，停用已结束的动作，保持最终值清晰和下一步可用。\n只用宿主接口，禁止外部资源、事件属性、自行网络请求和自存数据。业务值用 textContent。按钮用 type=\"button\" 和 click 监听。操作区标记 data-aisep-command=\"命令id\"，区内输入控件用 data-aisep-input=\"契约输入id\" 和同名 name，按操作区唯一定位。给输入配 label，普通字段保留自动填充，敏感控件标记 data-aisep-private。行内编辑或补填后显式提交。按契约类型传值，datetime-local 按本地时区转 UTC ISO。\n先取 caps，立即按当前身份发起可用查询。直接用契约字面 id 调用 aisep.query 和 aisep.command。每条可定位的记录在同一可见容器上标记 data-aisep-entity=\"实体id\" 和 data-aisep-id=\"实际 _id\"，每个可见字段值单独标记 data-aisep-field=\"字段id\"，数值与单位分开。优先选能返回该实体 _id 的授权查询。target.by 是输入名，值只取该行 row._id，禁止拿同名业务字段、常量或 ids 中的编号代替。缺 _id 不猜测。仅当 cmd.ids?.includes(row._id) 为真才启用目标操作。无 target 没有 ids，needs-input 表示填好即可提交。命令缺失或 unavailable 时不可执行。\n写入成功后重新获取 caps 和查询结果。只合并本身份的授权结果，同一实体按 _id 合并补充字段，保留可见的当前值与待确认值。失权即清除，其他身份进入时用自己的授权查询。结果已可见就用变化本身反馈，在原处突出一次，别再叠加常驻成功条、徽章和重复结论。成功但无法读到结果时，在操作旁给简短明确的回执，只确认实际完成的动作。写入已成功但回读失败时说明尚未更新，允许重试读取，避免重复提交。写入失败保留输入，按 e.code 分别提示 ROLE 无权限、GUARD / INVARIANT / ENSURES 被业务规则拒绝、TYPE 输入有误、TARGET 目标不可见或不存在，就地说明恢复办法。\n按需呈现分组、流转、汇总和父子明细。已指定分组时保留空组，写后按回读结果移动同一记录。选定父项再显示相应明细。合计或趋势注明全量或筛选范围，只统计相应授权结果，按稳定记录去重。\nconst caps = await aisep.caps() 返回 {commands: Array, queries: Array}。两者用 find 或 some 按 id 查找，禁止当作对象用点号或 id 下标访问。input 按对应契约构造。\n有可用查询时初始化至少实际执行一次 aisep.query，不能只读 caps。没有时不越权。以下为按需调用方式，禁止批量执行，仅在用户触发且命令可用时调用。\n查询 Message 时 if (caps.queries.some(q => q.id === 'list_messages')) { const {rows}=await aisep.query('list_messages',{}) }\nconst cmd = caps.commands.find(c => c.id === 'post_message')，确认可用后 await aisep.command('post_message',input)\nconst cmd = caps.commands.find(c => c.id === 'delete_message')，确认可用后 await aisep.command('delete_message',input)，先核对 cmd.ids 包含 row._id，input.messageId 取该行的 row._id",
+  "data": {
+    "contract": {
+      "version": "rdl-k/1",
+      "roles": [
+        "member"
+      ],
+      "entities": [
+        {
+          "id": "Message",
+          "fields": [
+            {
+              "id": "text",
+              "type": "text",
+              "required": true
+            },
+            {
+              "id": "author",
+              "type": "actor",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "id": "post_message",
+          "sources": [
+            "s_text",
+            "s_post"
+          ],
+          "roles": [
+            "member"
+          ],
+          "input": [
+            {
+              "id": "text",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "guard": [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "text"
+              ]
+            ],
+            0
+          ],
+          "effects": [
+            {
+              "op": "insert",
+              "entity": "Message",
+              "set": {
+                "text": [
+                  "input",
+                  "text"
+                ],
+                "author": [
+                  "actor.id"
+                ]
+              }
+            }
+          ],
+          "modifies": [
+            "Message.text",
+            "Message.author"
+          ],
+          "ensures": [
+            [
+              "eq",
+              [
+                "row",
+                "author"
+              ],
+              [
+                "actor.id"
+              ]
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "text"
+              ],
+              [
+                "input",
+                "text"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "delete_message",
+          "sources": [
+            "s_text",
+            "s_post"
+          ],
+          "roles": [
+            "member"
+          ],
+          "target": {
+            "entity": "Message",
+            "by": "messageId"
+          },
+          "input": [
+            {
+              "id": "messageId",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "guard": [
+            "eq",
+            [
+              "row",
+              "author"
+            ],
+            [
+              "actor.id"
+            ]
+          ],
+          "effects": [
+            {
+              "op": "delete",
+              "entity": "Message"
+            }
+          ],
+          "modifies": [
+            "Message.text",
+            "Message.author"
+          ],
+          "ensures": []
+        }
+      ],
+      "queries": [
+        {
+          "id": "list_messages",
+          "sources": [
+            "s_text",
+            "s_see"
+          ],
+          "roles": [
+            "member"
+          ],
+          "entity": "Message",
+          "where": true,
+          "fields": [
+            "_id",
+            "text",
+            "author"
+          ]
+        }
+      ],
+      "invariants": [
+        {
+          "id": "message_author_is_creator",
+          "sources": [
+            "s_post"
+          ],
+          "check": [
+            "not",
+            [
+              "exists",
+              "Message",
+              [
+                "ne",
+                [
+                  "row",
+                  "author"
+                ],
+                [
+                  "row",
+                  "_createdBy"
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "gaps": [],
+      "sources": [
+        {
+          "id": "s_text",
+          "text": "我想做一个轻量的留言板软件。"
+        },
+        {
+          "id": "s_see",
+          "text": "只有被加入这面墙的成员能看。"
+        },
+        {
+          "id": "s_post",
+          "text": "成员都能发文字留言，只有作者能删自己的留言，不能删别人的。"
+        }
+      ]
+    },
+    "direction": {
+      "visibility": {
+        "currentRoleRead": true
+      },
+      "checks": [
+        "在 480 与 760 像素宽的桌面面板里，主要内容和控件互不遮挡，页面无整体横向滚动。"
+      ],
+      "practices": [
+        {
+          "id": "first-entry",
+          "use": "首笔结果就地出现。若可连续录入，保持入口位置和键盘焦点，方便继续。"
+        },
+        {
+          "id": "record-action",
+          "use": "无需补填的高频动作，可让用户在对象上直接操作，更新时保持目标位置稳定。"
+        }
+      ]
+    },
+    "design": {
+      "goal": "让被加入这面墙的成员都能发文字留言、看到墙上的留言，并且只删除自己的留言。",
+      "tasks": [
+        {
+          "role": "member",
+          "task": "在墙上发一条文字留言并看到它",
+          "commands": [
+            "post_message"
+          ],
+          "queries": [
+            "list_messages"
+          ]
+        },
+        {
+          "role": "member",
+          "task": "删掉自己发过的留言",
+          "commands": [
+            "delete_message"
+          ],
+          "queries": [
+            "list_messages"
+          ]
+        }
+      ],
+      "flow": [
+        {
+          "role": "member",
+          "step": "打开这面墙，看到成员已经发过的留言",
+          "query": "list_messages"
+        },
+        {
+          "role": "member",
+          "step": "输入一句文字并发送，新留言出现在墙上；空内容不会发出",
+          "command": "post_message"
+        },
+        {
+          "role": "member",
+          "step": "作者删除自己的留言；非作者删除会被拒绝，留言保留",
+          "command": "delete_message"
+        },
+        {
+          "role": "member",
+          "step": "删除后该留言从墙上消失，其他人的留言仍在",
+          "query": "list_messages"
+        }
+      ],
+      "layout": "单列墙面：上方一行输入框和发送按钮，下方按顺序列出留言，每条显示留言内容和作者，自己的留言旁带删除按钮；墙上没有留言时显示空墙提示。",
+      "visual": "轻量低干扰，留言文字是视觉重点；发送后输入框清空且新留言立即出现，删除入口只出现在自己的留言上，删除被拒绝时列表保持原样。"
+    }
+  },
+  "retry": 0,
+  "effort": "low"
+}

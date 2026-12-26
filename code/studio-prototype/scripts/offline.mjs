@@ -1,15 +1,35 @@
 // Distribute the design study without the dev server. No trial data is embedded.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { build } from 'esbuild'
+
 const root = 'dist/client'
 const asset = (file) => readFileSync(join(root, file))
+const { outputFiles } = await build({
+  entryPoints: ['src/main.jsx'],
+  bundle: true,
+  minify: true,
+  format: 'esm',
+  platform: 'browser',
+  jsx: 'automatic',
+  write: false,
+  define: { 'process.env.NODE_ENV': '"production"' },
+  plugins: [
+    {
+      name: 'ignore-css',
+      setup(builder) {
+        builder.onLoad({ filter: /\.css$/ }, () => ({ contents: '', loader: 'js' }))
+      },
+    },
+  ],
+})
+const script = outputFiles[0].text.replaceAll(/<\/script/gi, '<\\/script')
+
 let html = asset('index.html').toString()
+html = html.replace(/\s*<link [^>]*rel="modulepreload"[^>]*>\s*/g, '\n')
 html = html.replace(
   /<script [^>]*src="([^"]+)"[^>]*><\/script>/,
-  (_, file) =>
-    `<script type="module">${asset(file)
-      .toString()
-      .replaceAll(/<\/script/gi, '<\\/script')}</script>`,
+  () => `<script type="module">${script}</script>`,
 )
 html = html.replace(/<link [^>]*href="([^"]+\.css)"[^>]*>/, (_, file) => {
   const css = asset(file)

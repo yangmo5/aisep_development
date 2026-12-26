@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>园区晚餐预订</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">园区晚餐预订</h1></header>
+<main class="stack">
+  <p class="notice" id="tip" role="status" data-tone="info"></p>
+
+  <section class="stack-sm" id="submitSection" data-aisep-command="submit">
+    <h2>提交预订</h2>
+    <div class="row">
+      <label for="packageName">套餐名称</label>
+      <input id="packageName" name="packageName" data-aisep-input="packageName" type="text">
+    </div>
+    <div class="row">
+      <label for="servings">份数</label>
+      <input id="servings" name="servings" data-aisep-input="servings" type="number" min="1" max="2" step="1">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="submitBtn">提交预订</button>
+    </div>
+  </section>
+
+  <section class="stack-sm">
+    <h2>订餐单</h2>
+    <ul class="list" id="list"></ul>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const tip = $('tip');
+const list = $('list');
+const submitSection = $('submitSection');
+const submitBtn = $('submitBtn');
+const packageInput = $('packageName');
+const servingsInput = $('servings');
+
+const STATUS_TEXT = {
+  booked: '已预订',
+  cancelled: '已取消'
+};
+
+function statusLabel(status) {
+  return STATUS_TEXT[status] || status;
+}
+
+function setTip(message, tone) {
+  tip.textContent = message;
+  tip.dataset.tone = tone || 'info';
+}
+
+function failureMessage(code) {
+  const ruleText = '不满足业务规则，请核对条件';
+  const map = {
+    ROLE: '无权限执行该操作',
+    GUARD: ruleText,
+    INVARIANT: ruleText,
+    ENSURES: ruleText,
+    TYPE: '输入有误，请修改',
+    TARGET: '目标不可见或不存在，请刷新后重试'
+  };
+  return (map[code] || '操作失败，请重试') + '。已保留输入';
+}
+
+async function refresh() {
+  let caps;
+  try {
+    caps = await aisep.caps();
+  } catch (e) {
+    setTip('无法读取当前权限状态，请刷新页面重试', 'danger');
+    return;
+  }
+
+  const commands = Array.isArray(caps.commands) ? caps.commands : [];
+  const submitCommand = commands.find(c => c.id === 'submit');
+  const cancelCommand = commands.find(c => c.id === 'cancel');
+  submitSection.hidden = !submitCommand;
+
+  const queries = Array.isArray(caps.queries) ? caps.queries : [];
+  const canQuery = queries.some(q => q.id === 'reservations');
+  if (!canQuery) {
+    list.replaceChildren();
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '暂无可查看的订餐单';
+    list.append(li);
+    return;
+  }
+
+  let rows;
+  try {
+    const result = await aisep.query('reservations', {});
+    rows = Array.isArray(result.rows) ? result.rows : [];
+  } catch (e) {
+    setTip('订餐单加载失败，请刷新页面重试', 'danger');
+    return;
+  }
+
+  list.replaceChildren();
+  if (rows.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '暂无订餐单';
+    list.append(li);
+    return;
+  }
+
+  for (const row of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'reservation';
+    li.dataset.aisepId = String(row._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = row.packageName;
+
+    const servings = document.createElement('span');
+    servings.textContent = '份数：' + row.servings;
+
+    const status = document.createElement('span');
+    status.className = 'tag';
+    status.textContent = statusLabel(row.status);
+
+    main.append(title, servings, status);
+    li.append(main);
+
+    const canCancel = cancelCommand && Array.isArray(cancelCommand.ids) && cancelCommand.ids.includes(row._id);
+    if (canCancel) {
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+      actions.dataset.aisepCommand = 'cancel';
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'compact';
+      cancelBtn.textContent = '取消预订';
+      cancelBtn.addEventListener('click', () => run(async () => {
+        await aisep.command('cancel', { reservationId: row._id });
+      }));
+      actions.append(cancelBtn);
+      li.append(actions);
+    }
+
+    list.append(li);
+  }
+}
+
+async function run(action) {
+  try {
+    await action();
+    setTip('已完成', 'ok');
+  } catch (e) {
+    setTip(failureMessage(e && e.code), 'danger');
+    return;
+  }
+  await refresh();
+}
+
+submitBtn.addEventListener('click', () => run(async () => {
+  const rawServings = servingsInput.value.trim();
+  await aisep.command('submit', {
+    packageName: packageInput.value,
+    servings: rawServings === '' ? null : Number(rawServings)
+  });
+  packageInput.value = '';
+  servingsInput.value = '';
+}));
+
+refresh();
+</script>
+</body>
+</html>

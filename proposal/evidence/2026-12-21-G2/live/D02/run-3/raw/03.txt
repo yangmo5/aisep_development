@@ -1,0 +1,467 @@
+{
+  "scenarios": [
+    {
+      "id": "S01_add_and_owner_query",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "addItem",
+          "input": {"name": "Winter coat", "boxNo": "A1", "quantity": 3},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "Winter coat", "boxNo": "A1", "quantity": 3, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S02_same_record_owner_peer_guest",
+      "sources": ["s4"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "bob",
+            "name": "Tool box",
+            "boxNo": "B2",
+            "quantity": 2,
+            "status": "stored"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "Tool box", "boxNo": "B2", "quantity": 2, "status": "stored"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "Tool box", "boxNo": "B2", "quantity": 2, "status": "stored"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "outsider", "roles": ["guest"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "items"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "Tool box", "boxNo": "B2", "quantity": 2, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S03_other_member_can_add",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "command": "addItem",
+          "input": {"name": "Books", "boxNo": "C3", "quantity": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "Books", "boxNo": "C3", "quantity": 2, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S04_guest_cannot_add",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "outsider", "roles": ["guest"]},
+          "command": "addItem",
+          "input": {"name": "Lamp", "boxNo": "D1", "quantity": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "addItem"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S05_guest_cannot_mark",
+      "sources": ["s4"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "bob",
+            "name": "Shoes",
+            "boxNo": "E1",
+            "quantity": 1,
+            "status": "stored"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "outsider", "roles": ["guest"]},
+          "command": "markTaken",
+          "input": {"itemId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "markTaken"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "Shoes", "boxNo": "E1", "quantity": 1, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S06_non_creator_member_cannot_mark",
+      "sources": ["s4"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "bob",
+            "name": "Blanket",
+            "boxNo": "F1",
+            "quantity": 1,
+            "status": "stored"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "command": "markTaken",
+          "input": {"itemId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "markTaken"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "Blanket", "boxNo": "F1", "quantity": 1, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S07_creator_marks_and_duplicate_refused",
+      "sources": ["s4"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "bob",
+            "name": "Camera",
+            "boxNo": "G1",
+            "quantity": 1,
+            "status": "stored"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "markTaken",
+          "input": {"itemId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "Camera", "boxNo": "G1", "quantity": 1, "status": "taken"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "markTaken",
+          "input": {"itemId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "markTaken"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "Camera", "boxNo": "G1", "quantity": 1, "status": "taken"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S08_missing_target",
+      "sources": ["s4"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "bob",
+            "name": "Kettle",
+            "boxNo": "H1",
+            "quantity": 1,
+            "status": "stored"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "markTaken",
+          "input": {"itemId": 999},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "markTaken"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "Kettle", "boxNo": "H1", "quantity": 1, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S09_mark_input_type_validation",
+      "sources": ["s4"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "bob",
+            "name": "Chair",
+            "boxNo": "I1",
+            "quantity": 1,
+            "status": "stored"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "markTaken",
+          "input": {"itemId": "1"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "markTaken"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "markTaken",
+          "input": {},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "markTaken"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "Chair", "boxNo": "I1", "quantity": 1, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S10_add_wrong_field_types",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "addItem",
+          "input": {"name": 123, "boxNo": "A1", "quantity": 1},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "addItem"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "addItem",
+          "input": {"name": "Box", "boxNo": false, "quantity": 1},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "addItem"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "addItem",
+          "input": {"name": "Box", "boxNo": "A1", "quantity": "3"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "addItem"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S11_add_missing_required_fields",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "addItem",
+          "input": {"boxNo": "A1", "quantity": 1},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "addItem"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "addItem",
+          "input": {"name": "Box", "quantity": 1},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "addItem"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "addItem",
+          "input": {"name": "Box", "boxNo": "A1"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "addItem"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S12_add_blank_name_or_box",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "addItem",
+          "input": {"name": "", "boxNo": "A1", "quantity": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "addItem"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "addItem",
+          "input": {"name": "Box", "boxNo": "", "quantity": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "addItem"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S13_add_nonpositive_quantity",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "addItem",
+          "input": {"name": "Box", "boxNo": "A1", "quantity": 0},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "addItem"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "addItem",
+          "input": {"name": "Box", "boxNo": "A1", "quantity": -2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "addItem"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S14_validation_order_type_role_target",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "outsider", "roles": ["guest"]},
+          "command": "addItem",
+          "input": {"name": "Box", "boxNo": "A1", "quantity": "3"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "addItem"}
+        },
+        {
+          "actor": {"id": "outsider", "roles": ["guest"]},
+          "command": "markTaken",
+          "input": {"itemId": 999},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "markTaken"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ]
+}

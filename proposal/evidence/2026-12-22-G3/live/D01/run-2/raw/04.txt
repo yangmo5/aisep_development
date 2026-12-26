@@ -1,0 +1,169 @@
+这是一个可直接运行的健身训练日记 HTML 文件，包含训练登记、记录列表和撤销操作。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>健身训练日记</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">健身训练日记</h1></header>
+<main class="stack">
+  <section class="stack-sm" data-aisep-command="recordWorkout">
+    <h2>登记训练</h2>
+    <div class="row">
+      <label for="action">训练动作</label>
+      <input id="action" name="action" data-aisep-input="action" type="text" placeholder="例如：深蹲">
+      <label for="calories">消耗千卡</label>
+      <input id="calories" name="calories" data-aisep-input="calories" type="text" inputmode="numeric" placeholder="例如：100">
+      <button type="button" class="primary" id="recordBtn">登记训练</button>
+    </div>
+  </section>
+
+  <p role="status" id="tip" class="notice" data-tone="info"></p>
+
+  <section class="stack-sm">
+    <div class="row-between">
+      <h2>我的正常训练记录</h2>
+      <p class="item-title">千卡合计：<span id="total">0</span></p>
+    </div>
+    <ul class="list" id="list"></ul>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const actionEl = $('action'), caloriesEl = $('calories'), tip = $('tip'), list = $('list'), totalEl = $('total');
+
+const REASON = {
+  ROLE: '无权限，请切换到有权限的身份后重试',
+  GUARD: '不满足业务规则，请核对条件后重试',
+  INVARIANT: '不满足业务规则，请核对条件后重试',
+  ENSURES: '不满足业务规则，请核对条件后重试',
+  TYPE: '输入有误，请修改后重试',
+  TARGET: '目标不可见或不存在，请刷新后重试'
+};
+
+function showTip(text, tone) {
+  tip.textContent = text;
+  tip.dataset.tone = tone || 'info';
+}
+
+async function run(action, successText) {
+  try {
+    await action();
+    showTip(successText || '已完成', 'ok');
+    await load();
+  } catch (e) {
+    const msg = REASON[e.code] || '操作失败，请重试';
+    showTip(msg + '。已保留输入。', 'danger');
+  }
+}
+
+$('recordBtn').addEventListener('click', () => {
+  const payload = { action: actionEl.value, calories: caloriesEl.value };
+  run(async () => {
+    await aisep.command('recordWorkout', payload);
+    actionEl.value = '';
+    caloriesEl.value = '';
+  }, '已登记训练');
+});
+
+async function load() {
+  let caps;
+  try {
+    caps = await aisep.caps();
+  } catch (e) {
+    showTip('无法读取权限信息，请刷新页面重试。', 'danger');
+    return;
+  }
+  const commands = caps.commands || [];
+  const recordCmd = commands.find(c => c.id === 'recordWorkout');
+  $('recordBtn').disabled = !recordCmd;
+
+  const cancelCmd = commands.find(c => c.id === 'cancelWorkout');
+
+  let rows = [];
+  const canQuery = !caps.queries || caps.queries.some(q => q.id === 'myWorkouts');
+  if (canQuery) {
+    try {
+      const res = await aisep.query('myWorkouts', {});
+      rows = res.rows || [];
+    } catch (e) {
+      showTip((REASON[e.code] || '查询失败，请重试') + '。', 'danger');
+      return;
+    }
+  }
+
+  list.replaceChildren();
+  let total = 0;
+
+  if (rows.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '暂无训练记录';
+    list.append(li);
+  }
+
+  for (const r of rows) {
+    total += Number(r.calories) || 0;
+
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'workout';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = r.action;
+
+    const kcal = document.createElement('span');
+    kcal.textContent = r.calories + ' 千卡';
+
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = r.status === 'cancelled' ? '已撤销' : '正常';
+
+    main.append(title, kcal, tag);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+    actions.dataset.aisepCommand = 'cancelWorkout';
+
+    if (cancelCmd && Array.isArray(cancelCmd.ids) && cancelCmd.ids.includes(r._id)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = '标记为已撤销';
+      btn.addEventListener('click', () => {
+        run(() => aisep.command('cancelWorkout', { workoutId: r._id }), '已标记为已撤销');
+      });
+      actions.append(btn);
+    }
+
+    li.append(main, actions);
+    list.append(li);
+  }
+
+  totalEl.textContent = String(total);
+}
+
+load();
+</script>
+</body>
+</html>
+```
+### 训练登记与记录管理的操作逻辑
+
+页面把登记、查看和撤销串成一条顺畅的流程，您可以直接在顶部录入，下方集中管理。
+
+- **登记训练**：填写训练动作和消耗千卡，点击“登记训练”按钮，提交后会自动刷新列表并清空输入框。
+- **记录列表**：每条记录显示训练动作、消耗千卡和状态标签（“正常”或“已撤销”）。列表只展示您自己的正常记录，已撤销的记录不再出现。
+- **撤销操作**：只有当前记录允许撤销时才会出现“标记为已撤销”按钮，点击后记录状态更新并自动从列表中移除。
+- **千卡合计**：页面顶部实时显示当前正常记录的消耗总和，撤销后会同步更新。
+- **状态提示**：操作成功或失败都会在提示条中显示原因，输入内容会保留，方便您修改后重试。
+---
+
+**优化建议：** 如果您希望调整千卡下限或训练动作的输入字数限制，可以修改页面中 `load()` 和 `recordBtn` 点击事件里的相关校验规则，或直接调整接口约束。

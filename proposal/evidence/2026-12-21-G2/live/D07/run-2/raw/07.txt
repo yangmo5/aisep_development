@@ -1,0 +1,582 @@
+{
+  "scenarios": [
+    {
+      "id": "S01CurrentThresholdPickup",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "奶油蛋糕", "originalPrice": 100, "pickup": "自提"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "dessert": "奶油蛋糕",
+                "originalPrice": 100,
+                "pickup": "自提",
+                "payable": 70,
+                "status": "有效"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S02CurrentBelowThresholdDelivery",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "焦糖布丁", "originalPrice": 99, "pickup": "外送"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "dessert": "焦糖布丁",
+                "originalPrice": 99,
+                "pickup": "外送",
+                "payable": 109,
+                "status": "有效"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S03CurrentAboveThresholdDelivery",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "草莓慕斯", "originalPrice": 120, "pickup": "外送"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "dessert": "草莓慕斯",
+                "originalPrice": 120,
+                "pickup": "外送",
+                "payable": 100,
+                "status": "有效"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S04LegacyRetainedWithNewOrder",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "order": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "customer2",
+            "dessert": "老订单蛋糕",
+            "originalPrice": 100,
+            "pickup": "外送",
+            "payable": 88,
+            "status": "有效",
+            "pricingRule": "legacy"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "新订单蛋糕", "originalPrice": 100, "pickup": "自提"},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "customer2", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "dessert": "老订单蛋糕",
+                "originalPrice": 100,
+                "pickup": "外送",
+                "payable": 88,
+                "status": "有效"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "dessert": "新订单蛋糕",
+                "originalPrice": 100,
+                "pickup": "自提",
+                "payable": 70,
+                "status": "有效"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S05VoidOwnOrderAndRepeat",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "巧克力蛋糕", "originalPrice": 120, "pickup": "外送"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "dessert": "巧克力蛋糕",
+                "originalPrice": 120,
+                "pickup": "外送",
+                "payable": 0,
+                "status": "已作废"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "voidOrder"}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "dessert": "巧克力蛋糕",
+                "originalPrice": 120,
+                "pickup": "外送",
+                "payable": 0,
+                "status": "已作废"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S06VoidOtherCustomerTarget",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "customer2", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "抹茶泡芙", "originalPrice": 50, "pickup": "自提"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "voidOrder"}
+        },
+        {
+          "actor": {"id": "customer2", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "dessert": "抹茶泡芙",
+                "originalPrice": 50,
+                "pickup": "自提",
+                "payable": 50,
+                "status": "有效"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S07VoidMissingTarget",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "voidOrder",
+          "input": {"orderId": 999},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "voidOrder"}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S08ManagerCannotPlace",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "manager1", "roles": ["manager"]},
+          "command": "placeOrder",
+          "input": {"dessert": "布朗尼", "originalPrice": 80, "pickup": "自提"},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "placeOrder"}
+        },
+        {
+          "actor": {"id": "manager1", "roles": ["manager"]},
+          "query": "allOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S09ManagerCannotVoid",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "提拉米苏", "originalPrice": 50, "pickup": "自提"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "manager1", "roles": ["manager"]},
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "voidOrder"}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "dessert": "提拉米苏",
+                "originalPrice": 50,
+                "pickup": "自提",
+                "payable": 50,
+                "status": "有效"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S10CustomerCannotAllOrders",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "芒果班戟", "originalPrice": 50, "pickup": "自提"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "allOrders",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "allOrders"}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "dessert": "芒果班戟",
+                "originalPrice": 50,
+                "pickup": "自提",
+                "payable": 50,
+                "status": "有效"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S11ManagerCannotMyOrders",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "红豆双皮奶", "originalPrice": 50, "pickup": "自提"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "manager1", "roles": ["manager"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "myOrders"}
+        },
+        {
+          "actor": {"id": "manager1", "roles": ["manager"]},
+          "query": "allOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "dessert": "红豆双皮奶",
+                "originalPrice": 50,
+                "pickup": "自提",
+                "payable": 50,
+                "status": "有效"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S12VisibilityOwnerBystanderManager",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "椰汁糕", "originalPrice": 50, "pickup": "自提"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "dessert": "椰汁糕",
+                "originalPrice": 50,
+                "pickup": "自提",
+                "payable": 50,
+                "status": "有效"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "customer2", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "manager1", "roles": ["manager"]},
+          "query": "allOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "dessert": "椰汁糕",
+                "originalPrice": 50,
+                "pickup": "自提",
+                "payable": 50,
+                "status": "有效"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S13EmptyDessertGuard",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "", "originalPrice": 50, "pickup": "自提"},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "placeOrder"}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S14ZeroPriceGuard",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "泡芙", "originalPrice": 0, "pickup": "自提"},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "placeOrder"}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S15PriceTypeInvalid",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "泡芙", "originalPrice": "100", "pickup": "自提"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "placeOrder"}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S16PickupEnumInvalid",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "command": "placeOrder",
+          "input": {"dessert": "蛋挞", "originalPrice": 50, "pickup": "堂食"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "placeOrder"}
+        },
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S17OldVoidedRetained",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "order": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "customer1",
+            "dessert": "旧作废订单",
+            "originalPrice": 120,
+            "pickup": "外送",
+            "payable": 0,
+            "status": "已作废",
+            "pricingRule": "legacy"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "customer1", "roles": ["customer"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "dessert": "旧作废订单",
+                "originalPrice": 120,
+                "pickup": "外送",
+                "payable": 0,
+                "status": "已作废"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S18ManagerInvalidTypePriority",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "manager1", "roles": ["manager"]},
+          "command": "placeOrder",
+          "input": {"dessert": "泡芙", "originalPrice": "100", "pickup": "自提"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "placeOrder"}
+        },
+        {
+          "actor": {"id": "manager1", "roles": ["manager"]},
+          "query": "allOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ]
+}

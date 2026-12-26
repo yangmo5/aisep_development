@@ -1,0 +1,264 @@
+{
+  "actors": {
+    "v1": {"roles": ["volunteer"]},
+    "v2": {"roles": ["volunteer"]},
+    "r1": {"roles": ["resident"]},
+    "r2": {"roles": ["resident"]}
+  },
+  "scenarios": [
+    {
+      "sources": ["s1", "s3", "s5", "s7", "s9"],
+      "steps": [
+        {
+          "actor": "v1",
+          "command": "registerFood",
+          "input": {"name": "面包"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "v1",
+          "query": "listFoods",
+          "expect": {"rows": [{"_id": 1, "name": "面包", "claimed": false}]}
+        },
+        {
+          "actor": "r1",
+          "query": "listFoods",
+          "expect": {"rows": [{"_id": 1, "name": "面包", "claimed": false}]}
+        },
+        {
+          "actor": "r1",
+          "command": "claimFood",
+          "input": {"id": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "query": "listFoods",
+          "expect": {"rows": [{"_id": 1, "name": "面包", "claimed": true}]}
+        },
+        {
+          "actor": "r2",
+          "query": "listFoods",
+          "expect": {"rows": [{"_id": 1, "name": "面包", "claimed": true}]}
+        },
+        {
+          "actor": "v1",
+          "query": "listFoods",
+          "expect": {"rows": [{"_id": 1, "name": "面包", "claimed": true}]}
+        },
+        {
+          "actor": "r2",
+          "command": "claimFood",
+          "input": {"id": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "r2",
+          "query": "listFoods",
+          "expect": {"rows": [{"_id": 1, "name": "面包", "claimed": true}]}
+        }
+      ]
+    },
+    {
+      "sources": ["s1", "s3", "s9"],
+      "steps": [
+        {
+          "actor": "v1",
+          "command": "registerFood",
+          "input": {"name": "苹果"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "v2",
+          "command": "registerFood",
+          "input": {"name": "牛奶"},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "r1",
+          "query": "listFoods",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "苹果", "claimed": false},
+              {"_id": 2, "name": "牛奶", "claimed": false}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "command": "claimFood",
+          "input": {"id": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r2",
+          "query": "listFoods",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "苹果", "claimed": true},
+              {"_id": 2, "name": "牛奶", "claimed": false}
+            ]
+          }
+        },
+        {
+          "actor": "v2",
+          "query": "listFoods",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "苹果", "claimed": true},
+              {"_id": 2, "name": "牛奶", "claimed": false}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "sources": ["s3"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "registerFood",
+          "input": {"name": "鸡蛋"},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "v1",
+          "query": "listFoods",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "sources": ["s3", "s5"],
+      "initial": {
+        "Food": [
+          {"_id": 1, "name": "面包", "claimed": false, "_createdBy": "v1"}
+        ]
+      },
+      "steps": [
+        {
+          "actor": "v1",
+          "command": "claimFood",
+          "input": {"id": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "r1",
+          "query": "listFoods",
+          "expect": {"rows": [{"_id": 1, "name": "面包", "claimed": false}]}
+        }
+      ]
+    },
+    {
+      "sources": ["s5"],
+      "initial": {
+        "Food": [
+          {"_id": 1, "name": "面包", "claimed": false, "_createdBy": "v1"}
+        ]
+      },
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "claimFood",
+          "input": {"id": 2},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "r1",
+          "query": "listFoods",
+          "expect": {"rows": [{"_id": 1, "name": "面包", "claimed": false}]}
+        }
+      ]
+    },
+    {
+      "sources": ["s1", "s5", "s7"],
+      "initial": {
+        "Food": [
+          {"_id": 1, "name": "面包", "claimed": true, "_createdBy": "v1"}
+        ]
+      },
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "claimFood",
+          "input": {"id": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "r1",
+          "query": "listFoods",
+          "expect": {"rows": [{"_id": 1, "name": "面包", "claimed": true}]}
+        }
+      ]
+    },
+    {
+      "sources": ["s3"],
+      "steps": [
+        {
+          "actor": "v1",
+          "command": "registerFood",
+          "input": {},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "v1",
+          "query": "listFoods",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "sources": ["s3"],
+      "steps": [
+        {
+          "actor": "v1",
+          "command": "registerFood",
+          "input": {"name": ""},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "v1",
+          "query": "listFoods",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "sources": ["s3"],
+      "steps": [
+        {
+          "actor": "v1",
+          "command": "registerFood",
+          "input": {"name": 7},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "v1",
+          "query": "listFoods",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "sources": ["s5"],
+      "initial": {
+        "Food": [
+          {"_id": 1, "name": "面包", "claimed": false, "_createdBy": "v1"}
+        ]
+      },
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "claimFood",
+          "input": {},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "listFoods",
+          "expect": {"rows": [{"_id": 1, "name": "面包", "claimed": false}]}
+        }
+      ]
+    }
+  ]
+}

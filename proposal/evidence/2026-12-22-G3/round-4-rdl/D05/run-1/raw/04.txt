@@ -1,0 +1,88 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>羽毛球馆场地预订</title></head><body>
+<header class="app"><h1 class="brand">羽毛球馆场地预订</h1></header>
+<main class="stack">
+<section class="stack-sm" id="bookSec" data-aisep-command="book">
+<h2>提交预订</h2>
+<div class="row">
+<label for="court">场地名称</label>
+<select id="court" name="court" data-aisep-input="court"><option value="一号场">一号场</option><option value="二号场">二号场</option></select>
+<label for="people">同行人数</label>
+<input id="people" name="people" type="number" min="1" max="4" step="1" data-aisep-input="people">
+<button type="button" class="primary" id="bookBtn">提交预订</button>
+</div>
+</section>
+<p class="notice" role="status" id="tip" style="display:none"></p>
+<section class="stack-sm">
+<h2 id="listTitle">预订记录</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" style="display:none">暂无记录</p>
+</section>
+</main>
+<script>
+(function(){
+ const $=id=>document.getElementById(id);
+ const courtSel=$('court'),peopleIn=$('people'),bookBtn=$('bookBtn'),bookSec=$('bookSec'),tip=$('tip'),list=$('list'),listTitle=$('listTitle'),emptyEl=$('empty');
+ function setTip(msg,tone){tip.textContent=msg;tip.dataset.tone=tone||'info';tip.style.display=msg?'':'none';}
+ function errText(code){
+  const rule='不满足业务规则，请核对条件后重试';
+  const m={ROLE:'无权限，请切换身份后重试',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改后重试',TARGET:'预订不可见或不存在，请刷新后重试'};
+  return m[code]||'操作失败，请重试';
+ }
+ async function run(action){
+  let err=null;
+  try{await action();}catch(e){err=e;}
+  if(err){setTip(errText(err&&err.code)+'。已保留输入。','danger');}
+  else{setTip('操作已完成。','ok');}
+  try{await load();}catch(e){setTip(errText(e&&e.code)+'。','danger');}
+ }
+ async function load(){
+  const caps=await aisep.caps();
+  const cmds=caps.commands||[],qs=(caps.queries||[]).map(q=>q.id);
+  bookSec.style.display=cmds.some(c=>c.id==='book')?'':'none';
+  const cancelCmd=cmds.find(c=>c.id==='cancelBooking')||null;
+  let rows=[],title='预订记录';
+  if(qs.includes('myBookings')){
+   const res=await aisep.query('myBookings',{});
+   rows=res.rows||[];
+   title='我的有效预订';
+  }
+  if(qs.includes('allBookings')){
+   const res=await aisep.query('allBookings',{});
+   const map=new Map(rows.map(x=>[x._id,x]));
+   for(const x of (res.rows||[])){map.set(x._id,Object.assign({},map.get(x._id)||{},x));}
+   rows=Array.from(map.values());
+   title='全部预订记录';
+  }
+  listTitle.textContent=title;
+  list.replaceChildren();
+  emptyEl.style.display=rows.length?'none':'';
+  for(const r of rows){
+   const li=document.createElement('li');
+   li.dataset.aisepEntity='booking';li.dataset.aisepId=String(r._id);
+   const main=document.createElement('div');main.className='item-main';
+   const t=document.createElement('div');t.className='item-title';
+   t.textContent=(r.court||'')+' · '+(r.people!=null?r.people+' 人':'');
+   main.append(t);
+   const st=document.createElement('span');st.className='tag';
+   st.textContent='状态：'+(r.status||'');
+   main.append(st);
+   li.append(main);
+   if(cancelCmd&&Array.isArray(cancelCmd.ids)&&cancelCmd.ids.includes(r._id)){
+    const acts=document.createElement('div');acts.className='item-actions';
+    acts.dataset.aisepCommand='cancelBooking';
+    const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='取消预订';
+    b.addEventListener('click',()=>run(()=>aisep.command('cancelBooking',{bookingId:r._id})));
+    acts.append(b);li.append(acts);
+   }
+   list.append(li);
+  }
+ }
+ bookBtn.addEventListener('click',function(){
+  const court=courtSel.value;
+  const raw=peopleIn.value.trim();
+  const people=raw===''?'':Number(raw);
+  run(async()=>{await aisep.command('book',{court:court,people:people});peopleIn.value='';});
+ });
+ load().catch(e=>setTip(errText(e&&e.code)+'。','danger'));
+})();
+</script></body></html>

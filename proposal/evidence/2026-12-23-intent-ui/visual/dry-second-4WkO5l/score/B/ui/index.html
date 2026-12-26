@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>乒乓球记分牌</title>
+<style>
+  :root{
+    --bg:#f3f1ea;
+    --surface:#fffefb;
+    --ink:#15181d;
+    --muted:#6b7280;
+    --line:#dcd8cc;
+    --primary:#14594a;
+    --accent:#c04a24;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    min-height:100vh;
+    display:flex;
+    padding:20px 16px 28px;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .app{
+    margin:auto;
+    width:100%;
+    max-width:760px;
+    display:flex;
+    flex-direction:column;
+    gap:14px;
+  }
+  #stage{
+    display:flex;
+    flex-direction:column;
+    gap:14px;
+  }
+  .bar{
+    display:flex;
+    align-items:center;
+    gap:12px;
+    flex-wrap:wrap;
+    min-height:30px;
+  }
+  .pill{
+    font-size:13px;
+    font-weight:700;
+    letter-spacing:.06em;
+    padding:5px 12px;
+    border-radius:999px;
+    border:1px solid var(--line);
+    background:var(--surface);
+    color:var(--muted);
+  }
+  .pill.playing{
+    color:var(--primary);
+    border-color:rgba(20,89,74,.35);
+    background:#e7f1ed;
+  }
+  .pill.finished{
+    color:#fff;
+    background:var(--ink);
+    border-color:var(--ink);
+  }
+  .result{
+    font-size:15px;
+    font-weight:700;
+    letter-spacing:.02em;
+  }
+  .hint{
+    font-size:13px;
+    color:var(--accent);
+  }
+  .board{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:12px;
+  }
+  .tile{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:space-between;
+    gap:6px;
+    padding:18px 12px 16px;
+    min-height:clamp(200px,44vh,300px);
+    border-radius:16px;
+    border:1px solid var(--line);
+    background:var(--surface);
+    color:inherit;
+    font:inherit;
+    cursor:pointer;
+    text-align:center;
+    transition:border-color .15s,background .15s,transform .06s;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .tile:hover:not(:disabled){
+    border-color:var(--primary);
+    background:#f7fbf9;
+  }
+  .tile:active:not(:disabled){transform:translateY(1px)}
+  .tile:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+  .tile:disabled{cursor:default}
+  .tile.locked{
+    background:#f1efe8;
+    border-style:dashed;
+    color:#5b6068;
+  }
+  .tile.win{
+    background:#fffdf7;
+    border-color:var(--ink);
+    border-style:solid;
+    box-shadow:inset 0 0 0 1px var(--ink);
+  }
+  .who{
+    font-size:13px;
+    font-weight:700;
+    letter-spacing:.18em;
+    color:var(--muted);
+  }
+  .tile.win .who{color:var(--ink)}
+  .score{
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    font-size:clamp(56px,19vw,108px);
+    line-height:1;
+    font-weight:700;
+    font-variant-numeric:tabular-nums;
+    letter-spacing:-.02em;
+  }
+  .tile.locked .score{color:#5b6068}
+  .act{
+    font-size:14px;
+    font-weight:700;
+    letter-spacing:.02em;
+    color:var(--primary);
+  }
+  .tile:disabled .act{color:var(--muted);font-weight:600}
+  .tile.win .act{color:var(--ink)}
+  .rule{
+    margin:0;
+    padding-left:10px;
+    border-left:2px solid var(--line);
+    font-size:12.5px;
+    line-height:1.65;
+    color:var(--muted);
+  }
+  .foot{
+    display:flex;
+    align-items:center;
+    gap:14px;
+    flex-wrap:wrap;
+    min-height:40px;
+  }
+  .resetWrap{display:flex;align-items:center}
+  .ghost{
+    font:inherit;
+    font-size:14px;
+    font-weight:600;
+    padding:9px 16px;
+    border-radius:10px;
+    border:1px solid var(--line);
+    background:transparent;
+    color:var(--ink);
+    cursor:pointer;
+    transition:border-color .15s,background .15s;
+  }
+  .ghost:hover:not(:disabled){border-color:var(--ink);background:#efece3}
+  .ghost:active:not(:disabled){transform:translateY(1px)}
+  .ghost:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+  .ghost:disabled{opacity:.45;cursor:default}
+  .msg{font-size:13px;color:var(--accent)}
+  @media (max-width:420px){
+    body{padding:14px 12px 20px}
+    .tile{padding:14px 8px 12px;min-height:180px}
+    .who{letter-spacing:.12em}
+  }
+</style>
+</head>
+<body>
+<main class="app" id="app">
+  <div id="stage"></div>
+  <p class="rule" data-aisep-rule>任一方先到 11 分且领先至少 2 分时结束；10 平后须领先 2 分；结束后锁定比分，清零后重开一局。</p>
+  <div class="foot" id="foot"></div>
+</main>
+<script>
+(function(){
+  var app = document.getElementById('app');
+  var stage = document.getElementById('stage');
+  var foot = document.getElementById('foot');
+
+  var caps = {commands:[], queries:[]};
+  var row = null;
+  var busy = false;
+  var lastFocus = null;
+  var errorMsg = '';
+
+  function el(tag, cls, text){
+    var n = document.createElement(tag);
+    if(cls) n.className = cls;
+    if(text != null) n.textContent = text;
+    return n;
+  }
+  function cmdList(){ return Array.isArray(caps.commands) ? caps.commands : []; }
+  function queryList(){ return Array.isArray(caps.queries) ? caps.queries : []; }
+  function cmdById(id){
+    return cmdList().find(function(c){ return c && c.id === id; }) || null;
+  }
+  function canTarget(cmd){
+    return !!cmd && Array.isArray(cmd.ids) && !!row && cmd.ids.indexOf(row._id) !== -1;
+  }
+
+  function msgFor(e){
+    var code = e && e.code ? String(e.code) : '';
+    if(code === 'ROLE') return '当前身份无权执行该操作。';
+    if(code === 'GUARD') return '局面已变化，比分已刷新，请按最新状态继续。';
+    if(code === 'INVARIANT' || code === 'ENSURES') return '本次操作不满足规则，比分已刷新。';
+    if(code === 'TYPE') return '输入无效，请重新操作。';
+    if(code === 'TARGET') return '该记录不可用，比分已刷新。';
+    return '操作失败，请重试。';
+  }
+
+  async function pull(){
+    var c = await aisep.caps();
+    caps = c || {commands:[], queries:[]};
+    var hasQuery = queryList().some(function(q){ return q && q.id === 'read_scoreboard'; });
+    if(hasQuery){
+      var res = await aisep.query('read_scoreboard', {});
+      var rows = (res && res.rows) || [];
+      row = rows.length ? rows[0] : null;
+    } else {
+      row = null;
+    }
+  }
+
+  function render(){
+    var hasRow = !!row;
+
+    if(hasRow){
+      app.setAttribute('data-aisep-entity','game');
+      app.setAttribute('data-aisep-id', String(row._id));
+    } else {
+      app.removeAttribute('data-aisep-entity');
+      app.removeAttribute('data-aisep-id');
+    }
+
+    var finished = hasRow && row.status === 'finished';
+    var playing = hasRow && row.status === 'playing';
+    var leftScore = hasRow ? row.leftScore : 0;
+    var rightScore = hasRow ? row.rightScore : 0;
+
+    stage.textContent = '';
+
+    // 状态栏
+    var bar = el('div','bar');
+    var pill = el('span','pill', hasRow ? (finished ? '已结束' : '进行中') : '未开始');
+    if(hasRow){
+      pill.classList.add(row.status === 'finished' ? 'finished' : 'playing');
+      pill.setAttribute('data-aisep-field','status');
+    } else {
+      pill.classList.add('idle');
+    }
+    bar.appendChild(pill);
+
+    if(hasRow && row.winner && row.winner !== 'none'){
+      var w = el('span','result', row.winner === 'left' ? '左方获胜' : '右方获胜');
+      w.setAttribute('data-aisep-field','winner');
+      bar.appendChild(w);
+    }
+    if(playing && leftScore >= 10 && rightScore >= 10){
+      bar.appendChild(el('span','hint','需领先 2 分结束本局'));
+    }
+    stage.appendChild(bar);
+
+    // 比分
+    var board = el('div','board');
+    ['left','right'].forEach(function(side){
+      var isLeft = side === 'left';
+      var score = isLeft ? leftScore : rightScore;
+      var cid = hasRow ? 'add_point' : 'first_point';
+      var cmd = cmdById(cid);
+      var allowed = !!cmd && (!hasRow || canTarget(cmd));
+      var isWinner = finished && row.winner === side;
+
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'tile-' + side;
+      btn.className = 'tile ' + side + (isWinner ? ' win' : (finished ? ' locked' : ''));
+      btn.setAttribute('data-aisep-command', cid);
+
+      var inp = document.createElement('input');
+      inp.type = 'hidden';
+      inp.name = 'side';
+      inp.value = side;
+      inp.setAttribute('data-aisep-input','side');
+      btn.appendChild(inp);
+
+      btn.appendChild(el('span','who', isLeft ? '左方' : '右方'));
+
+      var sc = el('span','score', String(score));
+      if(hasRow) sc.setAttribute('data-aisep-field', isLeft ? 'leftScore' : 'rightScore');
+      btn.appendChild(sc);
+
+      var actText;
+      if(finished) actText = isWinner ? '获胜' : '已锁定';
+      else if(!allowed) actText = '不可用';
+      else if(!hasRow) actText = '＋1 分开始';
+      else actText = '＋1 分';
+      btn.appendChild(el('span','act', actText));
+
+      if(!allowed || finished || busy) btn.disabled = true;
+
+      if(allowed && !finished && !busy){
+        btn.addEventListener('click', function(){
+          lastFocus = btn.id;
+          if(hasRow){
+            if(canTarget(cmdById('add_point'))) execute('add_point', {id: row._id, side: side});
+          } else {
+            execute('first_point', {side: side});
+          }
+        });
+      }
+      board.appendChild(btn);
+    });
+    stage.appendChild(board);
+
+    // 底部
+    foot.textContent = '';
+    if(hasRow){
+      var rcmd = cmdById('reset');
+      var rAllowed = canTarget(rcmd);
+      var rwrap = el('div','resetWrap');
+      rwrap.setAttribute('data-aisep-command','reset');
+
+      var rinp = document.createElement('input');
+      rinp.type = 'hidden';
+      rinp.name = 'id';
+      rinp.value = String(row._id);
+      rinp.setAttribute('data-aisep-input','id');
+      rwrap.appendChild(rinp);
+
+      var rb = document.createElement('button');
+      rb.type = 'button';
+      rb.id = 'resetBtn';
+      rb.className = 'ghost';
+      rb.textContent = '清零重开';
+      if(!rAllowed || busy) rb.disabled = true;
+      rb.addEventListener('click', function(){
+        lastFocus = 'resetBtn';
+        if(canTarget(cmdById('reset'))) execute('reset', {id: row._id});
+      });
+      rwrap.appendChild(rb);
+      foot.appendChild(rwrap);
+    }
+    if(errorMsg) foot.appendChild(el('span','msg', errorMsg));
+
+    if(lastFocus){
+      var f = document.getElementById(lastFocus);
+      if(!f || f.disabled){
+        var alt = document.getElementById('resetBtn');
+        f = (alt && !alt.disabled) ? alt : null;
+      }
+      if(f){
+        f.focus();
+        lastFocus = f.id;
+      }
+    }
+  }
+
+  async function execute(name, input){
+    var cmd = cmdById(name);
+    if(!cmd || busy) return;
+    busy = true;
+    Array.prototype.forEach.call(document.querySelectorAll('button'), function(b){ b.disabled = true; });
+
+    var err = '';
+    try {
+      await aisep.command(name, input);
+    } catch(e) {
+      err = msgFor(e);
+    }
+    try {
+      await pull();
+    } catch(e) {
+      if(!err) err = msgFor(e);
+    }
+    errorMsg = err;
+    busy = false;
+    render();
+  }
+
+  (async function init(){
+    try {
+      await pull();
+    } catch(e) {
+      errorMsg = msgFor(e);
+    }
+    render();
+  })();
+})();
+</script>
+</body>
+</html>

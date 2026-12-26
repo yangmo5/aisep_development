@@ -1,0 +1,359 @@
+{
+  "scenarios": [
+    {
+      "id": "register_then_members_view_stored",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"name": "冬衣", "box": "A1", "units": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "冬衣", "box": "A1", "units": 2, "status": "stored"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "冬衣", "box": "A1", "units": 2, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "owner_marks_removed_and_members_see_status",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"name": "收纳盒", "box": "B2", "units": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "command": "markRemoved",
+          "input": {"itemId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "收纳盒", "box": "B2", "units": 1, "status": "removed"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "收纳盒", "box": "B2", "units": 1, "status": "removed"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "other_member_cannot_mark_removed",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"name": "工具", "box": "C3", "units": 3},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "command": "markRemoved",
+          "input": {"itemId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "markRemoved"}
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "工具", "box": "C3", "units": 3, "status": "stored"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "工具", "box": "C3", "units": 3, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "removed_item_cannot_be_removed_again",
+      "sources": ["s4"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "alice",
+            "name": "旧箱子",
+            "box": "D4",
+            "units": 2,
+            "status": "removed"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "command": "markRemoved",
+          "input": {"itemId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "markRemoved"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "旧箱子", "box": "D4", "units": 2, "status": "removed"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "旧箱子", "box": "D4", "units": 2, "status": "removed"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "empty_name_rejected",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"name": "", "box": "E1", "units": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "registerItem"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "empty_box_rejected",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"name": "书籍", "box": "", "units": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "registerItem"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "zero_units_rejected",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"name": "书籍", "box": "F1", "units": 0},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "registerItem"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "units_must_be_integer_type",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"name": "书籍", "box": "F2", "units": "1"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "registerItem"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "guest_cannot_register",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "guset", "roles": ["guest"]},
+          "command": "registerItem",
+          "input": {"name": "雨伞", "box": "G1", "units": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "registerItem"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "guest_cannot_view_items",
+      "sources": ["s4"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "alice",
+            "name": "节日装饰",
+            "box": "G2",
+            "units": 4,
+            "status": "stored"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "guest1", "roles": ["guest"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "items"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "节日装饰", "box": "G2", "units": 4, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "guest_cannot_mark_removed",
+      "sources": ["s4"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "alice",
+            "name": "电池",
+            "box": "H1",
+            "units": 6,
+            "status": "stored"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "guest1", "roles": ["guest"]},
+          "command": "markRemoved",
+          "input": {"itemId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "markRemoved"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "电池", "box": "H1", "units": 6, "status": "stored"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "bob", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "电池", "box": "H1", "units": 6, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "member_cannot_mark_missing_item",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "command": "markRemoved",
+          "input": {"itemId": 999},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "markRemoved"}
+        },
+        {
+          "actor": {"id": "alice", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ]
+}

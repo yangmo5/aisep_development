@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>展位申请与审批</title></head>
+<body>
+<header class="app"><h1 class="brand">展位申请与审批</h1></header>
+<main class="stack">
+<section class="stack-sm" id="form" data-aisep-command="submit" hidden>
+  <h2>提交展位申请</h2>
+  <div class="row-between">
+    <label for="company">企业名称</label>
+    <input id="company" name="company" type="text" data-aisep-input="company" placeholder="请输入企业名称">
+  </div>
+  <div class="row-between">
+    <label for="count">展位个数</label>
+    <input id="count" name="count" type="text" inputmode="numeric" data-aisep-input="count" placeholder="请输入展位个数">
+  </div>
+  <div class="row">
+    <button type="button" class="primary" id="submitBtn">提交展位申请</button>
+  </div>
+</section>
+<p role="status" id="tip" class="notice" hidden></p>
+<h2>展位申请</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),tip=$('tip'),list=$('list'),form=$('form');
+const statusText={pending:'待审核',approved:'已批准',rejected:'已驳回'};
+const reason={ROLE:'无权限执行该操作，请切换身份后重试',GUARD:'不满足业务规则，请核对条件后重试',INVARIANT:'不满足业务规则，请核对条件后重试',ENSURES:'不满足业务规则，请核对条件后重试',TYPE:'输入有误，请修改后重试',TARGET:'目标不可见或不存在，请刷新后重试'};
+function showTip(msg,tone){tip.textContent=msg;tip.dataset.tone=tone;tip.hidden=false;}
+async function run(action,okMsg){
+  try{await action();}
+  catch(e){showTip((reason[e.code]||'操作失败，请重试')+'。已保留输入。','danger');return;}
+  try{await load();}catch(e){showTip('数据刷新失败，请稍后重试。','warn');return;}
+  showTip(okMsg,'ok');
+}
+function makeBtn(text,cmd,id){
+  const b=document.createElement('button');
+  b.type='button';b.className='compact';b.textContent=text;
+  b.addEventListener('click',()=>run(()=>aisep.command(cmd,{applicationId:id}),text+'已完成'));
+  return b;
+}
+async function load(){
+  const caps=await aisep.caps();
+  const cmds=caps.commands||[];
+  form.hidden=!cmds.some(c=>c.id==='submit');
+  const {rows}=await aisep.query('applications',{});
+  const approveCmd=cmds.find(c=>c.id==='approve'),rejectCmd=cmds.find(c=>c.id==='reject');
+  list.replaceChildren();
+  if(!rows||!rows.length){
+    const li=document.createElement('li');li.className='empty';li.textContent='暂无展位申请';list.append(li);return;
+  }
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='application';li.dataset.aisepId=String(r._id);
+    const main=document.createElement('div');main.className='item-main';
+    const title=document.createElement('div');title.className='item-title';
+    const tag=document.createElement('span');tag.className='tag';
+    tag.textContent=statusText[r.status]||String(r.status);
+    title.append(document.createTextNode(String(r.company)+' '),tag);
+    const meta=document.createElement('div');
+    meta.textContent='展位个数：'+r.count+' · 应付金额：'+r.amount+' 元';
+    main.append(title,meta);
+    li.append(main);
+    const actions=document.createElement('div');actions.className='item-actions';
+    if(approveCmd&&Array.isArray(approveCmd.ids)&&approveCmd.ids.includes(r._id))
+      actions.append(makeBtn('批准申请','approve',r._id));
+    if(rejectCmd&&Array.isArray(rejectCmd.ids)&&rejectCmd.ids.includes(r._id))
+      actions.append(makeBtn('驳回申请','reject',r._id));
+    if(actions.childElementCount)li.append(actions);
+    list.append(li);
+  }
+}
+$('submitBtn').addEventListener('click',()=>{
+  const companyInput=$('company'),countInput=$('count');
+  const raw=countInput.value.trim();
+  let count=raw;
+  if(raw!==''){const n=Number(raw);if(Number.isFinite(n))count=n;}
+  run(async()=>{
+    await aisep.command('submit',{company:companyInput.value,count});
+    companyInput.value='';countInput.value='';
+  },'展位申请已提交');
+});
+load().catch(()=>showTip('数据加载失败，请稍后刷新重试。','warn'));
+</script>
+</body></html>

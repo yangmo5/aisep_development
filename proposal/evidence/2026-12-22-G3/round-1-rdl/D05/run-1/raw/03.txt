@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>羽毛球馆场地预订登记</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">羽毛球馆场地预订登记</h1></header>
+<main class="stack">
+<section class="stack-sm" id="reserveBox">
+<div class="row">
+<div><label for="court">场地</label><select id="court" name="court"><option value="一号场">一号场</option><option value="二号场">二号场</option></select></div>
+<div><label for="partySize">同行人数</label><input id="partySize" name="partySize" type="number" min="1" max="4" step="1" inputmode="numeric"></div>
+<button type="button" class="primary" id="reserve">提交预订</button>
+</div>
+</section>
+<p role="status" id="tip"></p>
+<h2>预订记录</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const court=document.getElementById('court'),partySize=document.getElementById('partySize'),reserveBtn=document.getElementById('reserve'),reserveBox=document.getElementById('reserveBox'),tip=document.getElementById('tip'),list=document.getElementById('list');
+function message(e,keepInput){
+ const rule='不满足业务规则，请核对场地与同行人数条件';
+ const reason={ROLE:'当前身份无权限执行该操作',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请检查场地和同行人数',TARGET:'目标不可见或不存在，请刷新后重试'};
+ let text=reason[e&&e.code]||'操作失败，请重试';
+ if(keepInput){text+='。已保留输入'}else{text+='。请刷新页面重试'}
+ tip.textContent=text;
+}
+async function refresh(){
+ try{
+  const caps=await aisep.caps();
+  const commands=caps.commands||[];
+  const reserveCmd=commands.find(function(c){return c.id==='reserve'});
+  reserveBox.hidden=!reserveCmd;
+  reserveBtn.disabled=!reserveCmd;
+  const canQuery=(caps.queries||[]).some(function(q){return q.id==='bookings'});
+  if(!canQuery){list.replaceChildren();tip.textContent='当前身份无法查看预订记录';return}
+  const result=await aisep.query('bookings',{});
+  render(commands,result.rows||[]);
+ }catch(e){message(e,false)}
+}
+function render(commands,rows){
+ list.replaceChildren();
+ const cancelCmd=commands.find(function(c){return c.id==='cancel'});
+ if(!rows.length){
+  const empty=document.createElement('li');empty.className='empty';empty.textContent='暂无预订记录';list.append(empty);return;
+ }
+ rows.forEach(function(r){
+  const li=document.createElement('li');
+  li.dataset.aisepEntity='booking';li.dataset.aisepId=String(r._id);
+  const main=document.createElement('div');main.className='item-main';
+  const title=document.createElement('div');title.className='item-title';
+  title.textContent=r.court+' · 同行 '+r.partySize+' 人';
+  const tag=document.createElement('span');tag.className='tag';
+  tag.textContent=r.status==='active'?'有效':'已取消';
+  main.append(title,tag);
+  const actions=document.createElement('div');actions.className='item-actions';
+  if(cancelCmd&&Array.isArray(cancelCmd.ids)&&cancelCmd.ids.includes(r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='取消预订';
+   b.addEventListener('click',function(){run(function(){return aisep.command('cancel',{bookingId:r._id})})});
+   actions.append(b);
+  }
+  li.append(main,actions);
+  list.append(li);
+ });
+}
+async function run(action){
+ try{await action();tip.textContent='操作已完成';await refresh()}catch(e){message(e,true)}
+}
+reserveBtn.addEventListener('click',function(){
+ run(function(){return aisep.command('reserve',{court:court.value,partySize:Number(partySize.value)})});
+});
+refresh();
+</script>
+</body>
+</html>

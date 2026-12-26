@@ -1,0 +1,444 @@
+{
+  "versions": [
+    1,
+    2
+  ],
+  "previews": [
+    {
+      "layoutChanged": false,
+      "clearedRows": 0,
+      "visibility": [
+        {
+          "actor": "a",
+          "entity": "application",
+          "added": [],
+          "removed": []
+        },
+        {
+          "actor": "b",
+          "entity": "application",
+          "added": [],
+          "removed": []
+        },
+        {
+          "actor": "t",
+          "entity": "application",
+          "added": [],
+          "removed": []
+        },
+        {
+          "actor": "x",
+          "entity": "application",
+          "added": [],
+          "removed": []
+        }
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "group": "commands",
+      "id": "submitApplication",
+      "kind": "changed",
+      "before": {
+        "roles": [
+          "researcher"
+        ],
+        "input": [
+          {
+            "id": "title",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "hours",
+            "type": "integer",
+            "required": true,
+            "min": 1,
+            "max": 10
+          }
+        ],
+        "guard": [
+          "and",
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "title"
+              ]
+            ],
+            0
+          ],
+          [
+            "lte",
+            [
+              "now"
+            ],
+            "2027-06-15T12:00:00Z"
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "application",
+            "set": {
+              "title": [
+                "input",
+                "title"
+              ],
+              "hours": [
+                "input",
+                "hours"
+              ],
+              "fee": [
+                "mul",
+                [
+                  "input",
+                  "hours"
+                ],
+                150
+              ],
+              "status": "pending"
+            }
+          }
+        ],
+        "modifies": [
+          "application.title",
+          "application.hours",
+          "application.fee",
+          "application.status"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "pending"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "fee"
+            ],
+            [
+              "mul",
+              [
+                "row",
+                "hours"
+              ],
+              150
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ]
+        ]
+      },
+      "after": {
+        "roles": [
+          "researcher"
+        ],
+        "input": [
+          {
+            "id": "title",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "hours",
+            "type": "integer",
+            "required": true,
+            "min": 1,
+            "max": 10
+          }
+        ],
+        "guard": [
+          "and",
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "title"
+              ]
+            ],
+            0
+          ],
+          [
+            "lte",
+            [
+              "now"
+            ],
+            "2027-06-15T18:00:00Z"
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "application",
+            "set": {
+              "title": [
+                "input",
+                "title"
+              ],
+              "hours": [
+                "input",
+                "hours"
+              ],
+              "fee": [
+                "mul",
+                [
+                  "input",
+                  "hours"
+                ],
+                150
+              ],
+              "status": "pending"
+            }
+          }
+        ],
+        "modifies": [
+          "application.title",
+          "application.hours",
+          "application.fee",
+          "application.status"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "pending"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "fee"
+            ],
+            [
+              "mul",
+              [
+                "row",
+                "hours"
+              ],
+              150
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "group": "commands",
+      "id": "approveApplication",
+      "kind": "changed",
+      "before": {
+        "roles": [
+          "equipment_admin"
+        ],
+        "input": [
+          {
+            "id": "applicationId",
+            "type": "ref(application)",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "application",
+          "by": "applicationId"
+        },
+        "guard": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "pending"
+          ],
+          [
+            "lte",
+            [
+              "add",
+              [
+                "sum",
+                "application",
+                [
+                  "and",
+                  [
+                    "eq",
+                    [
+                      "row",
+                      "status"
+                    ],
+                    "approved"
+                  ],
+                  [
+                    "eq",
+                    [
+                      "row",
+                      "_createdBy"
+                    ],
+                    [
+                      "row",
+                      "_createdBy",
+                      1
+                    ]
+                  ]
+                ],
+                [
+                  "row",
+                  "fee"
+                ]
+              ],
+              [
+                "row",
+                "fee"
+              ]
+            ],
+            1200
+          ]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "application",
+            "set": {
+              "status": "approved"
+            }
+          }
+        ],
+        "modifies": [
+          "application.status"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "approved"
+          ]
+        ]
+      },
+      "after": {
+        "roles": [
+          "equipment_admin"
+        ],
+        "input": [
+          {
+            "id": "applicationId",
+            "type": "ref(application)",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "application",
+          "by": "applicationId"
+        },
+        "guard": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "pending"
+          ],
+          [
+            "lte",
+            [
+              "add",
+              [
+                "sum",
+                "application",
+                [
+                  "and",
+                  [
+                    "eq",
+                    [
+                      "row",
+                      "status"
+                    ],
+                    "approved"
+                  ],
+                  [
+                    "eq",
+                    [
+                      "row",
+                      "_createdBy"
+                    ],
+                    [
+                      "row",
+                      "_createdBy",
+                      1
+                    ]
+                  ]
+                ],
+                [
+                  "row",
+                  "fee"
+                ]
+              ],
+              [
+                "row",
+                "fee"
+              ]
+            ],
+            1500
+          ]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "application",
+            "set": {
+              "status": "approved"
+            }
+          }
+        ],
+        "modifies": [
+          "application.status"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "approved"
+          ]
+        ]
+      }
+    }
+  ]
+}

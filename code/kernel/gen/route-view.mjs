@@ -10,7 +10,7 @@ function styles(html) {
   if (typeof html !== 'string') return [];
   const head = /^\s*(?:<!doctype\s+html\s*>\s*)?<html(?:\s+[^<>]*?)?>\s*<head\s*>/iu.exec(html);
   if (!head) return [];
-  const tags = /\s+|<!--[\s\S]*?-->|<(style|script|title)\b((?:[^"'<>]|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/\1\s*>|<meta\b(?:[^"'<>]|"[^"]*"|'[^']*')*>|<\/head\s*>/diyu;
+  const tags = /\s+|<!--[\s\S]*?-->|<(style|script|title)\b((?:[^"'<>]|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/\1\s*>|<(?:meta|link|base)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>|<\/head\s*>/diyu;
   const result = [];
   tags.lastIndex = head[0].length;
   for (let match; (match = tags.exec(html));) {
@@ -28,9 +28,9 @@ export function styleContext(html) {
   return blocks.length && blocks.join('').length <= 9000 ? blocks : undefined;
 }
 
-const colorProperty = /^(?:--(?:primary|accent|ink|surface|bg|line|muted)|(?:background|border|outline|text-decoration)-color|background|color|fill|stroke)$/u;
+const colorProperty = /^(?:--(?:aisep-accent|primary|accent|ink|surface|bg|line|muted)|(?:background|border|outline|text-decoration)-color|background|color|fill|stroke)$/u;
 const spacing = /^(?:(?:margin|padding)(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|(?:column-|row-)?gap|letter-spacing|border-radius|font-size)$/u;
-const color = /^#(?:[\da-f]{3}|[\da-f]{6})$/iu;
+const color = /^(?:#(?:[\da-f]{3}|[\da-f]{6})|var\(--[a-z-][a-z\d-]*\)|transparent)$/iu;
 const length = /^(?:0|(?:\d{1,2}(?:\.\d{1,2})?|\.\d{1,2})(?:px|rem|em))$/u;
 const weight = /^(?:[1-9]00|normal|bold)$/u;
 const border = /^(\S+\s+(?:solid|dashed|dotted|double|groove|ridge|inset|outset)\s+)(#\w+|var\(--[a-z-][a-z\d-]*\))$/u;
@@ -49,7 +49,7 @@ function rules({ css, start }) {
   for (const token of css.matchAll(tokens)) {
     const [part] = token;
     if (part === '(' || part === '[') nesting++;
-    if (part === ')' || part === ']') nesting--;
+    if (part === ')' || part === ']') nesting = Math.max(0, nesting - 1);
     if (nesting || !['{','}',';'].includes(part)) continue;
     const end = token.index + (part === ';' ? 1 : 0);
     const text = css.slice(from,end);

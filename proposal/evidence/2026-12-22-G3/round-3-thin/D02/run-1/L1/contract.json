@@ -1,0 +1,410 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "member",
+    "outsider"
+  ],
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮我做个家庭储物箱物品清单工具，家里人往里记东西、取走时标一下。"
+    },
+    {
+      "id": "s2",
+      "text": "所有家庭成员都能登记物品，填写物品名称、箱号和件数（正整数，物品名称和箱号不能为空），初始状态为存放中。家里所有成员都能看到全部物品记录（含存放中和已取走），但只有登记这件物品的本人才能把存放中的物品标为已取走（已取走的不能重复标记）。未授权的外人不能查看也不能操作。"
+    },
+    {
+      "id": "s3",
+      "text": "改成家里任何成员都能把存放中的物品标为已取走了，已取走的还是不能重复标，已有物品保持当前状态。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "item",
+      "fields": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "boxNo",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "quantity",
+          "type": "integer",
+          "required": true,
+          "min": 1
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "required": true,
+          "values": [
+            "stored",
+            "taken"
+          ]
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "addItem",
+      "roles": [
+        "member"
+      ],
+      "input": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "boxNo",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "quantity",
+          "type": "integer",
+          "required": true,
+          "min": 1
+        }
+      ],
+      "guard": [
+        "and",
+        [
+          "and",
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "name"
+              ]
+            ],
+            0
+          ],
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "boxNo"
+              ]
+            ],
+            0
+          ]
+        ],
+        [
+          "gte",
+          [
+            "input",
+            "quantity"
+          ],
+          1
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "item",
+          "set": {
+            "name": [
+              "input",
+              "name"
+            ],
+            "boxNo": [
+              "input",
+              "boxNo"
+            ],
+            "quantity": [
+              "input",
+              "quantity"
+            ],
+            "status": "stored"
+          }
+        }
+      ],
+      "modifies": [
+        "item.name",
+        "item.boxNo",
+        "item.quantity",
+        "item.status"
+      ],
+      "ensures": [
+        [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "stored"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ]
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3"
+      ]
+    },
+    {
+      "id": "markTaken",
+      "roles": [
+        "member"
+      ],
+      "input": [
+        {
+          "id": "itemId",
+          "type": "ref(item)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "item",
+        "by": "itemId"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "stored"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "item",
+          "set": {
+            "status": "taken"
+          }
+        }
+      ],
+      "modifies": [
+        "item.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "taken"
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "allItems",
+      "roles": [
+        "member"
+      ],
+      "entity": "item",
+      "where": true,
+      "fields": [
+        "_id",
+        "name",
+        "boxNo",
+        "quantity",
+        "status"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ],
+      "input": [],
+      "sources": [
+        "s1",
+        "s2",
+        "s3"
+      ]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "familyFlow",
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "addItem",
+          "input": {
+            "name": "冬被",
+            "boxNo": "A-01",
+            "quantity": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "addItem",
+          "input": {
+            "name": "工具箱",
+            "boxNo": "B-02",
+            "quantity": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "markTaken",
+          "input": {
+            "itemId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "markTaken",
+          "input": {
+            "itemId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "markTaken"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "markTaken",
+          "input": {
+            "itemId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "markTaken"
+          }
+        },
+        {
+          "actor": {
+            "id": "x",
+            "roles": [
+              "outsider"
+            ]
+          },
+          "command": "markTaken",
+          "input": {
+            "itemId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "markTaken"
+          }
+        },
+        {
+          "actor": {
+            "id": "x",
+            "roles": [
+              "outsider"
+            ]
+          },
+          "query": "allItems",
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "allItems"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "allItems",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "冬被",
+                "boxNo": "A-01",
+                "quantity": 2,
+                "status": "taken"
+              },
+              {
+                "_id": 2,
+                "name": "工具箱",
+                "boxNo": "B-02",
+                "quantity": 1,
+                "status": "stored"
+              }
+            ]
+          }
+        }
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3"
+      ]
+    }
+  ],
+  "gaps": []
+}

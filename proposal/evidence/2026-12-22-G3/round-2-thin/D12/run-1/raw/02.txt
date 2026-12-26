@@ -1,0 +1,285 @@
+{
+  "roles": ["researcher", "equipment_admin"],
+  "entities": {
+    "application": {
+      "fields": {
+        "title": {"type": "text", "required": true},
+        "hours": {"type": "integer", "required": true, "min": 1, "max": 10},
+        "fee": {"type": "integer", "required": true},
+        "status": {
+          "type": "enum",
+          "values": ["pending", "approved", "returned"],
+          "default": "pending"
+        }
+      }
+    }
+  },
+  "commands": {
+    "submitApplication": {
+      "roles": ["researcher"],
+      "input": {
+        "title": {"type": "text", "required": true},
+        "hours": {"type": "integer", "required": true, "min": 1, "max": 10}
+      },
+      "guard": "input.title.length > 0 && now <= '2027-06-15T12:00:00Z'",
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "application",
+          "set": {
+            "title": "input.title",
+            "hours": "input.hours",
+            "fee": "input.hours * 150",
+            "status": "'pending'"
+          }
+        }
+      ],
+      "modifies": [
+        "application.title",
+        "application.hours",
+        "application.fee",
+        "application.status"
+      ],
+      "ensures": [
+        "row.status === 'pending'",
+        "row.fee === row.hours * 150",
+        "row._createdBy === actor.id"
+      ]
+    },
+    "approveApplication": {
+      "roles": ["equipment_admin"],
+      "input": {
+        "applicationId": {"type": "ref(application)", "required": true},
+        "applicantId": {"type": "text", "required": true}
+      },
+      "target": {"entity": "application", "by": "applicationId"},
+      "guard": "row.status === 'pending' && input.applicantId === row._createdBy && rows.application.filter(r => r._createdBy === input.applicantId && r.status === 'approved').reduce((n, r) => n + r.fee, 0) + row.fee <= 1200",
+      "effects": [
+        {
+          "op": "update",
+          "entity": "application",
+          "set": {"status": "'approved'"}
+        }
+      ],
+      "modifies": ["application.status"],
+      "ensures": [
+        "row.status === 'approved'",
+        "rows.application.filter(r => r._createdBy === input.applicantId && r.status === 'approved').reduce((n, r) => n + r.fee, 0) <= 1200"
+      ]
+    },
+    "returnApplication": {
+      "roles": ["equipment_admin"],
+      "input": {
+        "applicationId": {"type": "ref(application)", "required": true}
+      },
+      "target": {"entity": "application", "by": "applicationId"},
+      "guard": "row.status === 'pending'",
+      "effects": [
+        {
+          "op": "update",
+          "entity": "application",
+          "set": {"status": "'returned'"}
+        }
+      ],
+      "modifies": ["application.status"],
+      "ensures": ["row.status === 'returned'"]
+    }
+  },
+  "queries": {
+    "myApplications": {
+      "roles": ["researcher"],
+      "entity": "application",
+      "where": "row._createdBy === actor.id",
+      "fields": ["_id", "title", "hours", "fee", "status", "_createdBy"],
+      "order": [{"field": "_id", "direction": "asc"}]
+    },
+    "allApplications": {
+      "roles": ["equipment_admin"],
+      "entity": "application",
+      "where": "true",
+      "fields": ["_id", "title", "hours", "fee", "status", "_createdBy"],
+      "order": [{"field": "_id", "direction": "asc"}]
+    }
+  },
+  "invariants": {},
+  "scenarios": {
+    "approvalBudget": {
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submitApplication",
+          "input": {"title": "高温老化试验", "hours": 8},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submitApplication",
+          "input": {"title": "补充试验", "hours": 1},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "admin", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "ok"}
+        },
+        {
+          "actor": {"id": "admin", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 2, "applicantId": "r1"},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approveApplication"
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "title": "高温老化试验",
+                "hours": 8,
+                "fee": 1200,
+                "status": "approved",
+                "_createdBy": "r1"
+              },
+              {
+                "_id": 2,
+                "title": "补充试验",
+                "hours": 1,
+                "fee": 150,
+                "status": "pending",
+                "_createdBy": "r1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "admin", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "title": "高温老化试验",
+                "hours": 8,
+                "fee": 1200,
+                "status": "approved",
+                "_createdBy": "r1"
+              },
+              {
+                "_id": 2,
+                "title": "补充试验",
+                "hours": 1,
+                "fee": 150,
+                "status": "pending",
+                "_createdBy": "r1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "rolesAndReturn": {
+      "steps": [
+        {
+          "actor": {"id": "admin", "roles": ["equipment_admin"]},
+          "command": "submitApplication",
+          "input": {"title": "越权申请", "hours": 2},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitApplication"
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approveApplication"
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submitApplication",
+          "input": {"title": "恒温存储试验", "hours": 3},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "admin", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 1, "applicantId": "r2"},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approveApplication"
+          }
+        },
+        {
+          "actor": {"id": "admin", "roles": ["equipment_admin"]},
+          "command": "returnApplication",
+          "input": {"applicationId": 1},
+          "expect": {"status": "ok"}
+        },
+        {
+          "actor": {"id": "admin", "roles": ["equipment_admin"]},
+          "command": "approveApplication",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approveApplication"
+          }
+        },
+        {
+          "actor": {"id": "r2", "roles": ["researcher"]},
+          "query": "myApplications",
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "title": "恒温存储试验",
+                "hours": 3,
+                "fee": 450,
+                "status": "returned",
+                "_createdBy": "r1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "admin", "roles": ["equipment_admin"]},
+          "query": "allApplications",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "title": "恒温存储试验",
+                "hours": 3,
+                "fee": 450,
+                "status": "returned",
+                "_createdBy": "r1"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "gaps": []
+}

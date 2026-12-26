@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>园区晚餐预订登记</title>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">园区晚餐预订登记</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm" id="bookForm" data-aisep-command="book">
+    <div class="row-between">
+      <h2>提交预订</h2>
+    </div>
+    <div class="stack-sm">
+      <label for="planName">套餐名称</label>
+      <input id="planName" name="planName" type="text" data-aisep-input="planName" autocomplete="off">
+    </div>
+    <div class="stack-sm">
+      <label for="servings">份数</label>
+      <input id="servings" name="servings" type="number" min="1" max="2" step="1" data-aisep-input="servings" autocomplete="off">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="bookBtn">提交预订</button>
+    </div>
+  </section>
+
+  <p class="notice" id="tip" role="status" data-tone="info">请填写套餐名称与份数后提交预订。</p>
+
+  <section class="stack-sm">
+    <h2>订餐单</h2>
+    <ul class="list" id="list"></ul>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const form = $('bookForm'), plan = $('planName'), servings = $('servings'), tip = $('tip'), list = $('list');
+let cmds = [];
+
+function say(text, tone) {
+  tip.textContent = text;
+  tip.dataset.tone = tone || 'info';
+}
+
+async function run(action) {
+  try {
+    await action();
+    say('操作已完成。', 'ok');
+  } catch (e) {
+    const rule = '不满足业务规则，请核对条件';
+    const reason = {
+      ROLE: '无权限，请切换身份',
+      GUARD: rule,
+      INVARIANT: rule,
+      ENSURES: rule,
+      TYPE: '输入有误，请修改',
+      TARGET: '目标不可见或不存在，请刷新'
+    };
+    say((reason[e && e.code] || '操作失败，请重试') + '。已保留输入。', 'warn');
+    return;
+  }
+  await load();
+}
+
+async function load() {
+  let caps;
+  try {
+    caps = await aisep.caps();
+  } catch (e) {
+    say('无法获取页面权限，请刷新后重试。', 'danger');
+    return;
+  }
+  cmds = caps.commands || [];
+  const qids = (caps.queries || []).map(q => q.id);
+  const map = new Map();
+
+  try {
+    if (qids.includes('myOrders')) {
+      const { rows } = await aisep.query('myOrders', {});
+      rows.forEach(r => map.set(String(r._id), r));
+    }
+    if (qids.includes('allOrders')) {
+      const { rows } = await aisep.query('allOrders', {});
+      rows.forEach(r => map.set(String(r._id), r));
+    }
+  } catch (e) {
+    say('查询订餐单失败，请刷新后重试。', 'danger');
+    return;
+  }
+
+  const bookCmd = cmds.find(c => c.id === 'book');
+  const cancelCmd = cmds.find(c => c.id === 'cancel');
+  form.hidden = !bookCmd;
+
+  list.replaceChildren();
+  const rows = Array.from(map.values());
+  if (!rows.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '暂无订餐单。';
+    list.append(li);
+    return;
+  }
+
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'mealOrder';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = r.planName == null ? '' : String(r.planName);
+
+    const sv = document.createElement('span');
+    sv.textContent = String(r.servings == null ? '' : r.servings) + ' 份';
+
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = r.status == null ? '' : String(r.status);
+
+    main.append(title, sv, tag);
+    li.append(main);
+
+    if (cancelCmd && Array.isArray(cancelCmd.ids) && cancelCmd.ids.includes(r._id)) {
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+      actions.dataset.aisepCommand = 'cancel';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = '取消预订';
+      btn.addEventListener('click', () => run(() => aisep.command('cancel', { orderId: r._id })));
+
+      actions.append(btn);
+      li.append(actions);
+    }
+
+    list.append(li);
+  }
+}
+
+$('bookBtn').addEventListener('click', () => run(async () => {
+  const raw = servings.value;
+  const n = raw.trim() === '' ? NaN : Number(raw);
+  const payload = {
+    planName: plan.value,
+    servings: Number.isFinite(n) ? n : raw
+  };
+  await aisep.command('book', payload);
+  plan.value = '';
+  servings.value = '';
+}));
+
+load();
+</script>
+</body>
+</html>

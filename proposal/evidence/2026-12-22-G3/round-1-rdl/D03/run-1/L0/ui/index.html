@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>零星采购审批</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">零星采购审批</h1></header>
+<main class="stack">
+<section class="stack-sm" id="submitSec">
+<h2>提交采购申请</h2>
+<label for="itemName">物品名称</label>
+<input id="itemName" name="itemName">
+<label for="budget">预算金额（元）</label>
+<input id="budget" name="budget" type="number" inputmode="numeric">
+<div class="row"><button type="button" class="primary" id="submitBtn">提交</button></div>
+</section>
+<p role="status" id="tip" class="notice" data-tone="info"></p>
+<h2>采购申请</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>暂无申请</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),name=$('itemName'),budget=$('budget'),tip=$('tip'),list=$('list'),empty=$('empty'),submitBtn=$('submitBtn');
+const LABEL={pending:'待审批',approved:'已批准',rejected:'已退回'};
+const ERR={ROLE:'无权限，请核对当前操作身份',GUARD:'不满足业务规则，请核对申请条件',INVARIANT:'不满足业务规则，请核对申请条件',ENSURES:'不满足业务规则，请核对申请条件',TYPE:'输入有误，请修改后重试',TARGET:'目标不可见或不存在，请刷新后重试'};
+function say(msg,tone){tip.textContent=msg;tip.dataset.tone=tone||'info'}
+function reason(e){return ERR[e&&e.code]||'操作失败，请重试'}
+async function run(action){
+ try{await action();say('已完成','ok')}catch(e){say(reason(e)+'。已保留输入','danger');return}
+ name.value='';budget.value='';load();
+}
+submitBtn.addEventListener('click',()=>run(()=>aisep.command('submit',{itemName:name.value,budget:Number(budget.value)})));
+async function load(){
+ let caps,rows;
+ try{
+  caps=await aisep.caps();
+  const q=(caps.queries||[]).some(x=>x.id==='purchaseRequests');
+  if(!q){list.replaceChildren();empty.hidden=false;submitBtn.disabled=true;return}
+  ({rows}=await aisep.query('purchaseRequests',{}));
+ }catch(e){say(reason(e)+'。请稍后刷新重试','danger');return}
+ const cmds=caps.commands||[];
+ const canSubmit=cmds.some(c=>c.id==='submit');
+ submitBtn.disabled=!canSubmit;$('submitSec').hidden=!canSubmit;
+ const approve=cmds.find(c=>c.id==='approve'),reject=cmds.find(c=>c.id==='reject');
+ list.replaceChildren();
+ for(const r of rows||[]){
+  const li=document.createElement('li');li.dataset.aisepEntity='purchaseRequest';li.dataset.aisepId=String(r._id);
+  const main=document.createElement('div');main.className='item-main';
+  const t=document.createElement('span');t.className='item-title';t.textContent=r.itemName;
+  const b=document.createElement('span');b.textContent=r.budget+' 元';
+  const st=document.createElement('span');st.className='tag';st.textContent=LABEL[r.status]||r.status;
+  main.append(t,b,st);li.append(main);
+  const act=document.createElement('div');act.className='item-actions';
+  if(approve&&Array.isArray(approve.ids)&&approve.ids.includes(r._id)){
+   const a=document.createElement('button');a.type='button';a.className='compact';a.textContent='批准';
+   a.addEventListener('click',()=>run(()=>aisep.command('approve',{requestId:r._id})));act.append(a);
+  }
+  if(reject&&Array.isArray(reject.ids)&&reject.ids.includes(r._id)){
+   const b2=document.createElement('button');b2.type='button';b2.className='compact';b2.textContent='退回';
+   b2.addEventListener('click',()=>run(()=>aisep.command('reject',{requestId:r._id})));act.append(b2);
+  }
+  if(act.children.length)li.append(act);
+  list.append(li);
+ }
+ empty.hidden=!!(rows&&rows.length);
+}
+load();
+</script>
+</body>
+</html>

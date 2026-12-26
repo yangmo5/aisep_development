@@ -1,6 +1,6 @@
 import {decisionReference,validDecisionReference,supportedScoringChoice} from '../knowledge/practices.mjs';
 import {recognizedCommitment} from '../knowledge/decision-commitments.mjs';
-import {canonicalHash} from '../requirements/identity.mjs';
+import {canonicalHash} from './canonical-hash.mjs';
 // Preserve the exact wording + order a user saw. The assistant decides which
 // open decisions to ask about, without inferring acceptance from a default.
 export function questionGroup(kind,prefix,choices){

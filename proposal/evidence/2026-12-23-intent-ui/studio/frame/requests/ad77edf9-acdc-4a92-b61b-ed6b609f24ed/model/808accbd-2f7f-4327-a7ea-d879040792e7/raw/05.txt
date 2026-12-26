@@ -1,0 +1,274 @@
+这是可直接运行的HTML文档，帮您快速计算画框四条边的总用料米数。
+```html
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>画框用料计算</title>
+<style>
+:root{
+  --primary:#8a5a33;
+  --accent:#8a5a33;
+  --ink:#1c1c1a;
+  --muted:#6c6a64;
+  --bg:#f4f2ee;
+  --surface:#ffffff;
+  --line:#e2ded6;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg);
+  color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:15px;line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:720px;margin:0 auto;padding:18px 14px 40px;display:flex;flex-direction:column;gap:14px}
+h1{font-size:17px;font-weight:600;margin:0;letter-spacing:.01em}
+.panel,.result{background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.panel{padding:16px 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px 10px}
+.field{min-width:0}
+.field label{display:block;font-size:13px;color:var(--muted);margin-bottom:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.field input{
+  width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:8px;
+  font-family:inherit;font-size:18px;font-weight:600;color:var(--ink);background:#fff;
+  font-variant-numeric:tabular-nums;letter-spacing:.01em;
+}
+.field input:focus{outline:2px solid var(--primary);outline-offset:-1px;border-color:var(--primary)}
+.field input::placeholder{color:#b9b4a9;font-weight:400}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.action{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin-top:14px}
+button.primary{
+  font-family:inherit;font-size:15px;font-weight:600;color:#fff;background:var(--primary);
+  border:0;border-radius:8px;padding:0 20px;min-height:44px;cursor:pointer;
+  transition:background .15s ease;
+}
+button.primary:hover:not(:disabled){background:#75492a}
+button.primary:focus-visible{outline:2px solid #2b2b28;outline-offset:2px}
+button.primary:disabled{background:#cfc8bd;cursor:not-allowed}
+.rule{margin:0;font-size:12.5px;color:var(--muted);flex:1 1 210px}
+#msg{margin:12px 0 0;padding:9px 11px;border-radius:8px;font-size:13.5px;border:1px solid var(--line);background:#f7f6f3;color:var(--ink)}
+#msg[data-tone="danger"]{background:#fdecea;border-color:#f2c6c0;color:#93271d}
+#msg[data-tone="ok"]{background:#ecf6f0;border-color:#c3e3d3;color:#1d6446}
+#msg[data-tone="info"]{background:#f1f0ec;border-color:var(--line);color:var(--ink)}
+.result{padding:16px 14px 15px}
+.rlabel{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px;color:var(--muted)}
+.stamp{font-size:12px;color:#a09b91;white-space:nowrap}
+.big{
+  display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:6px;
+  font-variant-numeric:tabular-nums;
+  font-size:clamp(44px,11vw,82px);font-weight:700;line-height:1.08;letter-spacing:-.02em;
+}
+.big .unit{font-size:17px;font-weight:500;color:var(--muted);letter-spacing:0}
+.big.dash{color:#cbc6bc}
+.detail{margin:10px 0 0;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.detail b{color:var(--ink);font-weight:600}
+.empty-note{margin:8px 0 0;font-size:13.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>画框用料计算</h1>
+
+  <section class="panel" data-aisep-command="calculate">
+    <div class="grid">
+      <div class="field">
+        <label for="w">内框宽（厘米）</label>
+        <input id="w" name="widthCm" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="如 42" data-aisep-input="widthCm">
+      </div>
+      <div class="field">
+        <label for="h">内框高（厘米）</label>
+        <input id="h" name="heightCm" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="如 60" data-aisep-input="heightCm">
+      </div>
+      <div class="field">
+        <label for="n">框数</label>
+        <input id="n" name="frameCount" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="如 3" data-aisep-input="frameCount">
+      </div>
+    </div>
+    <div class="action">
+      <button type="button" class="primary" id="calcBtn">计算总用料</button>
+      <p class="rule" data-aisep-rule>四条边总长 = 2 ×（宽 + 高）× 框数，换算成米，不含损耗。</p>
+    </div>
+    <p id="msg" hidden role="status"></p>
+  </section>
+
+  <section class="result" aria-live="polite">
+    <div class="rlabel">
+      <span>总用料（米）</span>
+      <span class="stamp" id="stamp"></span>
+    </div>
+    <div id="hasRes" hidden>
+      <div class="big"><span id="fTotalMeters" data-aisep-field="totalMeters"></span><span class="unit">米</span></div>
+      <p class="detail">
+        内框宽 <b id="fWidth" data-aisep-field="widthCm"></b> 厘米 ·
+        内框高 <b id="fHeight" data-aisep-field="heightCm"></b> 厘米 ·
+        框数 <b id="fCount" data-aisep-field="frameCount"></b> ·
+        总用料 <b id="fTotalCm" data-aisep-field="totalCm"></b> 厘米
+      </p>
+    </div>
+    <div id="noRes">
+      <div class="big dash">—</div>
+      <p class="empty-note" id="noResNote">填写内框宽、高和框数后点击计算，总米数显示在这里。</p>
+    </div>
+  </section>
+</main>
+
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var btn = $('calcBtn'), msg = $('msg');
+  var caps = { commands: [], queries: [] };
+  var busy = false;
+
+  function showMsg(text, tone){
+    msg.textContent = text;
+    msg.dataset.tone = tone;
+    msg.hidden = false;
+  }
+  function clearMsg(){ msg.hidden = true; msg.textContent = ''; }
+
+  function errText(e){
+    var c = e && e.code;
+    if(c === 'ROLE') return '当前身份无权执行计算，请使用画框师傅身份。';
+    if(c === 'GUARD' || c === 'INVARIANT' || c === 'ENSURES') return '被业务规则拒绝：内框宽、内框高和框数都需为不小于 1 的整数，修改后再计算。';
+    if(c === 'TYPE') return '输入有误：内框宽、内框高和框数请填写整数。';
+    if(c === 'TARGET') return '目标记录不可见或不存在，请刷新后重试。';
+    return '计算未完成，请稍后重试。';
+  }
+
+  function renderEmpty(note){
+    var host = $('hasRes');
+    host.hidden = true;
+    host.removeAttribute('data-aisep-entity');
+    host.removeAttribute('data-aisep-id');
+    $('noRes').hidden = false;
+    $('stamp').textContent = '';
+    if(note) $('noResNote').textContent = note;
+  }
+
+  function renderRow(row){
+    var host = $('hasRes');
+    host.hidden = false;
+    $('noRes').hidden = true;
+    host.setAttribute('data-aisep-entity', 'calc');
+    host.setAttribute('data-aisep-id', row._id);
+    var raw = row.totalMeters == null ? '' : String(row.totalMeters).trim();
+    var num = Number(raw);
+    $('fTotalMeters').textContent = (raw !== '' && isFinite(num)) ? num.toFixed(2) : (raw || '—');
+    $('fWidth').textContent = row.widthCm == null ? '—' : String(row.widthCm);
+    $('fHeight').textContent = row.heightCm == null ? '—' : String(row.heightCm);
+    $('fCount').textContent = row.frameCount == null ? '—' : String(row.frameCount);
+    $('fTotalCm').textContent = row.totalCm == null ? '—' : String(row.totalCm);
+    $('stamp').textContent = '最近一次计算';
+  }
+
+  async function refresh(){
+    var q = (caps.queries || []).find(function(x){ return x.id === 'latestResult'; });
+    if(!q){ renderEmpty('当前身份无法查看计算结果。'); return; }
+    try{
+      var res = await aisep.query('latestResult', {});
+      var rows = (res && res.rows) || [];
+      if(rows.length) renderRow(rows[0]);
+      else renderEmpty('填写内框宽、高和框数后点击计算，总米数显示在这里。');
+    }catch(e){
+      renderEmpty('暂时无法读取计算结果，请稍后重试。');
+    }
+  }
+
+  function focusField(k){
+    if(k === 'widthCm') $('w').focus();
+    else if(k === 'heightCm') $('h').focus();
+    else $('n').focus();
+  }
+
+  async function submit(){
+    if(busy) return;
+    var cmd = (caps.commands || []).find(function(c){ return c.id === 'calculate'; });
+    if(!cmd) return;
+    var raw = { widthCm: $('w').value.trim(), heightCm: $('h').value.trim(), frameCount: $('n').value.trim() };
+    var keys = ['widthCm','heightCm','frameCount'];
+    var input = {};
+    for(var i = 0; i < keys.length; i++){
+      var k = keys[i];
+      if(!/^-?\d+$/.test(raw[k])){
+        clearMsg();
+        showMsg('输入有误：内框宽、内框高和框数请填写整数。', 'danger');
+        focusField(k);
+        return;
+      }
+      input[k] = parseInt(raw[k], 10);
+    }
+    busy = true;
+    btn.disabled = true;
+    clearMsg();
+    try{
+      await aisep.command('calculate', input);
+      try{ caps = await aisep.caps(); }catch(_e){}
+      var hadRow = false;
+      var q = (caps.queries || []).find(function(x){ return x.id === 'latestResult'; });
+      if(q){
+        try{
+          var res = await aisep.query('latestResult', {});
+          var rows = (res && res.rows) || [];
+          if(rows.length){ renderRow(rows[0]); hadRow = true; }
+          else renderEmpty('计算已提交，但当前未查询到结果记录。');
+        }catch(_e2){
+          if($('hasRes').hidden) renderEmpty('计算已提交，结果暂时无法读取，请稍后刷新。');
+        }
+      }
+      if(!hadRow) showMsg('已提交计算。', 'ok');
+    }catch(e){
+      showMsg(errText(e), 'danger');
+      if(e && (e.code === 'GUARD' || e.code === 'INVARIANT' || e.code === 'ENSURES')){
+        if(input.widthCm < 1) focusField('widthCm');
+        else if(input.heightCm < 1) focusField('heightCm');
+        else if(input.frameCount < 1) focusField('frameCount');
+      }
+    }finally{
+      busy = false;
+      var c2 = (caps.commands || []).find(function(c){ return c.id === 'calculate'; });
+      btn.disabled = !c2;
+    }
+  }
+
+  async function init(){
+    try{
+      caps = await aisep.caps();
+    }catch(e){
+      caps = { commands: [], queries: [] };
+      showMsg('无法连接服务，请稍后重试。', 'danger');
+    }
+    if(!caps || !Array.isArray(caps.commands)) caps = { commands: [], queries: (caps && caps.queries) || [] };
+    if(!Array.isArray(caps.queries)) caps.queries = [];
+    var cmd = caps.commands.find(function(c){ return c.id === 'calculate'; });
+    btn.disabled = !cmd;
+    if(!cmd) showMsg('当前身份暂无可用的计算操作。', 'info');
+    btn.addEventListener('click', submit);
+    ['w','h','n'].forEach(function(id){
+      $(id).addEventListener('keydown', function(ev){
+        if(ev.key === 'Enter' && !btn.disabled){ ev.preventDefault(); btn.click(); }
+      });
+    });
+    await refresh();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
+```
+### 画框用料计算器：填写与反馈解析
+
+整个页面围绕三个输入框和结果展示展开，操作路径很直接。
+
+- **输入区域**：内框宽、高和框数各占一格，自动带上数字输入校验。
+- **计算反馈**：点击“计算总用料”按钮后，页面会立即更新下方总米数，并保留两位小数。宽、高或框数任一不足1时，会在输入框附近提示规则拒绝的原因。
+- **结果展示**：大号等宽数字突出总用料米数，同时附带换算后的总厘米数和最近一次计算记录，方便核对。
+---
+
+**优化建议：**页面中的计算按钮和输入框未预置任何记录，打开后直接填写即可；如需调整规则，可查看脚本中“calculate”命令的调用逻辑。

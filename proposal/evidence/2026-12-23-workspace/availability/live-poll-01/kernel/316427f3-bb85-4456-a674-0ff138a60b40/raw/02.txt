@@ -1,0 +1,603 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["member"],
+    "entities": [
+      {
+        "id": "activity",
+        "fields": [
+          {"id": "title", "type": "text", "required": true}
+        ]
+      },
+      {
+        "id": "slot",
+        "fields": [
+          {"id": "activity", "type": "ref(activity)", "required": true},
+          {"id": "date", "type": "text", "required": true},
+          {"id": "startTime", "type": "text", "required": true},
+          {"id": "endTime", "type": "text", "required": true},
+          {"id": "weight", "type": "integer", "required": true, "min": 1}
+        ]
+      },
+      {
+        "id": "ballot",
+        "fields": [
+          {"id": "activity", "type": "ref(activity)", "required": true},
+          {"id": "mask", "type": "integer", "required": true}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "createActivity",
+        "sources": ["s1", "s2"],
+        "roles": ["member"],
+        "input": [
+          {"id": "title", "type": "text", "required": true}
+        ],
+        "guard": ["gt", ["len", ["input", "title"]], 0],
+        "effects": [
+          {"op": "insert", "entity": "activity", "set": {"title": ["input", "title"]}}
+        ],
+        "modifies": ["activity.title"],
+        "ensures": [["eq", ["row", "title"], ["input", "title"]]]
+      },
+      {
+        "id": "addSlot",
+        "sources": ["s1", "s2"],
+        "roles": ["member"],
+        "target": {"entity": "activity", "by": "activity"},
+        "input": [
+          {"id": "activity", "type": "integer", "required": true},
+          {"id": "date", "type": "text", "required": true},
+          {"id": "startTime", "type": "text", "required": true},
+          {"id": "endTime", "type": "text", "required": true}
+        ],
+        "guard": [
+          "and",
+          ["eq", ["row", "_createdBy"], ["actor.id"]],
+          ["eq", ["count", "ballot", ["eq", ["row", "activity"], ["input", "activity"]]], 0],
+          ["gt", ["len", ["input", "date"]], 0],
+          ["gt", ["len", ["input", "startTime"]], 0],
+          ["gt", ["len", ["input", "endTime"]], 0]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "slot",
+            "set": {
+              "activity": ["input", "activity"],
+              "date": ["input", "date"],
+              "startTime": ["input", "startTime"],
+              "endTime": ["input", "endTime"],
+              "weight": [
+                "add",
+                1,
+                ["sum", "slot", ["eq", ["row", "activity"], ["input", "activity"]], ["row", "weight"]]
+              ]
+            }
+          }
+        ],
+        "modifies": ["slot.activity", "slot.date", "slot.startTime", "slot.endTime", "slot.weight"],
+        "ensures": [
+          [
+            "exists",
+            "slot",
+            [
+              "and",
+              ["eq", ["row", "activity"], ["input", "activity"]],
+              ["eq", ["row", "date"], ["input", "date"]],
+              ["eq", ["row", "startTime"], ["input", "startTime"]],
+              ["eq", ["row", "endTime"], ["input", "endTime"]]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "submitBallot",
+        "sources": ["s1", "s2", "s3"],
+        "roles": ["member"],
+        "target": {"entity": "activity", "by": "activity"},
+        "input": [
+          {"id": "activity", "type": "integer", "required": true},
+          {"id": "mask", "type": "integer", "required": true}
+        ],
+        "guard": [
+          "and",
+          ["gt", ["count", "slot", ["eq", ["row", "activity"], ["input", "activity"]]], 0],
+          ["gt", ["input", "mask"], 0],
+          [
+            "lte",
+            ["input", "mask"],
+            ["sum", "slot", ["eq", ["row", "activity"], ["input", "activity"]], ["row", "weight"]]
+          ],
+          [
+            "eq",
+            [
+              "count",
+              "ballot",
+              [
+                "and",
+                ["eq", ["row", "activity"], ["input", "activity"]],
+                ["eq", ["row", "_createdBy"], ["actor.id"]]
+              ]
+            ],
+            0
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "ballot",
+            "set": {
+              "activity": ["input", "activity"],
+              "mask": ["input", "mask"]
+            }
+          }
+        ],
+        "modifies": ["ballot.activity", "ballot.mask"],
+        "ensures": [
+          [
+            "exists",
+            "ballot",
+            [
+              "and",
+              ["eq", ["row", "activity"], ["input", "activity"]],
+              ["eq", ["row", "_createdBy"], ["actor.id"]],
+              ["eq", ["row", "mask"], ["input", "mask"]]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "resubmitBallot",
+        "sources": ["s1", "s2", "s3"],
+        "roles": ["member"],
+        "target": {"entity": "ballot", "by": "ballot"},
+        "input": [
+          {"id": "ballot", "type": "integer", "required": true},
+          {"id": "mask", "type": "integer", "required": true}
+        ],
+        "guard": [
+          "and",
+          ["eq", ["row", "_createdBy"], ["actor.id"]],
+          ["gt", ["input", "mask"], 0],
+          [
+            "lte",
+            ["input", "mask"],
+            [
+              "sum",
+              "slot",
+              ["eq", ["row", "activity"], ["row", "activity", 1]],
+              ["row", "weight"]
+            ]
+          ]
+        ],
+        "effects": [
+          {"op": "update", "entity": "ballot", "set": {"mask": ["input", "mask"]}}
+        ],
+        "modifies": ["ballot.mask"],
+        "ensures": [["eq", ["row", "mask"], ["input", "mask"]]]
+      }
+    ],
+    "queries": [
+      {
+        "id": "activities",
+        "sources": ["s1", "s3"],
+        "roles": ["member"],
+        "entity": "activity",
+        "where": true,
+        "fields": ["_id", "title"]
+      },
+      {
+        "id": "slots",
+        "sources": ["s1", "s3"],
+        "roles": ["member"],
+        "entity": "slot",
+        "input": [
+          {"id": "activity", "type": "integer", "required": true, "min": 1}
+        ],
+        "where": ["eq", ["row", "activity"], ["input", "activity"]],
+        "fields": ["_id", "activity", "date", "startTime", "endTime", "weight"],
+        "order": [{"field": "_id", "direction": "asc"}]
+      },
+      {
+        "id": "myBallot",
+        "sources": ["s2", "s3"],
+        "roles": ["member"],
+        "entity": "ballot",
+        "input": [
+          {"id": "activity", "type": "integer", "required": true, "min": 1}
+        ],
+        "where": [
+          "and",
+          ["eq", ["row", "activity"], ["input", "activity"]],
+          ["eq", ["row", "_createdBy"], ["actor.id"]]
+        ],
+        "fields": ["_id", "activity", "mask"],
+        "order": [{"field": "_id", "direction": "asc"}]
+      },
+      {
+        "id": "slotAttendees",
+        "sources": ["s1", "s3"],
+        "roles": ["member"],
+        "entity": "ballot",
+        "input": [
+          {"id": "activity", "type": "integer", "required": true, "min": 1},
+          {"id": "weight", "type": "integer", "required": true, "min": 1}
+        ],
+        "where": [
+          "and",
+          ["eq", ["row", "activity"], ["input", "activity"]],
+          [
+            "eq",
+            [
+              "mod",
+              [
+                "div",
+                [
+                  "sub",
+                  ["row", "mask"],
+                  ["mod", ["row", "mask"], ["input", "weight"]]
+                ],
+                ["input", "weight"]
+              ],
+              2
+            ],
+            1
+          ]
+        ],
+        "fields": ["activity"]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "oneBallotPerMember",
+        "sources": ["s2"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "ballot",
+            [
+              "and",
+              ["eq", ["row", "activity"], ["row", "activity", 1]],
+              ["eq", ["row", "_createdBy"], ["row", "_createdBy", 1]],
+              ["ne", ["row", "_id"], ["row", "_id", 1]]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "uniqueSlotWeight",
+        "sources": ["s2"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "slot",
+            [
+              "and",
+              ["eq", ["row", "activity"], ["row", "activity", 1]],
+              ["eq", ["row", "weight"], ["row", "weight", 1]],
+              ["ne", ["row", "_id"], ["row", "_id", 1]]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "positiveMasks",
+        "sources": ["s2"],
+        "check": ["not", ["exists", "ballot", ["lte", ["row", "mask"], 0]]]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "firstUseResubmitAndCounts",
+        "sources": ["s1", "s2", "s3"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "command": "createActivity",
+            "input": {"title": "周末支教"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "query": "activities",
+            "expect": {"status": "ok", "rows": [{"_id": 1, "title": "周末支教"}]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "command": "addSlot",
+            "input": {"activity": 1, "date": "2025-05-10", "startTime": "09:00", "endTime": "11:00"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "command": "addSlot",
+            "input": {"activity": 1, "date": "2025-05-11", "startTime": "09:00", "endTime": "11:00"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "query": "slots",
+            "input": {"activity": 1},
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "activity": 1, "date": "2025-05-10", "startTime": "09:00", "endTime": "11:00", "weight": 1},
+                {"_id": 2, "activity": 1, "date": "2025-05-11", "startTime": "09:00", "endTime": "11:00", "weight": 2}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "query": "slotAttendees",
+            "input": {"activity": 1, "weight": 1},
+            "expect": {"status": "ok", "rows": []}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["member"]},
+            "command": "submitBallot",
+            "input": {"activity": 1, "mask": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "command": "submitBallot",
+            "input": {"activity": 1, "mask": 3},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "query": "myBallot",
+            "input": {"activity": 1},
+            "expect": {"status": "ok", "rows": [{"_id": 2, "activity": 1, "mask": 3}]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "query": "slotAttendees",
+            "input": {"activity": 1, "weight": 1},
+            "expect": {"status": "ok", "rows": [{"activity": 1}, {"activity": 1}]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "query": "slotAttendees",
+            "input": {"activity": 1, "weight": 2},
+            "expect": {"status": "ok", "rows": [{"activity": 1}]}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["member"]},
+            "query": "myBallot",
+            "input": {"activity": 1},
+            "expect": {"status": "ok", "rows": [{"_id": 1, "activity": 1, "mask": 1}]}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["member"]},
+            "command": "resubmitBallot",
+            "input": {"ballot": 1, "mask": 2},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["member"]},
+            "query": "myBallot",
+            "input": {"activity": 1},
+            "expect": {"status": "ok", "rows": [{"_id": 1, "activity": 1, "mask": 2}]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "query": "slotAttendees",
+            "input": {"activity": 1, "weight": 1},
+            "expect": {"status": "ok", "rows": [{"activity": 1}]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "query": "slotAttendees",
+            "input": {"activity": 1, "weight": 2},
+            "expect": {"status": "ok", "rows": [{"activity": 1}, {"activity": 1}]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "command": "addSlot",
+            "input": {"activity": 1, "date": "2025-05-12", "startTime": "09:00", "endTime": "11:00"},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "addSlot"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "command": "resubmitBallot",
+            "input": {"ballot": 1, "mask": 3},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "resubmitBallot"}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["member"]},
+            "query": "myBallot",
+            "input": {"activity": 1},
+            "expect": {"status": "ok", "rows": [{"_id": 1, "activity": 1, "mask": 2}]}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["member"]},
+            "command": "resubmitBallot",
+            "input": {"ballot": 1, "mask": 4},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "resubmitBallot"}
+          }
+        ]
+      },
+      {
+        "id": "creatorAddsSlotAndNewSelection",
+        "sources": ["s1", "s2", "s3"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "command": "createActivity",
+            "input": {"title": "周会"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["member"]},
+            "command": "addSlot",
+            "input": {"activity": 1, "date": "2025-06-01", "startTime": "19:00", "endTime": "20:00"},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "addSlot"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "command": "addSlot",
+            "input": {"activity": 1, "date": "2025-06-01", "startTime": "19:00", "endTime": "20:00"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "query": "slots",
+            "input": {"activity": 1},
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "activity": 1, "date": "2025-06-01", "startTime": "19:00", "endTime": "20:00", "weight": 1}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u2", "roles": ["member"]},
+            "command": "submitBallot",
+            "input": {"activity": 1, "mask": "1"},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitBallot"}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["member"]},
+            "command": "submitBallot",
+            "input": {"activity": 1, "mask": 2},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitBallot"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "query": "slotAttendees",
+            "input": {"activity": 1, "weight": 1},
+            "expect": {"status": "ok", "rows": []}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["member"]},
+            "command": "submitBallot",
+            "input": {"activity": 1, "mask": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "query": "slotAttendees",
+            "input": {"activity": 1, "weight": 1},
+            "expect": {"status": "ok", "rows": [{"activity": 1}]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "command": "addSlot",
+            "input": {"activity": 1, "date": "2025-06-02", "startTime": "19:00", "endTime": "20:00"},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "addSlot"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "command": "createActivity",
+            "input": {"title": "新一次时间选择"},
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["member"]},
+            "command": "addSlot",
+            "input": {"activity": 2, "date": "2025-06-08", "startTime": "10:00", "endTime": "12:00"},
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["member"]},
+            "query": "slots",
+            "input": {"activity": 2},
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 2, "activity": 2, "date": "2025-06-08", "startTime": "10:00", "endTime": "12:00", "weight": 1}
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {"id": "s1", "text": "我想给社团做个选时间的小工具，每个人可以勾好几个空档，一眼看出哪个时间最多人能来。"},
+      {"id": "s2", "text": "用当前登录的社团成员身份区分本人，同名成员仍分别计数，不需要另建名单或填写姓名。可以随时修改，重新提交覆盖本人原选择，每个空档仍最多计 1 人。首个有效提交后候选空档固定，确需调整就新建一次时间选择。"},
+      {"id": "s3", "text": "发起人和已登录成员提交前后都能看每个活动各空档的人数以及领先和并列。本人选择仅本人可读，刷新后在所选活动读回本人选择。"}
+    ]
+  },
+  "labels": {
+    "roles": {"member": "社团成员"},
+    "entities": {"activity": "时间选择", "slot": "候选空档", "ballot": "本人选择"},
+    "commands": {
+      "createActivity": "新建时间选择",
+      "addSlot": "添加候选空档",
+      "submitBallot": "提交选择",
+      "resubmitBallot": "修改选择"
+    },
+    "queries": {
+      "activities": "时间选择列表",
+      "slots": "候选空档",
+      "myBallot": "本人选择",
+      "slotAttendees": "各档人数"
+    },
+    "fields": {
+      "activity.title": "名称",
+      "slot.activity": "所属时间选择",
+      "slot.date": "日期",
+      "slot.startTime": "开始时间",
+      "slot.endTime": "结束时间",
+      "slot.weight": "空档位",
+      "ballot.activity": "所属时间选择",
+      "ballot.mask": "所勾空档"
+    },
+    "inputs": {
+      "createActivity.title": "名称",
+      "addSlot.activity": "时间选择",
+      "addSlot.date": "日期",
+      "addSlot.startTime": "开始时间",
+      "addSlot.endTime": "结束时间",
+      "submitBallot.activity": "时间选择",
+      "submitBallot.mask": "所勾空档",
+      "resubmitBallot.ballot": "本人选择",
+      "resubmitBallot.mask": "所勾空档"
+    }
+  },
+  "design": {
+    "goal": "让社团成员在同一个时间选择里勾选多个空档，并一眼看出各档人数和并列领先。",
+    "tasks": [
+      {
+        "role": "member",
+        "task": "新建时间选择并添加候选空档",
+        "commands": ["createActivity", "addSlot"],
+        "queries": ["activities", "slots"]
+      },
+      {
+        "role": "member",
+        "task": "勾选多个空档并随时覆盖自己的选择",
+        "commands": ["submitBallot", "resubmitBallot"],
+        "queries": ["slots", "myBallot"]
+      },
+      {
+        "role": "member",
+        "task": "查看每个空档人数、领先和并列",
+        "commands": [],
+        "queries": ["activities", "slots", "slotAttendees"]
+      }
+    ],
+    "flow": [
+      {"role": "member", "step": "新建一次时间选择", "command": "createActivity"},
+      {"role": "member", "step": "添加候选日期与起止时间", "command": "addSlot"},
+      {"role": "member", "step": "勾选一个或多个空档并提交", "command": "submitBallot"},
+      {"role": "member", "step": "重新勾选并覆盖本人原选择", "command": "resubmitBallot"},
+      {"role": "member", "step": "查看各空档人数并识别领先与并列", "query": "slotAttendees"}
+    ],
+    "layout": "顶部是时间选择名称；其下按日期纵向排列候选空档，每张卡直接显示日期、起止时间和人数。本人勾选区和提交按钮固定在名称下方，每张卡同时可见勾选框、人数和最高标记。",
+    "visual": "中等密度，日期与人数为主要阅读点；最高及并列空档使用同等人数的醒目标记，0人不强调。修改选择后人数在原位更新，本人勾选状态与公开人数分层显示。",
+    "direction": {
+      "focus": "每个空档的日期、起止时间、人数和最高标记",
+      "action": "勾选多个空档后提交或覆盖本人选择",
+      "result": "人数原位更新，并列最高同时突出",
+      "tone": "清晰、轻快、便于扫视"
+    }
+  }
+}

@@ -1,10 +1,10 @@
-import { create } from './model.mjs'
+import { createProject } from './studio-helpers.mjs'
 import { limitProjectTitle } from '../../agent-v1/ui/shared/project-title.js'
 
 export const root = '/api/projects'
 export const base = (id) => `${root}/${encodeURIComponent(id)}/requirement-space`
 export async function api(path, { method = 'GET', body, signal } = {}) {
-  const fail = (code) => Object.assign(new Error(code), { code })
+  const fail = (code, extra) => Object.assign(new Error(code), { code, ...extra })
   if (!/^https?:$/.test(location.protocol)) throw fail('OFFLINE')
   const response = await fetch(path, {
     method,
@@ -17,33 +17,42 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   })
   if (!response.headers.get('content-type')?.includes('application/json')) throw fail('OFFLINE')
   const result = await response.json()
-  if (!response.ok) throw fail(result.error || 'UNAVAILABLE')
+  if (!response.ok) throw fail(result.error || 'UNAVAILABLE', result.recovery ? { recovery: result.recovery } : undefined)
   return result
 }
 export function kernelProject(text = '') {
-  return { ...create(), backend: 'kernel', drafts: text ? { start: { text } } : {} }
+  return createProject(text)
+}
+export function isUntouchedDraft(project) {
+  if (!project || project.remoteId || project.inFlight || project.title) return false
+  const drafts = project.drafts && typeof project.drafts === 'object' ? Object.values(project.drafts) : []
+  return !drafts.some(
+    (entry) =>
+      String(entry?.text || '').trim() ||
+      (entry?.answers && Object.keys(entry.answers).length > 0),
+  )
 }
 // The browser owns navigation and unsent drafts. Never cache a working contract,
 // trial records or an iframe session as another copy of the project.
 export function mergeProjects(state, remote, options = {}) {
   const hasProjectLink = Object.hasOwn(options, 'projectId') && options.projectId !== undefined
   const projectId = options.projectId
-  const byId = new Map(
-    (Array.isArray(remote) ? remote : [])
-      .filter((r) => r.trialBackend === 'kernel')
-      .map((r) => [r.id, r]),
-  )
-  const projects = state.projects.map((p) => {
-    const row = byId.get(p.remoteId)
-    if (!row) return p
-    byId.delete(row.id)
-    return { ...p, title: row.title, updatedAt: row.updatedAt }
-  })
+  const remoteList = Array.isArray(remote) ? remote.filter((r) => r.trialBackend === 'kernel' && !r.archived) : null
+  const byId = new Map((remoteList || []).map((r) => [r.id, r]))
+  const projects = state.projects
+    .filter((p) => !p.remoteId || !remoteList || byId.has(p.remoteId))
+    .map((p) => {
+      const row = byId.get(p.remoteId)
+      if (!row) return p
+      byId.delete(row.id)
+      return { ...p, title: row.title, ...(row.titleSource && { titleSource: row.titleSource }), updatedAt: row.updatedAt }
+    })
   const found = [...byId.values()].map((row) => ({
     ...kernelProject(),
     id: row.id,
     remoteId: row.id,
     title: row.title,
+    ...(row.titleSource && { titleSource: row.titleSource }),
     updatedAt: row.updatedAt,
   }))
   const merged = [
@@ -58,17 +67,28 @@ export function mergeProjects(state, remote, options = {}) {
     (p) =>
       p.id === state.current &&
       p.welcome &&
-      !p.remoteId &&
-      !p.inFlight &&
-      !p.title &&
-      !p.drafts.start?.text,
+      isUntouchedDraft(p),
   )
   const auto = !hasProjectLink && fresh && found.length
+  const nextProjects = merged.filter((p) => !auto || p.id !== fresh.id)
+  const fallbackList = nextProjects.length ? nextProjects : [kernelProject()]
+  const currentExists = fallbackList.some((p) => p.id === state.current)
   return {
     ...state,
-    current: linked?.id || (auto ? found[0].id : state.current),
-    projects: merged.filter((p) => !auto || p.id !== fresh.id),
+    current: linked?.id || (auto ? found[0].id : currentExists ? state.current : fallbackList[0].id),
+    projects: fallbackList,
   }
+}
+export async function archiveRemote(id, archived) {
+  return api(`${root}/${encodeURIComponent(id)}/archive`, {
+    method: 'PUT',
+    body: { archived: Boolean(archived) },
+  })
+}
+export async function deleteRemote(id) {
+  return api(`${root}/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
 }
 export async function createRemote(p, text) {
   const { project } = await api(root, {
@@ -85,7 +105,12 @@ export async function readProject(id, signal) {
     api(path + '/conversation', { signal }),
   ])
   if (!kernel?.session || !Array.isArray(log.turns)) throw new Error('WRONG_BACKEND')
-  return { kernel, turns: log.turns, title: log.prototypeTitle }
+  return {
+    kernel,
+    turns: log.turns,
+    title: log.projectTitle || log.prototypeTitle,
+    ...(log.titleSource && { titleSource: log.titleSource }),
+  }
 }
 export function currentCard(turns, kernel) {
   // An unimplemented answer leaves the original card open for revision.
@@ -104,16 +129,20 @@ export function workingRequest(body, kernel) {
 
 export function finishSubmission(project, flight, turn, error) {
   if (project.inFlight?.requestId !== flight.requestId) return project
-  const succeeded = turn && turn.status !== 'blocked'
+  const succeeded = turn && turn.status !== 'blocked' && !error
+  const blockedCode = turn?.requestId === flight.requestId && turn.status === 'blocked'
+    ? turn.result?.unimplemented?.code
+    : null
+  const blockedError = blockedCode && isGenerationFailure(blockedCode) ? blockedCode : null
   const draft = { ...project.drafts[flight.owner] }
   if (succeeded && flight.answers) delete draft.answers
   // Older tabs left the submitted text in the editor while waiting for a reply.
   if (succeeded && !flight.detached && draft.text === flight.text) delete draft.text
-  if (!succeeded && draft.text === undefined && flight.text !== undefined) draft.text = flight.text
+  if (!succeeded && !draft.text?.trim() && flight.text !== undefined) draft.text = flight.text
   return {
     ...project,
     inFlight: null,
-    error,
+    error: error ?? blockedError,
     failed: succeeded ? null : flight,
     sync: flight.requestId,
     drafts: { ...project.drafts, [flight.owner]: draft },
@@ -131,7 +160,17 @@ export function assignOpeningDraft(project, actor) {
     [actor]: { ...draft, text: [draft.text, text].filter(Boolean).join('\n\n') },
   } }
 }
+export function isQuestionOptional(question) {
+  return question?.optional === true || question?.required === false
+}
+
 export function answerBody(card, answers) {
+  const entries = []
+  for (const q of card.questions) {
+    const text = answers[q.id]?.trim()
+    if (isQuestionOptional(q) && !text) continue
+    entries.push({ questionId: q.id, text })
+  }
   return {
     ...(card.previewRequestId && { previewRequestId: card.previewRequestId }),
     ...(card.hash
@@ -141,8 +180,29 @@ export function answerBody(card, answers) {
           feedbackRequestId: card.requestId,
           questionnaireHash: card.questionnaireHash,
         }),
-    answers: card.questions.map((q) => ({ questionId: q.id, text: answers[q.id]?.trim() })),
+    answers: entries,
   }
+}
+
+export function failedCardAnswers(card, failed, owner) {
+  if (!card?.requestId || card.confirmedByRequestId || !Array.isArray(card.questions) ||
+      !failed || failed.owner !== owner || failed.previewRequestId !== card.previewRequestId ||
+      !Array.isArray(failed.answers) || !failed.answers.length || failed.answers.length > card.questions.length) return
+  const sameCard = card.hash
+    ? failed.intakeRequestId === card.requestId && failed.intakeHash === card.hash
+    : card.questionnaireHash && failed.feedbackRequestId === card.requestId && failed.questionnaireHash === card.questionnaireHash
+  if (!sameCard) return
+  const indexById = new Map(card.questions.map((question, index) => [question.id, index]))
+  const answered = new Set()
+  let lastIndex = -1
+  for (const answer of failed.answers) {
+    const index = indexById.get(answer?.questionId)
+    if (index === undefined || index <= lastIndex || typeof answer.text !== 'string' || !answer.text.trim()) return
+    lastIndex = index
+    answered.add(answer.questionId)
+  }
+  if (card.questions.some((question) => !isQuestionOptional(question) && !answered.has(question.id))) return
+  return failed.answers
 }
 export function blockedChange(kernel, turns) {
   if (Array.isArray(kernel?.unimplemented)) return kernel.unimplemented.length > 0
@@ -155,6 +215,20 @@ export function blockedChange(kernel, turns) {
     turns.findLastIndex((turn) => turn.requestId === kernel.current.request)
   )
 }
+
+const generationFailures = new Set([
+  'UNVERIFIED_CHANGE',
+  'CONTRACT_INVALID',
+  'BUSINESS_REGRESSION',
+  'EXPECTATION_INVALID',
+  'EXPECTATION_MISMATCH',
+  'OUTPUT_TRUNCATED',
+  'TURN_INVALID',
+  'MODEL_RESPONSE_EMPTY',
+  'GAPS',
+])
+export const isGenerationFailure = (code) => generationFailures.has(code)
+
 export function issue(code, t) {
   const messages = {
     OFFLINE: [
@@ -185,17 +259,41 @@ export function issue(code, t) {
       '请先在本机配置模型。',
       'Set up the local model first.',
     ],
+    UNVERIFIED_CHANGE: [
+      '独立核对未能确认这次改动符合预期。',
+      'The independent check couldn’t confirm the change worked as expected.',
+    ],
     CONTRACT_INVALID: [
       '生成的业务规则未通过检查。',
       'The generated business rules didn’t pass checks.',
+    ],
+    BUSINESS_REGRESSION: [
+      '这次改稿影响了原有业务行为，未通过保持检查。',
+      'The proposed change regressed existing behavior and didn’t pass preservation checks.',
     ],
     EXPECTATION_INVALID: [
       'AISEP 没能为独立检查生成可用的样例。',
       'AISEP couldn’t prepare valid examples for the independent check.',
     ],
+    EXPECTATION_MISMATCH: [
+      '独立检查发现业务结果与预期不一致。',
+      'Independent checks found a mismatch between expected and observed results.',
+    ],
     OUTPUT_TRUNCATED: [
       '这次生成达到长度上限，没能返回完整结果。',
       'The generated response hit its length limit and was cut off.',
+    ],
+    TURN_INVALID: [
+      '本轮生成的回复格式未通过校验。',
+      'The generated turn response didn’t pass format checks.',
+    ],
+    MODEL_RESPONSE_EMPTY: [
+      '模型没有返回有效内容，请稍后重试。',
+      'The model returned an empty response. Try again shortly.',
+    ],
+    GAPS: [
+      '部分要求暂未落实到本地业务规则中。',
+      'Some requested requirements could not be implemented in the local rules yet.',
     ],
     VIEW_INTERRUPTED: ['原型页面生成中断。', 'Page generation stopped.'],
     UI_INVALID: ['原型页面未通过检查。', 'Page checks failed.'],
@@ -204,6 +302,7 @@ export function issue(code, t) {
       'This page can no longer be resumed. Submitting again will recheck the rules.',
     ],
     MODEL_ERROR: ['模型请求中断。', 'The model request stopped.'],
+    CANCELLED: ['已暂停等待。你可以稍后重新发送或刷新查看进度。', 'Stopped waiting. You can resend or reload to check progress.'],
     INTERRUPTED: ['未收到完整结果。', 'No complete response was received.'],
     TRANSLATION_FAILED: ['翻译未完成，已保留原文。', 'Translation failed. Original text kept.'],
     'project-title-too-long': ['项目名称最多 32 个字。', 'Use at most 32 characters.'],

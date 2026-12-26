@@ -1,0 +1,296 @@
+{
+  "actors": {
+    "a": {"roles": ["user"]},
+    "b": {"roles": ["user"]}
+  },
+  "scenarios": [
+    {
+      "id": "log_normal_visibility",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "logSession",
+          "input": {"action": "深蹲", "calories": 30},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a",
+          "query": "mySessions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "action": "深蹲", "calories": 30, "status": "normal"}
+            ]
+          }
+        },
+        {
+          "actor": "b",
+          "query": "mySessions",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "calories_below_new_min",
+      "sources": ["s2"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "logSession",
+          "input": {"action": "深蹲", "calories": 29},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a",
+          "query": "mySessions",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "empty_action_rejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "logSession",
+          "input": {"action": "", "calories": 30},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a",
+          "query": "mySessions",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "log_input_type_errors",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "logSession",
+          "input": {"calories": 30},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "a",
+          "query": "mySessions",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a",
+          "command": "logSession",
+          "input": {"action": "深蹲"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "a",
+          "query": "mySessions",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a",
+          "command": "logSession",
+          "input": {"action": "深蹲", "calories": "30"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "a",
+          "query": "mySessions",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a",
+          "command": "logSession",
+          "input": {"action": 123, "calories": 30},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "a",
+          "query": "mySessions",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "old_low_calorie_record_kept",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "session": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "a",
+            "action": "拉伸",
+            "calories": 20,
+            "status": "normal"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": "a",
+          "query": "mySessions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "action": "拉伸", "calories": 20, "status": "normal"}
+            ]
+          }
+        },
+        {
+          "actor": "b",
+          "query": "mySessions",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "cancel_and_cannot_repeat",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "logSession",
+          "input": {"action": "跑步", "calories": 40},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a",
+          "command": "cancelSession",
+          "input": {"sessionId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a",
+          "query": "mySessions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "action": "跑步", "calories": 40, "status": "cancelled"}
+            ]
+          }
+        },
+        {
+          "actor": "b",
+          "query": "mySessions",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a",
+          "command": "cancelSession",
+          "input": {"sessionId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a",
+          "query": "mySessions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "action": "跑步", "calories": 40, "status": "cancelled"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "other_cannot_cancel",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "logSession",
+          "input": {"action": "游泳", "calories": 50},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "b",
+          "query": "mySessions",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "b",
+          "command": "cancelSession",
+          "input": {"sessionId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "a",
+          "query": "mySessions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "action": "游泳", "calories": 50, "status": "normal"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "separate_users_lists_and_targets",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "logSession",
+          "input": {"action": "深蹲", "calories": 30},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "b",
+          "command": "logSession",
+          "input": {"action": "骑行", "calories": 30},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a",
+          "query": "mySessions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "action": "深蹲", "calories": 30, "status": "normal"}
+            ]
+          }
+        },
+        {
+          "actor": "b",
+          "query": "mySessions",
+          "expect": {
+            "rows": [
+              {"_id": 2, "action": "骑行", "calories": 30, "status": "normal"}
+            ]
+          }
+        },
+        {
+          "actor": "a",
+          "command": "cancelSession",
+          "input": {"sessionId": 2},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "b",
+          "query": "mySessions",
+          "expect": {
+            "rows": [
+              {"_id": 2, "action": "骑行", "calories": 30, "status": "normal"}
+            ]
+          }
+        },
+        {
+          "actor": "b",
+          "command": "cancelSession",
+          "input": {"sessionId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "a",
+          "query": "mySessions",
+          "expect": {
+            "rows": [
+              {"_id": 1, "action": "深蹲", "calories": 30, "status": "normal"}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,213 @@
+这是一份办公室耗材库存与申领登记工具的HTML代码，包含耗材入库登记、申领提交和申领单退回三个操作区域，并实时显示入库批次与申领单列表。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>耗材库存与申领</title>
+<style>
+  .forms { display: grid; gap: 1rem; }
+  .forms label { display: block; }
+  .list .item-main { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+  .list .item-actions { margin-left: auto; }
+  .list li { display: flex; align-items: center; gap: .75rem; }
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">耗材库存与申领</h1></header>
+<main class="stack">
+  <p role="status" class="notice" id="tip" data-tone="info">正在加载…</p>
+
+  <div class="forms">
+    <section class="stack-sm" id="inboundSec" data-aisep-command="registerInbound" hidden>
+      <h2>登记入库</h2>
+      <label for="inboundName">耗材名称</label>
+      <input id="inboundName" name="name" type="text" data-aisep-input="name">
+      <label for="inboundBoxes">入库盒数</label>
+      <div class="row">
+        <input id="inboundBoxes" name="boxes" type="number" min="1" step="1" data-aisep-input="boxes">
+        <button type="button" class="primary" id="btnInbound">登记入库</button>
+      </div>
+    </section>
+
+    <section class="stack-sm" id="requestSec" data-aisep-command="submitRequest" hidden>
+      <h2>提交申领</h2>
+      <label for="requestName">耗材名称</label>
+      <input id="requestName" name="name" type="text" data-aisep-input="name">
+      <label for="requestBoxes">申领盒数</label>
+      <div class="row">
+        <input id="requestBoxes" name="boxes" type="number" min="1" step="1" data-aisep-input="boxes">
+        <button type="button" class="primary" id="btnRequest">提交申领</button>
+      </div>
+    </section>
+  </div>
+
+  <section class="stack-sm">
+    <h2>入库批次</h2>
+    <ul class="list" id="inboundList"></ul>
+    <p class="empty" id="inboundEmpty" hidden>暂无入库批次</p>
+  </section>
+
+  <section class="stack-sm">
+    <h2>申领单</h2>
+    <ul class="list" id="requestList"></ul>
+    <p class="empty" id="requestEmpty" hidden>暂无申领单</p>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let caps = { commands: [], queries: [] };
+
+function reasonText(e) {
+  const rule = '不满足业务规则，请核对条件';
+  const map = {
+    ROLE: '无权限，请切换身份',
+    GUARD: rule,
+    INVARIANT: rule,
+    ENSURES: rule,
+    TYPE: '输入有误，请修改',
+    TARGET: '目标不可见或不存在，请刷新'
+  };
+  return map[e.code] || '操作失败，请重试';
+}
+
+function setTip(text, tone) {
+  const tip = $('tip');
+  tip.textContent = text;
+  tip.dataset.tone = tone;
+}
+
+async function run(action, okText) {
+  try {
+    await action();
+    setTip(okText || '已完成', 'ok');
+  } catch (e) {
+    setTip(reasonText(e) + '。已保留输入', 'danger');
+    return;
+  }
+  try {
+    await load();
+  } catch (e) {
+    setTip('刷新数据失败，请稍后重试', 'warn');
+  }
+}
+
+$('btnInbound').addEventListener('click', () => {
+  const name = $('inboundName').value;
+  const boxesRaw = $('inboundBoxes').value;
+  const boxes = boxesRaw === '' ? '' : Number(boxesRaw);
+  run(async () => {
+    await aisep.command('registerInbound', { name: name, boxes: boxes });
+    $('inboundName').value = '';
+    $('inboundBoxes').value = '';
+  }, '入库已登记');
+});
+
+$('btnRequest').addEventListener('click', () => {
+  const name = $('requestName').value;
+  const boxesRaw = $('requestBoxes').value;
+  const boxes = boxesRaw === '' ? '' : Number(boxesRaw);
+  run(async () => {
+    await aisep.command('submitRequest', { name: name, boxes: boxes });
+    $('requestName').value = '';
+    $('requestBoxes').value = '';
+  }, '申领已提交');
+});
+
+function renderInbounds(rows) {
+  const list = $('inboundList');
+  list.replaceChildren();
+  $('inboundEmpty').hidden = rows.length > 0;
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'inbound';
+    li.dataset.aisepId = String(r._id);
+    const main = document.createElement('div');
+    main.className = 'item-main';
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = r.name;
+    const boxes = document.createElement('span');
+    boxes.textContent = '入库 ' + r.boxes + ' 盒';
+    main.append(title, boxes);
+    li.append(main);
+    list.append(li);
+  }
+}
+
+function renderRequests(rows, c) {
+  const list = $('requestList');
+  list.replaceChildren();
+  $('requestEmpty').hidden = rows.length > 0;
+  const returnCmd = (c.commands || []).find(x => x.id === 'returnRequest');
+  const returnIds = returnCmd && Array.isArray(returnCmd.ids) ? returnCmd.ids : [];
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'request';
+    li.dataset.aisepId = String(r._id);
+    const main = document.createElement('div');
+    main.className = 'item-main';
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = r.name;
+    const boxes = document.createElement('span');
+    boxes.textContent = '申领 ' + r.boxes + ' 盒';
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = r.status;
+    main.append(title, boxes, tag);
+    li.append(main);
+    if (returnIds.includes(r._id)) {
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = '退回申领';
+      btn.addEventListener('click', () => run(async () => {
+        await aisep.command('returnRequest', { requestId: r._id });
+      }, '已退回，盒数已释放'));
+      actions.append(btn);
+      li.append(actions);
+    }
+    list.append(li);
+  }
+}
+
+async function load() {
+  const c = await aisep.caps();
+  caps = c;
+  const cmds = c.commands || [];
+  const hasCmd = id => cmds.some(x => x.id === id);
+  const inboundSec = $('inboundSec');
+  const requestSec = $('requestSec');
+  inboundSec.hidden = !hasCmd('registerInbound');
+  requestSec.hidden = !hasCmd('submitRequest');
+  if (inboundSec.hidden && requestSec.hidden) {
+    document.querySelector('.forms').hidden = true;
+  } else {
+    document.querySelector('.forms').hidden = false;
+  }
+
+  const qs = new Set((c.queries || []).map(q => q.id));
+  let inbounds = [];
+  let requests = [];
+  if (qs.has('inbounds')) {
+    const res = await aisep.query('inbounds', {});
+    inbounds = res.rows || [];
+  }
+  if (qs.has('requests')) {
+    const res = await aisep.query('requests', {});
+    requests = res.rows || [];
+  }
+  renderInbounds(inbounds);
+  renderRequests(requests, c);
+  setTip('数据已更新', 'ok');
+}
+
+load().catch(() => setTip('加载失败，请刷新页面重试', 'warn'));
+</script>
+</body>
+</html>
+```

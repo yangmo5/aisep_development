@@ -1,0 +1,1078 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮我们门店做个调休申请登记，提交之后得有人批一下。"
+    },
+    {
+      "id": "s2",
+      "text": "一条调休申请由谁发起、由谁审批结束？"
+    },
+    {
+      "id": "s3",
+      "text": "调休提交时是否核对可用调休时长，取消已批准记录时由谁释放？"
+    },
+    {
+      "id": "s4",
+      "text": "调休时长按什么单位和最小粒度登记？"
+    },
+    {
+      "id": "s5",
+      "text": "调休记录在什么条件下对谁可见？"
+    },
+    {
+      "id": "s6",
+      "text": "角色分为店员和店长。店员提交调休申请，填写调休说明和调休天数（整数天，1 到 3 天，调休说明不能为空），初始状态为待审核；店长不能提交调休申请。待审核和已驳回的调休单只有申请人本人和店长能看到；一旦店长审核通过（状态变为已通过），全店所有店员和店长都能看到这条已通过的调休单以便协调排班。店长可对待审核申请执行通过或驳回（状态变为已驳回），处理后不能再审。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "submit_validation_and_role",
+      "sources": [
+        "s6"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "调休一天",
+            "days": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "调休一天",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "调休三天",
+            "days": 3
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "a",
+                "reason": "调休三天",
+                "days": 3,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "零天",
+            "days": 0
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "四天",
+            "days": 4
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "",
+            "days": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "days": 2
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "缺少天数"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "类型错误",
+            "days": "2"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "店长提交",
+            "days": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "调休一天",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 3,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "approval_visibility_and_finality",
+      "sources": [
+        "s6"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "看病调休",
+            "days": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "看病调休",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "看病调休",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "看病调休",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "看病调休",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "家中事务",
+            "days": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "a",
+                "reason": "家中事务",
+                "days": 2,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveLeave",
+          "input": {
+            "leaveId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "看病调休",
+                "days": 1,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "看病调休",
+                "days": 1,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "a",
+                "reason": "家中事务",
+                "days": 2,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "看病调休",
+                "days": 1,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "看病调休",
+                "days": 1,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "rejectLeave",
+          "input": {
+            "leaveId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "rejectLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "看病调休",
+                "days": 1,
+                "status": "approved"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rejection_visibility_and_finality",
+      "sources": [
+        "s6"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "临时事假",
+            "days": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "临时事假",
+                "days": 2,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "临时事假",
+                "days": 2,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "临时事假",
+                "days": 2,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "临时事假",
+                "days": 2,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "家中事务",
+            "days": 3
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "a",
+                "reason": "家中事务",
+                "days": 3,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "rejectLeave",
+          "input": {
+            "leaveId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "临时事假",
+                "days": 2,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "临时事假",
+                "days": 2,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "a",
+                "reason": "家中事务",
+                "days": 3,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveLeave",
+          "input": {
+            "leaveId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approveLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "临时事假",
+                "days": 2,
+                "status": "rejected"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "role_restrictions",
+      "sources": [
+        "s6"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "值班调休",
+            "days": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "reason": "店长调休",
+            "days": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "approveLeave",
+          "input": {
+            "leaveId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approveLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "值班调休",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "staff"
+            ]
+          },
+          "command": "rejectLeave",
+          "input": {
+            "leaveId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "rejectLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "leaveRequests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "值班调休",
+                "days": 1,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

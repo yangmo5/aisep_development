@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -83,30 +83,78 @@ export function inspectRelease(directory) {
 }
 
 const checkNames = { acceptance: 'acceptance.json', startup: 'startup.json' };
-const checkCounts = ['scenarios', 'steps', 'independent', 'independentScenarios', 'independentSteps', 'unresolved'];
+const migrationNames = { migrationPreview: 'migration-preview', migrationUpgrade: 'migration-upgrade' };
+const migrationFile = /^migration-(preview|upgrade)-\d{13}-[a-f0-9-]{36}\.json$/u;
+const migrationCodes = new Set(['ACCOUNT', 'BACKUP', 'CANDIDATE', 'DESTINATION', 'EXPRESSION', 'HISTORY',
+  'INTEGRITY', 'INVALID', 'INVARIANT', 'JOURNAL_MODE', 'MAPPING', 'PRESERVATION', 'PROOF', 'REFERENCE',
+  'SCHEMA', 'SEQUENCE', 'SIDECAR', 'SOURCE', 'STALE', 'TYPE', 'VERSION', 'ENOENT', 'ERR_SQLITE_ERROR']);
+const checkCounts = ['scenarios', 'steps', 'independent', 'independentScenarios', 'independentSteps', 'unresolved',
+  'unmeasuredQueries', 'writeWithoutReadback'];
+const coverageStates = new Set(['verified', 'untested']);
+const count = value => Number.isSafeInteger(value) && value >= 0;
 function checkedReport(report) {
   return {
     passed: report.passed,
     ...(/^[A-Z_]+$/u.test(report.code) && { code: report.code }),
-    ...Object.fromEntries(checkCounts.filter(key => Number.isSafeInteger(report[key]) && report[key] >= 0)
+    ...Object.fromEntries(checkCounts.filter(key => count(report[key]))
       .map(key => [key, report[key]])),
+    ...(coverageStates.has(report.independentCoverage) && { independentCoverage: report.independentCoverage }),
+    ...(coverageStates.has(report.outOfGroup) && { outOfGroup: report.outOfGroup }),
     ...(report.strictAligned === false && { strictAligned: false }),
   };
 }
 
-export function readReleaseChecks(directory, manifest) {
-  return Object.fromEntries(Object.entries(checkNames).flatMap(([kind, name]) => {
-    try {
-      const file = ownedFile(directory, 'checks', name);
-      if (!file) return [];
-      const report = JSON.parse(readFileSync(file, 'utf8'));
-      if (report.releaseHash !== manifest.releaseHash || report.pageHash !== manifest.pageHash ||
-        typeof report.passed !== 'boolean' || !Number.isFinite(Date.parse(report.at))) return [];
-      return [[kind, { at: report.at, ...checkedReport(report) }]];
-    } catch {
-      return [];
+function checkedMigration(report, number) {
+  if (report.to !== number) return;
+  if (!report.passed) return { passed:false, to:number, code:migrationCodes.has(report.code) ? report.code : 'INVALID' };
+  const { from, stats } = report;
+  if (!count(from) || from < 1 || from + 1 !== number || !stats) return;
+  const { rows, accounts, sequences, invariants, integrity, foreignKeyErrors } = stats;
+  if (![rows, accounts, sequences, invariants].every(count) || integrity !== 'ok' || foreignKeyErrors !== 0) return;
+  return { passed:true, from, to:number, stats:{ rows, accounts, sequences, invariants, integrity, foreignKeyErrors } };
+}
+
+function readCheck(directory, manifest, name, check) {
+  try {
+    const file = ownedFile(directory, 'checks', name);
+    if (!file) return;
+    const report = JSON.parse(readFileSync(file, 'utf8'));
+    if (report.releaseHash !== manifest.releaseHash || report.pageHash !== manifest.pageHash ||
+      typeof report.passed !== 'boolean' || !Number.isFinite(Date.parse(report.at))) return;
+    const details = check(report, manifest.number);
+    if (details) return { at:report.at, ...details };
+  } catch { /* an unreadable check provides no evidence */ }
+}
+
+function migrationChecks(directory, manifest) {
+  const folder = join(directory, 'checks');
+  let files;
+  try {
+    if (!lstatSync(folder, { throwIfNoEntry:false })?.isDirectory()) return {};
+    files = readdirSync(folder).filter(name => migrationFile.test(name)).sort().reverse();
+  } catch { return {}; }
+  const checks = {};
+  for (const [kind, prefix] of Object.entries(migrationNames)) {
+    for (const name of files) {
+      if (!name.startsWith(prefix + '-')) continue;
+      const attempt = readCheck(directory, manifest, name, checkedMigration);
+      if (!attempt) continue;
+      checks[kind] ??= attempt;
+      if (attempt.passed) {
+        if (checks[kind] !== attempt) checks[kind].lastPassed = attempt;
+        break;
+      }
     }
-  }));
+  }
+  return checks;
+}
+
+export function readReleaseChecks(directory, manifest) {
+  if (!manifest) return {};
+  return { ...Object.fromEntries(Object.entries(checkNames).flatMap(([kind, name]) => {
+    const report = readCheck(directory, manifest, name, checkedReport);
+    return report ? [[kind, report]] : [];
+  })), ...migrationChecks(directory, manifest) };
 }
 
 export function releaseCheckBasis(directory) {
@@ -114,24 +162,64 @@ export function releaseCheckBasis(directory) {
   if (integrity === 'verified') return manifest;
 }
 
+const retryPause = new Int32Array(new SharedArrayBuffer(4));
+function renameAtomic(source, target) {
+  for (let attempt = 0; ; attempt++) {
+    try { renameSync(source, target); return; }
+    catch (error) {
+      if (attempt >= 4 || !['EPERM', 'EBUSY', 'EACCES'].includes(error?.code)) throw error;
+      Atomics.wait(retryPause, 0, 0, 5);
+    }
+  }
+}
+
+function nextMigrationStamp(folder, prefix, nowMs) {
+  let latest = nowMs;
+  try {
+    for (const file of readdirSync(folder)) {
+      if (!file.startsWith(prefix + '-') || !migrationFile.test(file)) continue;
+      const value = Number(file.slice(prefix.length + 1, prefix.length + 14));
+      if (Number.isSafeInteger(value) && value >= latest) latest = value + 1;
+    }
+  } catch { /* folder may not exist yet */ }
+  return latest;
+}
+
 export function recordReleaseCheck(directory, basis, kind, report) {
-  if (!basis || !Object.hasOwn(checkNames, kind) || typeof report.passed !== 'boolean') return;
+  const migration = Object.hasOwn(migrationNames, kind);
+  if (!basis || !(migration || Object.hasOwn(checkNames, kind)) || typeof report.passed !== 'boolean') return;
   let pending;
   let written = false;
   try {
+    const details = migration ? checkedMigration(report, basis.number) : checkedReport(report);
+    if (!details) return;
     if (releaseCheckBasis(directory)?.releaseHash !== basis.releaseHash) return;
     const folder = join(directory, 'checks');
     if (!lstatSync(folder, { throwIfNoEntry: false })) mkdirSync(folder, { recursive: true });
     if (!lstatSync(folder).isDirectory()) return;
-    pending = join(folder, `${randomUUID()}.tmp`);
-    const evidence = { releaseHash: basis.releaseHash, pageHash: basis.pageHash, at: new Date().toISOString(),
-      ...checkedReport(report) };
+    const id = randomUUID(), time = new Date();
+    pending = join(folder, `${id}.tmp`);
+    const stamp = migration ? nextMigrationStamp(folder, migrationNames[kind], time.getTime()) : time.getTime();
+    const name = migration ? `${migrationNames[kind]}-${stamp}-${id}.json` : checkNames[kind];
+    const evidence = { releaseHash:basis.releaseHash, pageHash:basis.pageHash, at:time.toISOString(), ...details };
     writeFileSync(pending, JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' });
     written = true;
-    renameSync(pending, join(folder, checkNames[kind]));
+    renameAtomic(pending, join(folder, name));
   } catch {
     // A local log can be unwritable. Deliver the actual command's result either way.
   } finally {
     if (written) try { unlinkSync(pending); } catch { /* already renamed or unwritable */ }
   }
+}
+
+export function recordReleaseMigration(directory, basis, op, { result, code }) {
+  if (!basis) return;
+  const kind = op === 'preview' ? 'migrationPreview' : 'migrationUpgrade';
+  if (!result) return recordReleaseCheck(directory, basis, kind, { passed:false, to:basis.number, code });
+  const { rows, sequences, accounts, invariants, integrity, foreignKeyErrors } = result.stats;
+  // Both operations validate adjacent versions before returning. Store totals, never row or account data.
+  const stats = { rows:Object.values(rows).reduce((sum, value) => sum + value, 0),
+    sequences:Object.keys(sequences).length, accounts, invariants, integrity, foreignKeyErrors };
+  recordReleaseCheck(directory, basis, kind, { passed:true, from:result.from ?? result.version - 1,
+    to:result.to ?? result.version, stats });
 }

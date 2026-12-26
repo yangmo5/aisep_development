@@ -1,0 +1,151 @@
+{
+  "actors": {
+    "a": {"roles": ["member"]},
+    "b": {"roles": ["member"]},
+    "m": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "id": "consume_point_rule",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "矿泉水", "amount": 1}, "expect": {"id": 1}},
+        {"actor": "a", "query": "consumeRecords", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "矿泉水", "amount": 1, "points": 0, "_createdBy": "a"}]}},
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "饼干", "amount": 9}, "expect": {"id": 2}},
+        {"actor": "a", "query": "consumeRecords", "id": 2, "expect": {"rows": [{"_id": 2, "drinkName": "饼干", "amount": 9, "points": 0, "_createdBy": "a"}]}},
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "咖啡", "amount": 10}, "expect": {"id": 3}},
+        {"actor": "a", "query": "consumeRecords", "id": 3, "expect": {"rows": [{"_id": 3, "drinkName": "咖啡", "amount": 10, "points": 1, "_createdBy": "a"}]}},
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "拿铁", "amount": 135}, "expect": {"id": 4}},
+        {"actor": "a", "query": "consumeRecords", "id": 4, "expect": {"rows": [{"_id": 4, "drinkName": "拿铁", "amount": 135, "points": 13, "_createdBy": "a"}]}}
+      ]
+    },
+    {
+      "id": "consume_invalid_boundaries",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "咖啡", "amount": 0}, "expect": {"reject": "GUARD"}},
+        {"actor": "a", "query": "consumeRecords", "expect": {"rows": []}},
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "", "amount": 10}, "expect": {"reject": "GUARD"}},
+        {"actor": "a", "query": "consumeRecords", "expect": {"rows": []}},
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "咖啡"}, "expect": {"reject": "TYPE"}},
+        {"actor": "a", "query": "consumeRecords", "expect": {"rows": []}},
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "咖啡", "amount": "10"}, "expect": {"reject": "TYPE"}},
+        {"actor": "a", "query": "consumeRecords", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "redeem_balance_flow",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "马克杯", "points": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "a", "query": "redeemRecords", "expect": {"rows": []}},
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "饼干", "amount": 9}, "expect": {"id": 1}},
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "小饼干", "points": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "a", "query": "redeemRecords", "expect": {"rows": []}},
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "咖啡", "amount": 10}, "expect": {"id": 2}},
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "小饼干", "points": 1}, "expect": {"id": 1}},
+        {"actor": "a", "query": "redeemRecords", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "小饼干", "points": 1, "_createdBy": "a"}]}},
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "钥匙扣", "points": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "a", "query": "redeemRecords", "id": 2, "expect": {"rows": []}},
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "蛋糕", "amount": 135}, "expect": {"id": 3}},
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "礼盒", "points": 12}, "expect": {"id": 2}},
+        {"actor": "a", "query": "redeemRecords", "id": 2, "expect": {"rows": [{"_id": 2, "giftName": "礼盒", "points": 12, "_createdBy": "a"}]}},
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "咖啡券", "points": 1}, "expect": {"id": 3}},
+        {"actor": "a", "query": "redeemRecords", "id": 3, "expect": {"rows": [{"_id": 3, "giftName": "咖啡券", "points": 1, "_createdBy": "a"}]}},
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "小礼物", "points": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "a", "query": "redeemRecords", "id": 4, "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "redeem_invalid_boundaries",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "套餐", "amount": 100}, "expect": {"id": 1}},
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "", "points": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "a", "query": "redeemRecords", "id": 1, "expect": {"rows": []}},
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "贴纸", "points": 0}, "expect": {"reject": "GUARD"}},
+        {"actor": "a", "query": "redeemRecords", "id": 1, "expect": {"rows": []}},
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "贴纸"}, "expect": {"reject": "TYPE"}},
+        {"actor": "a", "query": "redeemRecords", "id": 1, "expect": {"rows": []}},
+        {"actor": "a", "command": "submitRedeem", "input": {"points": 1}, "expect": {"reject": "TYPE"}},
+        {"actor": "a", "query": "redeemRecords", "id": 1, "expect": {"rows": []}},
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "贴纸", "points": "1"}, "expect": {"reject": "TYPE"}},
+        {"actor": "a", "query": "redeemRecords", "id": 1, "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "manager_cannot_write",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m", "command": "recordConsume", "input": {"drinkName": "美式", "amount": 10}, "expect": {"reject": "ROLE"}},
+        {"actor": "m", "query": "consumeRecords", "expect": {"rows": []}},
+        {"actor": "m", "command": "submitRedeem", "input": {"giftName": "贴纸", "points": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "m", "query": "redeemRecords", "expect": {"rows": []}},
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "美式", "amount": 10}, "expect": {"id": 1}},
+        {"actor": "m", "query": "consumeRecords", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "美式", "amount": 10, "points": 1, "_createdBy": "a"}]}},
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "贴纸", "points": 1}, "expect": {"id": 1}},
+        {"actor": "m", "query": "redeemRecords", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "贴纸", "points": 1, "_createdBy": "a"}]}}
+      ]
+    },
+    {
+      "id": "consume_visibility",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "美式", "amount": 10}, "expect": {"id": 1}},
+        {"actor": "a", "query": "consumeRecords", "expect": {"rows": [{"_id": 1, "drinkName": "美式", "amount": 10, "points": 1, "_createdBy": "a"}]}},
+        {"actor": "a", "query": "consumeRecords", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "美式", "amount": 10, "points": 1, "_createdBy": "a"}]}},
+        {"actor": "b", "query": "consumeRecords", "expect": {"rows": []}},
+        {"actor": "b", "query": "consumeRecords", "id": 1, "expect": {"rows": []}},
+        {"actor": "m", "query": "consumeRecords", "expect": {"rows": [{"_id": 1, "drinkName": "美式", "amount": 10, "points": 1, "_createdBy": "a"}]}},
+        {"actor": "m", "query": "consumeRecords", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "美式", "amount": 10, "points": 1, "_createdBy": "a"}]}},
+        {"actor": "a", "query": "consumeRecords", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "美式", "amount": 10, "points": 1, "_createdBy": "a"}]}},
+        {"actor": "b", "command": "recordConsume", "input": {"drinkName": "拿铁", "amount": 135}, "expect": {"id": 2}},
+        {"actor": "a", "query": "consumeRecords", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "美式", "amount": 10, "points": 1, "_createdBy": "a"}]}},
+        {"actor": "b", "query": "consumeRecords", "expect": {"rows": [{"_id": 2, "drinkName": "拿铁", "amount": 135, "points": 13, "_createdBy": "b"}]}},
+        {"actor": "b", "query": "consumeRecords", "id": 2, "expect": {"rows": [{"_id": 2, "drinkName": "拿铁", "amount": 135, "points": 13, "_createdBy": "b"}]}},
+        {"actor": "a", "query": "consumeRecords", "expect": {"rows": [{"_id": 1, "drinkName": "美式", "amount": 10, "points": 1, "_createdBy": "a"}]}},
+        {"actor": "a", "query": "consumeRecords", "id": 2, "expect": {"rows": []}},
+        {"actor": "m", "query": "consumeRecords", "id": 2, "expect": {"rows": [{"_id": 2, "drinkName": "拿铁", "amount": 135, "points": 13, "_createdBy": "b"}]}}
+      ]
+    },
+    {
+      "id": "redeem_visibility",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "咖啡", "amount": 10}, "expect": {"id": 1}},
+        {"actor": "a", "query": "consumeRecords", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "咖啡", "amount": 10, "points": 1, "_createdBy": "a"}]}},
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "小饼干", "points": 1}, "expect": {"id": 1}},
+        {"actor": "a", "query": "consumeRecords", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "咖啡", "amount": 10, "points": 1, "_createdBy": "a"}]}},
+        {"actor": "a", "query": "redeemRecords", "expect": {"rows": [{"_id": 1, "giftName": "小饼干", "points": 1, "_createdBy": "a"}]}},
+        {"actor": "a", "query": "redeemRecords", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "小饼干", "points": 1, "_createdBy": "a"}]}},
+        {"actor": "b", "query": "redeemRecords", "expect": {"rows": []}},
+        {"actor": "b", "query": "redeemRecords", "id": 1, "expect": {"rows": []}},
+        {"actor": "m", "query": "redeemRecords", "expect": {"rows": [{"_id": 1, "giftName": "小饼干", "points": 1, "_createdBy": "a"}]}},
+        {"actor": "m", "query": "redeemRecords", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "小饼干", "points": 1, "_createdBy": "a"}]}},
+        {"actor": "b", "command": "recordConsume", "input": {"drinkName": "茶", "amount": 10}, "expect": {"id": 2}},
+        {"actor": "b", "command": "submitRedeem", "input": {"giftName": "徽章", "points": 1}, "expect": {"id": 2}},
+        {"actor": "b", "query": "redeemRecords", "expect": {"rows": [{"_id": 2, "giftName": "徽章", "points": 1, "_createdBy": "b"}]}},
+        {"actor": "b", "query": "redeemRecords", "id": 2, "expect": {"rows": [{"_id": 2, "giftName": "徽章", "points": 1, "_createdBy": "b"}]}},
+        {"actor": "a", "query": "redeemRecords", "expect": {"rows": [{"_id": 1, "giftName": "小饼干", "points": 1, "_createdBy": "a"}]}},
+        {"actor": "a", "query": "redeemRecords", "id": 2, "expect": {"rows": []}},
+        {"actor": "m", "query": "redeemRecords", "id": 2, "expect": {"rows": [{"_id": 2, "giftName": "徽章", "points": 1, "_createdBy": "b"}]}}
+      ]
+    },
+    {
+      "id": "balance_isolation_between_members",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "a", "command": "recordConsume", "input": {"drinkName": "套餐", "amount": 100}, "expect": {"id": 1}},
+        {"actor": "b", "command": "submitRedeem", "input": {"giftName": "贴纸", "points": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "b", "query": "redeemRecords", "expect": {"rows": []}},
+        {"actor": "b", "command": "recordConsume", "input": {"drinkName": "咖啡", "amount": 10}, "expect": {"id": 2}},
+        {"actor": "b", "command": "submitRedeem", "input": {"giftName": "贴纸", "points": 1}, "expect": {"id": 1}},
+        {"actor": "b", "query": "redeemRecords", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "贴纸", "points": 1, "_createdBy": "b"}]}},
+        {"actor": "a", "command": "submitRedeem", "input": {"giftName": "礼盒", "points": 10}, "expect": {"id": 2}},
+        {"actor": "a", "query": "redeemRecords", "id": 2, "expect": {"rows": [{"_id": 2, "giftName": "礼盒", "points": 10, "_createdBy": "a"}]}},
+        {"actor": "b", "command": "submitRedeem", "input": {"giftName": "徽章", "points": 2}, "expect": {"reject": "GUARD"}},
+        {"actor": "b", "query": "redeemRecords", "id": 3, "expect": {"rows": []}}
+      ]
+    }
+  ]
+}

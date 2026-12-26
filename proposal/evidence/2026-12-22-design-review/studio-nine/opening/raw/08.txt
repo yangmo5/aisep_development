@@ -1,0 +1,359 @@
+这是一个可直接运行的排球练习计分板网页源码，左右两侧分别加分，先到9分自动结束，一键重开即可进入下一局。
+```html
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>排球练习计分板</title>
+<style>
+:root{
+  --primary:#ffb454;
+  --accent:#34d399;
+  --accent-soft:#17303f;
+  --ink:#eef4fb;
+  --surface:#16212f;
+  --bg:#0c1420;
+  --line:#243449;
+  --muted:#8fa3ba;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  min-height:100dvh;
+  background:#0c1420;
+  color:#eef4fb;
+  font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{
+  min-height:100dvh;
+  max-width:1000px;
+  margin:0 auto;
+  padding:20px;
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+}
+.top{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:center;
+  gap:8px 14px;
+  min-height:36px;
+}
+.statusline{display:flex;align-items:baseline;gap:10px}
+.status{font-size:clamp(19px,2.6vw,24px);font-weight:700;letter-spacing:.05em}
+.status.idle{color:#93a7bd}
+.status.live{color:#6fe0ad}
+.status.over{color:#ffb454}
+.detail{font-size:14px;color:#c3d2e2}
+.detail:empty{display:none}
+.rule{
+  font-size:13px;
+  color:#7f93aa;
+  padding:4px 11px;
+  border:1px solid #1f2d3e;
+  border-radius:999px;
+  white-space:nowrap;
+}
+.board{
+  flex:1 1 auto;
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:14px;
+  min-height:280px;
+}
+.side{
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:4px;
+  padding:30px 12px 22px;
+  border-radius:20px;
+  border:1px solid #243449;
+  background:#16212f;
+  color:#eef4fb;
+  font:inherit;
+  cursor:pointer;
+  overflow:hidden;
+  transition:background .12s ease,border-color .12s ease,transform .07s ease;
+}
+.side::before{
+  content:"";
+  position:absolute;
+  left:0;right:0;top:0;
+  height:5px;
+  background:#3a4d66;
+  transition:opacity .15s ease;
+}
+.side.left::before{background:#34d399}
+.side.right::before{background:#60a5fa}
+.board.idle .side{background:#111b27;border-style:dashed;border-color:#223147}
+.board.idle .side::before{opacity:.35}
+.board.idle .num{color:#9db0c5}
+.side:hover:not(:disabled){background:#1b2837;border-color:#32465e}
+.side:active:not(:disabled){transform:translateY(1px);background:#20303f}
+.side:focus-visible{outline:3px solid #86c9ff;outline-offset:3px}
+.side:disabled{cursor:default;background:#131e2b;border-color:#1e2c3c}
+.side:disabled::before{opacity:.4}
+.name{font-size:14px;font-weight:600;letter-spacing:.18em;color:#93a7bd}
+.num{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  font-variant-numeric:tabular-nums;
+  font-feature-settings:"tnum" 1;
+  font-size:clamp(82px,23vw,168px);
+  line-height:.95;
+  font-weight:700;
+  letter-spacing:-.04em;
+  color:#f5f9ff;
+}
+.hint{font-size:13px;color:#8598ad}
+.foot{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:12px;
+  min-height:62px;
+}
+.msg{flex:1 1 220px;margin:0;font-size:13.5px;line-height:1.45;color:#ff9f6a}
+.msg:empty{display:none}
+.reset{
+  margin-left:auto;
+  padding:13px 30px;
+  min-width:112px;
+  border-radius:14px;
+  border:1px solid #2c3f56;
+  background:transparent;
+  color:#cfdcea;
+  font:inherit;
+  font-size:15px;
+  font-weight:600;
+  cursor:pointer;
+  transition:background .12s ease,border-color .12s ease,color .12s ease;
+}
+.reset:hover{background:#1a2637;border-color:#3b5271}
+.reset:focus-visible{outline:3px solid #86c9ff;outline-offset:3px}
+.reset.primary{background:#ffb454;border-color:#ffb454;color:#1a1206}
+.reset.primary:hover{background:#ffc169;border-color:#ffc169}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <span class="statusline">
+      <span class="status idle" id="stLabel">未开始</span>
+      <span class="detail" id="stDetail"></span>
+    </span>
+    <span class="rule" data-aisep-rule>先到 9 分立即结束，8 平也不加赛</span>
+  </header>
+
+  <section class="board idle" id="board" aria-label="当前比分">
+    <button type="button" class="side left" id="btnLeft" disabled>
+      <span class="name">左侧</span>
+      <span class="num" id="numLeft">0</span>
+      <span class="hint" id="hintLeft">点一下记第 1 分</span>
+    </button>
+    <button type="button" class="side right" id="btnRight" disabled>
+      <span class="name">右侧</span>
+      <span class="num" id="numRight">0</span>
+      <span class="hint" id="hintRight">点一下记第 1 分</span>
+    </button>
+  </section>
+
+  <footer class="foot">
+    <p class="msg" id="msg" role="status" aria-live="polite"></p>
+    <button type="button" class="reset" id="btnReset" hidden>重开</button>
+  </footer>
+</main>
+
+<script>
+(function () {
+  const S = { caps: null, row: null, busy: false, msg: '' };
+
+  const board = document.getElementById('board');
+  const btnLeft = document.getElementById('btnLeft');
+  const btnRight = document.getElementById('btnRight');
+  const btnReset = document.getElementById('btnReset');
+  const numLeft = document.getElementById('numLeft');
+  const numRight = document.getElementById('numRight');
+  const hintLeft = document.getElementById('hintLeft');
+  const hintRight = document.getElementById('hintRight');
+  const stLabel = document.getElementById('stLabel');
+  const stDetail = document.getElementById('stDetail');
+  const msgEl = document.getElementById('msg');
+
+  function cmdOf(id) {
+    if (!S.caps || !Array.isArray(S.caps.commands)) return null;
+    return S.caps.commands.find(c => c && c.id === id) || null;
+  }
+
+  function targetOk(id) {
+    const c = cmdOf(id);
+    return !!(c && S.row && Array.isArray(c.ids) && c.ids.indexOf(S.row._id) !== -1);
+  }
+
+  function msgFor(e) {
+    const code = e && e.code ? String(e.code) : '';
+    if (code === 'ROLE') return '当前身份不能执行此操作，请刷新页面确认权限。';
+    if (code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') return '当前局面不满足规则，本次操作未生效，已同步最新比分。';
+    if (code === 'TYPE') return '输入有误，本次操作未执行，请刷新页面后重试。';
+    if (code === 'TARGET') return '当前比分记录不存在，请刷新页面后重试。';
+    return '操作未完成，请稍后重试或刷新页面。';
+  }
+
+  async function reload() {
+    const caps = await aisep.caps();
+    S.caps = caps;
+    let row = null;
+    if (caps && Array.isArray(caps.queries) && caps.queries.some(q => q && q.id === 'viewScoreboard')) {
+      const res = await aisep.query('viewScoreboard', {});
+      const rows = res && Array.isArray(res.rows) ? res.rows : [];
+      row = rows.length ? rows[0] : null;
+    }
+    S.row = row;
+  }
+
+  function applySide(btn, id, on) {
+    const c = cmdOf(id);
+    if (c) btn.setAttribute('data-aisep-command', id);
+    else btn.removeAttribute('data-aisep-command');
+    btn.disabled = !(c && on);
+  }
+
+  function render() {
+    const active = document.activeElement;
+    const row = S.row;
+    const ended = !!(row && row.ended === true);
+
+    if (row) {
+      board.setAttribute('data-aisep-entity', 'scoreboard');
+      board.setAttribute('data-aisep-id', String(row._id));
+    } else {
+      board.removeAttribute('data-aisep-entity');
+      board.removeAttribute('data-aisep-id');
+    }
+    board.classList.toggle('idle', !row);
+    board.classList.toggle('over', ended);
+
+    const lv = row ? Number(row.leftScore) : 0;
+    const rv = row ? Number(row.rightScore) : 0;
+    numLeft.textContent = String(lv);
+    numRight.textContent = String(rv);
+    if (row) {
+      numLeft.setAttribute('data-aisep-field', 'leftScore');
+      numRight.setAttribute('data-aisep-field', 'rightScore');
+    } else {
+      numLeft.removeAttribute('data-aisep-field');
+      numRight.removeAttribute('data-aisep-field');
+    }
+
+    if (!row) {
+      stLabel.textContent = '未开始';
+      stLabel.className = 'status idle';
+      stLabel.removeAttribute('data-aisep-field');
+      stDetail.textContent = '';
+    } else if (ended) {
+      stLabel.textContent = '已结束';
+      stLabel.className = 'status over';
+      stLabel.setAttribute('data-aisep-field', 'ended');
+      stDetail.textContent = (lv >= 9 ? '左侧' : '右侧') + '先到 9 分，双方不能再加分';
+    } else {
+      stLabel.textContent = '进行中';
+      stLabel.className = 'status live';
+      stLabel.setAttribute('data-aisep-field', 'ended');
+      stDetail.textContent = '';
+    }
+
+    let lId, lOn, rId, rOn;
+    if (!row) {
+      lId = 'startLeft'; lOn = !!cmdOf('startLeft');
+      rId = 'startRight'; rOn = !!cmdOf('startRight');
+    } else {
+      lId = 'addLeft'; lOn = targetOk('addLeft') && !ended;
+      rId = 'addRight'; rOn = targetOk('addRight') && !ended;
+    }
+    applySide(btnLeft, lId, lOn);
+    applySide(btnRight, rId, rOn);
+
+    const hintText = !row ? '点一下记第 1 分' : (ended ? '本局已结束' : '点一下加 1 分');
+    hintLeft.textContent = hintText;
+    hintRight.textContent = hintText;
+
+    const resetCmd = cmdOf('resetScore');
+    const resetOn = !!(row && resetCmd && Array.isArray(resetCmd.ids) && resetCmd.ids.indexOf(row._id) !== -1);
+    btnReset.hidden = !resetOn;
+    if (resetOn) btnReset.setAttribute('data-aisep-command', 'resetScore');
+    else btnReset.removeAttribute('data-aisep-command');
+    btnReset.classList.toggle('primary', ended);
+
+    msgEl.textContent = S.msg;
+
+    if (active && active !== document.body && active.disabled && !btnReset.hidden) {
+      btnReset.focus();
+    }
+  }
+
+  async function run(id, input) {
+    if (S.busy) return;
+    const c = cmdOf(id);
+    if (!c) return;
+    S.busy = true;
+    S.msg = '';
+    render();
+    try {
+      await aisep.command(id, input || {});
+      await reload();
+    } catch (e) {
+      S.msg = msgFor(e);
+      try { await reload(); } catch (_) {}
+    } finally {
+      S.busy = false;
+      render();
+    }
+  }
+
+  btnLeft.addEventListener('click', () => {
+    if (btnLeft.disabled) return;
+    if (!S.row) run('startLeft', {});
+    else if (targetOk('addLeft')) run('addLeft', { id: S.row._id });
+  });
+
+  btnRight.addEventListener('click', () => {
+    if (btnRight.disabled) return;
+    if (!S.row) run('startRight', {});
+    else if (targetOk('addRight')) run('addRight', { id: S.row._id });
+  });
+
+  btnReset.addEventListener('click', () => {
+    if (btnReset.hidden || !S.row) return;
+    if (!targetOk('resetScore')) return;
+    run('resetScore', { id: S.row._id });
+  });
+
+  (async function init() {
+    try {
+      await reload();
+    } catch (e) {
+      S.msg = msgFor(e);
+    }
+    render();
+  })();
+})();
+</script>
+</body>
+</html>
+```
+### 计分板的核心玩法与操作反馈
+
+左右两侧各有一个大数字按钮，点一下就能给那一侧加1分，界面会立刻更新比分。目前比分区域显示两侧分数和中央状态，未开局时按钮显示“点一下记第1分”，进行中显示“点一下加1分”。
+
+- **结束规则**：任意一侧先到9分，状态变为“已结束”，两侧按钮自动禁用，同时会提示哪一侧先到9分，8比8也不会加赛。
+- **重开**：结束后底部会出现“重开”按钮，点击后比分归零并重新开始，不保留上一局记录。
+- **数据状态**：顶部标签会显示“未开始”或“进行中”，已结束时中央会明确提示结果，按钮状态与规则保持一致。
+---
+
+**优化建议：** 如果您想调整获胜分数，可以将规则中所有“9”替换成目标分数，并同步修改对应的判断条件，以保证界面与规则一致。

@@ -1,0 +1,1317 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "user"
+  ],
+  "entities": [
+    {
+      "id": "game",
+      "fields": [
+        {
+          "id": "leftScore",
+          "type": "integer",
+          "required": true,
+          "min": 0
+        },
+        {
+          "id": "rightScore",
+          "type": "integer",
+          "required": true,
+          "min": 0
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "playing",
+            "finished"
+          ],
+          "required": true
+        },
+        {
+          "id": "winner",
+          "type": "enum",
+          "values": [
+            "none",
+            "left",
+            "right"
+          ],
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "first_point",
+      "sources": [
+        "s1"
+      ],
+      "roles": [
+        "user"
+      ],
+      "input": [
+        {
+          "id": "side",
+          "type": "enum",
+          "values": [
+            "left",
+            "right"
+          ],
+          "required": true
+        }
+      ],
+      "guard": [
+        "not",
+        [
+          "exists",
+          "game",
+          [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ]
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "game",
+          "set": {
+            "leftScore": [
+              "if",
+              [
+                "eq",
+                [
+                  "input",
+                  "side"
+                ],
+                "left"
+              ],
+              1,
+              0
+            ],
+            "rightScore": [
+              "if",
+              [
+                "eq",
+                [
+                  "input",
+                  "side"
+                ],
+                "right"
+              ],
+              1,
+              0
+            ],
+            "status": "playing",
+            "winner": "none"
+          }
+        }
+      ],
+      "modifies": [
+        "game.leftScore",
+        "game.rightScore",
+        "game.status",
+        "game.winner"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "add",
+            [
+              "row",
+              "leftScore"
+            ],
+            [
+              "row",
+              "rightScore"
+            ]
+          ],
+          1
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "playing"
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "winner"
+          ],
+          "none"
+        ]
+      ]
+    },
+    {
+      "id": "add_point",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "roles": [
+        "user"
+      ],
+      "target": {
+        "entity": "game",
+        "by": "id"
+      },
+      "input": [
+        {
+          "id": "id",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "id": "side",
+          "type": "enum",
+          "values": [
+            "left",
+            "right"
+          ],
+          "required": true
+        }
+      ],
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "playing"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "game",
+          "set": {
+            "leftScore": [
+              "if",
+              [
+                "eq",
+                [
+                  "input",
+                  "side"
+                ],
+                "left"
+              ],
+              [
+                "add",
+                [
+                  "row",
+                  "leftScore"
+                ],
+                1
+              ],
+              [
+                "row",
+                "leftScore"
+              ]
+            ],
+            "rightScore": [
+              "if",
+              [
+                "eq",
+                [
+                  "input",
+                  "side"
+                ],
+                "right"
+              ],
+              [
+                "add",
+                [
+                  "row",
+                  "rightScore"
+                ],
+                1
+              ],
+              [
+                "row",
+                "rightScore"
+              ]
+            ],
+            "status": [
+              "if",
+              [
+                "if",
+                [
+                  "eq",
+                  [
+                    "input",
+                    "side"
+                  ],
+                  "left"
+                ],
+                [
+                  "and",
+                  [
+                    "gte",
+                    [
+                      "add",
+                      [
+                        "row",
+                        "leftScore"
+                      ],
+                      1
+                    ],
+                    11
+                  ],
+                  [
+                    "gte",
+                    [
+                      "sub",
+                      [
+                        "add",
+                        [
+                          "row",
+                          "leftScore"
+                        ],
+                        1
+                      ],
+                      [
+                        "row",
+                        "rightScore"
+                      ]
+                    ],
+                    2
+                  ]
+                ],
+                [
+                  "and",
+                  [
+                    "gte",
+                    [
+                      "add",
+                      [
+                        "row",
+                        "rightScore"
+                      ],
+                      1
+                    ],
+                    11
+                  ],
+                  [
+                    "gte",
+                    [
+                      "sub",
+                      [
+                        "add",
+                        [
+                          "row",
+                          "rightScore"
+                        ],
+                        1
+                      ],
+                      [
+                        "row",
+                        "leftScore"
+                      ]
+                    ],
+                    2
+                  ]
+                ]
+              ],
+              "finished",
+              "playing"
+            ],
+            "winner": [
+              "if",
+              [
+                "if",
+                [
+                  "eq",
+                  [
+                    "input",
+                    "side"
+                  ],
+                  "left"
+                ],
+                [
+                  "and",
+                  [
+                    "gte",
+                    [
+                      "add",
+                      [
+                        "row",
+                        "leftScore"
+                      ],
+                      1
+                    ],
+                    11
+                  ],
+                  [
+                    "gte",
+                    [
+                      "sub",
+                      [
+                        "add",
+                        [
+                          "row",
+                          "leftScore"
+                        ],
+                        1
+                      ],
+                      [
+                        "row",
+                        "rightScore"
+                      ]
+                    ],
+                    2
+                  ]
+                ],
+                [
+                  "and",
+                  [
+                    "gte",
+                    [
+                      "add",
+                      [
+                        "row",
+                        "rightScore"
+                      ],
+                      1
+                    ],
+                    11
+                  ],
+                  [
+                    "gte",
+                    [
+                      "sub",
+                      [
+                        "add",
+                        [
+                          "row",
+                          "rightScore"
+                        ],
+                        1
+                      ],
+                      [
+                        "row",
+                        "leftScore"
+                      ]
+                    ],
+                    2
+                  ]
+                ]
+              ],
+              [
+                "if",
+                [
+                  "eq",
+                  [
+                    "input",
+                    "side"
+                  ],
+                  "left"
+                ],
+                "left",
+                "right"
+              ],
+              "none"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "game.leftScore",
+        "game.rightScore",
+        "game.status",
+        "game.winner"
+      ],
+      "ensures": [
+        [
+          "not",
+          [
+            "and",
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "finished"
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "winner"
+              ],
+              "none"
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "reset",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "roles": [
+        "user"
+      ],
+      "target": {
+        "entity": "game",
+        "by": "id"
+      },
+      "input": [
+        {
+          "id": "id",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "guard": true,
+      "effects": [
+        {
+          "op": "update",
+          "entity": "game",
+          "set": {
+            "leftScore": 0,
+            "rightScore": 0,
+            "status": "playing",
+            "winner": "none"
+          }
+        }
+      ],
+      "modifies": [
+        "game.leftScore",
+        "game.rightScore",
+        "game.status",
+        "game.winner"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "leftScore"
+          ],
+          0
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "rightScore"
+          ],
+          0
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "playing"
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "winner"
+          ],
+          "none"
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "read_scoreboard",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "roles": [
+        "user"
+      ],
+      "entity": "game",
+      "where": [
+        "eq",
+        [
+          "row",
+          "_createdBy"
+        ],
+        [
+          "actor.id"
+        ]
+      ],
+      "fields": [
+        "_id",
+        "leftScore",
+        "rightScore",
+        "status",
+        "winner"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ],
+      "limit": 1
+    }
+  ],
+  "invariants": [
+    {
+      "id": "inv_scores_nonnegative",
+      "sources": [
+        "s1"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "game",
+          [
+            "or",
+            [
+              "lt",
+              [
+                "row",
+                "leftScore"
+              ],
+              0
+            ],
+            [
+              "lt",
+              [
+                "row",
+                "rightScore"
+              ],
+              0
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "inv_finished_has_winner",
+      "sources": [
+        "s2"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "game",
+          [
+            "and",
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "finished"
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "winner"
+              ],
+              "none"
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "inv_playing_has_no_winner",
+      "sources": [
+        "s2"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "game",
+          [
+            "and",
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "playing"
+            ],
+            [
+              "ne",
+              [
+                "row",
+                "winner"
+              ],
+              "none"
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "inv_no_win_while_playing",
+      "sources": [
+        "s2"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "game",
+          [
+            "and",
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "playing"
+            ],
+            [
+              "or",
+              [
+                "and",
+                [
+                  "gte",
+                  [
+                    "row",
+                    "leftScore"
+                  ],
+                  11
+                ],
+                [
+                  "gte",
+                  [
+                    "sub",
+                    [
+                      "row",
+                      "leftScore"
+                    ],
+                    [
+                      "row",
+                      "rightScore"
+                    ]
+                  ],
+                  2
+                ]
+              ],
+              [
+                "and",
+                [
+                  "gte",
+                  [
+                    "row",
+                    "rightScore"
+                  ],
+                  11
+                ],
+                [
+                  "gte",
+                  [
+                    "sub",
+                    [
+                      "row",
+                      "rightScore"
+                    ],
+                    [
+                      "row",
+                      "leftScore"
+                    ]
+                  ],
+                  2
+                ]
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "inv_finished_winner_consistent",
+      "sources": [
+        "s2"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "game",
+          [
+            "and",
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "finished"
+            ],
+            [
+              "or",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "winner"
+                  ],
+                  "left"
+                ],
+                [
+                  "not",
+                  [
+                    "and",
+                    [
+                      "gte",
+                      [
+                        "row",
+                        "leftScore"
+                      ],
+                      11
+                    ],
+                    [
+                      "gte",
+                      [
+                        "sub",
+                        [
+                          "row",
+                          "leftScore"
+                        ],
+                        [
+                          "row",
+                          "rightScore"
+                        ]
+                      ],
+                      2
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "winner"
+                  ],
+                  "right"
+                ],
+                [
+                  "not",
+                  [
+                    "and",
+                    [
+                      "gte",
+                      [
+                        "row",
+                        "rightScore"
+                      ],
+                      11
+                    ],
+                    [
+                      "gte",
+                      [
+                        "sub",
+                        [
+                          "row",
+                          "rightScore"
+                        ],
+                        [
+                          "row",
+                          "leftScore"
+                        ]
+                      ],
+                      2
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "sc_first_point_from_empty",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "first_point",
+          "input": {
+            "side": "left"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "read_scoreboard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 1,
+                "rightScore": 0,
+                "status": "playing",
+                "winner": "none"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "add_point",
+          "input": {
+            "id": 1,
+            "side": "right"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "read_scoreboard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 1,
+                "rightScore": 1,
+                "status": "playing",
+                "winner": "none"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc_deuce_and_restart",
+      "sources": [
+        "s2"
+      ],
+      "initial": {
+        "game": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00.000Z",
+            "_createdBy": "u1",
+            "leftScore": 10,
+            "rightScore": 10,
+            "status": "playing",
+            "winner": "none"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "add_point",
+          "input": {
+            "id": 1,
+            "side": "left"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "read_scoreboard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 11,
+                "rightScore": 10,
+                "status": "playing",
+                "winner": "none"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "add_point",
+          "input": {
+            "id": 1,
+            "side": "left"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "read_scoreboard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 12,
+                "rightScore": 10,
+                "status": "finished",
+                "winner": "left"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "add_point",
+          "input": {
+            "id": 1,
+            "side": "right"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "add_point"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "reset",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "read_scoreboard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 0,
+                "rightScore": 0,
+                "status": "playing",
+                "winner": "none"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "add_point",
+          "input": {
+            "id": 1,
+            "side": "right"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "read_scoreboard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 0,
+                "rightScore": 1,
+                "status": "playing",
+                "winner": "none"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc_regular_finish_at_eleven",
+      "sources": [
+        "s2"
+      ],
+      "initial": {
+        "game": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00.000Z",
+            "_createdBy": "u1",
+            "leftScore": 10,
+            "rightScore": 9,
+            "status": "playing",
+            "winner": "none"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "add_point",
+          "input": {
+            "id": 1,
+            "side": "left"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "read_scoreboard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 11,
+                "rightScore": 9,
+                "status": "finished",
+                "winner": "left"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc_invalid_input_type",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "first_point",
+          "input": {
+            "side": "middle"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "first_point"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc_personal_visibility",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "game": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00.000Z",
+            "_createdBy": "u2",
+            "leftScore": 5,
+            "rightScore": 7,
+            "status": "playing",
+            "winner": "none"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "read_scoreboard",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "add_point",
+          "input": {
+            "id": 1,
+            "side": "left"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "add_point"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "first_point",
+          "input": {
+            "side": "right"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "read_scoreboard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "leftScore": 0,
+                "rightScore": 1,
+                "status": "playing",
+                "winner": "none"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": [],
+  "sources": [
+    {
+      "id": "s1",
+      "text": "我想做个自己用的乒乓球记分牌，左右两边都能一键加一分，能把比分清零重新开始。"
+    },
+    {
+      "id": "s2",
+      "text": "按标准一局自动判定：任一方先到 11 分且领先至少 2 分时结束；10 平后须领先 2 分；结束后显示胜方并锁定比分，清零后重开。"
+    }
+  ]
+}

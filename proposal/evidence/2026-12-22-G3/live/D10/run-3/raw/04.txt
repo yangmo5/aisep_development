@@ -1,0 +1,179 @@
+这是可直接运行的一号琴房整点预约排期网页，支持提交与取消预约，并展示所有记录。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>一号琴房预约排期</title>
+<style>
+#createArea h2{margin:0}
+.field{display:flex;flex-direction:column;gap:4px}
+.field input{width:9rem}
+.note{margin:0}
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">一号琴房预约排期</h1></header>
+<main class="stack">
+  <section class="stack-sm" id="createArea" data-aisep-command="createBooking" hidden>
+    <h2>提交预约</h2>
+    <div class="row">
+      <div class="field">
+        <label for="f-date">使用日期</label>
+        <input id="f-date" name="date" data-aisep-input="date" placeholder="2027-05-01">
+      </div>
+      <div class="field">
+        <label for="f-start">开始整点</label>
+        <input id="f-start" name="startHour" data-aisep-input="startHour" type="number" min="8" max="22" step="1">
+      </div>
+      <div class="field">
+        <label for="f-end">结束整点</label>
+        <input id="f-end" name="endHour" data-aisep-input="endHour" type="number" min="8" max="22" step="1">
+      </div>
+      <button type="button" class="primary" id="submitBtn">提交预约</button>
+    </div>
+  </section>
+
+  <p class="notice" id="tip" role="status" data-tone="info" hidden></p>
+
+  <h2>一号琴房排期</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const createArea=document.getElementById('createArea'),
+      submitBtn=document.getElementById('submitBtn'),
+      tip=document.getElementById('tip'),
+      list=document.getElementById('list'),
+      fDate=document.getElementById('f-date'),
+      fStart=document.getElementById('f-start'),
+      fEnd=document.getElementById('f-end');
+
+const STATUS_TEXT={booked:'已预约',cancelled:'已取消'};
+
+function showTip(text,tone){
+  tip.textContent=text;
+  tip.dataset.tone=tone;
+  tip.hidden=false;
+}
+function failText(code){
+  const rule='不满足业务规则，请核对条件';
+  const map={
+    ROLE:'无权限执行该操作，请切换身份后重试',
+    GUARD:rule,
+    INVARIANT:rule,
+    ENSURES:rule,
+    TYPE:'输入有误，请修改后重试',
+    TARGET:'目标不可见或不存在，请刷新后重试'
+  };
+  return (map[code]||'操作失败，请重试')+'。已保留原输入，请修正后重新提交';
+}
+
+function isAllowed(cmd,id){
+  if(!cmd||!Array.isArray(cmd.ids))return false;
+  return cmd.ids.some(x=>String(x)===String(id));
+}
+
+function render(rows,cancelCmd){
+  list.replaceChildren();
+  if(!rows.length){
+    const li=document.createElement('li');li.className='empty';li.textContent='暂无预约记录';
+    list.append(li);return;
+  }
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='booking';
+    li.dataset.aisepId=String(r._id);
+
+    const main=document.createElement('div');main.className='item-main';
+    const title=document.createElement('div');title.className='item-title';
+    title.textContent=r.date+'　'+r.startHour+':00 – '+r.endHour+':00';
+    const meta=document.createElement('div');meta.className='note';
+    meta.textContent='使用日期 '+r.date+'　开始整点 '+r.startHour+'　结束整点 '+r.endHour;
+    main.append(title,meta);
+
+    const status=document.createElement('span');
+    status.className='tag';
+    status.textContent=STATUS_TEXT[r.status]||String(r.status);
+    main.append(status);
+
+    const actions=document.createElement('div');
+    actions.className='item-actions';
+    actions.dataset.aisepCommand='cancelBooking';
+    if(isAllowed(cancelCmd,r._id)){
+      const b=document.createElement('button');
+      b.type='button';b.className='compact';b.textContent='取消预约';
+      b.addEventListener('click',()=>run(
+        ()=>aisep.command('cancelBooking',{bookingId:r._id}),
+        ()=>{}
+      ));
+      actions.append(b);
+    }
+
+    li.append(main,actions);
+    list.append(li);
+  }
+}
+
+async function run(action,onOk){
+  try{
+    await action();
+  }catch(e){
+    showTip(failText(e&&e.code),'danger');
+    return;
+  }
+  showTip('已完成','ok');
+  if(onOk)onOk();
+  await refresh();
+}
+
+async function refresh(){
+  const caps=await aisep.caps();
+  const commands=caps.commands||[];
+  const queries=caps.queries||[];
+
+  const createCmd=commands.find(c=>c.id==='createBooking');
+  createArea.hidden=!createCmd;
+  submitBtn.disabled=!createCmd;
+
+  const cancelCmd=commands.find(c=>c.id==='cancelBooking');
+
+  let rows=[];
+  if(queries.some(q=>q.id==='schedule')){
+    const res=await aisep.query('schedule',{});
+    rows=res.rows||[];
+  }else{
+    list.replaceChildren();
+    const li=document.createElement('li');li.className='empty';li.textContent='当前无法查看排期记录';
+    list.append(li);
+    return;
+  }
+  render(rows,cancelCmd);
+}
+
+submitBtn.addEventListener('click',()=>{
+  const payload={
+    date:fDate.value.trim(),
+    startHour:Number(fStart.value),
+    endHour:Number(fEnd.value)
+  };
+  run(()=>aisep.command('createBooking',payload),()=>{
+    fDate.value='';fStart.value='';fEnd.value='';
+  });
+});
+
+refresh();
+</script>
+</body>
+</html>
+```
+### 预约排期玩法与交互
+
+打开页面后，若您拥有学员身份，顶部会显示提交预约的表单；所有访客都能看到下方的排期列表。操作时请留意每个预约记录旁的操作按钮，只有当前身份有权限时才出现。
+
+- **提交预约**：填写使用日期（如 2027-05-01）、开始整点和结束整点，系统会在校验通过后立即保存并刷新列表。
+- **取消预约**：每条“已预约”记录会根据当前权限显示“取消预约”按钮，点击后该记录状态变为“已取消”，并释放对应的时段与名额。
+- **状态与错误提示**：每条记录用标签标出“已预约”或“已取消”；操作失败时，页面顶部会给出与权限、规则、输入或目标相关的具体提示，并保留您填写的表单内容。
+- **数据刷新**：每次提交或取消成功后，页面会自动重新拉取排期记录，确保看到的始终是最新状态。
+---
+
+**优化建议：** 页面中的 8 和 22 是开始/结束整点的可选范围，您可以根据琴房实际开放时间调整表单的 min/max 属性；另外，日期示例“2027-05-01”只是格式提示，可按实际学期替换。

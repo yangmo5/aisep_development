@@ -1,0 +1,648 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["player"],
+    "entities": [
+      {
+        "id": "scoreboard",
+        "fields": [
+          {"id": "boardId", "type": "integer", "required": true, "min": 1, "max": 1, "default": 1},
+          {"id": "leftScore", "type": "integer", "required": true, "min": 0, "default": 0},
+          {"id": "rightScore", "type": "integer", "required": true, "min": 0, "default": 0},
+          {"id": "finished", "type": "boolean", "required": true, "default": false}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "addLeftFirst",
+        "sources": ["u1", "a1"],
+        "roles": ["player"],
+        "input": [],
+        "guard": ["eq", ["count", "scoreboard", true], 0],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "scoreboard",
+            "set": {
+              "boardId": 1,
+              "leftScore": 1,
+              "rightScore": 0,
+              "finished": false
+            }
+          }
+        ],
+        "modifies": [
+          "scoreboard.boardId",
+          "scoreboard.leftScore",
+          "scoreboard.rightScore",
+          "scoreboard.finished"
+        ],
+        "ensures": [
+          ["eq", ["row", "boardId"], 1],
+          ["eq", ["row", "leftScore"], 1],
+          ["eq", ["row", "rightScore"], 0],
+          ["eq", ["row", "finished"], false]
+        ]
+      },
+      {
+        "id": "addRightFirst",
+        "sources": ["u1", "a1"],
+        "roles": ["player"],
+        "input": [],
+        "guard": ["eq", ["count", "scoreboard", true], 0],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "scoreboard",
+            "set": {
+              "boardId": 1,
+              "leftScore": 0,
+              "rightScore": 1,
+              "finished": false
+            }
+          }
+        ],
+        "modifies": [
+          "scoreboard.boardId",
+          "scoreboard.leftScore",
+          "scoreboard.rightScore",
+          "scoreboard.finished"
+        ],
+        "ensures": [
+          ["eq", ["row", "boardId"], 1],
+          ["eq", ["row", "leftScore"], 0],
+          ["eq", ["row", "rightScore"], 1],
+          ["eq", ["row", "finished"], false]
+        ]
+      },
+      {
+        "id": "addLeft",
+        "sources": ["u1", "a1"],
+        "roles": ["player"],
+        "target": {"entity": "scoreboard", "by": "boardId"},
+        "input": [
+          {"id": "boardId", "type": "integer", "required": true, "min": 1, "max": 1}
+        ],
+        "guard": ["not", ["row", "finished"]],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "scoreboard",
+            "set": {
+              "leftScore": ["add", ["row", "leftScore"], 1],
+              "finished": [
+                "and",
+                [
+                  "or",
+                  ["gte", ["add", ["row", "leftScore"], 1], 11],
+                  ["gte", ["row", "rightScore"], 11]
+                ],
+                [
+                  "or",
+                  [
+                    "gte",
+                    [
+                      "sub",
+                      ["add", ["row", "leftScore"], 1],
+                      ["row", "rightScore"]
+                    ],
+                    2
+                  ],
+                  [
+                    "gte",
+                    [
+                      "sub",
+                      ["row", "rightScore"],
+                      ["add", ["row", "leftScore"], 1]
+                    ],
+                    2
+                  ]
+                ]
+              ]
+            }
+          }
+        ],
+        "modifies": ["scoreboard.leftScore", "scoreboard.finished"],
+        "ensures": []
+      },
+      {
+        "id": "addRight",
+        "sources": ["u1", "a1"],
+        "roles": ["player"],
+        "target": {"entity": "scoreboard", "by": "boardId"},
+        "input": [
+          {"id": "boardId", "type": "integer", "required": true, "min": 1, "max": 1}
+        ],
+        "guard": ["not", ["row", "finished"]],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "scoreboard",
+            "set": {
+              "rightScore": ["add", ["row", "rightScore"], 1],
+              "finished": [
+                "and",
+                [
+                  "or",
+                  ["gte", ["row", "leftScore"], 11],
+                  ["gte", ["add", ["row", "rightScore"], 1], 11]
+                ],
+                [
+                  "or",
+                  [
+                    "gte",
+                    [
+                      "sub",
+                      ["row", "leftScore"],
+                      ["add", ["row", "rightScore"], 1]
+                    ],
+                    2
+                  ],
+                  [
+                    "gte",
+                    [
+                      "sub",
+                      ["add", ["row", "rightScore"], 1],
+                      ["row", "leftScore"]
+                    ],
+                    2
+                  ]
+                ]
+              ]
+            }
+          }
+        ],
+        "modifies": ["scoreboard.rightScore", "scoreboard.finished"],
+        "ensures": []
+      },
+      {
+        "id": "reset",
+        "sources": ["u1", "a1"],
+        "roles": ["player"],
+        "target": {"entity": "scoreboard", "by": "boardId"},
+        "input": [
+          {"id": "boardId", "type": "integer", "required": true, "min": 1, "max": 1}
+        ],
+        "guard": true,
+        "effects": [
+          {
+            "op": "update",
+            "entity": "scoreboard",
+            "set": {
+              "leftScore": 0,
+              "rightScore": 0,
+              "finished": false
+            }
+          }
+        ],
+        "modifies": [
+          "scoreboard.leftScore",
+          "scoreboard.rightScore",
+          "scoreboard.finished"
+        ],
+        "ensures": [
+          ["eq", ["row", "leftScore"], 0],
+          ["eq", ["row", "rightScore"], 0],
+          ["eq", ["row", "finished"], false]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "currentScore",
+        "sources": ["u1", "a1"],
+        "roles": ["player"],
+        "entity": "scoreboard",
+        "where": true,
+        "fields": ["boardId", "leftScore", "rightScore", "finished"]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "singleBoard",
+        "sources": ["u1"],
+        "check": ["lte", ["count", "scoreboard", true], 1]
+      },
+      {
+        "id": "finishedMatchesStandingRule",
+        "sources": ["a1"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "scoreboard",
+            [
+              "ne",
+              ["row", "finished"],
+              [
+                "and",
+                [
+                  "or",
+                  ["gte", ["row", "leftScore"], 11],
+                  ["gte", ["row", "rightScore"], 11]
+                ],
+                [
+                  "or",
+                  [
+                    "gte",
+                    ["sub", ["row", "leftScore"], ["row", "rightScore"]],
+                    2
+                  ],
+                  [
+                    "gte",
+                    ["sub", ["row", "rightScore"], ["row", "leftScore"]],
+                    2
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "emptyFirstLeftPoint",
+        "sources": ["u1", "a1"],
+        "steps": [
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "addLeftFirst",
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "query": "currentScore",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "boardId": 1,
+                  "leftScore": 1,
+                  "rightScore": 0,
+                  "finished": false
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "addLeft",
+            "input": {"boardId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "query": "currentScore",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "boardId": 1,
+                  "leftScore": 2,
+                  "rightScore": 0,
+                  "finished": false
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "emptyFirstRightPoint",
+        "sources": ["u1", "a1"],
+        "steps": [
+          {
+            "actor": {"id": "p2", "roles": ["player"]},
+            "command": "addRightFirst",
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p2", "roles": ["player"]},
+            "query": "currentScore",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "boardId": 1,
+                  "leftScore": 0,
+                  "rightScore": 1,
+                  "finished": false
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "deuceLeadTwoFinishAndReset",
+        "sources": ["u1", "a1"],
+        "initial": {
+          "scoreboard": [
+            {
+              "boardId": 1,
+              "leftScore": 10,
+              "rightScore": 10,
+              "finished": false,
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T00:00:00.000Z",
+              "_createdBy": "p1"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "addLeft",
+            "input": {"boardId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "query": "currentScore",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "boardId": 1,
+                  "leftScore": 11,
+                  "rightScore": 10,
+                  "finished": false
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "addRight",
+            "input": {"boardId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "query": "currentScore",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "boardId": 1,
+                  "leftScore": 11,
+                  "rightScore": 11,
+                  "finished": false
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "addLeft",
+            "input": {"boardId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "addLeft",
+            "input": {"boardId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "query": "currentScore",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "boardId": 1,
+                  "leftScore": 13,
+                  "rightScore": 11,
+                  "finished": true
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "addLeft",
+            "input": {"boardId": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "addLeft"}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "addRight",
+            "input": {"boardId": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "addRight"}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "query": "currentScore",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "boardId": 1,
+                  "leftScore": 13,
+                  "rightScore": 11,
+                  "finished": true
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "reset",
+            "input": {"boardId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "query": "currentScore",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "boardId": 1,
+                  "leftScore": 0,
+                  "rightScore": 0,
+                  "finished": false
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "addRight",
+            "input": {"boardId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "query": "currentScore",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "boardId": 1,
+                  "leftScore": 0,
+                  "rightScore": 1,
+                  "finished": false
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "missingBoardAndMidgameReset",
+        "sources": ["u1"],
+        "steps": [
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "addLeft",
+            "input": {"boardId": 1},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "addLeft"}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "addLeftFirst",
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "reset",
+            "input": {"boardId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "query": "currentScore",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "boardId": 1,
+                  "leftScore": 0,
+                  "rightScore": 0,
+                  "finished": false
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "invalidBoardIdType",
+        "sources": ["u1"],
+        "initial": {
+          "scoreboard": [
+            {
+              "boardId": 1,
+              "leftScore": 0,
+              "rightScore": 0,
+              "finished": false,
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T00:00:00.000Z",
+              "_createdBy": "p1"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "p1", "roles": ["player"]},
+            "command": "addLeft",
+            "input": {"boardId": "one"},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "addLeft"}
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "u1",
+        "text": "我想做一个乒乓球记分器，左右各点一下就加一分，可以清零。"
+      },
+      {
+        "id": "a1",
+        "text": "按标准一局：先到 11 分且领先 2 分时（10:10 后需领先 2 分）提示本局结束并停止加分，清零后开始下一局"
+      }
+    ]
+  },
+  "labels": {
+    "roles": {
+      "player": "操作者"
+    },
+    "entities": {
+      "scoreboard": "记分牌"
+    },
+    "commands": {
+      "addLeftFirst": "左侧记下首分",
+      "addRightFirst": "右侧记下首分",
+      "addLeft": "左侧加一分",
+      "addRight": "右侧加一分",
+      "reset": "清零"
+    },
+    "queries": {
+      "currentScore": "当前比分"
+    },
+    "fields": {
+      "scoreboard.boardId": "记分牌编号",
+      "scoreboard.leftScore": "左侧比分",
+      "scoreboard.rightScore": "右侧比分",
+      "scoreboard.finished": "本局结束"
+    },
+    "inputs": {
+      "addLeft.boardId": "记分牌编号",
+      "addRight.boardId": "记分牌编号",
+      "reset.boardId": "记分牌编号"
+    }
+  },
+  "design": {
+    "goal": "用一块共享记分牌快速记录乒乓球比分，并在达到标准胜局条件时提示本局结束。",
+    "tasks": [
+      {
+        "role": "player",
+        "task": "点击左右两侧记分，并在需要时清零开始下一局。",
+        "commands": ["addLeftFirst", "addRightFirst", "addLeft", "addRight", "reset"],
+        "queries": ["currentScore"]
+      }
+    ],
+    "flow": [
+      {
+        "role": "player",
+        "step": "从空白记分牌点击左侧，直接记下第一分。",
+        "command": "addLeftFirst"
+      },
+      {
+        "role": "player",
+        "step": "继续点击任一侧，每次只给该侧加 1 分。",
+        "command": "addRight"
+      },
+      {
+        "role": "player",
+        "step": "查看当前左右比分以及是否已本局结束。",
+        "query": "currentScore"
+      },
+      {
+        "role": "player",
+        "step": "左侧在达到至少 11 分且领先 2 分时使本局结束，此后两侧停止加分。",
+        "command": "addLeft"
+      },
+      {
+        "role": "player",
+        "step": "清零后比分回到 0:0，可以开始下一局。",
+        "command": "reset"
+      }
+    ],
+    "layout": "左右两块等宽的大区域占据主要画面，各自显示该侧大号比分并可点击；本局结束时在比分附近显示明确提示；清零按钮缩小放在角落并长按生效。尚无记录时按 0:0 展示。",
+    "visual": "高对比、超大比分数字，当前比分是画面最醒目的信息；点击后对应一侧的数字和底色立即变化，支持的设备可轻微震动；结束提示明显但不遮挡比分。",
+    "direction": {
+      "focus": "隔球台也能一眼读清的当前比分",
+      "action": "左右大区域点按加分，角落长按清零",
+      "result": "达到 11 分且领先 2 分时明确显示本局结束并停止加分",
+      "tone": "简洁、高对比、低干扰"
+    }
+  }
+}

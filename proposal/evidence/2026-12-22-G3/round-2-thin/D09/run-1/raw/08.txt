@@ -1,0 +1,505 @@
+{
+  "scenarios": [
+    {
+      "id": "submit_success_and_visibility",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "牛肉套餐", "quantity": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "牛肉套餐", "quantity": 1, "status": "booked", "_createdBy": "emp1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "emp2", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "牛肉套餐", "quantity": 1, "status": "booked", "_createdBy": "emp1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_quantity_upper_bound",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "面食套餐", "quantity": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "面食套餐", "quantity": 2, "status": "booked", "_createdBy": "emp1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_empty_meal_guard",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "", "quantity": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitOrder"}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "submit_missing_meal_type",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"quantity": 1},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitOrder"}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "submit_quantity_below_min_type",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "套餐A", "quantity": 0},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitOrder"}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "submit_quantity_above_max_type",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "套餐A", "quantity": 3},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitOrder"}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "one_active_order_limit",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "套餐A", "quantity": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "套餐B", "quantity": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitOrder"}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "套餐A", "quantity": 1, "status": "booked", "_createdBy": "emp1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "different_employees_book_independently",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "套餐A", "quantity": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "emp2", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "套餐B", "quantity": 2},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "套餐A", "quantity": 1, "status": "booked", "_createdBy": "emp1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "emp2", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 2, "mealName": "套餐B", "quantity": 2, "status": "booked", "_createdBy": "emp2"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_own_and_status_visibility",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "套餐A", "quantity": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "cancelOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "套餐A", "quantity": 1, "status": "cancelled", "_createdBy": "emp1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "套餐A", "quantity": 1, "status": "cancelled", "_createdBy": "emp1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "repeat_cancel_guard",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "套餐A", "quantity": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "cancelOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "cancelOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "cancelOrder"}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "套餐A", "quantity": 1, "status": "cancelled", "_createdBy": "emp1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "套餐A", "quantity": 1, "status": "cancelled", "_createdBy": "emp1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_other_employee_order_target",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "套餐A", "quantity": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "emp2", "roles": ["employee"]},
+          "command": "cancelOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancelOrder"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "套餐A", "quantity": 1, "status": "booked", "_createdBy": "emp1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "emp2", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "套餐A", "quantity": 1, "status": "booked", "_createdBy": "emp1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_missing_target",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "cancelOrder",
+          "input": {"orderId": 999},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancelOrder"}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "rebook_after_cancel",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "套餐A", "quantity": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "cancelOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "套餐A", "quantity": 1, "status": "cancelled", "_createdBy": "emp1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "套餐B", "quantity": 2},
+          "expect": {"status": "ok", "id": 2}
+        }
+      ]
+    },
+    {
+      "id": "admin_cannot_submit",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "command": "submitOrder",
+          "input": {"mealName": "套餐A", "quantity": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submitOrder"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "admin_cannot_cancel",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "submitOrder",
+          "input": {"mealName": "套餐A", "quantity": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "command": "cancelOrder",
+          "input": {"orderId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "cancelOrder"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "套餐A", "quantity": 1, "status": "booked", "_createdBy": "emp1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "套餐A", "quantity": 1, "status": "booked", "_createdBy": "emp1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "employee_cannot_read_all_orders",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "allOrders",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "allOrders"}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "admin_cannot_read_my_orders_endpoint",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "myOrders"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "cancel_missing_order_id_type",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "command": "cancelOrder",
+          "input": {},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "cancelOrder"}
+        },
+        {
+          "actor": {"id": "emp1", "roles": ["employee"]},
+          "query": "myOrders",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ]
+}

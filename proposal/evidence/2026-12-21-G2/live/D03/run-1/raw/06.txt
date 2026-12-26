@@ -1,0 +1,463 @@
+{
+  "scenarios": [
+    {
+      "id": "S01OwnOtherSupervisorVisibility",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submitPurchase",
+          "input": {"itemName": "打印纸", "budget": 800},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "打印纸", "budget": 800, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "打印纸", "budget": 800, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "p2", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "p2", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "id": 1,
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "打印纸", "budget": 800, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "打印纸", "budget": 800, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S02SupervisorCannotSubmit",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "command": "submitPurchase",
+          "input": {"itemName": "键盘", "budget": 300},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitPurchase"
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S03PurchaserCannotApproveOrReject",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submitPurchase",
+          "input": {"itemName": "硒鼓", "budget": 1200},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "approvePurchase",
+          "input": {"requestId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approvePurchase"
+          }
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "rejectPurchase",
+          "input": {"requestId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "rejectPurchase"
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "硒鼓", "budget": 1200, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S04ApproveAtThresholdThenLocked",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submitPurchase",
+          "input": {"itemName": "显示器", "budget": 2000},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "command": "approvePurchase",
+          "input": {"requestId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "显示器", "budget": 2000, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "command": "approvePurchase",
+          "input": {"requestId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approvePurchase"
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "command": "rejectPurchase",
+          "input": {"requestId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "rejectPurchase"
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "显示器", "budget": 2000, "status": "approved"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S05OverThresholdCanOnlyReject",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submitPurchase",
+          "input": {"itemName": "服务器配件", "budget": 5000},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "command": "approvePurchase",
+          "input": {"requestId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approvePurchase"
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "服务器配件", "budget": 5000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "command": "rejectPurchase",
+          "input": {"requestId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "服务器配件", "budget": 5000, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "command": "approvePurchase",
+          "input": {"requestId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approvePurchase"
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "服务器配件", "budget": 5000, "status": "rejected"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S06OldHighBudgetApprovalPreserved",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "initial": {
+            "purchase": [
+              {
+                "_id": 1,
+                "_rev": 1,
+                "_createdAt": "2026-01-01T00:00:00.000Z",
+                "_createdBy": "p1",
+                "itemName": "历史设备",
+                "budget": 3000,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "历史设备", "budget": 3000, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "历史设备", "budget": 3000, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "command": "approvePurchase",
+          "input": {"requestId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approvePurchase"
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "command": "rejectPurchase",
+          "input": {"requestId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "rejectPurchase"
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "历史设备", "budget": 3000, "status": "approved"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S07MinimumBudgetAccepted",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submitPurchase",
+          "input": {"itemName": "签字笔", "budget": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "签字笔", "budget": 1, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "S08SubmissionWrongTypeRejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submitPurchase",
+          "input": {"itemName": "网线", "budget": "100"},
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitPurchase"
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S09SubmissionBusinessConstraintsRejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submitPurchase",
+          "input": {"itemName": "", "budget": 100},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitPurchase"
+          }
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submitPurchase",
+          "input": {"itemName": "电池", "budget": 0},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitPurchase"
+          }
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submitPurchase",
+          "input": {"itemName": "电池", "budget": 5001},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitPurchase"
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "S10MissingTargetRejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "command": "approvePurchase",
+          "input": {"requestId": 999},
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "approvePurchase"
+          }
+        },
+        {
+          "actor": {"id": "sup1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ]
+}

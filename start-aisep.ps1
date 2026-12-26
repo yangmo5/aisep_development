@@ -4,12 +4,10 @@ param(
     [string]$DataDir,
     [string]$Workflow,
     [switch]$NoBrowser,
-    [switch]$Legacy,
     [switch]$CheckConfig
 )
 $ErrorActionPreference = 'Stop'
-$entry = if ($Legacy) { 'code\studio.mjs' } else { 'code\studio-prototype\local\start.mjs' }
-$studio = Join-Path $PSScriptRoot $entry
+$studio = Join-Path $PSScriptRoot 'code\studio-prototype\local\start.mjs'
 $options = @('--reuse')
 if ($PSBoundParameters.ContainsKey('Port')) { $options += "--port=$Port" }
 if ($PSBoundParameters.ContainsKey('DataDir')) { $options += "--data-dir=$DataDir" }

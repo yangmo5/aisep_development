@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>机时申请与计费</title>
+<style>
+  #submitArea input { max-width: 100%; }
+  .item-meta { opacity: .8; }
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">机时申请与计费</h1></header>
+<main class="stack">
+  <section class="stack-sm" id="submitArea" data-aisep-command="submitApplication" hidden>
+    <h2>提交申请</h2>
+    <label for="title">课题名称</label>
+    <input id="title" name="title" type="text" data-aisep-input="title">
+    <label for="hours">申请小时数</label>
+    <input id="hours" name="hours" type="number" min="1" max="10" step="1" data-aisep-input="hours">
+    <div class="row">
+      <button type="button" class="primary" id="submitBtn">提交申请</button>
+    </div>
+  </section>
+
+  <p role="status" id="tip" class="notice" data-tone="info" hidden></p>
+
+  <h2 id="listTitle">申请列表</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const list=$('list');
+const STATUS={pending:'待审核',approved:'已批准',returned:'已退回'};
+let caps={commands:[],queries:[]};
+
+function cmd(id){return (caps.commands||[]).find(c=>c.id===id);}
+function hasQ(id){return (caps.queries||[]).some(q=>q.id===id);}
+function showTip(tone,text){const t=$('tip');t.dataset.tone=tone;t.textContent=text;t.hidden=false;}
+function errMsg(code){
+  const rule='不满足业务规则，请核对申请条件';
+  const m={ROLE:'无权限执行该操作',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新页面'};
+  return m[code]||'操作失败，请重试';
+}
+async function run(action){
+  try{
+    await action();
+    showTip('ok','操作已完成');
+    await load();
+  }catch(e){
+    showTip('danger',errMsg(e.code)+'，已保留输入。');
+  }
+}
+
+$('submitBtn').addEventListener('click',()=>run(async()=>{
+  const raw=$('hours').value.trim();
+  await aisep.command('submitApplication',{title:$('title').value,hours:raw===''?'':Number(raw)});
+  $('title').value='';
+  $('hours').value='';
+}));
+
+async function load(){
+  try{
+    caps=(await aisep.caps())||{};
+  }catch(e){
+    showTip('danger','无法读取权限信息，请刷新页面重试。');
+    return;
+  }
+  $('submitArea').hidden=!cmd('submitApplication');
+
+  let rows=[];
+  let label='申请列表';
+  try{
+    if(hasQ('myApplications')){
+      const r=await aisep.query('myApplications',{});
+      rows=rows.concat(r.rows||[]);
+      label='我的申请';
+    }
+    if(hasQ('allApplications')){
+      const r=await aisep.query('allApplications',{});
+      rows=rows.concat(r.rows||[]);
+      label='全部申请';
+    }
+  }catch(e){
+    showTip('danger','加载申请列表失败，请刷新页面重试。');
+    rows=[];
+  }
+  const seen=new Map();
+  rows.forEach(r=>seen.set(r._id,r));
+  rows=[...seen.values()];
+  $('listTitle').textContent=label;
+
+  list.replaceChildren();
+  if(!rows.length){
+    const li=document.createElement('li');
+    li.className='empty';
+    li.textContent='暂无申请';
+    list.append(li);
+    return;
+  }
+
+  rows.forEach(r=>{
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='application';
+    li.dataset.aisepId=String(r._id);
+
+    const main=document.createElement('div');
+    main.className='item-main';
+    const title=document.createElement('div');
+    title.className='item-title';
+    title.textContent=r.title;
+    const meta=document.createElement('div');
+    meta.className='item-meta';
+    meta.textContent='申请小时数 '+r.hours+' 小时 · 机时费 '+r.fee+' 元';
+    const tag=document.createElement('span');
+    tag.className='tag';
+    tag.textContent=STATUS[r.status]||r.status;
+    main.append(title,meta,tag);
+
+    const acts=document.createElement('div');
+    acts.className='item-actions';
+
+    const ap=cmd('approveApplication');
+    if(ap&&Array.isArray(ap.ids)&&ap.ids.includes(r._id)){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='compact';
+      b.textContent='批准';
+      b.addEventListener('click',()=>run(()=>aisep.command('approveApplication',{applicationId:r._id})));
+      acts.append(b);
+    }
+    const rt=cmd('returnApplication');
+    if(rt&&Array.isArray(rt.ids)&&rt.ids.includes(r._id)){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='compact';
+      b.textContent='退回';
+      b.addEventListener('click',()=>run(()=>aisep.command('returnApplication',{applicationId:r._id})));
+      acts.append(b);
+    }
+
+    li.append(main,acts);
+    list.append(li);
+  });
+}
+load();
+</script>
+</body>
+</html>

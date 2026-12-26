@@ -1,0 +1,143 @@
+这是可直接运行的调休申请登记HTML代码，包含店员提交申请和店长审核两个核心功能。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>调休申请登记</title>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">调休申请登记</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm" data-aisep-command="submitLeave" id="submitSec">
+    <h2>提交调休申请</h2>
+    <div class="stack-sm">
+      <label for="note">调休说明</label>
+      <input id="note" name="note" data-aisep-input="note" type="text">
+    </div>
+    <div class="stack-sm">
+      <label for="days">调休天数</label>
+      <input id="days" name="days" data-aisep-input="days" type="number">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="submitBtn">提交调休申请</button>
+    </div>
+  </section>
+
+  <p role="status" id="tip"></p>
+
+  <section class="stack-sm">
+    <h2>调休单</h2>
+    <ul class="list" id="list"></ul>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const tip=$('tip'),list=$('list'),submitSec=$('submitSec'),note=$('note'),days=$('days'),submitBtn=$('submitBtn')
+const STATUS={pending:'待审核',approved:'已通过',rejected:'已驳回'}
+
+function errMsg(e){
+  const rule='不满足业务规则，请核对条件'
+  const map={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'}
+  return map[e.code]||'操作失败，请重试'
+}
+
+async function run(action,onOk){
+  try{
+    await action()
+    tip.textContent='已完成'
+    if(onOk) onOk()
+  }catch(e){
+    tip.textContent=errMsg(e)+'。已保留输入'
+    return
+  }
+  await load()
+}
+
+$('submitBtn').addEventListener('click',()=>run(
+  ()=>aisep.command('submitLeave',{
+    note:note.value,
+    days:days.value.trim()===''?'':Number(days.value)
+  }),
+  ()=>{note.value='';days.value=''}
+))
+
+async function load(){
+  const {commands}=await aisep.caps()
+  const canSubmit=commands.some(c=>c.id==='submitLeave')
+  submitSec.hidden=!canSubmit
+
+  const approveCmd=commands.find(c=>c.id==='approveLeave')
+  const rejectCmd=commands.find(c=>c.id==='rejectLeave')
+
+  const {rows}=await aisep.query('visibleLeaves',{})
+
+  list.replaceChildren()
+  if(!rows.length){
+    const li=document.createElement('li')
+    li.className='empty'
+    li.textContent='暂无可查看的调休单'
+    list.append(li)
+    return
+  }
+
+  for(const r of rows){
+    const li=document.createElement('li')
+    li.dataset.aisepEntity='leaveRequest'
+    li.dataset.aisepId=String(r._id)
+
+    const main=document.createElement('div')
+    main.className='item-main'
+    const title=document.createElement('div')
+    title.className='item-title'
+    title.textContent=r.note
+    const meta=document.createElement('div')
+    meta.textContent='调休天数：'+r.days+' 天 · 提交人：'+(r._createdBy||'—')
+    main.append(title,meta)
+
+    const actions=document.createElement('div')
+    actions.className='item-actions'
+    const tag=document.createElement('span')
+    tag.className='tag'
+    tag.textContent=STATUS[r.status]||r.status
+    actions.append(tag)
+
+    if(approveCmd&&Array.isArray(approveCmd.ids)&&approveCmd.ids.includes(r._id)){
+      const b=document.createElement('button')
+      b.type='button'
+      b.className='compact'
+      b.textContent='通过'
+      b.addEventListener('click',()=>run(()=>aisep.command('approveLeave',{requestId:r._id})))
+      actions.append(b)
+    }
+    if(rejectCmd&&Array.isArray(rejectCmd.ids)&&rejectCmd.ids.includes(r._id)){
+      const b=document.createElement('button')
+      b.type='button'
+      b.className='compact'
+      b.textContent='驳回'
+      b.addEventListener('click',()=>run(()=>aisep.command('rejectLeave',{requestId:r._id})))
+      actions.append(b)
+    }
+
+    li.append(main,actions)
+    list.append(li)
+  }
+}
+
+load()
+</script>
+</body>
+</html>
+```
+### 调休申请与审批操作说明
+
+页面会自动判断当前角色：店员看到提交表单，店长看到可审批的操作按钮。列表只展示您有权查看的调休单。
+
+- **提交调休申请**：填写调休说明和天数后点击“提交调休申请”，成功后表单自动清空。
+- **审批操作**：在待审核的调休单旁会显示“通过”或“驳回”按钮，点击后状态立即更新。
+- **结果反馈**：顶部状态提示会告诉您操作是否成功；若失败则保留已填内容并给出原因。
+---
+
+**优化建议：** 如果希望调休天数或说明长度限制发生变化，可以在表单校验逻辑中调整，目前页面未做额外前端限制，由系统规则统一校验。

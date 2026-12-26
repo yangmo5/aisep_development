@@ -1,0 +1,158 @@
+{
+  "commands": {
+    "book": {
+      "roles": ["player"],
+      "input": {
+        "court": {
+          "type": "enum",
+          "values": ["一号场", "二号场"],
+          "required": true
+        },
+        "people": {
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 4
+        }
+      },
+      "guard": "(rows.booking.filter(r1 => ((r1.court === input.court) && (r1.status === \"有效\"))).reduce((n,r1) => n + r1.people, 0) + input.people) <= 8",
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "booking",
+          "set": {
+            "court": "input.court",
+            "people": "input.people",
+            "status": "\"有效\""
+          }
+        }
+      ],
+      "modifies": ["booking.court", "booking.people", "booking.status"],
+      "ensures": [
+        "(row._createdBy === actor.id)",
+        "(row.status === \"有效\")"
+      ]
+    }
+  },
+  "invariants": {
+    "courtOneCapacity": {
+      "check": "(rows.booking.filter(r1 => ((r1.court === \"一号场\") && (r1.status === \"有效\"))).reduce((n,r1) => n + r1.people, 0) <= 8)"
+    },
+    "courtTwoCapacity": {
+      "check": "(rows.booking.filter(r1 => ((r1.court === \"二号场\") && (r1.status === \"有效\"))).reduce((n,r1) => n + r1.people, 0) <= 8)"
+    }
+  },
+  "scenarios": {
+    "bookingCycle": {
+      "steps": [
+        {
+          "actor": {"id": "a", "roles": ["player"]},
+          "command": "book",
+          "input": {"court": "一号场", "people": 4},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "b", "roles": ["player"]},
+          "command": "book",
+          "input": {"court": "一号场", "people": 4},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "c", "roles": ["player"]},
+          "command": "book",
+          "input": {"court": "一号场", "people": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "book"}
+        },
+        {
+          "actor": {"id": "c", "roles": ["player"]},
+          "command": "book",
+          "input": {"court": "二号场", "people": 3},
+          "expect": {"status": "ok", "id": 3}
+        },
+        {
+          "actor": {"id": "a", "roles": ["player"]},
+          "query": "mineActive",
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "court": "一号场", "people": 4, "status": "有效"}]
+          }
+        },
+        {
+          "actor": {"id": "b", "roles": ["player"]},
+          "query": "mineActive",
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 2, "court": "一号场", "people": 4, "status": "有效"}]
+          }
+        },
+        {
+          "actor": {"id": "b", "roles": ["player"]},
+          "command": "cancel",
+          "input": {"bookingId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancel"}
+        },
+        {
+          "actor": {"id": "a", "roles": ["player"]},
+          "command": "cancel",
+          "input": {"bookingId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "a", "roles": ["player"]},
+          "command": "cancel",
+          "input": {"bookingId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancel"}
+        },
+        {
+          "actor": {"id": "c", "roles": ["player"]},
+          "command": "book",
+          "input": {"court": "一号场", "people": 1},
+          "expect": {"status": "ok", "id": 4}
+        },
+        {
+          "actor": {"id": "d", "roles": ["player"]},
+          "command": "book",
+          "input": {"court": "一号场", "people": 3},
+          "expect": {"status": "ok", "id": 5}
+        },
+        {
+          "actor": {"id": "e", "roles": ["player"]},
+          "command": "book",
+          "input": {"court": "一号场", "people": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "book"}
+        },
+        {
+          "actor": {"id": "a", "roles": ["player"]},
+          "query": "mineActive",
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "admin", "roles": ["admin"]},
+          "query": "allBookings",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "court": "一号场", "people": 4, "status": "已取消"},
+              {"_id": 2, "court": "一号场", "people": 4, "status": "有效"},
+              {"_id": 3, "court": "二号场", "people": 3, "status": "有效"},
+              {"_id": 4, "court": "一号场", "people": 1, "status": "有效"},
+              {"_id": 5, "court": "一号场", "people": 3, "status": "有效"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "admin", "roles": ["admin"]},
+          "command": "book",
+          "input": {"court": "二号场", "people": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "book"}
+        },
+        {
+          "actor": {"id": "admin", "roles": ["admin"]},
+          "command": "cancel",
+          "input": {"bookingId": 2},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "cancel"}
+        }
+      ]
+    }
+  }
+}

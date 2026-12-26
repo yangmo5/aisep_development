@@ -1,0 +1,969 @@
+{
+  "turns": [
+    {
+      "requestId": "2ff8f1c8-e473-4167-ae26-920b97c27c4c",
+      "intent": "requirements",
+      "text": "部门要个报销本，同事自己填事由和金额，只能看自己的。200 元以内提交就过，超过 200 元才要负责人点头。",
+      "createdAt": "2026-12-22T18:50:57.906Z",
+      "finishedAt": "2026-12-22T18:51:59.466Z",
+      "status": "clarification",
+      "workSteps": [
+        {
+          "key": "received",
+          "at": "2026-12-22T18:50:57.906Z"
+        },
+        {
+          "key": "productDraft",
+          "at": "2026-12-22T18:50:57.910Z",
+          "reasoningEffort": "high"
+        },
+        {
+          "key": "productReview",
+          "at": "2026-12-22T18:51:09.896Z",
+          "reasoningEffort": "high"
+        }
+      ],
+      "result": {
+        "productDraft": "# 部门报销本业务理解\n\n**要办成的事**：让部门同事在报销本里各自登记报销，提交后按金额自动分流：200 元以内直接通过，超过 200 元由负责人点头后通过；同事只能查看自己提交的记录。\n\n**首次完成主流程**\n1. 同事新建一笔报销，填写**事由**和**金额**（人民币元）。\n2. 提交时系统按单笔金额判断：\n   - 金额 **≤ 200 元**：状态直接变为“已通过”，无需负责人处理。\n   - 金额 **> 200 元**：状态变为“待负责人审批”，进入负责人的待审批列表。\n3. 超过 200 元的记录，由负责人点头确认后，状态变为“已通过”；提交该记录的同事可看到最终状态。\n4. 可见范围：同事只能看到自己提交的记录；负责人为完成审批，可看到待其审批的记录及提交内容。\n\n**关键规则**\n- 金额单位为人民币元；边界含 200 元：200 元整提交即过，超过 200 元才需审批。\n- 每条记录需包含提交人、事由、金额和状态，提交人用于隔离可见性。\n- 已自动通过或已审批通过的记录不再重复进入审批。\n\n**交互亮点**：填写金额时即时提示“200 元以内提交即通过；超过 200 元将转负责人审批”，提交后直接显示当前状态和下一步。\n\n? 超过 200 元时，审批权限是绑定到指定的部门负责人账号，还是任一具备“负责人”角色的人都可以点头？前者只有指定人能处理，后者任一负责人先处理即生效。\n\n@ 部门报销本|报销记录|事由|金额|200元阈值|自动通过|负责人审批|仅本人可见|待审批|已通过",
+        "brief": "部门报销本供同事各自登记自己的报销，填写事由和金额（元），系统记录提交人。每笔提交按单笔金额判断：金额不超过 200 元（含 200 元）直接通过；超过 200 元进入待负责人点头，负责人点头后通过。同事只能查看自己提交的记录；负责人为完成审批，可查看待其点头的超过 200 元记录及提交人、事由、金额。填写金额时提示 200 元边界，提交后直接显示当前状态和下一步。",
+        "understanding": {
+          "facts": [
+            "部门要个报销本，同事自己填事由和金额，只能看自己的。200 元以内提交就过，超过 200 元才要负责人点头。"
+          ],
+          "inferences": [
+            "单笔金额等于 200 元直接通过；只有单笔金额超过 200 元才进入负责人审批。",
+            "负责人点头后该笔报销变为已通过；未点头前不会自动通过。",
+            "提交人由系统按当前登录身份记录，普通同事只能读取自己提交的记录。"
+          ],
+          "suggestions": [
+            "在金额输入处即时提示 200 元边界，提交后直接显示当前状态和下一步。",
+            "负责人待办只列超过 200 元且尚未点头的记录。"
+          ],
+          "concepts": [
+            "部门报销本",
+            "报销记录",
+            "事由",
+            "金额",
+            "200元阈值",
+            "自动通过",
+            "负责人审批",
+            "仅本人可见",
+            "待审批",
+            "已通过"
+          ],
+          "choices": [
+            {
+              "text": "超过 200 元时，审批权限是绑定到指定的部门负责人账号，还是任一具备“负责人”角色的人都可以点头？前者只有指定人能处理，后者任一负责人先处理即生效。",
+              "disposition": "asked",
+              "question": 1
+            },
+            {
+              "text": "负责人点头后，是否还能继续查看该同事的这笔报销？",
+              "disposition": "asked",
+              "question": 2
+            },
+            {
+              "text": "负责人本人是否也用这个报销本提交自己的报销？",
+              "disposition": "asked",
+              "question": 3
+            }
+          ]
+        },
+        "knowledge": [
+          {
+            "id": "form-errors",
+            "version": "2.2.0",
+            "title": "表单纠错与输入保留",
+            "purpose": "check",
+            "status": "excluded",
+            "reason": "这项实践用于实现阶段的检查。"
+          },
+          {
+            "id": "money-boundaries",
+            "version": "2.2.0",
+            "title": "金额精度与门槛",
+            "purpose": "check",
+            "status": "provided",
+            "reason": "用户原话涉及这项参考的适用场景。"
+          },
+          {
+            "id": "scoped-visibility",
+            "version": "2.2.0",
+            "title": "不同身份能读到哪些结果",
+            "purpose": "check",
+            "status": "provided",
+            "reason": "用户原话涉及这项参考的适用场景。"
+          },
+          {
+            "id": "first-data",
+            "title": "第一笔业务的数据来源",
+            "purpose": "check",
+            "status": "provided",
+            "reason": "每次产品复核都检查这一点。"
+          },
+          {
+            "id": "visibility",
+            "title": "角色权限与可见范围",
+            "purpose": "check",
+            "status": "provided",
+            "reason": "用户原话涉及这项参考的适用场景。"
+          },
+          {
+            "id": "quantities",
+            "title": "数量、单位与计算边界",
+            "purpose": "check",
+            "status": "provided",
+            "reason": "用户原话涉及这项参考的适用场景。"
+          },
+          {
+            "id": "open-decisions",
+            "title": "仍需确认的业务选择",
+            "purpose": "check",
+            "status": "provided",
+            "reason": "每次产品复核都检查这一点。"
+          }
+        ],
+        "intake": {
+          "schema": "aisep-hci-initial-intake/1",
+          "requestId": "2ff8f1c8-e473-4167-ae26-920b97c27c4c",
+          "hash": "7dde2c9cd63e49efc225c942536f5d3b2730395fe449f661a5ca13d0e84a7127",
+          "questions": [
+            {
+              "id": "q0",
+              "text": "超过 200 元的报销由谁点头？",
+              "required": true,
+              "options": [
+                {
+                  "id": "o0",
+                  "label": "由部门指定的负责人账号处理，只有该账号能点头",
+                  "text": "由部门指定的负责人账号处理，只有该账号能点头"
+                },
+                {
+                  "id": "o1",
+                  "label": "由任一具备负责人身份的人员处理，先对该笔点头者即生效",
+                  "text": "由任一具备负责人身份的人员处理，先对该笔点头者即生效"
+                }
+              ],
+              "recommendation": {
+                "kind": "ai",
+                "optionId": "o0",
+                "reason": "把审批落到可执行的人，避免同一笔被多人重复处理或无人负责。"
+              }
+            },
+            {
+              "id": "q1",
+              "text": "负责人点头后，是否还能继续查看该同事的这笔报销？",
+              "required": true,
+              "options": [
+                {
+                  "id": "o0",
+                  "label": "不能，负责人只在待点头时看到该笔记录及其提交内容",
+                  "text": "不能，负责人只在待点头时看到该笔记录及其提交内容"
+                },
+                {
+                  "id": "o1",
+                  "label": "能，负责人可继续查看自己处理过的记录作为审批留痕",
+                  "text": "能，负责人可继续查看自己处理过的记录作为审批留痕"
+                }
+              ],
+              "recommendation": {
+                "kind": "ai",
+                "optionId": "o0",
+                "reason": "尽量减少负责人对同事报销内容的持续可见范围。"
+              }
+            },
+            {
+              "id": "q2",
+              "text": "负责人本人是否也用这个报销本提交自己的报销？",
+              "required": true,
+              "options": [
+                {
+                  "id": "o0",
+                  "label": "不提交，负责人只处理同事超过 200 元的审批",
+                  "text": "不提交，负责人只处理同事超过 200 元的审批"
+                },
+                {
+                  "id": "o1",
+                  "label": "也提交，负责人本人的超过 200 元报销仍进入负责人审批，本人也可点头",
+                  "text": "也提交，负责人本人的超过 200 元报销仍进入负责人审批，本人也可点头"
+                }
+              ],
+              "recommendation": {
+                "kind": "ai",
+                "optionId": "o0",
+                "reason": "把报销与审批分开，避免负责人审批自己的报销。"
+              }
+            }
+          ],
+          "confirmedByRequestId": "97b82c3a-bf2c-469c-b4ff-b006c5e6f815"
+        },
+        "trialWork": {
+          "mode": "live",
+          "calls": 2,
+          "retries": 0,
+          "knownTokens": 14721,
+          "unknown": 0
+        }
+      }
+    },
+    {
+      "requestId": "97b82c3a-bf2c-469c-b4ff-b006c5e6f815",
+      "intent": "confirm-intake",
+      "text": "",
+      "answers": [
+        {
+          "questionId": "q0",
+          "text": "由任一具备负责人身份的人员处理，先对该笔点头者即生效"
+        },
+        {
+          "questionId": "q1",
+          "text": "不能，负责人只在待点头时看到该笔记录及其提交内容"
+        },
+        {
+          "questionId": "q2",
+          "text": "不提交，负责人只处理同事超过 200 元的审批"
+        }
+      ],
+      "intakeRequestId": "2ff8f1c8-e473-4167-ae26-920b97c27c4c",
+      "createdAt": "2026-12-22T19:01:51.764Z",
+      "finishedAt": "2026-12-22T19:05:26.387Z",
+      "status": "prototype",
+      "initial": true,
+      "workSteps": [
+        {
+          "key": "received",
+          "at": "2026-12-22T19:01:51.764Z"
+        },
+        {
+          "key": "draft",
+          "at": "2026-12-22T19:01:51.765Z",
+          "reasoningEffort": "high"
+        },
+        {
+          "key": "independent",
+          "at": "2026-12-22T19:02:41.381Z",
+          "reasoningEffort": "high"
+        },
+        {
+          "key": "drawing",
+          "at": "2026-12-22T19:02:41.382Z",
+          "reasoningEffort": "high"
+        },
+        {
+          "key": "reviseView",
+          "at": "2026-12-22T19:04:48.800Z",
+          "reasoningEffort": "low"
+        },
+        {
+          "key": "inspectView",
+          "at": "2026-12-22T19:05:24.508Z"
+        },
+        {
+          "key": "install",
+          "at": "2026-12-22T19:05:26.366Z"
+        }
+      ],
+      "result": {
+        "brief": "部门报销本供同事各自登记自己的报销，填写事由和金额（元），系统记录提交人。每笔提交按单笔金额判断：金额不超过 200 元（含 200 元）直接通过；超过 200 元进入待负责人点头，负责人点头后通过。同事只能查看自己提交的记录；负责人为完成审批，可查看待其点头的超过 200 元记录及提交人、事由、金额。填写金额时提示 200 元边界，提交后直接显示当前状态和下一步。",
+        "verification": {
+          "aligned": true,
+          "passed": 5,
+          "total": 5,
+          "disagreements": [],
+          "actions": [
+            {
+              "group": "commands",
+              "id": "submitClaim",
+              "role": "colleague",
+              "success": 4,
+              "denied": 4,
+              "unchanged": 4
+            },
+            {
+              "group": "queries",
+              "id": "myClaims",
+              "role": "colleague",
+              "visible": 18,
+              "empty": 7,
+              "denied": 0,
+              "separateReaders": true
+            },
+            {
+              "group": "queries",
+              "id": "pendingApprovals",
+              "role": "manager",
+              "visible": 11,
+              "empty": 8,
+              "denied": 0,
+              "transition": true
+            },
+            {
+              "group": "commands",
+              "id": "approveClaim",
+              "role": "manager",
+              "success": 2,
+              "denied": 3,
+              "unchanged": 3
+            },
+            {
+              "group": "commands",
+              "id": "approveClaim",
+              "role": "colleague",
+              "success": 0,
+              "denied": 1,
+              "unchanged": 1
+            },
+            {
+              "group": "queries",
+              "id": "pendingApprovals",
+              "role": "colleague",
+              "visible": 0,
+              "empty": 0,
+              "denied": 1
+            },
+            {
+              "group": "queries",
+              "id": "myClaims",
+              "role": "manager",
+              "visible": 0,
+              "empty": 0,
+              "denied": 1
+            },
+            {
+              "group": "commands",
+              "id": "submitClaim",
+              "role": "manager",
+              "success": 0,
+              "denied": 1,
+              "unchanged": 1
+            }
+          ]
+        },
+        "stageSummary": {
+          "uiAttempts": 2
+        },
+        "visualReview": {
+          "practices": [
+            "首笔结果就地出现。若可连续录入，保持入口位置和键盘焦点，方便继续。",
+            "若枚举表达阶段或结局，在对象旁用回读值更新原有状态文字，避免另起一块重复结论。",
+            "无需补填的高频动作，可让用户在对象上直接操作，更新时保持目标位置稳定。"
+          ],
+          "sizes": [
+            {
+              "width": 1440,
+              "height": 900,
+              "issues": []
+            },
+            {
+              "width": 480,
+              "height": 720,
+              "issues": []
+            },
+            {
+              "width": 760,
+              "height": 720,
+              "issues": []
+            }
+          ],
+          "limitations": [
+            "使用隔离的 Chrome 页面和合成记录，嵌入尺寸模拟 Studio 中 iframe 的可用空间。",
+            "观察初始化和调整尺寸后的界面，指针检查限于当前视口内的采样点。",
+            "滚动后、交互后出现的界面和完整键盘流程需要另行走查。"
+          ]
+        },
+        "trialWork": {
+          "mode": "live",
+          "calls": 4,
+          "retries": 1,
+          "knownTokens": 89326,
+          "unknown": 0
+        },
+        "title": "报销本"
+      }
+    },
+    {
+      "requestId": "expense-live-layout",
+      "intent": "requirements",
+      "createdAt": "2026-12-23T03:26:10.635Z",
+      "text": "把金额输入放大，把「提交报销」放在金额输入右侧，保持同一行。只调整这两处布局，保留已有业务规则和其他交互。",
+      "result": {
+        "verification": {
+          "aligned": true,
+          "passed": 5,
+          "total": 5,
+          "disagreements": [],
+          "actions": [
+            {
+              "group": "commands",
+              "id": "submitClaim",
+              "role": "colleague",
+              "success": 4,
+              "denied": 4,
+              "unchanged": 4
+            },
+            {
+              "group": "queries",
+              "id": "myClaims",
+              "role": "colleague",
+              "visible": 18,
+              "empty": 7,
+              "denied": 0,
+              "separateReaders": true
+            },
+            {
+              "group": "queries",
+              "id": "pendingApprovals",
+              "role": "manager",
+              "visible": 11,
+              "empty": 8,
+              "denied": 0,
+              "transition": true
+            },
+            {
+              "group": "commands",
+              "id": "approveClaim",
+              "role": "manager",
+              "success": 2,
+              "denied": 3,
+              "unchanged": 3
+            },
+            {
+              "group": "commands",
+              "id": "approveClaim",
+              "role": "colleague",
+              "success": 0,
+              "denied": 1,
+              "unchanged": 1
+            },
+            {
+              "group": "queries",
+              "id": "pendingApprovals",
+              "role": "colleague",
+              "visible": 0,
+              "empty": 0,
+              "denied": 1
+            },
+            {
+              "group": "queries",
+              "id": "myClaims",
+              "role": "manager",
+              "visible": 0,
+              "empty": 0,
+              "denied": 1
+            },
+            {
+              "group": "commands",
+              "id": "submitClaim",
+              "role": "manager",
+              "success": 0,
+              "denied": 1,
+              "unchanged": 1
+            }
+          ]
+        },
+        "stageSummary": {
+          "uiAttempts": 1
+        },
+        "visualReview": {
+          "practices": [
+            "首笔结果就地出现。若可连续录入，保持入口位置和键盘焦点，方便继续。",
+            "阶段或结局在原对象上更新一次。结束后突出该状态下可做的下一步，弱化已结束的操作。",
+            "无需补填的高频动作，可让用户在对象上直接操作，更新时保持目标位置稳定。"
+          ],
+          "sizes": [
+            {
+              "width": 1440,
+              "height": 900,
+              "issues": []
+            },
+            {
+              "width": 480,
+              "height": 720,
+              "issues": []
+            },
+            {
+              "width": 760,
+              "height": 720,
+              "issues": []
+            }
+          ],
+          "limitations": [
+            "使用隔离的 Chrome 页面和合成记录，嵌入尺寸模拟 Studio 中 iframe 的可用空间。",
+            "观察初始化和调整尺寸后的界面，指针检查限于当前视口内的采样点。",
+            "滚动后、交互后出现的界面和完整键盘流程需要另行走查。"
+          ]
+        },
+        "presentationOnly": true,
+        "preview": {
+          "base": {
+            "revision": 1,
+            "hash": "1697c8055301ffa125a6286c5b6d0b3c5c359a84975eb76f3493291577e04fef"
+          },
+          "steps": [
+            "expense-live-layout"
+          ]
+        },
+        "message": "改动已生成，可在右侧试用并决定是否采用。",
+        "trialWork": {
+          "mode": "live",
+          "calls": 2,
+          "retries": 0,
+          "knownTokens": 17941,
+          "unknown": 0
+        }
+      },
+      "workSteps": [
+        {
+          "key": "received",
+          "at": "2026-12-23T03:26:10.635Z"
+        },
+        {
+          "key": "feedback",
+          "at": "2026-12-23T03:26:10.641Z",
+          "reasoningEffort": "high"
+        },
+        {
+          "key": "drawing",
+          "at": "2026-12-23T03:26:15.580Z",
+          "reasoningEffort": "low"
+        },
+        {
+          "key": "inspectView",
+          "at": "2026-12-23T03:26:25.865Z"
+        },
+        {
+          "key": "preview",
+          "at": "2026-12-23T03:26:28.065Z"
+        }
+      ],
+      "status": "note",
+      "finishedAt": "2026-12-23T03:26:28.113Z"
+    },
+    {
+      "requestId": "expense-live-remove",
+      "intent": "requirements",
+      "createdAt": "2026-12-23T03:42:46.481Z",
+      "text": "去掉备注，保留刚才的样式。",
+      "result": {
+        "verification": {
+          "aligned": true,
+          "passed": 5,
+          "total": 5,
+          "disagreements": [],
+          "actions": [
+            {
+              "group": "commands",
+              "id": "submitClaim",
+              "role": "colleague",
+              "success": 4,
+              "denied": 4,
+              "unchanged": 4
+            },
+            {
+              "group": "queries",
+              "id": "myClaims",
+              "role": "colleague",
+              "visible": 18,
+              "empty": 7,
+              "denied": 0,
+              "separateReaders": true
+            },
+            {
+              "group": "queries",
+              "id": "pendingApprovals",
+              "role": "manager",
+              "visible": 11,
+              "empty": 8,
+              "denied": 0,
+              "transition": true
+            },
+            {
+              "group": "commands",
+              "id": "approveClaim",
+              "role": "manager",
+              "success": 2,
+              "denied": 3,
+              "unchanged": 3
+            },
+            {
+              "group": "commands",
+              "id": "approveClaim",
+              "role": "colleague",
+              "success": 0,
+              "denied": 1,
+              "unchanged": 1
+            },
+            {
+              "group": "queries",
+              "id": "pendingApprovals",
+              "role": "colleague",
+              "visible": 0,
+              "empty": 0,
+              "denied": 1
+            },
+            {
+              "group": "queries",
+              "id": "myClaims",
+              "role": "manager",
+              "visible": 0,
+              "empty": 0,
+              "denied": 1
+            },
+            {
+              "group": "commands",
+              "id": "submitClaim",
+              "role": "manager",
+              "success": 0,
+              "denied": 1,
+              "unchanged": 1
+            }
+          ]
+        },
+        "stageSummary": {
+          "uiAttempts": 1
+        },
+        "visualReview": {
+          "practices": [
+            "首笔结果就地出现。若可连续录入，保持入口位置和键盘焦点，方便继续。",
+            "阶段或结局在原对象上更新一次。结束后突出该状态下可做的下一步，弱化已结束的操作。",
+            "无需补填的高频动作，可让用户在对象上直接操作，更新时保持目标位置稳定。"
+          ],
+          "sizes": [
+            {
+              "width": 1440,
+              "height": 900,
+              "issues": []
+            },
+            {
+              "width": 480,
+              "height": 720,
+              "issues": []
+            },
+            {
+              "width": 760,
+              "height": 720,
+              "issues": []
+            }
+          ],
+          "limitations": [
+            "使用隔离的 Chrome 页面和合成记录，嵌入尺寸模拟 Studio 中 iframe 的可用空间。",
+            "观察初始化和调整尺寸后的界面，指针检查限于当前视口内的采样点。",
+            "滚动后、交互后出现的界面和完整键盘流程需要另行走查。"
+          ]
+        },
+        "presentationOnly": true,
+        "preview": {
+          "base": {
+            "revision": 1,
+            "hash": "1697c8055301ffa125a6286c5b6d0b3c5c359a84975eb76f3493291577e04fef"
+          },
+          "parentRequestId": "expense-live-layout",
+          "steps": [
+            "expense-live-layout",
+            "expense-live-remove"
+          ]
+        },
+        "message": "改动已生成，可在右侧试用并决定是否采用。",
+        "trialWork": {
+          "mode": "live",
+          "calls": 2,
+          "retries": 0,
+          "knownTokens": 21224,
+          "unknown": 0
+        }
+      },
+      "workSteps": [
+        {
+          "key": "received",
+          "at": "2026-12-23T03:42:46.481Z"
+        },
+        {
+          "key": "feedback",
+          "at": "2026-12-23T03:42:46.793Z",
+          "reasoningEffort": "high"
+        },
+        {
+          "key": "drawing",
+          "at": "2026-12-23T03:42:51.065Z",
+          "reasoningEffort": "low"
+        },
+        {
+          "key": "inspectView",
+          "at": "2026-12-23T03:43:16.830Z"
+        },
+        {
+          "key": "preview",
+          "at": "2026-12-23T03:44:12.114Z"
+        }
+      ],
+      "status": "note",
+      "finishedAt": "2026-12-23T03:44:12.999Z"
+    },
+    {
+      "requestId": "ca4b309e-bcd4-4339-b7de-3171032aec88",
+      "intent": "requirements",
+      "createdAt": "2026-12-23T06:50:37.629Z",
+      "text": "从现在起500元以内提交就过，只改新单",
+      "result": {
+        "preservation": {
+          "held": 63,
+          "replaced": [
+            {
+              "scenario": "over_limit_first_approval",
+              "step": 3,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "over_limit_first_approval",
+              "step": 4,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "own_and_pending_visibility",
+              "step": 4,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "own_and_pending_visibility",
+              "step": 5,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 3,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 4,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 6,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 8,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 9,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 12,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 13,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 14,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 15,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 17,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 18,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 21,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 22,
+              "by": "scenario_1"
+            },
+            {
+              "scenario": "multi_manager_flow",
+              "step": 26,
+              "by": "scenario_1"
+            }
+          ]
+        },
+        "verification": {
+          "aligned": true,
+          "passed": 13,
+          "total": 13,
+          "disagreements": [],
+          "actions": [
+            {
+              "group": "commands",
+              "id": "submitClaim",
+              "role": "colleague",
+              "success": 5,
+              "denied": 2,
+              "unchanged": 2
+            },
+            {
+              "group": "queries",
+              "id": "myClaims",
+              "role": "colleague",
+              "visible": 12,
+              "empty": 11,
+              "denied": 0
+            },
+            {
+              "group": "queries",
+              "id": "pendingApprovals",
+              "role": "manager",
+              "visible": 8,
+              "empty": 17,
+              "denied": 0,
+              "transition": true
+            },
+            {
+              "group": "commands",
+              "id": "approveClaim",
+              "role": "manager",
+              "success": 2,
+              "denied": 3,
+              "unchanged": 3
+            },
+            {
+              "group": "commands",
+              "id": "submitClaim",
+              "role": "manager",
+              "success": 0,
+              "denied": 1,
+              "unchanged": 1
+            },
+            {
+              "group": "queries",
+              "id": "myClaims",
+              "role": "manager",
+              "visible": 0,
+              "empty": 0,
+              "denied": 1
+            },
+            {
+              "group": "queries",
+              "id": "pendingApprovals",
+              "role": "colleague",
+              "visible": 0,
+              "empty": 0,
+              "denied": 1
+            },
+            {
+              "group": "commands",
+              "id": "approveClaim",
+              "role": "colleague",
+              "success": 0,
+              "denied": 1,
+              "unchanged": 1
+            }
+          ],
+          "sampleCorrections": [
+            {
+              "scenario": "scenario_4",
+              "step": 1,
+              "kind": "integerGuard",
+              "field": "amount"
+            }
+          ]
+        },
+        "stageSummary": {
+          "uiAttempts": 1
+        },
+        "visualReview": {
+          "practices": [
+            "首笔结果就地出现。若可连续录入，保持入口位置和键盘焦点，方便继续。",
+            "阶段或结局在原对象上更新一次。结束后突出该状态下可做的下一步，弱化已结束的操作。",
+            "无需补填的高频动作，可让用户在对象上直接操作，更新时保持目标位置稳定。"
+          ],
+          "sizes": [
+            {
+              "width": 1440,
+              "height": 900,
+              "issues": []
+            },
+            {
+              "width": 480,
+              "height": 720,
+              "issues": []
+            },
+            {
+              "width": 760,
+              "height": 720,
+              "issues": []
+            }
+          ],
+          "limitations": [
+            "使用隔离的 Chrome 页面和合成记录，嵌入尺寸模拟 Studio 中 iframe 的可用空间。",
+            "观察初始化和调整尺寸后的界面，指针检查限于当前视口内的采样点。",
+            "滚动后、交互后出现的界面和完整键盘流程需要另行走查。",
+            "改稿对照未取得可比证据。",
+            "改稿对照 · 1440×900、480×720、760×720 · 无可比证据，缺少可唯一对应的首屏动作绑定。"
+          ]
+        },
+        "preview": {
+          "base": {
+            "revision": 1,
+            "hash": "1697c8055301ffa125a6286c5b6d0b3c5c359a84975eb76f3493291577e04fef"
+          },
+          "steps": [
+            "ca4b309e-bcd4-4339-b7de-3171032aec88"
+          ]
+        },
+        "message": "改动已生成，可在右侧试用并决定是否采用。",
+        "trialWork": {
+          "mode": "live",
+          "calls": 3,
+          "retries": 0,
+          "knownTokens": 48810,
+          "unknown": 0
+        }
+      },
+      "workSteps": [
+        {
+          "key": "received",
+          "at": "2026-12-23T06:50:37.629Z"
+        },
+        {
+          "key": "feedback",
+          "at": "2026-12-23T06:50:37.631Z",
+          "reasoningEffort": "high"
+        },
+        {
+          "key": "independent",
+          "at": "2026-12-23T06:52:03.435Z",
+          "reasoningEffort": "high"
+        },
+        {
+          "key": "drawing",
+          "at": "2026-12-23T06:55:13.489Z",
+          "reasoningEffort": "high"
+        },
+        {
+          "key": "inspectView",
+          "at": "2026-12-23T06:55:35.888Z"
+        },
+        {
+          "key": "preview",
+          "at": "2026-12-23T06:55:39.029Z"
+        }
+      ],
+      "status": "note",
+      "finishedAt": "2026-12-23T06:55:39.092Z"
+    }
+  ]
+}

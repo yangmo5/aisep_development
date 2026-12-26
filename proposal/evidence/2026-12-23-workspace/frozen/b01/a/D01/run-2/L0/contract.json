@@ -1,0 +1,608 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "user"
+  ],
+  "entities": [
+    {
+      "id": "Workout",
+      "fields": [
+        {
+          "id": "action",
+          "type": "text",
+          "required": true,
+          "maxLength": 200
+        },
+        {
+          "id": "kcal",
+          "type": "integer",
+          "required": true,
+          "min": 10
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "normal",
+            "revoked"
+          ],
+          "required": true,
+          "default": "normal"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "recordWorkout",
+      "sources": [
+        "s1"
+      ],
+      "roles": [
+        "user"
+      ],
+      "input": [
+        {
+          "id": "action",
+          "type": "text",
+          "required": true,
+          "maxLength": 200
+        },
+        {
+          "id": "kcal",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "guard": [
+        "and",
+        [
+          "gt",
+          [
+            "len",
+            [
+              "input",
+              "action"
+            ]
+          ],
+          0
+        ],
+        [
+          "gte",
+          [
+            "input",
+            "kcal"
+          ],
+          10
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "Workout",
+          "set": {
+            "action": [
+              "input",
+              "action"
+            ],
+            "kcal": [
+              "input",
+              "kcal"
+            ],
+            "status": "normal"
+          }
+        }
+      ],
+      "modifies": [
+        "Workout.action",
+        "Workout.kcal",
+        "Workout.status"
+      ],
+      "ensures": [
+        [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "normal"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "action"
+            ],
+            [
+              "input",
+              "action"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "kcal"
+            ],
+            [
+              "input",
+              "kcal"
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "revokeWorkout",
+      "sources": [
+        "s1"
+      ],
+      "roles": [
+        "user"
+      ],
+      "target": {
+        "entity": "Workout",
+        "by": "id"
+      },
+      "input": [
+        {
+          "id": "id",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "guard": [
+        "and",
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "normal"
+        ]
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "Workout",
+          "set": {
+            "status": "revoked"
+          }
+        }
+      ],
+      "modifies": [
+        "Workout.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "revoked"
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "activeWorkouts",
+      "sources": [
+        "s1"
+      ],
+      "roles": [
+        "user"
+      ],
+      "entity": "Workout",
+      "where": [
+        "and",
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "normal"
+        ]
+      ],
+      "fields": [
+        "_id",
+        "action",
+        "kcal",
+        "status"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "WorkoutValuesValid",
+      "sources": [
+        "s1"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "Workout",
+          [
+            "or",
+            [
+              "lt",
+              [
+                "row",
+                "kcal"
+              ],
+              10
+            ],
+            [
+              "lte",
+              [
+                "len",
+                [
+                  "row",
+                  "action"
+                ]
+              ],
+              0
+            ]
+          ]
+        ]
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "empty_to_first_record",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "activeWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "慢跑",
+            "kcal": 120
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "activeWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "慢跑",
+                "kcal": 120,
+                "status": "normal"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "input_validation_boundary",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "",
+            "kcal": 100
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "recordWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "力量训练",
+            "kcal": 9
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "recordWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "力量训练",
+            "kcal": "9"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "recordWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "recordWorkout",
+          "input": {
+            "action": "拉伸",
+            "kcal": 10
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "activeWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "拉伸",
+                "kcal": 10,
+                "status": "normal"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "owner_only_revoke_and_hidden_revoked",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "Workout": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T08:00:00Z",
+            "_createdBy": "u1",
+            "action": "跑步",
+            "kcal": 100,
+            "status": "normal"
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T09:00:00Z",
+            "_createdBy": "u2",
+            "action": "游泳",
+            "kcal": 200,
+            "status": "normal"
+          },
+          {
+            "_id": 3,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T10:00:00Z",
+            "_createdBy": "u1",
+            "action": "骑行",
+            "kcal": 80,
+            "status": "revoked"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "activeWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "action": "跑步",
+                "kcal": 100,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "revokeWorkout",
+          "input": {
+            "id": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "revokeWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "revokeWorkout",
+          "input": {
+            "id": 3
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "revokeWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "revokeWorkout",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "activeWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "revokeWorkout",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "revokeWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "u2",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "activeWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "action": "游泳",
+                "kcal": 200,
+                "status": "normal"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": [],
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮我做个个人健身训练日记：每位用户只记录和查看自己的训练记录，看不到也不能操作别人的记录。每次登记训练动作和消耗千卡（正整数，至少 10 千卡，训练动作不能为空），登记后状态为正常；本人可以把自己的正常记录标为已撤销（已撤销的不能重复撤销），已撤销的记录不再出现在列表和千卡合计中。"
+    }
+  ]
+}

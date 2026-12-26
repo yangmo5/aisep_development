@@ -1,0 +1,432 @@
+{
+  "actors": {
+    "c1": {"roles": ["customer"]},
+    "c2": {"roles": ["customer"]},
+    "c3": {"roles": ["customer"]},
+    "m1": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "id": "pickup_below_100_and_visibility",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "c1", "query": "myOrders", "expect": {"rows": []}},
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "焦糖布丁", "originalPrice": 99, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "焦糖布丁", "originalPrice": 99, "pickupMethod": "pickup", "status": "active", "paidAmount": 99}
+          ]}
+        },
+        {"actor": "c2", "query": "myOrders", "expect": {"rows": []}},
+        {
+          "actor": "m1",
+          "query": "allOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "焦糖布丁", "originalPrice": 99, "pickupMethod": "pickup", "status": "active", "paidAmount": 99}
+          ]}
+        }
+      ]
+    },
+    {
+      "id": "pickup_exactly_100",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "芝士蛋糕", "originalPrice": 100, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "芝士蛋糕", "originalPrice": 100, "pickupMethod": "pickup", "status": "active", "paidAmount": 80}
+          ]}
+        }
+      ]
+    },
+    {
+      "id": "delivery_below_100",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "泡芙", "originalPrice": 99, "pickupMethod": "delivery"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "泡芙", "originalPrice": 99, "pickupMethod": "delivery", "status": "active", "paidAmount": 107}
+          ]}
+        }
+      ]
+    },
+    {
+      "id": "delivery_exactly_100",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "提拉米苏", "originalPrice": 100, "pickupMethod": "delivery"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "提拉米苏", "originalPrice": 100, "pickupMethod": "delivery", "status": "active", "paidAmount": 88}
+          ]}
+        }
+      ]
+    },
+    {
+      "id": "minimum_price_one",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "小饼干", "originalPrice": 1, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "小饼干", "originalPrice": 1, "pickupMethod": "pickup", "status": "active", "paidAmount": 1}
+          ]}
+        }
+      ]
+    },
+    {
+      "id": "empty_dessert_name_rejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "", "originalPrice": 50, "pickupMethod": "pickup"},
+          "expect": {"reject": "GUARD"}
+        },
+        {"actor": "c1", "query": "myOrders", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "price_zero_type_rejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "马卡龙", "originalPrice": 0, "pickupMethod": "pickup"},
+          "expect": {"reject": "TYPE"}
+        },
+        {"actor": "c1", "query": "myOrders", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "invalid_pickup_method_rejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "可颂", "originalPrice": 50, "pickupMethod": "dinein"},
+          "expect": {"reject": "TYPE"}
+        },
+        {"actor": "c1", "query": "myOrders", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "missing_dessert_name_rejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"originalPrice": 50, "pickupMethod": "pickup"},
+          "expect": {"reject": "TYPE"}
+        },
+        {"actor": "c1", "query": "myOrders", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "invalid_void_ref_zero",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "奶昔", "originalPrice": 50, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "command": "voidOrder",
+          "input": {"orderId": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "奶昔", "originalPrice": 50, "pickupMethod": "pickup", "status": "active", "paidAmount": 50}
+          ]}
+        }
+      ]
+    },
+    {
+      "id": "void_nonexistent_target",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "voidOrder",
+          "input": {"orderId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {"actor": "c1", "query": "myOrders", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "void_other_customer_order",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "甜甜圈", "originalPrice": 60, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {"actor": "c2", "query": "myOrders", "expect": {"rows": []}},
+        {
+          "actor": "c2",
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "甜甜圈", "originalPrice": 60, "pickupMethod": "pickup", "status": "active", "paidAmount": 60}
+          ]}
+        }
+      ]
+    },
+    {
+      "id": "manager_cannot_void",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "核桃派", "originalPrice": 100, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "核桃派", "originalPrice": 100, "pickupMethod": "pickup", "status": "active", "paidAmount": 80}
+          ]}
+        }
+      ]
+    },
+    {
+      "id": "manager_cannot_place",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "芒果糯米糍", "originalPrice": 70, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "command": "placeOrder",
+          "input": {"dessertName": "可颂", "originalPrice": 20, "pickupMethod": "pickup"},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "m1",
+          "query": "allOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "芒果糯米糍", "originalPrice": 70, "pickupMethod": "pickup", "status": "active", "paidAmount": 70}
+          ]}
+        }
+      ]
+    },
+    {
+      "id": "query_role_permissions",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "抹茶卷", "originalPrice": 30, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {"actor": "c1", "query": "allOrders", "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "myOrders", "expect": {"reject": "ROLE"}},
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "抹茶卷", "originalPrice": 30, "pickupMethod": "pickup", "status": "active", "paidAmount": 30}
+          ]}
+        },
+        {
+          "actor": "m1",
+          "query": "allOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "抹茶卷", "originalPrice": 30, "pickupMethod": "pickup", "status": "active", "paidAmount": 30}
+          ]}
+        }
+      ]
+    },
+    {
+      "id": "void_own_order_with_control",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c3",
+          "command": "placeOrder",
+          "input": {"dessertName": "曲奇", "originalPrice": 40, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c3",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "曲奇", "originalPrice": 40, "pickupMethod": "pickup", "status": "active", "paidAmount": 40}
+          ]}
+        },
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "奶油蛋糕", "originalPrice": 120, "pickupMethod": "delivery"},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 2, "dessertName": "奶油蛋糕", "originalPrice": 120, "pickupMethod": "delivery", "status": "active", "paidAmount": 108}
+          ]}
+        },
+        {"actor": "c2", "query": "myOrders", "expect": {"rows": []}},
+        {"actor": "c1", "command": "voidOrder", "input": {"orderId": 2}, "expect": {"id": 2}},
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 2, "dessertName": "奶油蛋糕", "originalPrice": 120, "pickupMethod": "delivery", "status": "voided", "paidAmount": 0}
+          ]}
+        },
+        {
+          "actor": "c3",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "曲奇", "originalPrice": 40, "pickupMethod": "pickup", "status": "active", "paidAmount": 40}
+          ]}
+        },
+        {"actor": "c2", "query": "myOrders", "expect": {"rows": []}},
+        {
+          "actor": "m1",
+          "query": "allOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "曲奇", "originalPrice": 40, "pickupMethod": "pickup", "status": "active", "paidAmount": 40},
+            {"_id": 2, "dessertName": "奶油蛋糕", "originalPrice": 120, "pickupMethod": "delivery", "status": "voided", "paidAmount": 0}
+          ]}
+        }
+      ]
+    },
+    {
+      "id": "void_twice_rejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"dessertName": "千层蛋糕", "originalPrice": 100, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {"actor": "c1", "command": "voidOrder", "input": {"orderId": 1}, "expect": {"id": 1}},
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "千层蛋糕", "originalPrice": 100, "pickupMethod": "pickup", "status": "voided", "paidAmount": 0}
+          ]}
+        },
+        {
+          "actor": "m1",
+          "query": "allOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "千层蛋糕", "originalPrice": 100, "pickupMethod": "pickup", "status": "voided", "paidAmount": 0}
+          ]}
+        },
+        {
+          "actor": "c1",
+          "command": "voidOrder",
+          "input": {"orderId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "千层蛋糕", "originalPrice": 100, "pickupMethod": "pickup", "status": "voided", "paidAmount": 0}
+          ]}
+        }
+      ]
+    },
+    {
+      "id": "manager_sees_second_customer_order",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c2",
+          "command": "placeOrder",
+          "input": {"dessertName": "芒果班戟", "originalPrice": 88, "pickupMethod": "pickup"},
+          "expect": {"id": 1}
+        },
+        {"actor": "c1", "query": "myOrders", "expect": {"rows": []}},
+        {
+          "actor": "m1",
+          "query": "allOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "芒果班戟", "originalPrice": 88, "pickupMethod": "pickup", "status": "active", "paidAmount": 88}
+          ]}
+        },
+        {
+          "actor": "c2",
+          "query": "myOrders",
+          "expect": {"rows": [
+            {"_id": 1, "dessertName": "芒果班戟", "originalPrice": 88, "pickupMethod": "pickup", "status": "active", "paidAmount": 88}
+          ]}
+        }
+      ]
+    }
+  ]
+}

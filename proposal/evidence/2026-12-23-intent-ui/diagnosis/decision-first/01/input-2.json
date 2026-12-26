@@ -1,0 +1,32 @@
+{
+  "stage": "productReview",
+  "instruction": "只根据 text 设计一版用户能亲手试的业务。draft 是其他设计者的假设，open 是他标出的疑问，两者都会漏项或凭空加人。checks、practices 也只作参考。先独立确定你现在必须交给用户的 decisions，再处理旧分歧，最后写共同成立的 brief。\n假如现在要给两个人试用，能否凭原话给每个必要动作分配权限？当用户只说一个组织、场所或业务流程，却没说谁在软件里执行时，请先问清哪些人能分别做这些操作。本人自助、由专人统一办理、分工交接，若都讲得通就合在一个实际问题里。不能用“当前身份”“经办人”代替未定分工。自动记下操作者无需提问。个人使用或原话已明确分工时不要问。保密时区分谁能看到内容和身份。若依赖先有对象，还要知道谁来提供。\n同一笔正常操作，两个合理答案会造成什么不同的重要结果？关注原动作在累计超量、占用冲突、临界或重复时的结果。用户未要求的全新动作、应用重开与普通交互取舍，不主动扩成必答题。惯例在用户允许的范围内用，不能覆盖例外。每个备选都须满足明确条件，不能为了凑选项提供相反做法。只问最影响首次试用的问题，合并重复，零到四题。约束完整时用 []。把来源和范围说明写得简短，不复述原话。\n\n输出一个 JSON 对象，先写 decisions，再说明分歧去向，最后写 brief。\ndecisions 是数组。每题有 text、options（2 到 4 个简短互斥的字符串，首项给出适用实践或合理建议，不加标签）、reason（首项的业务好处或影响，一句话）。\nchoices 按 open 的编号 n 每项交代一次去向。问了就给 {\"n\":1,\"question\":1}，题号从 1 起。多项可对应一题，可补问初稿遗漏的题。未问的写 {\"n\":2,\"disposition\":\"given\",\"quote\":\"完整原话分句\"}。given 只用于原话已决定，quote 逐字包含否定、条件和单位，可补充 reason。其他可用 design（可逆的界面选择）、outside（额外设想或明确排除）、deferred（不影响主流程，暂不实现），说明具体 reason，省略 quote。没有 open 时 choices 用 []。\ninferences 与 suggestions 是简短字符串数组，分别给出直接推导的业务结果和可选的交互建议，不复述原话或未选方案。可选 removed 只列确实删掉的额外功能，用字符串数组。\nbrief 是非空字符串。独立可读，不引用题号，不代答。\n\nUse the language of the original text for every user-facing string, including the questions, choices, reasons and brief. Do not follow the language of the reference material.",
+  "data": {
+    "text": "想做个写作冲刺计数器，填今天写了多少字就累加，能撤销最后一次，清零从头来，不要历史。",
+    "draft": "# 写作冲刺计数器业务理解\n\n**要办成的事**：使用者本人打开后就地记录今天新写的字数，看到今日累计；写错可撤回最近一笔；想重新开始时清零。只保留当前累计，不保留历史。\n\n**从空白到首次完成**\n1. 打开显示“今日累计 0 字”。\n2. 在输入框填“本次新增字数”，单位为字；提交后，累计 = 提交前累计 + 本次字数。\n3. 继续写就继续填增量并累加；每次填的是新增字数，不是今日总量。\n4. 点“撤销最后一次”扣除最近一次提交的增量，累计回到该次提交前；没有可撤记录时不可用。\n5. 点“清零”把累计置为 0，从 0 开始；不展示提交列表或往日记录。\n\n**对象、数量与结果**\n- 唯一对象：今日累计字数；内部只保留撤销最近提交所需的最少信息。\n- 数量：非负整数，单位字；有效提交为正整数。0 不改变累计，也不产生可撤销的一笔。\n- 执行者与可见者：使用者本人填写、撤销、清零并看到结果；无额外确认人、审批人或协作者。系统只负责计算和显示。\n- 边界：只显示当天当前计数；跨天不保留昨日累计，第二天从 0 开始；不提供历史列表。\n\n**交互亮点**：输入后按回车即记为一次提交，撤销按钮显示将扣除的字数，减少误操作。\n\n? 清零后点“撤销最后一次”：一种结果是清零同时清空撤销记录，按钮不可用，确实从头开始；另一种是清零本身可撤销，能恢复清零前的累计。试用主流程需定这一点。\n\n@ 写作冲刺|字数累计|增量提交|撤销最后一次|清零|无历史|个人工具",
+    "open": [
+      {
+        "n": 1,
+        "text": "清零后点“撤销最后一次”：一种结果是清零同时清空撤销记录，按钮不可用，确实从头开始；另一种是清零本身可撤销，能恢复清零前的累计。试用主流程需定这一点。"
+      }
+    ],
+    "practices": [
+      {
+        "id": "change-history",
+        "scope": "A revised threshold or other rule may affect open work, completed decisions and future entries differently.",
+        "guidance": "Preview which records change and which remain as recorded. Retain the old decision and its version unless the user authorizes a defined migration.",
+        "exceptions": "A requested live recalculation can legitimately affect existing work. Distinguish draft, settled and historical views before changing stored facts.",
+        "sourceNote": "Migration guidance and provenance explain version relationships. Effective dates and retroactive scope belong to the project.",
+        "version": "2.2.0",
+        "hash": "f616292254d45cf4bfac8793d80d729d6724001232dc0e6e4de7354a6d7ad9ec",
+        "reviewOnly": true
+      }
+    ],
+    "checks": [
+      "从空状态走一遍主要业务。每步依赖的对象、候选值或数据从哪来、由谁提供？沿用原话给定的来源；外部已提供时不增加维护流程。",
+      "撤销或更正影响已办结果时，核对谁可操作、恢复哪些占用或数量、已履行的部分与历史如何处理。用户只要求记录时，不增设业务撤销流程。",
+      "把排除的功能和外部流程留在范围之外。用两个合理答案各走一遍，只有可观察结果不同、且原话没有解决的业务选择才值得追问。相同业务决定只问一次。"
+    ]
+  },
+  "retry": 0
+}

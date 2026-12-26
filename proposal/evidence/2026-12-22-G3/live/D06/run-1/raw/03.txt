@@ -1,0 +1,444 @@
+{
+  "actors": {
+    "sk": {"roles": ["storekeeper"]},
+    "e1": {"roles": ["employee"]},
+    "e2": {"roles": ["employee"]}
+  },
+  "scenarios": [
+    {
+      "id": "batch_registration_and_visibility",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "receiveBatch",
+          "input": {"itemName": "Pen", "boxes": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "e1",
+          "query": "batches",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "sk",
+          "command": "receiveBatch",
+          "input": {"itemName": "Pen", "boxes": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "batches",
+          "expect": {"rows": [{"_id": 1, "itemName": "Pen", "boxes": 1}]}
+        },
+        {
+          "actor": "e2",
+          "query": "batches",
+          "expect": {"rows": [{"_id": 1, "itemName": "Pen", "boxes": 1}]}
+        },
+        {
+          "actor": "sk",
+          "query": "batches",
+          "expect": {"rows": [{"_id": 1, "itemName": "Pen", "boxes": 1}]}
+        },
+        {
+          "actor": "sk",
+          "command": "receiveBatch",
+          "input": {"itemName": "", "boxes": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "sk",
+          "query": "batches",
+          "expect": {"rows": [{"_id": 1, "itemName": "Pen", "boxes": 1}]}
+        },
+        {
+          "actor": "sk",
+          "command": "receiveBatch",
+          "input": {"itemName": "Paper", "boxes": 0},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "sk",
+          "query": "batches",
+          "expect": {"rows": [{"_id": 1, "itemName": "Pen", "boxes": 1}]}
+        },
+        {
+          "actor": "sk",
+          "command": "receiveBatch",
+          "input": {"itemName": "Paper"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "sk",
+          "query": "batches",
+          "expect": {"rows": [{"_id": 1, "itemName": "Pen", "boxes": 1}]}
+        }
+      ]
+    },
+    {
+      "id": "claim_success_and_visibility",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "sk",
+          "command": "receiveBatch",
+          "input": {"itemName": "Pen", "boxes": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "sk",
+          "command": "submitClaim",
+          "input": {"itemName": "Pen", "boxes": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "sk",
+          "query": "claims",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submitClaim",
+          "input": {"itemName": "Pen", "boxes": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "claims",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "query": "claims",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "sk",
+          "query": "claims",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "claim_input_and_registration_boundaries",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "sk",
+          "command": "receiveBatch",
+          "input": {"itemName": "Pen", "boxes": 20},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "submitClaim",
+          "input": {"itemName": "Pen", "boxes": 0},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "claims",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submitClaim",
+          "input": {"itemName": "Pen", "boxes": 11},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "claims",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submitClaim",
+          "input": {"itemName": "Ghost", "boxes": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "claims",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submitClaim",
+          "input": {"itemName": "Pen"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "claims",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "cumulative_claim_cap",
+      "sources": ["s1", "s6"],
+      "steps": [
+        {
+          "actor": "sk",
+          "command": "receiveBatch",
+          "input": {"itemName": "Pen", "boxes": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "submitClaim",
+          "input": {"itemName": "Pen", "boxes": 6},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e2",
+          "command": "submitClaim",
+          "input": {"itemName": "Pen", "boxes": 4},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "command": "submitClaim",
+          "input": {"itemName": "Pen", "boxes": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "claims",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 6,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "query": "claims",
+          "expect": {
+            "rows": [
+              {
+                "_id": 2,
+                "itemName": "Pen",
+                "boxes": 4,
+                "status": "claimed",
+                "_createdBy": "e2"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "return_release_and_restrictions",
+      "sources": ["s1", "s6"],
+      "steps": [
+        {
+          "actor": "sk",
+          "command": "receiveBatch",
+          "input": {"itemName": "Pen", "boxes": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "submitClaim",
+          "input": {"itemName": "Pen", "boxes": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e2",
+          "query": "claims",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e2",
+          "command": "submitClaim",
+          "input": {"itemName": "Pen", "boxes": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "claims",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "query": "claims",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e2",
+          "command": "returnClaim",
+          "input": {"claimId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "e1",
+          "query": "claims",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "sk",
+          "command": "returnClaim",
+          "input": {"claimId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "e1",
+          "query": "claims",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "sk",
+          "query": "claims",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "returnClaim",
+          "input": {"claimId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "claims",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "returned",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "sk",
+          "query": "claims",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "returned",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "returnClaim",
+          "input": {"claimId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "claims",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "returned",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "command": "submitClaim",
+          "input": {"itemName": "Pen", "boxes": 10},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e2",
+          "query": "claims",
+          "expect": {
+            "rows": [
+              {
+                "_id": 2,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e2"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>晚餐预订登记</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">晚餐预订登记</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="mealName">套餐名称</label>
+<input id="mealName" name="mealName">
+<label for="quantity">份数</label>
+<input id="quantity" name="quantity" type="number" min="1" max="2" step="1">
+<div class="row"><button type="button" class="primary" id="submit">提交预订</button></div>
+</section>
+<p role="status" id="tip"></p>
+<h2>订餐单</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),tip=$('tip'),list=$('list'),meal=$('mealName'),qty=$('quantity'),btn=$('submit')
+const LABEL={booked:'已预订',cancelled:'已取消'}
+function msg(e){const r=LABEL2[e&&e.code];const rule='不满足业务规则，请核对条件';const m={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'};return (m[e&&e.code]||'操作失败，请刷新后重试')+'。已保留输入'}
+const LABEL2={}
+async function run(fn){
+ try{await fn();tip.textContent='已完成';load()}
+ catch(e){tip.textContent=msg(e)}
+}
+btn.addEventListener('click',()=>run(async()=>{
+ const v=qty.value.trim()
+ await aisep.command('submitOrder',{mealName:meal.value,quantity:v===''?null:Number(v)})
+ meal.value='';qty.value=''
+}))
+async function load(){
+ try{
+  const caps=await aisep.caps()
+  const cmds=caps.commands||[],qs=caps.queries||[]
+  btn.disabled=!cmds.some(c=>c.id==='submitOrder')
+  const map=new Map()
+  const add=r=>map.set(r._id,Object.assign(map.get(r._id)||{},r))
+  if(qs.some(q=>q.id==='myOrders'))(await aisep.query('myOrders',{})).rows.forEach(add)
+  if(qs.some(q=>q.id==='allOrders'))(await aisep.query('allOrders',{})).rows.forEach(add)
+  const cancel=cmds.find(c=>c.id==='cancelOrder')
+  list.replaceChildren()
+  const rows=[...map.values()]
+  if(!rows.length){
+   const li=document.createElement('li');li.className='empty';li.textContent='暂无订餐记录';list.append(li);return
+  }
+  for(const r of rows){
+   const li=document.createElement('li')
+   li.dataset.aisepEntity='dinnerOrder';li.dataset.aisepId=String(r._id)
+   const main=document.createElement('div');main.className='item-main'
+   const t=document.createElement('span');t.className='item-title';t.textContent=r.mealName
+   const q=document.createElement('span');q.textContent='份数 '+r.quantity
+   const s=document.createElement('span');s.className='tag';s.textContent=LABEL[r.status]||r.status
+   main.append(t,q,s)
+   if(r._createdBy){const o=document.createElement('span');o.textContent='员工 '+r._createdBy;main.append(o)}
+   li.append(main)
+   if(cancel&&Array.isArray(cancel.ids)&&cancel.ids.includes(r._id)){
+    const act=document.createElement('div');act.className='item-actions'
+    const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='取消预订'
+    b.addEventListener('click',()=>run(()=>aisep.command('cancelOrder',{orderId:r._id})))
+    act.append(b);li.append(act)
+   }
+   list.append(li)
+  }
+ }catch(e){tip.textContent=msg(e)}
+}
+load()
+</script>
+</body>
+</html>

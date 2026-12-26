@@ -1,0 +1,435 @@
+{
+  "scenarios": [
+    {
+      "id": "memberRegistersStoredItem",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"name": "blanket", "box": "A1", "units": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "blanket", "box": "A1", "units": 2, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "anotherMemberRegistersItem",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "m2", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"name": "book", "box": "B2", "units": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "book", "box": "B2", "units": 1, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "storedItemVisibleToAllMembers",
+      "sources": ["s4"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "m1",
+            "name": "blanket",
+            "box": "A1",
+            "units": 2,
+            "status": "stored"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "blanket", "box": "A1", "units": 2, "status": "stored"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "m2", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "blanket", "box": "A1", "units": 2, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "removedItemVisibleAndPreserved",
+      "sources": ["s4", "s5"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 2,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "m1",
+            "name": "book",
+            "box": "B2",
+            "units": 1,
+            "status": "removed"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "book", "box": "B2", "units": 1, "status": "removed"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "m2", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "book", "box": "B2", "units": 1, "status": "removed"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "anotherMemberMarksStoredRemoved",
+      "sources": ["s4", "s5"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "m1",
+            "name": "blanket",
+            "box": "A1",
+            "units": 2,
+            "status": "stored"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "m2", "roles": ["member"]},
+          "command": "markRemoved",
+          "input": {"itemId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "m2", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "blanket", "box": "A1", "units": 2, "status": "removed"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "blanket", "box": "A1", "units": 2, "status": "removed"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "removedItemCannotBeMarkedAgain",
+      "sources": ["s4", "s5"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 2,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "m1",
+            "name": "book",
+            "box": "B2",
+            "units": 1,
+            "status": "removed"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "m2", "roles": ["member"]},
+          "command": "markRemoved",
+          "input": {"itemId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "markRemoved"
+          }
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "book", "box": "B2", "units": 1, "status": "removed"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "markMissingItemRejected",
+      "sources": ["s4", "s5"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "m1",
+            "name": "blanket",
+            "box": "A1",
+            "units": 2,
+            "status": "stored"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "m2", "roles": ["member"]},
+          "command": "markRemoved",
+          "input": {"itemId": 99},
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "markRemoved"
+          }
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "blanket", "box": "A1", "units": 2, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "guestDeniedViewAndOperations",
+      "sources": ["s4", "s5"],
+      "initial": {
+        "item": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "m1",
+            "name": "blanket",
+            "box": "A1",
+            "units": 2,
+            "status": "stored"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "g1", "roles": ["guest"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "items"
+          }
+        },
+        {
+          "actor": {"id": "g1", "roles": ["guest"]},
+          "command": "registerItem",
+          "input": {"name": "guestitem", "box": "Z9", "units": 1},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "registerItem"
+          }
+        },
+        {
+          "actor": {"id": "g1", "roles": ["guest"]},
+          "command": "markRemoved",
+          "input": {"itemId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "markRemoved"
+          }
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "blanket", "box": "A1", "units": 2, "status": "stored"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "emptyNameRejected",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"name": "", "box": "A1", "units": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "registerItem"
+          }
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "emptyBoxRejected",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"name": "blanket", "box": "", "units": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "registerItem"
+          }
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "zeroUnitsRejected",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"name": "blanket", "box": "A1", "units": 0},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "registerItem"
+          }
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "nonIntegerUnitsRejected",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"name": "blanket", "box": "A1", "units": "2"},
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "registerItem"
+          }
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "missingNameRejected",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "command": "registerItem",
+          "input": {"box": "A1", "units": 1},
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "registerItem"
+          }
+        },
+        {
+          "actor": {"id": "m1", "roles": ["member"]},
+          "query": "items",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ]
+}

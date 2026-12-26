@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>留言墙</title>
+<style>
+:root{
+  --primary:#2c5f52;
+  --primary-dark:#234d43;
+  --accent:#b4562a;
+  --accent-soft:#fbe9de;
+  --ink:#22201c;
+  --surface:#fffdf9;
+  --bg:#f2eee6;
+  --line:#e2dbcd;
+  --muted:#7a7266;
+  --warn:#a3402a;
+  --ok:#24614f;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{max-width:100%;overflow-x:hidden}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:15px;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+.wall{max-width:720px;margin:0 auto;padding:30px 22px 72px}
+.topbar{
+  display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+  border-bottom:1px solid var(--line);padding-bottom:12px;
+}
+.brand{display:flex;align-items:center;gap:9px;min-width:0}
+.brand svg{flex:none;color:var(--primary)}
+h1{margin:0;font-size:19px;font-weight:650;letter-spacing:.02em}
+.count{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.composer{
+  margin-top:18px;background:var(--surface);border:1px solid var(--line);
+  border-radius:12px;padding:14px 16px 12px;
+}
+.composer label{
+  display:block;font-size:12.5px;color:var(--muted);letter-spacing:.04em;margin-bottom:8px;
+}
+.entry{display:flex;gap:10px;align-items:flex-end}
+textarea{
+  flex:1;min-width:0;font:inherit;font-size:16px;line-height:1.55;color:var(--ink);
+  background:#fff;border:1px solid var(--line);border-radius:9px;
+  padding:9px 12px;resize:vertical;min-height:44px;
+}
+textarea::placeholder{color:#a79e8f}
+textarea:focus{outline:2px solid var(--primary);outline-offset:1px;border-color:var(--primary)}
+button{font-family:inherit}
+button.primary{
+  background:var(--primary);color:#fff;border:0;border-radius:9px;
+  height:44px;padding:0 18px;min-width:104px;font-size:14.5px;font-weight:600;
+  letter-spacing:.03em;cursor:pointer;white-space:nowrap;
+}
+button.primary:hover:not(:disabled){background:var(--primary-dark)}
+button.primary:disabled{opacity:.6;cursor:default}
+button.primary:focus-visible,.del:focus-visible,.linkbtn:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px;
+}
+.hint{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.hint[data-tone="ok"]{color:var(--ok)}
+.hint[data-tone="warn"]{color:var(--warn)}
+.linkbtn{
+  background:none;border:0;padding:0;margin-left:6px;
+  color:var(--primary);font-size:13px;text-decoration:underline;cursor:pointer;
+}
+.rule{
+  margin:10px 0 0;padding-top:9px;border-top:1px dashed var(--line);
+  font-size:12.5px;color:var(--muted);line-height:1.55;
+}
+.feed{margin-top:22px}
+.empty{
+  margin:6px 0 0;padding:30px 20px;border:1px dashed var(--line);border-radius:12px;
+  color:var(--muted);font-size:14px;text-align:center;background:rgba(255,253,249,.65);
+}
+.notes{list-style:none;margin:0;padding:0}
+.note{
+  display:grid;grid-template-columns:1fr auto;gap:8px 14px;
+  padding:16px 2px 16px 14px;border-bottom:1px solid var(--line);
+  border-left:2px solid transparent;
+}
+.note.mine{border-left-color:var(--primary)}
+.note .body{min-width:0}
+.txt{
+  margin:0;font-size:16.5px;line-height:1.62;
+  white-space:pre-wrap;overflow-wrap:anywhere;
+}
+.meta{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
+.who{color:#5b5449;font-weight:600;overflow-wrap:anywhere}
+.acts{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.del{
+  font-size:12.5px;color:var(--muted);background:transparent;
+  border:1px solid var(--line);border-radius:7px;padding:4px 10px;
+  cursor:pointer;min-width:58px;
+}
+.del:hover:not(:disabled){color:var(--warn);border-color:#e0b7a6;background:#fdf3ee}
+.del:disabled{opacity:.55;cursor:default}
+.rowmsg{
+  font-size:12px;color:var(--muted);text-align:right;
+  max-width:200px;line-height:1.45;
+}
+.rowmsg[data-tone="warn"]{color:var(--warn)}
+@media (max-width:420px){
+  .wall{padding:22px 14px 56px}
+  .entry{flex-wrap:wrap}
+  textarea{flex:1 1 100%}
+  button.primary{flex:1 1 100%}
+}
+</style>
+</head>
+<body>
+<main class="wall">
+  <div class="topbar">
+    <div class="brand">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <rect x="2.5" y="2.5" width="15" height="15" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M6 7.2h8M6 10.2h8M6 13.2h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <h1>留言墙</h1>
+    </div>
+    <span class="count" id="count" aria-live="polite"></span>
+  </div>
+
+  <section class="composer" data-aisep-command="post_message" aria-label="发留言">
+    <label for="post-text">留言内容</label>
+    <div class="entry">
+      <textarea id="post-text" name="text" rows="2" data-aisep-input="text" placeholder="写一句留言…" autocomplete="off"></textarea>
+      <button type="button" class="primary" id="send">发留言</button>
+    </div>
+    <p class="hint" id="composer-msg" role="status" aria-live="polite" hidden></p>
+    <p class="rule" data-aisep-rule>成员都能发文字留言；只有作者能删除自己的留言。</p>
+  </section>
+
+  <section class="feed" aria-label="墙上的留言">
+    <p class="empty" id="empty" hidden></p>
+    <ul class="notes" id="notes"></ul>
+  </section>
+</main>
+
+<script>
+(function(){
+  var notesEl = document.getElementById('notes');
+  var emptyEl = document.getElementById('empty');
+  var countEl = document.getElementById('count');
+  var input = document.getElementById('post-text');
+  var sendBtn = document.getElementById('send');
+  var cmsg = document.getElementById('composer-msg');
+  var reloadBtn = null;
+
+  var caps = { commands: [], queries: [] };
+  var sending = false;
+
+  // 重新加载按钮（放在反馈行内）
+  reloadBtn = document.createElement('button');
+  reloadBtn.type = 'button';
+  reloadBtn.className = 'linkbtn';
+  reloadBtn.textContent = '重新加载';
+  reloadBtn.hidden = true;
+  reloadBtn.addEventListener('click', function(){ load(); });
+  cmsg.parentNode.insertBefore(reloadBtn, cmsg.nextSibling);
+
+  function setCmsg(text, tone){
+    cmsg.textContent = text || '';
+    cmsg.dataset.tone = tone || '';
+    cmsg.hidden = !text;
+    reloadBtn.hidden = true;
+  }
+
+  function actorText(a){
+    if(a === null || a === undefined) return '';
+    if(typeof a === 'string' || typeof a === 'number') return String(a);
+    if(typeof a === 'object'){
+      if(a.name) return String(a.name);
+      if(a.id !== undefined && a.id !== null) return String(a.id);
+      if(a._id !== undefined && a._id !== null) return String(a._id);
+    }
+    return '';
+  }
+
+  function hasQuery(c, id){
+    return Array.isArray(c.queries) && c.queries.some(function(q){ return q && q.id === id; });
+  }
+  function findCmd(c, id){
+    return Array.isArray(c.commands) ? c.commands.find(function(x){ return x && x.id === id; }) : undefined;
+  }
+  function idListed(cmd, id){
+    if(!cmd || !Array.isArray(cmd.ids)) return false;
+    return cmd.ids.some(function(x){ return String(x) === String(id); });
+  }
+
+  function noteRow(row, delCmd){
+    var li = document.createElement('li');
+    li.className = 'note';
+    li.dataset.aisepEntity = 'Message';
+    li.dataset.aisepId = String(row._id);
+
+    var body = document.createElement('div');
+    body.className = 'body';
+
+    var txt = document.createElement('p');
+    txt.className = 'txt';
+    var tv = document.createElement('span');
+    tv.dataset.aisepField = 'text';
+    tv.textContent = row.text === null || row.text === undefined ? '' : String(row.text);
+    txt.appendChild(tv);
+
+    var meta = document.createElement('p');
+    meta.className = 'meta';
+    meta.appendChild(document.createTextNode('作者 '));
+    var av = document.createElement('span');
+    av.className = 'who';
+    av.dataset.aisepField = 'author';
+    av.textContent = actorText(row.author);
+    meta.appendChild(av);
+
+    body.appendChild(txt);
+    body.appendChild(meta);
+    li.appendChild(body);
+
+    if(idListed(delCmd, row._id)){
+      li.classList.add('mine');
+      var acts = document.createElement('div');
+      acts.className = 'acts';
+      acts.dataset.aisepCommand = 'delete_message';
+
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'del';
+      btn.textContent = '删除';
+
+      var fb = document.createElement('span');
+      fb.className = 'rowmsg';
+      fb.setAttribute('role', 'status');
+
+      btn.addEventListener('click', function(){ delRow(row, btn, fb); });
+      acts.appendChild(btn);
+      acts.appendChild(fb);
+      li.appendChild(acts);
+    }
+    return li;
+  }
+
+  function render(rows){
+    var delCmd = findCmd(caps, 'delete_message');
+    notesEl.replaceChildren();
+    emptyEl.hidden = rows.length > 0;
+    emptyEl.textContent = '墙上还没有留言，可以在上方发出第一条。';
+    countEl.textContent = '共 ' + rows.length + ' 条';
+    var frag = document.createDocumentFragment();
+    rows.forEach(function(row){
+      if(!row || row._id === undefined || row._id === null) return;
+      frag.appendChild(noteRow(row, delCmd));
+    });
+    notesEl.appendChild(frag);
+  }
+
+  async function sync(){
+    caps = await aisep.caps();
+    if(!caps || !Array.isArray(caps.commands)) caps = { commands: [], queries: [] };
+    if(!Array.isArray(caps.queries)) caps.queries = [];
+
+    var postCmd = findCmd(caps, 'post_message');
+    sendBtn.hidden = !postCmd;
+
+    if(!hasQuery(caps, 'list_messages')){
+      notesEl.replaceChildren();
+      countEl.textContent = '';
+      emptyEl.hidden = false;
+      emptyEl.textContent = '当前身份无法查看这面墙的留言。';
+      return;
+    }
+    var res = await aisep.query('list_messages', {});
+    render((res && Array.isArray(res.rows)) ? res.rows : []);
+  }
+
+  async function load(){
+    setCmsg('', '');
+    emptyEl.hidden = true;
+    try{
+      await sync();
+    }catch(e){
+      notesEl.replaceChildren();
+      countEl.textContent = '';
+      emptyEl.hidden = true;
+      setCmsg('留言加载失败，请重新加载。', 'warn');
+      reloadBtn.hidden = false;
+    }
+  }
+
+  async function send(){
+    var cmd = findCmd(caps, 'post_message');
+    if(!cmd || sending) return;
+    var text = input.value;
+    sending = true;
+    sendBtn.disabled = true;
+    sendBtn.setAttribute('aria-busy', 'true');
+    var label = sendBtn.textContent;
+    sendBtn.textContent = '发送中…';
+    setCmsg('', '');
+
+    var ok = false;
+    var code = null;
+    try{
+      await aisep.command('post_message', { text: text });
+      ok = true;
+    }catch(e){
+      code = e && e.code;
+    }
+    sending = false;
+    sendBtn.disabled = false;
+    sendBtn.removeAttribute('aria-busy');
+    sendBtn.textContent = label;
+
+    if(!ok){
+      var msg;
+      if(code === 'ROLE') msg = '当前身份无权发留言，未发出。';
+      else if(code === 'GUARD' && text.length === 0) msg = '留言内容不能为空，未发出。';
+      else if(code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') msg = '规则未通过，留言没有发出。';
+      else if(code === 'TYPE') msg = '输入内容不符合要求，留言没有发出。';
+      else if(code === 'TARGET') msg = '目标不可见或不存在，留言没有发出。';
+      else msg = '发送未完成，请重试。';
+      setCmsg(msg, 'warn');
+      input.focus();
+      return;
+    }
+
+    input.value = '';
+    setCmsg('已发到墙上。', 'ok');
+    try{
+      await sync();
+      var last = notesEl.lastElementChild;
+      if(last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
+    }catch(e2){
+      setCmsg('留言已发出，但列表刷新失败。', 'warn');
+      reloadBtn.hidden = false;
+    }
+    input.focus();
+  }
+
+  async function delRow(row, btn, fb){
+    var cmd = findCmd(caps, 'delete_message');
+    if(!idListed(cmd, row._id)) return;
+    if(btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = '删除中…';
+    fb.dataset.tone = '';
+    fb.textContent = '正在删除…';
+
+    var ok = false;
+    var code = null;
+    try{
+      await aisep.command('delete_message', { messageId: row._id });
+      ok = true;
+    }catch(e){
+      code = e && e.code;
+    }
+
+    if(ok){
+      try{
+        await sync();
+      }catch(e2){
+        fb.dataset.tone = 'warn';
+        fb.textContent = '已删除，但列表刷新失败，可重新加载。';
+      }
+      return;
+    }
+
+    btn.disabled = false;
+    btn.textContent = '删除';
+    fb.dataset.tone = 'warn';
+    if(code === 'GUARD') fb.textContent = '只有作者能删除自己的留言，内容保留。';
+    else if(code === 'INVARIANT' || code === 'ENSURES') fb.textContent = '规则未通过，留言保留。';
+    else if(code === 'ROLE') fb.textContent = '当前身份无权删除，留言保留。';
+    else if(code === 'TYPE') fb.textContent = '删除请求有误，留言保留。';
+    else if(code === 'TARGET'){
+      fb.textContent = '这条留言已不存在，正在刷新…';
+      try{ await sync(); }catch(e3){ fb.textContent = '这条留言已不存在，请重新加载。'; }
+    }
+    else fb.textContent = '删除未完成，请重试。';
+  }
+
+  sendBtn.addEventListener('click', function(){ send(); });
+  input.addEventListener('keydown', function(ev){
+    if(ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing){
+      ev.preventDefault();
+      send();
+    }
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

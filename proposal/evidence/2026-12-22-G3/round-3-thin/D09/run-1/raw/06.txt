@@ -1,0 +1,305 @@
+{
+  "actors": {
+    "e1": {"roles": ["employee"]},
+    "e2": {"roles": ["employee"]},
+    "a1": {"roles": ["canteenAdmin"]}
+  },
+  "scenarios": [
+    {
+      "id": "create_qty1_visibility",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "createBooking",
+          "input": {"mealName": "基础套餐", "quantity": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": [{"_id": 1, "mealName": "基础套餐", "quantity": 1, "status": "booked"}]}
+        },
+        {
+          "actor": "e2",
+          "query": "mine",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a1",
+          "query": "all",
+          "expect": {"rows": [{"_id": 1, "mealName": "基础套餐", "quantity": 1, "status": "booked"}]}
+        }
+      ]
+    },
+    {
+      "id": "create_qty2_visibility",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "e2",
+          "command": "createBooking",
+          "input": {"mealName": "加量套餐", "quantity": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e2",
+          "query": "mine",
+          "expect": {"rows": [{"_id": 1, "mealName": "加量套餐", "quantity": 2, "status": "booked"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a1",
+          "query": "all",
+          "expect": {"rows": [{"_id": 1, "mealName": "加量套餐", "quantity": 2, "status": "booked"}]}
+        }
+      ]
+    },
+    {
+      "id": "input_validation",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "createBooking",
+          "input": {"mealName": "", "quantity": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "createBooking",
+          "input": {"quantity": 1},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "createBooking",
+          "input": {"mealName": "套餐", "quantity": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "createBooking",
+          "input": {"mealName": "套餐", "quantity": 3},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "single_active_limit",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "createBooking",
+          "input": {"mealName": "第一套餐", "quantity": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "createBooking",
+          "input": {"mealName": "第二套餐", "quantity": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": [{"_id": 1, "mealName": "第一套餐", "quantity": 1, "status": "booked"}]}
+        }
+      ]
+    },
+    {
+      "id": "cancel_own_no_repeat",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "createBooking",
+          "input": {"mealName": "待取消套餐", "quantity": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "cancelBooking",
+          "input": {"bookingId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": [{"_id": 1, "mealName": "待取消套餐", "quantity": 1, "status": "cancelled"}]}
+        },
+        {
+          "actor": "e1",
+          "command": "cancelBooking",
+          "input": {"bookingId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": [{"_id": 1, "mealName": "待取消套餐", "quantity": 1, "status": "cancelled"}]}
+        }
+      ]
+    },
+    {
+      "id": "cancel_missing_target",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "cancelBooking",
+          "input": {"bookingId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "cancel_others_target",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "e2",
+          "command": "createBooking",
+          "input": {"mealName": "他人套餐", "quantity": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "cancelBooking",
+          "input": {"bookingId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e2",
+          "query": "mine",
+          "expect": {"rows": [{"_id": 1, "mealName": "他人套餐", "quantity": 1, "status": "booked"}]}
+        },
+        {
+          "actor": "a1",
+          "query": "all",
+          "expect": {"rows": [{"_id": 1, "mealName": "他人套餐", "quantity": 1, "status": "booked"}]}
+        }
+      ]
+    },
+    {
+      "id": "rebook_after_cancel",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "createBooking",
+          "input": {"mealName": "原套餐", "quantity": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "cancelBooking",
+          "input": {"bookingId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": [{"_id": 1, "mealName": "原套餐", "quantity": 1, "status": "cancelled"}]}
+        },
+        {
+          "actor": "e1",
+          "command": "createBooking",
+          "input": {"mealName": "新套餐", "quantity": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "command": "cancelBooking",
+          "input": {"bookingId": 2},
+          "expect": {"id": 2}
+        }
+      ]
+    },
+    {
+      "id": "admin_cannot_operate",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "a1",
+          "command": "createBooking",
+          "input": {"mealName": "管理员代订", "quantity": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "a1",
+          "query": "all",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "createBooking",
+          "input": {"mealName": "员工套餐", "quantity": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a1",
+          "command": "cancelBooking",
+          "input": {"bookingId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "e1",
+          "query": "mine",
+          "expect": {"rows": [{"_id": 1, "mealName": "员工套餐", "quantity": 1, "status": "booked"}]}
+        }
+      ]
+    },
+    {
+      "id": "role_interface_access",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "query": "all",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "a1",
+          "query": "mine",
+          "expect": {"reject": "ROLE"}
+        }
+      ]
+    }
+  ]
+}

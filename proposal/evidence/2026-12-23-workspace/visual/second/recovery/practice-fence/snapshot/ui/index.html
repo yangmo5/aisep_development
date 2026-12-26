@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head><style data-aisep-composition>
+@layer aisep-composition {
+.aisep-focus-grid {
+  display: grid; grid-template-columns: repeat(var(--focus-columns, 2), minmax(0, 1fr));
+  gap: var(--work-gap, clamp(10px, 2.5vw, 24px));
+}
+.aisep-readout {
+  font-size: var(--readout-size, clamp(3rem, 12vw, 8rem)); font-weight: 720;
+  line-height: .98; letter-spacing: -.045em; font-variant-numeric: tabular-nums lining-nums;
+}
+.aisep-entry-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--field-width, 10rem)), 1fr));
+  align-items: end; gap: var(--work-gap, 12px);
+}
+.aisep-field { display: grid; gap: 5px; min-width: 0; }
+.aisep-field [aria-invalid="true"] { border-color: var(--danger); }
+.aisep-action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+:where(.aisep-focus-grid, .aisep-entry-grid, .aisep-action-row) > * { min-width: 0; }
+.aisep-scroll { min-width: 0; max-width: 100%; overflow-x: auto; }
+.aisep-feedback:empty {
+  display: block; position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); padding: 0; border: 0;
+}
+}
+</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice log</title>
+<style>
+  :root {
+    --primary: #1c5d4f;
+    --primary-ink: #ffffff;
+    --paper: #f5f2ea;
+    --card: #fffefb;
+    --ink: #16211e;
+    --muted: #5d6d67;
+    --line: #e4dfd3;
+    --ok-soft: #e9f1ea;
+    --ok-ink: #22624a;
+    --gutter: clamp(16px, 4vw, 36px);
+    --control-h: 44px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 62rem; margin: 0 auto; padding: clamp(20px, 4vw, 48px) var(--gutter) 72px; }
+  h1 { font-size: clamp(1.55rem, 3.8vw, 2.4rem); line-height: 1.08; letter-spacing: -.02em; margin: 0; }
+  h2 { font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0; font-weight: 700; }
+
+  .head { display: grid; gap: 8px; }
+  .head-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .lede { margin: 0; color: var(--muted); max-width: 48ch; font-size: clamp(.95rem, 1.7vw, 1.05rem); }
+
+  #entry {
+    align-items: end;
+    padding: 16px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 18px 30px -24px rgba(22, 33, 30, .45);
+  }
+  #entry[hidden] { display: none; }
+  #entry .aisep-field { min-width: 0; display: grid; gap: 6px; }
+  #entry label {
+    font-size: .74rem; font-weight: 700; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  #entry input {
+    width: 100%; min-height: var(--control-h); padding: 0 12px;
+    border: 1px solid var(--line); border-radius: 10px;
+    background: #fff; color: var(--ink); font: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+  #entry input::placeholder { color: #a6b0aa; }
+  #entry input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; border-color: var(--primary); }
+  #entry .primary { min-height: var(--control-h); border-radius: 10px; font-weight: 700; }
+  #entry .primary[disabled] { opacity: .55; }
+  @media (max-width: 620px) {
+    #entry { grid-template-columns: 1fr; }
+    #entry .primary { width: 100%; }
+  }
+
+  #feedback { margin: 0; }
+  #feedback:empty { display: none; }
+
+  #summary {
+    padding: 14px 18px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+  }
+  #summary[hidden] { display: none; }
+  .stat { display: grid; gap: 2px; min-width: 0; }
+  .stat-label { font-size: .72rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .stat-val {
+    display: flex; align-items: baseline; gap: 6px;
+    font-size: clamp(1.25rem, 2.6vw, 1.6rem); font-weight: 700;
+    line-height: 1.1; letter-spacing: -.01em; font-variant-numeric: tabular-nums;
+  }
+  .stat-val .unit { font-size: .8rem; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+
+  #listSection { gap: 12px; }
+  #listSection[hidden] { display: none; }
+  #list { list-style: none; margin: 0; padding: 0; }
+  #list .empty {
+    grid-column: 1 / -1;
+    padding: 20px;
+    border: 1px dashed var(--line);
+    border-radius: 14px;
+    color: var(--muted);
+    background: rgba(255, 255, 255, .55);
+  }
+
+  .piece {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px 16px; min-width: 0;
+    padding: 14px 16px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    transition: background .16s ease, border-color .16s ease;
+  }
+  .piece[data-state="done"] { background: var(--ok-soft); border-color: #cfe2d4; }
+  .piece-main { min-width: 0; display: grid; gap: 4px; }
+  .piece-name { margin: 0; font-size: 1.02rem; font-weight: 600; letter-spacing: -.005em; overflow-wrap: anywhere; }
+  .piece[data-state="done"] .piece-name {
+    color: var(--ok-ink);
+    text-decoration: line-through;
+    text-decoration-color: rgba(34, 98, 74, .4);
+    text-decoration-thickness: 1.5px;
+  }
+  .piece-target { margin: 0; display: flex; align-items: baseline; gap: 6px; font-size: .86rem; color: var(--muted); }
+  .piece-target .target-label { font-size: .7rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+  .piece-target .num { font-size: .95rem; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .piece[data-state="done"] .piece-target .num { color: var(--ok-ink); }
+  .piece-target .unit { font-size: .78rem; }
+  .piece-action { flex: 0 0 auto; display: flex; align-items: center; }
+  .piece .tag { white-space: nowrap; font-weight: 600; }
+
+  .tick {
+    min-height: var(--control-h);
+    padding: 0 16px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: #e4efe8;
+    color: var(--primary);
+    font: inherit;
+    font-weight: 600;
+    font-size: .9rem;
+    cursor: pointer;
+    transition: background .16s ease, color .16s ease, transform .16s ease;
+  }
+  .tick:hover { background: var(--primary); color: var(--primary-ink); }
+  .tick:active { transform: translateY(1px); }
+  .tick:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .tick[disabled] { opacity: .5; cursor: not-allowed; }
+</style>
+</head>
+<body>
+<main class="stack">
+  <header class="head">
+    <div class="head-row">
+      <h1>Practice log</h1>
+      <span class="tag" data-tone="neutral">Me</span>
+    </div>
+    <p class="lede">Name each piece and give it a target in minutes, then tick it off. Once it's ticked, it stays ticked.</p>
+  </header>
+
+  <form id="entry" class="aisep-entry-grid" autocomplete="off">
+    <div class="aisep-field">
+      <label for="pieceName">名称</label>
+      <input id="pieceName" name="name" type="text" data-aisep-input required placeholder="e.g. Arpeggios in C">
+    </div>
+    <div class="aisep-field">
+      <label for="pieceMinutes">Target (minutes)</label>
+      <input id="pieceMinutes" name="targetMinutes" type="number" inputmode="numeric" min="1" step="1" data-aisep-input required placeholder="15">
+    </div>
+    <button id="addBtn" class="primary" type="submit" data-aisep-command="addPiece">Add piece</button>
+  </form>
+
+  <p id="feedback" class="aisep-feedback notice" role="status"></p>
+
+  <section id="summary" class="aisep-readout" aria-label="Progress" hidden>
+    <div class="stat">
+      <span class="stat-label">Still to do</span>
+      <span class="stat-val"><span id="statLeft">0</span><span class="unit">pieces</span></span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Ticked off</span>
+      <span class="stat-val"><span id="statDone">0</span><span class="unit">pieces</span></span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Target time left</span>
+      <span class="stat-val"><span id="statMinutes">0</span><span class="unit">min</span></span>
+    </div>
+  </section>
+
+  <section id="listSection" class="stack" aria-labelledby="listTitle">
+    <div class="list-head">
+      <h2 id="listTitle">Practice list</h2>
+    </div>
+    <ul id="list" class="aisep-focus-grid"></ul>
+  </section>
+</main>
+<script>
+const aisepView = (paint, options) => (function viewSupport(aisep, paint, { notice, lang = typeof document === 'undefined' ? 'en' : document.documentElement.lang } = {}) {
+  const english = /^en(?:$|-)/i.test(lang);
+  const text = (en, zh) => english ? en : zh;
+  const readFailure = Symbol('read');
+  let caps = { commands:[], queries:[] };
+  let loading, writing = false;
+  const capability = id => caps.commands.find(op => op.id === id);
+  const hasQuery = id => caps.queries.some(op => op.id === id);
+  function feedback(element, value, tone) {
+    if (!element) return;
+    element.textContent = value;
+    element.dataset.tone = tone;
+  }
+  function reload() {
+    loading ??= Promise.resolve().then(async () => {
+      try {
+        caps = await aisep.caps().catch(() => { throw readFailure; });
+        await paint(view);
+        if (notice?.dataset.tone === 'warn') feedback(notice, '', 'info');
+        return true;
+      } catch (error) {
+        caps = { commands:[], queries:[] };
+        if (error !== readFailure) throw error;
+        feedback(notice, text('Could not read the current records. Retry reading.', '未能读取当前记录，请重试读取。'), 'warn');
+        return false;
+      }
+    }).finally(() => { loading = undefined; });
+    return loading;
+  }
+  const view = {
+    reload, hasQuery,
+    async rows(id, input = {}) {
+      if (!hasQuery(id)) return [];
+      try {
+        const result = await aisep.query(id, input);
+        if (!Array.isArray(result?.rows)) throw readFailure;
+        return result.rows;
+      } catch { throw readFailure; }
+    },
+    can(id, row) {
+      const op = capability(id);
+      return Boolean(op && op.availability !== 'unavailable' &&
+        (!Array.isArray(op.ids) || Number.isSafeInteger(row?._id) && op.ids.includes(row._id)));
+    },
+    markRow(element, entity, row) {
+      if (Number.isSafeInteger(row?._id)) {
+        element.dataset.aisepEntity = entity;
+        element.dataset.aisepId = String(row._id);
+      } else {
+        delete element.dataset.aisepEntity;
+        delete element.dataset.aisepId;
+      }
+      return element;
+    },
+    field(element, id, value) {
+      element.dataset.aisepField = id;
+      element.textContent = value == null ? '' : String(value);
+      return element;
+    },
+    values(form, id) {
+      const data = new FormData(form);
+      const fields = capability(id)?.input ?? [];
+      const entries = [];
+      for (const field of fields) {
+        const control = form.elements.namedItem(field.id);
+        if (!control || control.disabled) continue;
+        let value = data.get(field.id);
+        if (field.type === 'boolean' && control.type === 'checkbox') value = control.checked;
+        if (value === null || (value === '' && !field.required)) continue;
+        if (typeof value === 'string' && (field.type === 'integer' || field.type.startsWith('ref(')) && /^-?\d+$/u.test(value)) value = Number(value);
+        if (field.type === 'boolean' && (value === 'true' || value === 'false')) value = value === 'true';
+        if (field.type === 'time' && control.type === 'datetime-local' && value) {
+          const date = new Date(value);
+          if (Number.isFinite(date.getTime())) value = date.toISOString();
+        }
+        entries.push([field.id, value]);
+      }
+      return Object.fromEntries(entries);
+    },
+    async run(button, id, input = {}, options = {}) {
+      const op = capability(id);
+      if (writing || loading || !op || op.availability === 'unavailable') return false;
+      writing = true;
+      button?.setAttribute('aria-busy', 'true');
+      const local = options.notice ?? notice;
+      feedback(local, '', 'info');
+      try {
+        let outcome, code;
+        try {
+          outcome = await aisep.command(id, input);
+          if (outcome?.status !== 'ok') code = outcome?.code ?? 'REQUEST_FAILED';
+        } catch (error) { code = error?.code ?? 'REQUEST_FAILED'; }
+        const refreshed = await reload();
+        if (!code) {
+          options.saved?.(outcome);
+          feedback(local, refreshed ? options.success ?? '' :
+            text('Saved. Retry reading to see the updated result.', '已保存，请重新读取结果。'), refreshed ? 'ok' : 'warn');
+          return true;
+        }
+        const recourse = {
+          ROLE:text('This identity cannot perform the action.', '当前身份不能执行此操作。'),
+          TARGET:text('This record is no longer available. Refresh the list.', '该记录目前不可操作，请查看更新后的列表。'),
+          TYPE:text('Check the inputs and try again.', '请核对输入后重试。'),
+          GUARD:text('The action was declined. Check the current values and try again.', '操作被拒绝，请核对当前状态或输入。'),
+          INVARIANT:text('The action would conflict with the current records.', '操作与现有记录冲突，请核对后重试。'),
+          ENSURES:text('The result did not meet the rule. Check the input and try again.', '结果不符合规则，请核对输入。'),
+        };
+        feedback(local, options.errors?.[code] ?? recourse[code] ??
+          text('Could not confirm the action. Check the records before trying again.', '未能确认操作结果，请先查看记录再重试。'), 'danger');
+        return false;
+      } finally {
+        writing = false;
+        button?.removeAttribute('aria-busy');
+      }
+    },
+  };
+  reload();
+  return Object.freeze(view);
+})(aisep, paint, options);
+</script>
+<script>
+
+  const feedback = document.getElementById('feedback');
+  const summary = document.getElementById('summary');
+  const statLeft = document.getElementById('statLeft');
+  const statDone = document.getElementById('statDone');
+  const statMinutes = document.getElementById('statMinutes');
+  const form = document.getElementById('entry');
+  const addBtn = document.getElementById('addBtn');
+  const nameInput = document.getElementById('pieceName');
+  const listSection = document.getElementById('listSection');
+  const list = document.getElementById('list');
+
+  const view = aisepView(async (live) => {
+    const canList = live.hasQuery('listPieces');
+    const canAdd = live.can('addPiece');
+
+    form.hidden = !canAdd;
+    listSection.hidden = !canList;
+
+    if (!canList) {
+      summary.hidden = true;
+      list.replaceChildren();
+      if (!canAdd) feedback.textContent = 'This account has no practice log access yet.';
+      return;
+    }
+
+    const rows = await live.rows('listPieces');
+    render(live, rows);
+  }, { notice: feedback });
+
+  function render(live, rows) {
+    const open = rows.filter((row) => !row.done);
+    const done = rows.length - open.length;
+    const minutesLeft = open.reduce((sum, row) => sum + (Number(row.targetMinutes) || 0), 0);
+
+    summary.hidden = rows.length === 0;
+    statLeft.textContent = String(open.length);
+    statDone.textContent = String(done);
+    statMinutes.textContent = String(minutesLeft);
+
+    list.replaceChildren();
+
+    if (rows.length === 0) {
+      const hint = document.createElement('li');
+      hint.className = 'empty';
+      hint.textContent = 'No pieces yet. Name a piece and set a target in minutes above — it will show up here.';
+      list.append(hint);
+      return;
+    }
+
+    for (const row of rows) list.append(pieceRow(live, row));
+  }
+
+  function pieceRow(live, row) {
+    const li = document.createElement('li');
+    li.className = 'piece';
+    li.dataset.state = row.done ? 'done' : 'open';
+    live.markRow(li, 'piece', row);
+
+    const main = document.createElement('div');
+    main.className = 'piece-main';
+
+    const name = document.createElement('h3');
+    name.className = 'piece-name';
+    live.field(name, 'name', row.name);
+
+    const target = document.createElement('p');
+    target.className = 'piece-target';
+    const label = document.createElement('span');
+    label.className = 'target-label';
+    label.textContent = 'Target';
+    const num = document.createElement('span');
+    num.className = 'num';
+    live.field(num, 'targetMinutes', String(row.targetMinutes));
+    const unit = document.createElement('span');
+    unit.className = 'unit';
+    unit.textContent = 'min';
+    target.append(label, ' ', num, ' ', unit);
+
+    main.append(name, target);
+
+    const action = document.createElement('div');
+    action.className = 'piece-action';
+
+    if (row.done) {
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.dataset.tone = 'ok';
+      tag.textContent = '✓ Ticked off';
+      action.append(tag);
+    } else {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tick';
+      btn.textContent = 'Tick off';
+      btn.dataset.aisepCommand = 'tickOff';
+      if (live.can('tickOff', row)) {
+        btn.addEventListener('click', () => {
+          view.run(btn, 'tickOff', { pieceId: row._id }, {
+            notice: feedback,
+            success: 'Ticked off — it stays ticked.'
+          });
+        });
+      } else {
+        btn.disabled = true;
+      }
+      action.append(btn);
+    }
+
+    li.append(main, action);
+    return li;
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const input = view.values(form, 'addPiece');
+    view.run(addBtn, 'addPiece', input, {
+      notice: feedback,
+      success: 'Piece added.',
+      saved: () => {
+        form.reset();
+        nameInput.focus();
+      }
+    });
+  });
+
+</script>
+</body>
+</html>

@@ -1,0 +1,279 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "库房要给几批样品逐格盘点。主管创建批次时指定盘点员和复核人，再加货格。盘点员只看和操作分给自己的批次，在所选批次给单个货格标为已盘点，可以附备注。已盘点的格子仍显示，不能重复盘点。复核人能看批次和货格，但只有该批指定的复核人能读备注；另一个同角色复核人看不到那条备注。用账户编号指定人，名字可以一样。"
+    },
+    {
+      "id": "s2",
+      "text": "货格首次标为已盘点后，盘点员还能补填或修改备注吗？"
+    },
+    {
+      "id": "s3",
+      "text": "备注只在首次标记时填写，之后不能修改。"
+    },
+    {
+      "id": "s4",
+      "text": "每个盘点批次可以指定几名盘点员和几名复核人？"
+    },
+    {
+      "id": "s5",
+      "text": "每批各指定一名盘点员和一名复核人。"
+    },
+    {
+      "id": "s6",
+      "text": "盘点员提交备注后，还能回读自己填写的备注吗？"
+    },
+    {
+      "id": "s7",
+      "text": "盘点员提交后不能回读备注，只有该批指定复核人可读。"
+    },
+    {
+      "id": "s8",
+      "text": "主管可以读取自己创建的盘点批次中的备注吗？"
+    },
+    {
+      "id": "s9",
+      "text": "主管不能读备注。"
+    }
+  ],
+  "roles": [
+    "supervisor",
+    "counter",
+    "reviewer"
+  ],
+  "entities": [
+    {
+      "id": "batch",
+      "fields": [
+        {
+          "id": "counterId",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "reviewerId",
+          "type": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "slot",
+      "fields": [
+        {
+          "id": "batchId",
+          "type": "ref(batch)",
+          "required": true
+        },
+        {
+          "id": "counterId",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "reviewerId",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "cellCode",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "pending",
+            "counted"
+          ],
+          "required": true,
+          "default": "pending"
+        },
+        {
+          "id": "remark",
+          "type": "text",
+          "required": false
+        },
+        {
+          "id": "countedBy",
+          "type": "text",
+          "required": false
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "createBatch",
+      "roles": [
+        "supervisor"
+      ],
+      "input": [
+        {
+          "id": "counterId",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "reviewerId",
+          "type": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "addSlot",
+      "roles": [
+        "supervisor"
+      ],
+      "input": [
+        {
+          "id": "batchId",
+          "type": "ref(batch)",
+          "required": true
+        },
+        {
+          "id": "cellCode",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "batch",
+        "by": "batchId"
+      }
+    },
+    {
+      "id": "markCounted",
+      "roles": [
+        "counter"
+      ],
+      "input": [
+        {
+          "id": "slotId",
+          "type": "ref(slot)",
+          "required": true
+        },
+        {
+          "id": "remark",
+          "type": "text",
+          "required": false
+        }
+      ],
+      "target": {
+        "entity": "slot",
+        "by": "slotId"
+      }
+    }
+  ],
+  "queries": [
+    {
+      "id": "supervisorBatches",
+      "roles": [
+        "supervisor"
+      ],
+      "entity": "batch",
+      "fields": [
+        "_id",
+        "counterId",
+        "reviewerId"
+      ]
+    },
+    {
+      "id": "supervisorSlots",
+      "roles": [
+        "supervisor"
+      ],
+      "entity": "slot",
+      "input": [
+        {
+          "id": "batchId",
+          "type": "ref(batch)",
+          "required": true
+        }
+      ],
+      "fields": [
+        "_id",
+        "batchId",
+        "cellCode",
+        "status",
+        "countedBy"
+      ]
+    },
+    {
+      "id": "counterBatches",
+      "roles": [
+        "counter"
+      ],
+      "entity": "batch",
+      "fields": [
+        "_id",
+        "counterId",
+        "reviewerId"
+      ]
+    },
+    {
+      "id": "counterSlots",
+      "roles": [
+        "counter"
+      ],
+      "entity": "slot",
+      "input": [
+        {
+          "id": "batchId",
+          "type": "ref(batch)",
+          "required": false
+        }
+      ],
+      "fields": [
+        "_id",
+        "batchId",
+        "cellCode",
+        "status",
+        "countedBy"
+      ]
+    },
+    {
+      "id": "reviewerBatches",
+      "roles": [
+        "reviewer"
+      ],
+      "entity": "batch",
+      "fields": [
+        "_id",
+        "counterId",
+        "reviewerId"
+      ]
+    },
+    {
+      "id": "reviewerSlots",
+      "roles": [
+        "reviewer"
+      ],
+      "entity": "slot",
+      "fields": [
+        "_id",
+        "batchId",
+        "cellCode",
+        "status",
+        "countedBy"
+      ]
+    },
+    {
+      "id": "reviewerRemarks",
+      "roles": [
+        "reviewer"
+      ],
+      "entity": "slot",
+      "fields": [
+        "_id",
+        "batchId",
+        "cellCode",
+        "remark",
+        "status"
+      ]
+    }
+  ]
+}

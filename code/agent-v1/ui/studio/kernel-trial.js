@@ -49,6 +49,51 @@ function queryActorAliases(contract, id, rows, actorNames) {
   return { entity:query.entity, entries };
 }
 
+const UI_TAG_LABELS = {
+  button: ['按钮', 'Button'],
+  a: ['链接', 'Link'],
+  input: ['输入框', 'Input'],
+  textarea: ['多行输入框', 'Textarea'],
+  select: ['下拉选择', 'Select'],
+  label: ['标签', 'Label'],
+  h1: ['主标题', 'Heading'],
+  h2: ['标题', 'Heading'],
+  h3: ['小标题', 'Subheading'],
+  h4: ['小标题', 'Subheading'],
+  h5: ['小标题', 'Subheading'],
+  h6: ['小标题', 'Subheading'],
+  table: ['表格', 'Table'],
+  tr: ['表格行', 'Row'],
+  td: ['单元格', 'Cell'],
+  th: ['表头', 'Header cell'],
+  form: ['表单', 'Form'],
+  nav: ['导航', 'Nav'],
+  header: ['页眉', 'Header'],
+  footer: ['页脚', 'Footer'],
+  section: ['区块', 'Section'],
+  article: ['卡片', 'Card'],
+  aside: ['侧栏', 'Aside'],
+  span: ['徽章/文本', 'Badge/Text'],
+  p: ['段落', 'Paragraph'],
+  div: ['容器', 'Container'],
+};
+
+function uiElementQuote(el, zh) {
+  if (!el || typeof el !== 'object') return '';
+  if (el.dslTarget) {
+    const raw = String(el.dslLabel || el.label || '').replace(/\s+/g, ' ').trim();
+    const label = raw.length > 26 ? `${raw.slice(0, 25)}…` : raw;
+    return label && label !== el.dslTarget ? `${el.dslTarget} · ${label}` : el.dslTarget;
+  }
+  const tag = String(el.tag || '').toLowerCase();
+  const entry = UI_TAG_LABELS[tag] || [tag || '元素', tag || 'Element'];
+  const kind = zh ? entry[0] : entry[1];
+  const raw = String(el.label || el.textSnippet || el.field || '').replace(/\s+/g, ' ').trim();
+  const label = raw.length > 24 ? `${raw.slice(0, 23)}…` : raw;
+  if (!label) return kind;
+  return zh ? `${kind} · 「${label}」` : `${kind} · "${label}"`;
+}
+
 export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onReference, project, actorNames, onPicking, onResetClose, deferFrame = false, onFrameState }) {
   const { session, actors, current, preview, formDraftScope } = kernel;
   const host = node('section', null, 'kernel-host');
@@ -86,7 +131,53 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   if (actors.some(a => a.id === prior)) actor.value = prior;
   const notice = node('p', '', 'kernel-notice');
   notice.setAttribute('role', 'status');
-  let frame, reference, picking = false, destroyed = false, pending = false;
+  const pickOverlay = node('div', null, 'kernel-pick-overlay');
+  pickOverlay.hidden = true;
+  pickOverlay.setAttribute('aria-hidden', 'true');
+  const pickBox = node('div', null, 'kernel-pick-box');
+  const pickTip = node('div', null, 'kernel-pick-tip');
+  pickOverlay.append(pickBox, pickTip);
+  function renderPickHover(rect, labelText) {
+    if (!picking || !rect || !frame || !host.isConnected) {
+      pickOverlay.hidden = true;
+      return;
+    }
+    const hostRect = host.getBoundingClientRect();
+    const frameRect = frame.getBoundingClientRect();
+    const ox = frameRect.left - hostRect.left;
+    const oy = frameRect.top - hostRect.top;
+    const left = Math.round(ox + rect.left);
+    const top = Math.round(oy + rect.top);
+    const width = Math.max(2, Math.round(rect.width));
+    const height = Math.max(2, Math.round(rect.height));
+    pickOverlay.hidden = false;
+    pickBox.style.left = `${left}px`;
+    pickBox.style.top = `${top}px`;
+    pickBox.style.width = `${width}px`;
+    pickBox.style.height = `${height}px`;
+    pickTip.textContent = labelText || '';
+    pickTip.hidden = !labelText;
+    if (labelText) {
+      const tipW = Math.min(320, Math.max(80, pickTip.offsetWidth || 140));
+      const tipH = pickTip.offsetHeight || 22;
+      const maxX = Math.max(ox + 6, ox + frameRect.width - tipW - 6);
+      const tipLeft = Math.max(ox + 6, Math.min(left, maxX));
+      let tipTop = top - tipH - 6;
+      if (tipTop < oy + 6) tipTop = top + height + 6;
+      if (tipTop + tipH > oy + frameRect.height - 6) tipTop = Math.max(oy + 6, top + 4);
+      pickTip.style.left = `${Math.round(tipLeft)}px`;
+      pickTip.style.top = `${Math.round(tipTop)}px`;
+    }
+  }
+  let frame, reference, picking = false, destroyed = false, pending = false, captureSeq = 1;
+  const pendingCaptures = new Map();
+  function clearCaptures(reason = 'CANCELLED') {
+    for (const entry of pendingCaptures.values()) {
+      clearTimeout(entry.timer);
+      entry.reject(new Error(reason));
+    }
+    pendingCaptures.clear();
+  }
   const locator = trialLocator({kernel, tr, term, actor:()=>actor.value,
     send:data=>frame.contentWindow.postMessage(data,'*'), say:text=>{notice.textContent=text;}});
   const request = (method, payload) => api(base + '/kernel', { method: 'POST', body: { ...payload, method, session, actor: actor.value } });
@@ -94,15 +185,17 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
   function toggle(active) {
     picking = active;
     onPicking?.(active);
+    if (!active) renderPickHover(null);
     if (active) locator.cancel();
     select.setAttribute('aria-pressed', String(active));
     select.textContent = active ? tr('取消选择','Cancel selection') : tr('选择元素','Select element');
-    notice.textContent = active ? tr('点选一条记录或用 Tab 和回车引用，按 Esc 取消。','Click a record or press Tab and Enter to quote it. Esc cancels.') : '';
+    notice.textContent = active ? tr('点选任意元素或记录引用，按 Esc 取消。','Click any element or record to quote it. Esc cancels.') : '';
     frame?.contentWindow?.postMessage({ type:'aisep:pick', active }, '*');
   }
   function load() {
     if (destroyed) return;
     onFrameState?.('loading');
+    clearCaptures('RELOADED');
     locator.reset();
     toggle(false);
     setReference(null);
@@ -138,6 +231,17 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
       onFrameState?.('ready');
       return;
     }
+    if (type === 'aisep:pick-hover') {
+      renderPickHover(event.data.rect, event.data.label);
+      return;
+    }
+    if (type === 'aisep:captured' && pendingCaptures.has(seq)) {
+      const entry = pendingCaptures.get(seq);
+      pendingCaptures.delete(seq);
+      clearTimeout(entry.timer);
+      entry.resolve(event.data);
+      return;
+    }
     if (type === 'aisep:located') return locator.result(event.data);
     if (type === 'aisep:edit') {
       const {key,entry} = event.data;
@@ -146,11 +250,23 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     }
     if (type === 'aisep:picked' && picking) {
       toggle(false);
-      if (!entity) return;
+      const uiElement = event.data?.uiElement ?? null;
+      if (!entity) {
+        if (uiElement) {
+          setReference({
+            kind: 'ui',
+            actor: actor.value,
+            session,
+            uiElement,
+            quote: uiElementQuote(uiElement, zh),
+          });
+        }
+        return;
+      }
       try {
         const read=readFor.get(`${entity}:${id}`);
         const ref = await request('select', { entity, id, ...(read && {read}) });
-        if (active()) setReference({ ...ref, quote: recordLabel(ref, zh, labels) });
+        if (active()) setReference({ ...ref, quote: recordLabel(ref, zh, labels), ...(uiElement && { uiElement }) });
       } catch (e) { if (active()) notice.textContent = e.message; }
       return;
     }
@@ -183,11 +299,11 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     } catch (e) { respond({ code: e.code || 'HOST_UNAVAILABLE' }); }
     finally { if (isCommand) inFlightCommands.delete(requestId); }
   }
-  async function apply(method, confirmed = false) {
+  async function apply(method, confirmed = false, extra = {}) {
     if (pending) return;
     pending = true;
     try {
-      const view = await request(method, { confirmed });
+      const view = await request(method, { ...extra, confirmed });
       if (!destroyed) {
         if (method !== 'preview') drafts.clear(method !== 'discard' && !preview?.presentationOnly);
         refresh(view);
@@ -279,7 +395,7 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     if (!onPicking && kernel.canPreview) tools.append(control('preview', tr('重新预览','Preview again'), () => apply('preview')));
     host.append(prompt);
   }
-  host.append(notice);
+  host.append(notice, pickOverlay);
   window.addEventListener('message', receive);
   // The inspector can use the active identity before the first trial visit.
   // Preserve the same frame and its unsaved local UI across later visits.
@@ -295,16 +411,31 @@ export function mountKernelTrial({ root, kernel, base, tr, api, refresh, onRefer
     setPicking(active) { if (!destroyed && picking!==active) toggle(active); },
     showReset,
     reopen: () => !destroyed && kernel.canPreview && apply('preview'),
+    upgradeNative: () => !destroyed && apply('upgradeNative'),
+    removeStyleOverride: (target, clearAll = false) => !destroyed && apply('removeStyleOverride', false, { target, clearAll }),
     refreshLabels(next) {
       labels=next;
       for (const option of actor.options) option.text=titleFor(option.value);
     },
     reference: () => reference,
+    capture(rect = null) {
+      if (destroyed || !frame?.contentWindow) return Promise.reject(new Error('FRAME_UNAVAILABLE'));
+      const seq = captureSeq++;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          if (!pendingCaptures.has(seq)) return;
+          pendingCaptures.delete(seq);
+          reject(new Error('CAPTURE_TIMEOUT'));
+        }, 4000);
+        pendingCaptures.set(seq, { resolve, reject, timer });
+        frame.contentWindow.postMessage({ type: 'aisep:capture', seq, rect: rect ?? null }, '*');
+      });
+    },
     locate(ref) {
       if (destroyed) return;
       if (picking) toggle(false);
       locator.locate(ref);
     },
-    destroy() { destroyed = true; window.removeEventListener('message', receive); host.remove(); },
+    destroy() { destroyed = true; clearCaptures('DESTROYED'); window.removeEventListener('message', receive); host.remove(); },
   };
 }

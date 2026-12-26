@@ -1,0 +1,1917 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "部门要个报销本，同事自己填事由和金额，只能看自己的。200 元以内提交就过，超过 200 元才要负责人点头。"
+    },
+    {
+      "id": "s2",
+      "text": "超过 200 元的报销由谁点头？"
+    },
+    {
+      "id": "s3",
+      "text": "由任一具备负责人身份的人员处理，先对该笔点头者即生效"
+    },
+    {
+      "id": "s4",
+      "text": "负责人点头后，是否还能继续查看该同事的这笔报销？"
+    },
+    {
+      "id": "s5",
+      "text": "不能，负责人只在待点头时看到该笔记录及其提交内容"
+    },
+    {
+      "id": "s6",
+      "text": "负责人本人是否也用这个报销本提交自己的报销？"
+    },
+    {
+      "id": "s7",
+      "text": "不提交，负责人只处理同事超过 200 元的审批"
+    },
+    {
+      "id": "s8",
+      "text": "再加一个选填的文本备注。空白、省略或传空值（null）仍可提交，不因备注为空拦截。历史单继续可读，没备注就留空。备注只随原本就有权看到的本单展示。保留原来的权限、200 元规则、金额框和提交键的新布局。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "threshold_flow",
+      "sources": [
+        "s1",
+        "s3",
+        "s5",
+        "s8"
+      ],
+      "steps": [
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "打车",
+            "amount": 200
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "打车",
+                "amount": 200,
+                "status": "approved",
+                "note": ""
+              }
+            ]
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "住宿",
+            "amount": 201,
+            "note": "两晚"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "打车",
+                "amount": 200,
+                "status": "approved",
+                "note": ""
+              },
+              {
+                "_id": 2,
+                "reason": "住宿",
+                "amount": 201,
+                "status": "pending",
+                "note": "两晚"
+              }
+            ]
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "c1",
+                "reason": "住宿",
+                "amount": 201,
+                "status": "pending",
+                "note": "两晚"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "c1",
+                "reason": "住宿",
+                "amount": 201,
+                "status": "pending",
+                "note": "两晚"
+              }
+            ]
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "c1",
+                "reason": "住宿",
+                "amount": 201,
+                "status": "pending",
+                "note": "两晚"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "c1",
+                "reason": "住宿",
+                "amount": 201,
+                "status": "pending",
+                "note": "两晚"
+              }
+            ]
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveClaim",
+          "input": {
+            "claimId": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveClaim",
+          "input": {
+            "claimId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "approveClaim"
+          }
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "打车",
+                "amount": 200,
+                "status": "approved",
+                "note": ""
+              },
+              {
+                "_id": 2,
+                "reason": "住宿",
+                "amount": 201,
+                "status": "approved",
+                "note": "两晚"
+              }
+            ]
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "note_variants",
+      "sources": [
+        "s1",
+        "s5",
+        "s8"
+      ],
+      "steps": [
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "A",
+            "amount": 100,
+            "note": ""
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "B",
+            "amount": 101,
+            "note": null
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "C",
+            "amount": 102
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "D",
+            "amount": 103,
+            "note": "发票已附"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 4
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "E",
+            "amount": 201,
+            "note": ""
+          },
+          "expect": {
+            "status": "ok",
+            "id": 5
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "A",
+                "amount": 100,
+                "status": "approved",
+                "note": ""
+              },
+              {
+                "_id": 2,
+                "reason": "B",
+                "amount": 101,
+                "status": "approved",
+                "note": ""
+              },
+              {
+                "_id": 3,
+                "reason": "C",
+                "amount": 102,
+                "status": "approved",
+                "note": ""
+              },
+              {
+                "_id": 4,
+                "reason": "D",
+                "amount": 103,
+                "status": "approved",
+                "note": "发票已附"
+              },
+              {
+                "_id": 5,
+                "reason": "E",
+                "amount": 201,
+                "status": "pending",
+                "note": ""
+              }
+            ]
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 3
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 4
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 5
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 5,
+                "_createdBy": "c1",
+                "reason": "E",
+                "amount": 201,
+                "status": "pending",
+                "note": ""
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 5,
+                "_createdBy": "c1",
+                "reason": "E",
+                "amount": 201,
+                "status": "pending",
+                "note": ""
+              }
+            ]
+          },
+          "id": 5
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 3
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 4
+        }
+      ]
+    },
+    {
+      "id": "own_isolation",
+      "sources": [
+        "s1",
+        "s5"
+      ],
+      "steps": [
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "c1单",
+            "amount": 50,
+            "note": "仅本人"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "reason": "c2单",
+            "amount": 60,
+            "note": ""
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "c1单",
+                "amount": 50,
+                "status": "approved",
+                "note": "仅本人"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "c1单",
+                "amount": 50,
+                "status": "approved",
+                "note": "仅本人"
+              }
+            ]
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "reason": "c2单",
+                "amount": 60,
+                "status": "approved",
+                "note": ""
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "reason": "c2单",
+                "amount": 60,
+                "status": "approved",
+                "note": ""
+              }
+            ]
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 2
+        }
+      ]
+    },
+    {
+      "id": "role_boundaries",
+      "sources": [
+        "s1",
+        "s3",
+        "s5",
+        "s7"
+      ],
+      "steps": [
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "设备",
+            "amount": 250,
+            "note": "待批"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "command": "approveClaim",
+          "input": {
+            "claimId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approveClaim"
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "c1",
+                "reason": "设备",
+                "amount": 250,
+                "status": "pending",
+                "note": "待批"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "pendingApprovals"
+          }
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "设备",
+                "amount": 250,
+                "status": "pending",
+                "note": "待批"
+              }
+            ]
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "reason": "经理报销",
+            "amount": 100,
+            "note": "自报"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitClaim"
+          }
+        },
+        {
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "c1",
+                "reason": "设备",
+                "amount": 250,
+                "status": "pending",
+                "note": "待批"
+              }
+            ]
+          },
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "myClaims"
+          }
+        }
+      ]
+    },
+    {
+      "id": "approval_any_manager",
+      "sources": [
+        "s1",
+        "s3",
+        "s5"
+      ],
+      "steps": [
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "培训",
+            "amount": 201,
+            "note": ""
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "c1",
+                "reason": "培训",
+                "amount": 201,
+                "status": "pending",
+                "note": ""
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "c1",
+                "reason": "培训",
+                "amount": 201,
+                "status": "pending",
+                "note": ""
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveClaim",
+          "input": {
+            "claimId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveClaim",
+          "input": {
+            "claimId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "approveClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "培训",
+                "amount": 201,
+                "status": "approved",
+                "note": ""
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "target_not_found",
+      "sources": [
+        "s1",
+        "s3",
+        "s5"
+      ],
+      "steps": [
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "小额",
+            "amount": 200,
+            "note": ""
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "大额",
+            "amount": 201,
+            "note": ""
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveClaim",
+          "input": {
+            "claimId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "approveClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "小额",
+                "amount": 200,
+                "status": "approved",
+                "note": ""
+              },
+              {
+                "_id": 2,
+                "reason": "大额",
+                "amount": 201,
+                "status": "pending",
+                "note": ""
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveClaim",
+          "input": {
+            "claimId": 999
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "approveClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "小额",
+                "amount": 200,
+                "status": "approved",
+                "note": ""
+              },
+              {
+                "_id": 2,
+                "reason": "大额",
+                "amount": 201,
+                "status": "pending",
+                "note": ""
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "amount_reason_bounds",
+      "sources": [
+        "s1",
+        "s8"
+      ],
+      "steps": [
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "",
+            "amount": 100,
+            "note": ""
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitClaim"
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "零元",
+            "amount": 0,
+            "note": ""
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitClaim"
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "最低额",
+            "amount": 1,
+            "note": ""
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "最低额",
+                "amount": 1,
+                "status": "approved",
+                "note": ""
+              }
+            ]
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "input_validation",
+      "sources": [
+        "s1",
+        "s3"
+      ],
+      "steps": [
+        {
+          "command": "submitClaim",
+          "input": {
+            "amount": 100
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitClaim"
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "事由",
+            "amount": "100"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitClaim"
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "command": "submitClaim",
+          "input": {
+            "reason": "事由"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitClaim"
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveClaim",
+          "input": {},
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "approveClaim"
+          }
+        }
+      ]
+    },
+    {
+      "id": "historical_notes",
+      "sources": [
+        "s1",
+        "s5",
+        "s8"
+      ],
+      "initial": {
+        "claim": [
+          {
+            "_id": 1,
+            "reason": "旧单已批",
+            "amount": 150,
+            "status": "approved",
+            "note": "",
+            "_createdBy": "c1",
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_rev": 1
+          },
+          {
+            "_id": 2,
+            "reason": "旧单待批",
+            "amount": 260,
+            "status": "pending",
+            "note": "",
+            "_createdBy": "c1",
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_rev": 1
+          },
+          {
+            "_id": 3,
+            "reason": "别同事旧单",
+            "amount": 180,
+            "status": "approved",
+            "note": "旧备注",
+            "_createdBy": "c2",
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_rev": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "旧单已批",
+                "amount": 150,
+                "status": "approved",
+                "note": ""
+              },
+              {
+                "_id": 2,
+                "reason": "旧单待批",
+                "amount": 260,
+                "status": "pending",
+                "note": ""
+              }
+            ]
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          }
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "旧单已批",
+                "amount": 150,
+                "status": "approved",
+                "note": ""
+              }
+            ]
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "id": 1
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "reason": "旧单待批",
+                "amount": 260,
+                "status": "pending",
+                "note": ""
+              }
+            ]
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "id": 2
+        },
+        {
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "actor": {
+            "id": "c1",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "id": 3
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 3,
+                "reason": "别同事旧单",
+                "amount": 180,
+                "status": "approved",
+                "note": "旧备注"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 3,
+                "reason": "别同事旧单",
+                "amount": 180,
+                "status": "approved",
+                "note": "旧备注"
+              }
+            ]
+          },
+          "id": 3
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "c2",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "c1",
+                "reason": "旧单待批",
+                "amount": 260,
+                "status": "pending",
+                "note": ""
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "c1",
+                "reason": "旧单待批",
+                "amount": 260,
+                "status": "pending",
+                "note": ""
+              }
+            ]
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 3
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

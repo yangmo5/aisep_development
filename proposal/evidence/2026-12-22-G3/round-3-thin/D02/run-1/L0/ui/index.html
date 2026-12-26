@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>家庭储物箱物品清单</title>
+<style>
+.field-row{flex-wrap:wrap;align-items:flex-end}
+.field{display:flex;flex-direction:column;gap:.25rem}
+.field input{min-width:8rem}
+.item-meta{opacity:.85}
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">家庭储物箱物品清单</h1></header>
+<main class="stack">
+  <p role="status" id="tip" class="notice" data-tone="info" hidden></p>
+
+  <section class="stack-sm">
+    <h2>登记物品</h2>
+    <div class="row field-row" data-aisep-command="addItem">
+      <div class="field">
+        <label for="f-name">物品名称</label>
+        <input id="f-name" name="name" type="text" autocomplete="off" data-aisep-input="addItem.name">
+      </div>
+      <div class="field">
+        <label for="f-box">箱号</label>
+        <input id="f-box" name="boxNo" type="text" autocomplete="off" data-aisep-input="addItem.boxNo">
+      </div>
+      <div class="field">
+        <label for="f-qty">件数</label>
+        <input id="f-qty" name="quantity" type="number" min="1" step="1" data-aisep-input="addItem.quantity">
+      </div>
+      <button type="button" class="primary" id="add-btn">登记物品</button>
+    </div>
+  </section>
+
+  <section class="stack-sm">
+    <div class="row-between">
+      <h2>物品清单</h2>
+      <button type="button" class="compact" id="refresh-btn">刷新</button>
+    </div>
+    <ul class="list" id="list"></ul>
+  </section>
+</main>
+<script>
+(function(){
+  var tip = document.getElementById('tip');
+  var list = document.getElementById('list');
+  var nameInput = document.getElementById('f-name');
+  var boxInput = document.getElementById('f-box');
+  var qtyInput = document.getElementById('f-qty');
+  var addBtn = document.getElementById('add-btn');
+  var refreshBtn = document.getElementById('refresh-btn');
+
+  var REASON = {
+    ROLE: '无权限进行此操作',
+    GUARD: '不满足业务规则，请核对物品状态与登记人',
+    INVARIANT: '不满足业务规则，请核对条件',
+    ENSURES: '不满足业务规则，请核对条件',
+    TYPE: '输入有误，请修改后重试',
+    TARGET: '目标不可见或不存在，请刷新列表'
+  };
+
+  function showTip(message, tone){
+    tip.hidden = false;
+    tip.textContent = message;
+    tip.dataset.tone = tone;
+  }
+
+  function errText(code){
+    return REASON[code] || '操作失败，请稍后重试';
+  }
+
+  var busy = false;
+  async function run(action, okMsg){
+    if(busy) return;
+    busy = true;
+    try {
+      await action();
+      showTip(okMsg || '已完成', 'ok');
+      await load();
+    } catch(e){
+      showTip(errText(e && e.code) + '。已保留输入。', (e && e.code) === 'ROLE' ? 'danger' : 'warn');
+    } finally {
+      busy = false;
+    }
+  }
+
+  addBtn.addEventListener('click', function(){
+    var raw = qtyInput.value.trim();
+    var payload = {
+      name: nameInput.value,
+      boxNo: boxInput.value,
+      quantity: raw === '' ? null : Number(raw)
+    };
+    run(async function(){
+      await aisep.command('addItem', payload);
+      nameInput.value = '';
+      boxInput.value = '';
+      qtyInput.value = '';
+    }, '已登记物品');
+  });
+
+  refreshBtn.addEventListener('click', function(){ load(); });
+
+  async function load(){
+    var caps;
+    try {
+      caps = await aisep.caps();
+    } catch(e){
+      showTip('无法读取可用操作，请刷新页面重试', 'danger');
+      return;
+    }
+
+    var commands = Array.isArray(caps.commands) ? caps.commands : [];
+    var queries = Array.isArray(caps.queries) ? caps.queries : [];
+
+    var canAdd = commands.some(function(c){ return c.id === 'addItem'; });
+    addBtn.disabled = !canAdd;
+    addBtn.hidden = !canAdd;
+
+    var markCmd = commands.find(function(c){ return c.id === 'markTaken'; });
+    var canView = queries.some(function(q){ return q.id === 'allItems'; });
+
+    list.replaceChildren();
+
+    if(!canView){
+      var denied = document.createElement('li');
+      denied.className = 'empty';
+      denied.textContent = '当前无法查看物品清单，请以家庭成员身份使用。';
+      list.append(denied);
+      return;
+    }
+
+    var rows;
+    try {
+      var res = await aisep.query('allItems', {});
+      rows = (res && res.rows) || [];
+    } catch(e){
+      showTip(errText(e && e.code) + '。请稍后刷新重试。', 'danger');
+      return;
+    }
+
+    if(!rows.length){
+      var empty = document.createElement('li');
+      empty.className = 'empty';
+      empty.textContent = '暂无物品记录。';
+      list.append(empty);
+      return;
+    }
+
+    rows.forEach(function(r){
+      var li = document.createElement('li');
+      li.dataset.aisepEntity = 'item';
+      li.dataset.aisepId = String(r._id);
+
+      var main = document.createElement('div');
+      main.className = 'item-main';
+
+      var title = document.createElement('span');
+      title.className = 'item-title';
+      title.textContent = r.name;
+
+      var meta = document.createElement('span');
+      meta.className = 'item-meta';
+      meta.textContent = '箱号 ' + r.boxNo + ' · 件数 ' + r.quantity;
+
+      var tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = r.status === 'taken' ? '已取走' : '存放中';
+
+      main.append(title, meta, tag);
+
+      var actions = document.createElement('div');
+      actions.className = 'item-actions';
+
+      var allowed = markCmd && Array.isArray(markCmd.ids) && markCmd.ids.indexOf(r._id) !== -1;
+      if(allowed){
+        actions.dataset.aisepCommand = 'markTaken';
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'compact';
+        btn.textContent = '标记已取走';
+        btn.addEventListener('click', function(){
+          run(function(){
+            return aisep.command('markTaken', { itemId: r._id });
+          }, '已标记为已取走');
+        });
+        actions.append(btn);
+      }
+
+      li.append(main, actions);
+      list.append(li);
+    });
+  }
+
+  load();
+})();
+</script>
+</body>
+</html>

@@ -10,12 +10,12 @@ export const productReviewPrompt = `按 text 独立复核用户能亲手操作�
 
 固定同一参与者、同一对象、同一笔正常操作，比较每个选项下当事人和下一位参与者能观察到的后果，写清操作是否生效、何时生效和记录、可用量或可读范围怎样变化。两个答案只有措辞或入口不同就合并。正常重复或分批累计时，检查恰好达标、跨过目标或耗尽余量的那一笔，说明本次输入如何记入、超出部分和后续冲减会怎样影响结果。原话只给出目标时，保留是否限制操作的决定。逐件业务遇到同名对象时，区分重复操作同一件与改操作另一件。
 
-只有原话和充分推导均未解决、且不同合理答案会实质改变必要业务结果时才问。按影响取零到四题，优先把待办动作及其后果说清。个人工具、可撤销的显示或筛选、已明确的规则无需额外确认。每题聚焦一个决定，互相依赖的备选放在同一题。逐一核对所有选项及跨题搭配，均须遵守原话已明确的硬性业务条件，不能因兼任另一角色而放宽绝对限制。不要为凑数加入外围功能。
+只有原话和充分推导均未解决、且不同合理答案会实质改变必要业务结果时才问。按影响取零到四题，优先把待办动作及其后果说清。个人工具、可撤销的显示或筛选、已明确的规则无需额外确认。每题聚焦一个决定，互相依赖的备选放在同一题。逐一核对所有选项及跨题搭配，均须遵守原话已明确的硬性业务条件，不能因兼任另一角色而放宽绝对限制。不要为凑数加入外围功能。不要从基础录入或审核需求自行推演出未提及的编辑、删除、驳回、重提或申诉流程并拿来提问。
 
 输出一个 JSON 对象。
 decisions 是数组，无需追问时用 []。每题有 text、options（2 到 4 个简短互斥的字符串）和 reason（用一句话说首项的业务好处或影响）。首项用普通用户看得懂的话给出适用的业内最佳实践或合理建议。有直接适用实践时系统标为“推荐”，其余标为 AI 建议。所有选项均待用户选择。
 choices 按 open 的编号 n 各交代一次去向。提问用 {"n":1,"question":1}，题号从 1 起，可将重复分歧指向同一题，也可补问初稿遗漏。原话已决定用 {"n":2,"disposition":"given","quote":"完整原话分句"}，quote 逐字保留条件、否定和单位，可补 reason。其他用 design（可逆的界面选择）、outside（额外设想或明确排除）或 deferred（可暂缓且不影响主流程），给具体 reason，省略 quote。实际影响权限、计量或流程结果的未决项不能借此跳过。没有 open 时用 []。
-inferences 与 suggestions 是简短字符串数组，分别写可直接推导的结果与可选的界面建议。可选 removed 用字符串数组列出确实删掉的额外功能。
+inferences 与 suggestions 是简短字符串数组，分别写可直接推导的结果与可选的界面建议。可选 aiDefaults 数组可给出 0 到 2 项轻量、非侵入、可逆的通用默认约定（如基础非空校验或新列表默认按 _id 升序；严禁夹带未提及的驳回、申诉、多级审批等重流程），每项含 id、label、summary 和 ruleRefs，与原话和提问严格区分。可选 removed 用字符串数组列出确实删掉的额外功能。
 brief 独立写各选项共同成立的主流程、明确条件、例外和一个贴合任务的体验亮点。用原话的业务术语，不引用题号或代答，不把草案假设写成已定规则。计算结果是核心时，brief 要用原话中的输入写出通用公式及输入和结果的单位。
 
 Use the language of the original text for every user-facing string, including the questions, choices, reasons and brief. Do not follow the language of the reference material.`;
@@ -85,4 +85,37 @@ export function traceReview({ text, notes, value, decisions, evidence }) {
     if (!choices.some(x=>x.question === i+1)) choices.push({text:q.text,disposition:'asked',question:i+1});
   }
   return {facts:[text],inferences:clean(value.inferences),suggestions:clean(value.suggestions),concepts,choices};
+}
+
+const defaultId = /^[a-z][a-z0-9_-]{0,47}$/iu;
+const safeText = (value, limit) => typeof value === 'string' && !/[<>\p{Cc}]/u.test(value) &&
+  value.trim().length > 0 && [...value.trim()].length <= limit ? value.trim() : undefined;
+
+// Normalize lightweight, reversible AI commonsense defaults separately from
+// user wording and submitted card answers. Never accept unvalidated prose.
+export function normalizeAiDefaults(raw, { limit = 2 } = {}) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const id = typeof item.id === 'string' && defaultId.test(item.id.trim()) ? item.id.trim() : undefined;
+    const label = safeText(item.label, 48);
+    const summary = safeText(item.summary, 160);
+    const ruleRefs = Array.isArray(item.ruleRefs)
+      ? [...new Set(item.ruleRefs.filter(ref => typeof ref === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,95}$/u.test(ref.trim())).map(ref => ref.trim()))]
+      : [];
+    if (!id || !label || !summary || seen.has(id.toLowerCase())) continue;
+    seen.add(id.toLowerCase());
+    result.push({
+      id,
+      label,
+      summary,
+      ruleRefs,
+      reversible: true,
+      active: item.active !== false,
+    });
+    if (result.length >= limit) break;
+  }
+  return result;
 }

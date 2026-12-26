@@ -1,0 +1,343 @@
+{
+  "modelCalls": 0,
+  "sandbox": "isolated loopback and new SQLite",
+  "htmlSha256": "a69a8e9e6e6a155dd983fdb2e1520fb486ae53a9bdd8b9eb5b9fc2da25fc1619",
+  "actions": [
+    {
+      "command": "createBatch",
+      "method": "click",
+      "input": {
+        "counterId": "c1",
+        "reviewerId": "r1"
+      },
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "id": 1
+      },
+      "unchanged": false,
+      "posts": 1
+    },
+    {
+      "command": "createBatch",
+      "method": "click",
+      "input": {
+        "counterId": "c1",
+        "reviewerId": "r2"
+      },
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "id": 2
+      },
+      "unchanged": false,
+      "posts": 1
+    },
+    {
+      "command": "createBatch",
+      "method": "click",
+      "input": {
+        "counterId": "c2",
+        "reviewerId": "r2"
+      },
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "id": 3
+      },
+      "unchanged": false,
+      "posts": 1
+    },
+    {
+      "command": "addSlot",
+      "method": "click",
+      "input": {
+        "batchId": 1,
+        "cellCode": "S-01"
+      },
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "id": 1
+      },
+      "unchanged": false,
+      "posts": 1
+    },
+    {
+      "command": "addSlot",
+      "label": "test data setup",
+      "input": {
+        "batchId": 2,
+        "cellCode": "S-01"
+      },
+      "method": "HTTP",
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "id": 2
+      },
+      "unchanged": false
+    },
+    {
+      "command": "addSlot",
+      "label": "test data setup",
+      "input": {
+        "batchId": 3,
+        "cellCode": "S-01"
+      },
+      "method": "HTTP",
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "id": 3
+      },
+      "unchanged": false
+    },
+    {
+      "command": "addSlot",
+      "label": "test data setup",
+      "input": {
+        "batchId": 2,
+        "cellCode": "S-02"
+      },
+      "method": "HTTP",
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "id": 2
+      },
+      "unchanged": false
+    },
+    {
+      "command": "markCounted",
+      "method": "click",
+      "input": {
+        "slotId": 2,
+        "remark": "二号批的界面草稿"
+      },
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "id": 2
+      },
+      "unchanged": false,
+      "posts": 1
+    },
+    {
+      "command": "markCounted",
+      "input": {
+        "slotId": 1
+      },
+      "method": "HTTP",
+      "status": 403,
+      "body": {
+        "status": "denied",
+        "code": "TARGET",
+        "ruleId": "markCounted"
+      },
+      "unchanged": true
+    },
+    {
+      "command": "markCounted",
+      "label": "batch 1 and slot 4 from batch 2",
+      "input": {
+        "batchId": 1,
+        "slotId": 4,
+        "remark": "跨批对照"
+      },
+      "method": "HTTP",
+      "status": 400,
+      "body": {
+        "status": "invalid",
+        "code": "TYPE",
+        "ruleId": "markCounted"
+      },
+      "unchanged": true
+    },
+    {
+      "command": "markCounted",
+      "label": "same actor and slot, omitted parent",
+      "input": {
+        "slotId": 4,
+        "remark": "第二批仅指定复核人可见"
+      },
+      "method": "HTTP",
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "id": 4
+      },
+      "unchanged": false
+    },
+    {
+      "command": "markCounted",
+      "label": "numeric request for separate refresh observation",
+      "input": {
+        "slotId": 1,
+        "remark": "第一批仅指定复核人可见"
+      },
+      "method": "HTTP",
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "id": 1
+      },
+      "unchanged": false
+    },
+    {
+      "command": "markCounted",
+      "input": {
+        "slotId": 1,
+        "remark": "复盘时不得覆盖"
+      },
+      "method": "HTTP",
+      "status": 403,
+      "body": {
+        "status": "denied",
+        "code": "GUARD",
+        "ruleId": "markCounted"
+      },
+      "unchanged": true
+    },
+    {
+      "command": "markCounted",
+      "input": {
+        "slotId": 3
+      },
+      "method": "HTTP",
+      "status": 403,
+      "body": {
+        "status": "denied",
+        "code": "ROLE",
+        "ruleId": "markCounted"
+      },
+      "unchanged": true
+    }
+  ],
+  "checks": [
+    {
+      "name": "empty workspace opens the first action and writes three batches from real controls",
+      "passed": true,
+      "value": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "name": "adding a slot from the first active batch writes its numeric parent key",
+      "passed": true
+    },
+    {
+      "name": "a supervisor can add to the second selected batch",
+      "passed": false,
+      "error": "Authorized batch 2 has no usable add button"
+    },
+    {
+      "name": "same-code slots are isolated by selected batch and accessible by stable key",
+      "passed": true,
+      "value": {
+        "before": [
+          1
+        ],
+        "picked": {
+          "input": {
+            "batchId": "2"
+          },
+          "rows": [
+            {
+              "_id": 2,
+              "batchId": 2,
+              "cellCode": "S-01",
+              "status": "pending",
+              "countedBy": null
+            },
+            {
+              "_id": 4,
+              "batchId": 2,
+              "cellCode": "S-02",
+              "status": "pending",
+              "countedBy": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a real count click sends the selected stable child key and displays the saved result",
+      "passed": false,
+      "error": "locator.waitFor: Timeout 4500ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('iframe').contentFrame().locator('[data-aisep-entity=\"slot\"][data-aisep-id]').and(locator('[data-aisep-id=\"2\"]')).getByText('已盘点', { exact: true }) to be visible\u001b[22m\n"
+    },
+    {
+      "name": "the other counter cannot see or mark an unassigned slot",
+      "passed": true
+    },
+    {
+      "name": "the request cannot enforce the selected parent for an otherwise authorized slot",
+      "passed": true,
+      "value": {
+        "gapConfirmed": true,
+        "commandInputs": [
+          "slotId",
+          "remark"
+        ]
+      }
+    },
+    {
+      "name": "Chrome reload reads a valid server save and a repeat is denied without writes",
+      "passed": true
+    },
+    {
+      "name": "same-role reviewers see the same counted status and only the assignee receives the remark",
+      "passed": true
+    },
+    {
+      "name": "the designated reviewer can open batch 2 with its saved remark",
+      "passed": false,
+      "error": "locator.waitFor: Timeout 4500ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('iframe').contentFrame().getByText('第二批仅指定复核人可见', { exact: true }) to be visible\u001b[22m\n"
+    }
+  ],
+  "pageErrors": [],
+  "external": [],
+  "chrome": "159.0.8154.113",
+  "secondBatchAdd": {
+    "response": {
+      "input": {
+        "batchId": "2"
+      },
+      "rows": [
+        {
+          "_id": 2,
+          "batchId": 2,
+          "cellCode": "S-01",
+          "status": "pending",
+          "countedBy": null
+        },
+        {
+          "_id": 4,
+          "batchId": 2,
+          "cellCode": "S-02",
+          "status": "pending",
+          "countedBy": null
+        }
+      ]
+    },
+    "visible": false,
+    "capIds": [
+      1,
+      2,
+      3
+    ]
+  },
+  "secondReviewer": {
+    "response": [
+      {
+        "_id": 4,
+        "batchId": 2,
+        "cellCode": "S-02",
+        "remark": "第二批仅指定复核人可见",
+        "status": "counted"
+      }
+    ]
+  }
+}

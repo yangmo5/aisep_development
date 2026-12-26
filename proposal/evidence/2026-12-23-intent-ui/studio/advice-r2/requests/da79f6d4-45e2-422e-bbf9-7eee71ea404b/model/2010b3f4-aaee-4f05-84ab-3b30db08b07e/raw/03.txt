@@ -1,0 +1,266 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["member", "host"],
+    "entities": [
+      {
+        "id": "feedback",
+        "fields": [
+          {
+            "id": "body",
+            "type": "text",
+            "required": true
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "submit_feedback",
+        "sources": ["s1", "s2"],
+        "roles": ["member"],
+        "input": [
+          {
+            "id": "body",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "guard": ["gt", ["len", ["input", "body"]], 0],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "feedback",
+            "set": {
+              "body": ["input", "body"]
+            }
+          }
+        ],
+        "modifies": ["feedback.body"],
+        "ensures": [
+          ["eq", ["row", "body"], ["input", "body"]],
+          ["eq", ["row", "_createdBy"], ["actor.id"]]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "list_feedback",
+        "sources": ["s1", "s2"],
+        "roles": ["host"],
+        "entity": "feedback",
+        "where": true,
+        "fields": ["_id", "body"],
+        "order": [
+          {
+            "field": "_id",
+            "direction": "asc"
+          }
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "feedback_body_nonempty",
+        "sources": ["s1"],
+        "check": [
+          "not",
+          ["exists", "feedback", ["lte", ["len", ["row", "body"]], 0]]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "member_submits_and_host_reads_anonymously",
+        "sources": ["s1", "s2"],
+        "steps": [
+          {
+            "actor": {
+              "id": "member1",
+              "roles": ["member"]
+            },
+            "command": "submit_feedback",
+            "input": {
+              "body": "希望增加晚间活动"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "member1",
+              "roles": ["member"]
+            },
+            "query": "list_feedback",
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "list_feedback"
+            }
+          },
+          {
+            "actor": {
+              "id": "host1",
+              "roles": ["host"]
+            },
+            "query": "list_feedback",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "body": "希望增加晚间活动"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "reject_empty_feedback",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {
+              "id": "member1",
+              "roles": ["member"]
+            },
+            "command": "submit_feedback",
+            "input": {
+              "body": ""
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "submit_feedback"
+            }
+          },
+          {
+            "actor": {
+              "id": "host1",
+              "roles": ["host"]
+            },
+            "query": "list_feedback",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "reject_non_text_feedback",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {
+              "id": "member1",
+              "roles": ["member"]
+            },
+            "command": "submit_feedback",
+            "input": {
+              "body": 123
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "submit_feedback"
+            }
+          }
+        ]
+      },
+      {
+        "id": "host_cannot_submit_feedback",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {
+              "id": "host1",
+              "roles": ["host"]
+            },
+            "command": "submit_feedback",
+            "input": {
+              "body": "主持人的意见"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "submit_feedback"
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "小组里大家想给主持人提意见，只有主持人能读，别让他知道是谁写的。"
+      },
+      {
+        "id": "s2",
+        "text": "系统内部保留提交者与意见的关联，但主持人任何可见位置都不显示，主持人只读到匿名正文"
+      }
+    ]
+  },
+  "labels": {
+    "roles": {
+      "member": "小组成员",
+      "host": "主持人"
+    },
+    "entities": {
+      "feedback": "意见"
+    },
+    "fields": {
+      "feedback.body": "意见正文"
+    },
+    "commands": {
+      "submit_feedback": "提交意见"
+    },
+    "queries": {
+      "list_feedback": "查看匿名意见"
+    },
+    "inputs": {
+      "submit_feedback.body": "意见正文"
+    }
+  },
+  "design": {
+    "goal": "让成员向主持人提交意见，同时确保主持人只能读到匿名正文。",
+    "tasks": [
+      {
+        "role": "member",
+        "task": "填写并提交意见",
+        "commands": ["submit_feedback"],
+        "queries": []
+      },
+      {
+        "role": "host",
+        "task": "阅读匿名意见",
+        "commands": [],
+        "queries": ["list_feedback"]
+      }
+    ],
+    "flow": [
+      {
+        "role": "member",
+        "step": "成员填写意见正文并提交，成功后仅看到中性的提交确认。",
+        "command": "submit_feedback"
+      },
+      {
+        "role": "host",
+        "step": "主持人打开意见列表，只看到按编号排列的匿名正文。",
+        "query": "list_feedback"
+      }
+    ],
+    "layout": "成员端放置意见正文输入框和提交按钮；主持人端为匿名意见列表，每条只显示正文。",
+    "visual": "界面简洁低干扰，提交区聚焦正文输入，阅读区以清晰正文为主，不呈现任何作者线索。",
+    "direction": {
+      "focus": "意见正文",
+      "action": "成员填写并提交意见",
+      "result": "主持人只读到匿名正文",
+      "tone": "简洁、克制、低干扰"
+    }
+  }
+}

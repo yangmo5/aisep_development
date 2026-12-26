@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>晚餐预订</title>
+<style>
+  .book-fields { align-items: end; flex-wrap: wrap; }
+  .book-fields .field { display: flex; flex-direction: column; gap: .25rem; }
+  .book-fields input { width: 12rem; }
+  .book-fields input[name="portions"] { width: 6rem; }
+</style>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">晚餐预订</h1>
+</header>
+<main class="stack">
+  <p class="notice" id="tip" role="status" data-tone="info" hidden></p>
+
+  <section class="stack-sm" id="bookSection" data-aisep-command="bookDinner" hidden>
+    <h2>提交预订</h2>
+    <div class="row book-fields">
+      <div class="field">
+        <label for="mealName">套餐名称</label>
+        <input id="mealName" name="mealName" data-aisep-input="mealName" type="text" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="portions">份数</label>
+        <input id="portions" name="portions" data-aisep-input="portions" type="number" min="1" max="2" step="1" inputmode="numeric">
+      </div>
+      <button type="button" class="primary" id="bookBtn" disabled>提交预订</button>
+    </div>
+  </section>
+
+  <section class="stack-sm">
+    <h2>订餐单</h2>
+    <ul class="list" id="list"></ul>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const tip = $('tip');
+const list = $('list');
+const bookSection = $('bookSection');
+const mealInput = $('mealName');
+const portionsInput = $('portions');
+const bookBtn = $('bookBtn');
+
+const LABEL = {
+  mealName: '套餐名称',
+  portions: '份数',
+  book: '提交预订',
+  cancel: '取消预订',
+  dinners: '订餐单',
+  status: { reserved: '已预订', cancelled: '已取消' }
+};
+
+function setTip(text, tone) {
+  tip.textContent = text;
+  tip.dataset.tone = tone;
+  tip.hidden = !text;
+}
+
+async function load() {
+  const caps = await aisep.caps();
+  const commands = Array.isArray(caps.commands) ? caps.commands : [];
+  const bookCmd = commands.find(c => c.id === 'bookDinner');
+  bookSection.hidden = !bookCmd;
+  bookBtn.disabled = !bookCmd;
+
+  let rows = [];
+  const queries = Array.isArray(caps.queries) ? caps.queries : [];
+  if (queries.some(q => q.id === 'dinners')) {
+    const result = await aisep.query('dinners', {});
+    rows = Array.isArray(result.rows) ? result.rows : [];
+  }
+  render(caps, rows);
+}
+
+function render(caps, rows) {
+  const commands = Array.isArray(caps.commands) ? caps.commands : [];
+  const cancelCmd = commands.find(c => c.id === 'cancelDinner');
+  list.replaceChildren();
+
+  if (!rows.length) {
+    const empty = document.createElement('li');
+    empty.className = 'empty';
+    empty.textContent = '暂无订餐记录';
+    list.append(empty);
+    return;
+  }
+
+  for (const row of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'dinner';
+    li.dataset.aisepId = String(row._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('div');
+    title.className = 'item-title';
+    title.textContent = row.mealName == null ? '' : String(row.mealName);
+
+    const meta = document.createElement('div');
+    meta.textContent = LABEL.portions + '：' + (row.portions == null ? '' : String(row.portions));
+
+    const statusTag = document.createElement('span');
+    statusTag.className = 'tag';
+    statusTag.textContent = LABEL.status[row.status] || (row.status == null ? '' : String(row.status));
+
+    main.append(title, meta, statusTag);
+    li.append(main);
+
+    if (cancelCmd && Array.isArray(cancelCmd.ids) && cancelCmd.ids.includes(row._id)) {
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+      actions.dataset.aisepCommand = 'cancelDinner';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = LABEL.cancel;
+      btn.addEventListener('click', () => {
+        run(() => aisep.command('cancelDinner', { dinnerId: row._id }));
+      });
+
+      actions.append(btn);
+      li.append(actions);
+    }
+
+    list.append(li);
+  }
+}
+
+async function run(action, afterOk) {
+  try {
+    await action();
+  } catch (e) {
+    const rule = '不满足业务规则，请核对条件';
+    const reasons = {
+      ROLE: '无权限执行该操作',
+      GUARD: rule,
+      INVARIANT: rule,
+      ENSURES: rule,
+      TYPE: '输入有误，请修改',
+      TARGET: '目标不可见或不存在，请刷新'
+    };
+    const message = reasons[e && e.code] || '操作失败，请重试';
+    setTip(message + '。已保留输入', 'danger');
+    return;
+  }
+
+  if (afterOk) afterOk();
+  setTip('操作已完成', 'ok');
+  try {
+    await load();
+  } catch (e) {
+    setTip('操作已完成，但列表刷新失败，请刷新页面重试', 'warn');
+  }
+}
+
+bookBtn.addEventListener('click', () => {
+  const mealName = mealInput.value;
+  const rawPortions = portionsInput.value;
+  const portions = rawPortions === '' ? null : Number(rawPortions);
+  run(
+    () => aisep.command('bookDinner', { mealName, portions }),
+    () => {
+      mealInput.value = '';
+      portionsInput.value = '';
+    }
+  );
+});
+
+load().catch(() => setTip('加载失败，请刷新页面重试', 'danger'));
+</script>
+</body>
+</html>

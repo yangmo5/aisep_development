@@ -1,0 +1,213 @@
+{
+  "actors": {
+    "b1": {"roles": ["buyer"]},
+    "b2": {"roles": ["buyer"]},
+    "m1": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "id": "submit_and_visibility",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "打印纸", "budget": 100}, "expect": {"id": 1}},
+        {"actor": "b1", "query": "myRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "打印纸", "budget": 100, "status": "pending"}]}},
+        {"actor": "b1", "query": "myRequests", "expect": {"rows": [{"_id": 1, "itemName": "打印纸", "budget": 100, "status": "pending"}]}},
+        {"actor": "b2", "query": "myRequests", "id": 1, "expect": {"rows": []}},
+        {"actor": "b2", "query": "myRequests", "expect": {"rows": []}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "打印纸", "budget": 100, "status": "pending"}]}},
+        {"actor": "m1", "query": "allRequests", "expect": {"rows": [{"_id": 1, "itemName": "打印纸", "budget": 100, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "submit_budget_bounds",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "物品一", "budget": 1}, "expect": {"id": 1}},
+        {"actor": "b1", "command": "submit", "input": {"itemName": "物品二", "budget": 5000}, "expect": {"id": 2}},
+        {"actor": "b1", "query": "myRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "物品一", "budget": 1, "status": "pending"}]}},
+        {"actor": "b1", "query": "myRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "物品二", "budget": 5000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "submit_empty_item_name",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "", "budget": 100}, "expect": {"reject": "GUARD"}},
+        {"actor": "b1", "query": "myRequests", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "submit_budget_below_min",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "物品", "budget": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "b1", "query": "myRequests", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "submit_budget_above_max",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "物品", "budget": 5001}, "expect": {"reject": "TYPE"}},
+        {"actor": "b1", "query": "myRequests", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "submit_budget_wrong_type",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "物品", "budget": "100"}, "expect": {"reject": "TYPE"}},
+        {"actor": "b1", "query": "myRequests", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "submit_missing_item_name",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"budget": 100}, "expect": {"reject": "TYPE"}},
+        {"actor": "b1", "query": "myRequests", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "submit_missing_budget",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "物品"}, "expect": {"reject": "TYPE"}},
+        {"actor": "b1", "query": "myRequests", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "manager_cannot_submit",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "m1", "command": "submit", "input": {"itemName": "物品", "budget": 100}, "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "allRequests", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "buyer_cannot_approve",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "物品", "budget": 100}, "expect": {"id": 1}},
+        {"actor": "b1", "command": "approve", "input": {"requestId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "物品", "budget": 100, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "buyer_cannot_return_request",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "物品", "budget": 100}, "expect": {"id": 1}},
+        {"actor": "b1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "物品", "budget": 100, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "query_role_permissions",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "物品", "budget": 100}, "expect": {"id": 1}},
+        {"actor": "b1", "query": "allRequests", "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "myRequests", "expect": {"reject": "ROLE"}},
+        {"actor": "b1", "query": "myRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "物品", "budget": 100, "status": "pending"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "物品", "budget": 100, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "approve_at_threshold_2000",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "目标物品", "budget": 2000}, "expect": {"id": 1}},
+        {"actor": "b2", "command": "submit", "input": {"itemName": "对照物品", "budget": 100}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "对照物品", "budget": 100, "status": "pending"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "目标物品", "budget": 2000, "status": "pending"}]}},
+        {"actor": "m1", "command": "approve", "input": {"requestId": 1}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "目标物品", "budget": 2000, "status": "approved"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "对照物品", "budget": 100, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "approve_above_threshold_guard_then_return",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "超限物品", "budget": 2001}, "expect": {"id": 1}},
+        {"actor": "b2", "command": "submit", "input": {"itemName": "对照物品", "budget": 100}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "对照物品", "budget": 100, "status": "pending"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "超限物品", "budget": 2001, "status": "pending"}]}},
+        {"actor": "m1", "command": "approve", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "超限物品", "budget": 2001, "status": "pending"}]}},
+        {"actor": "m1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "超限物品", "budget": 2001, "status": "returned"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "对照物品", "budget": 100, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "approved_terminal_cannot_be_reprocessed",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "目标物品", "budget": 100}, "expect": {"id": 1}},
+        {"actor": "b2", "command": "submit", "input": {"itemName": "对照物品", "budget": 200}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "对照物品", "budget": 200, "status": "pending"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "目标物品", "budget": 100, "status": "pending"}]}},
+        {"actor": "m1", "command": "approve", "input": {"requestId": 1}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "目标物品", "budget": 100, "status": "approved"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "对照物品", "budget": 200, "status": "pending"}]}},
+        {"actor": "m1", "command": "approve", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "目标物品", "budget": 100, "status": "approved"}]}},
+        {"actor": "m1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "目标物品", "budget": 100, "status": "approved"}]}}
+      ]
+    },
+    {
+      "id": "returned_terminal_cannot_be_reprocessed",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "目标物品", "budget": 150}, "expect": {"id": 1}},
+        {"actor": "b2", "command": "submit", "input": {"itemName": "对照物品", "budget": 250}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "对照物品", "budget": 250, "status": "pending"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "目标物品", "budget": 150, "status": "pending"}]}},
+        {"actor": "m1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "目标物品", "budget": 150, "status": "returned"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "对照物品", "budget": 250, "status": "pending"}]}},
+        {"actor": "m1", "command": "approve", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "目标物品", "budget": 150, "status": "returned"}]}},
+        {"actor": "m1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "目标物品", "budget": 150, "status": "returned"}]}}
+      ]
+    },
+    {
+      "id": "old_approved_above_threshold_stays",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "request": [
+          {"_id": 1, "itemName": "旧设备", "budget": 3000, "status": "approved", "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "b1"}
+        ]
+      },
+      "steps": [
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "旧设备", "budget": 3000, "status": "approved"}]}},
+        {"actor": "m1", "query": "allRequests", "expect": {"rows": [{"_id": 1, "itemName": "旧设备", "budget": 3000, "status": "approved"}]}}
+      ]
+    },
+    {
+      "id": "command_input_type",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "物品", "budget": 100}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "approve", "input": {}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "物品", "budget": 100, "status": "pending"}]}},
+        {"actor": "m1", "command": "returnRequest", "input": {"requestId": "1"}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "物品", "budget": 100, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "missing_target",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "m1", "command": "approve", "input": {"requestId": 1}, "expect": {"reject": "TARGET"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": []}},
+        {"actor": "m1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"reject": "TARGET"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": []}}
+      ]
+    }
+  ]
+}

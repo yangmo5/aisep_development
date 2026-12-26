@@ -1,0 +1,460 @@
+{
+  "scenarios": [
+    {
+      "id": "submit_valid_qty1_and_self_query",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"packageName": "A套餐", "quantity": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "A套餐", "quantity": 1, "status": "booked"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_valid_qty2_and_self_query",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"packageName": "B套餐", "quantity": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "B套餐", "quantity": 2, "status": "booked"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalid_quantity_rejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"packageName": "A套餐", "quantity": 3},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitReservation"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "missing_package_name_rejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"quantity": 1},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitReservation"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "duplicate_booked_rejected",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "employee": "e1",
+            "packageName": "A套餐",
+            "quantity": 1,
+            "status": "booked"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"packageName": "B套餐", "quantity": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitReservation"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "A套餐", "quantity": 1, "status": "booked"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_own_changes_status",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "employee": "e1",
+            "packageName": "A套餐",
+            "quantity": 1,
+            "status": "booked"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "cancelReservation",
+          "input": {"reservationId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "A套餐", "quantity": 1, "status": "cancelled"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "repeat_cancel_rejected",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "employee": "e1",
+            "packageName": "A套餐",
+            "quantity": 1,
+            "status": "cancelled"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "cancelReservation",
+          "input": {"reservationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "cancelReservation"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "A套餐", "quantity": 1, "status": "cancelled"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rebook_after_cancel_allowed",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "employee": "e1",
+            "packageName": "A套餐",
+            "quantity": 1,
+            "status": "cancelled"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"packageName": "B套餐", "quantity": 2},
+          "expect": {"status": "ok", "id": 2}
+        }
+      ]
+    },
+    {
+      "id": "peer_cannot_view_or_cancel_other",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "employee": "e1",
+            "packageName": "A套餐",
+            "quantity": 1,
+            "status": "booked"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "command": "cancelReservation",
+          "input": {"reservationId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancelReservation"}
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "A套餐", "quantity": 1, "status": "booked"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "admin_can_view_all",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "employee": "e1",
+            "packageName": "A套餐",
+            "quantity": 1,
+            "status": "booked"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allReservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "A套餐", "quantity": 1, "status": "booked"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "admin_cannot_submit_or_cancel",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "employee": "e1",
+            "packageName": "A套餐",
+            "quantity": 1,
+            "status": "booked"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "command": "submitReservation",
+          "input": {"packageName": "代订套餐", "quantity": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submitReservation"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allReservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "A套餐", "quantity": 1, "status": "booked"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "command": "cancelReservation",
+          "input": {"reservationId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "cancelReservation"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["canteenAdmin"]},
+          "query": "allReservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "A套餐", "quantity": 1, "status": "booked"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "employee_cannot_view_all",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "employee": "e1",
+            "packageName": "A套餐",
+            "quantity": 1,
+            "status": "booked"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "allReservations",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "allReservations"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "A套餐", "quantity": 1, "status": "booked"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "different_employee_can_book",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "employee": "e1",
+            "packageName": "A套餐",
+            "quantity": 1,
+            "status": "booked"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "command": "submitReservation",
+          "input": {"packageName": "B套餐", "quantity": 1},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 2, "employee": "e2", "packageName": "B套餐", "quantity": 1, "status": "booked"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "employee": "e1", "packageName": "A套餐", "quantity": 1, "status": "booked"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_missing_target_rejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "cancelReservation",
+          "input": {"reservationId": 99},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancelReservation"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "myReservations",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ]
+}

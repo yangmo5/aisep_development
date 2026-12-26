@@ -1,0 +1,866 @@
+{
+  "actors": {
+    "r1": {"roles": ["researcher"]},
+    "r2": {"roles": ["researcher"]},
+    "a1": {"roles": ["admin"]}
+  },
+  "scenarios": [
+    {
+      "id": "single_submit_visibility",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "恒温实验", "hours": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "恒温实验", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "恒温实验", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "r2",
+          "query": "applications",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "r2",
+          "query": "applications",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "恒温实验", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "恒温实验", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "two_researchers_visibility",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "甲课题", "hours": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r2",
+          "command": "submitApplication",
+          "input": {"projectName": "乙课题", "hours": 3},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "甲课题", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "id": 2,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "r2",
+          "query": "applications",
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "乙课题", "hours": 3, "fee": 450, "status": "pending", "_createdBy": "r2"}
+            ]
+          }
+        },
+        {
+          "actor": "r2",
+          "query": "applications",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "甲课题", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "乙课题", "hours": 3, "fee": 450, "status": "pending", "_createdBy": "r2"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "forbidden_roles",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "a1",
+          "command": "submitApplication",
+          "input": {"projectName": "管理员越权提交", "hours": 2},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "r2",
+          "command": "submitApplication",
+          "input": {"projectName": "权限测试", "hours": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r2",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "权限测试", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r2"}
+            ]
+          }
+        },
+        {
+          "actor": "r2",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "r2",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "权限测试", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r2"}
+            ]
+          }
+        },
+        {
+          "actor": "r2",
+          "command": "rejectApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "r2",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "权限测试", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r2"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_validation_bounds",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"hours": 2},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "缺工时"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "", "hours": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "零小时", "hours": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "十一小时", "hours": 11},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "一小时", "hours": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "一小时", "hours": 1, "fee": 150, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "十小时", "hours": 10},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "十小时", "hours": 10, "fee": 1500, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve_reject_processed_controls",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "目标批准", "hours": 4},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "对照与退回", "hours": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "对照与退回", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "目标批准", "hours": 4, "fee": 600, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "对照与退回", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "目标批准", "hours": 4, "fee": 600, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "对照与退回", "hours": 2, "fee": 300, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "目标批准", "hours": 4, "fee": 600, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "rejectApplication",
+          "input": {"applicationId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "目标批准", "hours": 4, "fee": 600, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "目标批准", "hours": 4, "fee": 600, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "rejectApplication",
+          "input": {"applicationId": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "对照与退回", "hours": 2, "fee": 300, "status": "rejected", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "目标批准", "hours": 4, "fee": 600, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "对照与退回", "hours": 2, "fee": 300, "status": "rejected", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "目标批准", "hours": 4, "fee": 600, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "rejectApplication",
+          "input": {"applicationId": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "对照与退回", "hours": 2, "fee": 300, "status": "rejected", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "对照与退回", "hours": 2, "fee": 300, "status": "rejected", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "budget_cap_1500",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "批准九百", "hours": 6},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "批准六百", "hours": 4},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "批准六百", "hours": 4, "fee": 600, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "批准九百", "hours": 6, "fee": 900, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "批准六百", "hours": 4, "fee": 600, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "批准六百", "hours": 4, "fee": 600, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "批准九百", "hours": 6, "fee": 900, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "超出预算", "hours": 1},
+          "expect": {"id": 3}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "批准九百", "hours": 6, "fee": 900, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 3},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 3,
+          "expect": {
+            "rows": [
+              {"_id": 3, "projectName": "超出预算", "hours": 1, "fee": 150, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "批准九百", "hours": 6, "fee": 900, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "批准六百", "hours": 4, "fee": 600, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "rejectApplication",
+          "input": {"applicationId": 3},
+          "expect": {"id": 3}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 3,
+          "expect": {
+            "rows": [
+              {"_id": 3, "projectName": "超出预算", "hours": 1, "fee": 150, "status": "rejected", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "批准九百", "hours": 6, "fee": 900, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "budget_per_researcher",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "甲满额", "hours": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r2",
+          "command": "submitApplication",
+          "input": {"projectName": "乙满额", "hours": 10},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "乙满额", "hours": 10, "fee": 1500, "status": "pending", "_createdBy": "r2"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "甲满额", "hours": 10, "fee": 1500, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "乙满额", "hours": 10, "fee": 1500, "status": "pending", "_createdBy": "r2"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "乙满额", "hours": 10, "fee": 1500, "status": "approved", "_createdBy": "r2"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "甲满额", "hours": 10, "fee": 1500, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "r2",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "乙满额", "hours": 10, "fee": 1500, "status": "approved", "_createdBy": "r2"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rejected_fee_not_counted",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "先退回", "hours": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "r1",
+          "command": "submitApplication",
+          "input": {"projectName": "后批准", "hours": 10},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "后批准", "hours": 10, "fee": 1500, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "rejectApplication",
+          "input": {"applicationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "先退回", "hours": 10, "fee": 1500, "status": "rejected", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "后批准", "hours": 10, "fee": 1500, "status": "pending", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "先退回", "hours": 10, "fee": 1500, "status": "rejected", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "后批准", "hours": 10, "fee": 1500, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "projectName": "先退回", "hours": 10, "fee": 1500, "status": "rejected", "_createdBy": "r1"}
+            ]
+          }
+        },
+        {
+          "actor": "r1",
+          "query": "applications",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "projectName": "后批准", "hours": 10, "fee": 1500, "status": "approved", "_createdBy": "r1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "missing_target",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "a1",
+          "command": "approveApplication",
+          "input": {"applicationId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "a1",
+          "command": "rejectApplication",
+          "input": {"applicationId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "a1",
+          "query": "applications",
+          "expect": {"rows": []}
+        }
+      ]
+    }
+  ]
+}

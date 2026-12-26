@@ -1,0 +1,243 @@
+这是为您生成的一套可直接运行的咖啡店会员积分台账网页源码，包含消费登记、礼品兑换和记录查看功能。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>咖啡店会员积分台账</title>
+<style>
+  .form-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end; }
+  .form-grid label { display: block; font-size: 0.9em; }
+  .form-grid input { width: 100%; box-sizing: border-box; }
+  .balance-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">咖啡店会员积分台账</h1></header>
+<main class="stack">
+
+  <section class="stack-sm" id="secConsume" data-aisep-command="recordConsume" hidden>
+    <h2>登记消费</h2>
+    <div class="form-grid">
+      <div>
+        <label for="drinkName">饮品名称</label>
+        <input id="drinkName" name="drinkName" data-aisep-input="drinkName" type="text">
+      </div>
+      <div>
+        <label for="amount">消费金额（元）</label>
+        <input id="amount" name="amount" data-aisep-input="amount" type="number" step="1">
+      </div>
+      <div>
+        <button type="button" class="primary" id="btnConsume">登记消费</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="stack-sm" id="secRedeem" data-aisep-command="submitRedeem" hidden>
+    <h2>提交兑换</h2>
+    <div class="form-grid">
+      <div>
+        <label for="giftName">礼品名称</label>
+        <input id="giftName" name="giftName" data-aisep-input="giftName" type="text">
+      </div>
+      <div>
+        <label for="points">消耗积分</label>
+        <input id="points" name="points" data-aisep-input="points" type="number" step="1">
+      </div>
+      <div>
+        <button type="button" class="primary" id="btnRedeem">提交兑换</button>
+      </div>
+    </div>
+  </section>
+
+  <p class="notice" role="status" id="tip" data-tone="info" hidden></p>
+
+  <section class="stack-sm" id="secBalance" hidden>
+    <div class="balance-row" id="balanceRow">
+      <span class="tag" id="tagGain">获得积分合计：0</span>
+      <span class="tag" id="tagUsed">消耗积分合计：0</span>
+      <span class="tag" id="tagLeft">积分差额：0</span>
+    </div>
+  </section>
+
+  <section class="stack-sm" id="secConsumeList" hidden>
+    <h2>消费记录</h2>
+    <ul class="list" id="consumeList"></ul>
+  </section>
+
+  <section class="stack-sm" id="secRedeemList" hidden>
+    <h2>兑换记录</h2>
+    <ul class="list" id="redeemList"></ul>
+  </section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const tip = $('tip');
+const secConsume = $('secConsume'), secRedeem = $('secRedeem');
+const secConsumeList = $('secConsumeList'), secRedeemList = $('secRedeemList');
+const secBalance = $('secBalance');
+const consumeList = $('consumeList'), redeemList = $('redeemList');
+const drinkInput = $('drinkName'), amountInput = $('amount');
+const giftInput = $('giftName'), pointsInput = $('points');
+
+let consumeRows = [], redeemRows = [];
+
+function intVal(el) {
+  const v = el.value.trim();
+  if (v === '') return '';
+  const n = Number(v);
+  return Number.isFinite(n) ? n : v;
+}
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+
+function say(msg, tone) {
+  tip.hidden = false;
+  tip.dataset.tone = tone;
+  tip.textContent = msg;
+}
+
+function showErr(e) {
+  const rule = '不满足业务规则，请核对填写内容';
+  const map = {
+    ROLE: '当前身份不能执行该操作',
+    GUARD: rule,
+    INVARIANT: rule,
+    ENSURES: rule,
+    TYPE: '输入内容有误，请检查后重试',
+    TARGET: '目标记录不可见或不存在，请刷新后重试'
+  };
+  const code = e && e.code;
+  say((map[code] || '操作失败，请稍后重试') + '。已保留已填内容。', 'danger');
+}
+
+async function run(action, onOk) {
+  try {
+    await action();
+  } catch (e) {
+    showErr(e);
+    return;
+  }
+  if (onOk) onOk();
+  say('已完成，记录已更新。', 'ok');
+  try {
+    await refresh();
+  } catch (e) {
+    showErr(e);
+  }
+}
+
+function render() {
+  const members = new Set();
+  consumeRows.forEach(r => members.add(r._createdBy));
+  redeemRows.forEach(r => members.add(r._createdBy));
+  const multi = members.size > 1;
+
+  let gain = 0, used = 0;
+  consumeRows.forEach(r => { gain += Number(r.points) || 0; });
+  redeemRows.forEach(r => { used += Number(r.points) || 0; });
+  $('tagGain').textContent = '获得积分合计：' + gain;
+  $('tagUsed').textContent = '消耗积分合计：' + used;
+  $('tagLeft').textContent = '积分差额：' + (gain - used);
+  secBalance.hidden = !(consumeRows.length || redeemRows.length);
+
+  consumeList.replaceChildren();
+  if (!consumeRows.length) {
+    consumeList.append(el('li', 'empty', '暂无消费记录'));
+  } else {
+    for (const r of consumeRows) {
+      const li = document.createElement('li');
+      li.dataset.aisepEntity = 'consume';
+      li.dataset.aisepId = String(r._id);
+      const main = el('div', 'item-main');
+      main.append(el('span', 'item-title', String(r.drinkName)));
+      main.append(el('span', 'tag', '消费金额：' + r.amount + ' 元'));
+      main.append(el('span', 'tag', '获得积分：' + r.points));
+      if (multi) main.append(el('span', 'tag', '会员：' + r._createdBy));
+      li.append(main);
+      consumeList.append(li);
+    }
+  }
+
+  redeemList.replaceChildren();
+  if (!redeemRows.length) {
+    redeemList.append(el('li', 'empty', '暂无兑换记录'));
+  } else {
+    for (const r of redeemRows) {
+      const li = document.createElement('li');
+      li.dataset.aisepEntity = 'redeem';
+      li.dataset.aisepId = String(r._id);
+      const main = el('div', 'item-main');
+      main.append(el('span', 'item-title', String(r.giftName)));
+      main.append(el('span', 'tag', '消耗积分：' + r.points));
+      if (multi) main.append(el('span', 'tag', '会员：' + r._createdBy));
+      li.append(main);
+      redeemList.append(li);
+    }
+  }
+}
+
+async function refresh() {
+  const caps = await aisep.caps();
+  const cmds = (caps && caps.commands) || [];
+  const qids = new Set(((caps && caps.queries) || []).map(q => q.id));
+
+  secConsume.hidden = !cmds.some(c => c.id === 'recordConsume');
+  secRedeem.hidden = !cmds.some(c => c.id === 'submitRedeem');
+
+  const canConsumeQuery = qids.has('consumeRecords');
+  const canRedeemQuery = qids.has('redeemRecords');
+  secConsumeList.hidden = !canConsumeQuery;
+  secRedeemList.hidden = !canRedeemQuery;
+
+  consumeRows = [];
+  redeemRows = [];
+  if (canConsumeQuery) {
+    const res = await aisep.query('consumeRecords', {});
+    consumeRows = (res && res.rows) || [];
+  }
+  if (canRedeemQuery) {
+    const res = await aisep.query('redeemRecords', {});
+    redeemRows = (res && res.rows) || [];
+  }
+  render();
+}
+
+$('btnConsume').addEventListener('click', () => run(
+  () => aisep.command('recordConsume', {
+    drinkName: drinkInput.value,
+    amount: intVal(amountInput)
+  }),
+  () => { drinkInput.value = ''; amountInput.value = ''; }
+));
+
+$('btnRedeem').addEventListener('click', () => run(
+  () => aisep.command('submitRedeem', {
+    giftName: giftInput.value,
+    points: intVal(pointsInput)
+  }),
+  () => { giftInput.value = ''; pointsInput.value = ''; }
+));
+
+refresh().catch(e => showErr(e));
+</script>
+</body>
+</html>
+```
+### 会员积分台账的玩法与规则说明
+
+页面围绕积分获取和积分兑换两条线展开，操作后会即时刷新记录。
+
+- **积分获取**：在“登记消费”表单填写饮品名称和消费金额，系统会自动计算积分，每满 10 元得 1 分，不足 10 元的零头直接舍去。
+- **积分兑换**：在“提交兑换”表单填写礼品名称和消耗积分，系统会校验消耗积分是否超过当前会员的可用积分余额，超过则拒绝。
+- **记录与权限**：下方分别展示“消费记录”和“兑换记录”，会员只能看到自己的单据，店长能看到所有会员的单据；店长不能代会员登记消费或提交兑换。
+- **余额概览**：顶部“获得积分合计”“消耗积分合计”和“积分差额”会随记录变化实时更新，方便快速掌握当前可用积分。
+---
+
+**优化建议：** 如果您想调整积分计算规则，可以修改脚本中积分累加部分的数值，例如将“每满 10 元得 1 分”中的数字 10 和 1 替换为新的比例。

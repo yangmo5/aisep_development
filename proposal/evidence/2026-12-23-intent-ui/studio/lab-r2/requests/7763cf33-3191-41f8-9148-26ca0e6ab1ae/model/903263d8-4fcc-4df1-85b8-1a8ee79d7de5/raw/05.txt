@@ -1,0 +1,381 @@
+{
+  "actors": {
+    "a": {"roles": ["equipment_admin"]},
+    "b": {"roles": ["member"]},
+    "c": {"roles": ["member"]},
+    "d": {"roles": ["member"]}
+  },
+  "scenarios": [
+    {
+      "id": "real_flow",
+      "sources": ["s1", "s3"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "create_instrument",
+          "input": {"name": "光学显微镜"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "b",
+          "query": "list_instruments",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "光学显微镜", "active": true}
+            ]
+          }
+        },
+        {
+          "actor": "a",
+          "command": "update_instrument",
+          "input": {"id": 1, "name": "光学显微镜A", "active": true},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "b",
+          "query": "list_instruments",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "光学显微镜A", "active": true}
+            ]
+          }
+        },
+        {
+          "actor": "b",
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T09:00:00.000Z",
+            "end": "2026-01-02T10:00:00.000Z"
+          },
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c",
+          "query": "list_reservations",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrumentId": 1,
+                "start": "2026-01-02T09:00:00.000Z",
+                "end": "2026-01-02T10:00:00.000Z"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "adjacent_boundary",
+      "sources": ["s1", "s4", "s5"],
+      "initial": {
+        "instrument": [
+          {
+            "_id": 1,
+            "_createdBy": "a",
+            "name": "离心机",
+            "active": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": "b",
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T10:00:00.000Z",
+            "end": "2026-01-02T11:00:00.000Z"
+          },
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c",
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T11:00:00.000Z",
+            "end": "2026-01-02T12:00:00.000Z"
+          },
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "d",
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T09:00:00.000Z",
+            "end": "2026-01-02T10:00:00.000Z"
+          },
+          "expect": {"id": 3}
+        },
+        {
+          "actor": "b",
+          "query": "list_reservations",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrumentId": 1,
+                "start": "2026-01-02T10:00:00.000Z",
+                "end": "2026-01-02T11:00:00.000Z"
+              },
+              {
+                "_id": 2,
+                "instrumentId": 1,
+                "start": "2026-01-02T11:00:00.000Z",
+                "end": "2026-01-02T12:00:00.000Z"
+              },
+              {
+                "_id": 3,
+                "instrumentId": 1,
+                "start": "2026-01-02T09:00:00.000Z",
+                "end": "2026-01-02T10:00:00.000Z"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "overlap_reject",
+      "sources": ["s1", "s4", "s5"],
+      "initial": {
+        "instrument": [
+          {
+            "_id": 1,
+            "_createdBy": "a",
+            "name": "离心机",
+            "active": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": "b",
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T10:00:00.000Z",
+            "end": "2026-01-02T11:00:00.000Z"
+          },
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c",
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T10:30:00.000Z",
+            "end": "2026-01-02T11:30:00.000Z"
+          },
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "b",
+          "query": "list_reservations",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrumentId": 1,
+                "start": "2026-01-02T10:00:00.000Z",
+                "end": "2026-01-02T11:00:00.000Z"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cross_instrument",
+      "sources": ["s1", "s3"],
+      "initial": {
+        "instrument": [
+          {
+            "_id": 1,
+            "_createdBy": "a",
+            "name": "分析天平",
+            "active": true
+          },
+          {
+            "_id": 2,
+            "_createdBy": "a",
+            "name": "pH计",
+            "active": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": "b",
+          "query": "list_instruments",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "分析天平", "active": true},
+              {"_id": 2, "name": "pH计", "active": true}
+            ]
+          }
+        },
+        {
+          "actor": "b",
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T09:00:00.000Z",
+            "end": "2026-01-02T10:00:00.000Z"
+          },
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c",
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 2,
+            "start": "2026-01-02T09:00:00.000Z",
+            "end": "2026-01-02T10:00:00.000Z"
+          },
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "b",
+          "query": "list_reservations",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrumentId": 1,
+                "start": "2026-01-02T09:00:00.000Z",
+                "end": "2026-01-02T10:00:00.000Z"
+              },
+              {
+                "_id": 2,
+                "instrumentId": 2,
+                "start": "2026-01-02T09:00:00.000Z",
+                "end": "2026-01-02T10:00:00.000Z"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "missing_instrument",
+      "sources": ["s1", "s3"],
+      "steps": [
+        {
+          "actor": "b",
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T09:00:00.000Z",
+            "end": "2026-01-02T10:00:00.000Z"
+          },
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "c",
+          "query": "list_reservations",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "member_create_role",
+      "sources": ["s3"],
+      "steps": [
+        {
+          "actor": "b",
+          "command": "create_instrument",
+          "input": {"name": "示波器"},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "a",
+          "query": "list_instruments",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "member_update_role",
+      "sources": ["s3"],
+      "initial": {
+        "instrument": [
+          {
+            "_id": 1,
+            "_createdBy": "a",
+            "name": "离心机",
+            "active": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": "b",
+          "command": "update_instrument",
+          "input": {"id": 1, "name": "改名", "active": true},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "a",
+          "query": "list_instruments",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "离心机", "active": true}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "admin_book_role",
+      "sources": ["s3"],
+      "initial": {
+        "instrument": [
+          {
+            "_id": 1,
+            "_createdBy": "a",
+            "name": "离心机",
+            "active": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": "a",
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T09:00:00.000Z",
+            "end": "2026-01-02T10:00:00.000Z"
+          },
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "b",
+          "query": "list_reservations",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "missing_update_target",
+      "sources": ["s3"],
+      "steps": [
+        {
+          "actor": "a",
+          "command": "update_instrument",
+          "input": {"id": 1, "name": "离心机", "active": true},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "a",
+          "query": "list_instruments",
+          "expect": {"rows": []}
+        }
+      ]
+    }
+  ]
+}

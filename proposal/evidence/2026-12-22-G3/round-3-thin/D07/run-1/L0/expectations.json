@@ -1,0 +1,1066 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "做一个甜品店下单计价工具：角色有顾客和店长。顾客下单填写甜品名称、商品原价（正整数元，甜品名称不能为空）和取餐方式（只能是自提或外送）。系统自动计算实付金额：商品原价满 100 元立减 20 元，不满 100 元不减；取餐方式选外送另加 8 元配送费，选自提配送费为 0 元；实付金额等于优惠后商品价加配送费。下单后状态为有效；顾客可作废自己的有效订单（作废后状态变为已作废，实付金额归 0 元，商品原价保持不变；已作废的不能重复作废）。顾客只能查看自己的订单，店长能查看所有人的订单但不能代下单或作废。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "pickup_below_100",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "布丁",
+            "originalPrice": 99,
+            "pickupMethod": "pickup"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "布丁",
+                "originalPrice": 99,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 99,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "delivery_at_100",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "蛋糕",
+            "originalPrice": 100,
+            "pickupMethod": "delivery"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "蛋糕",
+                "originalPrice": 100,
+                "pickupMethod": "delivery",
+                "discount": 20,
+                "deliveryFee": 8,
+                "paidAmount": 88,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pickup_at_100",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "千层",
+            "originalPrice": 100,
+            "pickupMethod": "pickup"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "千层",
+                "originalPrice": 100,
+                "pickupMethod": "pickup",
+                "discount": 20,
+                "deliveryFee": 0,
+                "paidAmount": 80,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "delivery_below_100",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "泡芙",
+            "originalPrice": 99,
+            "pickupMethod": "delivery"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "泡芙",
+                "originalPrice": 99,
+                "pickupMethod": "delivery",
+                "discount": 0,
+                "deliveryFee": 8,
+                "paidAmount": 107,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "minimum_price",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "小饼干",
+            "originalPrice": 1,
+            "pickupMethod": "pickup"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "小饼干",
+                "originalPrice": 1,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 1,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "empty_name_guard",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "",
+            "originalPrice": 50,
+            "pickupMethod": "pickup"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "createOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "price_min_type",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "布丁",
+            "originalPrice": 0,
+            "pickupMethod": "pickup"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "createOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalid_pickup_type",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "布丁",
+            "originalPrice": 50,
+            "pickupMethod": "dinein"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "createOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "missing_name_type",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "originalPrice": 50,
+            "pickupMethod": "pickup"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "createOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "void_own_and_duplicate",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "大蛋糕",
+            "originalPrice": 120,
+            "pickupMethod": "delivery"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "大蛋糕",
+                "originalPrice": 120,
+                "pickupMethod": "delivery",
+                "discount": 20,
+                "deliveryFee": 8,
+                "paidAmount": 108,
+                "status": "active"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "voidOrder",
+          "input": {
+            "orderId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "大蛋糕",
+                "originalPrice": 120,
+                "pickupMethod": "delivery",
+                "discount": 20,
+                "deliveryFee": 8,
+                "paidAmount": 0,
+                "status": "voided"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "大蛋糕",
+                "originalPrice": 120,
+                "pickupMethod": "delivery",
+                "discount": 20,
+                "deliveryFee": 8,
+                "paidAmount": 0,
+                "status": "voided"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "voidOrder",
+          "input": {
+            "orderId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "voidOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "大蛋糕",
+                "originalPrice": 120,
+                "pickupMethod": "delivery",
+                "discount": 20,
+                "deliveryFee": 8,
+                "paidAmount": 0,
+                "status": "voided"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cannot_void_others",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "泡芙",
+            "originalPrice": 50,
+            "pickupMethod": "pickup"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "泡芙",
+                "originalPrice": 50,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 50,
+                "status": "active"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "泡芙",
+                "originalPrice": 50,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 50,
+                "status": "active"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "voidOrder",
+          "input": {
+            "orderId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "voidOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "泡芙",
+                "originalPrice": 50,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 50,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "void_missing_target",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "voidOrder",
+          "input": {
+            "orderId": 999
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "voidOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "manager_create_denied",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "慕斯",
+            "originalPrice": 100,
+            "pickupMethod": "delivery"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "createOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "manager_void_denied",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "蛋挞",
+            "originalPrice": 80,
+            "pickupMethod": "pickup"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "蛋挞",
+                "originalPrice": 80,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 80,
+                "status": "active"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "voidOrder",
+          "input": {
+            "orderId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "voidOrder"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "蛋挞",
+                "originalPrice": 80,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 80,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "query_role_permissions",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "奶昔",
+            "originalPrice": 60,
+            "pickupMethod": "delivery"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "奶昔",
+                "originalPrice": 60,
+                "pickupMethod": "delivery",
+                "discount": 0,
+                "deliveryFee": 8,
+                "paidAmount": 68,
+                "status": "active"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "奶昔",
+                "originalPrice": 60,
+                "pickupMethod": "delivery",
+                "discount": 0,
+                "deliveryFee": 8,
+                "paidAmount": 68,
+                "status": "active"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "all",
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "all"
+          }
+        },
+        {
+          "actor": {
+            "id": "m",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "mine"
+          }
+        }
+      ]
+    },
+    {
+      "id": "customers_only_own",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "苹果派",
+            "originalPrice": 40,
+            "pickupMethod": "pickup"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "customer"
+            ]
+          },
+          "command": "createOrder",
+          "input": {
+            "name": "布朗尼",
+            "originalPrice": 110,
+            "pickupMethod": "delivery"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "苹果派",
+                "originalPrice": 40,
+                "pickupMethod": "pickup",
+                "discount": 0,
+                "deliveryFee": 0,
+                "paidAmount": 40,
+                "status": "active"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "customer"
+            ]
+          },
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "name": "布朗尼",
+                "originalPrice": 110,
+                "pickupMethod": "delivery",
+                "discount": 20,
+                "deliveryFee": 8,
+                "paidAmount": 98,
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

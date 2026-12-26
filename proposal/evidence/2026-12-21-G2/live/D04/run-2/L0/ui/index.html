@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>调休申请</title></head>
+<body>
+<header class="app"><h1 class="brand">调休申请</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<h2>提交调休申请</h2>
+<label for="note">调休说明</label>
+<input id="note" name="note">
+<label for="days">调休天数</label>
+<input id="days" name="days" type="number" min="1" max="3" step="1">
+<div class="row"><button type="button" class="primary" id="submit">提交申请</button></div>
+</section>
+<p role="status" id="tip"></p>
+<h2>调休单</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),tip=$('tip'),list=$('list'),note=$('note'),days=$('days');
+const STATUS={pending:'待审核',approved:'已通过',rejected:'已驳回'};
+function why(e){
+  const rule='不满足业务规则，请核对条件后重试';
+  const map={ROLE:'当前身份无此操作权限，请切换身份后重试',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改后重试',TARGET:'目标不可见或不存在，请刷新页面后重试'};
+  return (map[e.code]||'操作失败，请重试')+'。输入已保留';
+}
+async function run(action){
+  try{await action();tip.textContent='已完成';}
+  catch(e){tip.textContent=why(e);return;}
+  load();
+}
+$('submit').addEventListener('click',()=>run(async()=>{
+  await aisep.command('submit',{note:note.value,days:Number(days.value)});
+  note.value='';days.value='';
+}));
+async function load(){
+  const caps=await aisep.caps();
+  const cmds=caps.commands||[];
+  $('submit').disabled=!cmds.some(c=>c.id==='submit');
+  list.replaceChildren();
+  if(!(caps.queries||[]).some(q=>q.id==='requests')){tip.textContent='当前身份无法查看调休单';return;}
+  let rows=[];
+  try{({rows}=await aisep.query('requests',{}));}
+  catch(e){tip.textContent=why(e);return;}
+  if(!rows.length){const li=document.createElement('li');li.className='empty';li.textContent='暂无调休单';list.append(li);return;}
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='leaveRequest';li.dataset.aisepId=String(r._id);
+    const main=document.createElement('div');main.className='item-main';
+    const title=document.createElement('div');title.className='item-title';title.textContent=r.note;
+    const meta=document.createElement('div');meta.className='item-meta';meta.textContent='调休 '+r.days+' 天';
+    const tag=document.createElement('span');tag.className='tag';tag.textContent=STATUS[r.status]||r.status;
+    main.append(title,meta,tag);
+    const acts=document.createElement('div');acts.className='item-actions';
+    const approve=cmds.find(c=>c.id==='approve');
+    const reject=cmds.find(c=>c.id==='reject');
+    if(approve&&approve.ids&&approve.ids.includes(r._id)){
+      const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='通过';
+      b.addEventListener('click',()=>run(()=>aisep.command('approve',{requestId:r._id})));acts.append(b);
+    }
+    if(reject&&reject.ids&&reject.ids.includes(r._id)){
+      const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='驳回';
+      b.addEventListener('click',()=>run(()=>aisep.command('reject',{requestId:r._id})));acts.append(b);
+    }
+    li.append(main,acts);list.append(li);
+  }
+}
+load();
+</script>
+</body></html>

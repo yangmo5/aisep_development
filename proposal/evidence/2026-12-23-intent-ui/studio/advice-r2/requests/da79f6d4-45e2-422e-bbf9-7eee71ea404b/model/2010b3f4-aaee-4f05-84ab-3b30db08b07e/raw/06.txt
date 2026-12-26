@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>意见</title>
+<style>
+:root{--primary:#315c4e;--accent:#315c4e;--accent-soft:#e7efeb;--ink:#25241f;--muted:#77736a;--bg:#f3f1eb;--surface:#fffdf8;--line:#ddd8cc}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:680px;margin:0 auto;padding:22px 20px 36px}
+h1{font-size:19px;line-height:1.35;margin:0 0 10px;font-weight:650;letter-spacing:.01em}
+.rule{margin:0 0 14px;color:var(--muted);font-size:13px;line-height:1.6}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.field{display:block}
+.field-label{display:block;font-size:13px;font-weight:600;margin-bottom:7px;color:#45433c}
+textarea{display:block;width:100%;min-height:148px;resize:vertical;border:1px solid #cbc5b8;border-radius:9px;background:#fff;color:var(--ink);padding:11px 12px;font:inherit;line-height:1.65;outline:none}
+textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--accent-soft)}
+.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+button{font:inherit}
+button.primary{background:var(--primary);border:1px solid var(--primary);color:#fff;border-radius:8px;padding:8px 16px;font-weight:600;cursor:pointer;min-height:38px}
+button.primary:hover:not(:disabled){filter:brightness(.94)}
+button.primary:disabled{opacity:.55;cursor:default}
+button.compact{background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:4px 10px;font-size:13px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.msg{font-size:13px;line-height:1.5;color:#4d5f57;margin:0}
+.msg.err{color:#a33a2d}
+.msg.ok{color:#315c4e}
+.notice{background:#fff8e8;border:1px solid #e6d8ae;border-radius:9px;padding:10px 12px;font-size:13px;line-height:1.55;display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+ul.list{list-style:none;margin:0;padding:0}
+ul.list li{padding:13px 0;border-bottom:1px solid var(--line)}
+ul.list li:first-child{padding-top:2px}
+ul.list li:last-child{border-bottom:0;padding-bottom:2px}
+.body-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.75;color:#2c2b26}
+.empty,.loading{color:var(--muted);font-size:14px;padding:14px 0;margin:0}
+@media(max-width:520px){.wrap{padding:16px 14px 28px}.panel{padding:14px}h1{font-size:18px}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1 id="title">意见</h1>
+  <p class="rule" id="rule" data-aisep-rule hidden>仅主持人可读；主持人看到的内容不显示提交者。</p>
+
+  <div id="topNotice" class="notice" hidden>
+    <span id="topNoticeText"></span>
+    <button type="button" class="compact" id="retryTop">重试读取</button>
+  </div>
+
+  <section class="panel" id="submitPanel" data-aisep-command="submit_feedback" hidden>
+    <label class="field" for="bodyInput">
+      <span class="field-label">意见正文</span>
+      <textarea id="bodyInput" name="body" data-aisep-input="submit_feedback.body" placeholder="写下想对主持人说的意见" autocomplete="off"></textarea>
+    </label>
+    <div class="actions">
+      <button type="button" class="primary" id="submitBtn">提交意见</button>
+      <span id="receipt" class="msg ok" role="status" aria-live="polite" hidden></span>
+    </div>
+    <p id="formError" class="msg err" role="alert" hidden></p>
+  </section>
+
+  <section class="panel" id="listPanel" hidden>
+    <p id="listLoading" class="loading">正在读取…</p>
+    <div id="listRetry" class="notice" hidden>
+      <span>读取失败，尚未显示意见。</span>
+      <button type="button" class="compact" id="retryList">重试读取</button>
+    </div>
+    <p id="listEmpty" class="empty" hidden>暂无意见。</p>
+    <ul class="list" id="feedbackList" hidden></ul>
+  </section>
+
+  <p id="noAccess" class="empty" hidden>当前没有可用的操作。</p>
+</main>
+
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  const titleEl=$('title'),ruleEl=$('rule'),topNotice=$('topNotice'),topNoticeText=$('topNoticeText'),retryTop=$('retryTop');
+  const submitPanel=$('submitPanel'),bodyInput=$('bodyInput'),submitBtn=$('submitBtn'),receipt=$('receipt'),formError=$('formError');
+  const listPanel=$('listPanel'),listLoading=$('listLoading'),listRetry=$('listRetry'),retryList=$('retryList'),listEmpty=$('listEmpty'),feedbackList=$('feedbackList'),noAccess=$('noAccess');
+
+  let caps=null,submitting=false,loadSeq=0;
+
+  function available(list,id){
+    return Array.isArray(list)&&list.some(x=>x&&x.id===id&&x.available!==false&&x.unavailable!==true);
+  }
+  function canSubmit(){return !!(caps&&available(caps.commands,'submit_feedback'));}
+  function canList(){return !!(caps&&available(caps.queries,'list_feedback'));}
+
+  function showTopNotice(text){topNoticeText.textContent=text;topNotice.hidden=false;}
+  function hideTopNotice(){topNotice.hidden=true;topNoticeText.textContent='';}
+
+  function setReceipt(text){
+    if(text){receipt.textContent=text;receipt.hidden=false;}
+    else{receipt.textContent='';receipt.hidden=true;}
+  }
+  function setFormError(text){
+    if(text){formError.textContent=text;formError.hidden=false;}
+    else{formError.textContent='';formError.hidden=true;}
+  }
+
+  function render(){
+    const submitOk=canSubmit(),listOk=canList();
+    submitPanel.hidden=!submitOk;
+    listPanel.hidden=!listOk;
+    noAccess.hidden=submitOk||listOk;
+    ruleEl.hidden=!(submitOk||listOk);
+
+    if(listOk&&!submitOk) titleEl.textContent='匿名意见';
+    else titleEl.textContent='意见';
+    document.title=titleEl.textContent;
+
+    submitBtn.disabled=submitting;
+    if(!submitOk){
+      setReceipt('');
+      setFormError('');
+    }
+  }
+
+  function renderRows(rows){
+    feedbackList.textContent='';
+    const list=Array.isArray(rows)?rows:[];
+    if(!list.length){
+      listEmpty.hidden=false;
+      feedbackList.hidden=true;
+      return;
+    }
+    listEmpty.hidden=true;
+    feedbackList.hidden=false;
+    const frag=document.createDocumentFragment();
+    list.forEach(row=>{
+      if(!row||typeof row!=='object') return;
+      const li=document.createElement('li');
+      li.dataset.aisepEntity='feedback';
+      if(row._id!==undefined&&row._id!==null) li.dataset.aisepId=String(row._id);
+      const div=document.createElement('div');
+      div.className='body-text';
+      div.dataset.aisepField='body';
+      div.textContent=(row.body===undefined||row.body===null)?'':String(row.body);
+      li.appendChild(div);
+      frag.appendChild(li);
+    });
+    feedbackList.appendChild(frag);
+    listEmpty.hidden=feedbackList.children.length>0;
+    feedbackList.hidden=feedbackList.children.length===0;
+  }
+
+  async function loadList(){
+    if(!canList()) return true;
+    const seq=++loadSeq;
+    listRetry.hidden=true;
+    listEmpty.hidden=true;
+    feedbackList.hidden=true;
+    listLoading.hidden=false;
+    try{
+      const result=await aisep.query('list_feedback',{});
+      if(seq!==loadSeq) return true;
+      const rows=result&&Array.isArray(result.rows)?result.rows:[];
+      renderRows(rows);
+      listLoading.hidden=true;
+      return true;
+    }catch(e){
+      if(seq!==loadSeq) return true;
+      listLoading.hidden=true;
+      feedbackList.hidden=true;
+      listEmpty.hidden=true;
+      listRetry.hidden=false;
+      return false;
+    }
+  }
+
+  async function refreshCaps(){
+    caps=await aisep.caps();
+    if(!caps||!Array.isArray(caps.commands)||!Array.isArray(caps.queries)) throw new Error('bad caps');
+  }
+
+  async function boot(){
+    hideTopNotice();
+    try{
+      await refreshCaps();
+    }catch(e){
+      caps=null;
+      render();
+      listPanel.hidden=true;
+      submitPanel.hidden=true;
+      noAccess.hidden=true;
+      showTopNotice('暂时无法读取可用操作。');
+      return;
+    }
+    render();
+    if(canList()) await loadList();
+    else{
+      listLoading.hidden=true;
+      listRetry.hidden=true;
+      listEmpty.hidden=true;
+      feedbackList.hidden=true;
+    }
+  }
+
+  bodyInput.addEventListener('input',()=>{
+    setReceipt('');
+    setFormError('');
+  });
+
+  submitBtn.addEventListener('click',async function(){
+    if(submitting||!canSubmit()) return;
+    const raw=bodyInput.value;
+    const body=raw.trim();
+    if(body.length===0){
+      setReceipt('');
+      setFormError('请填写意见正文。');
+      bodyInput.focus();
+      return;
+    }
+    submitting=true;
+    setFormError('');
+    setReceipt('');
+    submitBtn.disabled=true;
+    let ok=false;
+    try{
+      await aisep.command('submit_feedback',{body:body});
+      ok=true;
+    }catch(e){
+      const code=e&&e.code;
+      let text='提交失败，请稍后重试。';
+      if(code==='ROLE') text='当前身份无权提交意见。';
+      else if(code==='GUARD'||code==='INVARIANT'||code==='ENSURES') text='内容未通过校验，请修改后再提交。';
+      else if(code==='TYPE') text='输入格式有误，请检查后重试。';
+      else if(code==='TARGET') text='目标不可见或不存在，无法提交。';
+      setFormError(text);
+      submitting=false;
+      submitBtn.disabled=!canSubmit();
+      bodyInput.focus();
+    }
+    if(!ok) return;
+
+    bodyInput.value='';
+    submitting=false;
+    submitBtn.disabled=true;
+    let refreshed=false;
+    try{
+      await refreshCaps();
+      refreshed=true;
+    }catch(e){
+      caps=null;
+      render();
+      showTopNotice('已提交；暂时无法确认最新状态。');
+      return;
+    }
+    let listUpdated=true;
+    render();
+    if(canList()){
+      listUpdated=await loadList();
+    }
+    setReceipt(listUpdated?'已提交。':'已提交；意见列表暂未更新。');
+    if(canSubmit()) bodyInput.focus();
+  });
+
+  retryList.addEventListener('click',()=>{loadList();});
+  retryTop.addEventListener('click',async()=>{
+    hideTopNotice();
+    await boot();
+  });
+
+  boot();
+})();
+</script>
+</body>
+</html>

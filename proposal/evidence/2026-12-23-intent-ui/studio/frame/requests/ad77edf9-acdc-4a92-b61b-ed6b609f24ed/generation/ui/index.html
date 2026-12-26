@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>画框用料计算</title>
+<style>
+  :root{
+    --primary:#9a5b23;
+    --accent:#b4692a;
+    --accent-soft:#f6e9db;
+    --ink:#1f1c18;
+    --surface:#ffffff;
+    --bg:#f4f1ea;
+    --line:#e0d9cd;
+    --muted:#6f665a;
+    --mono:ui-monospace,"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html,body{margin:0}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-size:16px;
+    line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+  }
+  .app{max-width:760px;margin:0 auto;padding:22px 18px 38px;display:grid;gap:14px}
+
+  .head{display:flex;flex-direction:column;gap:5px}
+  .brand{display:flex;align-items:center;gap:10px}
+  .mark{width:13px;height:13px;border:3px solid var(--primary);border-radius:2px;flex:none}
+  h1{margin:0;font-size:1.22rem;font-weight:700;letter-spacing:.01em}
+  .sub{margin:0;padding-left:23px;color:var(--muted);font-size:.9rem}
+
+  .panel{
+    background:var(--surface);
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:17px 18px 19px;
+    box-shadow:0 1px 0 rgba(31,28,24,.03);
+    min-width:0;
+  }
+  .ptitle{
+    margin:0 0 14px;
+    font-size:.78rem;
+    font-weight:700;
+    letter-spacing:.14em;
+    color:var(--muted);
+  }
+
+  .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  @media (max-width:400px){.grid{grid-template-columns:1fr}}
+  .field{display:flex;flex-direction:column;gap:6px;min-width:0}
+  label{font-size:.86rem;font-weight:500;color:var(--muted)}
+  input[type=number]{
+    width:100%;
+    padding:10px 11px;
+    font-family:var(--mono);
+    font-variant-numeric:tabular-nums;
+    font-size:1.12rem;
+    font-weight:600;
+    color:var(--ink);
+    background:#fdfcf9;
+    border:1.5px solid var(--line);
+    border-radius:10px;
+    transition:border-color .15s,box-shadow .15s,background .15s;
+  }
+  input[type=number]:hover:not(:disabled){border-color:#cfc3ad}
+  input[type=number]:focus{
+    outline:none;
+    border-color:var(--primary);
+    background:#fff;
+    box-shadow:0 0 0 3px rgba(154,91,35,.18);
+  }
+  input[type=number].invalid{border-color:#c0392b;background:#fdf6f4}
+  input[type=number].invalid:focus{box-shadow:0 0 0 3px rgba(192,57,43,.16)}
+  input[type=number]:disabled{opacity:.55;cursor:not-allowed}
+  .ferr{margin:0;font-size:.8rem;line-height:1.35;color:#a4261b}
+
+  .notice{
+    margin:0;
+    padding:9px 12px;
+    border-radius:9px;
+    border:1px solid transparent;
+    font-size:.87rem;
+    line-height:1.45;
+  }
+  .notice[data-tone="danger"]{background:#fdeeec;border-color:#f3c9c3;color:#8f2419}
+  .notice[data-tone="warn"]{background:#fdf5e6;border-color:#eed9a9;color:#7a5410}
+  .notice[data-tone="ok"]{background:#eef7ef;border-color:#c6e2c9;color:#256132}
+
+  #permNotice{margin-top:14px}
+
+  .opfoot{display:flex;flex-direction:column;gap:10px;margin-top:16px}
+  button.primary{
+    align-self:flex-start;
+    min-width:8.2em;
+    padding:11px 24px;
+    border:none;
+    border-radius:10px;
+    background:var(--primary);
+    color:#fff;
+    font-family:inherit;
+    font-size:1rem;
+    font-weight:600;
+    letter-spacing:.02em;
+    cursor:pointer;
+    transition:background .15s,opacity .15s;
+  }
+  button.primary:hover:not(:disabled){background:#844a19}
+  button.primary:focus-visible{outline:3px solid #d9a97a;outline-offset:2px}
+  button.primary:disabled{opacity:.5;cursor:not-allowed}
+  button.primary.is-busy{opacity:.78;cursor:progress}
+  .rule{margin:0;font-size:.82rem;line-height:1.55;color:var(--muted)}
+
+  .result-panel{
+    background:linear-gradient(180deg,#fffdf9,#faf4ea);
+    border-color:#e7d7bf;
+  }
+  .res{display:flex;flex-direction:column;gap:4px;min-width:0}
+  .res-label{font-size:.86rem;font-weight:500;color:var(--muted)}
+  .res-value{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;min-width:0}
+  .num{
+    font-family:var(--mono);
+    font-variant-numeric:tabular-nums;
+    font-size:clamp(42px,13vw,72px);
+    font-weight:700;
+    line-height:1.06;
+    letter-spacing:-.02em;
+    color:var(--ink);
+    overflow-wrap:anywhere;
+    min-width:0;
+  }
+  .unit{font-size:1.05rem;font-weight:600;color:var(--primary)}
+  .res-meta{
+    display:flex;
+    flex-wrap:wrap;
+    gap:4px 9px;
+    margin-top:10px;
+    padding-top:12px;
+    border-top:1px dashed var(--line);
+    font-size:.86rem;
+    color:var(--muted);
+  }
+  .mi{white-space:nowrap}
+  .mi b{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink)}
+  .mi em{font-style:normal}
+  .sep{color:#c9bfae}
+
+  .empty{
+    border:1px dashed var(--line);
+    border-radius:10px;
+    padding:20px 16px;
+    text-align:center;
+    color:var(--muted);
+  }
+  .empty p{margin:0;font-size:.95rem}
+  .empty .empty-sub{margin-top:5px;font-size:.85rem;color:#8b8171}
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="head">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <h1>画框用料计算</h1>
+    </div>
+    <p class="sub">填入内框宽、内框高和框数，算出四条边一共用多少米。</p>
+  </header>
+
+  <section class="panel" aria-labelledby="inputTitle">
+    <h2 class="ptitle" id="inputTitle">尺寸与框数</h2>
+    <div class="op" data-aisep-command="calculate">
+      <div class="grid">
+        <div class="field">
+          <label for="in-widthCm">内框宽（厘米）</label>
+          <input id="in-widthCm" name="widthCm" type="number" step="1" min="1" inputmode="numeric" data-aisep-input="widthCm" aria-describedby="err-widthCm">
+          <p class="ferr" id="err-widthCm" role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <label for="in-heightCm">内框高（厘米）</label>
+          <input id="in-heightCm" name="heightCm" type="number" step="1" min="1" inputmode="numeric" data-aisep-input="heightCm" aria-describedby="err-heightCm">
+          <p class="ferr" id="err-heightCm" role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <label for="in-frameCount">框数</label>
+          <input id="in-frameCount" name="frameCount" type="number" step="1" min="1" inputmode="numeric" data-aisep-input="frameCount" aria-describedby="err-frameCount">
+          <p class="ferr" id="err-frameCount" role="alert" hidden></p>
+        </div>
+      </div>
+
+      <p class="notice" id="permNotice" data-tone="warn" hidden></p>
+      <p class="notice" id="formNotice" data-tone="danger" hidden></p>
+
+      <div class="opfoot">
+        <button type="button" id="calcBtn" class="primary">计算总用料</button>
+        <p class="rule" data-aisep-rule>总用料（米）＝ 2 ×（内框宽（厘米）＋ 内框高（厘米））× 框数 ÷ 100；只算四条边，不计损耗。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel result-panel" aria-labelledby="resTitle">
+    <h2 class="ptitle" id="resTitle">最近一次结果</h2>
+    <div id="resultBody" aria-live="polite"><div class="empty"><p>正在读取…</p></div></div>
+  </section>
+</main>
+
+<script>
+(function(){
+  'use strict';
+
+  var FIELDS = ['widthCm','heightCm','frameCount'];
+  var LABEL = {widthCm:'内框宽', heightCm:'内框高', frameCount:'框数'};
+
+  var inputs = {}, errEls = {};
+  FIELDS.forEach(function(n){
+    inputs[n] = document.getElementById('in-' + n);
+    errEls[n] = document.getElementById('err-' + n);
+  });
+  var btn = document.getElementById('calcBtn');
+  var formNotice = document.getElementById('formNotice');
+  var permNotice = document.getElementById('permNotice');
+  var resultBody = document.getElementById('resultBody');
+
+  var caps = null;
+  var capsError = false;
+  var busy = false;
+  var hasCalc = false;
+  var hasQuery = false;
+  var currentRow = null;
+
+  function safeArray(v){ return Array.isArray(v) ? v : []; }
+
+  /* ---------- 权限与按钮状态 ---------- */
+
+  function applyCaps(){
+    var cmds = caps ? safeArray(caps.commands) : [];
+    var qs = caps ? safeArray(caps.queries) : [];
+    hasCalc = cmds.some(function(c){ return c && c.id === 'calculate'; });
+    hasQuery = qs.some(function(q){ return q && q.id === 'latestResult'; });
+
+    FIELDS.forEach(function(n){ inputs[n].disabled = !hasCalc; });
+
+    if(capsError){
+      permNotice.hidden = false;
+      permNotice.dataset.tone = 'warn';
+      permNotice.textContent = '无法读取当前身份的权限，请刷新页面重试。';
+    } else if(!hasCalc){
+      permNotice.hidden = false;
+      permNotice.dataset.tone = 'warn';
+      permNotice.textContent = '当前身份无法执行「计算总用料」。';
+    } else {
+      permNotice.hidden = true;
+      permNotice.textContent = '';
+    }
+    updateBtn();
+  }
+
+  function updateBtn(){
+    btn.disabled = !hasCalc;
+    btn.classList.toggle('is-busy', busy);
+    btn.textContent = busy ? '计算中…' : '计算总用料';
+    if(busy){ btn.setAttribute('aria-busy','true'); }
+    else { btn.removeAttribute('aria-busy'); }
+  }
+
+  /* ---------- 提示 ---------- */
+
+  function setNotice(tone, text){
+    formNotice.dataset.tone = tone;
+    formNotice.textContent = text;
+    formNotice.hidden = false;
+  }
+  function clearNotice(){
+    formNotice.hidden = true;
+    formNotice.textContent = '';
+  }
+  function markField(n, msg){
+    if(errEls[n]){
+      errEls[n].textContent = msg;
+      errEls[n].hidden = false;
+    }
+    inputs[n].classList.add('invalid');
+    inputs[n].setAttribute('aria-invalid','true');
+  }
+  function clearFieldError(n){
+    if(errEls[n]){ errEls[n].hidden = true; errEls[n].textContent = ''; }
+    inputs[n].classList.remove('invalid');
+    inputs[n].removeAttribute('aria-invalid');
+  }
+  function clearAllFieldErrors(){
+    FIELDS.forEach(clearFieldError);
+  }
+
+  /* ---------- 结果渲染 ---------- */
+
+  function fmtMeters(v){
+    var s = (v === null || v === undefined) ? '' : String(v).trim();
+    if(/^-?\d+(\.\d+)?$/.test(s)){
+      var n = Number(s);
+      if(Number.isFinite(n)) return n.toFixed(2);
+    }
+    return s;
+  }
+
+  function metaItem(name, field, value, unitText){
+    var s = document.createElement('span');
+    s.className = 'mi';
+    s.appendChild(document.createTextNode(name + ' '));
+    var b = document.createElement('b');
+    b.dataset.aisepField = field;
+    b.textContent = (value === null || value === undefined) ? '' : String(value);
+    s.appendChild(b);
+    var em = document.createElement('em');
+    em.textContent = ' ' + unitText;
+    s.appendChild(em);
+    return s;
+  }
+  function sep(){
+    var s = document.createElement('span');
+    s.className = 'sep';
+    s.setAttribute('aria-hidden','true');
+    s.textContent = '·';
+    return s;
+  }
+
+  function renderMessage(text){
+    resultBody.textContent = '';
+    var box = document.createElement('div');
+    box.className = 'empty';
+    var p = document.createElement('p');
+    p.textContent = text;
+    box.appendChild(p);
+    resultBody.appendChild(box);
+  }
+
+  function renderRow(row){
+    currentRow = row || null;
+    resultBody.textContent = '';
+
+    if(!row){
+      var box = document.createElement('div');
+      box.className = 'empty';
+      var p1 = document.createElement('p');
+      p1.textContent = '还没有计算结果';
+      var p2 = document.createElement('p');
+      p2.className = 'empty-sub';
+      p2.textContent = hasCalc
+        ? '填好内框宽、内框高和框数后点「计算总用料」，这里会显示四条边的总米数。'
+        : '当前身份无法执行计算，暂时没有可用结果。';
+      box.appendChild(p1);
+      box.appendChild(p2);
+      resultBody.appendChild(box);
+      return;
+    }
+
+    var wrap = document.createElement('div');
+    wrap.className = 'res';
+    wrap.dataset.aisepEntity = 'calc';
+    wrap.dataset.aisepId = (row._id === null || row._id === undefined) ? '' : String(row._id);
+
+    var label = document.createElement('div');
+    label.className = 'res-label';
+    label.textContent = '四条边总用料';
+
+    var val = document.createElement('div');
+    val.className = 'res-value';
+    var num = document.createElement('span');
+    num.className = 'num';
+    num.dataset.aisepField = 'totalMeters';
+    num.textContent = fmtMeters(row.totalMeters);
+    var unit = document.createElement('span');
+    unit.className = 'unit';
+    unit.textContent = '米';
+    val.appendChild(num);
+    val.appendChild(unit);
+
+    var meta = document.createElement('div');
+    meta.className = 'res-meta';
+    meta.appendChild(metaItem('内框宽', 'widthCm', row.widthCm, '厘米'));
+    meta.appendChild(sep());
+    meta.appendChild(metaItem('内框高', 'heightCm', row.heightCm, '厘米'));
+    meta.appendChild(sep());
+    meta.appendChild(metaItem('框数', 'frameCount', row.frameCount, '个'));
+    meta.appendChild(sep());
+    meta.appendChild(metaItem('总用料', 'totalCm', row.totalCm, '厘米'));
+
+    wrap.appendChild(label);
+    wrap.appendChild(val);
+    wrap.appendChild(meta);
+    resultBody.appendChild(wrap);
+  }
+
+  /* ---------- 数据读取 ---------- */
+
+  async function refreshCaps(){
+    try{
+      var c = await aisep.caps();
+      caps = {
+        commands: safeArray(c && c.commands),
+        queries: safeArray(c && c.queries)
+      };
+      capsError = false;
+    }catch(e){
+      if(!caps){ caps = {commands:[], queries:[]}; }
+    }
+    applyCaps();
+  }
+
+  async function loadLatest(){
+    if(!hasQuery){
+      currentRow = null;
+      renderMessage('当前身份无法查看计算结果。');
+      return;
+    }
+    try{
+      var res = await aisep.query('latestResult', {});
+      var rows = safeArray(res && res.rows);
+      renderRow(rows.length ? rows[0] : null);
+    }catch(e){
+      var code = (e && e.code) ? String(e.code) : '';
+      if(code === 'ROLE' || code === 'TARGET'){
+        currentRow = null;
+        renderMessage('当前身份无法查看计算结果。');
+      } else if(currentRow){
+        /* 保留已显示的结果 */
+      } else {
+        renderMessage('读取最新结果失败，请稍后重试。');
+      }
+    }
+  }
+
+  /* ---------- 提交 ---------- */
+
+  function handleError(e){
+    var code = (e && e.code) ? String(e.code) : '';
+    var msg = (e && e.message) ? String(e.message) : '';
+
+    if(code === 'ROLE'){
+      setNotice('danger','当前身份无权提交计算。请切换为有权计算的身份，或联系管理员确认权限。');
+      refreshCaps();
+      return;
+    }
+    if(code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES'){
+      var firstBad = null;
+      var count = 0;
+      FIELDS.forEach(function(n){
+        var raw = inputs[n].value.trim();
+        var v = Number(raw);
+        if(raw === '' || !Number.isFinite(v) || v < 1){
+          markField(n, LABEL[n] + '要不小于 1');
+          if(!firstBad) firstBad = n;
+          count++;
+        }
+      });
+      if(count > 0){
+        setNotice('warn','计算被拒绝：内框宽、内框高和框数都要不小于 1，改好后重新点「计算总用料」。');
+        inputs[firstBad].focus();
+      } else {
+        setNotice('warn','计算被业务规则拒绝，未生成结果，请检查输入后重试。' + (msg ? '（' + msg + '）' : ''));
+      }
+      return;
+    }
+    if(code === 'TYPE'){
+      setNotice('danger','输入格式有误：内框宽、内框高和框数都要填整数，请修改后重新计算。');
+      return;
+    }
+    if(code === 'TARGET'){
+      setNotice('danger','目标记录不存在或不可见，请重新读取后再试。');
+      return;
+    }
+    setNotice('danger','计算没有完成，请稍后重试。' + (msg ? '（' + msg + '）' : ''));
+  }
+
+  async function run(){
+    if(busy || !hasCalc) return;
+
+    clearNotice();
+    clearAllFieldErrors();
+
+    var parsed = {};
+    var firstBad = null;
+
+    FIELDS.forEach(function(n){
+      var raw = inputs[n].value.trim();
+      if(raw === ''){
+        markField(n, '请填写' + LABEL[n]);
+        if(!firstBad) firstBad = n;
+        return;
+      }
+      if(!/^-?\d+$/.test(raw)){
+        markField(n, LABEL[n] + '要填整数');
+        if(!firstBad) firstBad = n;
+        return;
+      }
+      var v = Number(raw);
+      if(!Number.isSafeInteger(v)){
+        markField(n, LABEL[n] + '数值过大');
+        if(!firstBad) firstBad = n;
+        return;
+      }
+      parsed[n] = v;
+    });
+
+    if(firstBad){
+      inputs[firstBad].focus();
+      return;
+    }
+
+    busy = true;
+    updateBtn();
+
+    try{
+      await aisep.command('calculate', {
+        widthCm: parsed.widthCm,
+        heightCm: parsed.heightCm,
+        frameCount: parsed.frameCount
+      });
+      await refreshCaps();
+      await loadLatest();
+    }catch(e){
+      handleError(e);
+    }finally{
+      busy = false;
+      applyCaps();
+    }
+  }
+
+  /* ---------- 事件 ---------- */
+
+  btn.addEventListener('click', run);
+
+  FIELDS.forEach(function(n){
+    inputs[n].addEventListener('input', function(){
+      clearFieldError(n);
+      clearNotice();
+    });
+    inputs[n].addEventListener('keydown', function(e){
+      if(e.key === 'Enter'){
+        e.preventDefault();
+        run();
+      }
+    });
+  });
+
+  /* ---------- 启动 ---------- */
+
+  async function init(){
+    if(typeof aisep === 'undefined'){
+      capsError = true;
+      caps = {commands:[], queries:[]};
+      applyCaps();
+      renderMessage('当前环境无法连接计算服务，请刷新页面重试。');
+      return;
+    }
+    try{
+      var c = await aisep.caps();
+      caps = {
+        commands: safeArray(c && c.commands),
+        queries: safeArray(c && c.queries)
+      };
+      capsError = false;
+    }catch(e){
+      caps = {commands:[], queries:[]};
+      capsError = true;
+    }
+    applyCaps();
+    await loadLatest();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

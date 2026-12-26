@@ -1,0 +1,677 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮我把实验室仪器的预约管起来，大家自己选起止时间，别撞了。"
+    },
+    {
+      "id": "s2",
+      "text": "首次预约前，仪器清单由谁建立和维护？"
+    },
+    {
+      "id": "s3",
+      "text": "由实验室设备管理员先建立并维护仪器清单，实验室成员从已有清单中自行预约"
+    },
+    {
+      "id": "s4",
+      "text": "两个预约的起止时间恰好相接时，是否算撞期？"
+    },
+    {
+      "id": "s5",
+      "text": "不算撞期，前一场结束后可以立即开始下一场"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "real_flow",
+      "sources": [
+        "s1",
+        "s3"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "command": "create_instrument",
+          "input": {
+            "name": "光学显微镜"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_instruments",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "光学显微镜",
+                "active": true
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "command": "update_instrument",
+          "input": {
+            "id": 1,
+            "name": "光学显微镜A",
+            "active": true
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_instruments",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "光学显微镜A",
+                "active": true
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T09:00:00.000Z",
+            "end": "2026-01-02T10:00:00.000Z"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "c",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_reservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "instrumentId": 1,
+                "start": "2026-01-02T09:00:00.000Z",
+                "end": "2026-01-02T10:00:00.000Z"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "adjacent_boundary",
+      "sources": [
+        "s1",
+        "s4",
+        "s5"
+      ],
+      "initial": {
+        "instrument": [
+          {
+            "_id": 1,
+            "_createdBy": "a",
+            "name": "离心机",
+            "active": true,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_rev": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T10:00:00.000Z",
+            "end": "2026-01-02T11:00:00.000Z"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "c",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T11:00:00.000Z",
+            "end": "2026-01-02T12:00:00.000Z"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "d",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T09:00:00.000Z",
+            "end": "2026-01-02T10:00:00.000Z"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_reservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "instrumentId": 1,
+                "start": "2026-01-02T10:00:00.000Z",
+                "end": "2026-01-02T11:00:00.000Z"
+              },
+              {
+                "_id": 2,
+                "instrumentId": 1,
+                "start": "2026-01-02T11:00:00.000Z",
+                "end": "2026-01-02T12:00:00.000Z"
+              },
+              {
+                "_id": 3,
+                "instrumentId": 1,
+                "start": "2026-01-02T09:00:00.000Z",
+                "end": "2026-01-02T10:00:00.000Z"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "overlap_reject",
+      "sources": [
+        "s1",
+        "s4",
+        "s5"
+      ],
+      "initial": {
+        "instrument": [
+          {
+            "_id": 1,
+            "_createdBy": "a",
+            "name": "离心机",
+            "active": true,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_rev": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T10:00:00.000Z",
+            "end": "2026-01-02T11:00:00.000Z"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "c",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T10:30:00.000Z",
+            "end": "2026-01-02T11:30:00.000Z"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "book_instrument"
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_reservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "instrumentId": 1,
+                "start": "2026-01-02T10:00:00.000Z",
+                "end": "2026-01-02T11:00:00.000Z"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cross_instrument",
+      "sources": [
+        "s1",
+        "s3"
+      ],
+      "initial": {
+        "instrument": [
+          {
+            "_id": 1,
+            "_createdBy": "a",
+            "name": "分析天平",
+            "active": true,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_rev": 1
+          },
+          {
+            "_id": 2,
+            "_createdBy": "a",
+            "name": "pH计",
+            "active": true,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_rev": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_instruments",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "分析天平",
+                "active": true
+              },
+              {
+                "_id": 2,
+                "name": "pH计",
+                "active": true
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T09:00:00.000Z",
+            "end": "2026-01-02T10:00:00.000Z"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "c",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 2,
+            "start": "2026-01-02T09:00:00.000Z",
+            "end": "2026-01-02T10:00:00.000Z"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_reservations",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "instrumentId": 1,
+                "start": "2026-01-02T09:00:00.000Z",
+                "end": "2026-01-02T10:00:00.000Z"
+              },
+              {
+                "_id": 2,
+                "instrumentId": 2,
+                "start": "2026-01-02T09:00:00.000Z",
+                "end": "2026-01-02T10:00:00.000Z"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "missing_instrument",
+      "sources": [
+        "s1",
+        "s3"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T09:00:00.000Z",
+            "end": "2026-01-02T10:00:00.000Z"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "book_instrument"
+          }
+        },
+        {
+          "actor": {
+            "id": "c",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_reservations",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "member_create_role",
+      "sources": [
+        "s3"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "create_instrument",
+          "input": {
+            "name": "示波器"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "create_instrument"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "query": "list_instruments",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "member_update_role",
+      "sources": [
+        "s3"
+      ],
+      "initial": {
+        "instrument": [
+          {
+            "_id": 1,
+            "_createdBy": "a",
+            "name": "离心机",
+            "active": true,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_rev": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "update_instrument",
+          "input": {
+            "id": 1,
+            "name": "改名",
+            "active": true
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "update_instrument"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "query": "list_instruments",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "离心机",
+                "active": true
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "admin_book_role",
+      "sources": [
+        "s3"
+      ],
+      "initial": {
+        "instrument": [
+          {
+            "_id": 1,
+            "_createdBy": "a",
+            "name": "离心机",
+            "active": true,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_rev": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "command": "book_instrument",
+          "input": {
+            "instrumentId": 1,
+            "start": "2026-01-02T09:00:00.000Z",
+            "end": "2026-01-02T10:00:00.000Z"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "book_instrument"
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_reservations",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "missing_update_target",
+      "sources": [
+        "s3"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "command": "update_instrument",
+          "input": {
+            "id": 1,
+            "name": "离心机",
+            "active": true
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "update_instrument"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "equipment_admin"
+            ]
+          },
+          "query": "list_instruments",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

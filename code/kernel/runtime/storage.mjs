@@ -90,10 +90,12 @@ export function readRows(db, entities) {
   }));
 }
 
-export function openStorage(contract, filename) {
+export function openStorage(contract, filename, { readOnly = false } = {}) {
   const hash = digest(contract);
-  const db = new DatabaseSync(filename, { timeout: 5000 });
+  const ro = readOnly && filename !== ':memory:';
+  const db = new DatabaseSync(filename, { ...(ro && { readOnly: true }), timeout: 5000 });
   function transaction(fn, { write = false } = {}) {
+    if (write && ro) throw new Error('Read-only storage');
     db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
     try {
       const result = fn();
@@ -105,19 +107,32 @@ export function openStorage(contract, filename) {
     }
   }
   try {
-    transaction(() => {
-      migrate(db, contract, hash);
-      installAudit(db, contract.entities);
-    }, { write: true });
+    if (ro) {
+      transaction(() => {
+        const revision = db.prepare('PRAGMA user_version').get().user_version;
+        const meta = db.prepare('SELECT * FROM _meta').get();
+        if (revision !== 1 || meta?.version !== contract.version || meta?.layout !== digest(contract.entities)) {
+          throw new Error('Migration required');
+        }
+        if (meta.hash !== hash) throw new Error('Stale contract');
+      });
+    } else {
+      transaction(() => {
+        migrate(db, contract, hash);
+        installAudit(db, contract.entities);
+      }, { write: true });
+    }
   } catch (error) {
     db.close();
     throw error;
   }
+  const writable = () => { if (ro) throw new Error('Read-only storage'); };
   function snapshot() {
     if (db.prepare('SELECT hash FROM _meta').get().hash !== hash) throw new Error('Stale contract');
     return readRows(db, contract.entities);
   }
   function write(op, entity, id, values) {
+    writable();
     const table = quote(entity), keys = Object.keys(values).map(quote), args = Object.values(values).map(sqlValue);
     if (op === 'insert') {
       const sql = `INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`;
@@ -138,13 +153,14 @@ export function openStorage(contract, filename) {
       sequence:db.prepare('SELECT name,seq FROM sqlite_sequence ORDER BY name').all(),
       requests:db.prepare('SELECT * FROM _requests ORDER BY actor,op,key').all(),
     })),
-    clearWrites: () => db.exec('DELETE FROM _writes'),
-    writes: () => db.prepare('SELECT DISTINCT field FROM _writes').all().map(r => r.field),
+    clearWrites: () => { writable(); db.exec('DELETE FROM _writes'); },
+    writes: () => { writable(); return db.prepare('SELECT DISTINCT field FROM _writes').all().map(r => r.field); },
     validRefs: () => !db.prepare('PRAGMA foreign_key_check').get(),
     lookup(actor, op, key) {
       return db.prepare('SELECT input, result FROM _requests WHERE actor=? AND op=? AND key=?').get(actor, op, key);
     },
     remember(actor, op, key, input, result) {
+      writable();
       db.prepare('INSERT INTO _requests VALUES(?,?,?,?,?)').run(actor, op, key, JSON.stringify(input), JSON.stringify(result));
     },
   };

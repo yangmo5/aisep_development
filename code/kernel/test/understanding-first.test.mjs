@@ -84,7 +84,9 @@ test('optional review preserves the initial card and its order, adds missing dec
   assert.equal(s.calls[1].data.text,text);
   assert.equal(s.calls[1].data.brief,brief);
   assert.equal(s.calls[1].data.decisions[0].text,first.text);
-  assert.deepEqual(turn,{brief,decisions:[savedFirst,{...extra,source:text}]});
+  const { strategyDecision, ...turnRest } = turn;
+  assert.ok(strategyDecision?.shape);
+  assert.deepEqual(turnRest,{brief,decisions:[savedFirst,{...extra,source:text}]});
   const saved=name=>JSON.parse(readFileSync(join(s.dir,name+'.json')));
   assert.deepEqual(saved('intake').decisions,[savedFirst]);
   assert.deepEqual(saved('questions'),turn.decisions);
@@ -110,7 +112,9 @@ test('no-op, malformed or unavailable optional advice retains the original quest
     const s=simulation(t,response,reply);
     const pending=await s.run({reviewReady:()=>({review:'Check limits.'})});
     assert.deepEqual(s.stages(),['intake','advice']);
-    assert.deepEqual(pending,{brief,decisions:[{...first,source:text}]});
+    const { strategyDecision, ...pendingRest } = pending;
+    assert.ok(strategyDecision?.shape);
+    assert.deepEqual(pendingRest,{brief,decisions:[{...first,source:text}]});
   }
   const stopped=simulation(t,response,Object.assign(new Error(),{code:'CALL_LIMIT'}));
   await assert.rejects(stopped.run({reviewReady:()=>({review:'Check limits.'})}),{code:'CALL_LIMIT'});
@@ -125,7 +129,9 @@ test('no-op, malformed or unavailable optional advice retains the original quest
 test('a malformed C intake uses the existing single question revision, never silently dropping the brief or bypassing a question',async t=>{
   for (const invalid of [{brief:'  ',decisions:[first]},{brief,decisions:[{...first,options:[]}]},{brief,decisions:Array(5).fill(first)}]) {
     const s=simulation(t,invalid,response);
-    assert.deepEqual(await s.run(),{brief,decisions:[{...first,source:text}]});
+    const { strategyDecision, ...resRest } = await s.run();
+    assert.ok(strategyDecision?.shape);
+    assert.deepEqual(resRest,{brief,decisions:[{...first,source:text}]});
     assert.deepEqual(s.calls.map(c=>[c.stage,c.retry]),[['intake',0],['question',1]]);
     assert.match(s.calls[1].prompt,/brief/);
     assert.ok(s.calls[1].data.failure.path);
@@ -296,7 +302,9 @@ test('passing a whole earlier turn into feedback cannot reintroduce its private 
   const previous={contract:candidate(answer),extern:{},brief,decisions:[first],verification:independent};
   const s=simulation(t,{feedback:'answer',reply:'Ten.'});
   const result=await s.run({text:'What is the limit?',previous,conversation:true});
-  assert.deepEqual(result,{reply:'Ten.'});
+  const { strategyDecision, ...resultRest } = result;
+  assert.equal(strategyDecision?.shape,'direct');
+  assert.deepEqual(resultRest,{reply:'Ten.'});
   assert.deepEqual(s.calls[0].data.previous,{contract:previous.contract,extern:{}});
   assert.equal(previous.brief,brief);
 });

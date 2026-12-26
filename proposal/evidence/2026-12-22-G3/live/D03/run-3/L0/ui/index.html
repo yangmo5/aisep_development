@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>采购申请审批</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">采购申请审批</h1></header>
+<main class="stack">
+  <p id="tip" class="notice" data-tone="info" role="status" hidden></p>
+
+  <section id="submitSection" class="stack-sm" data-aisep-command="submit" hidden>
+    <h2>提交采购申请</h2>
+    <div class="row">
+      <label for="itemName">物品名称</label>
+      <input id="itemName" name="itemName" data-aisep-input="itemName" type="text" autocomplete="off">
+    </div>
+    <div class="row">
+      <label for="budget">预算金额</label>
+      <input id="budget" name="budget" data-aisep-input="budget" type="text" inputmode="numeric" autocomplete="off">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="submitBtn">提交申请</button>
+    </div>
+  </section>
+
+  <section class="stack-sm">
+    <h2>采购申请</h2>
+    <ul class="list" id="list"></ul>
+  </section>
+</main>
+
+<script>
+(function () {
+  const labels = {
+    itemName: '物品名称',
+    budget: '预算金额',
+    submit: '提交申请',
+    approve: '批准',
+    returnRequest: '退回',
+    pending: '待审批',
+    approved: '已批准',
+    returned: '已退回'
+  };
+
+  const $ = id => document.getElementById(id);
+  const tip = $('tip');
+  const list = $('list');
+  const submitSection = $('submitSection');
+  const itemNameInput = $('itemName');
+  const budgetInput = $('budget');
+  const submitBtn = $('submitBtn');
+
+  let commands = [];
+  let queries = [];
+
+  function showTip(message, tone) {
+    tip.textContent = message;
+    tip.dataset.tone = tone;
+    tip.hidden = false;
+  }
+
+  function errorMessage(error, keepInput) {
+    const code = error && error.code;
+    const messages = {
+      ROLE: '无权限，无法执行该操作',
+      GUARD: '不满足业务规则，请核对条件',
+      INVARIANT: '不满足业务规则，请核对条件',
+      ENSURES: '不满足业务规则，请核对条件',
+      TYPE: '输入有误，请修改',
+      TARGET: '目标不可见或不存在，请刷新'
+    };
+    const message = messages[code] || '操作失败，请重试';
+    return keepInput ? message + '。已保留当前内容' : message;
+  }
+
+  function commandById(id) {
+    return commands.find(command => command && command.id === id);
+  }
+
+  function queryAllowed(id) {
+    return queries.some(query => query && query.id === id);
+  }
+
+  function rowCommandAvailable(command, row) {
+    return !!(command && Array.isArray(command.ids) && command.ids.includes(row._id));
+  }
+
+  async function runCommand(action, options) {
+    options = options || {};
+    try {
+      await action();
+      if (options.clear) options.clear();
+      showTip('操作已完成', 'ok');
+      await load();
+    } catch (error) {
+      showTip(errorMessage(error, true), 'danger');
+    }
+  }
+
+  async function load() {
+    let caps;
+    try {
+      caps = await aisep.caps();
+    } catch (error) {
+      showTip(errorMessage(error, false), 'danger');
+      return;
+    }
+
+    commands = Array.isArray(caps.commands) ? caps.commands : [];
+    queries = Array.isArray(caps.queries) ? caps.queries : [];
+
+    const submitCommand = commandById('submit');
+    if (submitCommand) {
+      submitSection.hidden = false;
+      submitBtn.disabled = false;
+    } else {
+      submitSection.hidden = true;
+      submitBtn.disabled = true;
+    }
+
+    const rowsMap = new Map();
+    let queryError = null;
+    const queryIds = ['myRequests', 'allRequests'];
+
+    for (const queryId of queryIds) {
+      if (!queryAllowed(queryId)) continue;
+      try {
+        const result = await aisep.query(queryId, {});
+        const rows = Array.isArray(result.rows) ? result.rows : [];
+        for (const row of rows) {
+          if (!row) continue;
+          const key = String(row._id);
+          if (!rowsMap.has(key)) rowsMap.set(key, {});
+          Object.assign(rowsMap.get(key), row);
+        }
+      } catch (error) {
+        if (!queryError) queryError = error;
+      }
+    }
+
+    render(Array.from(rowsMap.values()));
+
+    if (queryError) {
+      showTip(errorMessage(queryError, false), 'danger');
+    }
+  }
+
+  function statusLabel(status) {
+    return labels[status] || status || '';
+  }
+
+  function render(rows) {
+    list.replaceChildren();
+
+    if (!rows.length) {
+      const empty = document.createElement('li');
+      empty.className = 'empty';
+      empty.textContent = '暂无采购申请';
+      list.append(empty);
+      return;
+    }
+
+    const approveCommand = commandById('approve');
+    const returnCommand = commandById('returnRequest');
+
+    for (const row of rows) {
+      const item = document.createElement('li');
+      item.dataset.aisepEntity = 'request';
+      item.dataset.aisepId = String(row._id);
+
+      const main = document.createElement('div');
+      main.className = 'item-main';
+
+      const title = document.createElement('div');
+      title.className = 'item-title';
+      title.textContent = row.itemName == null ? '' : String(row.itemName);
+      main.append(title);
+
+      const meta = document.createElement('div');
+
+      const budget = document.createElement('span');
+      budget.textContent = labels.budget + '：' + (row.budget == null ? '' : String(row.budget));
+      meta.append(budget);
+
+      const status = document.createElement('span');
+      status.className = 'tag';
+      status.textContent = statusLabel(row.status);
+      meta.append(' ', status);
+
+      main.append(meta);
+      item.append(main);
+
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+
+      if (rowCommandAvailable(approveCommand, row)) {
+        const area = document.createElement('span');
+        area.dataset.aisepCommand = 'approve';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'compact';
+        button.textContent = labels.approve;
+        button.addEventListener('click', () => {
+          runCommand(() => aisep.command('approve', { requestId: row._id }));
+        });
+        area.append(button);
+        actions.append(area);
+      }
+
+      if (rowCommandAvailable(returnCommand, row)) {
+        const area = document.createElement('span');
+        area.dataset.aisepCommand = 'returnRequest';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'compact';
+        button.textContent = labels.returnRequest;
+        button.addEventListener('click', () => {
+          runCommand(() => aisep.command('returnRequest', { requestId: row._id }));
+        });
+        area.append(button);
+        actions.append(area);
+      }
+
+      if (actions.childNodes.length) {
+        item.append(actions);
+      }
+
+      list.append(item);
+    }
+  }
+
+  submitBtn.addEventListener('click', () => {
+    const itemName = itemNameInput.value;
+    const rawBudget = budgetInput.value.trim();
+    const budget = rawBudget === ''
+      ? ''
+      : (/^-?\d+$/.test(rawBudget) ? Number(rawBudget) : rawBudget);
+
+    runCommand(
+      () => aisep.command('submit', { itemName, budget }),
+      {
+        clear: () => {
+          itemNameInput.value = '';
+          budgetInput.value = '';
+        }
+      }
+    );
+  });
+
+  load().catch(error => showTip(errorMessage(error, false), 'danger'));
+})();
+</script>
+</body>
+</html>

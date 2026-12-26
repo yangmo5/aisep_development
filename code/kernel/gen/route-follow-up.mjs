@@ -114,18 +114,27 @@ async function inspectTransition(page, prototype, contract, path, externDir) {
     reason:`${first.command} 成功后，页面实际用 ${read} 读到 _id=${id}，同一身份的 ${follow.id} 能力包含该编号，但绑定按钮仍禁用。按回读行与 cmd.ids 重算按钮，目标输入名取契约的 target.by。保留授权及拒绝条件。` };
 }
 
-export async function checkUiFollowUp(contract, html, externDir) {
+export async function checkUiFollowUp(contract, html, externDir, { browser: sharedBrowser } = {}) {
   const path = transition(contract);
   if (!path) return;
-  const executablePath = process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined);
   const prototype = prototypeHtml(html, `<script>${readFileSync(client, 'utf8')}</script>`);
-  const { chromium } = createRequire(import.meta.url)('playwright');
-  const browser = await chromium.launch({ headless:true, executablePath, timeout:3000 }).catch(() => undefined);
-  if (!browser) return;
+  let browser = sharedBrowser;
+  let ownsBrowser = false;
+  if (!browser) {
+    const executablePath = process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined);
+    const { chromium } = createRequire(import.meta.url)('playwright');
+    browser = await chromium.launch({ headless:true, executablePath, timeout:3000 }).catch(() => undefined);
+    if (!browser) return;
+    ownsBrowser = true;
+  }
+  const context = await browser.newContext({ viewport:{width:1440,height:900}, acceptDownloads:false, serviceWorkers:'block' });
   try {
-    const page = await browser.newPage({ viewport:{width:1440,height:900}, acceptDownloads:false, serviceWorkers:'block' });
+    const page = await context.newPage();
     return await inspectTransition(page, prototype, contract, path, externDir);
   } catch (error) {
     if (error.name !== 'TimeoutError') throw error;
-  } finally { await browser.close(); }
+  } finally {
+    await context.close().catch(() => {});
+    if (ownsBrowser) await browser.close();
+  }
 }

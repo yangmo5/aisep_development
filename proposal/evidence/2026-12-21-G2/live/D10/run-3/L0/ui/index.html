@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>琴房预约</title></head>
+<body>
+<header class="app"><h1 class="brand">一号琴房预约</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<h2>提交预约</h2>
+<div class="row-between">
+<div class="stack-sm"><label for="date">使用日期</label><input id="date" name="date" placeholder="2027-05-01"></div>
+<div class="stack-sm"><label for="startHour">开始整点</label><input id="startHour" name="startHour" type="number" placeholder="8"></div>
+<div class="stack-sm"><label for="endHour">结束整点</label><input id="endHour" name="endHour" type="number" placeholder="22"></div>
+<button type="button" class="primary" id="book">预约</button>
+</div>
+</section>
+<p class="notice" role="status" id="tip" data-tone="info">正在加载排期…</p>
+<h2>排期记录</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>暂无排期记录</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),tip=$('tip'),list=$('list'),empty=$('empty');
+const STATUS={booked:'已预约',cancelled:'已取消'};
+let cmds=[];
+function say(text,tone){tip.textContent=text;tip.dataset.tone=tone||'info'}
+function explain(e){
+ const rule='不满足业务规则，请核对日期与整点时段';
+ const map={ROLE:'当前身份无此操作权限',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标记录不可见或不存在，请刷新页面'};
+ return (map[e.code]||('操作失败（'+(e.code||'未知')+'），请重试'))+'。已保留输入。';
+}
+async function run(action,okMsg){
+ try{await action();say(okMsg||'已完成','ok')}catch(e){say(explain(e),'warn');return}
+ await load(true);
+}
+$('book').addEventListener('click',()=>run(async()=>{
+ await aisep.command('book',{date:$('date').value,startHour:Number($('startHour').value),endHour:Number($('endHour').value)});
+},'预约已提交'));
+async function load(quiet){
+ let caps,rows;
+ try{
+  caps=await aisep.caps();
+  if(!(caps.queries||[]).some(q=>q.id==='bookings')){list.replaceChildren();say('当前身份无法查看排期记录','warn');return}
+  rows=(await aisep.query('bookings',{})).rows||[];
+ }catch(e){say('排期加载失败（'+(e.code||'未知')+'），请刷新页面重试','danger');return}
+ cmds=caps.commands||[];
+ const bookable=cmds.some(c=>c.id==='book');
+ $('book').hidden=!bookable;
+ const cancelCmd=cmds.find(c=>c.id==='cancel');
+ list.replaceChildren();
+ empty.hidden=rows.length>0;
+ for(const r of rows){
+  const li=document.createElement('li');
+  li.dataset.aisepEntity='booking';li.dataset.aisepId=String(r._id);
+  const main=document.createElement('div');main.className='item-main';
+  const title=document.createElement('div');title.className='item-title';
+  title.textContent=r.date+' '+r.startHour+':00 – '+r.endHour+':00';
+  const tag=document.createElement('span');tag.className='tag';tag.textContent=STATUS[r.status]||r.status||'';
+  main.append(title,tag);
+  const actions=document.createElement('div');actions.className='item-actions';
+  if(r.status==='booked'&&cancelCmd&&Array.isArray(cancelCmd.ids)&&cancelCmd.ids.includes(r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='取消预约';
+   b.addEventListener('click',()=>run(()=>aisep.command('cancel',{bookingId:r._id}),'已取消该预约'));
+   actions.append(b);
+  }
+  li.append(main,actions);
+  list.append(li);
+ }
+ if(!quiet)say('已加载排期','info');
+}
+load();
+</script>
+</body></html>

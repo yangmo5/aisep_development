@@ -1,0 +1,163 @@
+这是为您定制的联合实验室大型恒温箱机时申请与计费工具的网页源码，打开后可以按角色提交申请、查看列表和审批。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>机时申请与计费</title>
+<style>
+  #submitArea input { max-width: 100%; }
+  .item-meta { opacity: .8; }
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">机时申请与计费</h1></header>
+<main class="stack">
+  <section class="stack-sm" id="submitArea" data-aisep-command="submitApplication" hidden>
+    <h2>提交申请</h2>
+    <label for="title">课题名称</label>
+    <input id="title" name="title" type="text" data-aisep-input="title">
+    <label for="hours">申请小时数</label>
+    <input id="hours" name="hours" type="number" min="1" max="10" step="1" data-aisep-input="hours">
+    <div class="row">
+      <button type="button" class="primary" id="submitBtn">提交申请</button>
+    </div>
+  </section>
+
+  <p role="status" id="tip" class="notice" data-tone="info" hidden></p>
+
+  <h2 id="listTitle">申请列表</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const list=$('list');
+const STATUS={pending:'待审核',approved:'已批准',returned:'已退回'};
+let caps={commands:[],queries:[]};
+
+function cmd(id){return (caps.commands||[]).find(c=>c.id===id);}
+function hasQ(id){return (caps.queries||[]).some(q=>q.id===id);}
+function showTip(tone,text){const t=$('tip');t.dataset.tone=tone;t.textContent=text;t.hidden=false;}
+function errMsg(code){
+  const rule='不满足业务规则，请核对申请条件';
+  const m={ROLE:'无权限执行该操作',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新页面'};
+  return m[code]||'操作失败，请重试';
+}
+async function run(action){
+  try{
+    await action();
+    showTip('ok','操作已完成');
+    await load();
+  }catch(e){
+    showTip('danger',errMsg(e.code)+'，已保留输入。');
+  }
+}
+
+$('submitBtn').addEventListener('click',()=>run(async()=>{
+  const raw=$('hours').value.trim();
+  await aisep.command('submitApplication',{title:$('title').value,hours:raw===''?'':Number(raw)});
+  $('title').value='';
+  $('hours').value='';
+}));
+
+async function load(){
+  try{
+    caps=(await aisep.caps())||{};
+  }catch(e){
+    showTip('danger','无法读取权限信息，请刷新页面重试。');
+    return;
+  }
+  $('submitArea').hidden=!cmd('submitApplication');
+
+  let rows=[];
+  let label='申请列表';
+  try{
+    if(hasQ('myApplications')){
+      const r=await aisep.query('myApplications',{});
+      rows=rows.concat(r.rows||[]);
+      label='我的申请';
+    }
+    if(hasQ('allApplications')){
+      const r=await aisep.query('allApplications',{});
+      rows=rows.concat(r.rows||[]);
+      label='全部申请';
+    }
+  }catch(e){
+    showTip('danger','加载申请列表失败，请刷新页面重试。');
+    rows=[];
+  }
+  const seen=new Map();
+  rows.forEach(r=>seen.set(r._id,r));
+  rows=[...seen.values()];
+  $('listTitle').textContent=label;
+
+  list.replaceChildren();
+  if(!rows.length){
+    const li=document.createElement('li');
+    li.className='empty';
+    li.textContent='暂无申请';
+    list.append(li);
+    return;
+  }
+
+  rows.forEach(r=>{
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='application';
+    li.dataset.aisepId=String(r._id);
+
+    const main=document.createElement('div');
+    main.className='item-main';
+    const title=document.createElement('div');
+    title.className='item-title';
+    title.textContent=r.title;
+    const meta=document.createElement('div');
+    meta.className='item-meta';
+    meta.textContent='申请小时数 '+r.hours+' 小时 · 机时费 '+r.fee+' 元';
+    const tag=document.createElement('span');
+    tag.className='tag';
+    tag.textContent=STATUS[r.status]||r.status;
+    main.append(title,meta,tag);
+
+    const acts=document.createElement('div');
+    acts.className='item-actions';
+
+    const ap=cmd('approveApplication');
+    if(ap&&Array.isArray(ap.ids)&&ap.ids.includes(r._id)){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='compact';
+      b.textContent='批准';
+      b.addEventListener('click',()=>run(()=>aisep.command('approveApplication',{applicationId:r._id})));
+      acts.append(b);
+    }
+    const rt=cmd('returnApplication');
+    if(rt&&Array.isArray(rt.ids)&&rt.ids.includes(r._id)){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='compact';
+      b.textContent='退回';
+      b.addEventListener('click',()=>run(()=>aisep.command('returnApplication',{applicationId:r._id})));
+      acts.append(b);
+    }
+
+    li.append(main,acts);
+    list.append(li);
+  });
+}
+load();
+</script>
+</body>
+</html>
+```
+### 申请与审批的完整操作流程
+
+页面围绕“提交申请”和“列表处理”两个动作展开，研究员和设备管理员的不同权限通过界面动态呈现。
+
+- **提交申请区**：只有研究员角色能看到该区域，包含课题名称和申请小时数两个输入项，同时校验必填和小时数范围。提交后会自动清空表单，并在状态提示中给出反馈。
+- **申请列表**：研究员只能看到自己的申请，设备管理员可以看到全部申请。每条记录展示课题名称、申请小时数、机时费以及当前状态标签。
+- **审批操作**：仅当设备管理员身份且申请处于待审核状态时，列表行内才会出现“批准”和“退回”按钮。点击后立即执行对应命令并刷新列表。
+- **错误反馈**：操作失败时，状态提示会显示具体原因，包括无权限、不满足业务规则、输入有误或目标不存在等，并保留用户已填写的内容。
+---
+
+**优化建议：** 页面中机时费按“小时数×150元”由接口自动计算，但小时数输入框的上下限（1到10）为静态写死，若后续业务调整，需要同步修改 `min`、`max` 属性。

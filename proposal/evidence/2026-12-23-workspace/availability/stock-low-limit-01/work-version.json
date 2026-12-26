@@ -1,0 +1,3281 @@
+{
+  "number": 1,
+  "request": null,
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": [
+      "supervisor",
+      "counter",
+      "reviewer"
+    ],
+    "entities": [
+      {
+        "id": "batch",
+        "fields": [
+          {
+            "id": "counterId",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "reviewerId",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "slot",
+        "fields": [
+          {
+            "id": "batchId",
+            "type": "ref(batch)",
+            "required": true
+          },
+          {
+            "id": "counterId",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "reviewerId",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "cellCode",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "status",
+            "type": "enum",
+            "values": [
+              "pending",
+              "counted"
+            ],
+            "required": true,
+            "default": "pending"
+          },
+          {
+            "id": "remark",
+            "type": "text",
+            "required": false
+          },
+          {
+            "id": "countedBy",
+            "type": "text",
+            "required": false
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "createBatch",
+        "sources": [
+          "s_text",
+          "s_a2"
+        ],
+        "roles": [
+          "supervisor"
+        ],
+        "input": [
+          {
+            "id": "counterId",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "reviewerId",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "guard": [
+          "and",
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "counterId"
+              ]
+            ],
+            0
+          ],
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "reviewerId"
+              ]
+            ],
+            0
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "batch",
+            "set": {
+              "counterId": [
+                "input",
+                "counterId"
+              ],
+              "reviewerId": [
+                "input",
+                "reviewerId"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "batch.counterId",
+          "batch.reviewerId"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "counterId"
+            ],
+            [
+              "input",
+              "counterId"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "reviewerId"
+            ],
+            [
+              "input",
+              "reviewerId"
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "addSlot",
+        "sources": [
+          "s_text"
+        ],
+        "roles": [
+          "supervisor"
+        ],
+        "target": {
+          "entity": "batch",
+          "by": "batchId"
+        },
+        "input": [
+          {
+            "id": "batchId",
+            "type": "ref(batch)",
+            "required": true
+          },
+          {
+            "id": "cellCode",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "guard": [
+          "and",
+          [
+            "eq",
+            [
+              "actor.id"
+            ],
+            [
+              "row",
+              "_createdBy"
+            ]
+          ],
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "cellCode"
+              ]
+            ],
+            0
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "slot",
+            "set": {
+              "batchId": [
+                "input",
+                "batchId"
+              ],
+              "counterId": [
+                "row",
+                "counterId"
+              ],
+              "reviewerId": [
+                "row",
+                "reviewerId"
+              ],
+              "cellCode": [
+                "input",
+                "cellCode"
+              ],
+              "status": "pending",
+              "remark": null,
+              "countedBy": null
+            }
+          }
+        ],
+        "modifies": [
+          "slot.batchId",
+          "slot.counterId",
+          "slot.reviewerId",
+          "slot.cellCode",
+          "slot.status",
+          "slot.remark",
+          "slot.countedBy"
+        ],
+        "ensures": [
+          [
+            "exists",
+            "slot",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "batchId"
+                ],
+                [
+                  "input",
+                  "batchId"
+                ]
+              ],
+              [
+                "eq",
+                [
+                  "row",
+                  "cellCode"
+                ],
+                [
+                  "input",
+                  "cellCode"
+                ]
+              ],
+              [
+                "eq",
+                [
+                  "row",
+                  "status"
+                ],
+                "pending"
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "markCounted",
+        "sources": [
+          "s_text",
+          "s_a1"
+        ],
+        "roles": [
+          "counter"
+        ],
+        "target": {
+          "entity": "slot",
+          "by": "slotId"
+        },
+        "input": [
+          {
+            "id": "slotId",
+            "type": "ref(slot)",
+            "required": true
+          },
+          {
+            "id": "remark",
+            "type": "text",
+            "required": false
+          }
+        ],
+        "guard": [
+          "and",
+          [
+            "eq",
+            [
+              "actor.id"
+            ],
+            [
+              "row",
+              "counterId"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "pending"
+          ]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "slot",
+            "set": {
+              "status": "counted",
+              "remark": [
+                "input",
+                "remark"
+              ],
+              "countedBy": [
+                "actor.id"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "slot.status",
+          "slot.remark",
+          "slot.countedBy"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "counted"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "countedBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "remark"
+            ],
+            [
+              "input",
+              "remark"
+            ]
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "supervisorBatches",
+        "sources": [
+          "s_text"
+        ],
+        "roles": [
+          "supervisor"
+        ],
+        "entity": "batch",
+        "where": [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        "fields": [
+          "_id",
+          "counterId",
+          "reviewerId"
+        ]
+      },
+      {
+        "id": "supervisorSlots",
+        "sources": [
+          "s_text",
+          "s_a4"
+        ],
+        "roles": [
+          "supervisor"
+        ],
+        "entity": "slot",
+        "input": [
+          {
+            "id": "batchId",
+            "type": "ref(batch)",
+            "required": true
+          }
+        ],
+        "where": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "batchId"
+            ],
+            [
+              "input",
+              "batchId"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ]
+        ],
+        "fields": [
+          "_id",
+          "batchId",
+          "cellCode",
+          "status",
+          "countedBy"
+        ]
+      },
+      {
+        "id": "counterBatches",
+        "sources": [
+          "s_text"
+        ],
+        "roles": [
+          "counter"
+        ],
+        "entity": "batch",
+        "where": [
+          "eq",
+          [
+            "row",
+            "counterId"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        "fields": [
+          "_id",
+          "counterId",
+          "reviewerId"
+        ]
+      },
+      {
+        "id": "counterSlots",
+        "sources": [
+          "s_text",
+          "s_a3"
+        ],
+        "roles": [
+          "counter"
+        ],
+        "entity": "slot",
+        "input": [
+          {
+            "id": "batchId",
+            "type": "ref(batch)",
+            "required": false
+          }
+        ],
+        "where": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "counterId"
+            ],
+            [
+              "actor.id"
+            ]
+          ],
+          [
+            "or",
+            [
+              "eq",
+              [
+                "input",
+                "batchId"
+              ],
+              null
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "batchId"
+              ],
+              [
+                "input",
+                "batchId"
+              ]
+            ]
+          ]
+        ],
+        "fields": [
+          "_id",
+          "batchId",
+          "cellCode",
+          "status",
+          "countedBy"
+        ]
+      },
+      {
+        "id": "reviewerBatches",
+        "sources": [
+          "s_text"
+        ],
+        "roles": [
+          "reviewer"
+        ],
+        "entity": "batch",
+        "where": true,
+        "fields": [
+          "_id",
+          "counterId",
+          "reviewerId"
+        ]
+      },
+      {
+        "id": "reviewerSlots",
+        "sources": [
+          "s_text",
+          "s_a3"
+        ],
+        "roles": [
+          "reviewer"
+        ],
+        "entity": "slot",
+        "where": true,
+        "fields": [
+          "_id",
+          "batchId",
+          "cellCode",
+          "status",
+          "countedBy"
+        ]
+      },
+      {
+        "id": "reviewerRemarks",
+        "sources": [
+          "s_text",
+          "s_a3"
+        ],
+        "roles": [
+          "reviewer"
+        ],
+        "entity": "slot",
+        "where": [
+          "eq",
+          [
+            "row",
+            "reviewerId"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        "fields": [
+          "_id",
+          "batchId",
+          "cellCode",
+          "remark",
+          "status"
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "batchAssignmentsPresent",
+        "sources": [
+          "s_text",
+          "s_a2"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "batch",
+            [
+              "or",
+              [
+                "eq",
+                [
+                  "len",
+                  [
+                    "row",
+                    "counterId"
+                  ]
+                ],
+                0
+              ],
+              [
+                "eq",
+                [
+                  "len",
+                  [
+                    "row",
+                    "reviewerId"
+                  ]
+                ],
+                0
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "pendingSlotHasNoRemark",
+        "sources": [
+          "s_a1"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "slot",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "status"
+                ],
+                "pending"
+              ],
+              [
+                "ne",
+                [
+                  "row",
+                  "remark"
+                ],
+                null
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "countedSlotHasCounter",
+        "sources": [
+          "s_text"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "slot",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "status"
+                ],
+                "counted"
+              ],
+              [
+                "eq",
+                [
+                  "row",
+                  "countedBy"
+                ],
+                null
+              ]
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "emptyFlow",
+        "sources": [
+          "s_text",
+          "s_a1",
+          "s_a2",
+          "s_a3",
+          "s_a4"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ]
+            },
+            "command": "createBatch",
+            "input": {
+              "counterId": "c1",
+              "reviewerId": "r1"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ]
+            },
+            "command": "addSlot",
+            "input": {
+              "batchId": 1,
+              "cellCode": "A-01"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ]
+            },
+            "query": "supervisorSlots",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "pending",
+                  "countedBy": null
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "c1",
+              "roles": [
+                "counter"
+              ]
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "counterId": "c1",
+                  "reviewerId": "r1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "c1",
+              "roles": [
+                "counter"
+              ]
+            },
+            "query": "counterSlots",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "pending",
+                  "countedBy": null
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "c1",
+              "roles": [
+                "counter"
+              ]
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 1,
+              "remark": "封条完好"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "c1",
+              "roles": [
+                "counter"
+              ]
+            },
+            "query": "counterSlots",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "counted",
+                  "countedBy": "c1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "c1",
+              "roles": [
+                "counter"
+              ]
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 1,
+              "remark": "重盘"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "markCounted"
+            }
+          },
+          {
+            "actor": {
+              "id": "c1",
+              "roles": [
+                "counter"
+              ]
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "reviewerRemarks"
+            }
+          },
+          {
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ]
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "reviewerRemarks"
+            }
+          },
+          {
+            "actor": {
+              "id": "r1",
+              "roles": [
+                "reviewer"
+              ]
+            },
+            "query": "reviewerSlots",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "counted",
+                  "countedBy": "c1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "r1",
+              "roles": [
+                "reviewer"
+              ]
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "remark": "封条完好",
+                  "status": "counted"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "r2",
+              "roles": [
+                "reviewer"
+              ]
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ]
+            },
+            "query": "supervisorSlots",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "counted",
+                  "countedBy": "c1"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "counterIsolation",
+        "sources": [
+          "s_text"
+        ],
+        "initial": {
+          "batch": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2024-01-01T00:00:00Z",
+              "_createdBy": "sup1",
+              "counterId": "c1",
+              "reviewerId": "r1"
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2024-01-01T00:00:00Z",
+              "_createdBy": "sup1",
+              "counterId": "c2",
+              "reviewerId": "r2"
+            }
+          ],
+          "slot": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2024-01-01T00:00:00Z",
+              "_createdBy": "sup1",
+              "batchId": 1,
+              "counterId": "c1",
+              "reviewerId": "r1",
+              "cellCode": "A",
+              "status": "pending",
+              "remark": null,
+              "countedBy": null
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2024-01-01T00:00:00Z",
+              "_createdBy": "sup1",
+              "batchId": 2,
+              "counterId": "c2",
+              "reviewerId": "r2",
+              "cellCode": "B",
+              "status": "pending",
+              "remark": null,
+              "countedBy": null
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {
+              "id": "c1",
+              "roles": [
+                "counter"
+              ]
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "counterId": "c1",
+                  "reviewerId": "r1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "c1",
+              "roles": [
+                "counter"
+              ]
+            },
+            "query": "counterSlots",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A",
+                  "status": "pending",
+                  "countedBy": null
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "c1",
+              "roles": [
+                "counter"
+              ]
+            },
+            "query": "counterSlots",
+            "input": {
+              "batchId": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "c1",
+              "roles": [
+                "counter"
+              ]
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 2
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "markCounted"
+            }
+          },
+          {
+            "actor": {
+              "id": "c2",
+              "roles": [
+                "counter"
+              ]
+            },
+            "query": "counterSlots",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "batchId": 2,
+                  "cellCode": "B",
+                  "status": "pending",
+                  "countedBy": null
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "roleAndType",
+        "sources": [
+          "s_text"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "c1",
+              "roles": [
+                "counter"
+              ]
+            },
+            "command": "createBatch",
+            "input": {
+              "counterId": "c1",
+              "reviewerId": "r1"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "createBatch"
+            }
+          },
+          {
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ]
+            },
+            "command": "createBatch",
+            "input": {
+              "counterId": 123,
+              "reviewerId": "r1"
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "createBatch"
+            }
+          },
+          {
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ]
+            },
+            "command": "createBatch",
+            "input": {
+              "counterId": "",
+              "reviewerId": "r1"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "createBatch"
+            }
+          },
+          {
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ]
+            },
+            "command": "createBatch",
+            "input": {
+              "counterId": "c1",
+              "reviewerId": "r1"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "sup2",
+              "roles": [
+                "supervisor"
+              ]
+            },
+            "command": "addSlot",
+            "input": {
+              "batchId": 1,
+              "cellCode": "A"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "addSlot"
+            }
+          },
+          {
+            "actor": {
+              "id": "r1",
+              "roles": [
+                "reviewer"
+              ]
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "markCounted"
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s_text",
+        "text": "库房要给几批样品逐格盘点。主管创建批次时指定盘点员和复核人，再加货格。盘点员只看和操作分给自己的批次，在所选批次给单个货格标为已盘点，可以附备注。已盘点的格子仍显示，不能重复盘点。复核人能看批次和货格，但只有该批指定的复核人能读备注；另一个同角色复核人看不到那条备注。用账户编号指定人，名字可以一样。"
+      },
+      {
+        "id": "s_a1",
+        "text": "备注只在首次标记时填写，之后不能修改。"
+      },
+      {
+        "id": "s_a2",
+        "text": "每批各指定一名盘点员和一名复核人。"
+      },
+      {
+        "id": "s_a3",
+        "text": "盘点员提交后不能回读备注，只有该批指定复核人可读。"
+      },
+      {
+        "id": "s_a4",
+        "text": "主管不能读备注。"
+      }
+    ]
+  },
+  "extern": {},
+  "html": "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>货格盘点</title>\n<style>\n*{box-sizing:border-box}\nbody{margin:0;background:#f2efe8;color:#1c2024;font:15px/1.55 system-ui,-apple-system,\"Segoe UI\",\"PingFang SC\",\"Microsoft YaHei\",sans-serif}\n.wrap{max-width:940px;margin:0 auto;padding:24px 18px 64px}\n.head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:2px solid #1c2024;padding-bottom:10px;margin-bottom:18px}\n.head h1{font-size:22px;margin:0;letter-spacing:.5px}\n.head .role{font-size:13px;color:#6b7280;margin:0}\n.panel{margin-bottom:22px}\n.panel h2{font-size:12px;letter-spacing:.1em;color:#6b7280;margin:0 0 8px;font-weight:700}\n.empty{color:#6b7280;font-size:14px;margin:4px 0}\n.entry-grid{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}\n.field{display:flex;flex-direction:column;gap:4px;flex:1 1 150px;min-width:120px}\n.field span{font-size:12px;color:#6b7280}\n.field input{font:inherit;padding:8px 10px;border:1px solid #b9b4a8;border-radius:6px;background:#fff;color:#1c2024;width:100%}\n.field input:focus{outline:none;border-color:#1f5d4d;box-shadow:0 0 0 3px rgba(31,93,77,.18)}\nbutton{font:inherit;cursor:pointer}\n.entry-grid button,.mark button{padding:9px 16px;border-radius:6px;border:1px solid #1f5d4d;background:#1f5d4d;color:#fff;font-weight:600;white-space:nowrap}\nbutton:focus-visible{outline:2px solid #1f5d4d;outline-offset:2px}\n.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}\n.list button.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;text-align:left;padding:10px 12px;border:1px solid #d9d5cc;border-radius:8px;background:#fff;color:#1c2024}\n.list button.row:hover{border-color:#1f5d4d}\n.list button.row.sel{border-color:#1f5d4d;box-shadow:inset 0 0 0 1px #1f5d4d;background:#f3f8f6}\n.acct{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:#efece4;padding:1px 6px;border-radius:4px;word-break:break-all}\n.mut{font-size:12px;color:#6b7280}\n.slots{display:flex;flex-direction:column;gap:8px}\n.slot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid #d9d5cc;border-radius:8px;background:#fff}\n.slot.flash{animation:fl 1.1s ease}\n@keyframes fl{0%{background:#dcefe8}100%{background:#fff}}\n.cellcode{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;font-size:15px;min-width:58px;word-break:break-all}\n.tag{font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid transparent;font-weight:600;white-space:nowrap}\n.tag[data-tone=\"ok\"]{background:#dcefe8;color:#145c48;border-color:#a8d5c6}\n.tag[data-tone=\"warn\"]{background:#fdf0d6;color:#8a5a00;border-color:#f0d28f}\n.tag[data-tone=\"info\"]{background:#e4ecfb;color:#1b4a9c;border-color:#b9cdf2}\n.mark{display:flex;align-items:flex-end;gap:8px;flex:1 1 100%;border-top:1px dashed #e0dcd1;padding-top:8px;margin-top:2px}\n.mark .field{flex:1 1 160px}\n.remark{flex:1 1 100%;font-size:14px;color:#1c2024;border-top:1px dashed #e0dcd1;padding-top:6px;word-break:break-word}\n.notice{margin:8px 0 0;font-size:13px;padding:8px 10px;border-radius:6px;border:1px solid}\n.notice[data-tone=\"danger\"]{background:#fbe9e7;color:#9c2a1c;border-color:#f0b6ad}\n.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}\n@media (max-width:520px){.wrap{padding:16px 12px 48px}.entry-grid .field{flex:1 1 100%}.mark{flex-direction:column;align-items:stretch}}\n</style>\n</head>\n<body>\n<main class=\"wrap\" id=\"app\"><p class=\"empty\">加载中…</p></main>\n<div id=\"live\" class=\"sr\" aria-live=\"polite\"></div>\n<script>\n(function(){\n  const app = document.getElementById('app');\n  const state = { loading:true, role:null, cmd:{}, qmap:{}, batches:[], slots:[], remarks:[], selectedBatch:null, draft:{}, error:null, flashId:null, focusSel:null };\n  const esc = s => String(s==null?'':s).replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));\n  const STATUS = { pending:'未盘点', counted:'已盘点' };\n\n  function live(msg){\n    const el = document.getElementById('live');\n    el.textContent = '';\n    requestAnimationFrame(()=>{ el.textContent = msg; });\n  }\n  function errBox(key){\n    if(!state.error || state.error.key !== key) return '';\n    return '<p class=\"notice\" data-tone=\"danger\">'+esc(state.error.msg)+'</p>';\n  }\n  function header(role){\n    return '<header class=\"head\"><h1>货格盘点</h1><p class=\"role\">'+esc(role)+'</p></header>';\n  }\n  function restoreDraft(){\n    app.querySelectorAll('[data-key]').forEach(el=>{\n      const v = state.draft[el.dataset.key];\n      if(v !== undefined) el.value = v;\n    });\n  }\n  function batchRow(b){\n    const sel = b._id === state.selectedBatch;\n    return '<li><button type=\"button\" class=\"row'+(sel?' sel':'')+'\" data-batch-id=\"'+esc(b._id)+'\" data-aisep-entity=\"batch\" data-aisep-id=\"'+esc(b._id)+'\">'\n      + '<span class=\"acct\" data-aisep-field=\"counterId\">'+esc(b.counterId)+'</span><span class=\"mut\">盘点员</span>'\n      + '<span class=\"acct\" data-aisep-field=\"reviewerId\">'+esc(b.reviewerId)+'</span><span class=\"mut\">复核人</span>'\n      + (sel?'<span class=\"tag\" data-tone=\"info\">当前</span>':'')\n      + '</button></li>';\n  }\n  function slotRow(slot, withMark){\n    const st = slot.status === 'counted' ? 'counted' : 'pending';\n    const tone = st === 'counted' ? 'ok' : 'warn';\n    let h = '<div class=\"slot'+(state.flashId === slot._id ? ' flash' : '')+'\" data-aisep-entity=\"slot\" data-aisep-id=\"'+esc(slot._id)+'\">'\n      + '<span class=\"cellcode\" data-aisep-field=\"cellCode\">'+esc(slot.cellCode)+'</span>'\n      + '<span class=\"tag\" data-tone=\"'+tone+'\" data-aisep-field=\"status\">'+STATUS[st]+'</span>';\n    if(withMark){\n      const mc = state.cmd.markCounted;\n      const can = mc && mc.available !== false && Array.isArray(mc.ids) && mc.ids.includes(slot._id) && st === 'pending';\n      if(can){\n        const key = 'mc.' + slot._id;\n        h += '<div class=\"mark\" data-aisep-command=\"markCounted\">'\n          + '<input type=\"hidden\" data-aisep-input=\"slotId\" name=\"slotId\" value=\"'+esc(slot._id)+'\">'\n          + '<label class=\"field\"><span>备注</span><input type=\"text\" autocomplete=\"off\" data-aisep-input=\"remark\" name=\"remark\" data-key=\"'+esc(key)+'\"></label>'\n          + '<button type=\"button\" data-run=\"markCounted\">标记已盘点</button>'\n          + '</div>' + errBox('markCounted:' + slot._id);\n      }\n    }\n    h += '</div>';\n    return h;\n  }\n\n  function vSupervisor(){\n    let h = header('主管');\n    const c = state.cmd.createBatch;\n    if(c && c.available !== false){\n      h += '<section class=\"panel\"><h2>创建批次</h2>'\n        + '<div class=\"entry-grid\" data-aisep-command=\"createBatch\">'\n        + '<label class=\"field\"><span>盘点员账户编号</span><input type=\"text\" autocomplete=\"off\" data-aisep-input=\"counterId\" name=\"counterId\" data-key=\"cb.counterId\"></label>'\n        + '<label class=\"field\"><span>复核人账户编号</span><input type=\"text\" autocomplete=\"off\" data-aisep-input=\"reviewerId\" name=\"reviewerId\" data-key=\"cb.reviewerId\"></label>'\n        + '<button type=\"button\" data-run=\"createBatch\">创建批次</button>'\n        + '</div>' + errBox('createBatch') + '</section>';\n    }\n    h += '<section class=\"panel\"><h2>我的批次</h2>';\n    h += state.batches.length ? '<ul class=\"list\">'+state.batches.map(batchRow).join('')+'</ul>' : '<p class=\"empty\">还没有批次，先创建一个。</p>';\n    h += '</section>';\n    if(state.selectedBatch){\n      h += '<section class=\"panel\"><h2>货格</h2>';\n      const add = state.cmd.addSlot;\n      const canAdd = add && add.available !== false && Array.isArray(add.ids) && add.ids.includes(state.selectedBatch);\n      if(canAdd){\n        h += '<div class=\"entry-grid\" data-aisep-command=\"addSlot\">'\n          + '<input type=\"hidden\" data-aisep-input=\"batchId\" name=\"batchId\" value=\"'+esc(state.selectedBatch)+'\">'\n          + '<label class=\"field\"><span>货格编号</span><input type=\"text\" autocomplete=\"off\" data-aisep-input=\"cellCode\" name=\"cellCode\" data-key=\"add.cellCode\"></label>'\n          + '<button type=\"button\" data-run=\"addSlot\">添加货格</button>'\n          + '</div>' + errBox('addSlot');\n      }\n      h += state.slots.length ? '<div class=\"slots\">'+state.slots.map(s=>slotRow(s,false)).join('')+'</div>' : '<p class=\"empty\">该批次还没有货格。</p>';\n      h += '</section>';\n    }\n    return h;\n  }\n\n  function vCounter(){\n    let h = header('盘点员');\n    h += '<section class=\"panel\"><h2>分配的批次</h2>';\n    h += state.batches.length ? '<ul class=\"list\">'+state.batches.map(batchRow).join('')+'</ul>' : '<p class=\"empty\">还没有分配给你的批次。</p>';\n    h += '</section>';\n    if(state.selectedBatch){\n      h += '<section class=\"panel\"><h2>货格</h2>';\n      h += state.slots.length ? '<div class=\"slots\">'+state.slots.map(s=>slotRow(s,true)).join('')+'</div>' : '<p class=\"empty\">该批次还没有货格。</p>';\n      h += '</section>';\n    }\n    return h;\n  }\n\n  function vReviewer(){\n    let h = header('复核人');\n    h += '<section class=\"panel\"><h2>批次</h2>';\n    h += state.batches.length ? '<ul class=\"list\">'+state.batches.map(batchRow).join('')+'</ul>' : '<p class=\"empty\">还没有批次。</p>';\n    h += '</section>';\n    if(state.selectedBatch){\n      const slots = state.slots.filter(s=>s.batchId === state.selectedBatch);\n      h += '<section class=\"panel\"><h2>货格</h2>';\n      h += slots.length ? '<div class=\"slots\">'+slots.map(s=>slotRow(s,false)).join('')+'</div>' : '<p class=\"empty\">该批次还没有货格。</p>';\n      h += '</section>';\n      const rem = state.remarks.filter(r=>r.batchId === state.selectedBatch);\n      h += '<section class=\"panel\"><h2>备注</h2>';\n      if(!rem.length){\n        h += '<p class=\"empty\" data-aisep-rule>当前批次没有可读备注。</p>';\n      } else {\n        h += '<div class=\"slots\">'+rem.map(r=>'<div class=\"slot\" data-aisep-entity=\"slot\" data-aisep-id=\"'+esc(r._id)+'\">'\n          + '<span class=\"cellcode\" data-aisep-field=\"cellCode\">'+esc(r.cellCode)+'</span>'\n          + '<span class=\"tag\" data-tone=\"'+(r.status==='counted'?'ok':'warn')+'\" data-aisep-field=\"status\">'+STATUS[r.status==='counted'?'counted':'pending']+'</span>'\n          + '<span class=\"remark\" data-aisep-field=\"remark\">'+esc(r.remark ? r.remark : '（无备注）')+'</span>'\n          + '</div>').join('')+'</div>';\n      }\n      h += '</section>';\n    }\n    return h;\n  }\n\n  function render(){\n    if(state.loading){ app.innerHTML = '<p class=\"empty\">加载中…</p>'; return; }\n    let h;\n    if(state.role === 'supervisor') h = vSupervisor();\n    else if(state.role === 'counter') h = vCounter();\n    else if(state.role === 'reviewer') h = vReviewer();\n    else h = '<p class=\"empty\">当前账号没有可用的盘点视图。</p>';\n    app.innerHTML = h;\n    restoreDraft();\n    if(state.focusSel){\n      const sel = state.focusSel; state.focusSel = null;\n      const el = app.querySelector(sel);\n      if(el) el.focus();\n    }\n  }\n\n  async function safeQuery(id, input){\n    if(!state.qmap[id]) return null;\n    try{ const r = await aisep.query(id, input || {}); return r.rows || []; }catch(e){ return null; }\n  }\n\n  async function loadSlots(){\n    state.slots = [];\n    state.remarks = [];\n    if(state.role === 'supervisor'){\n      if(state.selectedBatch) state.slots = (await safeQuery('supervisorSlots', { batchId: state.selectedBatch })) || [];\n    } else if(state.role === 'counter'){\n      state.slots = (await safeQuery('counterSlots', { batchId: state.selectedBatch || null })) || [];\n    } else {\n      state.slots = (await safeQuery('reviewerSlots', {})) || [];\n      state.remarks = (await safeQuery('reviewerRemarks', {})) || [];\n    }\n  }\n\n  async function load(){\n    const qId = state.role === 'supervisor' ? 'supervisorBatches' : state.role === 'counter' ? 'counterBatches' : 'reviewerBatches';\n    const rows = await safeQuery(qId, {});\n    state.batches = rows || [];\n    if(!state.selectedBatch || !state.batches.some(b=>b._id === state.selectedBatch)){\n      state.selectedBatch = state.batches.length ? state.batches[0]._id : null;\n    }\n    await loadSlots();\n  }\n\n  async function refresh(){\n    state.caps = await aisep.caps();\n    state.cmd = {}; state.caps.commands.forEach(c=>{ state.cmd[c.id] = c; });\n    state.qmap = {}; state.caps.queries.forEach(q=>{ state.qmap[q.id] = q; });\n    await load();\n  }\n\n  async function selectBatch(id){\n    if(state.selectedBatch === id) return;\n    state.selectedBatch = id;\n    state.error = null;\n    state.flashId = null;\n    await loadSlots();\n    state.focusSel = '[data-batch-id=\"' + String(id).replace(/\"/g, '\\\\\"') + '\"]';\n    render();\n  }\n\n  async function runCmd(cmdId, region, btn){\n    const cmd = state.cmd[cmdId];\n    if(!cmd || cmd.available === false){ live('该操作当前不可用'); return; }\n    if(btn.disabled) return;\n    const input = {};\n    region.querySelectorAll('[data-aisep-input]').forEach(el=>{ input[el.dataset.aisepInput] = el.value; });\n\n    if(cmdId === 'createBatch'){\n      input.counterId = (input.counterId || '').trim();\n      input.reviewerId = (input.reviewerId || '').trim();\n      if(!input.counterId || !input.reviewerId){\n        state.error = { key:'createBatch', msg:'请填写盘点员账户编号和复核人账户编号。' };\n        render(); return;\n      }\n    }\n    if(cmdId === 'addSlot'){\n      input.cellCode = (input.cellCode || '').trim();\n      if(!input.cellCode){\n        state.error = { key:'addSlot', msg:'请填写货格编号。' };\n        render(); return;\n      }\n    }\n    if(cmdId === 'markCounted'){\n      const r = (input.remark || '').trim();\n      input.remark = r ? r : null;\n    }\n\n    btn.disabled = true;\n    state.error = null;\n    try{\n      await aisep.command(cmdId, input);\n      if(cmdId === 'createBatch'){ delete state.draft['cb.counterId']; delete state.draft['cb.reviewerId']; }\n      if(cmdId === 'addSlot'){ delete state.draft['add.cellCode']; }\n      if(cmdId === 'markCounted'){ delete state.draft['mc.' + input.slotId]; state.flashId = input.slotId; }\n      await refresh();\n      if(cmdId === 'createBatch') state.focusSel = '[data-aisep-command=\"createBatch\"] [data-aisep-input=\"counterId\"]';\n      if(cmdId === 'addSlot') state.focusSel = '[data-aisep-command=\"addSlot\"] [data-aisep-input=\"cellCode\"]';\n      render();\n      live('已保存');\n    }catch(err){\n      const code = err && err.code;\n      let msg = '操作未完成，请稍后重试。';\n      if(code === 'ROLE') msg = '当前账号没有该操作权限。';\n      else if(code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') msg = '不符合业务规则，未保存。请检查后重试。';\n      else if(code === 'TYPE') msg = '输入有误，请检查填写内容。';\n      else if(code === 'TARGET') msg = '目标不可见或不存在，请刷新后重试。';\n      const key = cmdId === 'markCounted' ? 'markCounted:' + input.slotId : cmdId;\n      state.error = { key:key, msg:msg };\n      render();\n      live(msg);\n    }\n  }\n\n  app.addEventListener('click', e=>{\n    const bb = e.target.closest('[data-batch-id]');\n    if(bb){ selectBatch(bb.dataset.batchId); return; }\n    const rb = e.target.closest('[data-run]');\n    if(rb){\n      const region = rb.closest('[data-aisep-command]');\n      if(region) runCmd(rb.dataset.run, region, rb);\n    }\n  });\n  app.addEventListener('input', e=>{\n    const el = e.target.closest('[data-key]');\n    if(el) state.draft[el.dataset.key] = el.value;\n  });\n\n  (async function init(){\n    try{ state.caps = await aisep.caps(); }\n    catch(e){ state.loading = false; state.role = null; render(); return; }\n    state.cmd = {}; state.caps.commands.forEach(c=>{ state.cmd[c.id] = c; });\n    state.qmap = {}; state.caps.queries.forEach(q=>{ state.qmap[q.id] = q; });\n    if(state.qmap.supervisorBatches) state.role = 'supervisor';\n    else if(state.qmap.counterBatches) state.role = 'counter';\n    else if(state.qmap.reviewerBatches) state.role = 'reviewer';\n    else state.role = null;\n    if(state.role) await load();\n    state.loading = false;\n    render();\n  })();\n})();\n</script>\n</body>\n</html>",
+  "verification": {
+    "sources": [
+      {
+        "id": "s1",
+        "text": "库房要给几批样品逐格盘点。主管创建批次时指定盘点员和复核人，再加货格。盘点员只看和操作分给自己的批次，在所选批次给单个货格标为已盘点，可以附备注。已盘点的格子仍显示，不能重复盘点。复核人能看批次和货格，但只有该批指定的复核人能读备注；另一个同角色复核人看不到那条备注。用账户编号指定人，名字可以一样。"
+      },
+      {
+        "id": "s2",
+        "text": "货格首次标为已盘点后，盘点员还能补填或修改备注吗？"
+      },
+      {
+        "id": "s3",
+        "text": "备注只在首次标记时填写，之后不能修改。"
+      },
+      {
+        "id": "s4",
+        "text": "每个盘点批次可以指定几名盘点员和几名复核人？"
+      },
+      {
+        "id": "s5",
+        "text": "每批各指定一名盘点员和一名复核人。"
+      },
+      {
+        "id": "s6",
+        "text": "盘点员提交备注后，还能回读自己填写的备注吗？"
+      },
+      {
+        "id": "s7",
+        "text": "盘点员提交后不能回读备注，只有该批指定复核人可读。"
+      },
+      {
+        "id": "s8",
+        "text": "主管可以读取自己创建的盘点批次中的备注吗？"
+      },
+      {
+        "id": "s9",
+        "text": "主管不能读备注。"
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "core_count_and_remark",
+        "sources": [
+          "s1",
+          "s3",
+          "s5",
+          "s7",
+          "s9"
+        ],
+        "steps": [
+          {
+            "command": "createBatch",
+            "input": {
+              "counterId": "cnt1",
+              "reviewerId": "rev1"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "query": "supervisorBatches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "counterId": "cnt1",
+                  "reviewerId": "rev1"
+                }
+              ]
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "command": "addSlot",
+            "input": {
+              "batchId": 1,
+              "cellCode": "A-01"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "command": "addSlot",
+            "input": {
+              "batchId": 1,
+              "cellCode": "A-02"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "query": "supervisorSlots",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "pending",
+                  "countedBy": null
+                },
+                {
+                  "_id": 2,
+                  "batchId": 1,
+                  "cellCode": "A-02",
+                  "status": "pending",
+                  "countedBy": null
+                }
+              ]
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "counterId": "cnt1",
+                  "reviewerId": "rev1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterSlots",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "pending",
+                  "countedBy": null
+                },
+                {
+                  "_id": 2,
+                  "batchId": 1,
+                  "cellCode": "A-02",
+                  "status": "pending",
+                  "countedBy": null
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt2",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt2",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            },
+            "id": 1
+          },
+          {
+            "actor": {
+              "id": "cnt2",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterSlots",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt2",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterSlots",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            },
+            "id": 1
+          },
+          {
+            "actor": {
+              "id": "cnt2",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterSlots",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            },
+            "id": 2
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 1,
+              "remark": "封签完好"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterSlots",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "counted",
+                  "countedBy": "cnt1"
+                },
+                {
+                  "_id": 2,
+                  "batchId": 1,
+                  "cellCode": "A-02",
+                  "status": "pending",
+                  "countedBy": null
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt2",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 2,
+              "remark": "越权代盘"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "markCounted"
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterSlots",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "counted",
+                  "countedBy": "cnt1"
+                },
+                {
+                  "_id": 2,
+                  "batchId": 1,
+                  "cellCode": "A-02",
+                  "status": "pending",
+                  "countedBy": null
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 2
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterSlots",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "counted",
+                  "countedBy": "cnt1"
+                },
+                {
+                  "_id": 2,
+                  "batchId": 1,
+                  "cellCode": "A-02",
+                  "status": "counted",
+                  "countedBy": "cnt1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "markCounted"
+            }
+          },
+          {
+            "actor": {
+              "id": "rev1",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "remark": "封签完好",
+                  "status": "counted"
+                },
+                {
+                  "_id": 2,
+                  "batchId": 1,
+                  "cellCode": "A-02",
+                  "remark": null,
+                  "status": "counted"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 1,
+              "remark": "改为破损"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "markCounted"
+            }
+          },
+          {
+            "actor": {
+              "id": "rev1",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "remark": "封签完好",
+                  "status": "counted"
+                },
+                {
+                  "_id": 2,
+                  "batchId": 1,
+                  "cellCode": "A-02",
+                  "remark": null,
+                  "status": "counted"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 2,
+              "remark": "事后补填"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "markCounted"
+            }
+          },
+          {
+            "actor": {
+              "id": "rev1",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "remark": "封签完好",
+                  "status": "counted"
+                },
+                {
+                  "_id": 2,
+                  "batchId": 1,
+                  "cellCode": "A-02",
+                  "remark": null,
+                  "status": "counted"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "rev1",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerBatches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "counterId": "cnt1",
+                  "reviewerId": "rev1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "rev1",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerSlots",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "counted",
+                  "countedBy": "cnt1"
+                },
+                {
+                  "_id": 2,
+                  "batchId": 1,
+                  "cellCode": "A-02",
+                  "status": "counted",
+                  "countedBy": "cnt1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "reviewerRemarks"
+            }
+          },
+          {
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "reviewerRemarks"
+            }
+          }
+        ]
+      },
+      {
+        "id": "batch_assignment_scope",
+        "sources": [
+          "s1",
+          "s5",
+          "s7"
+        ],
+        "steps": [
+          {
+            "command": "createBatch",
+            "input": {
+              "counterId": "cnt1",
+              "reviewerId": "rev1"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "command": "createBatch",
+            "input": {
+              "counterId": "cnt2",
+              "reviewerId": "rev2"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "command": "addSlot",
+            "input": {
+              "batchId": 1,
+              "cellCode": "A-01"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "command": "addSlot",
+            "input": {
+              "batchId": 2,
+              "cellCode": "B-01"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "counterId": "cnt1",
+                  "reviewerId": "rev1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "counterId": "cnt1",
+                  "reviewerId": "rev1"
+                }
+              ]
+            },
+            "id": 1
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            },
+            "id": 2
+          },
+          {
+            "actor": {
+              "id": "cnt2",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "counterId": "cnt2",
+                  "reviewerId": "rev2"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt2",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "counterId": "cnt2",
+                  "reviewerId": "rev2"
+                }
+              ]
+            },
+            "id": 2
+          },
+          {
+            "actor": {
+              "id": "cnt2",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            },
+            "id": 1
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterSlots",
+            "input": {
+              "batchId": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterSlots",
+            "input": {
+              "batchId": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": []
+            },
+            "id": 2
+          },
+          {
+            "actor": {
+              "id": "cnt2",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterSlots",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt2",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterSlots",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": []
+            },
+            "id": 1
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 2,
+              "remark": "跨批操作"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "markCounted"
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt2",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterSlots",
+            "input": {
+              "batchId": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "batchId": 2,
+                  "cellCode": "B-01",
+                  "status": "pending",
+                  "countedBy": null
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 1,
+              "remark": "一批备注"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt2",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 2,
+              "remark": "二批备注"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "rev1",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerBatches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "counterId": "cnt1",
+                  "reviewerId": "rev1"
+                },
+                {
+                  "_id": 2,
+                  "counterId": "cnt2",
+                  "reviewerId": "rev2"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "rev1",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerSlots",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "counted",
+                  "countedBy": "cnt1"
+                },
+                {
+                  "_id": 2,
+                  "batchId": 2,
+                  "cellCode": "B-01",
+                  "status": "counted",
+                  "countedBy": "cnt2"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "rev1",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "remark": "一批备注",
+                  "status": "counted"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "rev1",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "remark": "一批备注",
+                  "status": "counted"
+                }
+              ]
+            },
+            "id": 1
+          },
+          {
+            "actor": {
+              "id": "rev1",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            },
+            "id": 2
+          },
+          {
+            "actor": {
+              "id": "rev2",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerBatches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "counterId": "cnt1",
+                  "reviewerId": "rev1"
+                },
+                {
+                  "_id": 2,
+                  "counterId": "cnt2",
+                  "reviewerId": "rev2"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "rev2",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerSlots",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "counted",
+                  "countedBy": "cnt1"
+                },
+                {
+                  "_id": 2,
+                  "batchId": 2,
+                  "cellCode": "B-01",
+                  "status": "counted",
+                  "countedBy": "cnt2"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "rev2",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "batchId": 2,
+                  "cellCode": "B-01",
+                  "remark": "二批备注",
+                  "status": "counted"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "rev2",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "batchId": 2,
+                  "cellCode": "B-01",
+                  "remark": "二批备注",
+                  "status": "counted"
+                }
+              ]
+            },
+            "id": 2
+          },
+          {
+            "actor": {
+              "id": "rev2",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "reviewerRemarks",
+            "expect": {
+              "status": "ok",
+              "rows": []
+            },
+            "id": 1
+          }
+        ]
+      },
+      {
+        "id": "validation_and_role_boundaries",
+        "sources": [
+          "s1",
+          "s5"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "createBatch",
+            "input": {
+              "counterId": "cnt1",
+              "reviewerId": "rev1"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "createBatch"
+            }
+          },
+          {
+            "command": "createBatch",
+            "input": {
+              "counterId": "cnt1"
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "createBatch"
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "command": "createBatch",
+            "input": {
+              "reviewerId": "rev1"
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "createBatch"
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "command": "createBatch",
+            "input": {
+              "counterId": "cnt1",
+              "reviewerId": "rev1"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "query": "supervisorBatches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "counterId": "cnt1",
+                  "reviewerId": "rev1"
+                }
+              ]
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "command": "addSlot",
+            "input": {
+              "batchId": 1,
+              "cellCode": "A-01"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "actor": {
+              "id": "rev1",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "addSlot",
+            "input": {
+              "batchId": 1,
+              "cellCode": "A-02"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "addSlot"
+            }
+          },
+          {
+            "command": "addSlot",
+            "input": {
+              "batchId": 999,
+              "cellCode": "X-01"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "addSlot"
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "command": "addSlot",
+            "input": {
+              "batchId": 1
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "addSlot"
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "command": "addSlot",
+            "input": {
+              "cellCode": "X-02"
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "addSlot"
+            },
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            }
+          },
+          {
+            "actor": {
+              "id": "rev1",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 1,
+              "remark": "越权复核"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "markCounted"
+            }
+          },
+          {
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "markCounted"
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "command": "markCounted",
+            "input": {
+              "slotId": 999
+            },
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "markCounted"
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "counterId": "cnt1",
+                  "reviewerId": "rev1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterSlots",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "batchId": 1,
+                  "cellCode": "A-01",
+                  "status": "pending",
+                  "countedBy": null
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "cnt1",
+              "roles": [
+                "counter"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "supervisorBatches",
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "supervisorBatches"
+            }
+          },
+          {
+            "actor": {
+              "id": "sup1",
+              "roles": [
+                "supervisor"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "counterBatches"
+            }
+          },
+          {
+            "actor": {
+              "id": "rev1",
+              "roles": [
+                "reviewer"
+              ],
+              "attrs": {
+                "displayName": "同名"
+              }
+            },
+            "query": "counterBatches",
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "counterBatches"
+            }
+          }
+        ]
+      }
+    ],
+    "now": "2026-01-01T00:00:00.000Z",
+    "aligned": true,
+    "passedIds": [
+      "core_count_and_remark",
+      "batch_assignment_scope",
+      "validation_and_role_boundaries"
+    ],
+    "disagreements": [],
+    "actions": [
+      {
+        "group": "commands",
+        "id": "createBatch",
+        "role": "supervisor",
+        "success": 4,
+        "denied": 2,
+        "unchanged": 2
+      },
+      {
+        "group": "queries",
+        "id": "supervisorBatches",
+        "role": "supervisor",
+        "visible": 2,
+        "empty": 0,
+        "denied": 0
+      },
+      {
+        "group": "commands",
+        "id": "addSlot",
+        "role": "supervisor",
+        "success": 5,
+        "denied": 3,
+        "unchanged": 3
+      },
+      {
+        "group": "queries",
+        "id": "supervisorSlots",
+        "role": "supervisor",
+        "visible": 1,
+        "empty": 0,
+        "denied": 0
+      },
+      {
+        "group": "queries",
+        "id": "counterBatches",
+        "role": "counter",
+        "visible": 6,
+        "empty": 4,
+        "denied": 0,
+        "separateReaders": true
+      },
+      {
+        "group": "queries",
+        "id": "counterSlots",
+        "role": "counter",
+        "visible": 6,
+        "empty": 7,
+        "denied": 0
+      },
+      {
+        "group": "commands",
+        "id": "markCounted",
+        "role": "counter",
+        "success": 4,
+        "denied": 6,
+        "unchanged": 6
+      },
+      {
+        "group": "queries",
+        "id": "reviewerRemarks",
+        "role": "reviewer",
+        "visible": 7,
+        "empty": 2,
+        "denied": 0,
+        "separateReaders": true
+      },
+      {
+        "group": "queries",
+        "id": "reviewerBatches",
+        "role": "reviewer",
+        "visible": 3,
+        "empty": 0,
+        "denied": 0
+      },
+      {
+        "group": "queries",
+        "id": "reviewerSlots",
+        "role": "reviewer",
+        "visible": 3,
+        "empty": 0,
+        "denied": 0
+      },
+      {
+        "group": "queries",
+        "id": "reviewerRemarks",
+        "role": "counter",
+        "visible": 0,
+        "empty": 0,
+        "denied": 1
+      },
+      {
+        "group": "queries",
+        "id": "reviewerRemarks",
+        "role": "supervisor",
+        "visible": 0,
+        "empty": 0,
+        "denied": 1
+      },
+      {
+        "group": "commands",
+        "id": "createBatch",
+        "role": "counter",
+        "success": 0,
+        "denied": 1,
+        "unchanged": 1
+      },
+      {
+        "group": "commands",
+        "id": "addSlot",
+        "role": "reviewer",
+        "success": 0,
+        "denied": 1,
+        "unchanged": 1
+      },
+      {
+        "group": "commands",
+        "id": "markCounted",
+        "role": "reviewer",
+        "success": 0,
+        "denied": 1,
+        "unchanged": 1
+      },
+      {
+        "group": "commands",
+        "id": "markCounted",
+        "role": "supervisor",
+        "success": 0,
+        "denied": 1,
+        "unchanged": 1
+      },
+      {
+        "group": "queries",
+        "id": "supervisorBatches",
+        "role": "counter",
+        "visible": 0,
+        "empty": 0,
+        "denied": 1
+      },
+      {
+        "group": "queries",
+        "id": "counterBatches",
+        "role": "supervisor",
+        "visible": 0,
+        "empty": 0,
+        "denied": 1
+      },
+      {
+        "group": "queries",
+        "id": "counterBatches",
+        "role": "reviewer",
+        "visible": 0,
+        "empty": 0,
+        "denied": 1
+      }
+    ]
+  },
+  "labels": {
+    "roles": {
+      "supervisor": "主管",
+      "counter": "盘点员",
+      "reviewer": "复核人"
+    },
+    "entities": {
+      "batch": "盘点批次",
+      "slot": "货格"
+    },
+    "commands": {
+      "createBatch": "创建批次",
+      "addSlot": "添加货格",
+      "markCounted": "标记已盘点"
+    },
+    "queries": {
+      "supervisorBatches": "我的批次",
+      "supervisorSlots": "批次货格",
+      "counterBatches": "分配的批次",
+      "counterSlots": "分配货格",
+      "reviewerBatches": "全部批次",
+      "reviewerSlots": "全部货格",
+      "reviewerRemarks": "可读备注"
+    },
+    "fields": {
+      "batch.counterId": "盘点员账户编号",
+      "batch.reviewerId": "复核人账户编号",
+      "slot.batchId": "所属批次",
+      "slot.counterId": "盘点员账户编号",
+      "slot.reviewerId": "复核人账户编号",
+      "slot.cellCode": "货格编号",
+      "slot.status": "盘点状态",
+      "slot.remark": "备注",
+      "slot.countedBy": "盘点人账户编号"
+    },
+    "inputs": {
+      "createBatch.counterId": "盘点员账户编号",
+      "createBatch.reviewerId": "复核人账户编号",
+      "addSlot.batchId": "所属批次",
+      "addSlot.cellCode": "货格编号",
+      "markCounted.slotId": "货格",
+      "markCounted.remark": "备注"
+    },
+    "values": {
+      "slot.status.pending": "未盘点",
+      "slot.status.counted": "已盘点"
+    }
+  },
+  "design": {
+    "goal": "让主管按账户编号指定盘点员和复核人，盘点员逐格标记已盘点，指定复核人查看备注。",
+    "tasks": [
+      {
+        "role": "supervisor",
+        "task": "创建盘点批次并逐个添加货格",
+        "commands": [
+          "createBatch",
+          "addSlot"
+        ],
+        "queries": [
+          "supervisorBatches",
+          "supervisorSlots"
+        ]
+      },
+      {
+        "role": "counter",
+        "task": "查看分配给自己的批次并把单个货格标为已盘点",
+        "commands": [
+          "markCounted"
+        ],
+        "queries": [
+          "counterBatches",
+          "counterSlots"
+        ]
+      },
+      {
+        "role": "reviewer",
+        "task": "查看批次和货格，指定复核人查看备注",
+        "commands": [],
+        "queries": [
+          "reviewerBatches",
+          "reviewerSlots",
+          "reviewerRemarks"
+        ]
+      }
+    ],
+    "flow": [
+      {
+        "role": "supervisor",
+        "step": "创建批次，填写盘点员和复核人账户编号",
+        "command": "createBatch"
+      },
+      {
+        "role": "supervisor",
+        "step": "在批次中添加货格，货格初始为未盘点",
+        "command": "addSlot"
+      },
+      {
+        "role": "counter",
+        "step": "在分配批次中选择单个未盘点货格标为已盘点并填写备注",
+        "command": "markCounted"
+      },
+      {
+        "role": "reviewer",
+        "step": "查看批次和货格状态，已盘点货格仍保留显示",
+        "query": "reviewerSlots"
+      },
+      {
+        "role": "reviewer",
+        "step": "只有该批指定复核人读取备注",
+        "query": "reviewerRemarks"
+      }
+    ],
+    "layout": "主管页上方为批次列表，选中批次后下方显示货格列表与添加货格表单。盘点员页上方为分配批次列表，下方显示所选批次货格，每格提供标记已盘点入口和备注输入。复核人页显示批次与货格列表，并设备注查看区，只展示当前复核人被指定批次的备注。",
+    "visual": "列表紧凑，状态用“未盘点/已盘点”文字标签区分；标记后货格留在原位并突出状态变化，备注区只对指定复核人显示内容。"
+  }
+}

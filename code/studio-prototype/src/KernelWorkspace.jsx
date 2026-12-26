@@ -1,26 +1,37 @@
-import React, { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AppWindow,
   ArrowCounterClockwise,
   Code,
   User,
-  ArrowUpRight,
 } from '@phosphor-icons/react'
 import { trialPeople } from './trial-people.mjs'
 import { KernelConversation } from './KernelConversation.jsx'
-import { KernelInspector } from './KernelInspector.jsx'
-import { KernelDsl, KernelChanges } from './KernelRules.jsx'
-import { KernelKnowledge, KernelDelivery } from './KernelLibrary.jsx'
-import { KernelCollaboration } from './KernelCollaboration.jsx'
-import { WorkspaceDetailNavigation, WorkspaceHeader } from './KernelNavigation.jsx'
+import { WorkspaceHeader, WorkspaceRuleReturn } from './KernelNavigation.jsx'
+
+// Code-split Developer Mode panels so User Mode stays lean and fast.
+const KernelInspector = lazy(() => import('./KernelInspector.jsx').then((m) => ({ default: m.KernelInspector })))
+const KernelDsl = lazy(() => import('./KernelRules.jsx').then((m) => ({ default: m.KernelDsl })))
+const KernelChanges = lazy(() => import('./KernelRules.jsx').then((m) => ({ default: m.KernelChanges })))
+const KernelKnowledge = lazy(() => import('./KernelLibrary.jsx').then((m) => ({ default: m.KernelKnowledge })))
+const KernelDelivery = lazy(() => import('./KernelLibrary.jsx').then((m) => ({ default: m.KernelDelivery })))
+const KernelCollaboration = lazy(() => import('./KernelCollaboration.jsx').then((m) => ({ default: m.KernelCollaboration })))
+const KernelObservationsLazy = lazy(() => import('./KernelObservations.jsx').then((m) => ({ default: m.KernelObservations })))
+const TrialReadbackLazy = lazy(() => import('./KernelObservations.jsx').then((m) => ({ default: m.TrialReadback })))
+import { renderCaptureToDataUrl, formatUiElementLabel } from './proto-capture.mjs'
 import { useKernelProject } from './useKernelProject.js'
 import { api, assignOpeningDraft, base, blockedChange, currentCard, issue } from './kernel-client.mjs'
-import { activeRequestId, carryPreviewInputs, groupForView, prototypeTarget, workspaceGroups, workspaceViews } from './kernel-navigation.mjs'
+import {
+  activeRequestId, carryPreviewInputs, groupForView, openWorkspaceView, prototypeTarget,
+  returnToRuleView, workspaceGroups, workspaceNavigation, workspaceViews,
+} from './kernel-navigation.mjs'
+import { observationScope, observationTarget, sameObservationTarget } from './kernel-observations.mjs'
 import { recoverView } from './kernel-resume.mjs'
 import { renderWorkspaceReview } from './kernel-summary.mjs'
 import { trialDrafts } from '../../agent-v1/ui/studio/kernel-drafts.js'
 import { mountKernelTrial } from '../../agent-v1/ui/studio/kernel-trial.js'
+import { recordLabel } from '../../agent-v1/ui/studio/kernel-understanding.js'
 import { reviewKernelExport } from '../../agent-v1/ui/studio/kernel-export.js'
 import { relatedRules } from '../../agent-v1/ui/studio/kernel-locate.js'
 import '../../agent-v1/ui/studio/kernel-trial.css'
@@ -52,30 +63,6 @@ export function Perspective({ t, developer, choose }) {
       <button type="button" aria-pressed={developer} onClick={() => choose(true)}>
         <Code size={17} weight={developer ? 'bold' : 'regular'} />
         {t('开发者版', 'Developer')}
-      </button>
-    </div>
-  )
-}
-export function SampleDetails({ p, t, start }) {
-  const source = p.turns[0]?.text || ''
-  return (
-    <div className="k-sample-info">
-      <details>
-        <summary>
-          <Code size={16} />
-          {t('本地样例 · 查看参数', 'Local example · Parameters')}
-        </summary>
-        <p>
-          {t(
-            '这个样例只在浏览器里运行，没有内核工作版。可以把第一条需求带到新项目里，编辑后发送。',
-            'This sample has no Kernel version. Start a new project with the original request and edit it before sending.',
-          )}
-        </p>
-        <pre>{JSON.stringify(p.preview?.rules || p.rules, null, 2)}</pre>
-      </details>
-      <button className="outline" onClick={() => start(source)}>
-        {t('用原话新建', 'Use request')}
-        <ArrowUpRight size={14} />
       </button>
     </div>
   )
@@ -121,6 +108,7 @@ export function KernelWorkspace({
   developer,
   initialView,
   initialRunId,
+  initialRequestId,
   t,
   en,
   header,
@@ -130,20 +118,41 @@ export function KernelWorkspace({
   inputRef,
   notify,
   actions,
+  onCanTranslate,
+  settings,
+  onChangeSettings,
+  providers,
+  onOpenSettings,
 }) {
   const model = useKernelProject(p, patch)
   const { kernel, turns, steps, loading, busy, problem, apply, actor, setActor } = model
   const [references, setReferences] = useState({}),
     [frameState, setFrameState] = useState('idle')
-  const [navigation, setNavigation] = useState(() => ({
-    view: initialView ?? 'prototype', focus: {}, opened: initialView ? [initialView] : [],
-  }))
+  const [readback, setReadback] = useState(null)
+  const [writeState, setWriteState] = useState({ session: null, epoch: 0, lastWriteAt: null })
+  const [navigation, setNavigation] = useState(() => {
+    const nav = workspaceNavigation(initialView)
+    return initialView === 'collaboration' && initialRequestId
+      ? openWorkspaceView(nav, 'collaboration', { requestId: initialRequestId })
+      : nav
+  })
+  const [knowledgeVisit, setKnowledgeVisit] = useState(0)
   const [delivery, setDelivery] = useState({ revision: 0, exporting: false })
   const [locating, setLocating] = useState(null)
   const [previewControls, setPreviewControls] = useState(null)
   const [picking, pick] = useState(false)
+  const [capturing, setCapturing] = useState(false)
+  const [attachments, setAttachments] = useState({})
   const panelId = useId()
+  const backButton = useRef()
+  const returnFocus = useRef(new Map())
+  const nextFocus = useRef()
   const more = useRef()
+  const trRef = useRef(t)
+  trRef.current = t
+  const actorNamesRef = useRef(new Map())
+  const stallTimer = useRef()
+  const showTrialRef = useRef(true)
   const root = useRef(),
     bridge = useRef(),
     active = useRef(),
@@ -151,6 +160,7 @@ export function KernelWorkspace({
     dialog = useRef()
   const path = base(p.remoteId)
   const card = currentCard(turns, kernel)
+  const clarifying = !!card && !kernel?.current
   const owner = actor || 'start'
   const resume = loading || problem ? null : recoverView(kernel, turns, p, actor)
   const outstanding = blockedChange(kernel, turns)
@@ -161,58 +171,104 @@ export function KernelWorkspace({
       : busy || p.error || kernel?.canResumeView
         ? t('请先完成当前操作', 'Finish the current operation first')
         : ''
-  const view = developer ? navigation.view : 'prototype'
+  const view = developer ? navigation.view ?? (clarifying ? 'understanding' : 'prototype') : 'prototype'
   const activeGroup = groupForView(view)
-  const { focus } = navigation
+  const focus = navigation.focuses[view] ?? {}
+  const dslFocus = navigation.focuses.dsl
   const showTrial = view === 'prototype'
+  showTrialRef.current = showTrial
+  useLayoutEffect(() => {
+    if (developer && clarifying && !navigation.view) {
+      setNavigation((state) => state.view ? state : openWorkspaceView(state, 'understanding'))
+    }
+  }, [developer, clarifying, navigation.view])
+  useLayoutEffect(() => {
+    if (!developer || !nextFocus.current) return
+    const target = nextFocus.current
+    nextFocus.current = null
+    if (target === 'back') backButton.current?.focus()
+    else {
+      const prior = target === 'origin' && returnFocus.current.get(view)
+      if (prior?.isConnected) prior.focus()
+      if (!prior || document.activeElement !== prior) {
+        const panel = activeGroup === 'understanding' ? `view-${view}` : `panel-${view}`
+        document.getElementById(`${panelId}-${panel}`)?.focus()
+      }
+    }
+  }, [navigation, developer, view, activeGroup, panelId])
   useEffect(() => {
-    if (!showTrial && picking) bridge.current?.setPicking(false)
+    if (!showTrial) {
+      window.clearTimeout(stallTimer.current)
+      setFrameState((current) => current === 'stalled' ? 'loading' : current)
+      if (picking) bridge.current?.setPicking(false)
+    }
   }, [showTrial, picking])
   useEffect(() => () => dialog.current?.remove(), [])
   useLayoutEffect(() => {
     active.current = { kernel, locked, outstanding }
   }, [kernel, locked, outstanding])
+  const canTranslate = !!kernel?.current && !kernel.preview && !busy
+  useEffect(() => {
+    onCanTranslate?.(canTranslate)
+    return () => onCanTranslate?.(false)
+  }, [canTranslate, onCanTranslate])
   useImperativeHandle(actions, () => ({
     project: p.id,
-    canTranslate: !!kernel?.current && !kernel.preview && !busy,
+    canTranslate,
     translate: model.translate,
   }))
+  useLayoutEffect(() => {
+    const map = actorNamesRef.current
+    map.clear()
+    for (const { id, name } of trialPeople(kernel, !en)) map.set(id, name)
+  }, [kernel, en])
   useLayoutEffect(() => {
     const el = root.current
     if (!el || !kernel?.current) return
     const firstIdentity = !lastKernel.current || lastKernel.current.project !== p.remoteId
     if (!firstIdentity) continueTrialDrafts(p.remoteId, lastKernel.current.kernel, kernel)
     lastKernel.current = { project: p.remoteId, kernel }
-    let host, timer
+    const translate = (zhText, enText) => trRef.current(zhText, enText)
+    let host
     setFrameState('idle')
     const onFrameState = (next) => {
-      window.clearTimeout(timer)
+      window.clearTimeout(stallTimer.current)
       setFrameState(next)
-      if (next === 'loading') timer = window.setTimeout(() => setFrameState('stalled'), 4000)
+      if (next === 'loading' && showTrialRef.current) {
+        stallTimer.current = window.setTimeout(() => {
+          if (showTrialRef.current) setFrameState('stalled')
+        }, 4000)
+      }
     }
     const request = async (url, options) => {
       try {
         const result = await api(url, options)
-        // A trial write can invalidate the server's saved selection, even if
-        // the working contract hasn't changed. Read its current eligibility.
+        // A trial write can invalidate the server's saved selection and any
+        // prior same-record baseline across all actors in this session.
         if (options.body.method === 'command' && result.status === 'ok') {
           const { actor: owner } = options.body
+          const writeSession = active.current?.kernel?.session ?? kernel.session
+          setWriteState((prev) => ({
+            session: writeSession,
+            epoch: prev.session === writeSession ? prev.epoch + 1 : 1,
+            lastWriteAt: new Date().toISOString(),
+          }))
           setReferences((items) => items[owner] ? { ...items, [owner]: { ...items[owner], stale: true } } : items)
           if (active.current?.kernel?.resumeInput?.reference) model.refresh()
         }
         return result
       } catch (error) {
-        throw Object.assign(new Error(issue(error.code, t)), { code: error.code })
+        throw Object.assign(new Error(issue(error.code, translate)), { code: error.code })
       }
     }
     host = mountKernelTrial({
       root: el,
       kernel,
       base: path,
-      tr: t,
+      tr: translate,
       api: request,
       project: p.remoteId,
-      actorNames: new Map(trialPeople(kernel, t(true, false)).map(({ id, name }) => [id, name])),
+      actorNames: actorNamesRef.current,
       refresh: apply,
       deferFrame: true,
       onFrameState,
@@ -223,6 +279,25 @@ export function KernelWorkspace({
         const next = host.reference()
         if (!next) return
         setReferences((items) => ({ ...items, [next.actor]: next }))
+        if (next.uiElement?.rect?.width >= 4 && next.uiElement?.rect?.height >= 4 && typeof host.capture === 'function') {
+          const targetEl = next.uiElement
+          const targetActor = next.actor
+          host.capture(targetEl.rect)
+            .then((payload) => (payload && !payload.error ? renderCaptureToDataUrl(payload, { scale: 1, maxWidth: 420 }) : null))
+            .then((rendered) => {
+              if (!rendered?.dataUrl) return
+              setReferences((items) => {
+                const cur = items[targetActor]
+                if (!cur || cur.uiElement !== targetEl) return items
+                return { ...items, [targetActor]: { ...cur, previewDataUrl: rendered.dataUrl } }
+              })
+            })
+            .catch(() => {})
+        }
+        if (next.kind === 'ui') {
+          inputRef.current?.focus()
+          return
+        }
         const saved = active.current?.kernel?.resumeInput?.reference
         patch(p.id, (pr) => ({
           ...pr,
@@ -234,9 +309,14 @@ export function KernelWorkspace({
             },
           },
         }))
-        setNavigation((state) => ({ ...state, focus: {
-          requestId: activeRequestId(active.current?.kernel), kind: 'entities', id: next.entity,
-        } }))
+        setNavigation((state) => {
+          const requestId = activeRequestId(active.current?.kernel)
+          const chosen = state.focuses.understanding?.requestId
+          if (chosen && chosen !== requestId) return state
+          return { ...state, focuses: { ...state.focuses, understanding: {
+            requestId, kind: 'entities', id: next.entity,
+          } } }
+        })
         inputRef.current?.focus()
       },
     })
@@ -250,25 +330,72 @@ export function KernelWorkspace({
     controls?.replaceChildren()
     setPreviewControls(controls)
     return () => {
-      window.clearTimeout(timer)
+      window.clearTimeout(stallTimer.current)
       identity.removeEventListener('change', syncActor)
       host.destroy()
       bridge.current = null
     }
-  }, [kernel?.session, kernel?.formDraftScope, kernel?.preview?.request, !!kernel?.current, path, en])
+  }, [kernel?.session, kernel?.formDraftScope, kernel?.preview?.request, !!kernel?.current, path])
   useLayoutEffect(() => {
     if (showTrial) bridge.current?.showTrial()
-  }, [kernel?.session, kernel?.formDraftScope, kernel?.preview?.request, !!kernel?.current, path, en, showTrial])
+  }, [kernel?.session, kernel?.formDraftScope, kernel?.preview?.request, !!kernel?.current, path, showTrial])
   useEffect(() => {
-    if (kernel?.current) bridge.current?.refreshLabels?.((kernel.preview || kernel.current).labels)
-  }, [kernel])
+    if (!kernel?.current) return
+    bridge.current?.refreshLabels?.((kernel.preview || kernel.current).labels)
+    const el = root.current
+    if (!el) return
+    const frameEl = el.querySelector('iframe[data-kernel-frame]')
+    if (frameEl) frameEl.title = t('试用原型', 'Trial prototype')
+    const resetPrompt = el.querySelector('.kernel-host > .kernel-actions')
+    if (resetPrompt) {
+      const span = resetPrompt.querySelector(':scope > span')
+      const cancel = resetPrompt.querySelector('[data-testid="kernel-cancel"]')
+      const confirm = resetPrompt.querySelector('[data-testid="kernel-confirm-reset"]')
+      if (span) span.textContent = t('清空所有身份的试用记录？业务版本会保留。', 'Clear trial data for everyone? Versions will be kept.')
+      if (cancel) cancel.textContent = t('取消', 'Cancel')
+      if (confirm) confirm.textContent = t('确认重置', 'Confirm reset')
+    }
+    const impact = el.querySelector('.kernel-impact')
+    if (impact && kernel.preview) {
+      const { layoutChanged, clearedRows, preservedRows, presentationOnly } = kernel.preview
+      const clears = layoutChanged && preservedRows === undefined
+      const heading = impact.querySelector(':scope > strong')
+      const note = impact.querySelector(':scope > small')
+      if (heading) heading.textContent = presentationOnly
+        ? t(`界面预览 · 业务仍为 V${kernel.current.number}`, `Design preview · Business rules stay at V${kernel.current.number}`)
+        : preservedRows !== undefined ? t(`预览 · 保留 ${preservedRows} 条试用记录`, `Preview · Keep ${preservedRows} trial records`)
+        : clears ? t(`结构变化，采用后将清空 ${clearedRows} 条试用记录。`, `Layout changed. Adopting clears ${clearedRows} trial records.`)
+        : t(`预览 · 保留 V${kernel.current.number} 的试用记录`, `Preview · Keep records from V${kernel.current.number}`)
+      if (note) note.textContent = t('预览中的试填不会带回工作版。', 'Preview entries stay in this copy.')
+    }
+  }, [kernel, en, t])
   const selected = references[actor]
   const restored = !card && resume?.reference
-  const reference = selected ?? (restored && restored.binding !== p.drafts[owner]?.removedBinding ? restored : null)
-  const referenceStale = !!reference && (reference.session !== kernel?.session || reference.stale ||
+  const rawReference = selected ?? (restored && restored.binding !== p.drafts[owner]?.removedBinding ? restored : null)
+  const activeLabels = (kernel?.preview ?? kernel?.current)?.labels
+  const reference = useMemo(() => {
+    if (!rawReference) return null
+    if (rawReference.kind === 'ui') {
+      const quote = formatUiElementLabel(rawReference.uiElement, !en) || rawReference.quote
+      return quote === rawReference.quote ? rawReference : { ...rawReference, quote }
+    }
+    const baseQuote = recordLabel(rawReference, !en, activeLabels) || rawReference.quote
+    const uiQuote = rawReference.uiElement ? formatUiElementLabel(rawReference.uiElement, !en) : ''
+    const quote = uiQuote ? `${baseQuote} · ${uiQuote}` : baseQuote
+    return quote === rawReference.quote ? rawReference : { ...rawReference, quote }
+  }, [rawReference, en, activeLabels])
+  const referenceStale = !!reference && reference.kind !== 'ui' && (reference.session !== kernel?.session || reference.stale ||
     p.error === 'STALE_REFERENCE' && p.failed?.binding === reference.binding)
+  const writeEpoch = writeState.session === kernel?.session ? writeState.epoch : 0
+  const lastWriteAt = writeState.session === kernel?.session ? writeState.lastWriteAt : null
+  const trialRequestId = activeRequestId(kernel)
+  const matchedReadback = developer && trialRequestId && readback && readback.actor === actor &&
+    readback.scope === observationScope(p.remoteId, kernel) && !!reference?.binding && readback.binding === reference.binding &&
+    sameObservationTarget(readback.target, observationTarget(kernel, actor, reference))
+    ? readback : null
+  const trialReadback = matchedReadback ? <Suspense fallback={null}><TrialReadbackLazy readback={matchedReadback} {...{ kernel, t }} /></Suspense> : null
   useEffect(() => {
-    if (!kernel?.session || !selected || selected.stale || selected.session === kernel.session) return
+    if (!kernel?.session || !selected || selected.kind === 'ui' || selected.stale || selected.session === kernel.session) return
     const abort = new AbortController()
     const { entity, id, binding, read } = selected
     api(path + '/kernel', { method: 'POST', signal: abort.signal,
@@ -276,15 +403,66 @@ export function KernelWorkspace({
       .then((bound) => {
         if (abort.signal.aborted || bound.binding !== binding) return
         setReferences((items) => items[actor] === selected
-          ? { ...items, [actor]: { ...selected, session: kernel.session } } : items)
+          ? { ...items, [actor]: {
+              ...selected,
+              session: kernel.session,
+              ...(Number.isSafeInteger(bound.revision) && { revision: bound.revision }),
+              ...(Number.isSafeInteger(bound.rev) && { rev: bound.rev }),
+            } } : items)
       }).catch(() => {})
     return () => abort.abort()
   }, [actor, kernel?.session, path, selected])
   function clearReference() {
     setReferences((items) => ({ ...items, [actor]: null }))
   }
+  const actorAttachments = attachments[actor] ?? []
+  function removeAttachment(id) {
+    setAttachments((items) => ({
+      ...items,
+      [actor]: (items[actor] ?? []).filter((shot) => shot.id !== id),
+    }))
+  }
+  function clearAttachments(targetActor = actor) {
+    setAttachments((items) => ({ ...items, [targetActor]: [] }))
+  }
+  function restoreAttachments(targetActor, list) {
+    if (!Array.isArray(list) || !list.length) return
+    setAttachments((items) => ({ ...items, [targetActor]: [...list, ...(items[targetActor] ?? [])].slice(0, 4) }))
+  }
+  async function handleCapture() {
+    if (capturing || !bridge.current?.capture) return
+    setCapturing(true)
+    const targetActor = actor
+    try {
+      const payload = await bridge.current.capture()
+      if (!payload || payload.error) {
+        notify(t('截图未能生成，请重试。', 'Could not capture screenshot. Try again.'))
+        return
+      }
+      const rendered = await renderCaptureToDataUrl(payload)
+      const shot = {
+        id: crypto.randomUUID(),
+        dataUrl: rendered.dataUrl,
+        format: rendered.format,
+        width: rendered.width,
+        height: rendered.height,
+        label: t(`原型截图 · ${rendered.width}×${rendered.height}`, `Prototype · ${rendered.width}×${rendered.height}`),
+        createdAt: Date.now(),
+      }
+      setAttachments((items) => ({
+        ...items,
+        [targetActor]: [...(items[targetActor] ?? []).slice(-3), shot],
+      }))
+      notify(t('已将当前原型截图添加到对话输入框', 'Prototype screenshot added to chat'))
+      inputRef.current?.focus()
+    } catch {
+      notify(t('截图未能生成，请重试。', 'Could not capture screenshot. Try again.'))
+    } finally {
+      setCapturing(false)
+    }
+  }
   useEffect(() => {
-    const rules = reference && !referenceStale ? relatedRules(kernel, actor, reference.entity) : []
+    const rules = reference && reference.kind !== 'ui' && !referenceStale ? relatedRules(kernel, actor, reference.entity) : []
     for (const el of document.querySelectorAll('[data-kernel-current] [data-kernel-locate]')) {
       const line = el.closest('.kernel-rule')
       const sameRole = kernel?.actors
@@ -296,6 +474,13 @@ export function KernelWorkspace({
       )
     }
   }, [reference, referenceStale, kernel, actor, en])
+  function choose(next) {
+    if (next === 'collaboration' && activeGroup === 'understanding') {
+      setNavigation((state) => openWorkspaceView(state, next, { requestId: focus.requestId || undefined }))
+      return
+    }
+    setNavigation((state) => openWorkspaceView(state, next))
+  }
   function navigate(next, selected, role) {
     if (!workspaceViews.includes(next)) return
     const open = next === 'prototype' && selected?.kind && selected?.id
@@ -305,11 +490,21 @@ export function KernelWorkspace({
       return
     }
     if (open) setLocating({ focus: target, role })
-    setNavigation((state) => ({
-      view: next,
-      focus: selected ? { ...state.focus, ...selected } : state.focus,
-      opened: state.opened.includes(next) ? state.opened : [...state.opened, next],
-    }))
+    if (!developer && next === 'prototype') return
+    if (next !== view) {
+      if (activeGroup === 'understanding') returnFocus.current.set(view, document.activeElement)
+      if (groupForView(next) === 'understanding' && next !== 'understanding') nextFocus.current = 'back'
+      else if (!open) nextFocus.current = 'panel'
+    }
+    if (next === 'knowledge' && selected?.requestId && selected.requestId === navigation.focuses.knowledge?.requestId) {
+      // Reopen the cited round even if the library was left on another round or the practice catalog.
+      setKnowledgeVisit((visit) => visit + 1)
+    }
+    setNavigation((state) => openWorkspaceView(state, next, selected))
+  }
+  function backToRuleView() {
+    nextFocus.current = 'origin'
+    setNavigation(returnToRuleView)
   }
   function locate(ref) {
     navigate('prototype', { requestId: activeRequestId(kernel), kind: ref.group, id: ref.id,
@@ -368,26 +563,42 @@ export function KernelWorkspace({
   }
   function renderView(name) {
     if (!navigation.opened.includes(name)) return null
+    const focus = navigation.focuses[name] ?? {}
     const Panel = panels[name]
-    return Panel ? (
-      <Panel {...{ model, t, projectId: p.remoteId, focus, navigate }}
-        {...(name === 'collaboration' && {
-          initialRunId,
-          notify,
-          visible: developer && view === name,
-          flight: p.inFlight?.requestId,
-          revision: [p.sync, delivery.revision].join('/'),
-          exporting: delivery.exporting,
-        })} />
-    ) : (
-      <KernelInspector {...{ kernel, turns, steps, t, actor, resume, focus, navigate }}
-        onShowTrial={(requestId) => {
-          navigate('prototype', { requestId })
-          document.getElementById(`${panelId}-tab-prototype`)?.focus()
-        }}
-        flight={p.inFlight?.owner === owner ? p.inFlight : null}
-        submitting={!!p.inFlight || loading}
-      />
+    const fallback = <p className="kw-lazy-fallback" role="status">{t('正在加载视图…', 'Loading view…')}</p>
+    return (
+      <Suspense fallback={fallback}>
+        {Panel ? (
+          <Panel key={name === 'knowledge' ? knowledgeVisit : name} {...{ model, t, projectId: p.remoteId, focus, navigate }}
+            {...(name === 'collaboration' && {
+              initialRunId,
+              notify,
+              visible: developer && view === name,
+              flight: p.inFlight?.requestId,
+              revision: [p.sync, delivery.revision].join('/'),
+              exporting: delivery.exporting,
+            })} />
+        ) : (
+          <>
+            <KernelInspector {...{ kernel, turns, steps, t, actor, resume, focus, navigate }}
+              trialReadback={!focus.requestId || focus.requestId === trialRequestId ? trialReadback : null}
+              trialObservation={!focus.requestId || focus.requestId === trialRequestId ? matchedReadback : null}
+              onShowTrial={(requestId) => {
+                navigate('prototype', { requestId })
+                nextFocus.current = null
+                document.getElementById(`${panelId}-tab-prototype`)?.focus()
+              }}
+              flight={p.inFlight?.owner === owner ? p.inFlight : null}
+              submitting={!!p.inFlight || loading}
+            />
+            {!loading && !turns.length && !kernel?.current && !p.inFlight && !resume && (
+              <button type="button" className="kw-library-entry kw-detail-link" onClick={() => navigate('knowledge')}>
+                {t('知识库', 'Knowledge library')}
+              </button>
+            )}
+          </>
+        )}
+      </Suspense>
     )
   }
   const message = problem
@@ -412,6 +623,7 @@ export function KernelWorkspace({
             t,
             en,
             model,
+            developer,
             inputRef,
             notify,
             locate,
@@ -420,26 +632,34 @@ export function KernelWorkspace({
             reference,
             referenceStale,
             clearReference,
+            attachments: actorAttachments,
+            removeAttachment,
+            clearAttachments,
+            restoreAttachments,
+            settings,
+            onChangeSettings,
+            providers,
+            onOpenSettings,
           }}
         />
         {split}
       </section>
       <main className="stage k-stage">
-        <div className={'kw-workspace' + (developer ? ' kw-developer' : '')}>
+        <div className={'kw-workspace' + (developer ? ' kw-developer' : ' kw-user-canvas')}>
           <WorkspaceHeader
             {...{
               developer,
               activeGroup,
               id: panelId,
-              navigate,
+              choose,
               kernel,
-              projectTitle: p.title,
+              clarifying,
               t,
               expanded,
               expand,
               review,
               locked,
-              trial: { actor, kernel, bridge, picking, more, t },
+              trial: { actor, kernel, bridge, picking, more, frameState, capturing, onCapture: handleCapture, t },
             }}
           />
           <div className={'k-panes' + (kernel?.preview ? ' preview' : '')}>
@@ -472,6 +692,13 @@ export function KernelWorkspace({
                       ? t('试用数据已更新，现已打开工作版。', 'Trial data changed. The working version is open.')
                       : t('上一份预览无法恢复，已打开工作版。', 'The previous preview could not be restored. The working version is open.')}
                   </div>}
+                  {developer && (
+                    <Suspense fallback={null}>
+                      <KernelObservationsLazy projectId={p.remoteId} {...{ kernel, actor, reference, referenceStale, writeEpoch, lastWriteAt, t }}
+                        active={developer && showTrial} onPick={() => bridge.current?.setPicking(true)} onReadback={setReadback}
+                        onNavigateRule={(row) => navigate('dsl', { requestId: activeRequestId(kernel), kind: row.group, id: row.id })} />
+                    </Suspense>
+                  )}
                   <div
                     ref={root}
                     className="k-frame-host"
@@ -485,6 +712,14 @@ export function KernelWorkspace({
                     <div className="blank-stage">
                       <AppWindow size={44} weight="duotone" />
                       <b>{message}</b>
+                      {p.inFlight && (
+                        <div className="k-stage-skeleton" aria-hidden="true">
+                          <div className="k-skeleton-line short" />
+                          <div className="k-skeleton-line medium" />
+                          <div className="k-skeleton-box" />
+                          <div className="k-skeleton-line medium" />
+                        </div>
+                      )}
                       {problem && (
                         <button className="outline" onClick={model.refresh}>
                           {t('重试', 'Retry')}
@@ -503,17 +738,18 @@ export function KernelWorkspace({
                   role={developer ? 'tabpanel' : undefined}
                   aria-labelledby={developer ? `${panelId}-tab-${group.id}` : undefined}
                   tabIndex={hasDetails ? undefined : 0}>
-                  {hasDetails ? (
-                    <>
-                      <WorkspaceDetailNavigation {...{ group, view, id: panelId, t, navigate }} />
-                      {group.views.map((name) => (
-                        <div key={name} className="kw-view" id={`${panelId}-view-${name}`}
-                          hidden={view !== name} tabIndex={0}>
-                          {renderView(name)}
-                        </div>
-                      ))}
-                    </>
-                  ) : renderView(group.id)}
+                  {hasDetails ? group.views.map((name) => (
+                    <div key={name} className="kw-view" id={`${panelId}-view-${name}`}
+                      hidden={view !== name} tabIndex={0}>
+                      {name !== 'understanding' && navigation.opened.includes(name) && <WorkspaceRuleReturn
+                        t={t} target={navigation.trail.at(-1)?.view} back={backToRuleView}
+                        backButton={view === name ? backButton : undefined}
+                        openKnowledge={name === 'dsl' && dslFocus?.kind && dslFocus.id &&
+                          turns.some(({ requestId }) => requestId === dslFocus.requestId)
+                          ? () => navigate('knowledge', { ...dslFocus, file: undefined }) : undefined} />}
+                      {renderView(name)}
+                    </div>
+                  )) : renderView(group.id)}
                 </section>
               )
             })}

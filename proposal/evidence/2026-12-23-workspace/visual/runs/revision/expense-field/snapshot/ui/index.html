@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>报销本</title>
+<style>
+:root{--primary:#1f4e79;--accent:#0f766e;--accent-soft:#e6f4f1;--ink:#1b2430;--surface:#fff;--bg:#f4f6f8;--line:#d8dee6;--muted:#5b6776}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:740px;margin:0 auto;padding:14px 14px 28px}
+h1{font-size:17px;margin:0 0 12px;font-weight:700}
+h2{font-size:14px;margin:0 0 8px;font-weight:600;color:#26303d}
+section{margin-bottom:22px}
+.op{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.field{flex:1 1 0;min-width:0}
+.field.amtf{flex:0 0 136px}
+.field.amtf input{font-size:18px;font-weight:600;padding:9px 10px;min-height:44px;font-variant-numeric:tabular-nums}
+#submitOp .field:first-child input{min-height:44px}
+#submitBtn{flex:0 0 auto;min-height:44px;padding:8px 16px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+input{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:6px;font:inherit;background:#fff;color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+button.primary{background:var(--primary);color:#fff;border:0;border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer;white-space:nowrap}
+button.primary:disabled{opacity:.5;cursor:not-allowed}
+button.compact{padding:5px 10px;font-size:13px}
+.rule{font-size:12px;color:var(--muted);margin:8px 0 0}
+.notef{flex:1 1 100%}
+.notef input{min-height:40px}
+.note-line{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.notice{margin:8px 0 0;padding:7px 10px;border-radius:6px;background:#fdecec;color:#8a1f1f;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px}
+.recs{list-style:none;margin:10px 0 0;padding:0;border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden}
+.recs li{display:flex;align-items:center;gap:10px;padding:9px 12px;border-top:1px solid var(--line);min-height:44px}
+.recs li:first-child{border-top:0}
+.recs li.empty{color:var(--muted);justify-content:center;font-size:13px}
+.grow{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+.amt{flex:0 0 auto;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600;min-width:72px}
+.amt .unit{font-weight:400;color:var(--muted);font-size:12px}
+.tag{flex:0 0 auto;font-size:12px;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.tag.ok{background:#e3f5ea;color:#17643c}
+.tag.wait{background:#fdf0d5;color:#7a5200}
+.meta{flex:0 0 auto;font-size:12px;color:var(--muted);white-space:nowrap;max-width:112px;overflow:hidden;text-overflow:ellipsis}
+.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%{background:#fff3c4}100%{background:#fff}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>报销本</h1>
+<section id="colleagueSec" hidden>
+  <h2>我的报销</h2>
+  <div class="op" id="submitOp" data-aisep-command="submitClaim">
+    <div class="field">
+      <label for="reason">事由</label>
+      <input id="reason" type="text" name="reason" data-aisep-input="reason" autocomplete="off">
+    </div>
+    <div class="field amtf">
+      <label for="amount">金额（元）</label>
+      <input id="amount" type="number" inputmode="numeric" min="1" step="1" name="amount" data-aisep-input="amount">
+    </div>
+    <button id="submitBtn" type="button" class="primary">提交报销</button>
+    <div class="field notef">
+      <label for="note">备注（选填）</label>
+      <input id="note" type="text" name="note" data-aisep-input="note" autocomplete="off">
+    </div>
+  </div>
+  <p class="rule" data-aisep-rule>200 元以内提交即通过，超过 200 元进入待负责人点头。</p>
+  <div id="submitMsg" class="notice" role="alert" hidden></div>
+  <ul id="myList" class="recs"></ul>
+</section>
+<section id="managerSec" hidden>
+  <h2>待点头报销</h2>
+  <p class="rule" data-aisep-rule>金额超过 200 元的报销由负责人点头；先点头者即生效。</p>
+  <div id="pendMsg" class="notice" role="alert" hidden></div>
+  <ul id="pendList" class="recs"></ul>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const STATUS={pending:'待负责人点头',approved:'已通过'};
+const state={caps:null,my:[],pending:[],prevMy:null};
+const mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+function showMsg(el,text,retry){
+  el.innerHTML='';
+  if(!text){el.hidden=true;return;}
+  el.hidden=false;el.appendChild(mk('span',null,text));
+  if(retry){const b=mk('button','compact','重试读取');b.type='button';b.addEventListener('click',()=>{b.disabled=true;retry();});el.appendChild(b);}
+}
+function errText(e,act){
+  const c=e&&e.code;
+  if(c==='ROLE')return '当前身份无权'+act;
+  if(c==='GUARD'||c==='INVARIANT'||c==='ENSURES')return act+'被业务规则拒绝，请检查内容后重试';
+  if(c==='TYPE')return '输入有误，请检查事由和金额';
+  if(c==='TARGET')return '该记录不可见或不存在，可能已被处理';
+  return act+'失败，请稍后重试';
+}
+function renderMy(){
+  const ul=$('myList');ul.innerHTML='';
+  const prev=state.prevMy,next=new Map();
+  if(!state.my.length)ul.appendChild(mk('li','empty','还没有提交记录'));
+  state.my.forEach(row=>{
+    if(row==null||row._id==null)return;
+    const li=mk('li','rec');
+    li.dataset.aisepEntity='claim';li.dataset.aisepId=String(row._id);
+    const wrap=mk('div','grow');
+    const r=mk('span',null,row.reason!=null?String(row.reason):'');
+    r.dataset.aisepField='reason';wrap.appendChild(r);
+    if(row.note!=null&&String(row.note).trim()!==''){
+      const nw=mk('span','note-line');
+      nw.appendChild(mk('span',null,'备注：'));
+      const nv=mk('span',null,String(row.note));nv.dataset.aisepField='note';nw.appendChild(nv);wrap.appendChild(nw);
+    }
+    li.appendChild(wrap);
+    const a=mk('span','amt');
+    const n=mk('span',null,row.amount!=null?String(row.amount):'');
+    n.dataset.aisepField='amount';a.append(n,mk('span','unit',' 元'));li.appendChild(a);
+    const st=row.status!=null?String(row.status):'';
+    const t=mk('span','tag '+(st==='approved'?'ok':'wait'),STATUS[st]||st);
+    t.dataset.aisepField='status';li.appendChild(t);
+    if(prev&&prev.get(row._id)!==st)li.classList.add('flash');
+    next.set(row._id,st);
+    ul.appendChild(li);
+  });
+  state.prevMy=next;
+}
+function renderPending(){
+  const ul=$('pendList');ul.innerHTML='';
+  if(!state.pending.length)ul.appendChild(mk('li','empty','暂无待点头报销'));
+  const cmd=state.caps&&state.caps.commands.find(c=>c.id==='approveClaim');
+  state.pending.forEach(row=>{
+    if(row==null||row._id==null)return;
+    const li=mk('li','rec');
+    li.dataset.aisepEntity='claim';li.dataset.aisepId=String(row._id);
+    const meta=mk('span','meta');
+    meta.appendChild(mk('span',null,'提交人 '));
+    const cr=mk('span',null,row._createdBy!=null?String(row._createdBy):'');
+    cr.dataset.aisepField='_createdBy';meta.appendChild(cr);li.appendChild(meta);
+    const wrap=mk('div','grow');
+    const r=mk('span',null,row.reason!=null?String(row.reason):'');
+    r.dataset.aisepField='reason';wrap.appendChild(r);
+    if(row.note!=null&&String(row.note).trim()!==''){
+      const nw=mk('span','note-line');
+      nw.appendChild(mk('span',null,'备注：'));
+      const nv=mk('span',null,String(row.note));nv.dataset.aisepField='note';nw.appendChild(nv);wrap.appendChild(nw);
+    }
+    li.appendChild(wrap);
+    const a=mk('span','amt');
+    const n=mk('span',null,row.amount!=null?String(row.amount):'');
+    n.dataset.aisepField='amount';a.append(n,mk('span','unit',' 元'));li.appendChild(a);
+    const btn=mk('button','primary compact','点头通过');
+    btn.type='button';btn.dataset.aisepCommand='approveClaim';
+    const ok=!!(cmd&&cmd.ids&&cmd.ids.includes(row._id));
+    btn.disabled=!ok;
+    if(ok)btn.addEventListener('click',()=>approve(row._id,btn));
+    li.appendChild(btn);
+    ul.appendChild(li);
+  });
+}
+async function refresh(){
+  try{
+    const caps=await aisep.caps();
+    state.caps=caps;
+    const canMy=caps.queries.some(q=>q.id==='myClaims');
+    const canPen=caps.queries.some(q=>q.id==='pendingApprovals');
+    $('colleagueSec').hidden=!canMy;
+    $('managerSec').hidden=!canPen;
+    if(canMy){const r=await aisep.query('myClaims',{});state.my=(r&&r.rows)||[];}else state.my=[];
+    if(canPen){const r=await aisep.query('pendingApprovals',{});state.pending=(r&&r.rows)||[];}else state.pending=[];
+    $('submitBtn').disabled=!caps.commands.some(c=>c.id==='submitClaim');
+    showMsg($('submitMsg'),'');
+    showMsg($('pendMsg'),'');
+    renderMy();renderPending();
+    return true;
+  }catch(e){
+    const el=$('colleagueSec').hidden?$('pendMsg'):$('submitMsg');
+    showMsg(el,'读取失败，尚未更新',()=>{refresh();});
+    return false;
+  }
+}
+async function doSubmit(){
+  const re=$('reason'),ae=$('amount'),ne=$('note'),msg=$('submitMsg'),btn=$('submitBtn');
+  const reason=re.value.trim();
+  const raw=ae.value.trim();
+  const note=ne.value.trim();
+  const amount=Number(raw);
+  if(!reason){showMsg(msg,'请填写事由');re.focus();return;}
+  if(raw===''||!Number.isInteger(amount)||amount<1){showMsg(msg,'金额需为大于 0 的整数');ae.focus();return;}
+  const cmd=state.caps&&state.caps.commands.find(c=>c.id==='submitClaim');
+  if(!cmd||btn.disabled)return;
+  btn.disabled=true;showMsg(msg,'');
+  try{
+    await aisep.command('submitClaim',{reason:reason,amount:amount,note:note});
+    re.value='';ae.value='';ne.value='';
+    const ok=await refresh();
+    re.focus();
+    if(!ok)showMsg(msg,'已提交，列表尚未更新',()=>{refresh();});
+  }catch(e){
+    showMsg(msg,errText(e,'提交'));
+  }finally{
+    btn.disabled=!(state.caps&&state.caps.commands.some(c=>c.id==='submitClaim'));
+  }
+}
+async function approve(id,btn){
+  const cmd=state.caps&&state.caps.commands.find(c=>c.id==='approveClaim');
+  if(!cmd||!cmd.ids||!cmd.ids.includes(id)||btn.disabled)return;
+  btn.disabled=true;
+  const msg=$('pendMsg');showMsg(msg,'');
+  try{
+    await aisep.command('approveClaim',{claimId:id});
+    const ok=await refresh();
+    if(!ok)showMsg(msg,'已点头通过，列表尚未更新',()=>{refresh();});
+  }catch(e){
+    showMsg(msg,errText(e,'点头'));
+    btn.disabled=false;
+  }
+}
+$('submitBtn').addEventListener('click',doSubmit);
+$('submitOp').addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&e.target&&e.target.tagName==='INPUT'){e.preventDefault();doSubmit();}
+});
+refresh();
+</script>
+</body>
+</html>

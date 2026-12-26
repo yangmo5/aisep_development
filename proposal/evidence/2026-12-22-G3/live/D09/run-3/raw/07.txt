@@ -1,0 +1,498 @@
+{
+  "actors": {
+    "emp1": {"roles": ["employee"]},
+    "emp2": {"roles": ["employee"]},
+    "admin": {"roles": ["canteenAdmin"]}
+  },
+  "scenarios": [
+    {
+      "id": "book_view_and_scope",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "红烧肉套餐", "servings": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "红烧肉套餐",
+                "servings": 1,
+                "status": "已预订"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "emp2",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "admin",
+          "query": "allOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "红烧肉套餐",
+                "servings": 1,
+                "status": "已预订"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "emp2",
+          "command": "book",
+          "input": {"planName": "素食套餐", "servings": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "emp2",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "emp2",
+                "planName": "素食套餐",
+                "servings": 2,
+                "status": "已预订"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "红烧肉套餐",
+                "servings": 1,
+                "status": "已预订"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "book_input_boundaries",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "", "servings": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"servings": 1},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "正常套餐"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "正常套餐", "servings": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "正常套餐", "servings": 3},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "正常套餐", "servings": "1"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": 123, "servings": 1},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "正常套餐", "servings": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "正常套餐",
+                "servings": 1,
+                "status": "已预订"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "active_limit_guard",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "套餐A", "servings": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "套餐B", "servings": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "套餐A",
+                "servings": 1,
+                "status": "已预订"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_repeat_rebook",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "套餐A", "servings": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "emp1",
+          "command": "cancel",
+          "input": {"orderId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "套餐A",
+                "servings": 1,
+                "status": "已取消"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "emp1",
+          "command": "cancel",
+          "input": {"orderId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "套餐A",
+                "servings": 1,
+                "status": "已取消"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "套餐B", "servings": 2},
+          "expect": {"id": 2}
+        }
+      ]
+    },
+    {
+      "id": "cancel_other_employee_target",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "套餐A", "servings": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "emp2",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "admin",
+          "query": "allOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "套餐A",
+                "servings": 1,
+                "status": "已预订"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "emp2",
+          "command": "cancel",
+          "input": {"orderId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "套餐A",
+                "servings": 1,
+                "status": "已预订"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_missing_target",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "emp2",
+          "command": "cancel",
+          "input": {"orderId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "admin",
+          "query": "allOrders",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "cancel_input_type",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "套餐A", "servings": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "emp1",
+          "command": "cancel",
+          "input": {},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "套餐A",
+                "servings": 1,
+                "status": "已预订"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "emp1",
+          "command": "cancel",
+          "input": {"orderId": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "套餐A",
+                "servings": 1,
+                "status": "已预订"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "emp1",
+          "command": "cancel",
+          "input": {"orderId": "1"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "套餐A",
+                "servings": 1,
+                "status": "已预订"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "role_permissions",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "emp1",
+          "command": "book",
+          "input": {"planName": "套餐A", "servings": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "admin",
+          "command": "book",
+          "input": {"planName": "代订套餐", "servings": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "admin",
+          "query": "allOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "套餐A",
+                "servings": 1,
+                "status": "已预订"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "admin",
+          "command": "cancel",
+          "input": {"orderId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "emp1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "emp1",
+                "planName": "套餐A",
+                "servings": 1,
+                "status": "已预订"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "emp1",
+          "query": "allOrders",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "admin",
+          "query": "myOrders",
+          "expect": {"reject": "ROLE"}
+        }
+      ]
+    }
+  ]
+}

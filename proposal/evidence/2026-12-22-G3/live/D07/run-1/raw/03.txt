@@ -1,0 +1,121 @@
+{
+  "actors": {
+    "c1": {"roles": ["customer"]},
+    "c2": {"roles": ["customer"]},
+    "m1": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "id": "place_calc",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "小布丁", "originalPrice": 1, "pickup": "自提"}, "expect": {"id": 1}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "经典蛋糕", "originalPrice": 99, "pickup": "自提"}, "expect": {"id": 2}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "满减蛋糕", "originalPrice": 100, "pickup": "自提"}, "expect": {"id": 3}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "外送蛋糕", "originalPrice": 100, "pickup": "外送"}, "expect": {"id": 4}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "高价蛋糕", "originalPrice": 200, "pickup": "自提"}, "expect": {"id": 5}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "外送曲奇", "originalPrice": 99, "pickup": "外送"}, "expect": {"id": 6}},
+        {"actor": "c1", "query": "orders", "id": 1, "expect": {"rows": [{"_id": 1, "name": "小布丁", "originalPrice": 1, "pickup": "自提", "status": "有效", "payable": 1}]}},
+        {"actor": "c1", "query": "orders", "id": 2, "expect": {"rows": [{"_id": 2, "name": "经典蛋糕", "originalPrice": 99, "pickup": "自提", "status": "有效", "payable": 99}]}},
+        {"actor": "c1", "query": "orders", "id": 3, "expect": {"rows": [{"_id": 3, "name": "满减蛋糕", "originalPrice": 100, "pickup": "自提", "status": "有效", "payable": 80}]}},
+        {"actor": "c1", "query": "orders", "id": 4, "expect": {"rows": [{"_id": 4, "name": "外送蛋糕", "originalPrice": 100, "pickup": "外送", "status": "有效", "payable": 88}]}},
+        {"actor": "c1", "query": "orders", "id": 5, "expect": {"rows": [{"_id": 5, "name": "高价蛋糕", "originalPrice": 200, "pickup": "自提", "status": "有效", "payable": 180}]}},
+        {"actor": "c1", "query": "orders", "id": 6, "expect": {"rows": [{"_id": 6, "name": "外送曲奇", "originalPrice": 99, "pickup": "外送", "status": "有效", "payable": 107}]}}
+      ]
+    },
+    {
+      "id": "place_input_rejections",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "c1", "command": "placeOrder", "input": {"originalPrice": 100, "pickup": "自提"}, "expect": {"reject": "TYPE"}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": 123, "originalPrice": 100, "pickup": "自提"}, "expect": {"reject": "TYPE"}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "", "originalPrice": 100, "pickup": "自提"}, "expect": {"reject": "GUARD"}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "蛋糕", "pickup": "自提"}, "expect": {"reject": "TYPE"}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "蛋糕", "originalPrice": "100", "pickup": "自提"}, "expect": {"reject": "TYPE"}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "蛋糕", "originalPrice": 0, "pickup": "自提"}, "expect": {"reject": "TYPE"}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "蛋糕", "originalPrice": 100}, "expect": {"reject": "TYPE"}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "蛋糕", "originalPrice": 100, "pickup": "堂食"}, "expect": {"reject": "TYPE"}},
+        {"actor": "c1", "query": "orders", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "visibility_scope",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "甲的订单", "originalPrice": 100, "pickup": "外送"}, "expect": {"id": 1}},
+        {"actor": "c1", "query": "orders", "expect": {"rows": [{"_id": 1, "name": "甲的订单", "originalPrice": 100, "pickup": "外送", "status": "有效", "payable": 88}]}},
+        {"actor": "c1", "query": "orders", "id": 1, "expect": {"rows": [{"_id": 1, "name": "甲的订单", "originalPrice": 100, "pickup": "外送", "status": "有效", "payable": 88}]}},
+        {"actor": "c2", "query": "orders", "expect": {"rows": []}},
+        {"actor": "c2", "query": "orders", "id": 1, "expect": {"rows": []}},
+        {"actor": "m1", "query": "orders", "expect": {"rows": [{"_id": 1, "name": "甲的订单", "originalPrice": 100, "pickup": "外送", "status": "有效", "payable": 88}]}},
+        {"actor": "m1", "query": "orders", "id": 1, "expect": {"rows": [{"_id": 1, "name": "甲的订单", "originalPrice": 100, "pickup": "外送", "status": "有效", "payable": 88}]}},
+        {"actor": "c2", "command": "placeOrder", "input": {"name": "乙的订单", "originalPrice": 10, "pickup": "自提"}, "expect": {"id": 2}},
+        {"actor": "c1", "query": "orders", "expect": {"rows": [{"_id": 1, "name": "甲的订单", "originalPrice": 100, "pickup": "外送", "status": "有效", "payable": 88}]}},
+        {"actor": "c1", "query": "orders", "id": 2, "expect": {"rows": []}},
+        {"actor": "c2", "query": "orders", "expect": {"rows": [{"_id": 2, "name": "乙的订单", "originalPrice": 10, "pickup": "自提", "status": "有效", "payable": 10}]}},
+        {"actor": "c2", "query": "orders", "id": 2, "expect": {"rows": [{"_id": 2, "name": "乙的订单", "originalPrice": 10, "pickup": "自提", "status": "有效", "payable": 10}]}},
+        {"actor": "c2", "query": "orders", "id": 1, "expect": {"rows": []}},
+        {"actor": "m1", "query": "orders", "id": 1, "expect": {"rows": [{"_id": 1, "name": "甲的订单", "originalPrice": 100, "pickup": "外送", "status": "有效", "payable": 88}]}},
+        {"actor": "m1", "query": "orders", "id": 2, "expect": {"rows": [{"_id": 2, "name": "乙的订单", "originalPrice": 10, "pickup": "自提", "status": "有效", "payable": 10}]}}
+      ]
+    },
+    {
+      "id": "cancel_own_repeat",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "待作废订单", "originalPrice": 100, "pickup": "外送"}, "expect": {"id": 1}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "对照订单", "originalPrice": 50, "pickup": "自提"}, "expect": {"id": 2}},
+        {"actor": "c1", "query": "orders", "id": 1, "expect": {"rows": [{"_id": 1, "name": "待作废订单", "originalPrice": 100, "pickup": "外送", "status": "有效", "payable": 88}]}},
+        {"actor": "c1", "query": "orders", "id": 2, "expect": {"rows": [{"_id": 2, "name": "对照订单", "originalPrice": 50, "pickup": "自提", "status": "有效", "payable": 50}]}},
+        {"actor": "c1", "command": "cancelOrder", "input": {"orderId": 1}, "expect": {"id": 1}},
+        {"actor": "c1", "query": "orders", "id": 1, "expect": {"rows": [{"_id": 1, "name": "待作废订单", "originalPrice": 100, "pickup": "外送", "status": "已作废", "payable": 0}]}},
+        {"actor": "c1", "query": "orders", "id": 2, "expect": {"rows": [{"_id": 2, "name": "对照订单", "originalPrice": 50, "pickup": "自提", "status": "有效", "payable": 50}]}},
+        {"actor": "c1", "command": "cancelOrder", "input": {"orderId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "c1", "query": "orders", "id": 1, "expect": {"rows": [{"_id": 1, "name": "待作废订单", "originalPrice": 100, "pickup": "外送", "status": "已作废", "payable": 0}]}},
+        {"actor": "c1", "query": "orders", "id": 2, "expect": {"rows": [{"_id": 2, "name": "对照订单", "originalPrice": 50, "pickup": "自提", "status": "有效", "payable": 50}]}}
+      ]
+    },
+    {
+      "id": "cancel_other",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "甲的订单", "originalPrice": 100, "pickup": "自提"}, "expect": {"id": 1}},
+        {"actor": "c2", "command": "cancelOrder", "input": {"orderId": 1}, "expect": {"reject": "TARGET"}},
+        {"actor": "c1", "query": "orders", "id": 1, "expect": {"rows": [{"_id": 1, "name": "甲的订单", "originalPrice": 100, "pickup": "自提", "status": "有效", "payable": 80}]}},
+        {"actor": "m1", "query": "orders", "id": 1, "expect": {"rows": [{"_id": 1, "name": "甲的订单", "originalPrice": 100, "pickup": "自提", "status": "有效", "payable": 80}]}}
+      ]
+    },
+    {
+      "id": "manager_no_write",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "m1", "command": "placeOrder", "input": {"name": "店长下单", "originalPrice": 100, "pickup": "自提"}, "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "orders", "expect": {"rows": []}},
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "店长不可作废", "originalPrice": 100, "pickup": "外送"}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "cancelOrder", "input": {"orderId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "orders", "id": 1, "expect": {"rows": [{"_id": 1, "name": "店长不可作废", "originalPrice": 100, "pickup": "外送", "status": "有效", "payable": 88}]}}
+      ]
+    },
+    {
+      "id": "cancel_missing_target",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "对照订单", "originalPrice": 10, "pickup": "自提"}, "expect": {"id": 1}},
+        {"actor": "c1", "command": "cancelOrder", "input": {"orderId": 2}, "expect": {"reject": "TARGET"}},
+        {"actor": "c1", "query": "orders", "id": 1, "expect": {"rows": [{"_id": 1, "name": "对照订单", "originalPrice": 10, "pickup": "自提", "status": "有效", "payable": 10}]}},
+        {"actor": "c1", "query": "orders", "id": 2, "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "cancel_input_required",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "c1", "command": "placeOrder", "input": {"name": "有效订单", "originalPrice": 20, "pickup": "自提"}, "expect": {"id": 1}},
+        {"actor": "c1", "command": "cancelOrder", "input": {}, "expect": {"reject": "TYPE"}},
+        {"actor": "c1", "query": "orders", "id": 1, "expect": {"rows": [{"_id": 1, "name": "有效订单", "originalPrice": 20, "pickup": "自提", "status": "有效", "payable": 20}]}},
+        {"actor": "c1", "command": "cancelOrder", "input": {"orderId": "1"}, "expect": {"reject": "TYPE"}},
+        {"actor": "c1", "query": "orders", "id": 1, "expect": {"rows": [{"_id": 1, "name": "有效订单", "originalPrice": 20, "pickup": "自提", "status": "有效", "payable": 20}]}}
+      ]
+    }
+  ]
+}

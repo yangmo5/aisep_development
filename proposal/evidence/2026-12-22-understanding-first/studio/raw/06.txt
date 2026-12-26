@@ -1,0 +1,197 @@
+这是一个可直接运行的乒乓球单局记分牌HTML文件，左右两侧各有一个“+1”按钮，点击后即时刷新比分，先到11分或10平后领先2分者获胜，分出胜负后自动锁定并可用“清零”开启下一局。
+```html
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>乒乓球记分牌</title>
+<style>
+:root{--bg:#f3f1ea;--surface:#fff;--ink:#171a15;--line:#dcd6c8;--muted:#6f6a5c;--primary:#b8430f;--accent-soft:#fcebe0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:760px;margin:0 auto;padding:22px 20px 36px}
+h1{font-size:13px;font-weight:600;letter-spacing:.18em;color:var(--muted);margin:0 0 14px}
+.board{display:grid;grid-template-columns:1fr 1fr;background:var(--surface);border:1px solid var(--line);border-radius:20px;overflow:hidden}
+.side{padding:22px 12px 24px;text-align:center;transition:background .18s}
+.side+.side{border-left:1px solid var(--line)}
+.label{font-size:12px;letter-spacing:.16em;color:var(--muted);margin-bottom:10px}
+.score{font-size:clamp(62px,15vw,104px);line-height:1;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.side.win{background:var(--accent-soft)}
+.side.win .label,.side.win .score{color:var(--primary)}
+.status{margin:14px 0 0;text-align:center;font-size:14px;color:var(--muted);min-height:21px}
+#winnerText{font-weight:600;color:var(--ink)}
+.ended #winnerText{color:var(--primary)}
+.cmdbar{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.cmdbar button{width:100%;height:74px;border:0;border-radius:16px;background:#1a2b24;color:#fff;font-size:24px;font-weight:700;cursor:pointer;font-variant-numeric:tabular-nums;transition:background .15s,transform .06s}
+.cmdbar button:hover:not(:disabled){background:#233b31}
+.cmdbar button:active:not(:disabled){transform:translateY(1px)}
+.cmdbar button:disabled{background:#e8e4da;color:#a8a294;cursor:not-allowed}
+.resetrow{margin-top:12px;text-align:center}
+.resetrow[hidden]{display:none}
+.reset{padding:9px 30px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--muted);font-size:14px;cursor:pointer}
+.reset:hover:not(:disabled){border-color:var(--primary);color:var(--primary)}
+.reset:disabled{opacity:.5;cursor:not-allowed}
+.ended .reset{border-color:var(--primary);background:var(--accent-soft);color:var(--primary);font-weight:600}
+.msg{min-height:20px;margin:10px 0 0;text-align:center;font-size:13px;color:var(--muted)}
+.msg.err{color:#b02a1e}
+.rule{margin:14px 0 0;text-align:center;font-size:12.5px;color:var(--muted);line-height:1.6;border-top:1px dashed var(--line);padding-top:12px}
+button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+@media (max-width:420px){.cmdbar button{height:64px;font-size:21px}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>乒乓球记分牌</h1>
+  <section class="board" id="board" aria-label="当前比分">
+    <div class="side" id="sideL">
+      <div class="label">左侧</div>
+      <div class="score" id="scoreL">0</div>
+    </div>
+    <div class="side" id="sideR">
+      <div class="label">右侧</div>
+      <div class="score" id="scoreR">0</div>
+    </div>
+  </section>
+  <p class="status"><span id="winnerText">未开始</span><span id="hint"></span></p>
+  <div class="cmdbar">
+    <div data-aisep-command="startLeft" id="cmdL"><button type="button" id="btnL" disabled>+1</button></div>
+    <div data-aisep-command="startRight" id="cmdR"><button type="button" id="btnR" disabled>+1</button></div>
+  </div>
+  <div class="resetrow" id="cmdReset" data-aisep-command="resetGame" hidden>
+    <button type="button" class="reset" id="btnReset">清零</button>
+  </div>
+  <p class="msg" id="msg" role="status"></p>
+  <p class="rule" data-aisep-rule>先到 11 分者获胜，10 平后须领先 2 分；分出胜负后比分锁定，清零后可继续下一局。</p>
+</main>
+<script>
+(function(){
+'use strict';
+var board=document.getElementById('board'),scoreL=document.getElementById('scoreL'),scoreR=document.getElementById('scoreR'),
+sideL=document.getElementById('sideL'),sideR=document.getElementById('sideR'),
+cmdL=document.getElementById('cmdL'),cmdR=document.getElementById('cmdR'),
+btnL=document.getElementById('btnL'),btnR=document.getElementById('btnR'),
+cmdReset=document.getElementById('cmdReset'),btnReset=document.getElementById('btnReset'),
+winnerText=document.getElementById('winnerText'),hint=document.getElementById('hint'),
+msg=document.getElementById('msg');
+var rows=[],caps=null,busy=false;
+var WIN={none:'未分胜负',left:'左侧获胜',right:'右侧获胜'};
+
+function msgFor(code){
+  if(code==='ROLE')return '当前身份无权执行该操作。';
+  if(code==='GUARD'||code==='INVARIANT'||code==='ENSURES')return '当前状态不允许该操作，可先清零后继续。';
+  if(code==='TYPE')return '输入有误，请重试。';
+  if(code==='TARGET')return '对局不存在或不可见，请重新加载。';
+  return '操作失败'+(code?'（'+code+'）':'')+'，请稍后重试。';
+}
+
+async function refresh(){
+  caps=await aisep.caps();
+  rows=[];
+  if(caps.queries&&caps.queries.some(function(q){return q.id==='currentGame';})){
+    var r=await aisep.query('currentGame',{});
+    rows=(r&&r.rows)||[];
+  }
+}
+
+function findCmd(id){
+  if(!caps||!caps.commands)return null;
+  return caps.commands.find(function(c){return c.id===id;})||null;
+}
+function hasTarget(c,id){return !!c&&Array.isArray(c.ids)&&c.ids.indexOf(id)>=0;}
+
+function render(){
+  var row=rows[0]||null;
+  if(row){
+    board.setAttribute('data-aisep-entity','Game');
+    board.setAttribute('data-aisep-id',String(row._id));
+    scoreL.setAttribute('data-aisep-field','leftScore');
+    scoreR.setAttribute('data-aisep-field','rightScore');
+    winnerText.setAttribute('data-aisep-field','winner');
+  }else{
+    board.removeAttribute('data-aisep-entity');
+    board.removeAttribute('data-aisep-id');
+    scoreL.removeAttribute('data-aisep-field');
+    scoreR.removeAttribute('data-aisep-field');
+    winnerText.removeAttribute('data-aisep-field');
+  }
+  var l=row?row.leftScore:0,r=row?row.rightScore:0;
+  scoreL.textContent=String(l);
+  scoreR.textContent=String(r);
+
+  var w=row?row.winner:'none';
+  var ended=!!row&&w!=='none';
+  sideL.classList.toggle('win',w==='left');
+  sideR.classList.toggle('win',w==='right');
+  document.body.classList.toggle('ended',ended);
+  winnerText.textContent=row?(WIN[w]||'未分胜负'):'未开始';
+
+  var h='';
+  if(!row)h='点击任一侧的 +1 开始记分';
+  else if(ended)h='比分已锁定，清零后可继续下一局';
+  else if(Math.max(l,r)>=10&&Math.abs(l-r)<2)h='平分后需领先 2 分';
+  hint.textContent=h?' · '+h:'';
+
+  cmdL.setAttribute('data-aisep-command',row?'addLeft':'startLeft');
+  cmdR.setAttribute('data-aisep-command',row?'addRight':'startRight');
+
+  var okL,okR;
+  if(row){
+    okL=!ended&&hasTarget(findCmd('addLeft'),row._id);
+    okR=!ended&&hasTarget(findCmd('addRight'),row._id);
+  }else{
+    okL=!!findCmd('startLeft');
+    okR=!!findCmd('startRight');
+  }
+  btnL.disabled=!okL;
+  btnR.disabled=!okR;
+
+  var okReset=!!row&&hasTarget(findCmd('resetGame'),row._id);
+  cmdReset.hidden=!okReset;
+  btnReset.disabled=!okReset;
+}
+
+async function doCmd(cmdId,row){
+  if(busy)return;
+  busy=true;
+  msg.textContent='';
+  msg.className='msg';
+  try{
+    if(cmdId==='startLeft'||cmdId==='startRight'){
+      await aisep.command(cmdId,{});
+    }else{
+      var c=findCmd(cmdId);
+      if(!row||!hasTarget(c,row._id)){var err=new Error('target');err.code='TARGET';throw err;}
+      await aisep.command(cmdId,{id:row._id});
+    }
+    await refresh();
+  }catch(e){
+    msg.textContent=msgFor(e&&e.code);
+    msg.className='msg err';
+  }finally{
+    busy=false;
+    render();
+  }
+}
+
+btnL.addEventListener('click',function(){doCmd(cmdL.getAttribute('data-aisep-command'),rows[0]||null);});
+btnR.addEventListener('click',function(){doCmd(cmdR.getAttribute('data-aisep-command'),rows[0]||null);});
+btnReset.addEventListener('click',function(){if(rows[0])doCmd('resetGame',rows[0]);});
+
+refresh().then(render).catch(function(e){
+  msg.textContent='加载失败'+(e&&e.code?'（'+e.code+'）':'')+'，请刷新页面重试。';
+  msg.className='msg err';
+});
+})();
+</script>
+</body>
+</html>
+```
+### 记分牌玩法与交互细节
+
+上手很简单：左侧“+1”和右侧“+1”分别给对应的一方加分，分数会立刻更新在大号数字上。比分状态由底部的简短文字实时反馈，10平后还会提示“平分后需领先 2 分”，帮您注意关键分。
+
+操作时不用怕手快连点，按钮在请求处理期间会禁用，避免重复提交。一方获胜后，两侧的加分按钮会自动锁定，同时获胜方会高亮并显示“左侧获胜”或“右侧获胜”；此时下方的“清零”按钮会突出出来，点击后比分归零、解除锁定，可以马上开始下一局。如果出现无权限或对局失效等异常，底部会给出具体原因，方便您快速判断。
+---
+
+**优化建议：** 如果您想调整获胜条件，可以修改脚本中判断胜利的两处 `>=10`（平分提示）和 `>=11`（胜分阈值）以及 `Math.abs(l-r)<2` 的差值，但需同步调整规则提示文案。

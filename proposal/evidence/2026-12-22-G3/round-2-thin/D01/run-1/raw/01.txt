@@ -1,0 +1,124 @@
+{
+  "roles": ["user"],
+  "entities": {
+    "workout": {
+      "fields": {
+        "action": { "type": "text", "required": true },
+        "calories": { "type": "integer", "required": true, "min": 10 },
+        "status": {
+          "type": "enum",
+          "values": ["normal", "revoked"],
+          "required": true,
+          "default": "normal"
+        }
+      }
+    }
+  },
+  "commands": {
+    "recordWorkout": {
+      "roles": ["user"],
+      "input": {
+        "action": { "type": "text", "required": true },
+        "calories": { "type": "integer", "required": true, "min": 10 }
+      },
+      "guard": "input.action.length > 0",
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "workout",
+          "set": {
+            "action": "input.action",
+            "calories": "input.calories",
+            "status": "'normal'"
+          }
+        }
+      ],
+      "modifies": ["workout.action", "workout.calories", "workout.status"],
+      "ensures": ["row._createdBy === actor.id", "row.status === 'normal'"]
+    },
+    "revokeWorkout": {
+      "roles": ["user"],
+      "input": {
+        "workoutId": { "type": "ref(workout)", "required": true }
+      },
+      "target": {
+        "entity": "workout",
+        "by": "workoutId"
+      },
+      "guard": "row._createdBy === actor.id && row.status === 'normal'",
+      "effects": [
+        {
+          "op": "update",
+          "entity": "workout",
+          "set": {
+            "status": "'revoked'"
+          }
+        }
+      ],
+      "modifies": ["workout.status"],
+      "ensures": ["row.status === 'revoked'"]
+    }
+  },
+  "queries": {
+    "myActiveWorkouts": {
+      "roles": ["user"],
+      "entity": "workout",
+      "where": "row._createdBy === actor.id && row.status === 'normal'",
+      "fields": ["_id", "action", "calories", "status"],
+      "order": [{ "field": "_id", "direction": "asc" }]
+    }
+  },
+  "invariants": {},
+  "scenarios": {
+    "recordAndRevokeOwnWorkout": {
+      "steps": [
+        {
+          "actor": { "id": "a", "roles": ["user"] },
+          "command": "recordWorkout",
+          "input": { "action": "深蹲", "calories": 120 },
+          "expect": { "status": "ok", "id": 1 }
+        },
+        {
+          "actor": { "id": "a", "roles": ["user"] },
+          "command": "recordWorkout",
+          "input": { "action": "跑步", "calories": 30 },
+          "expect": { "status": "ok", "id": 2 }
+        },
+        {
+          "actor": { "id": "b", "roles": ["user"] },
+          "query": "myActiveWorkouts",
+          "expect": { "status": "ok", "rows": [] }
+        },
+        {
+          "actor": { "id": "b", "roles": ["user"] },
+          "command": "revokeWorkout",
+          "input": { "workoutId": 1 },
+          "expect": { "status": "denied", "code": "TARGET", "ruleId": "revokeWorkout" }
+        },
+        {
+          "actor": { "id": "a", "roles": ["user"] },
+          "command": "revokeWorkout",
+          "input": { "workoutId": 1 },
+          "expect": { "status": "ok" }
+        },
+        {
+          "actor": { "id": "a", "roles": ["user"] },
+          "query": "myActiveWorkouts",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              { "_id": 2, "action": "跑步", "calories": 30, "status": "normal" }
+            ]
+          }
+        },
+        {
+          "actor": { "id": "a", "roles": ["user"] },
+          "command": "revokeWorkout",
+          "input": { "workoutId": 1 },
+          "expect": { "status": "denied", "code": "TARGET", "ruleId": "revokeWorkout" }
+        }
+      ]
+    }
+  },
+  "gaps": []
+}

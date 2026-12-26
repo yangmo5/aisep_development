@@ -1,0 +1,395 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["user"],
+    "entities": [
+      {
+        "id": "TrainingLog",
+        "fields": [
+          {"id": "action", "type": "text", "required": true},
+          {"id": "calories", "type": "integer", "required": true},
+          {"id": "status", "type": "enum", "values": ["normal", "revoked"], "required": true}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "createLog",
+        "sources": ["s1"],
+        "roles": ["user"],
+        "input": [
+          {"id": "action", "type": "text", "required": true},
+          {"id": "calories", "type": "integer", "required": true}
+        ],
+        "guard": [
+          "and",
+          ["gt", ["len", ["input", "action"]], 0],
+          ["gte", ["input", "calories"], 10]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "TrainingLog",
+            "set": {
+              "action": ["input", "action"],
+              "calories": ["input", "calories"],
+              "status": "normal"
+            }
+          }
+        ],
+        "modifies": [
+          "TrainingLog.action",
+          "TrainingLog.calories",
+          "TrainingLog.status"
+        ],
+        "ensures": [
+          ["eq", ["row", "action"], ["input", "action"]],
+          ["eq", ["row", "calories"], ["input", "calories"]],
+          ["eq", ["row", "status"], "normal"],
+          ["eq", ["row", "_createdBy"], ["actor.id"]]
+        ]
+      },
+      {
+        "id": "revokeLog",
+        "sources": ["s1"],
+        "roles": ["user"],
+        "target": {"entity": "TrainingLog", "by": "recordId"},
+        "input": [
+          {"id": "recordId", "type": "integer", "required": true}
+        ],
+        "guard": [
+          "and",
+          ["eq", ["row", "status"], "normal"],
+          ["eq", ["row", "_createdBy"], ["actor.id"]]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "TrainingLog",
+            "set": {"status": "revoked"}
+          }
+        ],
+        "modifies": ["TrainingLog.status"],
+        "ensures": [
+          ["eq", ["row", "status"], "revoked"],
+          ["eq", ["row", "_createdBy"], ["actor.id"]]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "myNormalLogs",
+        "sources": ["s1"],
+        "roles": ["user"],
+        "entity": "TrainingLog",
+        "where": [
+          "and",
+          ["eq", ["row", "_createdBy"], ["actor.id"]],
+          ["eq", ["row", "status"], "normal"]
+        ],
+        "fields": ["_id", "action", "calories", "status", "_createdBy"]
+      },
+      {
+        "id": "myLogDetail",
+        "sources": ["s1"],
+        "roles": ["user"],
+        "entity": "TrainingLog",
+        "input": [
+          {"id": "recordId", "type": "integer", "required": true}
+        ],
+        "where": [
+          "and",
+          ["eq", ["row", "_createdBy"], ["actor.id"]],
+          ["eq", ["row", "_id"], ["input", "recordId"]]
+        ],
+        "fields": ["_id", "action", "calories", "status", "_createdBy"]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "caloriesAtLeastTen",
+        "sources": ["s1"],
+        "check": ["not", ["exists", "TrainingLog", ["lt", ["row", "calories"], 10]]]
+      },
+      {
+        "id": "actionNotEmpty",
+        "sources": ["s1"],
+        "check": ["not", ["exists", "TrainingLog", ["lte", ["len", ["row", "action"]], 0]]]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "first_entry_from_empty",
+        "sources": ["s1"],
+        "initial": {},
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createLog",
+            "input": {"action": "深蹲", "calories": 10},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "myNormalLogs",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "action": "深蹲", "calories": 10, "status": "normal", "_createdBy": "u1"}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "validation_boundaries",
+        "sources": ["s1"],
+        "initial": {},
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createLog",
+            "input": {"action": "", "calories": 10},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "createLog"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createLog",
+            "input": {"action": "跑步", "calories": 9},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "createLog"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createLog",
+            "input": {"action": "跑步", "calories": "10"},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "createLog"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createLog",
+            "input": {"action": "快走", "calories": 10},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "myNormalLogs",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "action": "快走", "calories": 10, "status": "normal", "_createdBy": "u1"}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "revoke_and_isolation",
+        "sources": ["s1"],
+        "initial": {
+          "TrainingLog": [
+            {"_id": 1, "_rev": 1, "_createdAt": "2024-01-01T08:00:00Z", "_createdBy": "u1", "action": "深蹲", "calories": 30, "status": "normal"},
+            {"_id": 2, "_rev": 1, "_createdAt": "2024-01-01T09:00:00Z", "_createdBy": "u1", "action": "慢跑", "calories": 40, "status": "normal"},
+            {"_id": 3, "_rev": 1, "_createdAt": "2024-01-01T10:00:00Z", "_createdBy": "u2", "action": "游泳", "calories": 50, "status": "normal"}
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "myNormalLogs",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "action": "深蹲", "calories": 30, "status": "normal", "_createdBy": "u1"},
+                {"_id": 2, "action": "慢跑", "calories": 40, "status": "normal", "_createdBy": "u1"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "revokeLog",
+            "input": {"recordId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "myNormalLogs",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 2, "action": "慢跑", "calories": 40, "status": "normal", "_createdBy": "u1"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "revokeLog",
+            "input": {"recordId": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "revokeLog"}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "command": "revokeLog",
+            "input": {"recordId": 2},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "revokeLog"}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "query": "myNormalLogs",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 3, "action": "游泳", "calories": 50, "status": "normal", "_createdBy": "u2"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "command": "revokeLog",
+            "input": {"recordId": 3},
+            "expect": {"status": "ok", "id": 3}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "query": "myNormalLogs",
+            "expect": {"status": "ok", "rows": []}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "myNormalLogs",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 2, "action": "慢跑", "calories": 40, "status": "normal", "_createdBy": "u1"}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "each_user_only_sees_own_created_logs",
+        "sources": ["s1"],
+        "initial": {},
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createLog",
+            "input": {"action": "深蹲", "calories": 15},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "command": "createLog",
+            "input": {"action": "瑜伽", "calories": 20},
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "myNormalLogs",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "action": "深蹲", "calories": 15, "status": "normal", "_createdBy": "u1"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "query": "myNormalLogs",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 2, "action": "瑜伽", "calories": 20, "status": "normal", "_createdBy": "u2"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "revokeLog",
+            "input": {"recordId": 2},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "revokeLog"}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "query": "myNormalLogs",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 2, "action": "瑜伽", "calories": 20, "status": "normal", "_createdBy": "u2"}
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "帮我做个个人健身训练日记：每位用户只记录和查看自己的训练记录，看不到也不能操作别人的记录。每次登记训练动作和消耗千卡（正整数，至少 10 千卡，训练动作不能为空），登记后状态为正常；本人可以把自己的正常记录标为已撤销（已撤销的不能重复撤销），已撤销的记录不再出现在列表和千卡合计中。"
+      }
+    ]
+  },
+  "extern": {},
+  "labels": {
+    "roles": {"user": "用户"},
+    "entities": {"TrainingLog": "训练记录"},
+    "commands": {
+      "createLog": "登记训练",
+      "revokeLog": "撤销记录"
+    },
+    "queries": {
+      "myNormalLogs": "我的正常训练记录",
+      "myLogDetail": "本人记录详情"
+    },
+    "fields": {
+      "TrainingLog.action": "训练动作",
+      "TrainingLog.calories": "消耗千卡",
+      "TrainingLog.status": "状态"
+    },
+    "inputs": {
+      "createLog.action": "训练动作",
+      "createLog.calories": "消耗千卡",
+      "revokeLog.recordId": "记录编号"
+    },
+    "values": {
+      "TrainingLog.status.normal": "正常",
+      "TrainingLog.status.revoked": "已撤销"
+    }
+  },
+  "design": {
+    "goal": "让每位用户只记录、查看和撤销自己的训练记录，并只按正常记录显示列表与千卡合计。",
+    "tasks": [
+      {
+        "role": "user",
+        "task": "登记自己的训练动作与消耗千卡，查看本人正常记录和千卡合计，并撤销自己的正常记录。",
+        "commands": ["createLog", "revokeLog"],
+        "queries": ["myNormalLogs", "myLogDetail"]
+      }
+    ],
+    "flow": [
+      {
+        "role": "user",
+        "step": "填写训练动作和消耗千卡，消耗千卡至少 10 且训练动作不能为空，登记后记录进入本人正常记录。",
+        "command": "createLog"
+      },
+      {
+        "role": "user",
+        "step": "查看仅属于自己的正常训练记录及其千卡合计。",
+        "query": "myNormalLogs"
+      },
+      {
+        "role": "user",
+        "step": "对本人正常记录执行撤销，该记录立即从正常记录列表和千卡合计中移除，已撤销记录不能再次撤销。",
+        "command": "revokeLog"
+      }
+    ],
+    "layout": "首页上方并排提供训练动作、消耗千卡和登记按钮；下方先展示本人千卡合计，再列出本人的正常训练记录，每行右侧提供撤销按钮。撤销后对应行从列表和合计中移除，列表为空时合计显示为零并保留登记入口。页面始终只展示当前用户自己的记录。",
+    "visual": "界面简洁轻量，训练动作与千卡数值清晰可读，合计数字作为重点。登记成功后突出新记录与合计变化，撤销后突出该行移除和合计更新，已撤销记录不再出现在列表。",
+    "direction": {
+      "focus": "训练动作、消耗千卡输入区以及本人千卡合计",
+      "action": "登记按钮和每条正常记录旁的撤销按钮",
+      "result": "只含本人正常记录的列表及随撤销更新的千卡合计",
+      "tone": "简洁、专注、轻量"
+    }
+  }
+}

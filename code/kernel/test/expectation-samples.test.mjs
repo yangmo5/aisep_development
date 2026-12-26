@@ -250,6 +250,106 @@ test('a format retry consumes the only independent correction, even for a later 
   assert.equal(r.verification.sampleDiagnostics[0].field,'memo');
 });
 
+function textBoundary() {
+  const {contract}=optionalCase();
+  contract.commands[0].input.at(-1).maxLength=20;
+  contract.queries[0].fields.push('memo');
+  const text='🙂β'.repeat(10);
+  const short=text.slice(0,-3)+'z';
+  const view=read(rows({...item,memo:text}));
+  const probe=scenario('textBoundary',write({qty:2,memo:text},ok(1)),view,
+    write({qty:2,memo:short},reject('TYPE')),structuredClone(view));
+  return {contract,probe,text,short};
+}
+
+test('an exact-length text sample expands before checking input and expected rows',async t=>{
+  const {contract,probe}=textBoundary();
+  const [good,before,bad,after]=probe.steps;
+  const length=n=>({$textLength:n});
+  const result=await verify(t,contract,[],undefined,{raw:JSON.stringify({
+    actors:{a:{roles:['member']}},scenarios:[{id:probe.id,actor:'a',sources:probe.sources,steps:[
+      {command:good.command,input:{qty:2,memo:length(20)},expect:{id:1}},
+      {query:before.query,expect:{rows:[{...item,memo:length(20)}]}},
+      {command:bad.command,input:{qty:2,memo:length(21)},expect:{reject:'TYPE'}},
+      {query:after.query,expect:{rows:[{...item,memo:length(20)}]}},
+    ]}],
+  })});
+  strict(result);
+  assert.equal(result.calls.length,1);
+  assert.equal(result.revisions.length,0);
+  assert.equal(result.verification.sampleCorrections,undefined);
+  const steps=result.verification.scenarios[0].steps;
+  assert.equal(steps[0].input.memo,'x'.repeat(20));
+  assert.equal(steps[2].input.memo,'x'.repeat(21));
+  assert.deepEqual(steps[1].expect,steps[3].expect);
+  assert.equal(json(join(result.dir,'observations-1.json'))[0].steps[2].unchanged,true);
+});
+
+test('a length marker outside the supported shape never counts as a negative write',async t=>{
+  const {contract}=textBoundary();
+  for (const input of [
+    {qty:2,memo:{$textLength:21,extra:true}},
+    {qty:2,memo:{$textLength:Number.MAX_SAFE_INTEGER}},
+    {qty:{$textLength:21},memo:'x'},
+  ]) {
+    const raw=JSON.stringify({actors:{a:{roles:['member']}},scenarios:[{actor:'a',sources:['s1'],steps:[
+      {command:'create',input:{qty:2,memo:'x'},expect:{id:1}},
+      {command:'create',input,expect:{reject:'TYPE'}},
+      {query:'own',expect:{rows:[{...item,memo:'x'}]}},
+    ]}]});
+    await assert.rejects(verify(t,contract,[],JSON.parse(raw),{raw}),{code:'EXPECTATION_INVALID'});
+  }
+});
+
+test('a miscounted repeated text uses only its proven public boundary and keeps the oracle',async t=>{
+  const {contract,probe,text,short}=textBoundary();
+  assert.equal([...short].length,19);
+  const result=await verify(t,contract,[probe]);
+  strict(result);
+  assert.equal(result.contract,contract);
+  assert.equal(result.calls.length,1);
+  assert.equal(result.revisions.length,0);
+  assert.deepEqual(json(join(result.dir,'expectations.json')).scenarios,[probe]);
+  const corrected={...probe.steps[2],input:{qty:2,memo:text+'z'}};
+  assert.deepEqual(result.verification.scenarios,[{...probe,steps:[...probe.steps.slice(0,2),corrected,probe.steps[3]]}]);
+  const before=json(join(result.dir,'observations-1.json'))[0];
+  assert.equal(before.steps[2].unchanged,false);
+  assert.equal(before.steps[3].passed,false);
+  const [entry]=result.verification.sampleCorrections;
+  assert.equal(entry.kind,'textLengthSample');
+  assert.deepEqual(entry.verified,{expected:reject('TYPE'),actual:reject('TYPE'),passed:true,unchanged:true});
+});
+
+test('an ambiguous text rejection keeps its original scalar and disagreement',async t=>{
+  for (const change of [
+    (_contract,probe)=>{probe.steps[2].input.memo='unrelated';},
+    (_contract,probe)=>{probe.steps[2].input.qty=3;},
+    (_contract,probe)=>{probe.steps[2].actor=bob;},
+    (_contract,probe)=>{probe.steps.splice(1,1);},
+    (_contract,probe)=>{probe.steps[3].expect.rows[0].qty=3;},
+    (contract)=>{delete contract.commands[0].input.at(-1).maxLength;},
+  ]) {
+    const {contract,probe}=textBoundary();
+    change(contract,probe);
+    const result=await verify(t,contract,[probe]);
+    assert.equal(result.verification.aligned,false);
+    assert.equal(result.verification.sampleCorrections,undefined);
+    assert.deepEqual(result.verification.scenarios,[probe]);
+  }
+});
+
+test('a recognizable length sample never authorizes a contract edit when strict readback still fails',async t=>{
+  const {contract,probe}=textBoundary();
+  contract.queries.push({...contract.queries[0],id:'empty',where:false});
+  probe.steps.push(read(rows({...item,memo:probe.steps[0].input.memo}),alice,'empty'));
+  const result=await verify(t,contract,[probe]);
+  assert.equal(result.verification.aligned,false);
+  assert.equal(result.verification.sampleCorrections,undefined);
+  assert.equal(result.verification.sampleDiagnostics[0].field,'memo');
+  assert.equal(result.revisions.length,0);
+  assert.deepEqual(result.verification.scenarios,[probe]);
+});
+
 test('a contract revision replays the evidence for each corrected sample without another independent call',async t=>{
   const contract=subject();
   contract.queries.push({...contract.queries[0],id:'lookup',where:false});

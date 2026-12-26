@@ -1,0 +1,93 @@
+{
+  "actors": {
+    "m1": {"roles": ["member"]},
+    "m2": {"roles": ["member"]},
+    "h": {"roles": ["host"]}
+  },
+  "scenarios": [
+    {
+      "sources": ["s1", "s2", "s3"],
+      "actor": "m1",
+      "steps": [
+        {
+          "command": "submit_feedback",
+          "input": {"body": "建议延长午休时间"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m2",
+          "command": "submit_feedback",
+          "input": {"body": "希望讨论时轮流发言"},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "h",
+          "query": "list_feedback",
+          "expect": {
+            "rows": [
+              {"_id": 1, "body": "建议延长午休时间"},
+              {"_id": 2, "body": "希望讨论时轮流发言"}
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "query": "list_feedback",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "m2",
+          "query": "list_feedback",
+          "expect": {"reject": "ROLE"}
+        }
+      ]
+    },
+    {
+      "sources": ["s1", "s2"],
+      "actor": "h",
+      "steps": [
+        {
+          "command": "submit_feedback",
+          "input": {"body": "主持人尝试提交意见"},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "query": "list_feedback",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "sources": ["s1", "s2", "s3"],
+      "actor": "m1",
+      "steps": [
+        {
+          "command": "submit_feedback",
+          "input": {},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "h",
+          "query": "list_feedback",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "sources": ["s1", "s2", "s3"],
+      "actor": "m1",
+      "steps": [
+        {
+          "command": "submit_feedback",
+          "input": {"body": 123},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "h",
+          "query": "list_feedback",
+          "expect": {"rows": []}
+        }
+      ]
+    }
+  ]
+}

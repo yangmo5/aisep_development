@@ -1,0 +1,72 @@
+{
+  "food": {
+    "title": "共享冰箱",
+    "actor": "volunteer-1",
+    "query": "listFoods",
+    "states": {
+      "empty": [],
+      "registered": [
+        { "as": "food", "values": { "name": "青苹果", "claimed": false }, "visible": { "name": "^青苹果$" } }
+      ],
+      "claimed": [
+        { "as": "food", "values": { "name": "青苹果", "claimed": true }, "visible": { "name": "^青苹果$", "claimed": "^(已(?:被)?(?:认)?领(?:取)?|认领成功|claimed|taken)$" } }
+      ]
+    },
+    "steps": [
+      { "state": "empty", "shot": "01-empty" },
+      { "command": "registerFood", "input": { "name": "青苹果" }, "save": "food", "keyboard": true, "state": "registered", "shot": "02-registered" },
+      { "actor": "resident-1", "state": "registered", "shot": "03-claimable" },
+      { "command": "claimFood", "target": "food", "state": "claimed", "shot": "04-claimed" },
+      { "actor": "resident-2", "blocked": { "command": "claimFood", "target": "food", "code": "GUARD" }, "state": "claimed", "shot": "05-second-resident" },
+      { "reload": true, "state": "claimed" }
+    ]
+  },
+  "score": {
+    "title": "乒乓球记分",
+    "actor": "user-1",
+    "query": "read_scoreboard",
+    "states": {
+      "empty": [],
+      "started": [
+        { "as": "game", "values": { "leftScore": 1, "rightScore": 0, "status": "playing", "winner": "none" }, "visible": { "leftScore": "^1$", "rightScore": "^0$" } }
+      ],
+      "finished": [
+        { "as": "game", "values": { "leftScore": 11, "rightScore": 0, "status": "finished", "winner": "left" }, "visible": { "leftScore": "^11$", "rightScore": "^0$", "status": "已结束|已完成|本局结束|锁定|finished|complete", "winner": "左|left" } }
+      ],
+      "reset": [
+        { "as": "game", "values": { "leftScore": 0, "rightScore": 0, "status": "playing", "winner": "none" }, "visible": { "leftScore": "^0$", "rightScore": "^0$" } }
+      ]
+    },
+    "steps": [
+      { "state": "empty", "shot": "01-empty" },
+      { "command": "first_point", "input": { "side": "left" }, "choice": { "field": "side", "name": "左|\\bleft\\b" }, "save": "game", "keyboard": true, "state": "started", "shot": "02-first-point" },
+      { "command": "add_point", "target": "game", "input": { "side": "left" }, "choice": { "field": "side", "name": "左|\\bleft\\b" }, "repeat": 10, "state": "finished", "shot": "03-finished" },
+      { "blocked": { "command": "add_point", "target": "game", "input": { "side": "right" }, "code": "GUARD" }, "state": "finished" },
+      { "command": "reset", "target": "game", "scope": "page", "state": "reset", "shot": "04-reset" },
+      { "reload": true, "state": "reset" }
+    ]
+  },
+  "board": {
+    "title": "成员留言墙",
+    "actor": "member-1",
+    "query": "list_messages",
+    "states": {
+      "empty": [],
+      "first": [
+        { "as": "first", "values": { "text": "周三记得浇花", "author": "member-1" }, "visible": { "text": "^周三记得浇花$" } }
+      ],
+      "both": [
+        { "as": "first", "values": { "text": "周三记得浇花", "author": "member-1" }, "visible": { "text": "^周三记得浇花$" } },
+        { "as": "second", "values": { "text": "周五我来值日", "author": "member-2" }, "visible": { "text": "^周五我来值日$" } }
+      ]
+    },
+    "steps": [
+      { "state": "empty", "shot": "01-empty" },
+      { "command": "post_message", "input": { "text": "周三记得浇花" }, "save": "first", "keyboard": true, "state": "first", "shot": "02-first-message" },
+      { "actor": "member-2", "blocked": { "command": "delete_message", "target": "first", "code": "GUARD" }, "state": "first", "shot": "03-other-member" },
+      { "command": "post_message", "input": { "text": "周五我来值日" }, "save": "second", "state": "both", "shot": "04-two-messages" },
+      { "command": "delete_message", "target": "second", "state": "first", "shot": "05-after-delete" },
+      { "actor": "member-1", "reload": true, "state": "first" }
+    ]
+  }
+}

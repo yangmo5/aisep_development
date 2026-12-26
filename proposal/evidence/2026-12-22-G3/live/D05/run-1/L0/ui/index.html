@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>羽毛球馆场地预订</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">羽毛球馆场地预订</h1></header>
+<main class="stack">
+  <section class="stack-sm" data-aisep-command="book">
+    <h2>提交预订</h2>
+    <div class="row">
+      <label for="court">场地名称</label>
+      <select id="court" name="court" data-aisep-input="court">
+        <option value="court1">一号场</option>
+        <option value="court2">二号场</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="people">同行人数</label>
+      <input id="people" name="people" type="number" min="1" max="4" step="1" data-aisep-input="people">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="bookBtn">提交预订</button>
+    </div>
+  </section>
+
+  <p role="status" id="tip"></p>
+
+  <h2>预订记录</h2>
+  <ul class="list" id="list"></ul>
+  <p class="empty" id="empty" hidden>暂无预订记录</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const courtSel = $('court'), peopleIn = $('people'), bookBtn = $('bookBtn'), tip = $('tip'), list = $('list'), empty = $('empty');
+
+const COURT = { court1: '一号场', court2: '二号场' };
+const STATUS = { active: '有效', cancelled: '已取消' };
+const courtText = v => COURT[v] || String(v);
+const statusText = v => STATUS[v] || String(v);
+
+function failText(code) {
+  const rule = '不满足业务规则，请核对条件';
+  const map = {
+    ROLE: '无权限，请切换身份',
+    GUARD: rule,
+    INVARIANT: rule,
+    ENSURES: rule,
+    TYPE: '输入有误，请修改',
+    TARGET: '目标不可见或不存在，请刷新'
+  };
+  return (map[code] || '操作失败，请重试') + '。已保留输入';
+}
+
+async function run(action, clearAfter) {
+  try {
+    await action();
+    tip.dataset.tone = 'ok';
+    tip.textContent = '已完成';
+    if (clearAfter) clearAfter();
+  } catch (e) {
+    tip.dataset.tone = 'danger';
+    tip.textContent = failText(e && e.code);
+    return;
+  }
+  try { await load(); } catch (e) { tip.textContent = '刷新失败，请重试'; }
+}
+
+bookBtn.addEventListener('click', () => run(async () => {
+  const peopleRaw = peopleIn.value.trim();
+  const payload = {
+    court: courtSel.value,
+    people: peopleRaw === '' ? null : Number(peopleRaw)
+  };
+  if (peopleRaw === '' || !Number.isInteger(payload.people)) {
+    const err = new Error('TYPE'); err.code = 'TYPE'; throw err;
+  }
+  await aisep.command('book', payload);
+}, () => { peopleIn.value = ''; }));
+
+async function load() {
+  const caps = await aisep.caps();
+  const commands = caps.commands || [];
+  const queries = caps.queries || [];
+
+  const bookCmd = commands.find(c => c.id === 'book');
+  bookBtn.disabled = !bookCmd;
+
+  const cancelCmd = commands.find(c => c.id === 'cancel');
+
+  let rows = [];
+  if (queries.some(q => q.id === 'bookings')) {
+    const res = await aisep.query('bookings', {});
+    rows = res.rows || [];
+  }
+
+  list.replaceChildren();
+  empty.hidden = rows.length > 0;
+
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'booking';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = courtText(r.court) + ' · ' + r.people + ' 人';
+    main.append(title);
+
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = statusText(r.status);
+    main.append(tag);
+
+    li.append(main);
+
+    if (cancelCmd && Array.isArray(cancelCmd.ids) && cancelCmd.ids.includes(r._id)) {
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = '取消预订';
+      btn.addEventListener('click', () => run(
+        () => aisep.command('cancel', { bookingId: r._id })
+      ));
+      actions.append(btn);
+      li.append(actions);
+    }
+
+    list.append(li);
+  }
+}
+
+load().catch(() => { tip.dataset.tone = 'danger'; tip.textContent = '加载失败，请刷新重试'; });
+</script>
+</body>
+</html>

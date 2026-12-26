@@ -1,0 +1,9 @@
+# Two birds, two counts
+
+The page should feel like two marks accumulating, not a dashboard. Two species names sit apart, each with a large count. No target, no history, no list of sightings. The only event is a tap. The first tap is the product: press a name, and its number steps from zero to one with a small physical settle—no confirmation, no new row, no navigation. The page after the tap is still the same page, now carrying one bird.
+
+Before that, the only content is the two names. The brief says “two bird species” but not which two, or where those names come from. That changes the first frame: they may be chosen in the moment, or already waiting as fixed labels. One makes the opening a naming step; the other makes it immediately two-sided. I would keep that fork visible rather than let “blank” pretend it is settled. Common versus scientific naming is open for the same reason.
+
+The tap belongs to the side that is touched. Undo reverses the most recent tap across both sides: if the last tap was left, left loses one; if right, right loses one. It should feel like one quiet reversal, not a correction buried inside each species. Whether it appears as one shared control or as a control attached to the last-touched side is not settled, and those read differently in the hand. Reset both is the shared erase; it is the only action that can clear both sides at once, so it should sit deliberately apart from the tap surface.
+
+No target and no log are not gaps to fill. They are the point: the product’s memory is the current counts and, for undo, the last tap. Whether those counts persist between visits, and whether undo can reach back more than one tap, are separate decisions the brief does not make. The interaction worth protecting is the first press: one name, one increment, no ceremony.

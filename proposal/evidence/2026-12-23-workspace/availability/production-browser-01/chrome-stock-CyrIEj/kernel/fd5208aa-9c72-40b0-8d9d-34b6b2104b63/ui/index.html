@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>样品盘点</title>
+</head>
+<body>
+<main class="stack">
+  <h1>样品盘点</h1>
+  <section id="create" data-aisep-command="createBatch" hidden>
+    <label for="title">批次名称</label>
+    <input id="title" name="title" data-aisep-input="title">
+    <label for="worker">盘点员账户</label>
+    <input id="worker" name="worker" data-aisep-input="worker">
+    <label for="reviewer">复核人账户</label>
+    <input id="reviewer" name="reviewer" data-aisep-input="reviewer">
+    <button type="button" id="create-button">创建批次</button>
+  </section>
+  <label for="batch">批次</label>
+  <select id="batch"></select>
+  <section id="add" data-aisep-command="addBin" hidden>
+    <label for="label">货格编号</label>
+    <input id="label" name="label" data-aisep-input="label">
+    <button type="button" id="add-button">添加货格</button>
+  </section>
+  <section id="bins" aria-label="批次货格"></section>
+  <p role="status" id="status"></p>
+</main>
+<script>
+  const get = id => document.getElementById(id);
+  const picker = get('batch');
+  const bins = get('bins');
+  const feedback = get('status');
+  let capabilities;
+  let loading = 0;
+  let busy = false;
+  const command = id => capabilities?.commands.find(item => item.id === id);
+  const query = id => capabilities?.queries.some(item => item.id === id);
+  const allowed = (id, key) => command(id)?.ids?.includes(key) === true;
+  const failRead = () => { feedback.textContent = '读回未完成，请重新载入。'; };
+  function node(tag, value) {
+    const element = document.createElement(tag);
+    if (value !== undefined) element.textContent = value;
+    return element;
+  }
+  function mark(element, entity, id) {
+    element.dataset.aisepEntity = entity;
+    element.dataset.aisepId = id;
+    return element;
+  }
+  async function detail(request = ++loading) {
+    bins.replaceChildren();
+    bins.dataset.batch = '';
+    const batchId = Number(picker.value);
+    get('add').hidden = !allowed('addBin', batchId);
+    if (!batchId) return;
+    const [{ rows }, notes] = await Promise.all([aisep.query('viewBins', { batchId }),
+      query('readMyNotes') ? aisep.query('readMyNotes', { batchId }).then(result => result.rows) : []]);
+    if (request !== loading) return;
+    const heading = mark(node('h2', picker.selectedOptions[0].textContent), 'Batch', batchId);
+    heading.dataset.aisepField = 'title';
+    bins.append(heading);
+    for (const bin of rows) {
+      const item = mark(node('article'), 'Bin', bin._id);
+      const title = node('h3', bin.label);
+      title.dataset.aisepField = 'label';
+      item.append(title, node('p', bin.done ? '已盘点' : '待盘点'));
+      const note = notes.find(entry => entry._id === bin._id);
+      if (note) {
+        const content = node('p', note.note);
+        content.dataset.aisepField = 'note';
+        item.append(content);
+      }
+      if (allowed('countBin', bin._id)) {
+        const action = node('div');
+        action.dataset.aisepCommand = 'countBin';
+        const caption = node('label', '备注');
+        const text = node('input');
+        text.name = 'note';
+        text.dataset.aisepInput = 'note';
+        caption.append(text);
+        const send = node('button', '标为已盘点');
+        send.type = 'button';
+        send.addEventListener('click', () => run('countBin', { batchId, binId: bin._id, ...(text.value && { note: text.value }) }, '已盘点'));
+        action.append(caption, send);
+        item.append(action);
+      }
+      bins.append(item);
+    }
+    bins.dataset.batch = batchId;
+  }
+  async function load() {
+    const request = ++loading;
+    const old = picker.value;
+    capabilities = await aisep.caps();
+    const batches = (await aisep.query('listBatches')).rows;
+    if (request !== loading) return;
+    get('create').hidden = !command('createBatch');
+    picker.replaceChildren(...batches.map(row => new Option(row.title, row._id)));
+    if (batches.some(row => String(row._id) === old)) picker.value = old;
+    await detail(request);
+  }
+  async function run(id, data, confirmation, fields = []) {
+    if (busy) return;
+    busy = true;
+    try {
+      try { await aisep.command(id, data); }
+      catch (error) {
+        feedback.textContent = ['GUARD', 'TARGET'].includes(error.code)
+          ? '记录当前无法操作，请查看最新状态。' : '提交未完成，请检查输入后重试。';
+        return;
+      }
+      for (const field of fields) get(field).value = '';
+      feedback.textContent = confirmation;
+      try { await load(); } catch { failRead(); }
+    } finally { busy = false; }
+  }
+  picker.addEventListener('change', () => detail().catch(failRead));
+  get('create-button').addEventListener('click', () => {
+    const fields = ['title', 'worker', 'reviewer'];
+    run('createBatch', Object.fromEntries(fields.map(field => [field, get(field).value])), '批次已创建', fields);
+  });
+  get('add-button').addEventListener('click', () => run('addBin', { batchId: Number(picker.value), label: get('label').value }, '货格已添加', ['label']));
+  load().catch(failRead);
+</script>
+</body>
+</html>

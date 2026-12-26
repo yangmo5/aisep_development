@@ -1,0 +1,631 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["equipment_admin", "member"],
+    "entities": [
+      {
+        "id": "instrument",
+        "fields": [
+          {"id": "name", "type": "text", "required": true, "maxLength": 80},
+          {"id": "active", "type": "boolean", "required": true, "default": true}
+        ]
+      },
+      {
+        "id": "reservation",
+        "fields": [
+          {"id": "instrumentId", "type": "ref(instrument)", "required": true},
+          {"id": "start", "type": "time", "required": true},
+          {"id": "end", "type": "time", "required": true}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "create_instrument",
+        "sources": ["s2"],
+        "roles": ["equipment_admin"],
+        "input": [
+          {"id": "name", "type": "text", "required": true, "maxLength": 80}
+        ],
+        "guard": ["gt", ["len", ["input", "name"]], 0],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "instrument",
+            "set": {
+              "name": ["input", "name"],
+              "active": true
+            }
+          }
+        ],
+        "modifies": ["instrument.name", "instrument.active"],
+        "ensures": [
+          ["eq", ["row", "name"], ["input", "name"]],
+          ["eq", ["row", "active"], true]
+        ]
+      },
+      {
+        "id": "update_instrument",
+        "sources": ["s2"],
+        "roles": ["equipment_admin"],
+        "input": [
+          {"id": "id", "type": "integer", "required": true},
+          {"id": "name", "type": "text", "required": true, "maxLength": 80},
+          {"id": "active", "type": "boolean", "required": true}
+        ],
+        "target": {"entity": "instrument", "by": "id"},
+        "guard": ["gt", ["len", ["input", "name"]], 0],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "instrument",
+            "set": {
+              "name": ["input", "name"],
+              "active": ["input", "active"]
+            }
+          }
+        ],
+        "modifies": ["instrument.name", "instrument.active"],
+        "ensures": [
+          ["eq", ["row", "name"], ["input", "name"]],
+          ["eq", ["row", "active"], ["input", "active"]]
+        ]
+      },
+      {
+        "id": "book_instrument",
+        "sources": ["s1", "s2", "s3"],
+        "roles": ["member"],
+        "input": [
+          {"id": "instrumentId", "type": "ref(instrument)", "required": true},
+          {"id": "start", "type": "time", "required": true},
+          {"id": "end", "type": "time", "required": true}
+        ],
+        "guard": [
+          "and",
+          [
+            "exists",
+            "instrument",
+            [
+              "and",
+              ["eq", ["row", "_id"], ["input", "instrumentId"]],
+              ["eq", ["row", "active"], true]
+            ]
+          ],
+          ["gt", ["input", "end"], ["input", "start"]],
+          [
+            "not",
+            [
+              "exists",
+              "reservation",
+              [
+                "and",
+                ["eq", ["row", "instrumentId"], ["input", "instrumentId"]],
+                ["lt", ["input", "start"], ["row", "end"]],
+                ["gt", ["input", "end"], ["row", "start"]]
+              ]
+            ]
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "reservation",
+            "set": {
+              "instrumentId": ["input", "instrumentId"],
+              "start": ["input", "start"],
+              "end": ["input", "end"]
+            }
+          }
+        ],
+        "modifies": ["reservation.instrumentId", "reservation.start", "reservation.end"],
+        "ensures": [
+          ["eq", ["row", "instrumentId"], ["input", "instrumentId"]],
+          ["eq", ["row", "start"], ["input", "start"]],
+          ["eq", ["row", "end"], ["input", "end"]]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "list_instruments",
+        "sources": ["s2"],
+        "roles": ["equipment_admin", "member"],
+        "entity": "instrument",
+        "where": [
+          "or",
+          ["eq", ["row", "active"], true],
+          ["actor.hasRole", "equipment_admin"]
+        ],
+        "fields": ["_id", "name", "active"],
+        "order": [{"field": "_id", "direction": "asc"}]
+      },
+      {
+        "id": "list_reservations",
+        "sources": ["s1", "s2"],
+        "roles": ["equipment_admin", "member"],
+        "entity": "reservation",
+        "where": true,
+        "fields": ["_id", "instrumentId", "start", "end"],
+        "order": [{"field": "_id", "direction": "asc"}]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "positive_time_range",
+        "sources": ["s1"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "reservation",
+            ["lte", ["row", "end"], ["row", "start"]]
+          ]
+        ]
+      },
+      {
+        "id": "no_overlapping_reservations",
+        "sources": ["s1", "s3"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "reservation",
+            [
+              "exists",
+              "reservation",
+              [
+                "and",
+                ["eq", ["row", "instrumentId"], ["row", "instrumentId", 1]],
+                ["gt", ["row", "_id"], ["row", "_id", 1]],
+                ["lt", ["row", "start"], ["row", "end", 1]],
+                ["lt", ["row", "start", 1], ["row", "end"]]
+              ]
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "first_booking_from_empty",
+        "sources": ["s1", "s2"],
+        "steps": [
+          {
+            "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+            "command": "create_instrument",
+            "input": {"name": "液相色谱仪"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+            "query": "list_instruments",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "name": "液相色谱仪", "active": true}]
+            }
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "query": "list_instruments",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "name": "液相色谱仪", "active": true}]
+            }
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "book_instrument",
+            "input": {
+              "instrumentId": 1,
+              "start": "2025-06-01T09:00",
+              "end": "2025-06-01T10:00"
+            },
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "query": "list_reservations",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "instrumentId": 1,
+                  "start": "2025-06-01T09:00",
+                  "end": "2025-06-01T10:00"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "back_to_back_allowed",
+        "sources": ["s1", "s3"],
+        "initial": {
+          "instrument": [
+            {
+              "name": "离心机",
+              "active": true,
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-05-31T08:00:00Z",
+              "_createdBy": "admin1"
+            }
+          ],
+          "reservation": [
+            {
+              "instrumentId": 1,
+              "start": "2025-06-01T09:00",
+              "end": "2025-06-01T10:00",
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-05-31T09:00:00Z",
+              "_createdBy": "m0"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "book_instrument",
+            "input": {
+              "instrumentId": 1,
+              "start": "2025-06-01T10:00",
+              "end": "2025-06-01T11:00"
+            },
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "query": "list_reservations",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "instrumentId": 1,
+                  "start": "2025-06-01T09:00",
+                  "end": "2025-06-01T10:00"
+                },
+                {
+                  "_id": 2,
+                  "instrumentId": 1,
+                  "start": "2025-06-01T10:00",
+                  "end": "2025-06-01T11:00"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "overlap_rejected_keeps_original",
+        "sources": ["s1", "s3"],
+        "initial": {
+          "instrument": [
+            {
+              "name": "离心机",
+              "active": true,
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-05-31T08:00:00Z",
+              "_createdBy": "admin1"
+            }
+          ],
+          "reservation": [
+            {
+              "instrumentId": 1,
+              "start": "2025-06-01T09:00",
+              "end": "2025-06-01T10:00",
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-05-31T09:00:00Z",
+              "_createdBy": "m0"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "book_instrument",
+            "input": {
+              "instrumentId": 1,
+              "start": "2025-06-01T09:30",
+              "end": "2025-06-01T10:30"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "book_instrument"
+            }
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "query": "list_reservations",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "instrumentId": 1,
+                  "start": "2025-06-01T09:00",
+                  "end": "2025-06-01T10:00"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "invalid_booking_and_roles",
+        "sources": ["s1", "s2"],
+        "initial": {
+          "instrument": [
+            {
+              "name": "天平台",
+              "active": true,
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-05-31T08:00:00Z",
+              "_createdBy": "admin1"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "create_instrument",
+            "input": {"name": "天平台"},
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "create_instrument"
+            }
+          },
+          {
+            "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+            "command": "book_instrument",
+            "input": {
+              "instrumentId": 1,
+              "start": "2025-06-01T09:00",
+              "end": "2025-06-01T10:00"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "book_instrument"
+            }
+          },
+          {
+            "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+            "command": "create_instrument",
+            "input": {"name": ""},
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "create_instrument"
+            }
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "book_instrument",
+            "input": {
+              "instrumentId": 1,
+              "start": "2025-06-01T11:00",
+              "end": "2025-06-01T11:00"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "book_instrument"
+            }
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "book_instrument",
+            "input": {
+              "instrumentId": 1,
+              "start": "2025-06-01T12:00",
+              "end": "2025-06-01T11:00"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "book_instrument"
+            }
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "book_instrument",
+            "input": {
+              "instrumentId": 1,
+              "start": 123,
+              "end": "2025-06-01T13:00"
+            },
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "book_instrument"
+            }
+          }
+        ]
+      },
+      {
+        "id": "admin_disables_instrument",
+        "sources": ["s2"],
+        "initial": {
+          "instrument": [
+            {
+              "name": "离心机",
+              "active": true,
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-05-31T08:00:00Z",
+              "_createdBy": "admin1"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+            "query": "list_instruments",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "name": "离心机", "active": true}]
+            }
+          },
+          {
+            "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+            "command": "update_instrument",
+            "input": {"id": 1, "name": "离心机", "active": false},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+            "query": "list_instruments",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "name": "离心机", "active": false}]
+            }
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "query": "list_instruments",
+            "expect": {"status": "ok", "rows": []}
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "book_instrument",
+            "input": {
+              "instrumentId": 1,
+              "start": "2025-06-01T09:00",
+              "end": "2025-06-01T10:00"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "book_instrument"
+            }
+          }
+        ]
+      },
+      {
+        "id": "unknown_instrument_target",
+        "sources": ["s2"],
+        "initial": {
+          "instrument": [
+            {
+              "name": "离心机",
+              "active": true,
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-05-31T08:00:00Z",
+              "_createdBy": "admin1"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "admin1", "roles": ["equipment_admin"]},
+            "command": "update_instrument",
+            "input": {"id": 99, "name": "不存在", "active": true},
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "update_instrument"
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {"id": "s1", "text": "帮我把实验室仪器的预约管起来，大家自己选起止时间，别撞了。"},
+      {"id": "s2", "text": "由实验室设备管理员先建立并维护仪器清单，实验室成员从已有清单中自行预约"},
+      {"id": "s3", "text": "不算撞期，前一场结束后可以立即开始下一场"}
+    ]
+  },
+  "labels": {
+    "roles": {
+      "equipment_admin": "实验室设备管理员",
+      "member": "实验室成员"
+    },
+    "entities": {
+      "instrument": "仪器",
+      "reservation": "预约"
+    },
+    "commands": {
+      "create_instrument": "建立仪器",
+      "update_instrument": "维护仪器",
+      "book_instrument": "提交预约"
+    },
+    "queries": {
+      "list_instruments": "仪器清单",
+      "list_reservations": "预约日程"
+    },
+    "fields": {
+      "instrument.name": "仪器名称",
+      "instrument.active": "可用",
+      "reservation.instrumentId": "仪器",
+      "reservation.start": "开始时间",
+      "reservation.end": "结束时间"
+    },
+    "inputs": {
+      "create_instrument.name": "仪器名称",
+      "update_instrument.id": "仪器编号",
+      "update_instrument.name": "仪器名称",
+      "update_instrument.active": "可用",
+      "book_instrument.instrumentId": "仪器",
+      "book_instrument.start": "开始时间",
+      "book_instrument.end": "结束时间"
+    }
+  },
+  "design": {
+    "goal": "让实验室成员自行预约仪器并避开已有占用。",
+    "tasks": [
+      {
+        "role": "equipment_admin",
+        "task": "建立和维护可供预约的仪器清单",
+        "commands": ["create_instrument", "update_instrument"],
+        "queries": ["list_instruments"]
+      },
+      {
+        "role": "member",
+        "task": "选择仪器和起止时间提交预约并查看占用日程",
+        "commands": ["book_instrument"],
+        "queries": ["list_instruments", "list_reservations"]
+      }
+    ],
+    "flow": [
+      {
+        "role": "equipment_admin",
+        "step": "建立仪器或维护其可用状态，使成员有仪器可选。",
+        "command": "create_instrument"
+      },
+      {
+        "role": "member",
+        "step": "从仪器清单中选择具体仪器。",
+        "query": "list_instruments"
+      },
+      {
+        "role": "member",
+        "step": "填写起止时间提交预约；时段相接可以成功，与已生效预约重叠则提示冲突并保留原占用。",
+        "command": "book_instrument"
+      },
+      {
+        "role": "member",
+        "step": "在仪器日程中查看已占用时段并据此避开。",
+        "query": "list_reservations"
+      }
+    ],
+    "layout": "顶部切换仪器清单与预约日程；仪器清单区供设备管理员建立或维护仪器，预约区供成员选择仪器并填写起止时间；日程区展示各仪器已占用时段，冲突提示出现在提交位置附近。",
+    "visual": "采用中等密度的清单与日程布局，突出可用状态、已占用时段和冲突反馈；主要按钮通过鼠标单击或键盘均可操作，预约成功后日程立即更新。",
+    "direction": {
+      "focus": "仪器与已占用时段",
+      "action": "选择仪器并提交起止时间",
+      "result": "成功预约立即显示为占用，重叠预约提示冲突",
+      "tone": "清晰、紧凑的实验室排期"
+    }
+  }
+}

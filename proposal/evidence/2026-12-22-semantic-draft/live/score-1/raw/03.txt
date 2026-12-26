@@ -1,0 +1,611 @@
+{
+  "roles": {
+    "本人": "U1"
+  },
+  "objects": {
+    "当前记分板": {
+      "id": "O1",
+      "fields": {
+        "leftScore": {
+          "type": "integer",
+          "required": true,
+          "min": 0
+        },
+        "rightScore": {
+          "type": "integer",
+          "required": true,
+          "min": 0
+        },
+        "winner": {
+          "type": "enum",
+          "required": true,
+          "values": [
+            "none",
+            "left",
+            "right"
+          ]
+        }
+      }
+    }
+  },
+  "rules": {
+    "r1": {
+      "id": "r1",
+      "kind": "create",
+      "when": [
+        "!rows.O1.some(r => r._createdBy === actor.id)"
+      ],
+      "set": {
+        "leftScore": 1,
+        "rightScore": 0,
+        "winner": "'none'"
+      },
+      "ensures": [
+        "row.leftScore === 1 && row.rightScore === 0 && row.winner === 'none'"
+      ]
+    },
+    "r2": {
+      "id": "r2",
+      "kind": "create",
+      "when": [
+        "!rows.O1.some(r => r._createdBy === actor.id)"
+      ],
+      "set": {
+        "leftScore": 0,
+        "rightScore": 1,
+        "winner": "'none'"
+      },
+      "ensures": [
+        "row.leftScore === 0 && row.rightScore === 1 && row.winner === 'none'"
+      ]
+    },
+    "r3": {
+      "id": "r3",
+      "kind": "update",
+      "when": [
+        "row._createdBy === actor.id",
+        "row.winner === 'none'"
+      ],
+      "by": "id",
+      "set": {
+        "leftScore": "row.leftScore + 1",
+        "winner": "(((row.leftScore + 1) >= 11) && (((row.leftScore + 1) - row.rightScore) >= 2)) ? 'left' : 'none'"
+      },
+      "ensures": [
+        "row.winner === (((row.leftScore >= 11) && ((row.leftScore - row.rightScore) >= 2)) ? 'left' : 'none')"
+      ]
+    },
+    "r4": {
+      "id": "r4",
+      "kind": "update",
+      "when": [
+        "row._createdBy === actor.id",
+        "row.winner === 'none'"
+      ],
+      "by": "id",
+      "set": {
+        "rightScore": "row.rightScore + 1",
+        "winner": "(((row.rightScore + 1) >= 11) && (((row.rightScore + 1) - row.leftScore) >= 2)) ? 'right' : 'none'"
+      },
+      "ensures": [
+        "row.winner === (((row.rightScore >= 11) && ((row.rightScore - row.leftScore) >= 2)) ? 'right' : 'none')"
+      ]
+    },
+    "r5": {
+      "id": "r5",
+      "kind": "update",
+      "when": [
+        "row._createdBy === actor.id"
+      ],
+      "by": "id",
+      "set": {
+        "leftScore": 0,
+        "rightScore": 0,
+        "winner": "'none'"
+      },
+      "ensures": [
+        "row.leftScore === 0 && row.rightScore === 0 && row.winner === 'none'"
+      ]
+    },
+    "r6": {
+      "id": "r6",
+      "kind": "read",
+      "when": [
+        "row._createdBy === actor.id"
+      ],
+      "fields": [
+        "_id",
+        "leftScore",
+        "rightScore",
+        "winner"
+      ]
+    }
+  },
+  "scenarios": {
+    "s1": {
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r1",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "query": "r6",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 1,
+                "rightScore": 0,
+                "winner": "none"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r4",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "query": "r6",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 1,
+                "rightScore": 1,
+                "winner": "none"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "s2": {
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r2",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "query": "r6",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 1,
+                "rightScore": 1,
+                "winner": "none"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "U1"
+            ]
+          },
+          "query": "r6",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    "s3": {
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r1",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r4",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "r4"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "query": "r6",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 11,
+                "rightScore": 0,
+                "winner": "left"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r5",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "query": "r6",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 0,
+                "rightScore": 0,
+                "winner": "none"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "s4": {
+      "steps": [
+        {
+          "actor": {
+            "id": "c",
+            "roles": []
+          },
+          "command": "r1",
+          "input": {},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "r1"
+          }
+        }
+      ]
+    },
+    "s5": {
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r1",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r1",
+          "input": {},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "r1"
+          }
+        }
+      ]
+    },
+    "s6": {
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r5",
+          "input": {
+            "id": 999
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "r5"
+          }
+        }
+      ]
+    },
+    "s7": {
+      "steps": [
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r1",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "U1"
+            ]
+          },
+          "command": "r3",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "r3"
+          }
+        }
+      ]
+    }
+  }
+}

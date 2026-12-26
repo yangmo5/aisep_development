@@ -1,0 +1,280 @@
+{
+  "stage": "ui",
+  "prompt": "只输出完整可用的桌面网页。从 <!doctype html> 开始输出纯 HTML，用语义化 HTML、head、简短业务 title、style 和普通内联 script。样式和脚本保持紧凑。不要围栏或解释。收到 failure 时保留产品设计并修复故障。\n读 contract.sources 的原话与回答，参考 design 的任务、流程和布局。业务以 contract 为准，实时 caps 决定可用操作。原话、身份选择和工程依据由宿主展示。\n按用户最近一次明确指定的界面语言展示，包括明确要求中文或英文。未指定时，首轮跟随用户原话的语言，后续沿用现有界面语言。看不到现有界面时沿用已有项目的展示语言，缺少依据时参考首轮原话。参考资料和格式示例的语言不代表用户偏好。保留用户原话、专名、业务值与单位。 本轮明确要求看 request，现有语言看 previousHtml 的文案和 lang。html 的 lang 与界面一致。labels 仅作显示名，表单值和接口编号保持原样。标题用用户用语或显示名，缺值可省略可见标题，勿展示契约编号充数。\n首屏直接呈现能操作的内容。选一个最需要看清的对象，把高频动作放在手边。连续录入要顺手，查找对比要对齐，逐项处理让对象和操作相邻。小工具可以让内容本身成为操作面。每个区域只承担一项任务，分隔确实有助于辨认时才用卡片。省去欢迎语、教程、装饰性统计和重复标题。按钮已说清的动作不用再作区标题。\n让任务决定构图、密度和配色。先看使用距离、阅读时长和操作节奏，再选明暗对比、底色与强调色，避免每页套用相同的浅底、白卡和按钮色。用对齐、留白、字重划分层级。面板标题紧凑，大字留给真正需要一眼读出的内容。可比较的数值对齐，变化时预留位数。\n常用少量选项可并排，多选项用选择器，二元值用复选或开关，数量用数值控件。窄面板能换行，宽窗口能舒展，密集表格局部滚动。核对长文本、加载、空白、失败和键盘焦点，内容变化时控件不跳动。\n可选 data.direction.business 的 focus、action、result、tone 分别指首屏焦点、关键操作、可见结果、视觉气质。缺项参考 design 和原话。data.direction.visibility 的 currentRoleRead 和 otherRoleRead 分别提示执行角色和其他角色可能有读路径，不保证任何人可见具体记录。按需采用 data.direction.practices 的 use，按 data.direction.checks 自查。\n宿主在 head 注入 aisep 和 aisep-base.css。按 480 至 760 像素宽的桌面嵌入区设计，在 head 的 style 中自由写 CSS，按需覆盖 :root 的 --primary、--accent、--accent-soft、--ink、--surface、--bg、--line、--muted。基础类可选 .stack、.row、.split、.tiles、.toolbar、nav.tabs、button.primary、button.compact、ul.list、.tag、.notice、.empty。\n空库提供本身份能做的第一步。须由他人开始时只提示已确认的分工。无需预先建档时首屏直接保留主工作面，规则确定起点才显示初值，区分未开始和已保存。禁止加载时自动写入。各身份沿用相同布局，只展示获准的内容和操作。切换视图保留未提交输入，提交中防重复请求，更新后保持焦点可追踪。\n字段标签、状态名称和动作按钮简洁中性。placeholder、页头副标题和状态标签不写死可变的权限范围、审核流程或上限。已确认且会改变结果、终局或下一步操作的业务规则，要有契约和原话或实答支持，在相关位置只概括一次，标记 data-aisep-rule。身份与状态的图形、缩写和颜色只取对应的已授权值，缺值省略，禁止从正文、顺序或操作能力猜测。状态用文字表达，查询缺少状态时只说明实际操作可用性。收到终局结果才宣告结束，停用已结束的动作，保持最终值清晰和下一步可用。\n只用宿主接口，禁止外部资源、事件属性、自行网络请求和自存数据。业务值用 textContent。按钮用 type=\"button\" 和 click 监听。操作区标记 data-aisep-command=\"命令id\"，区内输入控件用 data-aisep-input=\"契约输入id\" 和同名 name，按操作区唯一定位。给输入配 label，普通字段保留自动填充，敏感控件标记 data-aisep-private。行内编辑或补填后显式提交。按契约类型传值，datetime-local 按本地时区转 UTC ISO。\n先取 caps，立即按当前身份发起可用查询。直接用契约字面 id 调用 aisep.query 和 aisep.command。每条可定位的记录在同一可见容器上标记 data-aisep-entity=\"实体id\" 和 data-aisep-id=\"实际 _id\"，每个可见字段值单独标记 data-aisep-field=\"字段id\"，数值与单位分开。优先选能返回该实体 _id 的授权查询。target.by 是输入名，值只取该行 row._id，禁止拿同名业务字段、常量或 ids 中的编号代替。缺 _id 不猜测。仅当 cmd.ids?.includes(row._id) 为真才启用目标操作。无 target 没有 ids，needs-input 表示填好即可提交。命令缺失或 unavailable 时不可执行。\n写入成功后重新获取 caps 和查询结果。只合并本身份的授权结果，同一实体按 _id 合并补充字段，保留可见的当前值与待确认值。失权即清除，其他身份进入时用自己的授权查询。结果已可见就用变化本身反馈，在原处突出一次，别再叠加常驻成功条、徽章和重复结论。成功但无法读到结果时，在操作旁给简短明确的回执，只确认实际完成的动作。写入已成功但回读失败时说明尚未更新，允许重试读取，避免重复提交。写入失败保留输入，按 e.code 分别提示 ROLE 无权限、GUARD / INVARIANT / ENSURES 被业务规则拒绝、TYPE 输入有误、TARGET 目标不可见或不存在，就地说明恢复办法。\n按需呈现分组、流转、汇总和父子明细。已指定分组时保留空组，写后按回读结果移动同一记录。选定父项再显示相应明细。合计或趋势注明全量或筛选范围，只统计相应授权结果，按稳定记录去重。\nconst caps = await aisep.caps() 返回 {commands: Array, queries: Array}。两者用 find 或 some 按 id 查找，禁止当作对象用点号或 id 下标访问。input 按对应契约构造。\n有可用查询时初始化至少实际执行一次 aisep.query，不能只读 caps。没有时不越权。以下为按需调用方式，禁止批量执行，仅在用户触发且命令可用时调用。\n查询 Food 时 if (caps.queries.some(q => q.id === 'listFoods')) { const {rows}=await aisep.query('listFoods',{}) }\nconst cmd = caps.commands.find(c => c.id === 'registerFood')，确认可用后 await aisep.command('registerFood',input)\nconst cmd = caps.commands.find(c => c.id === 'claimFood')，确认可用后 await aisep.command('claimFood',input)，先核对 cmd.ids 包含 row._id，input.id 取该行的 row._id",
+  "data": {
+    "contract": {
+      "version": "rdl-k/1",
+      "roles": [
+        "volunteer",
+        "resident"
+      ],
+      "entities": [
+        {
+          "id": "Food",
+          "fields": [
+            {
+              "id": "name",
+              "type": "text",
+              "required": true
+            },
+            {
+              "id": "claimed",
+              "type": "boolean",
+              "required": true,
+              "default": false
+            }
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "id": "registerFood",
+          "sources": [
+            "s0",
+            "a1"
+          ],
+          "roles": [
+            "volunteer"
+          ],
+          "input": [
+            {
+              "id": "name",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "guard": [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "name"
+              ]
+            ],
+            0
+          ],
+          "effects": [
+            {
+              "op": "insert",
+              "entity": "Food",
+              "set": {
+                "name": [
+                  "input",
+                  "name"
+                ],
+                "claimed": false
+              }
+            }
+          ],
+          "modifies": [
+            "Food.name",
+            "Food.claimed"
+          ],
+          "ensures": [
+            [
+              "eq",
+              [
+                "row",
+                "name"
+              ],
+              [
+                "input",
+                "name"
+              ]
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "claimed"
+              ],
+              false
+            ]
+          ]
+        },
+        {
+          "id": "claimFood",
+          "sources": [
+            "a1",
+            "a2",
+            "a3"
+          ],
+          "roles": [
+            "resident"
+          ],
+          "target": {
+            "entity": "Food",
+            "by": "id"
+          },
+          "input": [
+            {
+              "id": "id",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "guard": [
+            "not",
+            [
+              "row",
+              "claimed"
+            ]
+          ],
+          "effects": [
+            {
+              "op": "update",
+              "entity": "Food",
+              "set": {
+                "claimed": true
+              }
+            }
+          ],
+          "modifies": [
+            "Food.claimed"
+          ],
+          "ensures": [
+            [
+              "eq",
+              [
+                "row",
+                "claimed"
+              ],
+              true
+            ]
+          ]
+        }
+      ],
+      "queries": [
+        {
+          "id": "listFoods",
+          "sources": [
+            "s0",
+            "a4"
+          ],
+          "roles": [
+            "volunteer",
+            "resident"
+          ],
+          "entity": "Food",
+          "where": true,
+          "fields": [
+            "_id",
+            "name",
+            "claimed"
+          ],
+          "order": [
+            {
+              "field": "_id",
+              "direction": "asc"
+            }
+          ]
+        }
+      ],
+      "invariants": [],
+      "gaps": [],
+      "sources": [
+        {
+          "id": "s0",
+          "text": "社区共享冰箱需要一个食品认领小工具，志愿者和居民用，别让两个人领到同一份。"
+        },
+        {
+          "id": "a1",
+          "text": "志愿者逐份登记食品，每份只填食品名称。居民只能查看、认领。不需要撤回。"
+        },
+        {
+          "id": "a2",
+          "text": "居民自己点击即完成认领，同一份只能有一人成功，不需要取件码或确认。"
+        },
+        {
+          "id": "a3",
+          "text": "认领后不再放回，不设时限，不记录取走时间。"
+        },
+        {
+          "id": "a4",
+          "text": "所有人都只看到食品名称和是否已被认领，不显示认领人。"
+        }
+      ]
+    },
+    "direction": {
+      "visibility": {
+        "currentRoleRead": true,
+        "otherRoleRead": true
+      },
+      "checks": [
+        "在 480 与 760 像素宽的桌面面板里，主要内容和控件互不遮挡，页面无整体横向滚动。"
+      ],
+      "practices": [
+        {
+          "id": "first-entry",
+          "use": "首笔结果就地出现。若可连续录入，保持入口位置和键盘焦点，方便继续。"
+        },
+        {
+          "id": "record-action",
+          "use": "无需补填的高频动作，可让用户在对象上直接操作，更新时保持目标位置稳定。"
+        }
+      ]
+    },
+    "design": {
+      "goal": "让志愿者逐份登记食品，居民查看并认领，且同一份食品只能有一人认领成功。",
+      "tasks": [
+        {
+          "role": "volunteer",
+          "task": "登记新放入冰箱的食品，并查看哪些食品已被认领。",
+          "commands": [
+            "registerFood"
+          ],
+          "queries": [
+            "listFoods"
+          ]
+        },
+        {
+          "role": "resident",
+          "task": "查看食品并认领尚未被认领的一份。",
+          "commands": [
+            "claimFood"
+          ],
+          "queries": [
+            "listFoods"
+          ]
+        }
+      ],
+      "flow": [
+        {
+          "role": "volunteer",
+          "step": "填写食品名称，生成一份尚未被认领的食品。",
+          "command": "registerFood"
+        },
+        {
+          "role": "resident",
+          "step": "查看食品列表，只看到食品名称和是否已被认领。",
+          "query": "listFoods"
+        },
+        {
+          "role": "resident",
+          "step": "点击认领一份尚未被认领的食品，该份随即变为已被认领。",
+          "command": "claimFood"
+        },
+        {
+          "role": "resident",
+          "step": "另一位居民再次认领同一份时，因该份已被认领而被拒绝。",
+          "command": "claimFood"
+        },
+        {
+          "role": "resident",
+          "step": "刷新列表时看到该份显示为已被认领，且不显示认领人。",
+          "query": "listFoods"
+        }
+      ],
+      "layout": "主界面按卡片列出食品，卡片只显示食品名称和是否已被认领。志愿者可从顶部或空状态中的入口登记食品；未认领卡片上放置居民认领入口，已认领卡片锁定为不可认领状态。",
+      "visual": "采用适中密度的卡片布局，突出食品名称和认领状态。未认领时突出认领按钮；认领成功后卡片弱化并锁定；他人再次点击时明确提示已被认领，不使用错误样式。"
+    },
+    "previousOutput": "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>社区共享冰箱</title>\n<style>\n:root{\n  --primary:#2f6b4f;\n  --accent:#b55a1f;\n  --accent-soft:#f8e8dc;\n  --ink:#1f2a24;\n  --surface:#fffdf8;\n  --bg:#f3eee3;\n  --line:#ded5c5;\n  --muted:#6f6a5f;\n}\n*{box-sizing:border-box}\nhtml,body{margin:0;padding:0}\nbody{\n  background:var(--bg);\n  color:var(--ink);\n  font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;\n  font-size:15px;\n  line-height:1.45;\n  -webkit-font-smoothing:antialiased;\n}\n[hidden]{display:none!important}\n.app{\n  width:100%;\n  max-width:760px;\n  margin:0 auto;\n  padding:16px 16px 28px;\n}\n.top{\n  display:flex;\n  flex-wrap:wrap;\n  align-items:baseline;\n  gap:6px 14px;\n  margin-bottom:14px;\n}\nh1{\n  margin:0;\n  font-size:22px;\n  line-height:1.2;\n  font-weight:700;\n  letter-spacing:.01em;\n  color:#1d3228;\n}\n.rule{\n  margin:0;\n  font-size:12.5px;\n  color:var(--muted);\n}\n.register{\n  background:var(--surface);\n  border:1px solid var(--line);\n  border-radius:12px;\n  padding:12px 12px 6px;\n  margin-bottom:16px;\n  box-shadow:0 1px 0 rgba(31,42,36,.03);\n}\n.register-area{\n  display:flex;\n  flex-direction:column;\n  gap:6px;\n}\n.field-label{\n  font-size:13px;\n  font-weight:600;\n  color:#405046;\n}\n.input-row{\n  display:flex;\n  align-items:center;\n  gap:8px;\n}\n.input-row input{\n  flex:1;\n  min-width:0;\n  height:42px;\n  padding:0 12px;\n  border:1px solid #cfc5b5;\n  border-radius:9px;\n  background:#fff;\n  color:var(--ink);\n  font:inherit;\n}\n.input-row input::placeholder{color:#9a9488}\n.input-row input:read-only{background:#f5f1e9}\nbutton.primary{\n  height:42px;\n  padding:0 18px;\n  border:1px solid transparent;\n  border-radius:9px;\n  background:var(--primary);\n  color:#fff;\n  font:inherit;\n  font-weight:650;\n  white-space:nowrap;\n  cursor:pointer;\n  transition:background .15s;\n}\nbutton.primary:hover:not(:disabled){background:#275a42}\nbutton:disabled{opacity:.58;cursor:not-allowed}\n.feedback{\n  min-height:18px;\n  margin:5px 2px 0;\n  font-size:13px;\n  line-height:1.4;\n  color:var(--muted);\n}\n.feedback.error{color:#9a2f24}\n.feedback.info{color:#4b5c4e}\n.list-section{\n  min-width:0;\n}\n.list-section:focus{outline:none}\n.list-section:focus-visible{\n  outline:3px solid rgba(47,107,79,.2);\n  outline-offset:4px;\n  border-radius:10px;\n}\n.read-issue{\n  display:flex;\n  align-items:center;\n  justify-content:space-between;\n  gap:10px;\n  flex-wrap:wrap;\n  padding:10px 12px;\n  margin-bottom:12px;\n  border:1px solid #ecd3b8;\n  border-radius:10px;\n  background:#f9efe3;\n  color:#6b4a2f;\n  font-size:13.5px;\n  overflow-wrap:anywhere;\n}\n.retry-btn{\n  height:32px;\n  padding:0 12px;\n  border:1px solid #d7b58f;\n  border-radius:8px;\n  background:#fffaf3;\n  color:#6b4a2f;\n  font:inherit;\n  font-size:13px;\n  white-space:nowrap;\n  cursor:pointer;\n}\n.retry-btn:hover:not(:disabled){background:#fff}\n.state{\n  padding:18px 4px;\n  color:var(--muted);\n  font-size:14px;\n}\n.grid{\n  display:grid;\n  grid-template-columns:repeat(auto-fill,minmax(220px,1fr));\n  gap:12px;\n  align-items:start;\n}\n.card{\n  position:relative;\n  min-width:0;\n  display:flex;\n  flex-direction:column;\n  gap:10px;\n  padding:12px 12px 10px;\n  border:1px solid var(--line);\n  border-radius:12px;\n  background:var(--surface);\n  box-shadow:0 1px 2px rgba(31,42,36,.04);\n  transition:background .18s,border-color .18s,box-shadow .18s;\n}\n.card:focus{outline:none}\n.card:focus-visible{\n  outline:3px solid rgba(47,107,79,.28);\n  outline-offset:2px;\n}\n.card.is-claimed{\n  background:#f8f4ec;\n  border-color:#e6dfd2;\n  box-shadow:none;\n}\n.card-head{\n  display:flex;\n  align-items:flex-start;\n  justify-content:space-between;\n  gap:10px;\n  min-width:0;\n}\n.food-name{\n  margin:0;\n  min-width:0;\n  font-size:17px;\n  line-height:1.35;\n  font-weight:650;\n  color:#1f2a24;\n  overflow-wrap:anywhere;\n}\n.card.is-claimed .food-name{\n  color:#747068;\n  font-weight:600;\n}\n.status{\n  flex:none;\n  display:inline-flex;\n  align-items:center;\n  padding:3px 9px;\n  border:1px solid transparent;\n  border-radius:999px;\n  font-size:12px;\n  line-height:1.3;\n  font-weight:600;\n  white-space:nowrap;\n}\n.status.open{\n  background:var(--accent-soft);\n  color:#8f4510;\n  border-color:#efcfb5;\n}\n.status.claimed{\n  background:#ebe8e0;\n  color:#6e6a60;\n  border-color:#ded9cd;\n}\n.card-action{\n  display:flex;\n  align-items:center;\n  gap:8px;\n  margin-top:auto;\n}\n.claim-btn{\n  width:100%;\n  height:38px;\n  padding:0 12px;\n  border:1px solid transparent;\n  border-radius:9px;\n  background:var(--accent);\n  color:#fff;\n  font:inherit;\n  font-weight:650;\n  cursor:pointer;\n  transition:background .15s,transform .05s;\n}\n.claim-btn:hover:not(:disabled){background:#9c4a17}\n.claim-btn:active:not(:disabled){transform:translateY(1px)}\n.claim-btn:disabled,\n.claim-btn.locked{\n  background:#ece8df;\n  color:#777267;\n  border-color:#dfd8ca;\n  cursor:not-allowed;\n  opacity:1;\n}\n.card-msg{\n  margin:0;\n  padding:7px 9px;\n  border:1px solid #e5ded0;\n  border-radius:8px;\n  background:#f3efe6;\n  color:#5e5a51;\n  font-size:12.5px;\n  line-height:1.45;\n  overflow-wrap:anywhere;\n}\n.card-msg.error{\n  background:#fbecea;\n  color:#9a2f24;\n  border-color:#f1c9c3;\n}\n.card-msg.info{\n  background:#f2f4ef;\n  color:#4b5c4e;\n  border-color:#dfe5db;\n}\n@keyframes added{\n  0%{box-shadow:0 0 0 3px rgba(47,107,79,.32)}\n  100%{box-shadow:0 1px 2px rgba(31,42,36,.04)}\n}\n.card.just-added{animation:added 1.1s ease-out 1}\ninput:focus-visible,\nbutton:focus-visible{\n  outline:3px solid rgba(47,107,79,.28);\n  outline-offset:2px;\n}\n.claim-btn:focus-visible{\n  outline-color:rgba(181,90,31,.34);\n}\n@media (max-width:520px){\n  .register{padding:12px 12px 6px}\n  .food-name{font-size:16px}\n}\n</style>\n</head>\n<body>\n<main class=\"app\">\n  <header class=\"top\">\n    <h1>社区共享冰箱</h1>\n    <p class=\"rule\" data-aisep-rule>每份食品只能认领一次；认领后不可撤回或放回。</p>\n  </header>\n\n  <section id=\"registerSection\" class=\"register\" aria-label=\"登记食品\" hidden>\n    <div id=\"registerArea\" class=\"register-area\" data-aisep-command=\"registerFood\">\n      <label class=\"field-label\" for=\"foodName\">食品名称</label>\n      <div class=\"input-row\">\n        <input id=\"foodName\" name=\"name\" type=\"text\" data-aisep-input=\"name\" autocomplete=\"on\" placeholder=\"例如：全麦面包\">\n        <button id=\"registerBtn\" class=\"primary\" type=\"button\">登记食品</button>\n      </div>\n    </div>\n    <p id=\"registerMsg\" class=\"feedback\" role=\"status\" aria-live=\"polite\"></p>\n  </section>\n\n  <section id=\"listSection\" class=\"list-section\" aria-label=\"食品列表\" tabindex=\"-1\">\n    <div id=\"readIssue\" class=\"read-issue\" role=\"status\" aria-live=\"polite\" hidden></div>\n    <div id=\"listState\" class=\"state\" role=\"status\" aria-live=\"polite\">正在读取食品列表…</div>\n    <div id=\"foodList\" class=\"grid\"></div>\n  </section>\n</main>\n\n<script>\n(function(){\n  'use strict';\n\n  var els = {\n    registerSection: document.getElementById('registerSection'),\n    registerArea: document.getElementById('registerArea'),\n    foodName: document.getElementById('foodName'),\n    registerBtn: document.getElementById('registerBtn'),\n    registerMsg: document.getElementById('registerMsg'),\n    listSection: document.getElementById('listSection'),\n    readIssue: document.getElementById('readIssue'),\n    listState: document.getElementById('listState'),\n    foodList: document.getElementById('foodList')\n  };\n\n  var state = {\n    caps: {commands: [], queries: []},\n    capsReady: false,\n    foods: [],\n    loading: true,\n    loadError: '',\n    readIssue: '',\n    readAfterWrite: false,\n    retrying: false,\n    busyRegister: false,\n    busyClaimIds: new Set(),\n    confirmedClaimed: new Set(),\n    regMsg: {text: '', tone: ''},\n    cardMsgs: new Map(),\n    highlightId: null,\n    focusAfterRender: null\n  };\n\n  function findCommand(id){\n    if (!state.caps || !Array.isArray(state.caps.commands)) return null;\n    for (var i = 0; i < state.caps.commands.length; i++) {\n      var cmd = state.caps.commands[i];\n      if (cmd && cmd.id === id) return cmd;\n    }\n    return null;\n  }\n\n  function isUsable(cmd){\n    if (!cmd) return false;\n    if (cmd.unavailable === true) return false;\n    if (cmd.available === false) return false;\n    if (cmd.status === 'unavailable') return false;\n    return true;\n  }\n\n  function canListFoods(){\n    if (!state.caps || !Array.isArray(state.caps.queries)) return false;\n    return state.caps.queries.some(function(q){ return q && q.id === 'listFoods'; });\n  }\n\n  function errorCode(err){\n    return err && err.code ? String(err.code).toUpperCase() : '';\n  }\n\n  async function fetchCaps(){\n    var c = await aisep.caps();\n    state.caps = {\n      commands: c && Array.isArray(c.commands) ? c.commands : [],\n      queries: c && Array.isArray(c.queries) ? c.queries : []\n    };\n  }\n\n  async function loadFoods(){\n    var res = await aisep.query('listFoods', {});\n    var rows = res && Array.isArray(res.rows) ? res.rows : [];\n    var map = new Map();\n\n    rows.forEach(function(r){\n      if (!r || r._id === undefined || r._id === null) return;\n      var prev = map.get(r._id) || {};\n      var hasName = r.name !== undefined && r.name !== null;\n      var hasClaimed = r.claimed !== undefined && r.claimed !== null;\n      var merged = {\n        _id: r._id,\n        name: hasName ? String(r.name) : (prev.name !== undefined ? prev.name : ''),\n        claimed: hasClaimed ? r.claimed === true : prev.claimed === true\n      };\n      map.set(r._id, merged);\n    });\n\n    state.foods = Array.from(map.values());\n    state.confirmedClaimed.clear();\n  }\n\n  async function runCommand(id, input){\n    var res = await aisep.command(id, input);\n    if (res && res.ok === false) {\n      var e = new Error('command rejected');\n      e.code = res.code || (res.error && res.error.code) || '';\n      throw e;\n    }\n    return res;\n  }\n\n  async function loadAll(options){\n    var opts = options || {};\n    var afterWrite = opts.afterWrite === true;\n    var initial = !state.capsReady;\n\n    try {\n      await fetchCaps();\n      state.capsReady = true;\n    } catch (e) {\n      state.loading = false;\n      if (initial) {\n        state.loadError = '无法读取当前可用操作，请重试。';\n      } else {\n        state.readAfterWrite = afterWrite;\n        state.readIssue = afterWrite ? '列表尚未更新，请重试读取。' : '食品列表暂时无法读取，请重试。';\n      }\n      return false;\n    }\n\n    state.loadError = '';\n\n    if (!canListFoods()) {\n      state.foods = [];\n      state.confirmedClaimed.clear();\n      state.readIssue = '';\n      state.readAfterWrite = false;\n      state.loading = false;\n      return true;\n    }\n\n    try {\n      await loadFoods();\n      state.readIssue = '';\n      state.readAfterWrite = false;\n      state.loading = false;\n      return true;\n    } catch (e) {\n      state.loading = false;\n      state",
+    "failure": {
+      "code": "OUTPUT_TRUNCATED",
+      "reason": "上次输出未完成。缩短输出并保留完整 HTML、必要样式和可用交互。"
+    }
+  },
+  "retry": 1,
+  "effort": "low"
+}

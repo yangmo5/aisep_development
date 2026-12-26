@@ -10,6 +10,8 @@ import { signIn, home, noAccess } from './pages.mjs';
 import { recordReleaseCheck, releaseCheckBasis } from './release-record.mjs';
 
 const maxBytes = 64 * 1024;
+const maxSessions = 1024;
+const maxAuth = 4;
 const lifetime = 8 * 60 * 60 * 1000;
 const fail = (res, status, code) => send(res,status,{ error:{code} });
 async function body(req) {
@@ -32,10 +34,12 @@ export async function start({ port=4390, file=filename, scenarioId, expectation 
   initialize(file);
   const kernel = await openWorkers({filename:scenarioId === undefined ? file : ':memory:', scenarioId, expectation});
   const sessions = new Map();
-  let cookieName, url;
+  let cookieName, url, activeAuth = 0;
   const flags = '; HttpOnly; SameSite=Strict; Path=/';
   async function route(req,res) {
-    if (req.headers.host !== new URL(url).host || (req.headers.origin && req.headers.origin !== url)) return fail(res,403,'ORIGIN');
+    if (req.headers.host !== new URL(url).host ||
+      (req.headers.origin && req.headers.origin !== url) ||
+      req.headers['sec-fetch-site'] === 'cross-site') return fail(res,403,'ORIGIN');
     const { pathname, searchParams } = new URL(req.url,url);
     const key = (req.headers.cookie ?? '').split(';').map(v=>v.trim()).find(v=>v.startsWith(cookieName+'='))?.slice(cookieName.length+1);
     if (sessions.get(key)?.expires <= Date.now()) sessions.delete(key);
@@ -51,10 +55,15 @@ export async function start({ port=4390, file=filename, scenarioId, expectation 
     const parsed = post ? await body(req) : {};
     if (parsed.status) return fail(res,parsed.status,parsed.code);
     if (login) {
-      const user = await authenticate(file, parsed.input?.login, parsed.input?.password);
+      if (activeAuth >= maxAuth) return fail(res,503,'BUSY');
+      activeAuth++;
+      let user;
+      try { user = await authenticate(file, parsed.input?.login, parsed.input?.password); }
+      finally { activeAuth--; }
       if (!user) return fail(res,401,'LOGIN_FAILED');
       sessions.delete(key);
       for (const [id, s] of sessions) if (s.expires <= Date.now()) sessions.delete(id);
+      while (sessions.size >= maxSessions) sessions.delete(sessions.keys().next().value);
       const token = randomBytes(32).toString('base64url');
       sessions.set(token,{actor:user,expires:Date.now()+lifetime});
       res.setHeader('Set-Cookie',`${cookieName}=${token}${flags}`);
@@ -102,7 +111,9 @@ if (import.meta.main) {
   const directory = fileURLToPath(new URL('..', import.meta.url));
   const basis = releaseCheckBasis(directory);
   try {
-    const app = await start({port:Number(values.port)});
+    const port = Number(values.port);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid port');
+    const app = await start({port});
     recordReleaseCheck(directory, basis, 'startup', { passed:true });
     console.log(app.url);
     for (const event of ['SIGINT','SIGTERM']) process.once(event,()=>app.close());

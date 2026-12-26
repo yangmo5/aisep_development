@@ -1,0 +1,1395 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><style>/* Page styles can override these defaults. Keep behavior rules in the host. */
+@layer aisep-defaults {
+
+:root {
+  --bg: #f7f7f5; --surface: #ffffff; --surface-2: #fafaf9;
+  --hover: #f1f0ee; --selected: #ecebe8;
+  --line: #e7e5e4; --line-strong: #d6d3d1;
+  --ink: #1c1917; --ink-2: #44403c; --muted: #78716c; --faint: #a8a29e;
+  --primary: var(--ink); --accent: #2f5bd3; --accent-soft: #eef2fd;
+  --ok: #2f7d4f; --ok-soft: #ecf6ef;
+  --warn: #9a6700; --warn-soft: #fdf6e3;
+  --danger: #b42318; --danger-soft: #fdf0ee;
+  --font: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --radius-control: 8px; --radius-panel: 12px;
+  --gutter: clamp(16px, 3.6vw, 32px);
+  --control-h: 36px; --control-h-sm: 30px; --ease: 120ms ease;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: var(--font); font-size: 14px; line-height: 1.5;
+  color: var(--ink); background: var(--surface);
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
+h1 { font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
+h2 { font-size: 16px; font-weight: 600; line-height: 1.4; }
+h3 { font-size: 14px; font-weight: 600; line-height: 1.4; }
+p { font-size: 15px; line-height: 1.6; color: var(--ink-2); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* App shell */
+header.app {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 56px; padding: 10px var(--gutter); flex-wrap: wrap; background: var(--surface); border-bottom: 1px solid var(--line);
+}
+header.app .brand { font-size: 17px; font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
+header.app .meta { font-size: 13px; color: var(--muted); white-space: nowrap; }
+main { max-width: 1120px; margin-inline: auto; padding: var(--gutter); overflow-wrap: anywhere; }
+.toolbar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line);
+}
+.toolbar-title { display: flex; align-items: baseline; gap: 10px; }
+
+/* Underline tabs */
+nav.tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; }
+nav.tabs a, :where(nav.tabs) button {
+  position: relative; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 32px; padding: 3px 2px; border: 0; border-radius: 0; background: transparent;
+  color: var(--muted); font-size: 14px; font-weight: 500;
+}
+nav.tabs a { cursor: pointer; }
+nav.tabs a:hover, :where(nav.tabs) button:where(:hover:not(:disabled)) {
+  color: var(--ink); text-decoration: none; background: transparent;
+}
+nav.tabs [aria-current="true"], nav.tabs [aria-selected="true"], nav.tabs .active { color: var(--ink); }
+nav.tabs [aria-current="true"]::after, nav.tabs [aria-selected="true"]::after, nav.tabs .active::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: var(--ink);
+}
+nav.tabs .count { font-size: 12px; color: var(--muted); font-weight: 400; }
+
+/* Layout helpers */
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.stack-sm { display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.row > :where(input, select, textarea) { flex: 1 1 auto; }
+:where(.row, .row-between, .stack, .stack-sm, .toolbar, .split, .tiles) > * { min-width: 0; }
+.split, .tiles { display: grid; gap: 20px; align-items: start; }
+.split { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 820px) {
+  .split { grid-template-columns: minmax(0, 1.8fr) minmax(260px, 1fr); }
+}
+.tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; }
+.muted { font-size: 13px; color: var(--muted); }
+.faint { font-size: 13px; color: var(--faint); }
+
+/* Forms & controls */
+.aisep-form-stack { display: flex; flex-direction: column; gap: 8px; }
+label { display: block; font-size: 13px; font-weight: 500; color: var(--ink-2); }
+input[type="text"], input[type="number"], input[type="email"], input[type="password"],
+input[type="search"], input[type="date"], input[type="datetime-local"], input[type="time"], input:not([type]),
+textarea, select {
+  min-width: 0; width: 100%; font-family: var(--font); font-size: 14px; line-height: 1.4;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control); padding: 6px 10px;
+  transition: border-color var(--ease), background-color var(--ease);
+}
+input:not([type="checkbox"]):not([type="radio"]), select { height: var(--control-h); }
+textarea { min-height: 76px; resize: vertical; padding: 8px 10px; line-height: 1.5; }
+input::placeholder, textarea::placeholder { color: var(--faint); }
+[data-aisep-range] { display: none; font-size: 12px; line-height: 1.5; color: var(--danger); }
+input:out-of-range + [data-aisep-range] { display: block; }
+input[type="number"]:out-of-range { border-color: var(--danger); }
+input:hover, textarea:hover, select:hover { border-color: var(--muted); }
+:where(input, textarea, select):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+:where(input[type="checkbox"], input[type="radio"], progress) { accent-color: var(--accent); }
+input:disabled, textarea:disabled, select:disabled {
+  background: var(--surface-2); color: var(--muted); border-color: var(--line); cursor: not-allowed;
+}
+
+/* Keep short controls aligned and let content and authored styles set the rest. */
+:where(button) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: var(--control-h); padding: 4px 12px; font-family: var(--font);
+  font-size: 14px; font-weight: 500; line-height: 1.25; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control); cursor: pointer;
+  transition: background-color var(--ease), border-color var(--ease), opacity var(--ease);
+}
+:where(button:hover:not(:disabled)) { background: var(--hover); }
+:where(button:active:not(:disabled)) { box-shadow: inset 0 1px 3px #10182824; }
+:where(button:disabled) { opacity: 0.45; cursor: not-allowed; }
+/* Keep displayed business values readable when their enclosing action locks. */
+:where(button:disabled:has([data-aisep-field]:not([hidden], [hidden] *, input[type="hidden"]))) { opacity: 1; }
+:where(button.compact) { min-height: var(--control-h-sm); padding-inline: 10px; font-size: 13px; }
+:where(button.primary) {
+  background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600;
+  box-shadow: inset 0 1px 0 #ffffff1f, 0 1px 2px #10182814;
+}
+:where(button.primary:hover:not(:disabled)) { background: color-mix(in srgb, var(--primary), black 12%); }
+:where(button.danger) { color: var(--danger); border-color: var(--line-strong); background: var(--surface); }
+:where(button.danger:hover:not(:disabled)) { background: var(--danger-soft); border-color: #e7b5b0; }
+:where(button.link) {
+  min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent;
+  color: var(--accent); font-weight: 400; font-size: 13px;
+}
+:where(button.link:hover:not(:disabled)) { background: transparent; text-decoration: underline; }
+
+/* Tables */
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { font-size: 13px; font-weight: 500; color: var(--muted); }
+tbody tr:hover { background: var(--surface-2); }
+
+/* Record list */
+ul.list { list-style: none; padding: 0; border-top: 1px solid var(--line); }
+ul.list > li {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 52px; padding: 10px 12px; border-bottom: 1px solid var(--line);
+  transition: background-color var(--ease);
+}
+ul.list > li:is([tabindex], [role="button"]) { cursor: pointer; }
+ul.list > li:hover { background: var(--hover); }
+ul.list > li[aria-selected="true"], ul.list > li.selected { background: var(--selected); }
+ul.list > li .item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+ul.list > li .item-title { font-size: 14px; font-weight: 500; color: var(--ink); line-height: 1.4; }
+ul.list > li .item-meta { font-size: 13px; color: var(--muted); }
+ul.list > li .item-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; max-width: 100%; flex-wrap: wrap; }
+
+/* Status tag: word + dot */
+.tag {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
+  font-weight: 500; line-height: 1; color: var(--ink-2); white-space: nowrap;
+}
+.tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+.tag[data-tone="ok"] { color: var(--ok); }
+.tag[data-tone="ok"]::before { background: var(--ok); }
+.tag[data-tone="warn"] { color: var(--warn); }
+.tag[data-tone="warn"]::before { background: var(--warn); }
+.tag[data-tone="danger"] { color: var(--danger); }
+.tag[data-tone="danger"]::before { background: var(--danger); }
+.tag[data-tone="info"] { color: var(--accent); }
+.tag[data-tone="info"]::before { background: var(--accent); }
+
+/* Notices & empty state */
+.notice:empty { display: none; }
+.notice {
+  padding: 8px 12px; font-size: 13px; line-height: 1.5; color: var(--ink-2);
+  background: var(--surface-2); border-left: 2px solid var(--line-strong);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+.notice:where([data-tone="ok"]) { padding: 2px 0; background: transparent; border-left: 0; color: var(--ink-2); }
+.notice[data-tone="warn"] { background: var(--warn-soft); border-left-color: var(--warn); color: var(--warn); }
+.notice[data-tone="danger"] { background: var(--danger-soft); border-left-color: var(--danger); color: var(--danger); }
+.notice[data-tone="info"] { background: var(--accent-soft); border-left-color: var(--accent); color: var(--accent); }
+.empty { padding: 32px 12px; text-align: center; font-size: 14px; color: var(--muted); }
+
+/* Detail panel & definition list */
+aside.detail { padding: 20px; background: var(--surface-2); border-left: 1px solid var(--line); }
+dl { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px 12px; font-size: 14px; }
+dt { font-size: 13px; color: var(--muted); line-height: 1.5; }
+dd { color: var(--ink); line-height: 1.5; word-break: break-word; }
+
+@media (max-width: 640px) {
+  .toolbar, .row-between, header.app { gap: 8px 12px; }
+  ul.list > li { flex-wrap: wrap; gap: 8px 14px; padding: 12px 4px; }
+  ul.list > li .item-main { flex-basis: min(100%, 185px); }
+  th, td { padding: 9px 6px; }
+}
+
+/* Selection mode uses a transient ring on the business record under the pointer or focus. */
+:where([data-aisep-pick-highlight]) {
+  outline: 2px solid var(--accent, #2f5bd3) !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent, #2f5bd3) 24%, transparent) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0ms !important; }
+}
+
+}
+</style><style>[hidden]:not([hidden="until-found" i]) { display: none !important; }</style><script>(() => {
+  const pending = new Map();
+  const listeners = new Set();
+  let next = 1;
+  const problem = code => Object.assign(new Error(code), { code });
+  async function direct(method, id, input) {
+    const post = method === 'command';
+    let path = '/api/caps';
+    if (post) path = `/api/cmd/${id}`;
+    if (method === 'query') path = `/api/q/${id}?${new URLSearchParams(input)}`;
+    const response = await fetch(path, post ? {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+    } : {});
+    const value = await response.json();
+    if (!response.ok) throw problem(value.error?.code ?? value.code ?? 'REQUEST_FAILED');
+    return value;
+  }
+  function request(method, id, input) {
+    if (method !== 'caps' && (typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(id))) {
+      return Promise.reject(problem('INVALID_ID'));
+    }
+    if (window.parent === window) return direct(method, id, input);
+    const seq = next++;
+    return new Promise((resolve, reject) => {
+      pending.set(seq, { resolve, reject, query: method === 'query' ? id : undefined });
+      window.parent.postMessage({ type: 'aisep:request', seq, method, id, input }, '*');
+    });
+  }
+  window.addEventListener('message', event => {
+    const { type, seq, value, code, actorAliases } = event.data ?? {};
+    if (event.source !== window.parent || type !== 'aisep:response' || !pending.has(seq)) return;
+    const { resolve, reject, query } = pending.get(seq);
+    pending.delete(seq);
+    if (code) reject(problem(code));
+    else {
+      resolve(value);
+      if (query && value?.status === 'ok' && actorAliases) rememberActorAliases(query, seq, actorAliases);
+    }
+  });
+  const actorField = '[data-aisep-field]';
+  const rowMarker = '[data-aisep-entity], [data-aisep-id]';
+  const formArea = 'form, input, select, textarea, option, button, label, output, [contenteditable], [data-aisep-input]';
+  const actorReads = new Map();
+  const shownActors = new WeakMap();
+  const actorKey = (entity, id, field) => JSON.stringify([entity, String(id), field]);
+  let watchingActors = false;
+
+  function showActor(field) {
+    const previous = shownActors.get(field);
+    const ours = previous && previous.text.parentNode === field && previous.text.data === previous.name;
+    const row = field.closest(rowMarker);
+    let alias;
+    if (field.isConnected && row?.hasAttribute('data-aisep-entity') && row.hasAttribute('data-aisep-id') &&
+        field.matches(actorField) && field.firstChild?.nodeType === 3 && field.firstChild === field.lastChild &&
+        !field.closest(formArea)) {
+      const key = actorKey(row.dataset.aisepEntity, row.dataset.aisepId, field.dataset.aisepField);
+      const raw = ours ? previous.value : field.textContent;
+      for (const { entries } of actorReads.values()) {
+        const entry = entries.get(key);
+        if (entry?.value === raw) { alias = entry; break; }
+      }
+    }
+    if (ours && alias?.name === previous.name) return;
+    if (ours) previous.text.data = previous.value;
+    shownActors.delete(field);
+    if (alias) {
+      field.textContent = alias.name;
+      shownActors.set(field, { ...alias, text:field.firstChild });
+    }
+  }
+
+  function watchActorFields() {
+    watchingActors = true;
+    new MutationObserver(changes => {
+      const fields = new Set();
+      function collect(el) {
+        if (el.nodeType !== 1) return;
+        if (el.matches(actorField) || shownActors.has(el)) fields.add(el);
+        for (const field of el.querySelectorAll(actorField)) fields.add(field);
+      }
+      for (const change of changes) {
+        if (change.type === 'attributes') {
+          collect(change.target);
+        } else {
+          const target = change.type === 'characterData' ? change.target.parentElement : change.target;
+          const field = target?.closest?.(actorField);
+          if (field) fields.add(field);
+          for (const el of change.addedNodes) collect(el);
+          for (const el of change.removedNodes) collect(el);
+        }
+      }
+      for (const field of fields) showActor(field);
+    }).observe(document.documentElement, { subtree:true, childList:true, characterData:true, attributes:true,
+      attributeFilter:['data-aisep-entity','data-aisep-id','data-aisep-field','data-aisep-input','contenteditable'] });
+  }
+
+  function rememberActorAliases(query, seq, { entity, entries }) {
+    if (!Array.isArray(entries)) return;
+    const previous = actorReads.get(query);
+    if (previous?.seq > seq) return;
+    const next = new Map(entries.map(entry => [actorKey(entity, entry.id, entry.field), entry]));
+    actorReads.set(query, { seq, entries:next });
+    const changed = new Set();
+    for (const [key, entry] of previous?.entries ?? []) {
+      if (next.get(key)?.value !== entry.value || next.get(key)?.name !== entry.name) changed.add(key);
+    }
+    for (const [key, entry] of next) {
+      if (previous?.entries.get(key)?.value !== entry.value || previous?.entries.get(key)?.name !== entry.name) changed.add(key);
+    }
+    if (!changed.size) return;
+    if (!watchingActors) watchActorFields();
+    const selectors = [...changed].flatMap(key => {
+      const [entity, id, field] = JSON.parse(key).map(value => CSS.escape(value));
+      const row = `[data-aisep-entity="${entity}"][data-aisep-id="${id}"]`;
+      const leaf = `[data-aisep-field="${field}"]`;
+      return [row + leaf, row + ' ' + leaf];
+    });
+    for (const field of document.querySelectorAll(selectors.join(','))) showActor(field);
+  }
+  // A host-initiated pick consumes the interaction before generated handlers see it.
+  const selector = '[data-aisep-entity][data-aisep-id]';
+  const pickHighlight = 'data-aisep-pick-highlight';
+  const pickTabStops = new Set();
+  let picking = false;
+  let pickObserver;
+  let highlightedRow;
+
+  function rowFor(target) {
+    return target?.closest?.(selector) ?? target?.parentElement?.closest?.(selector);
+  }
+
+  function highlightPickRow(row) {
+    if (row === highlightedRow) return;
+    highlightedRow?.removeAttribute(pickHighlight);
+    highlightedRow = row;
+    row?.setAttribute(pickHighlight, '');
+  }
+
+  function preparePickRow(row) {
+    if (!row.hasAttribute('tabindex')) {
+      row.tabIndex = 0;
+      pickTabStops.add(row);
+    }
+  }
+
+  function preparePickRows(root) {
+    if (root.matches?.(selector)) preparePickRow(root);
+    root.querySelectorAll(selector).forEach(preparePickRow);
+  }
+
+  function releasePickRow(row) {
+    if (row.getAttribute('tabindex') === '0') row.removeAttribute('tabindex');
+    pickTabStops.delete(row);
+  }
+
+  function updatePickRows(changes) {
+    // A read can attach record identifiers to a panel already in the document.
+    for (const change of changes) {
+      if (change.type === 'attributes' && change.target.matches(selector)) preparePickRow(change.target);
+      for (const node of change.addedNodes) {
+        if (node.nodeType === 1 && node.isConnected) preparePickRows(node);
+      }
+    }
+    for (const row of pickTabStops) {
+      if (!row.isConnected || !row.matches(selector)) releasePickRow(row);
+    }
+    if (highlightedRow && (!highlightedRow.isConnected || !highlightedRow.matches(selector))) highlightPickRow();
+  }
+
+  function pickMode(active) {
+    if (active === picking) return;
+    picking = active;
+    if (active) {
+      preparePickRows(document);
+      pickObserver = new MutationObserver(updatePickRows);
+      pickObserver.observe(document.documentElement, {
+        childList: true, subtree: true, attributes: true, attributeFilter: ['data-aisep-entity', 'data-aisep-id'],
+      });
+      if (document.hasFocus()) highlightPickRow(rowFor(document.activeElement));
+    } else {
+      pickObserver.disconnect();
+      pickObserver = undefined;
+      highlightPickRow();
+      for (const row of pickTabStops) releasePickRow(row);
+    }
+  }
+
+  window.addEventListener('message', event => {
+    if (event.source === window.parent && event.data?.type === 'aisep:pick') pickMode(event.data.active === true);
+  });
+  // The last pointer or focus movement identifies a single record. Events still resolve their own target when picking.
+  window.addEventListener('pointermove', event => {
+    if (picking) highlightPickRow(rowFor(event.target));
+  }, true);
+  window.addEventListener('pointerout', event => {
+    if (picking && highlightedRow === rowFor(event.target)) highlightPickRow(rowFor(event.relatedTarget));
+  }, true);
+  window.addEventListener('focusin', event => {
+    if (picking) highlightPickRow(rowFor(event.target));
+  }, true);
+  window.addEventListener('focusout', event => {
+    if (picking && highlightedRow === rowFor(event.target) && highlightedRow !== rowFor(event.relatedTarget)) highlightPickRow();
+  }, true);
+  window.addEventListener('blur', () => {
+    if (picking) highlightPickRow();
+  });
+  function capture(event) {
+    if (!picking || (event.type === 'keydown' && !['Enter', ' ', 'Escape'].includes(event.key))) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const row = rowFor(event.target);
+    if (!row && event.key !== 'Escape') return;
+    pickMode(false);
+    const data = event.key === 'Escape' ? {} : { entity: row.dataset.aisepEntity, id: Number(row.dataset.aisepId) };
+    window.parent.postMessage({ type: 'aisep:picked', ...data }, '*');
+  }
+  window.addEventListener('click', capture, true);
+  window.addEventListener('keydown', capture, true);
+  // A DOM token can select a row the page actually read. The query supplies the type.
+  const hasRecordId = row => Number.isSafeInteger(row?._id) && row._id > 0;
+  function recordFromDom(rows, token) {
+    return rows.find(row => hasRecordId(row) && (row._id === token || String(row._id) === token));
+  }
+
+  function actionRows(command, rows, parent) {
+    if (!Array.isArray(command?.ids) || command.availability === 'unavailable' || command.available === false) return [];
+    const ids = new Set(command.ids);
+    return rows.filter(row => hasRecordId(row) && ids.has(row._id) &&
+      (!parent || (Number.isSafeInteger(parent.id) && parent.id > 0 && row[parent.field] === parent.id)));
+  }
+
+  // Native form controls yield strings. Only the input signature already
+  // returned to this page determines the conversion. The kernel checks the
+  // resulting request, including unrecognised fields and invalid values.
+  let signatures = new Map();
+  function formInput(id, input) {
+    const fields = signatures.get(id);
+    if (!fields || !input || typeof input !== 'object' || Array.isArray(input)) return input;
+    const typed = { ...input };
+    for (const [key, type] of fields) {
+      if (!Object.hasOwn(typed, key) || typeof typed[key] !== 'string') continue;
+      const value = typed[key];
+      if (type === 'boolean' && (value === 'true' || value === 'false')) typed[key] = value === 'true';
+      if ((type === 'integer' || type.startsWith('ref(')) && /^-?\d+$/u.test(value) && Number.isSafeInteger(Number(value))) {
+        typed[key] = Number(value);
+      }
+    }
+    return typed;
+  }
+  // A rule edit can reuse the HTML. Bind limits to the exact operation,
+  // including controls mounted by the page after its first read.
+  const numbers = 'input[type="number"]';
+  const hints = new WeakMap();
+  let bounds, observer, serial = 0;
+  function rangeText({ min, max }) {
+    const en = /^en(?:-|$)/i.test(document.documentElement.lang);
+    if (min === undefined) return en ? `At most ${max}` : `最多 ${max}`;
+    if (max === undefined) return en ? `At least ${min}` : `至少 ${min}`;
+    if (min === max) return en ? `Enter ${min}` : `请输入 ${min}`;
+    return en ? `Enter ${min} to ${max}` : `请输入 ${min} 到 ${max}`;
+  }
+  function bindNumber(field) {
+    const op = field.closest('[data-aisep-command]')?.dataset.aisepCommand;
+    const range = bounds.get(op)?.get(field.dataset.aisepInput ?? field.name);
+    let hint = hints.get(field);
+    if (!range && !hint) return;
+    for (const key of ['min','max']) {
+      const value = range?.[key];
+      if (value === undefined) field.removeAttribute(key);
+      else if (field[key] !== String(value)) field[key] = value;
+    }
+    const described = new Set((field.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean));
+    if (!range || (range.min === undefined && range.max === undefined)) {
+      if (!hint) return;
+      described.delete(hint.id);
+      hint.remove();
+      hints.delete(field);
+    } else {
+      if (!hint) {
+        hint = document.createElement('small');
+        do { hint.id = `aisep-range-${++serial}`; } while (document.getElementById(hint.id));
+        hint.dataset.aisepRange = '';
+        hint.setAttribute('aria-hidden','true');
+        hints.set(field,hint);
+      }
+      const text = rangeText(range);
+      if (hint.textContent !== text) hint.textContent = text;
+      if (field.nextElementSibling !== hint) field.after(hint);
+      described.add(hint.id);
+    }
+    if (described.size) field.setAttribute('aria-describedby',[...described].join(' '));
+    else field.removeAttribute('aria-describedby');
+  }
+  function bindBounds(commands) {
+    if (typeof document === 'undefined') return;
+    bounds = new Map(commands.filter(c => c.bounds).map(c => [c.id,new Map(Object.entries(c.bounds).map(([key,range]) => [key,{ ...range }]))]));
+    if (!bounds.size && !observer) return;
+    document.querySelectorAll(numbers).forEach(bindNumber);
+    if (observer) return;
+    observer = new MutationObserver(changes => {
+      for (const change of changes) {
+        for (const el of change.addedNodes) {
+          if (el.nodeType !== 1) continue;
+          if (el.matches(numbers)) bindNumber(el);
+          else el.querySelectorAll(numbers).forEach(bindNumber);
+        }
+      }
+    });
+    observer.observe(document.documentElement,{childList:true,subtree:true});
+  }
+  window.aisep = Object.freeze({
+    recordFromDom,
+    actionRows,
+    async caps() {
+      const caps = await request('caps');
+      signatures = new Map(caps.commands.map(op => [op.id, op.input.map(f => [f.id, f.type])]));
+      bindBounds(caps.commands);
+      return caps;
+    },
+    query(id, params = {}) {
+      // Do not turn an absent optional filter into the literal text "undefined".
+      // An invalid record key must still be rejected rather than fetching a list.
+      if (params == null || typeof params !== 'object') return request('query', id, params);
+      if (Symbol.iterator in params) return request('query', id, [...new URLSearchParams(params)]);
+      const entries = Object.entries(params).flatMap(([key,value]) => {
+        if (value != null) return [[key,value]];
+        return key === 'id' || key === '_id' ? [[key,String(value)]] : [];
+      });
+      return request('query', id, Object.fromEntries(entries));
+    },
+    async command(id, input = {}) {
+      const value = await request('command', id, formInput(id, input));
+      for (const fn of listeners) queueMicrotask(() => fn());
+      return value;
+    },
+    onChange(fn) {
+      if (typeof fn !== 'function') throw new TypeError('listener');
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  });
+})();
+</script><script>(function trialFormAgent(recordInputs = []) {
+  const selector = 'input,textarea,select,[contenteditable="true"]';
+  const sensitive = /(?:^|\s)(?:off|one-time-code|current-password|new-password|cc-\S+)(?:$|\s)/iu;
+  const allowed = new Set(['text','number','textarea','email','tel','url','search','date','datetime-local','time','week',
+    'month','checkbox','radio','select-one','select-multiple','editable']);
+  // Browser autofill is independent of a trial draft. Only an explicitly bound,
+  // ordinary business input may opt out of autofill and still keep a tab-local draft.
+  const secret = /password|passcode|passphrase|pin(?:code)?\b|secret|token|otp|creditcard|cardnumber|cvv|cvc|securitycode|verificationcode|apikey|credential|密码|口令|验证码|密钥|银行卡|证件号/iu;
+  const references = new Map(recordInputs), drafts = new Map(), seen = new WeakMap();
+  let touchedRecord = false;
+  const notify = data => window.parent.postMessage(data, '*');
+  function remember(el,entry) {
+    seen.set(el,entry);
+    touchedRecord ||= Boolean(entry.row || entry.records);
+  }
+  const valueOf = (el,type) => type === 'editable' ? el.textContent : type === 'select-multiple' ? Array.from(el.selectedOptions,o=>o.value)
+    : type === 'radio' || type === 'checkbox' ? el.checked : el.value;
+  function setValue(el,type,value) {
+    if (type.startsWith('select-')) {
+      const values = new Set(Array.isArray(value) ? value : [value]);
+      if ([...values].some(v=>!Array.from(el.options).some(o=>o.value===v))) return false;
+      if (!values.size) el.selectedIndex = -1;
+      else for (const option of el.options) option.selected = values.has(option.value);
+    } else if (type === 'editable') el.textContent = value;
+    else if (type === 'checkbox' || type === 'radio') el.checked = value;
+    else el.value = value;
+    return true;
+  }
+  function selectedRecords(area,group,field) {
+    const record = references.get(group);
+    const records = record?.refs ?? [];
+    if (record?.target===field || records.some(([id])=>id===field)) return;
+    const selected = [];
+    for (const [id,required] of records) {
+      const pickers = [...area.querySelectorAll('[data-aisep-input]')].filter(el=>
+        el.dataset.aisepInput===id && el.closest('[data-aisep-command]')===area);
+      const picker = pickers.length===1 && pickers[0];
+      const value = picker && picker.matches('select:not([multiple]),input:not([type=radio]):not([type=checkbox])') && picker.value;
+      if (typeof value!=='string' || (value || required) && !/^[1-9]\d*$/u.test(value)) return;
+      selected.push([id,value]);
+    }
+    return selected;
+  }
+  function describe(el) {
+    const type = el.type || 'editable';
+    const bound = el.dataset.aisepInput && el.closest('[data-aisep-command]') && ['text','number','textarea','search'].includes(type);
+    const privateField = [el.name,el.id,el.dataset.aisepInput,el.getAttribute('aria-label'),el.placeholder,
+      ...Array.from(el.labels ?? [],l=>l.textContent)].some(s=>s && secret.test(s.replace(/[-_\s]/gu,'')));
+    if (!allowed.has(type) || privateField || el.disabled || el.readOnly || el.closest('[data-aisep-private]') ||
+        (sensitive.test(el.autocomplete) && !(bound && el.autocomplete==='off')) || sensitive.test(el.form?.autocomplete)) return;
+    const line = el.closest('[data-aisep-entity], [data-aisep-id]');
+    if (line && (!line.dataset.aisepEntity || !/^[1-9]\d*$/u.test(line.dataset.aisepId))) return;
+    const area = el.closest('[data-aisep-command]');
+    const group = area?.dataset.aisepCommand || '';
+    const field = el.dataset.aisepInput || el.name || el.id || '';
+    // Setting a record picker can change its visible option without changing
+    // the selected record in the page's logic. Bind the other edits to it.
+    const records = selectedRecords(area,group,field);
+    if (!records) return;
+    const row = line && [line.dataset.aisepEntity,line.dataset.aisepId];
+    const form = group || el.form?.id || el.closest('section[id]')?.id || '';
+    const key = JSON.stringify([row,form,field,type,el.dataset.aisepDraftKey || el.id || '',
+      type === 'radio' || type === 'checkbox' ? el.value : null,...(records.length ? [records] : [])]);
+    return {key,group,field,row,type,...(records.length && {records})};
+  }
+  // Never use the position in a list as identity. Ambiguous fields stay local to this page.
+  function fields() {
+    const result = new Map();
+    for (const el of document.querySelectorAll(selector)) {
+      const info = describe(el);
+      if (info) result.set(info.key, result.has(info.key) ? null : {el,info});
+    }
+    return result;
+  }
+  function capture(event) {
+    const el = event.target;
+    if (!event.isTrusted || !el.matches?.(selector)) return;
+    const area = el.closest('[data-aisep-command]');
+    if (references.get(area?.dataset.aisepCommand)?.refs.some(([id])=>id===el.dataset.aisepInput)) {
+      queueMicrotask(restore);
+      return;
+    }
+    const info = describe(el);
+    if (!info || fields().get(info.key)?.el !== el) return;
+    const {type,key} = info;
+    const value = valueOf(el,type);
+    if (type === 'radio') {
+      for (const [id,entry] of drafts) {
+        if (entry.type === 'radio' && id !== key && entry.family === JSON.stringify([info.row,info.group,el.form?.id,el.name])) {
+          drafts.delete(id);
+          notify({type:'aisep:edit',key:id});
+        }
+      }
+      info.family = JSON.stringify([info.row,info.group,el.form?.id,el.name]);
+    }
+    const entry = {...info,value};
+    remember(el,entry);
+    drafts.set(key,entry);
+    notify({type:'aisep:edit',key,entry});
+  }
+  function restore() {
+    if (!drafts.size && !touchedRecord) return;
+    for (const [key,control] of fields()) {
+      if (!control) continue;
+      const {el,info:{type}} = control;
+      const prior = seen.get(el);
+      if (prior?.key === key) continue;
+      if (prior && JSON.stringify([prior.row,prior.records]) !== JSON.stringify([control.info.row,control.info.records])) {
+        if (JSON.stringify(valueOf(el,type))===JSON.stringify(prior.value)) {
+          setValue(el,type,type.startsWith('select-') ? [] : typeof prior.value==='boolean' ? false : '');
+        }
+        seen.delete(el);
+      }
+      const entry = drafts.get(key);
+      if (entry && setValue(el,type,entry.value)) remember(el,entry);
+    }
+  }
+  window.addEventListener('input',capture,true);
+  window.addEventListener('change',capture,true);
+  window.addEventListener('message',event=>{
+    if (event.source !== window.parent) return;
+    if (event.data?.type === 'aisep:restore') {
+      for (const entry of event.data.entries) if (!drafts.has(entry.key)) drafts.set(entry.key,entry);
+      restore();
+    }
+    if (event.data?.type === 'aisep:forget') for (const key of event.data.keys) drafts.delete(key);
+  });
+  window.addEventListener('DOMContentLoaded',()=>{
+    new MutationObserver(restore).observe(document.body,{childList:true,subtree:true,attributes:true,
+      attributeFilter:['disabled','readonly','data-aisep-entity','data-aisep-id']});
+    notify({type:'aisep:form-ready'});
+  },{once:true});
+})([["addNote",{"refs":[]}]]);(function locateTrialAgent() {
+  let marks=[];
+  window.addEventListener('message',event=>{
+    if (event.source!==window.parent) return;
+    if (event.data?.type==='aisep:pick' && event.data.active) {
+      for (const mark of marks) mark.cancel();
+      marks=[];
+      return;
+    }
+    if (event.data?.type!=='aisep:locate') return;
+    const {group,id,entity,seq}=event.data;
+    if (!['queries','commands'].includes(group) || !id || !Number.isSafeInteger(seq)) return;
+    for (const mark of marks) mark.cancel();
+    const visible=el=>el.getClientRects().length && (!el.checkVisibility || el.checkVisibility({visibilityProperty:true,opacityProperty:true}));
+    const find=(selector,property,key)=>Array.from(document.querySelectorAll(selector)).filter(el=>el.dataset[property]===key && visible(el));
+    let targets=group==='commands' ? find('[data-aisep-command]','aisepCommand',id) : find('[data-aisep-query]','aisepQuery',id);
+    let match=targets.length ? 'exact' : 'none';
+    if (group==='queries' && entity && !targets.length) {
+      targets=find('[data-aisep-entity][data-aisep-id]','aisepEntity',entity);
+      if (targets.length) match='records';
+    }
+    targets[0]?.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+    const outline={outline:'2px solid #337965',outlineOffset:'2px'};
+    const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const keyframes=reduced ? [outline,outline] : [outline,{...outline,offset:0.75},{...outline,outlineColor:'transparent'}];
+    marks=targets.map(el=>el.animate(keyframes,1800));
+    window.parent.postMessage({type:'aisep:located',seq,match,count:targets.length},'*');
+  });
+})();</script><style data-aisep-composition>
+@layer aisep-composition {
+.aisep-focus-grid {
+  display: grid; grid-template-columns: repeat(var(--focus-columns, 2), minmax(0, 1fr));
+  gap: var(--work-gap, clamp(10px, 2.5vw, 24px));
+}
+.aisep-readout {
+  font-size: var(--readout-size, clamp(3rem, 12vw, 8rem)); font-weight: 720;
+  line-height: .98; letter-spacing: -.045em; font-variant-numeric: tabular-nums lining-nums;
+}
+.aisep-entry-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--field-width, 10rem)), 1fr));
+  align-items: end; gap: var(--work-gap, 12px);
+}
+.aisep-field { display: grid; gap: 5px; min-width: 0; }
+.aisep-field [aria-invalid="true"] { border-color: var(--danger); }
+.aisep-action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+:where(.aisep-focus-grid, .aisep-entry-grid, .aisep-action-row) > * { min-width: 0; }
+.aisep-scroll { min-width: 0; max-width: 100%; overflow-x: auto; }
+.aisep-feedback:empty {
+  display: block; position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); padding: 0; border: 0;
+}
+}
+</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>今天完成了什么</title>
+<style>
+:root{
+  --primary:#a9502c;
+  --accent:#275c63;
+  --ink:#241f1b;
+  --surface:#fffdf9;
+  --bg:#f5efe6;
+  --line:#e4dacb;
+  --muted:#797064;
+  --focus:#275c63;
+}
+*{box-sizing:border-box;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:16px;
+  line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+[hidden]{display:none !important;}
+.page{
+  max-width:720px;
+  margin:0 auto;
+  padding:clamp(28px,6vw,64px) clamp(18px,4vw,32px) 72px;
+}
+.head{margin-bottom:22px;}
+.kicker{
+  margin:0 0 6px;
+  font-size:.78rem;
+  letter-spacing:.18em;
+  font-weight:600;
+  color:var(--primary);
+}
+h1{
+  margin:0;
+  font-size:clamp(1.6rem,4.2vw,2.15rem);
+  font-weight:700;
+  letter-spacing:.01em;
+  line-height:1.25;
+}
+.compose{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:16px;
+  padding:clamp(16px,2.4vw,22px);
+  box-shadow:0 1px 2px rgba(60,40,20,.04), 0 10px 24px -18px rgba(60,40,20,.25);
+}
+.compose-row{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  align-items:flex-end;
+}
+.field-wrap{
+  flex:1 1 260px;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.field-label{
+  font-size:.86rem;
+  font-weight:600;
+  color:var(--muted);
+}
+.note-input{
+  width:100%;
+  min-width:0;
+  min-height:48px;
+  font:inherit;
+  font-size:1rem;
+  color:var(--ink);
+  background:#fff;
+  border:1px solid #d6cabb;
+  border-radius:10px;
+  padding:11px 13px;
+}
+.note-input::placeholder{color:#9c9284;}
+.note-input:focus{
+  outline:2px solid var(--focus);
+  outline-offset:1px;
+  border-color:var(--focus);
+}
+.save-btn{
+  flex:0 0 auto;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:48px;
+  min-width:118px;
+  padding:11px 22px;
+  font:inherit;
+  font-size:1rem;
+  font-weight:600;
+  color:#fff;
+  background:#2f7d4f;
+  border:1px solid #2f7d4f;
+  border-radius:10px;
+  cursor:pointer;
+  transition:background-color .18s, opacity .18s;
+}
+.save-btn:hover:not(:disabled){background:#276a43;border-color:#276a43;}
+.save-btn:focus-visible{outline:3px solid var(--focus);outline-offset:2px;}
+.save-btn:disabled{opacity:.55;cursor:not-allowed;}
+.save-btn.is-busy{background:#276a43;border-color:#276a43;opacity:.8;}
+.field-error{
+  margin:10px 2px 0;
+  color:#a3261b;
+  font-size:.92rem;
+  line-height:1.5;
+}
+.cmd-hint{
+  margin:8px 2px 0;
+  color:var(--muted);
+  font-size:.88rem;
+}
+.list-wrap{margin-top:28px;}
+.list-msg{
+  margin:0;
+  padding:18px 4px;
+  color:var(--muted);
+  font-size:.95rem;
+  border-top:1px solid var(--line);
+}
+.note-list{
+  list-style:none;
+  margin:0;
+  padding:0;
+  border-top:1px solid var(--line);
+}
+.note{
+  padding:14px 12px 14px 14px;
+  border-bottom:1px solid var(--line);
+  border-radius:6px;
+}
+.note-content{
+  margin:0;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  font-size:1rem;
+  line-height:1.7;
+}
+.note.is-new{animation:fresh 2.6s ease-out;}
+@keyframes fresh{
+  0%{background-color:rgba(169,80,44,.16);box-shadow:inset 3px 0 0 var(--primary);}
+  65%{background-color:rgba(169,80,44,.08);}
+  100%{background-color:rgba(169,80,44,0);box-shadow:inset 3px 0 0 rgba(169,80,44,0);}
+}
+.readfail{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:10px;
+  margin:0 0 14px;
+  padding:12px 14px;
+  background:#fff7e8;
+  border:1px solid #eacb92;
+  border-radius:10px;
+  color:#6b4a12;
+  font-size:.93rem;
+}
+.readfail p{margin:0;}
+.retry-btn{
+  font:inherit;
+  font-size:.9rem;
+  font-weight:600;
+  color:var(--primary);
+  background:#fff;
+  border:1px solid #d8b184;
+  border-radius:8px;
+  padding:7px 14px;
+  min-height:38px;
+  cursor:pointer;
+}
+.retry-btn:hover:not(:disabled){background:#fdf1e3;}
+.retry-btn:focus-visible{outline:3px solid var(--focus);outline-offset:2px;}
+.retry-btn:disabled{opacity:.55;cursor:not-allowed;}
+.sr-only{
+  position:absolute;
+  width:1px;
+  height:1px;
+  padding:0;
+  margin:-1px;
+  overflow:hidden;
+  clip:rect(0 0 0 0);
+  white-space:nowrap;
+  border:0;
+}
+@media (prefers-reduced-motion: reduce){
+  .note.is-new{
+    animation:none;
+    background-color:rgba(169,80,44,.12);
+    box-shadow:inset 3px 0 0 var(--primary);
+  }
+}
+@media (max-width:420px){
+  .save-btn{flex:1 1 100%;}
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="head">
+    <p class="kicker">收工前</p>
+    <h1>今天完成了什么</h1>
+  </header>
+
+  <section class="compose" data-aisep-command="addNote" aria-labelledby="fieldLabel">
+    <div class="compose-row">
+      <div class="field-wrap">
+        <label class="field-label" id="fieldLabel" for="noteInput">完成了什么</label>
+        <input
+          class="note-input"
+          id="noteInput"
+          name="content"
+          type="text"
+          autocomplete="off"
+          placeholder="随手写一句，比如：把周报发给了组长"
+          data-aisep-input="content"
+          aria-describedby="inputError">
+      </div>
+      <button class="primary save-btn" id="saveBtn" type="button">记下一条</button>
+    </div>
+    <p class="field-error" id="inputError" role="alert" hidden></p>
+    <p class="cmd-hint" id="cmdHint" hidden>现在不能记下内容。</p>
+  </section>
+
+  <section class="list-wrap" aria-labelledby="listTitle">
+    <h2 class="sr-only" id="listTitle">我记下的内容</h2>
+    <div class="readfail" id="readFail" hidden>
+      <p id="readFailMsg"></p>
+      <button type="button" class="retry-btn" id="retryBtn">重试读取</button>
+    </div>
+    <p class="list-msg" id="listMsg" hidden></p>
+    <ul class="note-list" id="noteList" hidden aria-label="我记下的内容"></ul>
+  </section>
+
+  <div class="aisep-feedback" id="feedback" role="status" aria-live="polite"></div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var input = document.getElementById('noteInput');
+  var saveBtn = document.getElementById('saveBtn');
+  var inputError = document.getElementById('inputError');
+  var cmdHint = document.getElementById('cmdHint');
+  var listMsg = document.getElementById('listMsg');
+  var noteList = document.getElementById('noteList');
+  var readFail = document.getElementById('readFail');
+  var readFailMsg = document.getElementById('readFailMsg');
+  var retryBtn = document.getElementById('retryBtn');
+  var feedback = document.getElementById('feedback');
+
+  var caps = { commands: [], queries: [] };
+  var capsReady = false;
+  var rowsState = [];
+  var loading = false;
+  var reqSeq = 0;
+  var readFailKind = null;
+  var pendingWriteInfo = null;
+  var highlightTimer = null;
+  var announceTimer = null;
+
+  function normalizeCaps(c) {
+    return {
+      commands: c && Array.isArray(c.commands) ? c.commands : [],
+      queries: c && Array.isArray(c.queries) ? c.queries : []
+    };
+  }
+
+  function isAvailable(c) {
+    return !!c && c.available !== false && c.unavailable !== true && c.status !== 'unavailable';
+  }
+
+  function getCmd() {
+    return caps.commands.find(function (c) { return c.id === 'addNote'; });
+  }
+
+  function cmdAvailable() {
+    return isAvailable(getCmd());
+  }
+
+  function getQuery() {
+    return caps.queries.find(function (q) { return q.id === 'myNotes'; });
+  }
+
+  function queryAvailable() {
+    return isAvailable(getQuery());
+  }
+
+  function applyControls() {
+    var can = cmdAvailable();
+    saveBtn.disabled = loading || !can;
+    saveBtn.classList.toggle('is-busy', loading);
+    saveBtn.setAttribute('aria-busy', loading ? 'true' : 'false');
+    if (cmdHint) {
+      cmdHint.hidden = !capsReady || can;
+    }
+  }
+
+  function setError(msg) {
+    if (msg) {
+      inputError.textContent = msg;
+      inputError.hidden = false;
+    } else {
+      inputError.textContent = '';
+      inputError.hidden = true;
+    }
+  }
+
+  function announce(msg) {
+    if (!feedback) return;
+    if (announceTimer) clearTimeout(announceTimer);
+    feedback.textContent = '';
+    announceTimer = setTimeout(function () {
+      feedback.textContent = msg;
+      announceTimer = setTimeout(function () {
+        feedback.textContent = '';
+        announceTimer = null;
+      }, 2400);
+    }, 40);
+  }
+
+  function dedupe(list) {
+    var map = new Map();
+    list.forEach(function (r, i) {
+      if (!r || typeof r !== 'object') return;
+      if (r._id != null) {
+        var k = String(r._id);
+        map.set(k, map.has(k) ? Object.assign({}, map.get(k), r) : r);
+      } else {
+        map.set('__row_' + i, r);
+      }
+    });
+    return Array.from(map.values());
+  }
+
+  function extractId(res) {
+    if (!res) return null;
+    if (res._id != null) return res._id;
+    if (res.row && res.row._id != null) return res.row._id;
+    if (res.result && res.result._id != null) return res.result._id;
+    return null;
+  }
+
+  function findNewKey(rows, info) {
+    if (!info) return null;
+    if (info.resultId != null) {
+      var rid = String(info.resultId);
+      if (rows.some(function (r) { return r._id != null && String(r._id) === rid; })) {
+        return rid;
+      }
+    }
+    var added = rows.filter(function (r) {
+      return r._id != null && !info.beforeIds.has(String(r._id));
+    });
+    if (!added.length) return null;
+    var matches = added.filter(function (r) {
+      return String(r.content) === info.sentContent;
+    });
+    var pick = matches.length ? matches[matches.length - 1] : added[added.length - 1];
+    return String(pick._id);
+  }
+
+  function renderRows(highlightKey) {
+    if (highlightTimer) {
+      clearTimeout(highlightTimer);
+      highlightTimer = null;
+    }
+    while (noteList.firstChild) noteList.removeChild(noteList.firstChild);
+
+    if (!rowsState.length) {
+      noteList.hidden = true;
+      listMsg.hidden = false;
+      listMsg.textContent = '还没记下什么。写下今天完成的第一件事吧。';
+      return;
+    }
+
+    listMsg.hidden = true;
+    noteList.hidden = false;
+
+    var target = null;
+
+    rowsState.forEach(function (r) {
+      var li = document.createElement('li');
+      li.className = 'note';
+      var key = r._id != null ? String(r._id) : null;
+      if (key !== null) {
+        li.dataset.aisepEntity = 'note';
+        li.dataset.aisepId = key;
+      }
+      var p = document.createElement('p');
+      p.className = 'note-content';
+      p.dataset.aisepField = 'content';
+      p.textContent = r.content == null ? '' : String(r.content);
+      li.appendChild(p);
+      if (highlightKey && key === highlightKey) {
+        li.classList.add('is-new');
+        target = li;
+      }
+      noteList.appendChild(li);
+    });
+
+    if (target) {
+      highlightTimer = setTimeout(function () {
+        target.classList.remove('is-new');
+        highlightTimer = null;
+      }, 2700);
+    }
+  }
+
+  function showReadFail(kind) {
+    readFailKind = kind;
+    readFailMsg.textContent = kind === 'write'
+      ? '已记下，但列表还没更新。请重试读取，不用再记一次。'
+      : '暂时读不到已记内容。';
+    retryBtn.textContent = '重试读取';
+    retryBtn.disabled = false;
+    retryBtn.removeAttribute('aria-busy');
+    readFail.hidden = false;
+  }
+
+  function hideReadFail() {
+    readFail.hidden = true;
+    readFailKind = null;
+    retryBtn.textContent = '重试读取';
+    retryBtn.disabled = false;
+    retryBtn.removeAttribute('aria-busy');
+  }
+
+  function showUnavailableList() {
+    noteList.hidden = true;
+    listMsg.hidden = false;
+    listMsg.textContent = '暂时读不到已记内容。';
+  }
+
+  function handleWriteReadFail() {
+    if (!rowsState.length) {
+      noteList.hidden = true;
+      listMsg.hidden = true;
+    }
+    showReadFail('write');
+    announce('已记下，但列表还没更新。');
+    retryBtn.focus();
+  }
+
+  async function reloadRows(mode) {
+    var token = ++reqSeq;
+    var isWrite = mode === 'write' || mode === 'retryWrite';
+
+    if (!queryAvailable()) {
+      if (token !== reqSeq) return;
+      loading = false;
+      applyControls();
+      if (isWrite) {
+        handleWriteReadFail();
+      } else {
+        hideReadFail();
+        showUnavailableList();
+      }
+      return;
+    }
+
+    try {
+      var res = await aisep.query('myNotes', {});
+      if (token !== reqSeq) return;
+      var list = res && Array.isArray(res.rows) ? res.rows : [];
+      rowsState = dedupe(list);
+
+      var targetKey = null;
+      if (isWrite && pendingWriteInfo) {
+        targetKey = findNewKey(rowsState, pendingWriteInfo);
+        pendingWriteInfo = null;
+      }
+
+      loading = false;
+      hideReadFail();
+      renderRows(targetKey);
+      applyControls();
+
+      if (mode === 'write') {
+        announce('已记下一条。');
+        input.focus();
+      } else if (mode === 'retryWrite') {
+        announce('列表已更新。');
+        input.focus();
+      } else if (mode === 'retryInit') {
+        input.focus();
+      }
+    } catch (err) {
+      if (token !== reqSeq) return;
+      loading = false;
+      applyControls();
+      if (isWrite) {
+        handleWriteReadFail();
+      } else {
+        if (!rowsState.length) {
+          noteList.hidden = true;
+          listMsg.hidden = true;
+        }
+        showReadFail('init');
+        if (mode === 'retryInit') retryBtn.focus();
+      }
+    }
+  }
+
+  async function softReload() {
+    if (!queryAvailable()) return;
+    var token = ++reqSeq;
+    try {
+      var res = await aisep.query('myNotes', {});
+      if (token !== reqSeq) return;
+      var list = res && Array.isArray(res.rows) ? res.rows : [];
+      rowsState = dedupe(list);
+      renderRows(null);
+    } catch (_) {
+      // 保留当前可见结果
+    }
+  }
+
+  async function handleAdd() {
+    if (loading) return;
+
+    var content = input.value;
+    if (content === '') {
+      setError('还没写内容。写下今天完成的一件事再记下。');
+      input.focus();
+      return;
+    }
+
+    if (!cmdAvailable()) {
+      setError('现在不能记下内容，稍后再试。');
+      return;
+    }
+
+    setError('');
+    hideReadFail();
+    loading = true;
+    applyControls();
+
+    var beforeIds = new Set();
+    rowsState.forEach(function (r) {
+      if (r._id != null) beforeIds.add(String(r._id));
+    });
+
+    var resultId = null;
+    try {
+      var res = await aisep.command('addNote', { content: content });
+      resultId = extractId(res);
+    } catch (err) {
+      loading = false;
+      applyControls();
+      var code = err && err.code ? String(err.code) : '';
+      var msg;
+      if (code === 'ROLE') {
+        msg = '当前身份不能记下内容。请换有权限的身份再试。';
+      } else if (code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') {
+        msg = '这条没被接受。请写下实际完成的一件事再试。';
+      } else if (code === 'TYPE') {
+        msg = '内容格式不对，请用普通文字重新填写。';
+      } else if (code === 'TARGET') {
+        msg = '要操作的内容现在不可见或不存在。';
+      } else {
+        msg = '没有记下，请稍后再试。';
+      }
+      setError(msg);
+      input.focus();
+
+      if (code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES' || code === 'ROLE') {
+        try {
+          var c = await aisep.caps();
+          if (c) caps = normalizeCaps(c);
+        } catch (_) {}
+        applyControls();
+        softReload();
+      }
+      return;
+    }
+
+    if (input.value === content) input.value = '';
+    pendingWriteInfo = { beforeIds: beforeIds, sentContent: content, resultId: resultId };
+
+    try {
+      var c2 = await aisep.caps();
+      if (c2) caps = normalizeCaps(c2);
+    } catch (_) {}
+    applyControls();
+
+    await reloadRows('write');
+  }
+
+  async function handleRetry() {
+    if (loading) return;
+    var wasWrite = readFailKind === 'write';
+    loading = true;
+    applyControls();
+    retryBtn.disabled = true;
+    retryBtn.textContent = '读取中…';
+    retryBtn.setAttribute('aria-busy', 'true');
+
+    try {
+      var c = await aisep.caps();
+      if (c) caps = normalizeCaps(c);
+    } catch (_) {}
+    applyControls();
+
+    await reloadRows(wasWrite ? 'retryWrite' : 'retryInit');
+  }
+
+  input.addEventListener('input', function () {
+    if (!inputError.hidden) setError('');
+  });
+
+  input.addEventListener('keydown', function (e) {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleAdd();
+    }
+  });
+
+  saveBtn.addEventListener('click', handleAdd);
+  retryBtn.addEventListener('click', handleRetry);
+
+  async function init() {
+    listMsg.hidden = false;
+    listMsg.textContent = '正在读取…';
+    noteList.hidden = true;
+
+    try {
+      var c = await aisep.caps();
+      caps = normalizeCaps(c);
+    } catch (err) {
+      caps = { commands: [], queries: [] };
+    }
+    capsReady = true;
+    applyControls();
+
+    if (queryAvailable()) {
+      await reloadRows('init');
+    } else {
+      showUnavailableList();
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

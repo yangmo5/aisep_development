@@ -1,0 +1,379 @@
+{
+  "stage": "ui",
+  "prompt": "只输出完整可用的桌面网页。从 <!doctype html> 开始输出纯 HTML，用语义化 HTML、head、简短业务 title、style 和普通内联 script。样式和脚本保持紧凑。不要围栏或解释。收到 failure 时保留产品设计并修复故障。\n读 contract.sources 的原话与回答，参考 design 的任务、流程和布局。业务以 contract 为准，实时 caps 决定可用操作。原话、身份选择和工程依据由宿主展示。\n按用户最近一次明确指定的界面语言展示，包括明确要求中文或英文。未指定时，首轮跟随用户原话的语言，后续沿用现有界面语言。看不到现有界面时沿用已有项目的展示语言，缺少依据时参考首轮原话。参考资料和格式示例的语言不代表用户偏好。保留用户原话、专名、业务值与单位。 本轮明确要求看 request，现有语言看 previousHtml 的文案和 lang。html 的 lang 与界面一致。labels 仅作显示名，表单值和接口编号保持原样。标题用用户用语或显示名，缺值可省略可见标题，勿展示契约编号充数。\n首屏直接呈现能操作的内容。选一个最需要看清的对象，把高频动作放在手边。连续录入要顺手，查找对比要对齐，逐项处理让对象和操作相邻。小工具可以让内容本身成为操作面。每个区域只承担一项任务，分隔确实有助于辨认时才用卡片。省去欢迎语、教程、装饰性统计和重复标题。按钮已说清的动作不用再作区标题。\n让任务决定构图、密度和配色。先看使用距离、阅读时长和操作节奏，再选明暗对比、底色与强调色，避免每页套用相同的浅底、白卡和按钮色。用对齐、留白、字重划分层级。面板标题紧凑，大字留给真正需要一眼读出的内容。可比较的数值对齐，变化时预留位数。\n常用少量选项可并排，多选项用选择器，二元值用复选或开关，数量用数值控件。窄面板能换行，宽窗口能舒展，密集表格局部滚动。核对长文本、加载、空白、失败和键盘焦点，内容变化时控件不跳动。\n可选 data.direction.business 的 focus、action、result、tone 分别指首屏焦点、关键操作、可见结果、视觉气质。缺项参考 design 和原话。data.direction.visibility 的 currentRoleRead 和 otherRoleRead 分别提示执行角色和其他角色可能有读路径，不保证任何人可见具体记录。按需采用 data.direction.practices 的 use，按 data.direction.checks 自查。\n宿主在 head 注入 aisep 和 aisep-base.css。按 480 至 760 像素宽的桌面嵌入区设计，在 head 的 style 中自由写 CSS，按需覆盖 :root 的 --primary、--accent、--accent-soft、--ink、--surface、--bg、--line、--muted。基础类可选 .stack、.row、.split、.tiles、.toolbar、nav.tabs、button.primary、button.compact、ul.list、.tag、.notice、.empty。\n空库提供本身份能做的第一步。须由他人开始时只提示已确认的分工。无需预先建档时首屏直接保留主工作面，规则确定起点才显示初值，区分未开始和已保存。禁止加载时自动写入。各身份沿用相同布局，只展示获准的内容和操作。切换视图保留未提交输入，提交中防重复请求，更新后保持焦点可追踪。\n字段标签、状态名称和动作按钮简洁中性。placeholder、页头副标题和状态标签不写死可变的权限范围、审核流程或上限。已确认且会改变结果、终局或下一步操作的业务规则，要有契约和原话或实答支持，在相关位置只概括一次，标记 data-aisep-rule。身份与状态的图形、缩写和颜色只取对应的已授权值，缺值省略，禁止从正文、顺序或操作能力猜测。状态用文字表达，查询缺少状态时只说明实际操作可用性。收到终局结果才宣告结束，停用已结束的动作，保持最终值清晰和下一步可用。\n只用宿主接口，禁止外部资源、事件属性、自行网络请求和自存数据。业务值用 textContent。按钮用 type=\"button\" 和 click 监听。操作区标记 data-aisep-command=\"命令id\"，区内输入控件用 data-aisep-input=\"契约输入id\" 和同名 name，按操作区唯一定位。给输入配 label，普通字段保留自动填充，敏感控件标记 data-aisep-private。行内编辑或补填后显式提交。按契约类型传值，datetime-local 按本地时区转 UTC ISO。\n先取 caps，立即按当前身份发起可用查询。直接用契约字面 id 调用 aisep.query 和 aisep.command。每条可定位的记录在同一可见容器上标记 data-aisep-entity=\"实体id\" 和 data-aisep-id=\"实际 _id\"，每个可见字段值单独标记 data-aisep-field=\"字段id\"，数值与单位分开。优先选能返回该实体 _id 的授权查询。target.by 是输入名，值只取该行 row._id，禁止拿同名业务字段、常量或 ids 中的编号代替。缺 _id 不猜测。仅当 cmd.ids?.includes(row._id) 为真才启用目标操作。无 target 没有 ids，needs-input 表示填好即可提交。命令缺失或 unavailable 时不可执行。\n写入成功后重新获取 caps 和查询结果。只合并本身份的授权结果，同一实体按 _id 合并补充字段，保留可见的当前值与待确认值。失权即清除，其他身份进入时用自己的授权查询。结果已可见就用变化本身反馈，在原处突出一次，别再叠加常驻成功条、徽章和重复结论。成功但无法读到结果时，在操作旁给简短明确的回执，只确认实际完成的动作。写入已成功但回读失败时说明尚未更新，允许重试读取，避免重复提交。写入失败保留输入，按 e.code 分别提示 ROLE 无权限、GUARD / INVARIANT / ENSURES 被业务规则拒绝、TYPE 输入有误、TARGET 目标不可见或不存在，就地说明恢复办法。\n按需呈现分组、流转、汇总和父子明细。已指定分组时保留空组，写后按回读结果移动同一记录。选定父项再显示相应明细。合计或趋势注明全量或筛选范围，只统计相应授权结果，按稳定记录去重。\nconst caps = await aisep.caps() 返回 {commands: Array, queries: Array}。两者用 find 或 some 按 id 查找，禁止当作对象用点号或 id 下标访问。input 按对应契约构造。\n有可用查询时初始化至少实际执行一次 aisep.query，不能只读 caps。没有时不越权。以下为按需调用方式，禁止批量执行，仅在用户触发且命令可用时调用。\n查询 calc 时 if (caps.queries.some(q => q.id === 'latestResult')) { const {rows}=await aisep.query('latestResult',{}) }\nconst cmd = caps.commands.find(c => c.id === 'calculate')，确认可用后 await aisep.command('calculate',input)",
+  "data": {
+    "contract": {
+      "version": "rdl-k/1",
+      "roles": [
+        "maker"
+      ],
+      "entities": [
+        {
+          "id": "calc",
+          "fields": [
+            {
+              "id": "widthCm",
+              "type": "integer",
+              "required": true
+            },
+            {
+              "id": "heightCm",
+              "type": "integer",
+              "required": true
+            },
+            {
+              "id": "frameCount",
+              "type": "integer",
+              "required": true
+            },
+            {
+              "id": "totalCm",
+              "type": "integer",
+              "required": true
+            },
+            {
+              "id": "totalMeters",
+              "type": "text",
+              "required": true,
+              "maxLength": 32
+            }
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "id": "calculate",
+          "sources": [
+            "s1"
+          ],
+          "roles": [
+            "maker"
+          ],
+          "input": [
+            {
+              "id": "widthCm",
+              "type": "integer",
+              "required": true
+            },
+            {
+              "id": "heightCm",
+              "type": "integer",
+              "required": true
+            },
+            {
+              "id": "frameCount",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "guard": [
+            "and",
+            [
+              "gte",
+              [
+                "input",
+                "widthCm"
+              ],
+              1
+            ],
+            [
+              "gte",
+              [
+                "input",
+                "heightCm"
+              ],
+              1
+            ],
+            [
+              "gte",
+              [
+                "input",
+                "frameCount"
+              ],
+              1
+            ]
+          ],
+          "impl": {
+            "extern": "computeTotal"
+          },
+          "modifies": [
+            "calc.widthCm",
+            "calc.heightCm",
+            "calc.frameCount",
+            "calc.totalCm",
+            "calc.totalMeters"
+          ],
+          "ensures": [
+            [
+              "eq",
+              [
+                "row",
+                "totalCm"
+              ],
+              [
+                "mul",
+                [
+                  "mul",
+                  2,
+                  [
+                    "add",
+                    [
+                      "row",
+                      "widthCm"
+                    ],
+                    [
+                      "row",
+                      "heightCm"
+                    ]
+                  ]
+                ],
+                [
+                  "row",
+                  "frameCount"
+                ]
+              ]
+            ],
+            [
+              "gte",
+              [
+                "len",
+                [
+                  "row",
+                  "totalMeters"
+                ]
+              ],
+              1
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "widthCm"
+              ],
+              [
+                "input",
+                "widthCm"
+              ]
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "heightCm"
+              ],
+              [
+                "input",
+                "heightCm"
+              ]
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "frameCount"
+              ],
+              [
+                "input",
+                "frameCount"
+              ]
+            ]
+          ]
+        }
+      ],
+      "queries": [
+        {
+          "id": "latestResult",
+          "sources": [
+            "s1"
+          ],
+          "roles": [
+            "maker"
+          ],
+          "entity": "calc",
+          "where": true,
+          "fields": [
+            "_id",
+            "widthCm",
+            "heightCm",
+            "frameCount",
+            "totalCm",
+            "totalMeters"
+          ],
+          "order": [
+            {
+              "field": "_id",
+              "direction": "desc"
+            }
+          ],
+          "limit": 1
+        }
+      ],
+      "invariants": [
+        {
+          "id": "totalMatchesDimensions",
+          "sources": [
+            "s1"
+          ],
+          "check": [
+            "not",
+            [
+              "exists",
+              "calc",
+              [
+                "ne",
+                [
+                  "row",
+                  "totalCm"
+                ],
+                [
+                  "mul",
+                  [
+                    "mul",
+                    2,
+                    [
+                      "add",
+                      [
+                        "row",
+                        "widthCm"
+                      ],
+                      [
+                        "row",
+                        "heightCm"
+                      ]
+                    ]
+                  ],
+                  [
+                    "row",
+                    "frameCount"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "positiveDimensions",
+          "sources": [
+            "s1"
+          ],
+          "check": [
+            "not",
+            [
+              "exists",
+              "calc",
+              [
+                "or",
+                [
+                  "lt",
+                  [
+                    "row",
+                    "widthCm"
+                  ],
+                  1
+                ],
+                [
+                  "lt",
+                  [
+                    "row",
+                    "heightCm"
+                  ],
+                  1
+                ],
+                [
+                  "lt",
+                  [
+                    "row",
+                    "frameCount"
+                  ],
+                  1
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "gaps": [],
+      "sources": [
+        {
+          "id": "s1",
+          "text": "我做画框。填内框的宽和高，单位厘米，再填框数，算出四条边一共要用多少米，不用加损耗。"
+        }
+      ]
+    },
+    "direction": {
+      "business": {
+        "focus": "三个输入与总米数",
+        "action": "点击计算",
+        "result": "四条边总用料米数（两位小数）",
+        "tone": "简洁实用"
+      },
+      "checks": [
+        "在 480 与 760 像素宽的桌面面板里，主要内容和控件互不遮挡，页面无整体横向滚动。"
+      ],
+      "practices": []
+    },
+    "labels": {
+      "roles": {
+        "maker": "画框师傅"
+      },
+      "entities": {
+        "calc": "用料计算"
+      },
+      "commands": {
+        "calculate": "计算总用料"
+      },
+      "queries": {
+        "latestResult": "查看最新结果"
+      },
+      "fields": {
+        "calc.widthCm": "内框宽（厘米）",
+        "calc.heightCm": "内框高（厘米）",
+        "calc.frameCount": "框数",
+        "calc.totalCm": "总用料（厘米）",
+        "calc.totalMeters": "总用料（米）"
+      },
+      "inputs": {
+        "calculate.widthCm": "内框宽（厘米）",
+        "calculate.heightCm": "内框高（厘米）",
+        "calculate.frameCount": "框数"
+      }
+    },
+    "design": {
+      "goal": "输入内框宽、高（厘米）和框数，直接算出四条边一共用多少米，不计损耗。",
+      "tasks": [
+        {
+          "role": "maker",
+          "task": "填写内框宽、高和框数，算出四条边总用料米数",
+          "commands": [
+            "calculate"
+          ],
+          "queries": [
+            "latestResult"
+          ]
+        }
+      ],
+      "flow": [
+        {
+          "role": "maker",
+          "step": "填内框宽、高（厘米）和框数，点击计算；宽、高或框数不足 1 时被拒绝，不产生结果。",
+          "command": "calculate"
+        },
+        {
+          "role": "maker",
+          "step": "页面显示最近一次算出的总用料米数，保留两位小数。",
+          "query": "latestResult"
+        }
+      ],
+      "layout": "单页：上方三格输入依次为内框宽、内框高、框数，下方大号显示总用料（米）。",
+      "visual": "输入与结果用等宽数字，结果最醒目；计算后立即刷新，被拒绝时在对应输入旁提示原因，不添加不必要的页面跳转。",
+      "direction": {
+        "focus": "三个输入与总米数",
+        "action": "点击计算",
+        "result": "四条边总用料米数（两位小数）",
+        "tone": "简洁实用"
+      }
+    }
+  },
+  "retry": 0,
+  "effort": "low"
+}

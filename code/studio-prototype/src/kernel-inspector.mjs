@@ -6,6 +6,8 @@ import { turnDuration, workTime } from '../../agent-v1/ui/shared/conversation-co
 import { blockedChange, currentCard } from './kernel-client.mjs'
 import { recoverView, viewFailure } from './kernel-resume.mjs'
 import { accessScopeOf, recordedLabel } from './kernel-access-scope.mjs'
+import { authorReadEvidence, roundImpact } from './kernel-impact.mjs'
+import { resolveVisualModel } from './kernel-visual-model.mjs'
 
 const stages = {
   received: ['收到需求', 'Received'],
@@ -132,15 +134,19 @@ function roundsOf(kernel, turns, pending, processing, interrupted) {
   }
   if (kernel?.preview?.request)
     results.set(kernel.preview.request, { state: 'preview', spec: kernel.preview })
+  const previewTurn = byId.get(kernel?.preview?.request)
+  const previewSteps = new Set(list(previewTurn?.result?.preview?.steps))
   const rounds = []
   for (const turn of turns) {
-    if (submitted.has(turn) || turn.status === 'answered') continue
+    const answerOnly = turn.status === 'answered' && typeof turn.result?.message === 'string' &&
+      !!turn.result.message.trim()
+    if (submitted.has(turn) || (turn.status === 'answered' && !answerOnly)) continue
     const result = results.get(turn.requestId)
     const card = cardOf(turn)
     if (
       !result &&
       !card &&
-      !['blocked', 'note', 'prototype'].includes(turn.status) &&
+      !answerOnly && !['blocked', 'note', 'prototype'].includes(turn.status) &&
       !turn.answers
     )
       continue
@@ -154,9 +160,10 @@ function roundsOf(kernel, turns, pending, processing, interrupted) {
             ? processing
               ? 'processing'
               : 'pending'
-            : turn.status === 'note'
-              ? 'inactive'
-              : 'unlinked')
+            : answerOnly ? 'answer'
+              : turn.status === 'note'
+                ? previewSteps.has(turn.requestId) ? 'replaced' : 'inactive'
+                : 'unlinked')
     const owner = owners.get(turn) ?? (!ownerId(turn) && !turn.answers ? turn : null)
     rounds.push({ turn, owner, state, spec: result?.spec })
   }
@@ -175,7 +182,8 @@ function questionsOf({ owner, turn }, clean) {
   const questions = list(cardOf(owner)?.questions),
     answers = list(turn?.answers)
   const linked = new Set()
-  const items = questions.map((question) => {
+  const exactAnswers = new Map()
+  const items = questions.map((question, indexOfQuestion) => {
     const options = list(question.options),
       recommendation = question.recommendation
     const matching = question.id == null || question.id === ''
@@ -186,12 +194,15 @@ function questionsOf({ owner, turn }, clean) {
         : null
     if (answer) linked.add(answer)
     const choices = options.map((o) => o.text ?? o.label)
+    const sameAnswerAs = exactAnswers.get(answer?.text)
+    if (answer?.text && sameAnswerAs === undefined) exactAnswers.set(answer.text, indexOfQuestion + 1)
     const index = choices.findIndex((s) => s && s === answer?.text)
     const recommended =
       recommendation?.optionId && options.findIndex((o) => o.id === recommendation.optionId) + 1
     return {
       text: clean(question.text),
       answer: clean(answer?.text),
+      ...(sameAnswerAs != null && { sameAnswerAs }),
       options: choices.map(clean),
       // Studio stores the submitted text, not whether the person clicked or typed it.
       match:
@@ -269,6 +280,7 @@ function scopeEvidence(scope, { spec, previous, questions = [], request }, clean
     reader: identity(actor),
     expected: expected ? outcome(expected, t, clean) : '',
     actual: actual ? outcome(actual, t, clean) : '',
+    quotes: list(sources).map(clean).filter(Boolean),
     questions: citedQuestions.map((q) => q.text),
   }
 }
@@ -282,20 +294,34 @@ function checksFor(check, clean, t, context = {}) {
       item.query === scope.query && item.scenario === scope.scenario && item.step === scope.step
     )),
   )
-  const issues = [...otherIssues, ...list(differences)].map((item) => ({
-    scenario: clean(item.scenario),
-    step: num(item.step),
-    operation: clean(item.command ?? item.query ?? item.actual?.ruleId),
-    expected: outcome(item.expected, t, clean),
-    actual: outcome(item.actual, t, clean),
-    unchanged: item.unchanged === true,
-    order: item.kind === 'order',
-    contentMismatch:
-      item.kind !== 'order' &&
-      Array.isArray(item.expected?.rows) &&
-      item.expected.rows.length === item.actual?.rows?.length &&
-      item.expected.rows.length > 0,
-  }))
+  const zh = t(true, false)
+  const issues = [...otherIssues, ...list(differences)].map((item) => {
+    const group = item.query ? 'queries' : item.command ? 'commands' : undefined
+    const id = clean(item.command ?? item.query)
+    const roles = list(item.actor?.roles).map((role) =>
+      clean(recordedLabel(context.spec?.labels, 'roles', role, zh) || label(role, zh)),
+    ).filter(Boolean)
+    const authorRead = authorReadEvidence(check, item, context, clean, t)
+    return {
+      scenario: clean(item.scenario),
+      step: num(item.step),
+      operation: id || clean(item.actual?.ruleId),
+      group, id,
+      action: group && clean(recordedLabel(context.spec?.labels, group, id, zh) || label(id, zh)),
+      role: roles.join(t('、', ', ')),
+      expected: outcome(item.expected, t, clean),
+      actual: outcome(item.actual, t, clean),
+      quotes: list(item.sources).map(clean).filter(Boolean),
+      ...(authorRead && { authorRead }),
+      unchanged: item.unchanged === true,
+      order: item.kind === 'order',
+      contentMismatch:
+        item.kind !== 'order' &&
+        Array.isArray(item.expected?.rows) &&
+        item.expected.rows.length === item.actual?.rows?.length &&
+        item.expected.rows.length > 0,
+    }
+  })
   return { count, unresolved, reasonsDiffer, passed: passed && !scope, issues,
     ...(scope && { accessScope: scopeEvidence(scope, context, clean, t) }) }
 }
@@ -517,6 +543,7 @@ function journeyOf(entry, questions, clean, zh, t, recorded, previous) {
     impacts: [],
     goal: appearance ? '' : withoutDraftNotes(clean(spec?.design?.goal)),
     resumed: turn?.result?.resumedView === true || steps.includes('resumeView'),
+    recordedPreview: !!turn?.result?.preview || stepPresentationOnly,
     failures: list(turn?.result?.viewFailures)
       .filter((item) => ['UI_INVALID', 'VIEW_INTERRUPTED'].includes(item?.error?.code))
       .map(({ error }) => viewFailure(error, t)),
@@ -526,7 +553,11 @@ function journeyOf(entry, questions, clean, zh, t, recorded, previous) {
     revisedRules: steps.includes('reviseRules'),
     revisedChecks: steps.includes('reviseChecks'),
     page: pageResult(turn),
-    gaps: list(turn?.result?.unimplemented?.quotes).map(clean),
+    gaps: [...new Set([
+      ...list(turn?.result?.unimplemented?.quotes),
+      ...(!appearance ? list(spec?.contract?.gaps).map((gap) => gap.text) : []),
+    ].map(clean).filter(Boolean))],
+    unlocated: num(turn?.result?.unimplemented?.unlocated),
   }
 }
 
@@ -537,9 +568,8 @@ function evidenceFor(actions, row) {
     list(actions).find((a) => a.id === row.id && a.role === row.role && a.group === row.group),
   )
 }
-function impactOf(spec, previous, projections, entry, journey, clean, zh, t) {
+function impactOf(spec, previous, projections, prior, entry, journey, clean, t) {
   if (journey.appearance) return []
-  const prior = previous?.contract ? ruleRows(previous, zh) : []
   const oldSources = new Set(list(previous?.contract?.sources).map((s) => s.text))
   const answers = list(entry.turn?.answers)
   const quotes = new Map(list(spec.contract.sources).map((s) => [s.id, s.text]))
@@ -636,7 +666,7 @@ function impactOf(spec, previous, projections, entry, journey, clean, zh, t) {
       kind: edit.kind,
       summary:
         edit.kind === 'rule'
-          ? clean(constraintCondition(rule, spec, zh))
+          ? clean(constraintCondition(rule, spec, t(true, false)))
           : quote
             ? t(`规则引用「${quote}」`, `Cites “${quote}”`)
             : t('见下方整体约束', 'See shared constraints below'),
@@ -684,16 +714,16 @@ export function inspectKernel(
       records.push({ turn: flight, owner: flight, state: 'processing' })
     }
   }
-  const rounds = records.map(({ state, spec, owner, turn }) => ({
-    state,
-    requestId: turn?.requestId ?? spec?.request,
-    cardRequestId: cardOf(owner) && owner.requestId,
-    version: num(spec?.number),
-    appearance: snapshotAppearance(state, spec),
-    questions: list(cardOf(owner)?.questions).length,
-  }))
+  const rounds = records.map(({ state, spec, owner, turn }) => {
+    const requestId = turn?.requestId ?? spec?.request
+    const version = num(spec?.number)
+    const revisionKey = requestId ?? (state === 'preview' ? 'preview' : version != null ? `version-${version}` : undefined)
+    return { state, requestId, revisionKey, version, cardRequestId: cardOf(owner) && owner.requestId,
+      appearance: snapshotAppearance(state, spec), questions: list(cardOf(owner)?.questions).length }
+  })
   const exact = requestId ? rounds.findIndex((item) => item.requestId === requestId) : -1
-  const linked = requestId && exact < 0 ? rounds.findLastIndex((item) => item.cardRequestId === requestId) : exact
+  const revision = requestId && exact < 0 ? rounds.findIndex((item) => item.revisionKey === requestId) : exact
+  const linked = requestId && revision < 0 ? rounds.findLastIndex((item) => item.cardRequestId === requestId) : revision
   const round = linked >= 0 ? linked : num(choice) != null && records[choice] ? choice : records.length - 1
   const entry = records[round]
   const latest = round === records.length - 1
@@ -717,11 +747,20 @@ export function inspectKernel(
   const previous = state === 'preview' ? current : spec && list(kernel.history).find((s) => s.number === spec.number - 1)
   const questions = questionsOf(entry, clean)
   const journey = journeyOf(entry, questions, clean, zh, t, all.includes(entry.turn), previous)
-  Object.assign(base, { journey, origin: originOf(entry, questions, clean, t) })
+  const origin = originOf(entry, questions, clean, t)
+  Object.assign(base, { journey, origin })
   base.requestId = rounds[round].requestId
+  base.revisionKey = rounds[round].revisionKey
   base.livePage = !!base.requestId && !!spec && spec === (kernel?.preview ?? current) &&
     base.requestId === (kernel.preview?.request ?? list(spec.appearances).at(-1) ?? spec.request)
   if (!spec?.contract) return base
+  // A submitted reference belongs to this request. Its metadata identifies the
+  // row, but says nothing about how other identities can read it in this version.
+  const reference = entry.turn?.reference
+  if (!base.missingRequest && !journey.appearance && !journey.stepPresentationOnly && all.includes(entry.turn) &&
+    typeof reference?.entity === 'string' && reference.entity && Number.isSafeInteger(reference.id) && reference.id > 0) {
+    base.referencedRecordId = reference.id
+  }
   const preview = state === 'preview' ? spec : null
   const contract = publicContract(spec.contract, clean)
   const identity =
@@ -748,7 +787,24 @@ export function inspectKernel(
   }))
   const actions = spec.verification?.actions
   const projections = ruleRows({ ...spec, contract }, zh, previous)
-  journey.impacts = impactOf(spec, previous, projections, entry, journey, clean, zh, t)
+  const prior = previous?.contract ? ruleRows(previous, zh) : []
+  journey.impacts = impactOf(spec, previous, projections, prior, entry, journey, clean, t)
+  const card = list(cardOf(entry.owner)?.questions)
+  const replies = list(entry.turn?.answers)
+  const answerSources = replies.filter(({ questionId }) => questionId &&
+    card.filter((q) => q.id === questionId).length === 1 && replies.filter((a) => a.questionId === questionId).length === 1,
+  ).map(({ text }) => text)
+  base.impact = roundImpact({ spec, previous, rows: projections, prior, journey,
+    request: entry.owner?.text, answers: answerSources,
+    onObservation: (row) => evidenceFor(actions, row), clean, t })
+  base.visualModel = resolveVisualModel({
+    kernel,
+    spec: { ...spec, contract },
+    previous: previous?.contract ? { ...previous, contract: publicContract(previous.contract, clean) } : previous,
+    entry,
+    clean,
+    zh,
+  })
   const roles = contract.roles
     .map((id) => ({
       id,

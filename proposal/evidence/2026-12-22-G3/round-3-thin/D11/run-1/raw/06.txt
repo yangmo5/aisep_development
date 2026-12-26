@@ -1,0 +1,154 @@
+{
+  "commands": {
+    "submit": {
+      "roles": ["exhibitor"],
+      "input": {
+        "companyName": {"type": "text", "required": true},
+        "boothCount": {"type": "integer", "required": true, "min": 1, "max": 5}
+      },
+      "guard": "((input.companyName.length > 0) && ((rows.application.filter(r1 => ((r1.status === 'pending') || (r1.status === 'approved'))).reduce((n,r1) => n + r1.boothCount, 0) + input.boothCount) <= 14))",
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "application",
+          "set": {
+            "companyName": "input.companyName",
+            "boothCount": "input.boothCount",
+            "amount": "((input.boothCount >= 3) ? ((input.boothCount * 3000) - 1500) : (input.boothCount * 3000))",
+            "status": "'pending'"
+          }
+        }
+      ],
+      "modifies": [
+        "application.companyName",
+        "application.boothCount",
+        "application.amount",
+        "application.status"
+      ],
+      "ensures": [
+        "(row.status === 'pending')",
+        "(row.amount === ((input.boothCount >= 3) ? ((input.boothCount * 3000) - 1500) : (input.boothCount * 3000)))"
+      ]
+    }
+  },
+  "invariants": {
+    "boothCapacity": {
+      "check": "(rows.application.filter(r1 => ((r1.status === 'pending') || (r1.status === 'approved'))).reduce((n,r1) => n + r1.boothCount, 0) <= 14)"
+    }
+  },
+  "scenarios": {
+    "capacityFlow": {
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "甲会展", "boothCount": 5},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e2", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "乙科技", "boothCount": 5},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "丁制造", "boothCount": 4},
+          "expect": {"status": "ok", "id": 3}
+        },
+        {
+          "actor": {"id": "e2", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "丙实业", "boothCount": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "host", "roles": ["organizer"]},
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "戊展览", "boothCount": 5},
+          "expect": {"status": "ok", "id": 4}
+        },
+        {
+          "actor": {"id": "host", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"applicationId": 2},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "host", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"applicationId": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "host", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        }
+      ]
+    },
+    "visibilityPermissions": {
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "星河科技", "boothCount": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e2", "roles": ["exhibitor"]},
+          "command": "submit",
+          "input": {"companyName": "远航展览", "boothCount": 3},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["exhibitor"]},
+          "query": "mine",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "星河科技", "boothCount": 2, "amount": 6000, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "host", "roles": ["organizer"]},
+          "query": "all",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "companyName": "星河科技", "boothCount": 2, "amount": 6000, "status": "pending"},
+              {"_id": 2, "companyName": "远航展览", "boothCount": 3, "amount": 7500, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "host", "roles": ["organizer"]},
+          "command": "submit",
+          "input": {"companyName": "主办方自申", "boothCount": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["exhibitor"]},
+          "command": "approve",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "host", "roles": ["organizer"]},
+          "command": "approve",
+          "input": {"applicationId": 2},
+          "expect": {"status": "ok", "id": 2}
+        }
+      ]
+    }
+  }
+}

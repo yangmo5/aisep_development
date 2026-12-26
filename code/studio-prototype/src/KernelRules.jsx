@@ -12,6 +12,7 @@ import {
   rulesOf, ruleTitle,
 } from './kernel-rules.mjs'
 import { compareFiles, jsonSourceRange, pageBinding, pageObservation, useRuleSource } from './kernel-rules-sources.mjs'
+import { findingText, measurementText } from './ProductDesign.jsx'
 import './kernel-rules.css'
 
 const contractFile = 'contract.json'
@@ -594,9 +595,10 @@ function CheckPanel({ context, check, sources }) {
       <summary>{t('同版页面观测', 'Observations for this page')}</summary>
       <ul className="kr-check-log">
         {sizes.map(({ width, height, issues }, index) => <li key={index}><code>{width}×{height}</code>
-          <span>{list(issues).join(' · ') || t('未报告问题', 'No issues reported')}</span>
+          <span>{!Array.isArray(issues) ? t('问题明细未记录', 'Issue details unavailable')
+            : issues.length ? issues.map((item) => findingText(item, t)).join(' · ') : t('未报告问题', 'No issues reported')}</span>
         </li>)}
-        {list(page.limitations).map((line, index) => <li key={`limit-${index}`}>{line}</li>)}
+        {list(page.limitations).map((line, index) => <li key={`limit-${index}`}>{measurementText(line, t)}</li>)}
       </ul>
     </details>}
     {currentFailure && <p className="kr-note" data-tone="warning">

@@ -1,0 +1,902 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "member"
+  ],
+  "entities": [
+    {
+      "id": "box",
+      "fields": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "item",
+      "fields": [
+        {
+          "id": "box",
+          "type": "ref(box)",
+          "required": true
+        },
+        {
+          "id": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "note",
+          "type": "text",
+          "required": false,
+          "default": ""
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "in_box",
+            "taken"
+          ],
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "createBox",
+      "sources": [
+        "s1"
+      ],
+      "roles": [
+        "member"
+      ],
+      "input": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "name"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "box",
+          "set": {
+            "name": [
+              "input",
+              "name"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "box.name"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "name"
+          ],
+          [
+            "input",
+            "name"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "addItem",
+      "sources": [
+        "s1"
+      ],
+      "roles": [
+        "member"
+      ],
+      "target": {
+        "entity": "box",
+        "by": "boxId"
+      },
+      "input": [
+        {
+          "id": "boxId",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "id": "itemName",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "note",
+          "type": "text",
+          "required": false,
+          "default": ""
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "itemName"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "item",
+          "set": {
+            "box": [
+              "input",
+              "boxId"
+            ],
+            "name": [
+              "input",
+              "itemName"
+            ],
+            "note": [
+              "input",
+              "note"
+            ],
+            "status": "in_box"
+          }
+        }
+      ],
+      "modifies": [
+        "item.box",
+        "item.name",
+        "item.note",
+        "item.status"
+      ],
+      "ensures": [
+        [
+          "exists",
+          "item",
+          [
+            "and",
+            [
+              "eq",
+              [
+                "row",
+                "box"
+              ],
+              [
+                "input",
+                "boxId"
+              ]
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "name"
+              ],
+              [
+                "input",
+                "itemName"
+              ]
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "note"
+              ],
+              [
+                "input",
+                "note"
+              ]
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "in_box"
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "markItemTaken",
+      "sources": [
+        "s1"
+      ],
+      "roles": [
+        "member"
+      ],
+      "target": {
+        "entity": "item",
+        "by": "itemId"
+      },
+      "input": [
+        {
+          "id": "itemId",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "in_box"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "item",
+          "set": {
+            "status": "taken"
+          }
+        }
+      ],
+      "modifies": [
+        "item.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "taken"
+        ]
+      ]
+    },
+    {
+      "id": "restoreItem",
+      "sources": [
+        "s1"
+      ],
+      "roles": [
+        "member"
+      ],
+      "target": {
+        "entity": "item",
+        "by": "itemId"
+      },
+      "input": [
+        {
+          "id": "itemId",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "taken"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "item",
+          "set": {
+            "status": "in_box"
+          }
+        }
+      ],
+      "modifies": [
+        "item.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "in_box"
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "listBoxes",
+      "sources": [
+        "s1"
+      ],
+      "roles": [
+        "member"
+      ],
+      "entity": "box",
+      "where": true,
+      "fields": [
+        "_id",
+        "name"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    },
+    {
+      "id": "listItemsByBox",
+      "sources": [
+        "s1"
+      ],
+      "roles": [
+        "member"
+      ],
+      "entity": "item",
+      "input": [
+        {
+          "id": "boxId",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "where": [
+        "eq",
+        [
+          "row",
+          "box"
+        ],
+        [
+          "input",
+          "boxId"
+        ]
+      ],
+      "fields": [
+        "_id",
+        "name",
+        "note",
+        "status",
+        "box"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    },
+    {
+      "id": "getItemById",
+      "sources": [
+        "s1"
+      ],
+      "roles": [
+        "member"
+      ],
+      "entity": "item",
+      "input": [
+        {
+          "id": "itemId",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "where": [
+        "eq",
+        [
+          "row",
+          "_id"
+        ],
+        [
+          "input",
+          "itemId"
+        ]
+      ],
+      "fields": [
+        "_id",
+        "name",
+        "note",
+        "status",
+        "box"
+      ],
+      "limit": 1
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "firstBoxFromEmpty",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "createBox",
+          "input": {
+            "name": "玄关储物箱"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "listBoxes",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "玄关储物箱"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sameNameItemsAreSeparate",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "box": [
+          {
+            "_id": 1,
+            "name": "玄关储物箱",
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00Z",
+            "_createdBy": "u1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "addItem",
+          "input": {
+            "boxId": 1,
+            "itemName": "雨伞",
+            "note": "门口用"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u2",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "addItem",
+          "input": {
+            "boxId": 1,
+            "itemName": "雨伞",
+            "note": "备用"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "listItemsByBox",
+          "input": {
+            "boxId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "雨伞",
+                "note": "门口用",
+                "status": "in_box",
+                "box": 1
+              },
+              {
+                "_id": 2,
+                "name": "雨伞",
+                "note": "备用",
+                "status": "in_box",
+                "box": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "markTakenAndRestore",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "box": [
+          {
+            "_id": 1,
+            "name": "玄关储物箱",
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00Z",
+            "_createdBy": "u1"
+          }
+        ],
+        "item": [
+          {
+            "_id": 1,
+            "box": 1,
+            "name": "雨伞",
+            "note": "折叠伞",
+            "status": "in_box",
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:01:00Z",
+            "_createdBy": "u1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "markItemTaken",
+          "input": {
+            "itemId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u2",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "getItemById",
+          "input": {
+            "itemId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "雨伞",
+                "note": "折叠伞",
+                "status": "taken",
+                "box": 1
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u2",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "restoreItem",
+          "input": {
+            "itemId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "getItemById",
+          "input": {
+            "itemId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "雨伞",
+                "note": "折叠伞",
+                "status": "in_box",
+                "box": 1
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "restoreItem",
+          "input": {
+            "itemId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "restoreItem"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "getItemById",
+          "input": {
+            "itemId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "雨伞",
+                "note": "折叠伞",
+                "status": "in_box",
+                "box": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "secondMarkDoesNotDuplicate",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "box": [
+          {
+            "_id": 1,
+            "name": "玄关储物箱",
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00Z",
+            "_createdBy": "u1"
+          }
+        ],
+        "item": [
+          {
+            "_id": 1,
+            "box": 1,
+            "name": "雨伞",
+            "note": "折叠伞",
+            "status": "in_box",
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:01:00Z",
+            "_createdBy": "u1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "markItemTaken",
+          "input": {
+            "itemId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u2",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "markItemTaken",
+          "input": {
+            "itemId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "markItemTaken"
+          }
+        },
+        {
+          "actor": {
+            "id": "u2",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "listItemsByBox",
+          "input": {
+            "boxId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "雨伞",
+                "note": "折叠伞",
+                "status": "taken",
+                "box": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rejectionsPreserveList",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "box": [
+          {
+            "_id": 1,
+            "name": "玄关储物箱",
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00Z",
+            "_createdBy": "u1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "addItem",
+          "input": {
+            "boxId": 1,
+            "itemName": "",
+            "note": "空名称"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "addItem"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "addItem",
+          "input": {
+            "boxId": "1",
+            "itemName": "雨伞",
+            "note": "类型错误"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "addItem"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "markItemTaken",
+          "input": {
+            "itemId": 99
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "markItemTaken"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "listItemsByBox",
+          "input": {
+            "boxId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": [],
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮我做个家庭储物箱物品清单工具，家里人往里记东西、取走时标一下。"
+    }
+  ]
+}

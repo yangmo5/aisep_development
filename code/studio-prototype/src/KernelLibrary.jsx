@@ -4,8 +4,10 @@ import {
 } from '@phosphor-icons/react'
 import { api, base, blockedChange } from './kernel-client.mjs'
 import {
-  catalogEntry, changedLines, fileGroups, libraryText, practiceKey, roundTime, ruleLocation, searchPractices,
+  catalogEntry, changedLines, deliveryPackages, fileGroups, libraryText, packageRelation, practiceKey, roundTime,
+  ruleLocation, searchPractices,
 } from './kernel-library.mjs'
+import { findingText, measurementText } from './ProductDesign.jsx'
 import './kernel-library.css'
 
 function useLibraryRead(projectId, parameters, revision) {
@@ -347,6 +349,7 @@ function CodeBlock({ text, location, changed, label }) {
 
 function SourceReader({ model, projectId, listing, selected, focus, navigate, t }) {
   const [comparison, setComparison] = useState('')
+  const reader = useRef(null)
   const { files, revision, previous, manifest } = listing
   const entry = files.find(f => f.path === selected)
   const compare = comparison === `${projectId}:${selected}:${manifest.releaseHash}`
@@ -357,10 +360,13 @@ function SourceReader({ model, projectId, listing, selected, focus, navigate, t 
     fileRevision.state === revision.state && fileRevision.hash === revision.hash && fileRevision.pageHash === revision.pageHash
     ? version.data : undefined
   const location = ruleLocation(focus, source?.locations)
+  useEffect(() => {
+    if (location) reader.current?.scrollIntoView({ block:'nearest' })
+  }, [location, selected])
   const range = compare && typeof source?.before === 'string' ? changedLines(source.before, source.text) : undefined
   const alternative = selected === 'contract.json' ? 'ui/index.html' : 'contract.json'
   const canCompare = previous && entry?.change === 'modified'
-  return <section className="kl-reader" aria-label={t('源码阅读', 'Source reader')}>
+  return <section ref={reader} className="kl-reader" aria-label={t('源码阅读', 'Source reader')}>
     <LoadState result={version} t={t} />
     {version.data && !source && <p className="kl-empty" role="status">{t('源码已更新，请刷新交付记录。', 'Sources changed. Refresh delivery records.')}</p>}
     {!entry && <p className="kl-empty">{t('此修订没有该文件。', 'This revision has no such file.')}</p>}
@@ -424,72 +430,165 @@ function SnapshotChecks({ listing, t }) {
         </> : t('此页面修订未记录检查', 'No check recorded for this page revision')}
       </dd></div>
     </dl>
-    {pageCheck && !!(pageCheck.sizes.length || pageCheck.limitations.length) && <details className="kl-check-details">
+    {pageCheck && !!(pageCheck.sizes?.length || pageCheck.limitations?.length) && <details className="kl-check-details">
       <summary><DisclosureTitle>{t('页面观测详情', 'Viewport details')}</DisclosureTitle></summary>
       <ul className="kl-references">
-        {pageCheck.sizes.map(({ width, height, issues }) => <li key={`${width}×${height}`}>
-          <code>{width}×{height}</code> {issues.length ? issues.join(' · ') : t('未报告问题', 'No issues reported')}
+        {(pageCheck.sizes ?? []).map(({ width, height, issues }) => <li key={`${width}×${height}`}>
+          <code>{width}×${height}</code> {!Array.isArray(issues)
+            ? t('问题明细未记录', 'Issue details unavailable')
+            : issues.length ? issues.map((item) => findingText(item, t)).join(' · ') : t('未报告问题', 'No issues reported')}
         </li>)}
-        {pageCheck.limitations.map((limit, i) => <li key={i}>{limit}</li>)}
+        {(pageCheck.limitations ?? []).map((limit, i) => <li key={i}>{measurementText(limit, t)}</li>)}
       </ul>
     </details>}
   </section>
 }
 
-function ReleaseCheck({ kind, entry, t }) {
-  const title = kind === 'acceptance' ? t('随包验收', 'Packaged acceptance') : t('服务启动', 'Service start')
-  const examples = entry?.independentScenarios
-  const steps = entry?.independentSteps
+function releaseStages(t) {
+  return [
+    ['acceptance', t('随包验收', 'Packaged acceptance')],
+    ['startup', t('独立启动', 'Standalone startup')],
+    ['migrationPreview', t('升级预演', 'Upgrade rehearsal')],
+    ['migrationUpgrade', t('升级切换', 'Upgrade cutover')],
+  ]
+}
+
+function releaseStatus(kind, entry, t, compact = false) {
+  if (entry?.passed === true) {
+    if (kind === 'acceptance' && entry.strictAligned === false) {
+      return compact ? t('有差异', 'Differs') : t('通过但有差异', 'Passed with differences')
+    }
+    if (kind === 'startup') return compact ? t('已记录', 'Recorded') : t('记录到启动', 'Start recorded')
+    if (kind === 'migrationUpgrade') return t('已切换', 'Switched')
+    return t('通过', 'Passed')
+  }
+  if (entry?.passed === false) return kind === 'migrationUpgrade' ? t('切换被拒', 'Cutover blocked') : t('失败', 'Failed')
+  return compact ? t('无记录', 'Unrecorded') : t('无执行记录', 'No run recorded')
+}
+
+function MigrationFacts({ entry, t }) {
+  const { rows, accounts, sequences, invariants, integrity, foreignKeyErrors } = entry.stats ?? {}
+  const format = (value) => Number.isFinite(value) ? value.toLocaleString(t('zh-CN', 'en-US')) : t('未知', 'Unknown')
+  return <div className="kl-migration-facts">
+    <span className="kl-steps-version">V{entry.from ?? '?'} → V{entry.to ?? '?'}</span>
+    <span>{t(`${format(rows)} 条记录 · ${format(accounts)} 个账号`,
+      `${format(rows)} ${rows === 1 ? 'row' : 'rows'} · ${format(accounts)} ${accounts === 1 ? 'account' : 'accounts'}`)}</span>
+    <small>{t(`完整性 ${integrity ?? t('未知', 'Unknown')} · 外键错误 ${format(foreignKeyErrors)} · 序列 ${format(sequences)} 项 · 不变量 ${format(invariants)} 项`,
+      `Integrity ${integrity ?? t('未知', 'Unknown')} · ${format(foreignKeyErrors)} foreign key errors · ${format(sequences)} ${sequences === 1 ? 'sequence' : 'sequences'} · ${format(invariants)} ${invariants === 1 ? 'invariant' : 'invariants'}`)}</small>
+  </div>
+}
+
+function ReleaseCheck({ kind, title, entry, t }) {
+  const { scenarios, steps, independentScenarios, independentSteps } = entry ?? {}
+  const migrationReason = (kind === 'migrationPreview' || kind === 'migrationUpgrade') && {
+    STALE: t('原库在核对期间发生变化。', 'The source database changed during verification.'),
+    DESTINATION: t('新版已有数据目录。', 'The new version already has a data directory.'),
+    SIDECAR: t('原库或预演副本存在 SQLite 日志文件。', 'The source or rehearsal copy has SQLite journal files.'),
+    VERSION: t('源版或目标版的版本信息不匹配。', 'The source or target version information does not match.'),
+  }[entry?.code]
   return <div><dt>{title}</dt><dd>
     {entry ? <>
-      <Pill tone={entry.passed ? 'good' : 'warn'}>{entry.passed ? kind === 'startup' ? t('记录到启动', 'Start recorded') : t('通过', 'Passed') : t('失败', 'Failed')}</Pill>
-      {headingTime(entry.at, t)}
-      {entry.code && <code>{entry.code}</code>}
-      {kind === 'acceptance' && examples !== undefined && steps !== undefined && <span>
-        {t(`独立 ${examples} 案 · ${steps} 步`, `${examples} independent ${examples === 1 ? 'scenario' : 'scenarios'} · ${steps} ${steps === 1 ? 'step' : 'steps'}`)}
-      </span>}
-      {kind === 'acceptance' && entry.strictAligned === false && <span>{t('仍有核对差异', 'Differences remain')}</span>}
-    </> : t('无执行记录', 'No run recorded')}
+      <div className="kl-check-line">
+        <Pill tone={entry.passed && !(kind === 'acceptance' && entry.strictAligned === false) ? 'good' : 'warn'}>{releaseStatus(kind, entry, t)}</Pill>
+        {headingTime(entry.at, t)}
+        {entry.code && <code>{entry.code}</code>}
+        {entry.to !== undefined && !entry.stats && <span>{t('目标', 'Target')} V{entry.to}</span>}
+      </div>
+      {migrationReason && <div className="kl-check-line">{migrationReason}</div>}
+      {kind === 'acceptance' && <div className="kl-check-line">
+        {scenarios !== undefined && steps !== undefined && <span>
+          {t(`契约 ${scenarios} 案 · ${steps} 步`, `${scenarios} contract ${scenarios === 1 ? 'scenario' : 'scenarios'} · ${steps} ${steps === 1 ? 'step' : 'steps'}`)}
+        </span>}
+        {independentSteps !== undefined && independentScenarios > 0 ? <span>
+          {t(`独立 ${independentScenarios} 案 · ${independentSteps} 步`, `${independentScenarios} independent ${independentScenarios === 1 ? 'scenario' : 'scenarios'} · ${independentSteps} ${independentSteps === 1 ? 'step' : 'steps'}`)}
+        </span> : <span className="kl-muted">{t('独立业务场景无记录', 'No independent business scenarios recorded')}</span>}
+        {entry.strictAligned === false && <span>{t('仍有核对差异', 'Differences remain')}</span>}
+      </div>}
+      {entry.stats && <MigrationFacts entry={entry} t={t} />}
+      {entry.lastPassed && <div className="kl-prior-check">
+        <div className="kl-check-line">
+          <strong>{kind === 'migrationUpgrade' ? t('此前已切换', 'Earlier cutover recorded') : t('此前预演通过', 'Earlier rehearsal passed')}</strong>
+          {headingTime(entry.lastPassed.at, t)}
+        </div>
+        <MigrationFacts entry={entry.lastPassed} t={t} />
+      </div>}
+    </> : <span className="kl-muted">{releaseStatus(kind, entry, t)}</span>}
   </dd></div>
+}
+
+function ReleaseRow({ item, revision, t }) {
+  const relation = packageRelation(item, revision)
+  const current = relation === 'exact'
+  const labels = {
+    changed:t('源码已变动', 'Files changed'), incomplete:t('清单或文件不完整', 'Incomplete inventory'),
+    exact:t('与审阅一致', 'Matches review'), otherPage:t('同业务版 · 其他页面', 'Same business rules · Other page'),
+    otherBundle:t('规则及页面一致，包不同', 'Same rules and page, different bundle'),
+    otherRevision:t('其他业务修订', 'Other business revision'), previewBytes:t('与既有包使用同版规则及页面', 'An existing bundle has the same rules and page'),
+  }
+  const stages = releaseStages(t)
+  const checks = item.checks ?? {}
+  return <li data-release-id={item.id}>
+    <details>
+      <summary className="kl-package-row"><DisclosureTitle>
+        <span className="kl-package-content">
+          <span className="kl-package-heading">
+            <strong>{item.number ? `V${item.number}` : item.id}</strong>
+            {item.releaseHash && <Hash value={item.releaseHash} />}
+            <Pill tone={current ? 'accent' : ['changed', 'incomplete'].includes(relation) ? 'warn' : ''}>{labels[relation]}</Pill>
+            <span className="kl-package-time">{headingTime(item.exportedAt, t)}</span>
+          </span>
+          {current && <span className="kl-release-steps">
+            {stages.map(([kind, title]) => {
+              const entry = checks[kind]
+              const status = !entry ? 'unrecorded'
+                : entry.passed && !(kind === 'acceptance' && entry.strictAligned === false) ? 'passed'
+                : 'failed'
+              return <span key={kind} className="kl-release-step" data-check={kind} data-status={status}>
+                <span>{title}</span>
+                <strong>{releaseStatus(kind, entry, t, true)}</strong>
+              </span>
+            })}
+          </span>}
+        </span>
+      </DisclosureTitle></summary>
+      <dl className="kl-pairs kl-package-detail">
+        {stages.map(([kind, title]) => <ReleaseCheck key={kind} title={title} kind={kind} entry={checks[kind]} t={t} />)}
+        <div><dt>{t('正式部署', 'Deployment')}</dt><dd className="kl-muted">{t('无记录', 'Unrecorded')}</dd></div>
+        <div className="kl-inventory-detail"><dt>{t('导出清单', 'Export inventory')}</dt><dd>
+          <span>{item.integrity === 'legacy' ? t('旧包，按白名单重新计算', 'Legacy package, recomputed from allowlisted files')
+            : item.integrity === 'verified' ? t('文件与清单相符', 'Files match the inventory') : labels[relation]}</span>
+          {item.fileCount !== undefined && <span>{t(`${item.fileCount} 个文件`, `${item.fileCount} files`)} · {item.bytes} B</span>}
+        </dd></div>
+        <div><dt>{t('包编号', 'Package ID')}</dt><dd>{item.id ? <code>{item.id}</code> : <span>—</span>}</dd></div>
+        <div><dt>{t('包 SHA-256', 'Package SHA-256')}</dt><dd>{item.releaseHash ? <code>{item.releaseHash}</code> : <span>—</span>}</dd></div>
+        <div><dt>{t('页面 SHA-256', 'Page SHA-256')}</dt><dd>{item.pageHash ? <code>{item.pageHash}</code> : <span>—</span>}</dd></div>
+        <div><dt>{t('界面资源 SHA-256', 'UI assets SHA-256')}</dt><dd>{item.uiHash ? <code>{item.uiHash}</code> : <span>—</span>}</dd></div>
+        <div><dt>{t('扩展 SHA-256', 'Extensions SHA-256')}</dt><dd>{item.externHash ? <code>{item.externHash}</code> : <span>—</span>}</dd></div>
+      </dl>
+    </details>
+  </li>
 }
 
 function Releases({ listing, t }) {
   const { releases, revision } = listing
+  const { exact, other } = deliveryPackages(releases, revision)
+  const releaseList = packages => <ul className="kl-rows">
+    {packages.map(item => <ReleaseRow key={item.id} {...{ item, revision, t }} />)}
+  </ul>
   return <section className="kl-block kl-packages">
     <h3><Package size={17} aria-hidden="true" />{t('实际导出包', 'Exported packages')}</h3>
-    {!releases.length ? <p className="kl-muted">{t('此项目尚无导出记录。', 'No export recorded for this project.')}</p> : <ul className="kl-rows">
-      {releases.map(item => {
-        const label = item.integrity === 'changed' ? t('源码已变动', 'Files changed')
-          : item.integrity === 'incomplete' ? t('清单或文件不完整', 'Incomplete inventory')
-            : item.matches ? t('与审阅一致', 'Matches review')
-              : item.hash === revision?.hash && item.pageHash !== revision?.pageHash ? t('同业务版 · 其他页面', 'Same business rules · Other page')
-                : item.hash === revision?.hash && item.pageHash === revision?.pageHash ? t('规则及页面一致，包不同', 'Same rules and page, different bundle')
-                  : t('其他业务修订', 'Other business revision')
-        return <li key={item.id}>
-          <details>
-            <summary className="kl-package-row"><DisclosureTitle>
-              <span><strong>{item.number ? `V${item.number}` : item.id}</strong><span className="kl-package-time">{headingTime(item.exportedAt, t)}</span></span>
-              <Pill tone={item.matches ? 'good' : ['changed', 'incomplete'].includes(item.integrity) ? 'warn' : ''}>{label}</Pill>
-            </DisclosureTitle></summary>
-            <dl className="kl-pairs kl-package-detail">
-              <div><dt>{t('包编号', 'Package ID')}</dt><dd><code>{item.id}</code></dd></div>
-              <div><dt>{t('导出清单', 'Export inventory')}</dt><dd>
-                <span>{item.integrity === 'legacy' ? t('旧包，按白名单重新计算', 'Legacy package, recomputed from allowlisted files')
-                  : item.integrity === 'verified' ? t('文件与清单相符', 'Files match the inventory') : label}</span>
-                {item.fileCount !== undefined && <span>{t(`${item.fileCount} 个文件`, `${item.fileCount} files`)} · {item.bytes} B</span>}
-              </dd></div>
-              <div><dt>{t('页面 SHA-256', 'Page SHA-256')}</dt><dd><code>{item.pageHash}</code></dd></div>
-              <div><dt>{t('界面资源 SHA-256', 'UI assets SHA-256')}</dt><dd><code>{item.uiHash}</code></dd></div>
-              <div><dt>{t('扩展 SHA-256', 'Extensions SHA-256')}</dt><dd><code>{item.externHash}</code></dd></div>
-              <div><dt>{t('包 SHA-256', 'Package SHA-256')}</dt><dd><code>{item.releaseHash}</code></dd></div>
-              <ReleaseCheck kind="acceptance" entry={item.checks.acceptance} t={t} />
-              <ReleaseCheck kind="startup" entry={item.checks.startup} t={t} />
-              <div><dt>{t('正式部署', 'Deployment')}</dt><dd>{t('无记录', 'Unrecorded')}</dd></div>
-            </dl>
-          </details>
-        </li>
-      })}
-    </ul>}
+    {revision?.state === 'preview' && <p className="kl-delivery-note" data-tone="warn">
+      {t('未采用的预览暂不能导出。', 'Adopt this preview before exporting it.')}
+    </p>}
+    {revision?.state !== 'preview' && !exact.length && <p className="kl-delivery-note">
+      {revision ? t('所选修订暂无匹配的本机导出包。', 'No local export matches this revision yet.')
+        : t('项目尚无对应的已采用修订。', 'There is no adopted revision to match.')}
+    </p>}
+    {!!exact.length && releaseList(exact)}
+    {!!other.length && <div className="kl-other-releases">
+      <h4>{t('其他导出记录', 'Other exports')}</h4>
+      {releaseList(other)}
+    </div>}
   </section>
 }
 
@@ -527,18 +626,16 @@ export function KernelDelivery({ model, t, projectId, focus = {}, navigate }) {
       <div className="kl-revision">
         <label htmlFor={chooser}>{t('文件修订', 'Source revision')}</label>
         <select id={chooser} value={requestId ?? ''} onChange={e => chooseRevision(e.target.value || undefined)}>
-          <option value="">{t('已采用版', 'Adopted revision')} · V{listing.revisions.find(r => r.state === 'current')?.number}</option>
+          {(() => {
+            const adoptedNumber = listing.revisions.find(r => r.state === 'current')?.number
+            return <option value="">{t('已采用版', 'Adopted revision')}{adoptedNumber != null ? ` · V${adoptedNumber}` : ''}</option>
+          })()}
           {[...listing.revisions].reverse().filter(r => r.requestId && (r.state !== 'current' || requestId === r.requestId))
             .map(r => <option value={r.requestId} key={r.requestId}>{revisionLabel(r, t)} · {r.pageHash.slice(0, 8)}</option>)}
         </select>
         <Pill tone={listing.revision.state === 'preview' ? 'warn' : 'accent'}>{revisionLabel(listing.revision, t)}</Pill>
         {!followsWorkspace && <button type="button" onClick={() => chooseRevision(null)}>{followLabel}</button>}
       </div>
-      <dl className="kl-hashes">
-        <div><dt>{t('契约 SHA-256', 'Contract SHA-256')}</dt><dd><Hash value={listing.revision.hash} /></dd></div>
-        <div><dt>{t('页面 SHA-256', 'Page SHA-256')}</dt><dd><Hash value={listing.revision.pageHash} /></dd></div>
-        <div><dt>{t('预计包 SHA-256', 'Expected bundle SHA-256')}</dt><dd><Hash value={listing.manifest.releaseHash} /></dd></div>
-      </dl>
       {(listing.interrupted || (!model?.kernel?.unimplemented?.length && blockedChange(model?.kernel, model?.turns ?? []))) &&
         listing.revision.state === 'current' && <p className="kl-notice">{listing.interrupted
           ? t('最近一次制页中断。下方是已采用的源码。', 'Page production was interrupted. The sources below are the adopted revision.')
@@ -552,6 +649,12 @@ export function KernelDelivery({ model, t, projectId, focus = {}, navigate }) {
           </button>
         </li>)}</ul>
       </div>}
+      <Releases {...{ listing, t }} />
+      <dl className="kl-hashes">
+        <div><dt>{t('契约 SHA-256', 'Contract SHA-256')}</dt><dd><Hash value={listing.revision.hash} /></dd></div>
+        <div><dt>{t('页面 SHA-256', 'Page SHA-256')}</dt><dd><Hash value={listing.revision.pageHash} /></dd></div>
+        <div><dt>{t('预计包 SHA-256', 'Expected bundle SHA-256')}</dt><dd><Hash value={listing.manifest.releaseHash} /></dd></div>
+      </dl>
       <div className="kl-sources">
         <div className="kl-tree-panel">
           <h3>{t('交付文件树', 'Delivery file tree')}</h3>
@@ -563,7 +666,7 @@ export function KernelDelivery({ model, t, projectId, focus = {}, navigate }) {
     </> : listing && <p className="kl-empty">{listing.interrupted
       ? t('制页中断，尚无已采用的源码。', 'Page production was interrupted. No adopted sources yet.')
       : t('项目还没有已采用的源码。', 'This project has no adopted sources yet.')}</p>}
-    {listing && <Releases {...{ listing, t }} />}
+    {listing && !listing.revision && !!listing.releases?.length && <Releases {...{ listing, t }} />}
     {!projectId && <p className="kl-empty">{t('打开一个 Kernel 项目后查看源码。', 'Open a Kernel project to view sources.')}</p>}
   </section>
 }

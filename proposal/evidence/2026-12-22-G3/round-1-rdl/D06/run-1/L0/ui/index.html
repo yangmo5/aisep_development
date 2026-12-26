@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>耗材库存与申领</title>
+<style>
+.stack-sm input{min-width:9rem}
+#claimForm .row,#batchForm .row{flex-wrap:wrap;align-items:flex-end}
+.item-main{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">耗材库存与申领</h1></header>
+<main class="stack">
+<section class="stack-sm" id="batchForm" hidden>
+<h2>入库登记</h2>
+<div class="row">
+<div><label for="batchItem">耗材名称</label><br><input id="batchItem" name="batchItem"></div>
+<div><label for="batchBoxes">入库盒数</label><br><input id="batchBoxes" name="batchBoxes" inputmode="numeric"></div>
+<button type="button" class="primary" id="doBatch">登记入库</button>
+</div>
+</section>
+
+<section class="stack-sm" id="claimForm" hidden>
+<h2>提交申领</h2>
+<div class="row">
+<div><label for="claimItem">耗材名称</label><br><input id="claimItem" name="claimItem"></div>
+<div><label for="claimBoxes">申领盒数</label><br><input id="claimBoxes" name="claimBoxes" inputmode="numeric"></div>
+<button type="button" class="primary" id="doClaim">提交申领</button>
+</div>
+</section>
+
+<p role="status" id="tip" class="notice" data-tone="info">请填写内容后操作</p>
+
+<h2>入库批次</h2>
+<ul class="list" id="batches"></ul>
+
+<h2>申领单</h2>
+<ul class="list" id="claims"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),tip=$('tip')
+let caps={commands:[],queries:[]}
+const ST={claimed:'已申领',returned:'已退回'}
+const hasCmd=id=>caps.commands.some(c=>c.id===id)
+const cmd=id=>caps.commands.find(c=>c.id===id)
+function reason(e){
+ const rule='不满足业务规则，请核对耗材名称与数量'
+ const map={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新后重试'}
+ return (map[e.code]||'操作失败，请重试')+'。已保留输入，可修正后重试'
+}
+async function run(action,say){
+ try{await action();tip.textContent=typeof say==='function'?say():'已完成';tip.dataset.tone='ok'}
+ catch(e){tip.textContent=reason(e);tip.dataset.tone='warn'}
+ await load()
+}
+function box(cls,text){const s=document.createElement('span');if(cls)s.className=cls;s.textContent=text;return s}
+function renderBatches(rows){
+ const ul=$('batches');ul.replaceChildren()
+ if(!rows.length){const li=document.createElement('li');li.className='empty';li.textContent='暂无入库批次';ul.append(li);return}
+ for(const r of rows){
+  const li=document.createElement('li');li.dataset.aisepEntity='batch';li.dataset.aisepId=String(r._id)
+  const m=document.createElement('div');m.className='item-main'
+  m.append(box('item-title',r.itemName),box('',r.boxes+' 盒'))
+  li.append(m);ul.append(li)
+ }
+}
+function renderClaims(rows){
+ const ul=$('claims');ul.replaceChildren()
+ if(!rows.length){const li=document.createElement('li');li.className='empty';li.textContent='暂无申领单';ul.append(li);return}
+ const ret=cmd('returnClaim')
+ for(const r of rows){
+  const li=document.createElement('li');li.dataset.aisepEntity='claim';li.dataset.aisepId=String(r._id)
+  const m=document.createElement('div');m.className='item-main'
+  m.append(box('item-title',r.itemName),box('',r.boxes+' 盒'),box('tag',ST[r.status]||r.status))
+  if(r._createdBy)m.append(box('',r._createdBy))
+  li.append(m)
+  if(ret&&Array.isArray(ret.ids)&&ret.ids.includes(r._id)){
+   const act=document.createElement('div');act.className='item-actions'
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='退回'
+   b.addEventListener('click',()=>run(()=>aisep.command('returnClaim',{claimId:r._id}),'已退回'))
+   act.append(b);li.append(act)
+  }
+  ul.append(li)
+ }
+}
+async function load(){
+ caps=await aisep.caps()
+ $('batchForm').hidden=!hasCmd('recordBatch')
+ $('claimForm').hidden=!hasCmd('submitClaim')
+ const qs=new Set(caps.queries.map(q=>q.id))
+ let batches=[],claims=[]
+ if(qs.has('batches'))batches=(await aisep.query('batches',{})).rows
+ if(qs.has('allClaims'))claims=(await aisep.query('allClaims',{})).rows
+ else if(qs.has('myClaims'))claims=(await aisep.query('myClaims',{})).rows
+ renderBatches(batches);renderClaims(claims)
+}
+$('doBatch').addEventListener('click',()=>run(async()=>{
+ const itemName=$('batchItem').value,boxes=Number($('batchBoxes').value)
+ await aisep.command('recordBatch',{itemName,boxes})
+ $('batchItem').value='';$('batchBoxes').value=''
+},'已登记入库'))
+$('doClaim').addEventListener('click',()=>run(async()=>{
+ const itemName=$('claimItem').value,boxes=Number($('claimBoxes').value)
+ await aisep.command('submitClaim',{itemName,boxes})
+ $('claimItem').value='';$('claimBoxes').value=''
+},'已提交申领'))
+load()
+</script>
+</body>
+</html>

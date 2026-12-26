@@ -1,11 +1,50 @@
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {loadEnvFile} from './agent-v1/server/model.mjs';
-import {V2_LOOP_CONFIG} from './agent-v1/server/loop.mjs';
-import {DEFAULT_PROMPT_PROFILE, PROMPT_PROFILES} from './agent-v1/server/engine2/prompt.mjs';
-import {normalizeNarrativeGate} from './agent-v1/server/requirements/space/drafting/draft-language.mjs';
-import {WORKFLOW_MAX_CALLS} from './agent-v1/server/requirements/space/agents/workflow/workers.mjs';
-import {orchestrationContextLimitsFromEnv} from './agent-v1/server/requirements/space/agents/workflow/v2/orchestration.mjs';
+
+const LOOP_DEFAULTS = Object.freeze({maxModelCalls: 400, maxToolCalls: 1200, tokenSoftLimit: 60_000_000});
+const PROMPT_PROFILES = Object.freeze(['full', 'concise']);
+const DEFAULT_PROMPT_PROFILE = 'concise';
+const NARRATIVE_GATE_MODES = Object.freeze(['strict', 'advisory']);
+const WORKFLOW_MAX_CALLS = Object.freeze({classic: 12, 'coordinator-v2': 24, 'workflow-v3': 120});
+const DEFAULT_ORCHESTRATION_LIMITS = Object.freeze({
+  maxDepth: 8, maxChildTurns: 16, maxParallel: 5, softContextChars: 64_000, hardContextChars: 96_000,
+});
+
+function codedError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function normalizeNarrativeGate(value, fallback = 'strict') {
+  const fallbackMode = NARRATIVE_GATE_MODES.includes(fallback) ? fallback : 'strict';
+  if (value === undefined || value === null || value === '') return fallbackMode;
+  const mode = typeof value === 'string' ? value.trim().toLowerCase() : value;
+  if (NARRATIVE_GATE_MODES.includes(mode)) return mode;
+  const error = codedError('WORKFLOW_CONFIG_INVALID', `narrativeGate must be one of ${NARRATIVE_GATE_MODES.join(', ')}; received ${JSON.stringify(value)}.`);
+  error.value = value ?? null;
+  throw error;
+}
+
+function orchestrationContextLimitsFromEnv(env) {
+  const limits = {};
+  for (const [key, name] of Object.entries({
+    softContextChars: 'AISEP_ORCHESTRATION_SOFT_CONTEXT_CHARS',
+    hardContextChars: 'AISEP_ORCHESTRATION_HARD_CONTEXT_CHARS',
+  })) {
+    if (env[name] !== undefined) limits[key] = /^\d+$/.test(env[name]) ? Number(env[name]) : NaN;
+  }
+  const resolved = {...DEFAULT_ORCHESTRATION_LIMITS, ...limits};
+  const {maxDepth, maxChildTurns, maxParallel, softContextChars, hardContextChars} = resolved;
+  const inRange = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
+  if (!inRange(maxDepth, 0, 12) || !inRange(maxChildTurns, 1, 32) || !inRange(maxParallel, 1, 10)
+    || !inRange(softContextChars, 1_000, 400_000) || !inRange(hardContextChars, 2_000, 600_000)
+    || hardContextChars < softContextChars) {
+    throw codedError('WORKFLOW_LIMITS_INVALID', 'Use delegation and context limits within their allowed ranges.');
+  }
+  return resolved;
+}
 
 // Both launchers feed this resolver. Only the allow-listed summary is printable.
 export function readStudioConfig({root=import.meta.dirname,env=process.env,overrides={},frontend}={}) {
@@ -33,9 +72,9 @@ export function readStudioConfig({root=import.meta.dirname,env=process.env,overr
   if(mode==='workflow-v3')requirementsWorkflow.orchestrationLimits=orchestrationContextLimitsFromEnv(vars);
   const loopConfig={
     promptProfile:choice('AISEP_PROMPT_PROFILE',PROMPT_PROFILES,DEFAULT_PROMPT_PROFILE),
-    maxModelCalls:integer('AISEP_MAX_MODEL_CALLS',V2_LOOP_CONFIG.maxModelCalls),
-    maxToolCalls:integer('AISEP_MAX_TOOL_CALLS',V2_LOOP_CONFIG.maxToolCalls),
-    tokenSoftLimit:integer('AISEP_TOKEN_SOFT_LIMIT',V2_LOOP_CONFIG.tokenSoftLimit),
+    maxModelCalls:integer('AISEP_MAX_MODEL_CALLS',LOOP_DEFAULTS.maxModelCalls),
+    maxToolCalls:integer('AISEP_MAX_TOOL_CALLS',LOOP_DEFAULTS.maxToolCalls),
+    tokenSoftLimit:integer('AISEP_TOKEN_SOFT_LIMIT',LOOP_DEFAULTS.tokenSoftLimit),
   };
   const executor=choice('AISEP_GENERATION_EXECUTOR',['internal','deepseek'],'internal');
   const intake=choice('AISEP_STUDIO_INTAKE',['unified','classic','open','intent'],'unified');

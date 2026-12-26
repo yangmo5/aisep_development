@@ -67,8 +67,8 @@ export async function openWorkers(options) {
   try {
     // A replay owns one in-memory connection. On disk reads observe committed snapshots.
     if (options.filename !== ':memory:') {
-      readers.push(await connect(options));
-      readers.push(await connect(options));
+      readers.push(await connect({ ...options, readOnly:true }));
+      readers.push(await connect({ ...options, readOnly:true }));
     }
     return {
       close,

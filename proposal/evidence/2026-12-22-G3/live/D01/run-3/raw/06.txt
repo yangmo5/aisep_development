@@ -1,0 +1,259 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["user"],
+    "sources": [
+      {
+        "id": "request",
+        "text": "帮我做个个人健身训练日记：每位用户只记录和查看自己的训练记录，看不到也不能操作别人的记录。每次登记训练动作和消耗千卡（正整数，至少 10 千卡，训练动作不能为空），登记后状态为正常；本人可以把自己的正常记录标为已撤销（已撤销的不能重复撤销），已撤销的记录不再出现在列表和千卡合计中。"
+      },
+      {
+        "id": "update",
+        "text": "今后新登记的训练最低消耗改成 30 千卡（以前已记下的低于 30 千卡的老记录保留不变）；另外本人列表里也要显示自己已撤销的记录以便复盘（状态区分正常和已撤销），别人依然看不见。"
+      }
+    ],
+    "entities": [
+      {
+        "id": "session",
+        "fields": [
+          {"id": "action", "type": "text", "required": true},
+          {"id": "calories", "type": "integer", "required": true, "min": 10},
+          {"id": "status", "type": "enum", "values": ["normal", "cancelled"], "required": true, "default": "normal"}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "logSession",
+        "sources": ["request", "update"],
+        "roles": ["user"],
+        "input": [
+          {"id": "action", "type": "text", "required": true},
+          {"id": "calories", "type": "integer", "required": true}
+        ],
+        "guard": ["and", ["gt", ["len", ["input", "action"]], 0], ["gte", ["input", "calories"], 30]],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "session",
+            "set": {
+              "action": ["input", "action"],
+              "calories": ["input", "calories"],
+              "status": "normal"
+            }
+          }
+        ],
+        "modifies": ["session.action", "session.calories", "session.status"],
+        "ensures": [
+          ["eq", ["row", "status"], "normal"],
+          ["eq", ["row", "_createdBy"], ["actor.id"]],
+          ["gte", ["row", "calories"], 30]
+        ]
+      },
+      {
+        "id": "cancelSession",
+        "sources": ["request"],
+        "roles": ["user"],
+        "input": [
+          {"id": "sessionId", "type": "ref(session)", "required": true}
+        ],
+        "target": {"entity": "session", "by": "sessionId"},
+        "guard": ["and", ["eq", ["row", "_createdBy"], ["actor.id"]], ["eq", ["row", "status"], "normal"]],
+        "effects": [
+          {"op": "update", "entity": "session", "set": {"status": "cancelled"}}
+        ],
+        "modifies": ["session.status"],
+        "ensures": [["eq", ["row", "status"], "cancelled"]]
+      }
+    ],
+    "queries": [
+      {
+        "id": "mySessions",
+        "sources": ["request", "update"],
+        "roles": ["user"],
+        "entity": "session",
+        "where": ["eq", ["row", "_createdBy"], ["actor.id"]],
+        "fields": ["_id", "action", "calories", "status"],
+        "order": [{"field": "_id", "direction": "asc"}]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "sessionValues",
+        "sources": ["request"],
+        "check": ["not", ["exists", "session", ["or", ["lt", ["row", "calories"], 10], ["eq", ["len", ["row", "action"]], 0]]]]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "ownershipAndCancellation",
+        "sources": ["request", "update"],
+        "initial": {
+          "session": [
+            {"_id": 1, "_rev": 1, "_createdAt": "2025-01-01T08:00:00Z", "_createdBy": "u1", "action": "深蹲", "calories": 120, "status": "normal"},
+            {"_id": 2, "_rev": 1, "_createdAt": "2025-01-01T08:05:00Z", "_createdBy": "u2", "action": "快走", "calories": 80, "status": "normal"},
+            {"_id": 3, "_rev": 1, "_createdAt": "2025-01-01T08:10:00Z", "_createdBy": "u1", "action": "平板支撑", "calories": 50, "status": "normal"}
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "mySessions",
+            "expect": {"status": "ok", "rows": [
+              {"_id": 1, "action": "深蹲", "calories": 120, "status": "normal"},
+              {"_id": 3, "action": "平板支撑", "calories": 50, "status": "normal"}
+            ]}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "query": "mySessions",
+            "expect": {"status": "ok", "rows": [
+              {"_id": 2, "action": "快走", "calories": 80, "status": "normal"}
+            ]}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "command": "cancelSession",
+            "input": {"sessionId": 1},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancelSession"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "cancelSession",
+            "input": {"sessionId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "mySessions",
+            "expect": {"status": "ok", "rows": [
+              {"_id": 1, "action": "深蹲", "calories": 120, "status": "cancelled"},
+              {"_id": 3, "action": "平板支撑", "calories": 50, "status": "normal"}
+            ]}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "query": "mySessions",
+            "expect": {"status": "ok", "rows": [
+              {"_id": 2, "action": "快走", "calories": 80, "status": "normal"}
+            ]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "cancelSession",
+            "input": {"sessionId": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "cancelSession"}
+          }
+        ]
+      },
+      {
+        "id": "loggingAndValidation",
+        "sources": ["request", "update"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "logSession",
+            "input": {"action": "俯卧撑", "calories": 100},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "logSession",
+            "input": {"action": "", "calories": 50},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "logSession"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "logSession",
+            "input": {"action": "跑步", "calories": 29},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "logSession"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "logSession",
+            "input": {"action": "跑步", "calories": "abc"},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "logSession"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "logSession",
+            "input": {"action": "拉伸", "calories": 30},
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "mySessions",
+            "expect": {"status": "ok", "rows": [
+              {"_id": 1, "action": "俯卧撑", "calories": 100, "status": "normal"},
+              {"_id": 2, "action": "拉伸", "calories": 30, "status": "normal"}
+            ]}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "query": "mySessions",
+            "expect": {"status": "ok", "rows": []}
+          }
+        ]
+      },
+      {
+        "id": "oldLowRecordsRemain",
+        "sources": ["request", "update"],
+        "initial": {
+          "session": [
+            {"_id": 1, "_rev": 1, "_createdAt": "2025-01-01T08:00:00Z", "_createdBy": "u1", "action": "瑜伽", "calories": 20, "status": "normal"}
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "mySessions",
+            "expect": {"status": "ok", "rows": [
+              {"_id": 1, "action": "瑜伽", "calories": 20, "status": "normal"}
+            ]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "logSession",
+            "input": {"action": "新训练", "calories": 29},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "logSession"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "logSession",
+            "input": {"action": "恢复训练", "calories": 30},
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "mySessions",
+            "expect": {"status": "ok", "rows": [
+              {"_id": 1, "action": "瑜伽", "calories": 20, "status": "normal"},
+              {"_id": 2, "action": "恢复训练", "calories": 30, "status": "normal"}
+            ]}
+          }
+        ]
+      }
+    ],
+    "gaps": []
+  },
+  "labels": {
+    "roles": {"user": "用户"},
+    "entities": {"session": "训练记录"},
+    "commands": {"logSession": "登记训练", "cancelSession": "撤销训练"},
+    "queries": {"mySessions": "我的训练记录"},
+    "fields": {
+      "session.action": "训练动作",
+      "session.calories": "消耗千卡",
+      "session.status": "状态"
+    },
+    "inputs": {
+      "logSession.action": "训练动作",
+      "logSession.calories": "消耗千卡",
+      "cancelSession.sessionId": "训练记录"
+    },
+    "values": {
+      "session.status.normal": "正常",
+      "session.status.cancelled": "已撤销"
+    }
+  }
+}

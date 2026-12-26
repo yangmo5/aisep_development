@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, base, createRemote, finishSubmission, readProject, root, workingRequest } from './kernel-client.mjs'
 
 // An in-flight POST belongs to the project, not the open panel. Opening a tab,
 // changing perspective and remounting a project must never repeat that POST.
 const sending = new Set()
 const acting = new Set()
+const activeControllers = new Map()
 const staleTrial = ['STALE_BASE', 'STALE_PREVIEW', 'NO_PREVIEW', 'PREVIEW_ACTIVE']
 
 export function useKernelProject(p, patch) {
@@ -17,6 +18,8 @@ export function useKernelProject(p, patch) {
   const [actor, setActor] = useState('')
   const [trialAction, setTrialAction] = useState(null)
   const [trialError, setTrialError] = useState(null)
+  const flightRef = useRef(p.inFlight)
+  flightRef.current = p.inFlight
   const flight = p.inFlight,
     remote = p.remoteId
   const path = base(remote)
@@ -27,15 +30,21 @@ export function useKernelProject(p, patch) {
     setData((prev) => ({ ...prev, kernel: view.kernel }))
     patch(p.id, { previewing: !!view.kernel.preview })
   }
+
   useEffect(() => {
     if (!remote) return
     const abort = new AbortController()
     setProblem(null)
+    setTrialError(null)
     readProject(remote, abort.signal)
       .then((next) => {
         if (abort.signal.aborted) return
         setData(next)
-        patch(p.id, { previewing: !!next.kernel.preview, ...(next.title && { title: next.title }) })
+        patch(p.id, {
+          previewing: !!next.kernel.preview,
+          ...(next.title && { title: next.title }),
+          ...(next.titleSource && { titleSource: next.titleSource }),
+        })
         setLoaded(loadKey)
       })
       .catch((e) => {
@@ -85,65 +94,124 @@ export function useKernelProject(p, patch) {
   }, [p.id, remote, flight?.requestId, patch])
 
   const busy = !!flight || loading || translating || !!problem || !!trialAction
-  async function send(body, owner) {
-    if (busy || sending.has(p.id) || acting.has(p.id)) return
-    sending.add(p.id)
-    const working = data.kernel?.working
-    const submission = workingRequest({ ...body, ...(working && { working }) }, data.kernel)
+
+  function abortRequest() {
+    const activeFlight = flightRef.current
+    if (!activeFlight) return
+    const controller = activeControllers.get(p.id)
+    if (controller) {
+      activeControllers.delete(p.id)
+      controller.abort()
+    }
+    sending.delete(p.id)
+    acting.delete(p.id)
+    setTrialAction(null)
+    patch(p.id, (x) => finishSubmission(x, activeFlight, null, 'CANCELLED'))
+  }
+
+  async function runFlight({ owner, text, detached = false, binding, extraFlight = {}, execute }) {
     const requestId = crypto.randomUUID()
     const pending = {
       requestId,
       owner,
       startedAt: Date.now(),
-      text: body.answers ? undefined : body.text,
-      detached: !body.answers,
-      binding: body.reference?.binding,
-      previewRequestId: submission.previewRequestId,
-      ...(body.answers && {
-        answers: body.answers,
-        intakeRequestId: body.intakeRequestId,
-        intakeHash: body.intakeHash,
-        feedbackRequestId: body.feedbackRequestId,
-        questionnaireHash: body.questionnaireHash,
-      }),
+      ...(text !== undefined && { text }),
+      detached,
+      ...(binding !== undefined && { binding }),
+      ...extraFlight,
     }
+    const controller = new AbortController()
+    activeControllers.set(p.id, controller)
+    sending.add(p.id)
+    setTrialError(null)
     patch(p.id, (item) => ({
       ...item,
       inFlight: pending,
       error: null,
-      drafts: pending.detached
+      drafts: detached && text !== undefined
         ? { ...item.drafts, [owner]: { ...item.drafts[owner], text: undefined } }
         : item.drafts,
     }))
     let posted = false
     try {
-      let id = remote
-      if (!id) {
-        const project = await createRemote(p, body.text)
-        id = project.id
-        patch(p.id, { remoteId: id, title: project.title, updatedAt: project.updatedAt })
-      }
-      posted = true
-      const { turn } = await api(base(id) + '/conversation', {
-        method: 'POST',
-        body: { ...submission, requestId },
-      })
-      patch(p.id, (x) => finishSubmission(x, pending, turn, null))
-      api(root).then(({ projects }) => {
-        const row = projects.find((item) => item.id === id)
-        if (row?.updatedAt) patch(p.id, (item) => (
-          !item.updatedAt || item.updatedAt < row.updatedAt ? { ...item, updatedAt: row.updatedAt } : item
-        ))
-      }).catch(() => {})
+      const outcome = await execute({ requestId, signal: controller.signal, markPosted: () => { posted = true } })
+      if (controller.signal.aborted) return null
+      if (outcome?.kernel) apply(outcome)
+      const turn = outcome?.turn ?? null
+      patch(p.id, (x) => ({
+        ...finishSubmission(x, pending, turn, null),
+        ...(outcome?.projectTitle && { title: outcome.projectTitle }),
+        ...(outcome?.titleSource && { titleSource: outcome.titleSource }),
+        ...(outcome?.projectUpdatedAt && { updatedAt: outcome.projectUpdatedAt }),
+      }))
+      return outcome
     } catch (e) {
+      if (controller.signal.aborted || e.name === 'AbortError') return null
       // A transport failure can lose the response after the server accepted the request.
       // Leave the ID for the existing read-only poll to reconcile. Never replay a POST.
-      if (!posted || (e.code && e.code !== 'OFFLINE'))
+      if (!posted || (e.code && e.code !== 'OFFLINE')) {
         patch(p.id, (x) => finishSubmission(x, pending, null, e.code || 'INTERRUPTED'))
+      }
+      return null
     } finally {
+      if (activeControllers.get(p.id) === controller) activeControllers.delete(p.id)
       sending.delete(p.id)
     }
   }
+
+  async function send(body, owner) {
+    if (busy || sending.has(p.id) || acting.has(p.id)) return
+    const working = data.kernel?.working
+    const submission = workingRequest({ ...body, ...(working && { working }) }, data.kernel)
+    const outcome = await runFlight({
+      owner,
+      text: body.answers ? undefined : body.text,
+      detached: !body.answers,
+      binding: body.reference?.binding,
+      extraFlight: {
+        previewRequestId: submission.previewRequestId,
+        ...(body.answers && {
+          answers: body.answers,
+          intakeRequestId: body.intakeRequestId,
+          intakeHash: body.intakeHash,
+          feedbackRequestId: body.feedbackRequestId,
+          questionnaireHash: body.questionnaireHash,
+        }),
+      },
+      execute: async ({ requestId, signal, markPosted }) => {
+        let id = remote
+        if (!id) {
+          const project = await createRemote(p, body.text)
+          id = project.id
+          patch(p.id, {
+            remoteId: id,
+            title: project.title,
+            ...(project.titleSource && { titleSource: project.titleSource }),
+            updatedAt: project.updatedAt,
+          })
+        }
+        markPosted()
+        const result = await api(base(id) + '/conversation', {
+          method: 'POST',
+          signal,
+          body: { ...submission, requestId },
+        })
+        api(root).then(({ projects }) => {
+          const row = projects.find((item) => item.id === id)
+          if (!row) return
+          patch(p.id, (item) => ({
+            ...item,
+            ...(row.title && { title: row.title }),
+            ...(row.titleSource && { titleSource: row.titleSource }),
+            ...(!item.updatedAt || (row.updatedAt && item.updatedAt < row.updatedAt) ? { updatedAt: row.updatedAt } : {}),
+          }))
+        }).catch(() => {})
+        return result
+      },
+    })
+    return outcome
+  }
+
   async function act(method, fields = {}) {
     const { kernel } = data
     if (!kernel?.current || busy || sending.has(p.id) || acting.has(p.id)) return
@@ -165,6 +233,7 @@ export function useKernelProject(p, patch) {
       setTrialAction(null)
     }
   }
+
   async function translate() {
     if (busy || !data.kernel?.current || data.kernel.preview) return
     setTranslating(true)
@@ -179,8 +248,138 @@ export function useKernelProject(p, patch) {
       setTranslating(false)
     }
   }
+
+  // Revoke AI default executes a real kernel turn (can take 30-180s), so route it
+  // through the same inFlight progress & finishSubmission pipeline as send().
+  async function revokeDefault(defaultId, owner = actor || 'start') {
+    const { kernel } = data
+    if (!remote || !kernel?.current || !defaultId || busy || sending.has(p.id) || acting.has(p.id)) return null
+    const body = { ...workingRequest({ defaultId }, kernel), actor }
+    const result = await runFlight({
+      owner,
+      extraFlight: { actionKind: 'revokeDefault', defaultId },
+      execute: async ({ requestId, signal, markPosted }) => {
+        markPosted()
+        try {
+          return await api(`/api/kernel/${encodeURIComponent(remote)}/revoke-default`, {
+            method: 'POST',
+            signal,
+            body: { ...body, requestId },
+          })
+        } catch (err) {
+          if (err.code !== 'NOT_FOUND') throw err
+          return api(path + '/kernel', {
+            method: 'POST',
+            signal,
+            body: { ...body, requestId, method: 'revokeDefault' },
+          })
+        }
+      },
+    })
+    if (!result) return { ok: false, turn: null }
+    const ok = result.turn ? result.turn.status !== 'blocked' : !!result.kernel
+    return { ...result, ok }
+  }
+
+  async function approvePlan(planId, note = '', owner = actor || 'start') {
+    const { kernel } = data
+    if (!remote || !planId || busy || sending.has(p.id) || acting.has(p.id)) return null
+    const payload = {
+      ...workingRequest({ action: 'approve', planId, ...(note.trim() && { note: note.trim() }) }, kernel),
+      actor,
+    }
+    const result = await runFlight({
+      owner,
+      extraFlight: { actionKind: 'approvePlan', planId },
+      execute: async ({ requestId, signal, markPosted }) => {
+        markPosted()
+        try {
+          return await api(`/api/kernel/${encodeURIComponent(remote)}/plan`, {
+            method: 'POST',
+            signal,
+            body: { ...payload, requestId },
+          })
+        } catch (err) {
+          if (err.code !== 'NOT_FOUND') throw err
+          return api(path + '/kernel', {
+            method: 'POST',
+            signal,
+            body: { ...payload, requestId, method: 'approvePlan' },
+          })
+        }
+      },
+    })
+    if (!result) return { ok: false, turn: null }
+    const ok = result.turn ? result.turn.status !== 'blocked' : !!result.kernel
+    return { ...result, ok }
+  }
+
+  async function discardPlan(planId) {
+    const { kernel } = data
+    if (!remote || !planId || busy || sending.has(p.id) || acting.has(p.id)) return null
+    acting.add(p.id)
+    setTrialAction('discardPlan')
+    setTrialError(null)
+    const payload = {
+      ...workingRequest({ action: 'discard', planId }, kernel),
+      actor,
+    }
+    try {
+      let result
+      try {
+        result = await api(`/api/kernel/${encodeURIComponent(remote)}/plan`, {
+          method: 'POST',
+          body: payload,
+        })
+      } catch (err) {
+        if (err.code !== 'NOT_FOUND') throw err
+        result = await api(path + '/kernel', {
+          method: 'POST',
+          body: { ...payload, method: 'discardPlan' },
+        })
+      }
+      if (result?.kernel) apply(result)
+      else refresh()
+      return result
+    } catch (e) {
+      setTrialError(e.code || 'INTERRUPTED')
+      return null
+    } finally {
+      acting.delete(p.id)
+      setTrialAction(null)
+    }
+  }
+
+  async function compactContext() {
+    if (!remote || busy || sending.has(p.id) || acting.has(p.id)) return null
+    acting.add(p.id)
+    setTrialAction('compactContext')
+    setTrialError(null)
+    try {
+      const result = await api(path + '/context-compact', {
+        method: 'POST',
+        body: {
+          ...(data.kernel?.session && { session: data.kernel.session }),
+        },
+      })
+      if (result?.contextUsage) {
+        setData((prev) => ({
+          ...prev,
+          kernel: prev.kernel ? { ...prev.kernel, contextUsage: result.contextUsage } : prev.kernel,
+        }))
+      }
+      return { ok: true, ...result }
+    } catch (e) {
+      return { ok: false, error: e.code || 'INTERRUPTED' }
+    } finally {
+      acting.delete(p.id)
+      setTrialAction(null)
+    }
+  }
+
   return {
     ...data, actor, setActor, busy, steps, loading, problem, translating, translate,
-    apply, send, act, trialAction, trialError, refresh,
+    apply, send, act, revokeDefault, approvePlan, discardPlan, compactContext, abortRequest,
+    trialAction, trialError, refresh,
   }
 }

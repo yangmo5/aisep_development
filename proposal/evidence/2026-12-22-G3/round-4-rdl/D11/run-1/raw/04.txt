@@ -1,0 +1,194 @@
+这是一个用于展会标准展位认购与审批的网页源码，您可以直接在浏览器中打开使用。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>展位申请与审批</title>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">展位申请与审批</h1>
+</header>
+<main class="stack">
+  <p class="notice" id="tip" role="status" hidden></p>
+
+  <section class="stack-sm" id="submitSection" data-aisep-command="submit">
+    <h2>提交展位申请</h2>
+    <div class="row">
+      <label for="company">企业名称</label>
+      <input id="company" name="company" data-aisep-input="company" type="text">
+    </div>
+    <div class="row">
+      <label for="booths">展位个数</label>
+      <input id="booths" name="booths" data-aisep-input="booths" type="text" inputmode="numeric">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="submitBtn">提交申请</button>
+    </div>
+  </section>
+
+  <h2>申请记录</h2>
+  <ul class="list" id="list"></ul>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const tip=$('tip'), list=$('list');
+
+function setTip(text, tone){
+  if(!text){ tip.hidden=true; tip.textContent=''; return; }
+  tip.hidden=false;
+  tip.dataset.tone=tone||'info';
+  tip.textContent=text;
+}
+
+const RULE_MSG='不满足业务规则，请核对申请条件';
+const REASON={
+  ROLE:'当前身份无此操作权限，请切换身份',
+  GUARD:RULE_MSG,
+  INVARIANT:RULE_MSG,
+  ENSURES:RULE_MSG,
+  TYPE:'输入有误，请修改后重试',
+  TARGET:'目标不可见或不存在，请刷新后重试'
+};
+
+async function run(action){
+  try{
+    await action();
+    setTip('操作已完成', 'ok');
+  }catch(e){
+    const msg=REASON[e.code]||'操作失败，请重试';
+    setTip(msg+'。已保留输入。', 'danger');
+    return;
+  }
+  await load();
+}
+
+const STATUS={
+  pending:{text:'待审核',tone:'warn'},
+  approved:{text:'已批准',tone:'ok'},
+  rejected:{text:'已驳回',tone:'danger'}
+};
+
+let cachedCaps={commands:[],queries:[]};
+
+$('submitBtn').addEventListener('click',()=>run(async()=>{
+  const company=$('company').value;
+  const raw=$('booths').value.trim();
+  const booths=/^-?\d+$/.test(raw)?Number(raw):raw;
+  await aisep.command('submit',{company,booths});
+  $('company').value='';
+  $('booths').value='';
+}));
+
+async function load(){
+  let caps;
+  try{ caps=await aisep.caps(); }catch(e){ setTip('读取权限失败，请刷新重试。','danger'); return; }
+  cachedCaps=caps;
+  const commands=caps.commands||[];
+  const queries=caps.queries||[];
+  const cmdById=id=>commands.find(c=>c.id===id);
+
+  $('submitSection').hidden=!cmdById('submit');
+
+  const hasMine=queries.some(q=>q.id==='myApplications');
+  const hasAll=queries.some(q=>q.id==='allApplications');
+
+  let rows=[];
+  try{
+    if(hasMine){
+      const r=await aisep.query('myApplications',{});
+      rows=r.rows||[];
+    }else if(hasAll){
+      const r=await aisep.query('allApplications',{});
+      rows=r.rows||[];
+    }
+  }catch(e){
+    setTip((REASON[e.code]||'数据加载失败，请刷新重试')+'。','danger');
+    return;
+  }
+
+  const approveCmd=cmdById('approve');
+  const rejectCmd=cmdById('reject');
+
+  list.replaceChildren();
+  if(!rows.length){
+    const li=document.createElement('li');
+    li.className='empty';
+    li.textContent='暂无申请记录';
+    list.append(li);
+    return;
+  }
+
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='application';
+    li.dataset.aisepId=String(r._id);
+
+    const main=document.createElement('div');
+    main.className='item-main';
+
+    const title=document.createElement('span');
+    title.className='item-title';
+    title.textContent=String(r.company);
+    main.append(title);
+
+    const booths=document.createElement('span');
+    booths.textContent='展位个数：'+String(r.booths);
+    main.append(booths);
+
+    const amount=document.createElement('span');
+    amount.textContent='应付金额：'+String(r.amount)+' 元';
+    main.append(amount);
+
+    const st=STATUS[r.status]||{text:String(r.status),tone:'info'};
+    const tag=document.createElement('span');
+    tag.className='tag';
+    tag.dataset.tone=st.tone;
+    tag.textContent=st.text;
+    main.append(tag);
+
+    li.append(main);
+
+    const actions=document.createElement('div');
+    actions.className='item-actions';
+
+    const canApprove=!!(approveCmd && Array.isArray(approveCmd.ids) && approveCmd.ids.includes(r._id));
+    const canReject=!!(rejectCmd && Array.isArray(rejectCmd.ids) && rejectCmd.ids.includes(r._id));
+
+    if(canApprove){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='compact';
+      b.textContent='批准';
+      b.addEventListener('click',()=>run(()=>aisep.command('approve',{applicationId:r._id})));
+      actions.append(b);
+    }
+    if(canReject){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='compact';
+      b.textContent='驳回';
+      b.addEventListener('click',()=>run(()=>aisep.command('reject',{applicationId:r._id})));
+      actions.append(b);
+    }
+
+    if(actions.childElementCount) li.append(actions);
+    list.append(li);
+  }
+}
+
+load();
+</script>
+</body>
+</html>
+```
+### 展位申请与审批的核心功能解析
+
+**展商提交**：填写企业名称和展位个数，提交后自动计算应付金额并生成待审核申请。  
+**主办方审批**：审核记录中只对待审核申请显示“批准”与“驳回”按钮。  
+**状态与数据**：每条记录展示企业、展位个数、金额和状态标签，审批操作后自动刷新列表。
+---
+
+**优化建议：** 展位数量限制和单价、满减规则目前写在页面脚本与提示文案里，如果规则有变，您可以同步调整提交时的校验和金额计算逻辑。

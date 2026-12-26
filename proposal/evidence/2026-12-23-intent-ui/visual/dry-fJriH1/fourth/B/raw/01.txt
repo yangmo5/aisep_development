@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>耗材入库</title>
+  <style>
+    body { margin: 0; }
+    main { max-width: 58rem; margin: auto; padding: 1.25rem 1rem; }
+    .entry { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+    label { display: grid; flex: 1 1 9rem; gap: 0.4rem; }
+    .records { margin-top: 1.25rem; }
+    .batch { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem; border-bottom: 1px solid var(--line); padding: 0.65rem 0; }
+    [data-aisep-field="quantity"] { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>耗材入库</h1>
+    <section class="entry" data-aisep-command="record_batch" hidden>
+      <label>材料<input name="material" data-aisep-input="material"></label>
+      <label>数量<input name="quantity" data-aisep-input="quantity" type="number" min="1" step="1"></label>
+      <label>存放区
+        <select name="area" data-aisep-input="area">
+          <option value="shelf">货架</option>
+          <option value="cabinet">柜子</option>
+        </select>
+      </label>
+      <button type="button" class="primary">登记到货</button>
+    </section>
+    <p role="status"></p>
+    <section class="records" aria-label="批次记录"></section>
+  </main>
+  <script>
+    const areaNames = { shelf: '货架', cabinet: '柜子' };
+    const form = document.querySelector('.entry');
+    const material = form.querySelector('[name=material]');
+    const quantity = form.querySelector('[name=quantity]');
+    const area = form.querySelector('[name=area]');
+    const submit = form.querySelector('button');
+    const status = document.querySelector('[role=status]');
+    const records = document.querySelector('.records');
+
+    async function refresh() {
+      const caps = await aisep.caps();
+      form.hidden = !caps.commands.some(command => command.id === 'record_batch');
+      if (!caps.queries.some(query => query.id === 'list_batches')) return;
+      const { rows } = await aisep.query('list_batches');
+      records.replaceChildren();
+      if (!rows.length) records.textContent = '暂无到货记录';
+      for (const row of rows) {
+        const record = document.createElement('article');
+        record.className = 'batch';
+        record.dataset.aisepEntity = 'Supply';
+        record.dataset.aisepId = row._id;
+        for (const [name, value] of Object.entries({ material: row.material, quantity: row.quantity, area: areaNames[row.area] })) {
+          const field = document.createElement('span');
+          field.dataset.aisepField = name;
+          field.textContent = value;
+          record.append(field);
+        }
+        records.append(record);
+      }
+    }
+
+    submit.addEventListener('click', async () => {
+      if (!material.value.trim() || !Number.isSafeInteger(quantity.valueAsNumber) || quantity.valueAsNumber < 1) {
+        status.textContent = '请填材料名称和正整数数量。';
+        return;
+      }
+      submit.disabled = true;
+      try {
+        await aisep.command('record_batch', { material: material.value.trim(), quantity: quantity.valueAsNumber, area: area.value });
+        status.textContent = '已登记该批次';
+        material.value = quantity.value = '';
+        await refresh();
+      } catch (error) {
+        status.textContent = error.code === 'ROLE' ? '当前身份无法登记' : '登记未完成，请检查后重试。';
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    refresh().catch(() => { status.textContent = '读取记录失败，请刷新页面。'; });
+  </script>
+</body>
+</html>

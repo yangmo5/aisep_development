@@ -91,7 +91,7 @@ test('delivery follows the active preview unless a revision was explicitly reque
   await showsRevision(ids.lastPreview, '预览 · V2', 12)
 
   await tab('理解与规则').click()
-  await page.getByRole('navigation', { name:'理解与规则细分视图' })
+  await page.getByRole('region', { name:'需求理解', exact:true })
     .getByRole('button', { name:'知识库', exact:true }).click()
   const knowledge = page.getByRole('region', { name:'知识库', exact:true })
   const adoptedRound = knowledge.locator('.kl-round').filter({ hasText:'已采用 · V1' })

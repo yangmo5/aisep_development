@@ -86,13 +86,14 @@ async function openRuleView(page, name, locale = 'zh') {
   const group = locale === 'zh' ? '理解与规则' : 'Understanding & rules'
   await page.getByRole('tab', { name: group, exact: true }).click()
   const panel = page.getByRole('tabpanel', { name: group, exact: true })
-  await panel.getByRole('navigation').getByRole('button', { name, exact: true }).click()
+  await panel.getByRole('navigation', { name: locale === 'zh' ? '查看其他依据' : 'Browse further evidence' })
+    .getByRole('button', { name, exact: true }).click()
   return panel.locator('.kw-view:visible')
 }
 
 test('active preview branches link through the exact contract path to the real delivery file', async (t) => {
   const { page, api } = await open(t)
-  const panel = await openRuleView(page, '规则与 DSL')
+  const panel = await openRuleView(page, '全部规则')
   await shown(panel.getByRole('button', { name: /写入条件.*500/ }))
   await shown(panel.getByText('规则推演', { exact: true }))
   await page.getByRole('button', { name: '展开工作区' }).click()
@@ -106,7 +107,7 @@ test('active preview branches link through the exact contract path to the real d
   await shot(page, '02-source-preview-1440-zh')
   await panel.getByRole('button', { name: '在代码与交付查看' }).click()
   await shown(page.getByRole('tabpanel', { name: '交付' }).getByText('contract.json', { exact: true }).first())
-  await openRuleView(page, '规则与 DSL')
+  await openRuleView(page, '全部规则')
   await panel.getByRole('combobox', { name: '查看的版本' }).selectOption('business-v2')
   await shown(panel.getByRole('button', { name: /写入条件.*200/ }))
   const currentSource = page.waitForResponse((response) => {
@@ -120,7 +121,7 @@ test('active preview branches link through the exact contract path to the real d
 
 test('changes compare business, same-version page, and blocked real observations independently', async (t) => {
   const { page } = await open(t)
-  const panel = await openRuleView(page, '变更')
+  const panel = await openRuleView(page, '变更对照')
   const versions = panel.getByRole('combobox', { name: '查看的版本' })
   await shown(panel.locator('.kr-comparison-heading').getByText('500', { exact: true }))
   await shown(panel.getByText(/通过\s+1\/1/))
@@ -152,7 +153,7 @@ test('data references and role eligibility work with keyboard navigation in the 
   const { page } = await open(t, { width: 1280, height: 800, colorScheme: 'dark' })
   await page.getByRole('button', { name: '简体中文', exact: true }).click()
   await page.getByRole('button', { name: 'English', exact: true }).click()
-  const panel = await openRuleView(page, 'Rules & DSL', 'en')
+  const panel = await openRuleView(page, 'All rules', 'en')
   const data = panel.getByRole('button', { name: 'Data', exact: true })
   await data.focus()
   await data.press('Enter')
@@ -192,7 +193,7 @@ test('missing preview files retain the preview contract and historical markers n
     await route.fulfill({ status: 404, json: { error: 'SOURCE_REVISION_UNAVAILABLE' } })
     return true
   } })
-  const panel = await openRuleView(page, '规则与 DSL')
+  const panel = await openRuleView(page, '全部规则')
   await panel.getByRole('button', { name: '契约源码' }).click()
   await shown(panel.getByText('文件不可用，显示工作版中保存的契约。'))
   await panel.getByRole('button', { name: '查看完整源码' }).click()

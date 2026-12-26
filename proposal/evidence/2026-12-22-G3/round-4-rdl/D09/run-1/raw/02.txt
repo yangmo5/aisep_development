@@ -1,0 +1,489 @@
+{
+  "actors": {
+    "e1": {
+      "roles": ["employee"]
+    },
+    "e2": {
+      "roles": ["employee"]
+    },
+    "admin": {
+      "roles": ["canteen_admin"]
+    }
+  },
+  "scenarios": [
+    {
+      "id": "booking_lifecycle",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"packageName": "标准套餐", "servings": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e2",
+          "command": "submit",
+          "input": {"packageName": "对照套餐", "servings": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "标准套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "admin",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "标准套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "admin",
+          "query": "reservations",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "packageName": "对照套餐", "servings": 2, "status": "booked", "_createdBy": "e2"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"packageName": "第二份", "servings": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "标准套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "cancel",
+          "input": {"reservationId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "标准套餐", "servings": 1, "status": "cancelled", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "admin",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "标准套餐", "servings": 1, "status": "cancelled", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "admin",
+          "query": "reservations",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "packageName": "对照套餐", "servings": 2, "status": "booked", "_createdBy": "e2"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "cancel",
+          "input": {"reservationId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "标准套餐", "servings": 1, "status": "cancelled", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"packageName": "重新预订", "servings": 2},
+          "expect": {"id": 3}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "id": 3,
+          "expect": {
+            "rows": [
+              {"_id": 3, "packageName": "重新预订", "servings": 2, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "visibility_and_other_cancel",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"packageName": "员工一套餐", "servings": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e2",
+          "command": "submit",
+          "input": {"packageName": "员工二套餐", "servings": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "员工一套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "query": "reservations",
+          "expect": {
+            "rows": [
+              {"_id": 2, "packageName": "员工二套餐", "servings": 2, "status": "booked", "_createdBy": "e2"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "员工一套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "query": "reservations",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "admin",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "员工一套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "id": 2,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e2",
+          "query": "reservations",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "packageName": "员工二套餐", "servings": 2, "status": "booked", "_createdBy": "e2"}
+            ]
+          }
+        },
+        {
+          "actor": "admin",
+          "query": "reservations",
+          "id": 2,
+          "expect": {
+            "rows": [
+              {"_id": 2, "packageName": "员工二套餐", "servings": 2, "status": "booked", "_createdBy": "e2"}
+            ]
+          }
+        },
+        {
+          "actor": "e2",
+          "command": "cancel",
+          "input": {"reservationId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "员工一套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "admin_read_only",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"packageName": "管理员查看套餐", "servings": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "admin",
+          "query": "reservations",
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "管理员查看套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "admin",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "管理员查看套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "admin",
+          "command": "cancel",
+          "input": {"reservationId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "admin",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "管理员查看套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "admin",
+          "command": "submit",
+          "input": {"packageName": "代订套餐", "servings": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "admin",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "管理员查看套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_input_validation",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"packageName": "", "servings": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"packageName": "边界餐", "servings": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"packageName": "边界餐", "servings": 3},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"packageName": "边界餐", "servings": "1"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"packageName": "边界餐"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"servings": 1},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"packageName": 123, "servings": 1},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"packageName": "边界餐", "servings": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "边界餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_input_validation",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "e1",
+          "command": "submit",
+          "input": {"packageName": "取消校验套餐", "servings": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "cancel",
+          "input": {"reservationId": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "取消校验套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "cancel",
+          "input": {},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "取消校验套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "cancel",
+          "input": {"reservationId": "1"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "取消校验套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": "e1",
+          "command": "cancel",
+          "input": {"reservationId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "e1",
+          "query": "reservations",
+          "id": 1,
+          "expect": {
+            "rows": [
+              {"_id": 1, "packageName": "取消校验套餐", "servings": 1, "status": "booked", "_createdBy": "e1"}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -103,6 +103,7 @@ export function compileContract(contract) {
   const { entities, roles, sources, commands, queries, invariants, scenarios, gaps } = contract;
   const base = { entities, roles };
   for (const [name, items] of Object.entries({ entities, sources, commands, queries, invariants, scenarios })) unique(items, name);
+  requireAt(new Set(roles.map(id => id.toLowerCase())).size === roles.length, 'roles');
   const entity = (id, path) => {
     const match = entities.find(e => e.id === id);
     requireAt(match, path);
@@ -190,7 +191,8 @@ export function compileContract(contract) {
     // An insert patch has no static effects. A single modified entity still
     // gives its postcondition a concrete row type without changing the schema.
     const written = [...new Set(c.modifies.map(key => key.split('.')[0]))];
-    const after = { ...scope, row: target?.entity ?? effects?.at(-1).entity ?? (written.length === 1 ? written[0] : undefined) };
+    const deleted = target && effects?.some(effect => effect.op === 'delete' && effect.entity === target.entity);
+    const after = { ...scope, row: deleted ? undefined : (target?.entity ?? effects?.at(-1).entity ?? (written.length === 1 ? written[0] : undefined)) };
     const ensures = c.ensures.map((ast, i) => expression(ast, after, `${id}.ensures[${i}]`, 'boolean').read);
     return { ...c, effects, guard, ensures, ...inputBounds(c) };
   }

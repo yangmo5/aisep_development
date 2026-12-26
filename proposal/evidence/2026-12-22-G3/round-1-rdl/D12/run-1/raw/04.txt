@@ -1,0 +1,783 @@
+{
+  "scenarios": [
+    {
+      "id": "submitSuccessAutoCompute",
+      "sources": ["s1", "s5"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submit",
+          "input": {"projectName": "Thermal cycling", "hours": 4},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Thermal cycling",
+                "hours": 4,
+                "fee": 600,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submitMaxHoursBoundary",
+      "sources": ["s1", "s5"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submit",
+          "input": {"projectName": "Maximum load", "hours": 10},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Maximum load",
+                "hours": 10,
+                "fee": 1500,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submitMinHoursBoundary",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submit",
+          "input": {"projectName": "Minimum load", "hours": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Minimum load",
+                "hours": 1,
+                "fee": 150,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submitInvalidHourBoundaries",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submit",
+          "input": {"projectName": "Below minimum", "hours": 0},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submit",
+          "input": {"projectName": "Above maximum", "hours": 11},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "submitEmptyProjectName",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submit",
+          "input": {"projectName": "", "hours": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "adminCannotSubmit",
+      "sources": ["s1", "s5"],
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "submit",
+          "input": {"projectName": "Admin trial", "hours": 2},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "researcherCannotReview",
+      "sources": ["s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "Pending test",
+            "hours": 2,
+            "fee": 300,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "approve",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "r2", "roles": ["researcher"]},
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Pending test",
+                "hours": 2,
+                "fee": 300,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Pending test",
+                "hours": 2,
+                "fee": 300,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "researcherCannotListAll",
+      "sources": ["s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "Private record",
+            "hours": 2,
+            "fee": 300,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "r2", "roles": ["researcher"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "allApplications"}
+        }
+      ]
+    },
+    {
+      "id": "visibilityOwnerOtherAdmin",
+      "sources": ["s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "Shared visibility test",
+            "hours": 3,
+            "fee": 450,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Shared visibility test",
+                "hours": 3,
+                "fee": 450,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r2", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Shared visibility test",
+                "hours": 3,
+                "fee": 450,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approveAtBudgetCap",
+      "sources": ["s1", "s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "Exact budget cap",
+            "hours": 8,
+            "fee": 1200,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Exact budget cap",
+                "hours": 8,
+                "fee": 1200,
+                "status": "approved",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Exact budget cap",
+                "hours": 8,
+                "fee": 1200,
+                "status": "approved",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Exact budget cap",
+                "hours": 8,
+                "fee": 1200,
+                "status": "approved",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approveOverBudgetSingle",
+      "sources": ["s1", "s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "Over budget",
+            "hours": 9,
+            "fee": 1350,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Over budget",
+                "hours": 9,
+                "fee": 1350,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Over budget",
+                "hours": 9,
+                "fee": 1350,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approveCumulativeBudgetDenied",
+      "sources": ["s1", "s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 2,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "Existing approved",
+            "hours": 6,
+            "fee": 900,
+            "status": "approved",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "New pending",
+            "hours": 3,
+            "fee": 450,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 2, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Existing approved",
+                "hours": 6,
+                "fee": 900,
+                "status": "approved",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              },
+              {
+                "_id": 2,
+                "projectName": "New pending",
+                "hours": 3,
+                "fee": 450,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approveRespectsPerApplicantBudget",
+      "sources": ["s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 2,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r2",
+            "projectName": "Other applicant approved",
+            "hours": 8,
+            "fee": 1200,
+            "status": "approved",
+            "applicant": {"id": "r2", "roles": ["researcher"]}
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "Own pending",
+            "hours": 2,
+            "fee": 300,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 2, "applicantId": "r1"},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Other applicant approved",
+                "hours": 8,
+                "fee": 1200,
+                "status": "approved",
+                "applicant": {"id": "r2", "roles": ["researcher"]}
+              },
+              {
+                "_id": 2,
+                "projectName": "Own pending",
+                "hours": 2,
+                "fee": 300,
+                "status": "approved",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "projectName": "Own pending",
+                "hours": 2,
+                "fee": 300,
+                "status": "approved",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approveMissingTarget",
+      "sources": ["s4", "s5"],
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 99, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "rejectSuccessAndNoReprocess",
+      "sources": ["s1", "s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "Reject flow",
+            "hours": 5,
+            "fee": 750,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Reject flow",
+                "hours": 5,
+                "fee": 750,
+                "status": "rejected",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Reject flow",
+                "hours": 5,
+                "fee": 750,
+                "status": "rejected",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Reject flow",
+                "hours": 5,
+                "fee": 750,
+                "status": "rejected",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rejectIgnoresBudgetCap",
+      "sources": ["s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "Over budget but rejected",
+            "hours": 10,
+            "fee": 1500,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Over budget but rejected",
+                "hours": 10,
+                "fee": 1500,
+                "status": "rejected",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "Over budget but rejected",
+                "hours": 10,
+                "fee": 1500,
+                "status": "rejected",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

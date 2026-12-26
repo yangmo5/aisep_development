@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>音乐教室预约</title>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">音乐教室预约</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm">
+    <h2>提交预约</h2>
+    <div class="row">
+      <label for="date">使用日期</label>
+      <input id="date" name="date" placeholder="YYYY-MM-DD">
+      <label for="start">开始整点</label>
+      <input id="start" name="start" type="number" inputmode="numeric">
+      <label for="end">结束整点</label>
+      <input id="end" name="end" type="number" inputmode="numeric">
+      <button type="button" class="primary" id="bookBtn">预约</button>
+    </div>
+  </section>
+
+  <p role="status" id="tip"></p>
+
+  <h2>排期记录</h2>
+  <ul class="list" id="list"></ul>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const dateEl = $('date');
+const startEl = $('start');
+const endEl = $('end');
+const bookBtn = $('bookBtn');
+const tip = $('tip');
+const list = $('list');
+
+const statusText = s => s === 'booked' ? '已预约' : s === 'cancelled' ? '已取消' : String(s ?? '');
+
+function intVal(el) {
+  const v = el.value.trim();
+  if (v === '') return '';
+  const n = Number(v);
+  return Number.isFinite(n) ? n : v;
+}
+
+async function run(action) {
+  try {
+    await action();
+    tip.textContent = '已完成';
+  } catch (e) {
+    const rule = '不满足业务规则，请核对预约条件';
+    const reason = {
+      ROLE: '无权限，请切换身份',
+      GUARD: rule,
+      INVARIANT: rule,
+      ENSURES: rule,
+      TYPE: '输入有误，请修改',
+      TARGET: '目标不可见或不存在，请刷新'
+    };
+    tip.textContent = (reason[e.code] || '操作失败，请重试') + '。已保留输入';
+    return;
+  }
+  await load();
+}
+
+bookBtn.addEventListener('click', () => run(async () => {
+  await aisep.command('book', {
+    date: dateEl.value.trim(),
+    start: intVal(startEl),
+    end: intVal(endEl)
+  });
+  dateEl.value = '';
+  startEl.value = '';
+  endEl.value = '';
+}));
+
+async function load() {
+  const caps = await aisep.caps();
+  const commands = caps.commands || [];
+  const queries = caps.queries || [];
+
+  bookBtn.disabled = !commands.some(c => c.id === 'book');
+
+  let rows = [];
+  if (queries.some(q => q.id === 'schedule')) {
+    const res = await aisep.query('schedule', {});
+    rows = res.rows || [];
+  }
+
+  list.replaceChildren();
+
+  if (!rows.length) {
+    const empty = document.createElement('li');
+    empty.className = 'empty';
+    empty.textContent = '暂无排期记录';
+    list.append(empty);
+    return;
+  }
+
+  const cancelCmd = commands.find(c => c.id === 'cancel');
+
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'reservation';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('div');
+    title.className = 'item-title';
+    title.textContent = `${r.date} ${r.start}–${r.end} 时`;
+
+    const meta = document.createElement('div');
+    meta.textContent = `学员：${r.student}`;
+
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = statusText(r.status);
+
+    main.append(title, meta, tag);
+    li.append(main);
+
+    if (cancelCmd?.ids?.includes(r._id)) {
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = '取消预约';
+      btn.addEventListener('click', () => run(() =>
+        aisep.command('cancel', { reservationId: r._id })
+      ));
+      actions.append(btn);
+      li.append(actions);
+    }
+
+    list.append(li);
+  }
+}
+
+load().catch(e => {
+  tip.textContent = (e?.code ? `加载失败（${e.code}），请刷新重试` : '加载失败，请刷新重试');
+});
+</script>
+</body>
+</html>

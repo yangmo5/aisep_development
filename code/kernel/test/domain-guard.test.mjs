@@ -11,14 +11,33 @@ const domain = /留言|公告|班级|老师|学生|维修|报修|工单|报名|b
 // Detect literal paths and adjacent components in join/resolve calls, including Windows paths.
 const fixturePath = /\btest(?:[\\/]+|['"`]\s*,\s*['"`])fixtures\b/iu;
 
-test('gen and export cannot reference the hand-written test fixtures', () => {
+test('gen, export, runtime and client cannot reference the hand-written test fixtures', () => {
   const violations = [];
-  for (const dir of ['gen','export']) for (const entry of readdirSync(join(root, dir), { recursive: true, withFileTypes: true })) {
+  for (const dir of ['gen', 'export', 'runtime', 'client', 'dsl', 'render']) for (const entry of readdirSync(join(root, dir), { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const path = join(entry.parentPath, entry.name);
     const source = readFileSync(path, 'utf8');
     const match = fixturePath.exec(source);
     if (match) violations.push(`${relative(root, path)}:${source.slice(0, match.index).split('\n').length} test/fixtures`);
+  }
+  assert.deepEqual(violations, []);
+});
+
+test('runtime and export use only Node built-ins and relative kernel imports', () => {
+  const violations = [];
+  const importSpec = /(?:^|\n)\s*import\s+(?:[^'"]+\s+from\s+)?['"]([^'"]+)['"]/gu;
+  for (const dir of ['runtime', 'export', 'dsl', 'render']) {
+    for (const entry of readdirSync(join(root, dir), { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.mjs')) continue;
+      const path = join(entry.parentPath, entry.name);
+      const source = readFileSync(path, 'utf8');
+      for (const match of source.matchAll(importSpec)) {
+        const spec = match[1];
+        if (spec.startsWith('node:')) continue;
+        if (spec.startsWith('./') || ((dir === 'export' || dir === 'dsl' || dir === 'render') && (spec.startsWith('../runtime/') || spec.startsWith('../client/') || spec.startsWith('../dsl/') || spec.startsWith('../render/') || spec.startsWith('../ui/') || spec.startsWith('../app/')))) continue;
+        violations.push(`${relative(root, path)} -> ${spec}`);
+      }
+    }
   }
   assert.deepEqual(violations, []);
 });
@@ -59,7 +78,7 @@ test('development topics are forbidden in product code and every top-level ladde
 
 test('runtime, gen, client and export contain no fixture vocabulary', () => {
   const violations = [];
-  for (const dir of ['runtime', 'gen', 'client', 'export']) {
+  for (const dir of ['runtime', 'gen', 'client', 'export', 'dsl', 'render']) {
     for (const entry of readdirSync(join(root, dir), { recursive: true, withFileTypes: true })) {
       if (!entry.isFile()) continue;
       const path = join(entry.parentPath, entry.name);

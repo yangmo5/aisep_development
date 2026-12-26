@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>健身训练日记</title>
+<style>
+  #total{margin:0;font-weight:600}
+  .item-main{display:flex;gap:1rem;align-items:baseline;flex-wrap:wrap}
+  .item-actions{display:flex;gap:.5rem;align-items:center}
+  label{min-width:5em}
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">健身训练日记</h1></header>
+<main class="stack">
+  <section class="stack-sm" data-aisep-command="logSession">
+    <h2>登记训练</h2>
+    <div class="row">
+      <label for="action">训练动作</label>
+      <input id="action" name="action" data-aisep-input="action" type="text" autocomplete="off">
+    </div>
+    <div class="row">
+      <label for="calories">消耗千卡</label>
+      <input id="calories" name="calories" data-aisep-input="calories" type="text" inputmode="numeric" autocomplete="off">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="logBtn">登记训练</button>
+    </div>
+  </section>
+
+  <p class="notice" role="status" id="tip" data-tone="info"></p>
+
+  <section class="stack-sm">
+    <h2>我的训练记录</h2>
+    <p id="total"></p>
+    <ul class="list" id="list"></ul>
+    <p class="empty" id="empty" hidden>暂无训练记录</p>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const action=$('action'),calories=$('calories'),tip=$('tip'),list=$('list'),logBtn=$('logBtn'),total=$('total'),empty=$('empty');
+const statusText={normal:'正常',cancelled:'已撤销'};
+const reasons={ROLE:'无权限，请切换身份',GUARD:'不满足业务规则，请核对条件',INVARIANT:'不满足业务规则，请核对条件',ENSURES:'不满足业务规则，请核对条件',TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'};
+function say(msg,tone){tip.textContent=msg;tip.dataset.tone=tone}
+async function run(fn){
+  try{await fn()}
+  catch(e){
+    say((reasons[e.code]||'操作失败，请重试')+'。已保留输入，可修改后重试或刷新页面。','danger');
+    await load();
+    return;
+  }
+  say('已完成','ok');
+  await load();
+}
+logBtn.addEventListener('click',()=>run(async()=>{
+  const raw=calories.value.trim();
+  const val=raw===''?null:(/^-?\d+$/.test(raw)?Number(raw):raw);
+  await aisep.command('logSession',{action:action.value,calories:val});
+  action.value='';
+  calories.value='';
+}));
+async function load(){
+  let caps={commands:[],queries:[]},rows=[];
+  try{
+    caps=await aisep.caps();
+    const cmds=caps.commands||[],qs=caps.queries||[];
+    logBtn.disabled=!cmds.some(c=>c.id==='logSession');
+    if(qs.some(q=>q.id==='mySessions')){
+      const res=await aisep.query('mySessions',{});
+      rows=res.rows||[];
+    }
+    list.dataset.ready='1';
+    rowCmds=cmds;
+    render(rows,cmds);
+  }catch(e){
+    say((reasons[e.code]||'加载失败')+'。请刷新页面重试。','danger');
+  }
+}
+let rowCmds=[];
+function render(rows,cmds){
+  list.replaceChildren();
+  let sum=0;
+  const cancelCmd=cmds.find(c=>c.id==='cancelSession');
+  for(const r of rows){
+    sum+=Number(r.calories)||0;
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='session';
+    li.dataset.aisepId=String(r._id);
+    const main=document.createElement('div');main.className='item-main';
+    const title=document.createElement('span');title.className='item-title';title.textContent=r.action;
+    const kcal=document.createElement('span');kcal.textContent=r.calories+' 千卡';
+    const tag=document.createElement('span');tag.className='tag';tag.textContent=statusText[r.status]||r.status;
+    main.append(title,kcal,tag);
+    li.append(main);
+    if(cancelCmd&&Array.isArray(cancelCmd.ids)&&cancelCmd.ids.includes(r._id)){
+      const actions=document.createElement('div');actions.className='item-actions';
+      actions.dataset.aisepCommand='cancelSession';
+      const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='撤销训练';
+      b.addEventListener('click',()=>run(()=>aisep.command('cancelSession',{sessionId:r._id})));
+      actions.append(b);li.append(actions);
+    }
+    list.append(li);
+  }
+  empty.hidden=rows.length>0;
+  total.textContent='共 '+rows.length+' 条记录 · 合计消耗 '+sum+' 千卡';
+}
+load();
+</script>
+</body>
+</html>

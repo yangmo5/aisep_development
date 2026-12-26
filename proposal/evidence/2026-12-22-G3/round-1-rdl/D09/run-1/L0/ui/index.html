@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>晚餐预订登记</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">晚餐预订登记</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<label for="mealName">套餐名称</label>
+<div class="row">
+<input id="mealName" name="mealName">
+<label for="portions">份数</label>
+<input id="portions" name="portions" type="number" min="1" max="2" value="1">
+<button type="button" class="primary" id="reserve">提交预订</button>
+</div>
+</section>
+<p role="status" id="tip"></p>
+<h2>预订记录</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>暂无预订记录</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),meal=$('mealName'),portions=$('portions'),tip=$('tip'),list=$('list')
+let canReserve=false
+async function run(action){
+ try{await action();tip.textContent='已完成';meal.value='';portions.value='1'}catch(e){
+  const rule='不满足业务规则，请核对条件',reason={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'}
+  tip.textContent=(reason[e.code]||'操作失败，请重试')+'。已保留输入';return
+ }
+ load()
+}
+$('reserve').addEventListener('click',()=>run(async()=>{
+ const p=portions.value===''?null:Number(portions.value)
+ await aisep.command('reserve',{mealName:meal.value,portions:p})
+}))
+async function load(){
+ const caps=await aisep.caps(),commands=caps.commands||[]
+ canReserve=commands.some(c=>c.id==='reserve')
+ $('reserve').disabled=!canReserve
+ const {rows}=await aisep.query('reservations',{})
+ const cancelCmd=commands.find(c=>c.id==='cancel')
+ const ids=cancelCmd&&Array.isArray(cancelCmd.ids)?cancelCmd.ids:[]
+ list.replaceChildren()
+ for(const r of rows){
+  const li=document.createElement('li');li.dataset.aisepEntity='reservation';li.dataset.aisepId=String(r._id)
+  const main=document.createElement('div');main.className='item-main'
+  const title=document.createElement('span');title.className='item-title'
+  title.textContent=r.mealName+' · '+r.portions+'份'
+  const tag=document.createElement('span');tag.className='tag'
+  tag.textContent=r.status==='reserved'?'已预订':'已取消'
+  main.append(title,tag)
+  const actions=document.createElement('div');actions.className='item-actions'
+  if(cancelCmd&&ids.includes(r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='取消预订'
+   b.addEventListener('click',()=>run(()=>aisep.command('cancel',{reservationId:r._id})))
+   actions.append(b)
+  }
+  li.append(main,actions)
+  list.append(li)
+ }
+ $('empty').hidden=rows.length>0
+}
+load()
+</script>
+</body>
+</html>

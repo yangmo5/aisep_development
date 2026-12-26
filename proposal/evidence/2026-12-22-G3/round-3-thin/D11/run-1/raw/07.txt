@@ -1,0 +1,350 @@
+{
+  "actors": {
+    "e1": {"roles": ["exhibitor"]},
+    "e2": {"roles": ["exhibitor"]},
+    "o1": {"roles": ["organizer"]}
+  },
+  "scenarios": [
+    {
+      "id": "submit_one_booth",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "甲企业", "boothCount": 1}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "mine", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 1, "amount": 3000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "submit_two_booths_no_discount",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "乙企业", "boothCount": 2}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "mine", "expect": {"rows": [{"_id": 1, "companyName": "乙企业", "boothCount": 2, "amount": 6000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "submit_three_new_discount",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "丙企业", "boothCount": 3}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "mine", "expect": {"rows": [{"_id": 1, "companyName": "丙企业", "boothCount": 3, "amount": 7500, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "submit_five_booths_max",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "丁企业", "boothCount": 5}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "mine", "expect": {"rows": [{"_id": 1, "companyName": "丁企业", "boothCount": 5, "amount": 13500, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "empty_company_rejected",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "", "boothCount": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "booth_count_zero_type",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "戊企业", "boothCount": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "booth_count_six_type",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "己企业", "boothCount": 6}, "expect": {"reject": "TYPE"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "booth_count_non_integer_type",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "庚企业", "boothCount": "2"}, "expect": {"reject": "TYPE"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "missing_company_name_type",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"boothCount": 1}, "expect": {"reject": "TYPE"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "organizer_cannot_submit",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "o1", "command": "submit", "input": {"companyName": "主办方企业", "boothCount": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "query_role_denials",
+      "sources": ["s1"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "甲企业", "boothCount": 1, "amount": 3000, "status": "pending"}
+        ]
+      },
+      "steps": [
+        {"actor": "e1", "query": "all", "expect": {"reject": "ROLE"}},
+        {"actor": "o1", "query": "mine", "expect": {"reject": "ROLE"}},
+        {"actor": "e1", "query": "mine", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 1, "amount": 3000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "exhibitor_visibility_isolation",
+      "sources": ["s1"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "甲企业", "boothCount": 1, "amount": 3000, "status": "pending"},
+          {"_id": 2, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e2", "companyName": "乙企业", "boothCount": 2, "amount": 6000, "status": "pending"}
+        ]
+      },
+      "steps": [
+        {"actor": "e1", "query": "mine", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "e2", "query": "mine", "expect": {"rows": [{"_id": 2, "companyName": "乙企业", "boothCount": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 1, "amount": 3000, "status": "pending"}, {"_id": 2, "companyName": "乙企业", "boothCount": 2, "amount": 6000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "organizer_approves_pending",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "甲企业", "boothCount": 3}, "expect": {"id": 1}},
+        {"actor": "o1", "command": "approve", "input": {"applicationId": 1}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "mine", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 3, "amount": 7500, "status": "approved"}]}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 3, "amount": 7500, "status": "approved"}]}}
+      ]
+    },
+    {
+      "id": "organizer_rejects_pending",
+      "sources": ["s1", "s2"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "乙企业", "boothCount": 2}, "expect": {"id": 1}},
+        {"actor": "o1", "command": "reject", "input": {"applicationId": 1}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "mine", "expect": {"rows": [{"_id": 1, "companyName": "乙企业", "boothCount": 2, "amount": 6000, "status": "rejected"}]}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "乙企业", "boothCount": 2, "amount": 6000, "status": "rejected"}]}}
+      ]
+    },
+    {
+      "id": "approved_cannot_approve_again",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "历史企业", "boothCount": 3, "amount": 8000, "status": "approved"}
+        ]
+      },
+      "steps": [
+        {"actor": "o1", "command": "approve", "input": {"applicationId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "历史企业", "boothCount": 3, "amount": 8000, "status": "approved"}]}}
+      ]
+    },
+    {
+      "id": "approved_cannot_reject",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "历史企业", "boothCount": 3, "amount": 8000, "status": "approved"}
+        ]
+      },
+      "steps": [
+        {"actor": "o1", "command": "reject", "input": {"applicationId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "历史企业", "boothCount": 3, "amount": 8000, "status": "approved"}]}}
+      ]
+    },
+    {
+      "id": "rejected_cannot_approve",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "历史企业", "boothCount": 3, "amount": 8000, "status": "rejected"}
+        ]
+      },
+      "steps": [
+        {"actor": "o1", "command": "approve", "input": {"applicationId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "历史企业", "boothCount": 3, "amount": 8000, "status": "rejected"}]}}
+      ]
+    },
+    {
+      "id": "rejected_cannot_reject_again",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "历史企业", "boothCount": 3, "amount": 8000, "status": "rejected"}
+        ]
+      },
+      "steps": [
+        {"actor": "o1", "command": "reject", "input": {"applicationId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "历史企业", "boothCount": 3, "amount": 8000, "status": "rejected"}]}}
+      ]
+    },
+    {
+      "id": "exhibitors_cannot_approve_or_reject",
+      "sources": ["s1"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "甲企业", "boothCount": 2, "amount": 6000, "status": "pending"}
+        ]
+      },
+      "steps": [
+        {"actor": "e1", "command": "approve", "input": {"applicationId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "e2", "command": "reject", "input": {"applicationId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 2, "amount": 6000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "missing_target_for_approval_actions",
+      "sources": ["s1"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "甲企业", "boothCount": 2, "amount": 6000, "status": "pending"}
+        ]
+      },
+      "steps": [
+        {"actor": "o1", "command": "approve", "input": {"applicationId": 2}, "expect": {"reject": "TARGET"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "o1", "command": "reject", "input": {"applicationId": 2}, "expect": {"reject": "TARGET"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 2, "amount": 6000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "invalid_approval_input_type",
+      "sources": ["s1"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "甲企业", "boothCount": 2, "amount": 6000, "status": "pending"}
+        ]
+      },
+      "steps": [
+        {"actor": "o1", "command": "approve", "input": {"applicationId": "1"}, "expect": {"reject": "TYPE"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "o1", "command": "reject", "input": {}, "expect": {"reject": "TYPE"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "甲企业", "boothCount": 2, "amount": 6000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "capacity_exact_fourteen_accepted",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e2", "companyName": "历史甲", "boothCount": 5, "amount": 14000, "status": "approved"},
+          {"_id": 2, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "历史乙", "boothCount": 5, "amount": 14000, "status": "pending"},
+          {"_id": 3, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e2", "companyName": "历史丙", "boothCount": 3, "amount": 8000, "status": "pending"}
+        ]
+      },
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "新申请", "boothCount": 1}, "expect": {"id": 4}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [
+          {"_id": 1, "companyName": "历史甲", "boothCount": 5, "amount": 14000, "status": "approved"},
+          {"_id": 2, "companyName": "历史乙", "boothCount": 5, "amount": 14000, "status": "pending"},
+          {"_id": 3, "companyName": "历史丙", "boothCount": 3, "amount": 8000, "status": "pending"},
+          {"_id": 4, "companyName": "新申请", "boothCount": 1, "amount": 3000, "status": "pending"}
+        ]}}
+      ]
+    },
+    {
+      "id": "capacity_over_fourteen_rejected",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e2", "companyName": "历史甲", "boothCount": 5, "amount": 14000, "status": "approved"},
+          {"_id": 2, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "历史乙", "boothCount": 5, "amount": 14000, "status": "pending"},
+          {"_id": 3, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e2", "companyName": "历史丙", "boothCount": 4, "amount": 11000, "status": "pending"}
+        ]
+      },
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "超限申请", "boothCount": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [
+          {"_id": 1, "companyName": "历史甲", "boothCount": 5, "amount": 14000, "status": "approved"},
+          {"_id": 2, "companyName": "历史乙", "boothCount": 5, "amount": 14000, "status": "pending"},
+          {"_id": 3, "companyName": "历史丙", "boothCount": 4, "amount": 11000, "status": "pending"}
+        ]}}
+      ]
+    },
+    {
+      "id": "rejected_application_excluded_from_capacity",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e2", "companyName": "历史甲", "boothCount": 5, "amount": 14000, "status": "approved"},
+          {"_id": 2, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "历史乙", "boothCount": 4, "amount": 11000, "status": "pending"},
+          {"_id": 3, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e2", "companyName": "历史丙", "boothCount": 5, "amount": 14000, "status": "rejected"}
+        ]
+      },
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "新增申请", "boothCount": 5}, "expect": {"id": 4}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [
+          {"_id": 1, "companyName": "历史甲", "boothCount": 5, "amount": 14000, "status": "approved"},
+          {"_id": 2, "companyName": "历史乙", "boothCount": 4, "amount": 11000, "status": "pending"},
+          {"_id": 3, "companyName": "历史丙", "boothCount": 5, "amount": 14000, "status": "rejected"},
+          {"_id": 4, "companyName": "新增申请", "boothCount": 5, "amount": 13500, "status": "pending"}
+        ]}}
+      ]
+    },
+    {
+      "id": "rejection_immediately_releases_capacity",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e2", "companyName": "历史甲", "boothCount": 5, "amount": 14000, "status": "approved"},
+          {"_id": 2, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "历史乙", "boothCount": 5, "amount": 14000, "status": "pending"},
+          {"_id": 3, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e2", "companyName": "历史丙", "boothCount": 4, "amount": 11000, "status": "pending"}
+        ]
+      },
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"companyName": "初试申请", "boothCount": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [
+          {"_id": 1, "companyName": "历史甲", "boothCount": 5, "amount": 14000, "status": "approved"},
+          {"_id": 2, "companyName": "历史乙", "boothCount": 5, "amount": 14000, "status": "pending"},
+          {"_id": 3, "companyName": "历史丙", "boothCount": 4, "amount": 11000, "status": "pending"}
+        ]}},
+        {"actor": "o1", "command": "reject", "input": {"applicationId": 2}, "expect": {"id": 2}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [
+          {"_id": 1, "companyName": "历史甲", "boothCount": 5, "amount": 14000, "status": "approved"},
+          {"_id": 2, "companyName": "历史乙", "boothCount": 5, "amount": 14000, "status": "rejected"},
+          {"_id": 3, "companyName": "历史丙", "boothCount": 4, "amount": 11000, "status": "pending"}
+        ]}},
+        {"actor": "e1", "command": "submit", "input": {"companyName": "释放后申请", "boothCount": 5}, "expect": {"id": 4}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [
+          {"_id": 1, "companyName": "历史甲", "boothCount": 5, "amount": 14000, "status": "approved"},
+          {"_id": 2, "companyName": "历史乙", "boothCount": 5, "amount": 14000, "status": "rejected"},
+          {"_id": 3, "companyName": "历史丙", "boothCount": 4, "amount": 11000, "status": "pending"},
+          {"_id": 4, "companyName": "释放后申请", "boothCount": 5, "amount": 13500, "status": "pending"}
+        ]}}
+      ]
+    },
+    {
+      "id": "old_application_amount_not_recalculated",
+      "sources": ["s1", "s2"],
+      "initial": {
+        "application": [
+          {"_id": 1, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1", "companyName": "历史企业", "boothCount": 3, "amount": 8000, "status": "pending"}
+        ]
+      },
+      "steps": [
+        {"actor": "o1", "query": "all", "expect": {"rows": [{"_id": 1, "companyName": "历史企业", "boothCount": 3, "amount": 8000, "status": "pending"}]}},
+        {"actor": "e2", "command": "submit", "input": {"companyName": "新规企业", "boothCount": 3}, "expect": {"id": 2}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [
+          {"_id": 1, "companyName": "历史企业", "boothCount": 3, "amount": 8000, "status": "pending"},
+          {"_id": 2, "companyName": "新规企业", "boothCount": 3, "amount": 7500, "status": "pending"}
+        ]}},
+        {"actor": "o1", "command": "approve", "input": {"applicationId": 1}, "expect": {"id": 1}},
+        {"actor": "o1", "query": "all", "expect": {"rows": [
+          {"_id": 1, "companyName": "历史企业", "boothCount": 3, "amount": 8000, "status": "approved"},
+          {"_id": 2, "companyName": "新规企业", "boothCount": 3, "amount": 7500, "status": "pending"}
+        ]}}
+      ]
+    }
+  ]
+}

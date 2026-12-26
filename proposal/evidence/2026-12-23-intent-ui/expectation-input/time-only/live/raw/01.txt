@@ -1,0 +1,365 @@
+{
+  "actors": {
+    "a": {"roles": ["lab_member"]},
+    "b": {"roles": ["lab_member"]}
+  },
+  "scenarios": [
+    {
+      "id": "instrument_list",
+      "sources": ["s1"],
+      "actor": "a",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "光学显微镜"},
+          "expect": {"id": 1}
+        },
+        {
+          "command": "registerInstrument",
+          "input": {"name": "台式离心机"},
+          "expect": {"id": 2}
+        },
+        {
+          "query": "listInstruments",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "光学显微镜"},
+              {"_id": 2, "name": "台式离心机"}
+            ]
+          }
+        },
+        {
+          "actor": "b",
+          "query": "listInstruments",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "光学显微镜"},
+              {"_id": 2, "name": "台式离心机"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "basic_booking",
+      "sources": ["s1"],
+      "actor": "a",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "光学显微镜"},
+          "expect": {"id": 1}
+        },
+        {
+          "query": "instrumentBookings",
+          "input": {"instrument": 1},
+          "expect": {"rows": []}
+        },
+        {
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T09:00:00Z", "endTime": "2026-01-01T10:00:00Z"},
+          "expect": {"id": 1}
+        },
+        {
+          "query": "instrumentBookings",
+          "input": {"instrument": 1},
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "startTime": "2026-01-01T09:00:00Z",
+                "endTime": "2026-01-01T10:00:00Z",
+                "booker": "a"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "adjacent_allowed",
+      "sources": ["s1", "s2", "s3"],
+      "actor": "a",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "示波器"},
+          "expect": {"id": 1}
+        },
+        {
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T10:00:00Z", "endTime": "2026-01-01T11:00:00Z"},
+          "expect": {"id": 1}
+        },
+        {
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T11:00:00Z", "endTime": "2026-01-01T12:00:00Z"},
+          "expect": {"id": 2}
+        },
+        {
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T09:00:00Z", "endTime": "2026-01-01T10:00:00Z"},
+          "expect": {"id": 3}
+        },
+        {
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T12:01:00Z", "endTime": "2026-01-01T13:00:00Z"},
+          "expect": {"id": 4}
+        },
+        {
+          "query": "instrumentBookings",
+          "input": {"instrument": 1},
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "startTime": "2026-01-01T10:00:00Z",
+                "endTime": "2026-01-01T11:00:00Z",
+                "booker": "a"
+              },
+              {
+                "_id": 2,
+                "instrument": 1,
+                "startTime": "2026-01-01T11:00:00Z",
+                "endTime": "2026-01-01T12:00:00Z",
+                "booker": "a"
+              },
+              {
+                "_id": 3,
+                "instrument": 1,
+                "startTime": "2026-01-01T09:00:00Z",
+                "endTime": "2026-01-01T10:00:00Z",
+                "booker": "a"
+              },
+              {
+                "_id": 4,
+                "instrument": 1,
+                "startTime": "2026-01-01T12:01:00Z",
+                "endTime": "2026-01-01T13:00:00Z",
+                "booker": "a"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "overlap_rejected",
+      "sources": ["s1", "s2", "s3"],
+      "actor": "a",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "光谱仪"},
+          "expect": {"id": 1}
+        },
+        {
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T10:00:00Z", "endTime": "2026-01-01T11:00:00Z"},
+          "expect": {"id": 1}
+        },
+        {
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T10:30:00Z", "endTime": "2026-01-01T11:30:00Z"},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "query": "instrumentBookings",
+          "input": {"instrument": 1},
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "startTime": "2026-01-01T10:00:00Z",
+                "endTime": "2026-01-01T11:00:00Z",
+                "booker": "a"
+              }
+            ]
+          }
+        },
+        {
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T10:00:00Z", "endTime": "2026-01-01T11:00:00Z"},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "query": "instrumentBookings",
+          "input": {"instrument": 1},
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "startTime": "2026-01-01T10:00:00Z",
+                "endTime": "2026-01-01T11:00:00Z",
+                "booker": "a"
+              }
+            ]
+          }
+        },
+        {
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T10:15:00Z", "endTime": "2026-01-01T10:45:00Z"},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "query": "instrumentBookings",
+          "input": {"instrument": 1},
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "startTime": "2026-01-01T10:00:00Z",
+                "endTime": "2026-01-01T11:00:00Z",
+                "booker": "a"
+              }
+            ]
+          }
+        },
+        {
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T10:59:00Z", "endTime": "2026-01-01T12:00:00Z"},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "query": "instrumentBookings",
+          "input": {"instrument": 1},
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "startTime": "2026-01-01T10:00:00Z",
+                "endTime": "2026-01-01T11:00:00Z",
+                "booker": "a"
+              }
+            ]
+          }
+        },
+        {
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T09:30:00Z", "endTime": "2026-01-01T10:01:00Z"},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "query": "instrumentBookings",
+          "input": {"instrument": 1},
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "startTime": "2026-01-01T10:00:00Z",
+                "endTime": "2026-01-01T11:00:00Z",
+                "booker": "a"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "different_instruments",
+      "sources": ["s1"],
+      "actor": "a",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "离心机"},
+          "expect": {"id": 1}
+        },
+        {
+          "command": "registerInstrument",
+          "input": {"name": "显微镜"},
+          "expect": {"id": 2}
+        },
+        {
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T14:00:00Z", "endTime": "2026-01-01T15:00:00Z"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "b",
+          "command": "bookInstrument",
+          "input": {"instrument": 2, "startTime": "2026-01-01T14:00:00Z", "endTime": "2026-01-01T15:00:00Z"},
+          "expect": {"id": 2}
+        },
+        {
+          "query": "instrumentBookings",
+          "input": {"instrument": 1},
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "startTime": "2026-01-01T14:00:00Z",
+                "endTime": "2026-01-01T15:00:00Z",
+                "booker": "a"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "b",
+          "query": "instrumentBookings",
+          "input": {"instrument": 2},
+          "expect": {
+            "rows": [
+              {
+                "_id": 2,
+                "instrument": 2,
+                "startTime": "2026-01-01T14:00:00Z",
+                "endTime": "2026-01-01T15:00:00Z",
+                "booker": "b"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cross_person_conflict",
+      "sources": ["s1"],
+      "actor": "a",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "电子天平"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "b",
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T14:00:00Z", "endTime": "2026-01-01T15:00:00Z"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "a",
+          "command": "bookInstrument",
+          "input": {"instrument": 1, "startTime": "2026-01-01T14:30:00Z", "endTime": "2026-01-01T15:30:00Z"},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "b",
+          "query": "instrumentBookings",
+          "input": {"instrument": 1},
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "startTime": "2026-01-01T14:00:00Z",
+                "endTime": "2026-01-01T15:00:00Z",
+                "booker": "b"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

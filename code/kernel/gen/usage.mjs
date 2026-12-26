@@ -143,13 +143,15 @@ export function createMeter(dir, simulatedClient) {
       const light = clipped ? !(smallEdit || resumed) : !retry && (smallEdit || resumed || stage === 'translation');
       const productWriting = stage === 'productDraft' || stage === 'productReview';
       const automatic = options.autoEffort === true && automaticStages.has(stage);
-      const fixed = options.effort === 'low' || options.effort === 'high' ? options.effort : undefined;
+      const fixed = ['off', 'low', 'medium', 'high', 'max'].includes(options.effort) ? options.effort : undefined;
       const initial = !retry && !data?.failure && (stage !== 'ui' || !data?.previousHtml && !data?.request);
       const simple = automatic && initial && !fixed && simpleForStage(stage, data?.contract ?? options.contract ?? data);
       autoLowView = stage === 'ui' && simple && !light;
       const retryAutoClipped = stage === 'ui' && retry > 0 && clippedAutoViews.has(level);
-      request = { maxTokens, ...(stage !== 'ui' && stage !== 'productDraft' && { responseFormat: 'json_object' }) };
-      if (productWriting || fixed || automatic || stage === 'ui' || stage === 'translation' || client.model === 'deepseek-flash') {
+      const wantsJson = options.responseFormat === 'json_object' || (stage !== 'ui' && stage !== 'productDraft');
+      request = { maxTokens, ...(wantsJson && { responseFormat: 'json_object' }) };
+      if (productWriting || fixed || automatic || stage === 'ui' || stage === 'translation' ||
+          client.model === 'deepseek-flash' || client.model === 'deepseek-v4-pro') {
         request.reasoningEffort = productWriting || retryAutoClipped ? 'high' : fixed ?? (light || simple ? 'low' : 'high');
         onEffort?.(request.reasoningEffort, stage);
       }

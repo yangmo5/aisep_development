@@ -1,0 +1,181 @@
+{
+  "actors": {
+    "m1": {"roles": ["member"]},
+    "m2": {"roles": ["member"]},
+    "mgr": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "id": "purchase_135_points_and_queries",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "拿铁", "amount": 135}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "myPurchases", "expect": {"rows": [{"_id": 1, "drinkName": "拿铁", "amount": 135, "pointsEarned": 13, "_createdBy": "m1"}]}},
+        {"actor": "mgr", "query": "allPurchases", "expect": {"rows": [{"_id": 1, "drinkName": "拿铁", "amount": 135, "pointsEarned": 13, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "purchase_9_zero_points",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "美式", "amount": 9}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "myPurchases", "expect": {"rows": [{"_id": 1, "drinkName": "美式", "amount": 9, "pointsEarned": 0, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "purchase_10_one_point",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "气泡水", "amount": 10}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "myPurchases", "expect": {"rows": [{"_id": 1, "drinkName": "气泡水", "amount": 10, "pointsEarned": 1, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "purchase_amount_min_one",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "小杯浓缩", "amount": 1}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "myPurchases", "expect": {"rows": [{"_id": 1, "drinkName": "小杯浓缩", "amount": 1, "pointsEarned": 0, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "purchase_amount_zero_rejected",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "红茶", "amount": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "myPurchases", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "purchase_empty_name_rejected",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "", "amount": 10}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "myPurchases", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "purchase_missing_name_rejected",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"amount": 10}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "myPurchases", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "redemption_exact_balance",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "卡布奇诺", "amount": 20}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "挂耳咖啡", "pointsSpent": 2}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "myRedemptions", "expect": {"rows": [{"_id": 1, "giftName": "挂耳咖啡", "pointsSpent": 2, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "myPurchases", "expect": {"rows": [{"_id": 1, "drinkName": "卡布奇诺", "amount": 20, "pointsEarned": 2, "_createdBy": "m1"}]}},
+        {"actor": "mgr", "query": "allRedemptions", "expect": {"rows": [{"_id": 1, "giftName": "挂耳咖啡", "pointsSpent": 2, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "redemption_over_balance_rejected",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "澳白", "amount": 19}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "马克杯", "pointsSpent": 2}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "myRedemptions", "expect": {"rows": []}},
+        {"actor": "m1", "query": "myPurchases", "expect": {"rows": [{"_id": 1, "drinkName": "澳白", "amount": 19, "pointsEarned": 1, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "redemption_cumulative_balance",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "手冲", "amount": 25}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "贴纸", "pointsSpent": 1}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "咖啡豆", "pointsSpent": 2}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "myRedemptions", "expect": {"rows": [{"_id": 1, "giftName": "贴纸", "pointsSpent": 1, "_createdBy": "m1"}]}},
+        {"actor": "m1", "query": "myPurchases", "expect": {"rows": [{"_id": 1, "drinkName": "手冲", "amount": 25, "pointsEarned": 2, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "redemption_points_zero_rejected",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "柠檬茶", "amount": 10}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "曲奇", "pointsSpent": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "myRedemptions", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "redemption_empty_name_rejected",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "摩卡", "amount": 10}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "", "pointsSpent": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "myRedemptions", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "redemption_missing_name_rejected",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "拿铁", "amount": 10}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"pointsSpent": 1}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "myRedemptions", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "member_cross_visibility_purchase",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m2", "command": "registerPurchase", "input": {"drinkName": "摩卡", "amount": 30}, "expect": {"id": 1}},
+        {"actor": "m2", "query": "myPurchases", "expect": {"rows": [{"_id": 1, "drinkName": "摩卡", "amount": 30, "pointsEarned": 3, "_createdBy": "m2"}]}},
+        {"actor": "m1", "query": "myPurchases", "expect": {"rows": []}},
+        {"actor": "mgr", "query": "allPurchases", "expect": {"rows": [{"_id": 1, "drinkName": "摩卡", "amount": 30, "pointsEarned": 3, "_createdBy": "m2"}]}}
+      ]
+    },
+    {
+      "id": "member_cross_visibility_redemption",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m2", "command": "registerPurchase", "input": {"drinkName": "拿铁", "amount": 20}, "expect": {"id": 1}},
+        {"actor": "m2", "command": "submitRedemption", "input": {"giftName": "曲奇", "pointsSpent": 2}, "expect": {"id": 1}},
+        {"actor": "m2", "query": "myRedemptions", "expect": {"rows": [{"_id": 1, "giftName": "曲奇", "pointsSpent": 2, "_createdBy": "m2"}]}},
+        {"actor": "m1", "query": "myRedemptions", "expect": {"rows": []}},
+        {"actor": "mgr", "query": "allRedemptions", "expect": {"rows": [{"_id": 1, "giftName": "曲奇", "pointsSpent": 2, "_createdBy": "m2"}]}}
+      ]
+    },
+    {
+      "id": "manager_cannot_register_purchase",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "mgr", "command": "registerPurchase", "input": {"drinkName": "红茶", "amount": 10}, "expect": {"reject": "ROLE"}},
+        {"actor": "mgr", "query": "allPurchases", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "manager_cannot_submit_redemption",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "mgr", "command": "submitRedemption", "input": {"giftName": "曲奇", "pointsSpent": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "mgr", "query": "allRedemptions", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "member_cannot_call_all_purchases",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "拿铁", "amount": 10}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "allPurchases", "expect": {"reject": "ROLE"}},
+        {"actor": "mgr", "query": "allPurchases", "expect": {"rows": [{"_id": 1, "drinkName": "拿铁", "amount": 10, "pointsEarned": 1, "_createdBy": "m1"}]}}
+      ]
+    },
+    {
+      "id": "member_cannot_call_all_redemptions",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerPurchase", "input": {"drinkName": "拿铁", "amount": 10}, "expect": {"id": 1}},
+        {"actor": "m1", "command": "submitRedemption", "input": {"giftName": "贴纸", "pointsSpent": 1}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "allRedemptions", "expect": {"reject": "ROLE"}},
+        {"actor": "mgr", "query": "allRedemptions", "expect": {"rows": [{"_id": 1, "giftName": "贴纸", "pointsSpent": 1, "_createdBy": "m1"}]}}
+      ]
+    }
+  ]
+}

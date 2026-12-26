@@ -1,0 +1,1278 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "部门要个报销本，同事自己填事由和金额，只能看自己的。200 元以内提交就过，超过 200 元才要负责人点头。"
+    },
+    {
+      "id": "s2",
+      "text": "超过 200 元的报销由谁点头？"
+    },
+    {
+      "id": "s3",
+      "text": "由任一具备负责人身份的人员处理，先对该笔点头者即生效"
+    },
+    {
+      "id": "s4",
+      "text": "负责人点头后，是否还能继续查看该同事的这笔报销？"
+    },
+    {
+      "id": "s5",
+      "text": "不能，负责人只在待点头时看到该笔记录及其提交内容"
+    },
+    {
+      "id": "s6",
+      "text": "负责人本人是否也用这个报销本提交自己的报销？"
+    },
+    {
+      "id": "s7",
+      "text": "不提交，负责人只处理同事超过 200 元的审批"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "threshold_200",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "reason": "市内交通",
+            "amount": 200
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "市内交通",
+                "amount": 200,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveClaim",
+          "input": {
+            "claimId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "approveClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "市内交通",
+                "amount": 200,
+                "status": "approved"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "min_and_zero",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "reason": "地铁",
+            "amount": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "地铁",
+                "amount": 1,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "reason": "地铁",
+            "amount": 0
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "地铁",
+                "amount": 1,
+                "status": "approved"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "type_validation",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "reason": "出租车"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "amount": 150
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "reason": "出租车",
+            "amount": "150"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "role_permissions",
+      "sources": [
+        "s1",
+        "s3",
+        "s5",
+        "s7"
+      ],
+      "initial": {
+        "claim": [
+          {
+            "_id": 1,
+            "_createdBy": "a",
+            "reason": "会议住宿",
+            "amount": 250,
+            "status": "pending",
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_rev": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "会议住宿",
+                "amount": 250,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "command": "approveClaim",
+          "input": {
+            "claimId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approveClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "会议住宿",
+                "amount": 250,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "pendingApprovals"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "会议住宿",
+                "amount": 250,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "myClaims"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "会议住宿",
+                "amount": 250,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveClaim",
+          "input": {},
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "approveClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "会议住宿",
+                "amount": 250,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "reason": "经理差旅",
+            "amount": 201
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "会议住宿",
+                "amount": 250,
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "multi_manager_flow",
+      "sources": [
+        "s1",
+        "s3",
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "reason": "会议住宿",
+            "amount": 201
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "reason": "高铁票",
+            "amount": 300
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "会议住宿",
+                "amount": 201,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "会议住宿",
+                "amount": 201,
+                "status": "pending"
+              }
+            ]
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "会议住宿",
+                "amount": 201,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "reason": "高铁票",
+                "amount": 300,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "reason": "高铁票",
+                "amount": 300,
+                "status": "pending"
+              }
+            ]
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "会议住宿",
+                "amount": 201,
+                "status": "pending"
+              },
+              {
+                "_id": 2,
+                "_createdBy": "b",
+                "reason": "高铁票",
+                "amount": 300,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "会议住宿",
+                "amount": 201,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "_createdBy": "a",
+                "reason": "会议住宿",
+                "amount": 201,
+                "status": "pending"
+              },
+              {
+                "_id": 2,
+                "_createdBy": "b",
+                "reason": "高铁票",
+                "amount": 300,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveClaim",
+          "input": {
+            "claimId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "会议住宿",
+                "amount": 201,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "b",
+                "reason": "高铁票",
+                "amount": 300,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "b",
+                "reason": "高铁票",
+                "amount": 300,
+                "status": "pending"
+              }
+            ]
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "b",
+                "reason": "高铁票",
+                "amount": 300,
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "_createdBy": "b",
+                "reason": "高铁票",
+                "amount": 300,
+                "status": "pending"
+              }
+            ]
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveClaim",
+          "input": {
+            "claimId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "approveClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "会议住宿",
+                "amount": 201,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveClaim",
+          "input": {
+            "claimId": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "id": 2,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "reason": "高铁票",
+                "amount": 300,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "pendingApprovals",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "会议住宿",
+                "amount": 201,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "reason": "会议住宿",
+                "amount": 201,
+                "status": "approved"
+              }
+            ]
+          },
+          "id": 1
+        },
+        {
+          "actor": {
+            "id": "a",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "reason": "高铁票",
+                "amount": 300,
+                "status": "approved"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "reason": "高铁票",
+                "amount": 300,
+                "status": "approved"
+              }
+            ]
+          },
+          "id": 2
+        },
+        {
+          "actor": {
+            "id": "b",
+            "roles": [
+              "colleague"
+            ]
+          },
+          "query": "myClaims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          },
+          "id": 1
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z",
+  "aligned": true,
+  "passedIds": [
+    "threshold_200",
+    "min_and_zero",
+    "type_validation",
+    "role_permissions",
+    "multi_manager_flow"
+  ],
+  "disagreements": [],
+  "actions": [
+    {
+      "group": "commands",
+      "id": "submitClaim",
+      "role": "colleague",
+      "success": 4,
+      "denied": 4,
+      "unchanged": 4
+    },
+    {
+      "group": "queries",
+      "id": "myClaims",
+      "role": "colleague",
+      "visible": 18,
+      "empty": 7,
+      "denied": 0,
+      "separateReaders": true
+    },
+    {
+      "group": "queries",
+      "id": "pendingApprovals",
+      "role": "manager",
+      "visible": 11,
+      "empty": 8,
+      "denied": 0,
+      "transition": true
+    },
+    {
+      "group": "commands",
+      "id": "approveClaim",
+      "role": "manager",
+      "success": 2,
+      "denied": 3,
+      "unchanged": 3
+    },
+    {
+      "group": "commands",
+      "id": "approveClaim",
+      "role": "colleague",
+      "success": 0,
+      "denied": 1,
+      "unchanged": 1
+    },
+    {
+      "group": "queries",
+      "id": "pendingApprovals",
+      "role": "colleague",
+      "visible": 0,
+      "empty": 0,
+      "denied": 1
+    },
+    {
+      "group": "queries",
+      "id": "myClaims",
+      "role": "manager",
+      "visible": 0,
+      "empty": 0,
+      "denied": 1
+    },
+    {
+      "group": "commands",
+      "id": "submitClaim",
+      "role": "manager",
+      "success": 0,
+      "denied": 1,
+      "unchanged": 1
+    }
+  ]
+}

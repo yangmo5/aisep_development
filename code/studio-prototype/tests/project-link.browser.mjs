@@ -74,9 +74,8 @@ function state(current) {
     kernelWorkspace: true,
     projects: [
       linked('local-target', targetId, '旧标题'),
-      linked('local-other', 'p_20261223_other', '另一个旧标题'),
-      sample('sample', '样例项目'),
-      sample('other-sample', '另一个样例'),
+      linked('local-other', 'p_20261223_other', '另一个项目'),
+      { ...kernelProject(), id: 'local-third', remoteId: 'p_20261223_third', title: '第三个项目' },
     ],
     current,
     en: false,
@@ -153,7 +152,7 @@ async function open(t, url, stored, { delayList = 0 } = {}) {
 }
 
 test('a project link resolves the exact remoteId and keeps the local project state', async (t) => {
-  const { page } = await open(t, `/?qa&project=${targetId}`, state('sample'))
+  const { page } = await open(t, `/?qa&project=${targetId}`, state('local-third'))
   await page.waitForFunction(
     (id) => JSON.parse(localStorage.getItem('aisep.studio.design.4.qa')).current === id,
     'local-target',
@@ -172,20 +171,20 @@ test('a project link resolves the exact remoteId and keeps the local project sta
 })
 
 test('a late project list cannot undo a manual switch and clearing the link keeps QA mode', async (t) => {
-  const { page } = await open(t, `/?qa&project=${targetId}`, state('sample'), { delayList: 350 })
-  await page.locator('.sidebar .projects button').filter({ hasText: '另一个样例' }).click()
+  const { page } = await open(t, `/?qa&project=${targetId}`, state('local-third'), { delayList: 350 })
+  await page.locator('.sidebar .projects button').filter({ hasText: '第三个项目' }).click()
   assert.equal(await page.evaluate(() => location.search), '?qa')
   await page.waitForTimeout(500)
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aisep.studio.design.4.qa')))
-  assert.equal(saved.current, 'other-sample')
+  assert.equal(saved.current, 'local-third')
   assert.notEqual(saved.current, 'local-target')
 })
 
 test('an unknown project link reports no switch and does not select the first returned project', async (t) => {
-  const { page } = await open(t, '/?qa&project=p_20261223_missing', state('sample'))
+  const { page } = await open(t, '/?qa&project=p_20261223_missing', state('local-third'))
   await page.getByRole('status').filter({ hasText: '未找到链接中的项目' }).waitFor()
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aisep.studio.design.4.qa')))
-  assert.equal(saved.current, 'sample')
+  assert.equal(saved.current, 'local-third')
   assert.notEqual(saved.current, 'p_20261223_target')
   assert.equal(await page.evaluate(() => location.search), '?qa&project=p_20261223_missing')
 })

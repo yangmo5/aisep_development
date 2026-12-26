@@ -1,0 +1,1443 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "player"
+  ],
+  "entities": [
+    {
+      "id": "Scoreboard",
+      "fields": [
+        {
+          "id": "leftScore",
+          "type": "integer",
+          "required": true,
+          "min": 0
+        },
+        {
+          "id": "rightScore",
+          "type": "integer",
+          "required": true,
+          "min": 0
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "playing",
+            "left_won",
+            "right_won"
+          ],
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "addLeftStart",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "roles": [
+        "player"
+      ],
+      "input": [],
+      "guard": [
+        "eq",
+        [
+          "count",
+          "Scoreboard",
+          true
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "Scoreboard",
+          "set": {
+            "leftScore": 1,
+            "rightScore": 0,
+            "status": "playing"
+          }
+        }
+      ],
+      "modifies": [
+        "Scoreboard.leftScore",
+        "Scoreboard.rightScore",
+        "Scoreboard.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "leftScore"
+          ],
+          1
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "rightScore"
+          ],
+          0
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "playing"
+        ]
+      ]
+    },
+    {
+      "id": "addRightStart",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "roles": [
+        "player"
+      ],
+      "input": [],
+      "guard": [
+        "eq",
+        [
+          "count",
+          "Scoreboard",
+          true
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "Scoreboard",
+          "set": {
+            "leftScore": 0,
+            "rightScore": 1,
+            "status": "playing"
+          }
+        }
+      ],
+      "modifies": [
+        "Scoreboard.leftScore",
+        "Scoreboard.rightScore",
+        "Scoreboard.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "leftScore"
+          ],
+          0
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "rightScore"
+          ],
+          1
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "playing"
+        ]
+      ]
+    },
+    {
+      "id": "addLeft",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "roles": [
+        "player"
+      ],
+      "input": [
+        {
+          "id": "id",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "Scoreboard",
+        "by": "id"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "playing"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "Scoreboard",
+          "set": {
+            "leftScore": [
+              "add",
+              [
+                "row",
+                "leftScore"
+              ],
+              1
+            ],
+            "status": [
+              "if",
+              [
+                "and",
+                [
+                  "gte",
+                  [
+                    "add",
+                    [
+                      "row",
+                      "leftScore"
+                    ],
+                    1
+                  ],
+                  11
+                ],
+                [
+                  "gte",
+                  [
+                    "sub",
+                    [
+                      "add",
+                      [
+                        "row",
+                        "leftScore"
+                      ],
+                      1
+                    ],
+                    [
+                      "row",
+                      "rightScore"
+                    ]
+                  ],
+                  2
+                ]
+              ],
+              "left_won",
+              "playing"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "Scoreboard.leftScore",
+        "Scoreboard.status"
+      ],
+      "ensures": [
+        [
+          "ne",
+          [
+            "row",
+            "status"
+          ],
+          "right_won"
+        ],
+        [
+          "if",
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "left_won"
+          ],
+          [
+            "and",
+            [
+              "gte",
+              [
+                "row",
+                "leftScore"
+              ],
+              11
+            ],
+            [
+              "gte",
+              [
+                "sub",
+                [
+                  "row",
+                  "leftScore"
+                ],
+                [
+                  "row",
+                  "rightScore"
+                ]
+              ],
+              2
+            ]
+          ],
+          true
+        ]
+      ]
+    },
+    {
+      "id": "addRight",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "roles": [
+        "player"
+      ],
+      "input": [
+        {
+          "id": "id",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "Scoreboard",
+        "by": "id"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "playing"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "Scoreboard",
+          "set": {
+            "rightScore": [
+              "add",
+              [
+                "row",
+                "rightScore"
+              ],
+              1
+            ],
+            "status": [
+              "if",
+              [
+                "and",
+                [
+                  "gte",
+                  [
+                    "add",
+                    [
+                      "row",
+                      "rightScore"
+                    ],
+                    1
+                  ],
+                  11
+                ],
+                [
+                  "gte",
+                  [
+                    "sub",
+                    [
+                      "add",
+                      [
+                        "row",
+                        "rightScore"
+                      ],
+                      1
+                    ],
+                    [
+                      "row",
+                      "leftScore"
+                    ]
+                  ],
+                  2
+                ]
+              ],
+              "right_won",
+              "playing"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "Scoreboard.rightScore",
+        "Scoreboard.status"
+      ],
+      "ensures": [
+        [
+          "ne",
+          [
+            "row",
+            "status"
+          ],
+          "left_won"
+        ],
+        [
+          "if",
+          [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "right_won"
+          ],
+          [
+            "and",
+            [
+              "gte",
+              [
+                "row",
+                "rightScore"
+              ],
+              11
+            ],
+            [
+              "gte",
+              [
+                "sub",
+                [
+                  "row",
+                  "rightScore"
+                ],
+                [
+                  "row",
+                  "leftScore"
+                ]
+              ],
+              2
+            ]
+          ],
+          true
+        ]
+      ]
+    },
+    {
+      "id": "reset",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "roles": [
+        "player"
+      ],
+      "input": [
+        {
+          "id": "id",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "Scoreboard",
+        "by": "id"
+      },
+      "guard": true,
+      "effects": [
+        {
+          "op": "update",
+          "entity": "Scoreboard",
+          "set": {
+            "leftScore": 0,
+            "rightScore": 0,
+            "status": "playing"
+          }
+        }
+      ],
+      "modifies": [
+        "Scoreboard.leftScore",
+        "Scoreboard.rightScore",
+        "Scoreboard.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "leftScore"
+          ],
+          0
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "rightScore"
+          ],
+          0
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "playing"
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "currentBoard",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "roles": [
+        "player"
+      ],
+      "entity": "Scoreboard",
+      "where": true,
+      "fields": [
+        "_id",
+        "leftScore",
+        "rightScore",
+        "status"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "singleScoreboard",
+      "sources": [
+        "s1"
+      ],
+      "check": [
+        "lte",
+        [
+          "count",
+          "Scoreboard",
+          true
+        ],
+        1
+      ]
+    },
+    {
+      "id": "statusMatchesScore",
+      "sources": [
+        "s2"
+      ],
+      "check": [
+        "eq",
+        [
+          "count",
+          "Scoreboard",
+          [
+            "not",
+            [
+              "or",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "playing"
+                ],
+                [
+                  "not",
+                  [
+                    "and",
+                    [
+                      "gte",
+                      [
+                        "row",
+                        "leftScore"
+                      ],
+                      11
+                    ],
+                    [
+                      "gte",
+                      [
+                        "sub",
+                        [
+                          "row",
+                          "leftScore"
+                        ],
+                        [
+                          "row",
+                          "rightScore"
+                        ]
+                      ],
+                      2
+                    ]
+                  ]
+                ],
+                [
+                  "not",
+                  [
+                    "and",
+                    [
+                      "gte",
+                      [
+                        "row",
+                        "rightScore"
+                      ],
+                      11
+                    ],
+                    [
+                      "gte",
+                      [
+                        "sub",
+                        [
+                          "row",
+                          "rightScore"
+                        ],
+                        [
+                          "row",
+                          "leftScore"
+                        ]
+                      ],
+                      2
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "left_won"
+                ],
+                [
+                  "gte",
+                  [
+                    "row",
+                    "leftScore"
+                  ],
+                  11
+                ],
+                [
+                  "gte",
+                  [
+                    "sub",
+                    [
+                      "row",
+                      "leftScore"
+                    ],
+                    [
+                      "row",
+                      "rightScore"
+                    ]
+                  ],
+                  2
+                ]
+              ],
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "right_won"
+                ],
+                [
+                  "gte",
+                  [
+                    "row",
+                    "rightScore"
+                  ],
+                  11
+                ],
+                [
+                  "gte",
+                  [
+                    "sub",
+                    [
+                      "row",
+                      "rightScore"
+                    ],
+                    [
+                      "row",
+                      "leftScore"
+                    ]
+                  ],
+                  2
+                ]
+              ]
+            ]
+          ]
+        ],
+        0
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "s_empty_left_start_then_reset",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {},
+          "command": "addLeftStart",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 1,
+                "rightScore": 0,
+                "status": "playing"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "addRight",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 1,
+                "rightScore": 1,
+                "status": "playing"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "reset",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 0,
+                "rightScore": 0,
+                "status": "playing"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s_empty_right_start",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {},
+          "command": "addRightStart",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 0,
+                "rightScore": 1,
+                "status": "playing"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s_deuce_requires_two_point_lead",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "initial": {
+        "Scoreboard": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00Z",
+            "_createdBy": "u1",
+            "leftScore": 10,
+            "rightScore": 10,
+            "status": "playing"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "addLeft",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 11,
+                "rightScore": 10,
+                "status": "playing"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "addRight",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 11,
+                "rightScore": 11,
+                "status": "playing"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "addLeft",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 12,
+                "rightScore": 11,
+                "status": "playing"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "addLeft",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 13,
+                "rightScore": 11,
+                "status": "left_won"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "addRight",
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "addRight"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "reset",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 0,
+                "rightScore": 0,
+                "status": "playing"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s_eleven_nine_boundary_and_lock",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "initial": {
+        "Scoreboard": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00Z",
+            "_createdBy": "u1",
+            "leftScore": 10,
+            "rightScore": 9,
+            "status": "playing"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "addLeft",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 11,
+                "rightScore": 9,
+                "status": "left_won"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "addLeft",
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "addLeft"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "reset",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 0,
+                "rightScore": 0,
+                "status": "playing"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s_right_win_and_lock",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "initial": {
+        "Scoreboard": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00Z",
+            "_createdBy": "u1",
+            "leftScore": 9,
+            "rightScore": 10,
+            "status": "playing"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "addRight",
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 9,
+                "rightScore": 11,
+                "status": "right_won"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "addLeft",
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "addLeft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "s_duplicate_start_rejected",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "initial": {
+        "Scoreboard": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00Z",
+            "_createdBy": "u1",
+            "leftScore": 0,
+            "rightScore": 0,
+            "status": "playing"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {},
+          "command": "addLeftStart",
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "addLeftStart"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {},
+          "command": "addRightStart",
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "addRightStart"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 0,
+                "rightScore": 0,
+                "status": "playing"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s_invalid_target_input_type",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "initial": {
+        "Scoreboard": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2025-01-01T00:00:00Z",
+            "_createdBy": "u1",
+            "leftScore": 0,
+            "rightScore": 0,
+            "status": "playing"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": "not-a-number"
+          },
+          "command": "addLeft",
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "addLeft"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "leftScore": 0,
+                "rightScore": 0,
+                "status": "playing"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "s_target_missing",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "input": {
+            "id": 1
+          },
+          "command": "addLeft",
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "addLeft"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "player"
+            ]
+          },
+          "query": "currentBoard",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": [],
+  "sources": [
+    {
+      "id": "s1",
+      "text": "我想做个自己用的乒乓球记分牌，左右两边都能一键加一分，能把比分清零重新开始。"
+    },
+    {
+      "id": "s2",
+      "text": "按乒乓球标准单局规则：先到 11 分的一方获胜；若打到 10 比 10 平，则需净胜 2 分才算获胜。一方获胜后比分锁定，不能再加分，直到清零重新开始。"
+    }
+  ]
+}

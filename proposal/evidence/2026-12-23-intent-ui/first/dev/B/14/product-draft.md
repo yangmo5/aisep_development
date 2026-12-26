@@ -1,0 +1,9 @@
+# One cutting table, one running total
+
+The desktop screen can be mostly empty: a narrow cutting bench with a single line waiting on it. The cursor is already in the length field. You type `85`, Tab, `12`. Enter lays down the next line. No “Add row” button interrupts the rhythm. Each line holds two things only: a length in cm and a count of identical pieces.
+
+The total in metres sits close to your eye, not at the bottom of a spreadsheet. It behaves like a label pasted on the bench: large, quiet, changing only when a line is complete. An empty line should not be counted as zero without saying so. The moment worth designing is the last digit of the last line landing, and the total settling into view. It should feel like laying cut lengths down one by one and watching them gather into a single roll.
+
+Where the first data comes from is not settled. It could be copied from a paper slip, pasted as two columns, or typed row by row from an existing order. A blank state might begin with one editable sample line, or with nothing at all; neither should be forced. Who enters it is also open: the person cutting may enter it, or someone else may prepare it for checking. The tool should not pretend one person owns every action.
+
+“No waste allowance” is firm: no extra stock is added. But the display rules still fork. Lengths may be whole centimetres or decimals; the metre total may be shown exact or rounded to a chosen number of places; identical lengths may stay separate or be merged; counts may be positive integers only. Those choices change what people read from the screen, so they should not quietly become cutting rules in the background. Leave them visible and open until the work decides them.

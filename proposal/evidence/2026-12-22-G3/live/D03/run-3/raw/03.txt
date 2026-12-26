@@ -1,0 +1,91 @@
+{
+  "actors": {
+    "b1": {"roles": ["buyer"]},
+    "b2": {"roles": ["buyer"]},
+    "m1": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "id": "visibility_and_bounds",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "Pen", "budget": 1}, "expect": {"id": 1}},
+        {"actor": "b1", "query": "myRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Pen", "budget": 1, "status": "pending"}]}},
+        {"actor": "b1", "query": "myRequests", "expect": {"rows": [{"_id": 1, "itemName": "Pen", "budget": 1, "status": "pending"}]}},
+        {"actor": "b2", "query": "myRequests", "id": 1, "expect": {"rows": []}},
+        {"actor": "b2", "query": "myRequests", "expect": {"rows": []}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Pen", "budget": 1, "status": "pending"}]}},
+        {"actor": "m1", "query": "allRequests", "expect": {"rows": [{"_id": 1, "itemName": "Pen", "budget": 1, "status": "pending"}]}},
+        {"actor": "b2", "command": "submit", "input": {"itemName": "Printer", "budget": 5000}, "expect": {"id": 2}},
+        {"actor": "b2", "query": "myRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "Printer", "budget": 5000, "status": "pending"}]}},
+        {"actor": "b2", "query": "myRequests", "expect": {"rows": [{"_id": 2, "itemName": "Printer", "budget": 5000, "status": "pending"}]}},
+        {"actor": "b1", "query": "myRequests", "id": 2, "expect": {"rows": []}},
+        {"actor": "b1", "query": "myRequests", "expect": {"rows": [{"_id": 1, "itemName": "Pen", "budget": 1, "status": "pending"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "Printer", "budget": 5000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "submit_validation_boundaries",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "Paper", "budget": 100}, "expect": {"id": 1}},
+        {"actor": "b1", "command": "submit", "input": {"itemName": "Low", "budget": 0}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "allRequests", "expect": {"rows": [{"_id": 1, "itemName": "Paper", "budget": 100, "status": "pending"}]}},
+        {"actor": "b1", "command": "submit", "input": {"itemName": "High", "budget": 5001}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "allRequests", "expect": {"rows": [{"_id": 1, "itemName": "Paper", "budget": 100, "status": "pending"}]}},
+        {"actor": "b1", "command": "submit", "input": {"itemName": "", "budget": 100}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "allRequests", "expect": {"rows": [{"_id": 1, "itemName": "Paper", "budget": 100, "status": "pending"}]}},
+        {"actor": "b1", "command": "submit", "input": {"budget": 100}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "allRequests", "expect": {"rows": [{"_id": 1, "itemName": "Paper", "budget": 100, "status": "pending"}]}},
+        {"actor": "b1", "command": "submit", "input": {"itemName": "NoBudget"}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "allRequests", "expect": {"rows": [{"_id": 1, "itemName": "Paper", "budget": 100, "status": "pending"}]}},
+        {"actor": "b1", "command": "submit", "input": {"itemName": "StringBudget", "budget": "100"}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "allRequests", "expect": {"rows": [{"_id": 1, "itemName": "Paper", "budget": 100, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "roles_and_missing_targets",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "Chair", "budget": 300}, "expect": {"id": 1}},
+        {"actor": "b1", "command": "approve", "input": {"requestId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Chair", "budget": 300, "status": "pending"}]}},
+        {"actor": "b1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Chair", "budget": 300, "status": "pending"}]}},
+        {"actor": "m1", "command": "submit", "input": {"itemName": "Desk", "budget": 400}, "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "allRequests", "expect": {"rows": [{"_id": 1, "itemName": "Chair", "budget": 300, "status": "pending"}]}},
+        {"actor": "b1", "query": "allRequests", "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "query": "myRequests", "expect": {"reject": "ROLE"}},
+        {"actor": "m1", "command": "approve", "input": {"requestId": 999}, "expect": {"reject": "TARGET"}},
+        {"actor": "m1", "query": "allRequests", "expect": {"rows": [{"_id": 1, "itemName": "Chair", "budget": 300, "status": "pending"}]}},
+        {"actor": "m1", "command": "returnRequest", "input": {"requestId": 999}, "expect": {"reject": "TARGET"}},
+        {"actor": "m1", "query": "allRequests", "expect": {"rows": [{"_id": 1, "itemName": "Chair", "budget": 300, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "approval_and_return_finality",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "b1", "command": "submit", "input": {"itemName": "Lamp", "budget": 150}, "expect": {"id": 1}},
+        {"actor": "b1", "command": "submit", "input": {"itemName": "Cable", "budget": 250}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "Cable", "budget": 250, "status": "pending"}]}},
+        {"actor": "m1", "command": "approve", "input": {"requestId": 1}, "expect": {"id": 1}},
+        {"actor": "b1", "query": "myRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Lamp", "budget": 150, "status": "approved"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Lamp", "budget": 150, "status": "approved"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "Cable", "budget": 250, "status": "pending"}]}},
+        {"actor": "m1", "command": "approve", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Lamp", "budget": 150, "status": "approved"}]}},
+        {"actor": "m1", "command": "returnRequest", "input": {"requestId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Lamp", "budget": 150, "status": "approved"}]}},
+        {"actor": "m1", "command": "returnRequest", "input": {"requestId": 2}, "expect": {"id": 2}},
+        {"actor": "b1", "query": "myRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "Cable", "budget": 250, "status": "returned"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "Cable", "budget": 250, "status": "returned"}]}},
+        {"actor": "m1", "query": "allRequests", "id": 1, "expect": {"rows": [{"_id": 1, "itemName": "Lamp", "budget": 150, "status": "approved"}]}},
+        {"actor": "m1", "command": "approve", "input": {"requestId": 2}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "Cable", "budget": 250, "status": "returned"}]}},
+        {"actor": "m1", "command": "returnRequest", "input": {"requestId": 2}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "allRequests", "id": 2, "expect": {"rows": [{"_id": 2, "itemName": "Cable", "budget": 250, "status": "returned"}]}}
+      ]
+    }
+  ]
+}

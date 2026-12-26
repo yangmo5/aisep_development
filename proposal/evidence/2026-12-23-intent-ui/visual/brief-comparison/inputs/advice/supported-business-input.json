@@ -1,0 +1,206 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": [
+      "member",
+      "host"
+    ],
+    "entities": [
+      {
+        "id": "feedback",
+        "fields": [
+          {
+            "id": "body",
+            "type": "text",
+            "required": true
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "submitFeedback",
+        "sources": [
+          "s1",
+          "s2"
+        ],
+        "roles": [
+          "member"
+        ],
+        "input": [
+          {
+            "id": "body",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "guard": [
+          "gt",
+          [
+            "len",
+            [
+              "input",
+              "body"
+            ]
+          ],
+          0
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "feedback",
+            "set": {
+              "body": [
+                "input",
+                "body"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "feedback.body"
+        ],
+        "ensures": [
+          [
+            "eq",
+            [
+              "row",
+              "body"
+            ],
+            [
+              "input",
+              "body"
+            ]
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "readFeedback",
+        "sources": [
+          "s1",
+          "s3"
+        ],
+        "roles": [
+          "host"
+        ],
+        "entity": "feedback",
+        "where": true,
+        "fields": [
+          "_id",
+          "body"
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "feedbackBodyNotEmpty",
+        "sources": [
+          "s1"
+        ],
+        "check": [
+          "not",
+          [
+            "exists",
+            "feedback",
+            [
+              "lte",
+              [
+                "len",
+                [
+                  "row",
+                  "body"
+                ]
+              ],
+              0
+            ]
+          ]
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "小组里大家想给主持人提意见，只有主持人能读，别让他知道是谁写的。"
+      },
+      {
+        "id": "s2",
+        "text": "仅本组成员能提交，沿用已有的小组成员身份。"
+      },
+      {
+        "id": "s3",
+        "text": "暂不考虑换主持人，只有当前主持人能读所有意见。"
+      }
+    ]
+  },
+  "opening": "小组里大家想给主持人提意见，只有主持人能读，别让他知道是谁写的。",
+  "answers": [
+    "仅本组成员能提交，沿用已有的小组成员身份。",
+    "暂不考虑换主持人，只有当前主持人能读所有意见。"
+  ],
+  "brief": "小组意见箱用于让组员向主持人提匿名意见：组员只写正文，提交后看到“已送达”；只有主持人能打开收件箱阅读，界面不显示作者姓名、账号、部门或精确提交时刻，也不能按人筛选或查看谁提交、谁没提交。其他人读不到任何意见，也看不到本组提交总数。系统无法阻止正文自述或极小样本让主持人猜出作者，因此提交前要提醒不要写能认出自己的细节。",
+  "rawStageLabels": {
+    "roles": {
+      "member": "组员",
+      "host": "主持人"
+    },
+    "entities": {
+      "feedback": "意见"
+    },
+    "commands": {
+      "submitFeedback": "提交意见"
+    },
+    "queries": {
+      "readFeedback": "查看意见"
+    },
+    "fields": {
+      "feedback.body": "意见正文"
+    },
+    "inputs": {
+      "submitFeedback.body": "意见正文"
+    }
+  },
+  "rawStageDesign": {
+    "goal": "让组员匿名向主持人提交意见，并由主持人集中阅读。",
+    "tasks": [
+      {
+        "role": "member",
+        "task": "填写并提交意见。",
+        "commands": [
+          "submitFeedback"
+        ],
+        "queries": []
+      },
+      {
+        "role": "host",
+        "task": "阅读组员提交的全部意见。",
+        "commands": [],
+        "queries": [
+          "readFeedback"
+        ]
+      }
+    ],
+    "flow": [
+      {
+        "role": "member",
+        "step": "填写意见正文并提交，看到“已送达”。",
+        "command": "submitFeedback"
+      },
+      {
+        "role": "host",
+        "step": "打开意见箱，阅读意见正文，不显示提交人信息。",
+        "query": "readFeedback"
+      }
+    ],
+    "layout": "组员端只保留正文输入框和提交按钮；主持人端以列表集中展示意见正文。",
+    "visual": "组员端简洁、低干扰，提交后明确反馈“已送达”；主持人端突出正文阅读，不呈现作者、时间或按人筛选的控件。",
+    "direction": {
+      "focus": "匿名提交与主持人集中阅读",
+      "action": "组员填写正文后提交",
+      "result": "组员看到“已送达”，主持人看到意见正文列表",
+      "tone": "克制、私密、简洁"
+    }
+  }
+}

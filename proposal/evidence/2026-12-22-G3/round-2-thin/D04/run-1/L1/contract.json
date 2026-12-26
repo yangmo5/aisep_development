@@ -1,0 +1,473 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "clerk",
+    "manager"
+  ],
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮我们门店做个调休申请登记，提交之后得有人批一下。"
+    },
+    {
+      "id": "s2",
+      "text": "角色分为店员和店长。店员提交调休申请，填写调休说明和调休天数（整数天，1 到 3 天，调休说明不能为空），初始状态为待审核；店长不能提交调休申请。待审核和已驳回的调休单只有申请人本人和店长能看到；一旦店长审核通过（状态变为已通过），全店所有店员和店长都能看到这条已通过的调休单以便协调排班。店长可对待审核申请执行通过或驳回（状态变为已驳回），处理后不能再审。"
+    },
+    {
+      "id": "s3",
+      "text": "为了保护隐私，已通过的调休单也不向其他店员公开了，改成所有状态的调休单都只有申请人本人和店长可见；已有记录的状态保持不变。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "leaveRequest",
+      "fields": [
+        {
+          "id": "note",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "days",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 3
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "pending",
+            "approved",
+            "rejected"
+          ],
+          "default": "pending"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "submitLeave",
+      "roles": [
+        "clerk"
+      ],
+      "input": [
+        {
+          "id": "note",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "days",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 3
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "note"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "leaveRequest",
+          "set": {
+            "note": [
+              "input",
+              "note"
+            ],
+            "days": [
+              "input",
+              "days"
+            ],
+            "status": "pending"
+          }
+        }
+      ],
+      "modifies": [
+        "leaveRequest.note",
+        "leaveRequest.days",
+        "leaveRequest.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "pending"
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    },
+    {
+      "id": "approveLeave",
+      "roles": [
+        "manager"
+      ],
+      "input": [
+        {
+          "id": "leaveId",
+          "type": "ref(leaveRequest)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "leaveRequest",
+        "by": "leaveId"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "pending"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "leaveRequest",
+          "set": {
+            "status": "approved"
+          }
+        }
+      ],
+      "modifies": [
+        "leaveRequest.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "approved"
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    },
+    {
+      "id": "rejectLeave",
+      "roles": [
+        "manager"
+      ],
+      "input": [
+        {
+          "id": "leaveId",
+          "type": "ref(leaveRequest)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "leaveRequest",
+        "by": "leaveId"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "pending"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "leaveRequest",
+          "set": {
+            "status": "rejected"
+          }
+        }
+      ],
+      "modifies": [
+        "leaveRequest.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "rejected"
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "visibleLeaves",
+      "roles": [
+        "clerk",
+        "manager"
+      ],
+      "entity": "leaveRequest",
+      "where": [
+        "or",
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        [
+          "actor.hasRole",
+          "manager"
+        ]
+      ],
+      "fields": [
+        "_id",
+        "note",
+        "days",
+        "status"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3"
+      ],
+      "input": []
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "submitVisibleApproveReject",
+      "steps": [
+        {
+          "actor": {
+            "id": "clerk-a",
+            "roles": [
+              "clerk"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "note": "家中有事",
+            "days": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "clerk-a",
+            "roles": [
+              "clerk"
+            ]
+          },
+          "command": "approveLeave",
+          "input": {
+            "leaveId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approveLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "clerk-b",
+            "roles": [
+              "clerk"
+            ]
+          },
+          "query": "visibleLeaves",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "manager-1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveLeave",
+          "input": {
+            "leaveId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "clerk-b",
+            "roles": [
+              "clerk"
+            ]
+          },
+          "query": "visibleLeaves",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "manager-1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "note": "店长调休",
+            "days": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "clerk-a",
+            "roles": [
+              "clerk"
+            ]
+          },
+          "command": "submitLeave",
+          "input": {
+            "note": "办理个人事务",
+            "days": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "manager-1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "rejectLeave",
+          "input": {
+            "leaveId": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "manager-1",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "approveLeave",
+          "input": {
+            "leaveId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approveLeave"
+          }
+        },
+        {
+          "actor": {
+            "id": "clerk-a",
+            "roles": [
+              "clerk"
+            ]
+          },
+          "query": "visibleLeaves",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "note": "家中有事",
+                "days": 2,
+                "status": "approved"
+              },
+              {
+                "_id": 2,
+                "note": "办理个人事务",
+                "days": 1,
+                "status": "rejected"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "clerk-b",
+            "roles": [
+              "clerk"
+            ]
+          },
+          "query": "visibleLeaves",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3"
+      ]
+    }
+  ],
+  "gaps": []
+}

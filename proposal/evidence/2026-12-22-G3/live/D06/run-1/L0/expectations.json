@@ -1,0 +1,989 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "给办公室做个耗材库存和申领登记工具，别让人领超了。"
+    },
+    {
+      "id": "s2",
+      "text": "申领一笔耗材时，库存从哪一步开始锁定，由谁完成发放？"
+    },
+    {
+      "id": "s3",
+      "text": "耗材库存和申领记录分别对谁可见，能看到哪些内容？"
+    },
+    {
+      "id": "s4",
+      "text": "每种耗材按什么单位登记和扣减，是否处理包装与最小单位的换算？"
+    },
+    {
+      "id": "s5",
+      "text": "申领提交后未发放前，取消或驳回由谁操作，锁定的库存何时释放？"
+    },
+    {
+      "id": "s6",
+      "text": "角色有库管员和员工。包含两类记录：库管员登记入库批次，填写耗材名称和入库盒数（正整数，名称不能为空）；员工提交申领单，填写耗材名称和申领盒数（正整数，每次最多 10 盒），初始状态为已申领。只有已登记过入库的耗材才能申领，且同一耗材所有状态为已申领的盒数总和不能超过该耗材所有入库批次的盒数总和，超过则拒绝。员工可以把自己已申领的申领单退回（状态变为已退回，盒数立即释放，不能重复退回）。所有员工和库管员都能看到全部入库批次；员工只能看到自己的申领单，库管员能看到所有人的申领单。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "batch_registration_and_visibility",
+      "sources": [
+        "s6"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "receiveBatch",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "receiveBatch"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "batches",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "command": "receiveBatch",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "batches",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 1
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "batches",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 1
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "query": "batches",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 1
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "command": "receiveBatch",
+          "input": {
+            "itemName": "",
+            "boxes": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "receiveBatch"
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "query": "batches",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 1
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "command": "receiveBatch",
+          "input": {
+            "itemName": "Paper",
+            "boxes": 0
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "receiveBatch"
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "query": "batches",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 1
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "command": "receiveBatch",
+          "input": {
+            "itemName": "Paper"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "receiveBatch"
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "query": "batches",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "claim_success_and_visibility",
+      "sources": [
+        "s6"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "command": "receiveBatch",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 10
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 10
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "claim_input_and_registration_boundaries",
+      "sources": [
+        "s6"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "command": "receiveBatch",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 20
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 0
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 11
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "itemName": "Ghost",
+            "boxes": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "itemName": "Pen"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "cumulative_claim_cap",
+      "sources": [
+        "s1",
+        "s6"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "command": "receiveBatch",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 10
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 6
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 4
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 6,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "itemName": "Pen",
+                "boxes": 4,
+                "status": "claimed",
+                "_createdBy": "e2"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "return_release_and_restrictions",
+      "sources": [
+        "s1",
+        "s6"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "command": "receiveBatch",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 10
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 10
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "returnClaim",
+          "input": {
+            "claimId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "returnClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "command": "returnClaim",
+          "input": {
+            "claimId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "returnClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "returnClaim",
+          "input": {
+            "claimId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "returned",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sk",
+            "roles": [
+              "storekeeper"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "returned",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "returnClaim",
+          "input": {
+            "claimId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "returnClaim"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "returned",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitClaim",
+          "input": {
+            "itemName": "Pen",
+            "boxes": 10
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "claims",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "itemName": "Pen",
+                "boxes": 10,
+                "status": "claimed",
+                "_createdBy": "e2"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>欠货清单</title>
+<style>
+:root{--bg:#f4f2ec;--surface:#fffefb;--ink:#1c1c1a;--muted:#6e6a60;--line:#e2ddd2;--primary:#14555c;--accent:#c2410c;--accent-soft:#fdece1}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,"Segoe UI","Noto Sans SC","PingFang SC",sans-serif}
+header.bar{padding:14px 16px 11px;background:var(--surface);border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:16px;font-weight:700;letter-spacing:.02em}
+.rule{margin:7px 0 0;font-size:12px;color:var(--muted)}
+main{max-width:820px;padding:12px 16px 40px}
+.newbox{margin-bottom:12px}
+.newform{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.newform label{font-size:13px;color:var(--ink)}
+input[type=number]{height:32px;width:92px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:inherit;font:inherit}
+input[type=number]:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);padding:6px 11px}
+button.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+button.compact{padding:4px 9px;font-size:12.5px}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.msg{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
+.newbox .msg{margin:8px 2px 0}
+.msg.err{color:#a3341c}
+.notice{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px;padding:9px 11px;font-size:12.5px;color:#7a4a12;background:#fdf3e3;border:1px solid #f0dfc0;border-radius:8px}
+.empty{margin:0;padding:20px 14px;color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:10px}
+.tablebox{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow-x:auto}
+table.grid{width:100%;border-collapse:collapse}
+table.grid th{padding:7px 8px;font-size:11.5px;font-weight:600;line-height:1.25;color:var(--muted);text-align:right;background:#f7f4ee;border-bottom:1px solid var(--line)}
+table.grid th.id{text-align:left}
+table.grid td{padding:9px 8px;font-size:13.5px;border-bottom:1px solid var(--line);vertical-align:middle}
+table.grid tr:last-child td{border-bottom:0}
+td.id{font-weight:600;word-break:break-all}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.rem .owed{font-size:16px;font-weight:700;color:var(--accent)}
+td.rem .zero{font-size:16px;font-weight:700;color:var(--muted)}
+.tag{display:inline-block;margin-left:6px;padding:1px 7px;font-size:11px;font-weight:600;color:var(--primary);background:#e3efe9;border-radius:999px;vertical-align:1px}
+th.act,td.act{width:1%;white-space:nowrap;text-align:right}
+tr.shiprow>td{padding:0;background:#fbf9f5}
+.shipform{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px}
+.shipform label{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink)}
+.hint{font-size:12px;color:var(--muted);flex:1 1 auto;min-width:150px}
+.shipform .msg{flex:1 1 100%;margin:0}
+tr.flash td{animation:flashbg 1.6s ease-out both}
+@keyframes flashbg{from{background:#fbe9bd}to{background:transparent}}
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>欠货清单</h1>
+  <p class="rule" id="rule" data-aisep-rule hidden>发货按次登记，本次件数不能超过该单当前还欠件数。</p>
+</header>
+<main>
+  <section class="newbox" id="newBox" hidden>
+    <div class="newform" data-aisep-command="createOrder">
+      <label for="total_qty">订购总件数</label>
+      <input id="total_qty" name="total_qty" data-aisep-input="total_qty" type="number" min="1" step="1" inputmode="numeric" autocomplete="off">
+      <button type="button" class="primary" id="createBtn">登记订单</button>
+    </div>
+    <p class="msg" id="createMsg" hidden></p>
+  </section>
+  <section aria-label="欠货清单">
+    <div id="tableWrap"><p class="empty">正在读取欠货清单…</p></div>
+  </section>
+</main>
+<script>
+(function(){
+  var newBox=document.getElementById('newBox'), ruleEl=document.getElementById('rule'),
+      wrap=document.getElementById('tableWrap'), totalInput=document.getElementById('total_qty'),
+      createBtn=document.getElementById('createBtn'), createMsgEl=document.getElementById('createMsg');
+
+  var caps={commands:[],queries:[]};
+  var rows=[], loadErr=null, queryAvailable=true, writeNotice=null;
+  var openRowId=null, shipDraft='', shipBusy=false, createBusy=false;
+  var flashIds=new Set(), pendingFocus=null;
+  var rowBtns={}, qtyInputs={};
+
+  function el(tag,cls,text){
+    var n=document.createElement(tag);
+    if(cls) n.className=cls;
+    if(text!==undefined && text!==null) n.textContent=String(text);
+    return n;
+  }
+  function fmt(v){ return (v===undefined||v===null)?'—':String(v); }
+  function keyOf(v){ return String(v); }
+
+  function cmdOf(id){
+    var list=(caps&&caps.commands)||[];
+    var c=null;
+    for(var i=0;i<list.length;i++){ if(list[i]&&list[i].id===id){ c=list[i]; break; } }
+    if(!c) return null;
+    if(c.available===false||c.unavailable===true||c.status==='unavailable') return null;
+    return c;
+  }
+
+  function queryOf(id){
+    var list=(caps&&caps.queries)||[];
+    var q=null;
+    for(var i=0;i<list.length;i++){ if(list[i]&&list[i].id===id){ q=list[i]; break; } }
+    if(!q) return null;
+    if(q.available===false||q.unavailable===true||q.status==='unavailable') return null;
+    return q;
+  }
+
+  function errCode(e){
+    if(!e) return '';
+    return String(e.code||e.errCode||'').toUpperCase();
+  }
+  function errText(e,kind,rem){
+    var c=errCode(e);
+    if(c.indexOf('ROLE')>=0) return '当前身份无权执行此操作。';
+    if(c.indexOf('TYPE')>=0) return '输入格式有误，请填写整数件数。';
+    if(c.indexOf('TARGET')>=0) return '目标订单不存在或不可见。';
+    if(c.indexOf('GUARD')>=0||c.indexOf('INVARIANT')>=0||c.indexOf('ENSURES')>=0){
+      return kind==='ship' ? ('件数不符合当前欠数，本次最多可录 '+rem+' 件。') : '订购总件数需大于 0。';
+    }
+    return '操作未完成，请稍后重试。';
+  }
+
+  async function loadRows(){
+    loadErr=null;
+    if(!queryOf('orderList')){ queryAvailable=false; rows=[]; return; }
+    queryAvailable=true;
+    try{
+      var res=await aisep.query('orderList',{});
+      var list=Array.isArray(res)?res:(res&&Array.isArray(res.rows)?res.rows:[]);
+      var out=[];
+      for(var i=0;i<list.length;i++){
+        var r=list[i];
+        if(r && r._id!==undefined && r._id!==null) out.push(r);
+      }
+      rows=out;
+    }catch(e){
+      loadErr='读取欠货清单失败，请重试读取。';
+      rows=[];
+    }
+  }
+
+  async function refreshAll(opt){
+    opt=opt||{};
+    try{ caps=await aisep.caps(); }catch(e){}
+    await loadRows();
+    if(!loadErr){
+      writeNotice=null;
+      flashIds=new Set();
+      var i;
+      if(opt.flashNewFrom){
+        for(i=0;i<rows.length;i++){ if(!opt.flashNewFrom.has(keyOf(rows[i]._id))) flashIds.add(keyOf(rows[i]._id)); }
+      }
+      if(opt.flashIds){
+        for(i=0;i<opt.flashIds.length;i++) flashIds.add(keyOf(opt.flashIds[i]));
+      }
+    }else{
+      writeNotice=opt.afterWriteMsg||null;
+    }
+    renderAll();
+    applyFocus();
+    return rows;
+  }
+
+  function renderAll(){
+    var canCreate=!!cmdOf('createOrder');
+    var canShip=!!cmdOf('registerShipment');
+    newBox.hidden=!canCreate;
+    ruleEl.hidden=!canShip;
+    renderTable();
+  }
+
+  function renderTable(){
+    wrap.textContent='';
+    rowBtns={}; qtyInputs={};
+    var canShip=!!cmdOf('registerShipment');
+    var canCreate=!!cmdOf('createOrder');
+    var cmdShip=cmdOf('registerShipment');
+
+    if(writeNotice){
+      var wn=el('div','notice');
+      wn.appendChild(document.createTextNode(writeNotice));
+      var rb=el('button','compact','重试读取');
+      rb.type='button';
+      rb.addEventListener('click',function(){
+        writeNotice=null; loadErr=null; pendingFocus={type:'retry'};
+        refreshAll({});
+      });
+      wn.appendChild(rb);
+      wrap.appendChild(wn);
+    }
+
+    if(loadErr){
+      var n=el('div','notice');
+      n.appendChild(document.createTextNode(loadErr));
+      var retry=el('button','compact','重试读取');
+      retry.type='button';
+      retry.addEventListener('click',function(){
+        loadErr=null; refreshAll({});
+      });
+      n.appendChild(retry);
+      wrap.appendChild(n);
+      return;
+    }
+
+    if(!queryAvailable){
+      wrap.appendChild(el('p','empty','当前身份没有可查看的欠货清单。'));
+      return;
+    }
+
+    if(!rows.length){
+      wrap.appendChild(el('p','empty', canCreate ? '还没有订单，在上方登记第一笔订单后会显示在这里。' : '还没有订单。'));
+      return;
+    }
+
+    var flashing=flashIds;
+    flashIds=new Set();
+
+    var box=el('div','tablebox');
+    var table=el('table','grid');
+    var thead=document.createElement('thead');
+    var htr=document.createElement('tr');
+    htr.appendChild(el('th','id','订单编号'));
+    htr.appendChild(el('th','num','订购总件数'));
+    htr.appendChild(el('th','num','已发件数'));
+    htr.appendChild(el('th','num','还欠件数'));
+    if(canShip) htr.appendChild(el('th','act',''));
+    thead.appendChild(htr);
+    table.appendChild(thead);
+
+    var tbody=document.createElement('tbody');
+    var opened=false;
+
+    for(var i=0;i<rows.length;i++){
+      (function(row){
+        var key=keyOf(row._id);
+        var rem=Number(row.remaining_qty);
+        var tr=el('tr');
+        tr.dataset.aisepEntity='order';
+        tr.dataset.aisepId=key;
+        if(flashing.has(key)) tr.classList.add('flash');
+
+        var tdId=el('td','id');
+        var sId=el('span',null,key);
+        sId.dataset.aisepField='_id';
+        tdId.appendChild(sId);
+        tr.appendChild(tdId);
+
+        var tdT=el('td','num');
+        var sT=el('span',null,fmt(row.total_qty));
+        sT.dataset.aisepField='total_qty';
+        tdT.appendChild(sT);
+        tr.appendChild(tdT);
+
+        var tdS=el('td','num');
+        var sS=el('span',null,fmt(row.shipped_qty));
+        sS.dataset.aisepField='shipped_qty';
+        tdS.appendChild(sS);
+        tr.appendChild(tdS);
+
+        var tdR=el('td','num rem');
+        var sR=el('span', rem===0?'zero':'owed', fmt(row.remaining_qty));
+        sR.dataset.aisepField='remaining_qty';
+        tdR.appendChild(sR);
+        if(rem===0 && row.remaining_qty!==undefined && row.remaining_qty!==null){
+          tdR.appendChild(el('span','tag','已发完'));
+        }
+        tr.appendChild(tdR);
+
+        if(canShip){
+          var tdA=el('td','act');
+          if(rem>0){
+            var btn=el('button','compact','登记发货');
+            btn.type='button';
+            var allowed=!cmdShip||!Array.isArray(cmdShip.ids)||cmdShip.ids.indexOf(row._id)>=0||cmdShip.ids.indexOf(key)>=0;
+            btn.disabled=!allowed;
+            btn.addEventListener('click',function(){ openShip(row._id); });
+            tdA.appendChild(btn);
+            rowBtns[key]=btn;
+          }
+          tr.appendChild(tdA);
+        }
+
+        tbody.appendChild(tr);
+
+        if(canShip && openRowId!==null && keyOf(openRowId)===key){
+          tbody.appendChild(buildShipRow(row,rem,canShip?5:4));
+          opened=true;
+        }
+      })(rows[i]);
+    }
+
+    if(openRowId!==null && !opened) openRowId=null;
+
+    table.appendChild(tbody);
+    box.appendChild(table);
+    wrap.appendChild(box);
+  }
+
+  function buildShipRow(row,rem,colspan){
+    var srow=el('tr','shiprow');
+    var std=el('td');
+    std.colSpan=colspan;
+
+    var form=el('div','shipform');
+    form.dataset.aisepCommand='registerShipment';
+
+    var idInp=document.createElement('input');
+    idInp.type='hidden';
+    idInp.name='order_id';
+    idInp.dataset.aisepInput='order_id';
+    idInp.value=keyOf(row._id);
+    form.appendChild(idInp);
+
+    var key=keyOf(row._id);
+    var inpId='qty_'+key.replace(/[^\w-]/g,'_');
+
+    var lab=document.createElement('label');
+    lab.htmlFor=inpId;
+    lab.appendChild(document.createTextNode('本次发货件数'));
+    var inp=document.createElement('input');
+    inp.type='number';
+    inp.step='1';
+    inp.min='1';
+    inp.max=String(rem);
+    inp.inputMode='numeric';
+    inp.id=inpId;
+    inp.name='qty';
+    inp.dataset.aisepInput='qty';
+    inp.autocomplete='off';
+    inp.value=shipDraft;
+    lab.appendChild(inp);
+    form.appendChild(lab);
+
+    form.appendChild(el('span','hint','当前还欠 '+rem+' 件，本次最多可录 '+rem+' 件'));
+
+    var btn=el('button','primary compact','登记发货');
+    btn.type='button';
+    btn.disabled=shipBusy;
+    form.appendChild(btn);
+
+    var cancel=el('button','compact','取消');
+    cancel.type='button';
+    cancel.disabled=shipBusy;
+    form.appendChild(cancel);
+
+    var msg=el('p','msg');
+    msg.hidden=true;
+    form.appendChild(msg);
+
+    function showMsg(t){
+      msg.hidden=!t;
+      msg.textContent=t||'';
+      msg.classList.toggle('err',!!t);
+    }
+
+    inp.addEventListener('input',function(){
+      shipDraft=inp.value;
+      if(!msg.hidden) showMsg('');
+    });
+    inp.addEventListener('keydown',function(ev){
+      if(ev.key==='Enter'){ ev.preventDefault(); btn.click(); }
+    });
+
+    cancel.addEventListener('click',function(){
+      if(shipBusy) return;
+      openRowId=null; shipDraft='';
+      pendingFocus={type:'rowBtn',id:row._id};
+      renderTable();
+      applyFocus();
+    });
+
+    btn.addEventListener('click',async function(){
+      if(shipBusy) return;
+      var raw=String(shipDraft).trim();
+      var q=Number(raw);
+      if(raw===''||!Number.isInteger(q)||q<=0){
+        showMsg('请输入大于 0 的整数件数。');
+        inp.focus();
+        return;
+      }
+      var remNow=Number(row.remaining_qty);
+      if(q>remNow){
+        showMsg('超过当前欠数，本次最多可录 '+remNow+' 件。');
+        inp.focus();
+        return;
+      }
+      shipBusy=true; btn.disabled=true; cancel.disabled=true;
+      var ok=true;
+      try{
+        await aisep.command('registerShipment',{order_id:row._id,qty:q});
+      }catch(e){
+        ok=false; shipBusy=false; btn.disabled=false; cancel.disabled=false;
+        showMsg(errText(e,'ship',remNow));
+        inp.focus();
+      }
+      if(ok){
+        shipBusy=false;
+        openRowId=null; shipDraft='';
+        pendingFocus={type:'rowBtn',id:row._id};
+        await refreshAll({flashIds:[row._id],afterWriteMsg:'已登记本次发货，但清单尚未更新，请重试读取。'});
+      }
+    });
+
+    qtyInputs[key]=inp;
+    std.appendChild(form);
+    srow.appendChild(std);
+    return srow;
+  }
+
+  function openShip(id){
+    if(openRowId!==null && keyOf(openRowId)===keyOf(id)){
+      openRowId=null; shipDraft='';
+      pendingFocus={type:'rowBtn',id:id};
+    }else{
+      openRowId=id; shipDraft='';
+      pendingFocus={type:'qty',id:id};
+    }
+    renderTable();
+    applyFocus();
+  }
+
+  function applyFocus(){
+    var f=pendingFocus;
+    pendingFocus=null;
+    if(!f) return;
+    if(f.type==='qty'){
+      var i=qtyInputs[keyOf(f.id)];
+      if(i) i.focus();
+    }else if(f.type==='rowBtn'){
+      var b=rowBtns[keyOf(f.id)];
+      if(b && !b.disabled) b.focus();
+    }else if(f.type==='create'){
+      totalInput.focus();
+    }
+  }
+
+  function showCreateMsg(t){
+    createMsgEl.hidden=!t;
+    createMsgEl.textContent=t||'';
+    createMsgEl.classList.toggle('err',!!t);
+  }
+
+  async function doCreate(){
+    if(createBusy) return;
+    var raw=String(totalInput.value).trim();
+    var n=Number(raw);
+    if(raw===''||!Number.isInteger(n)||n<=0){
+      showCreateMsg('请输入大于 0 的整数件数。');
+      totalInput.focus();
+      return;
+    }
+    var before=new Set();
+    for(var i=0;i<rows.length;i++) before.add(keyOf(rows[i]._id));
+    createBusy=true; createBtn.disabled=true;
+    var ok=true;
+    try{
+      await aisep.command('createOrder',{total_qty:n});
+    }catch(e){
+      ok=false; createBusy=false; createBtn.disabled=false;
+      showCreateMsg(errText(e,'create'));
+      totalInput.focus();
+    }
+    if(ok){
+      createBusy=false; createBtn.disabled=false;
+      totalInput.value=''; showCreateMsg('');
+      pendingFocus={type:'create'};
+      await refreshAll({flashNewFrom:before,afterWriteMsg:'已登记订单，但清单尚未更新，请重试读取。'});
+    }
+  }
+
+  createBtn.addEventListener('click',doCreate);
+  totalInput.addEventListener('keydown',function(ev){
+    if(ev.key==='Enter'){ ev.preventDefault(); doCreate(); }
+  });
+  totalInput.addEventListener('input',function(){
+    if(!createMsgEl.hidden) showCreateMsg('');
+  });
+
+  (async function init(){
+    try{ caps=await aisep.caps(); }catch(e){ caps={commands:[],queries:[]}; }
+    await loadRows();
+    renderAll();
+  })();
+})();
+</script>
+</body>
+</html>

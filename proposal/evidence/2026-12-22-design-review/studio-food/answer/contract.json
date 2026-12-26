@@ -1,0 +1,506 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "volunteer",
+    "resident"
+  ],
+  "entities": [
+    {
+      "id": "Food",
+      "fields": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "claimed",
+          "type": "boolean",
+          "required": true,
+          "default": false
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "registerFood",
+      "sources": [
+        "s0",
+        "a1"
+      ],
+      "roles": [
+        "volunteer"
+      ],
+      "input": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "name"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "Food",
+          "set": {
+            "name": [
+              "input",
+              "name"
+            ],
+            "claimed": false
+          }
+        }
+      ],
+      "modifies": [
+        "Food.name",
+        "Food.claimed"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "name"
+          ],
+          [
+            "input",
+            "name"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "claimed"
+          ],
+          false
+        ]
+      ]
+    },
+    {
+      "id": "claimFood",
+      "sources": [
+        "a1",
+        "a2",
+        "a3"
+      ],
+      "roles": [
+        "resident"
+      ],
+      "target": {
+        "entity": "Food",
+        "by": "id"
+      },
+      "input": [
+        {
+          "id": "id",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "guard": [
+        "not",
+        [
+          "row",
+          "claimed"
+        ]
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "Food",
+          "set": {
+            "claimed": true
+          }
+        }
+      ],
+      "modifies": [
+        "Food.claimed"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "claimed"
+          ],
+          true
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "listFoods",
+      "sources": [
+        "s0",
+        "a4"
+      ],
+      "roles": [
+        "volunteer",
+        "resident"
+      ],
+      "entity": "Food",
+      "where": true,
+      "fields": [
+        "_id",
+        "name",
+        "claimed"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "emptyRegisterAndClaim",
+      "sources": [
+        "s0",
+        "a1",
+        "a2",
+        "a4"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "vol1",
+            "roles": [
+              "volunteer"
+            ]
+          },
+          "command": "registerFood",
+          "input": {
+            "name": "面包"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "res1",
+            "roles": [
+              "resident"
+            ]
+          },
+          "query": "listFoods",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "面包",
+                "claimed": false
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "res1",
+            "roles": [
+              "resident"
+            ]
+          },
+          "command": "claimFood",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "res2",
+            "roles": [
+              "resident"
+            ]
+          },
+          "query": "listFoods",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "面包",
+                "claimed": true
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "secondClaimRejected",
+      "sources": [
+        "a2"
+      ],
+      "initial": {
+        "Food": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2024-01-01T00:00:00Z",
+            "_createdBy": "vol1",
+            "name": "牛奶",
+            "claimed": false
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "res2",
+            "roles": [
+              "resident"
+            ]
+          },
+          "query": "listFoods",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "牛奶",
+                "claimed": false
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "res1",
+            "roles": [
+              "resident"
+            ]
+          },
+          "command": "claimFood",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "res2",
+            "roles": [
+              "resident"
+            ]
+          },
+          "command": "claimFood",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "claimFood"
+          }
+        },
+        {
+          "actor": {
+            "id": "res2",
+            "roles": [
+              "resident"
+            ]
+          },
+          "query": "listFoods",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "牛奶",
+                "claimed": true
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "residentCannotRegister",
+      "sources": [
+        "a1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "res1",
+            "roles": [
+              "resident"
+            ]
+          },
+          "command": "registerFood",
+          "input": {
+            "name": "苹果"
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "registerFood"
+          }
+        }
+      ]
+    },
+    {
+      "id": "volunteerCannotClaim",
+      "sources": [
+        "a1",
+        "a2"
+      ],
+      "initial": {
+        "Food": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2024-01-01T00:00:00Z",
+            "_createdBy": "vol1",
+            "name": "鸡蛋",
+            "claimed": false
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "vol1",
+            "roles": [
+              "volunteer"
+            ]
+          },
+          "command": "claimFood",
+          "input": {
+            "id": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "claimFood"
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalidFoodNameType",
+      "sources": [
+        "a1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "vol1",
+            "roles": [
+              "volunteer"
+            ]
+          },
+          "command": "registerFood",
+          "input": {
+            "name": 123
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "registerFood"
+          }
+        }
+      ]
+    },
+    {
+      "id": "emptyFoodNameRejected",
+      "sources": [
+        "a1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "vol1",
+            "roles": [
+              "volunteer"
+            ]
+          },
+          "command": "registerFood",
+          "input": {
+            "name": ""
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "registerFood"
+          }
+        }
+      ]
+    },
+    {
+      "id": "claimMissingFoodRejected",
+      "sources": [
+        "a2"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "res1",
+            "roles": [
+              "resident"
+            ]
+          },
+          "command": "claimFood",
+          "input": {
+            "id": 999
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "claimFood"
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": [],
+  "sources": [
+    {
+      "id": "s0",
+      "text": "社区共享冰箱需要一个食品认领小工具，志愿者和居民用，别让两个人领到同一份。"
+    },
+    {
+      "id": "a1",
+      "text": "志愿者逐份登记食品，每份只填食品名称。居民只能查看、认领。不需要撤回。"
+    },
+    {
+      "id": "a2",
+      "text": "居民自己点击即完成认领，同一份只能有一人成功，不需要取件码或确认。"
+    },
+    {
+      "id": "a3",
+      "text": "认领后不再放回，不设时限，不记录取走时间。"
+    },
+    {
+      "id": "a4",
+      "text": "所有人都只看到食品名称和是否已被认领，不显示认领人。"
+    }
+  ]
+}

@@ -209,3 +209,47 @@ test('caps reads one snapshot in one read transaction and uses a single clock fo
   assert.deepEqual(caps.commands[1].ids, [1, 2, 3]);
   assert.equal(k.command('create', alice).code, 'INVARIANT');
 });
+
+test('readOnly openKernel reads without BEGIN IMMEDIATE write lock and rejects writes', t => {
+  const filename = tempFile(t), c = example();
+  {
+    using writer = openKernel(c, { filename, now });
+    assert.equal(writer.command('create', alice, { qty: 3 }).status, 'ok');
+  }
+  const execs = t.mock.method(DatabaseSync.prototype, 'exec');
+  using reader = openKernel(c, { filename, now, readOnly: true });
+  assert.equal(execs.mock.calls.some(call => String(call.arguments[0]).includes('BEGIN IMMEDIATE')), false);
+  assert.equal(execs.mock.calls.some(call => String(call.arguments[0]).includes('CREATE TEMP')), false);
+  assert.equal(reader.query('own', alice).rows[0].qty, 3);
+  assert.equal(reader.caps(alice).queries[0].id, 'own');
+  assert.equal(reader.command('create', alice, { qty: 1 }).status, 'error');
+});
+
+test('compileContract rejects case-insensitive duplicate roles and row access in delete ensures', () => {
+  const dup = example();
+  dup.roles.push('Member');
+  assert.throws(() => openKernel(dup, { now }), { code: 'CONTRACT', path: 'roles' });
+
+  const del = example();
+  del.commands.push({
+    ...del.commands[1], id: 'remove', modifies: ['item.qty', 'item.active'],
+    effects: [{ op: 'delete', entity: 'item' }],
+    ensures: [['eq', ['row', 'qty'], 1]],
+  });
+  assert.throws(() => openKernel(del, { now }), { code: 'EXPRESSION', path: 'remove.ensures[0]' });
+});
+
+test('visibleTarget isolates per-query EXPRESSION errors when another authorized query matches', () => {
+  const c = example();
+  c.queries.unshift({
+    ...c.queries[0], id: 'byAttr',
+    where: ['eq', ['row', 'qty'], ['actor.attr', 'quota']],
+  });
+  using k = openKernel(c, { now });
+  assert.equal(k.command('create', alice, { qty: 2 }).status, 'ok');
+  // alice has no attrs.quota (byAttr throws EXPRESSION), but own query authorizes row 1
+  assert.equal(k.command('change', alice, { id: 1, delta: 1 }).status, 'ok');
+  assert.deepEqual(k.caps(alice).commands.find(cmd => cmd.id === 'change').ids, [1]);
+  // bob is not authorized by own either, so byAttr's EXPRESSION error still surfaces
+  assert.equal(k.command('change', bob, { id: 1, delta: 1 }).code, 'EXPRESSION');
+});

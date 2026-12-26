@@ -13,8 +13,28 @@ import { recordReleaseCheck, releaseCheckBasis } from '../app/release-record.mjs
 const directory = fileURLToPath(new URL('..', import.meta.url));
 const basis = releaseCheckBasis(directory);
 using scratch = mkdtempDisposableSync(join(tmpdir(),'local-accept-'));
-let count = 0, steps = 0, independent = 0;
+let count = 0, steps = 0, independent = 0, unmeasuredQueries = 0;
 let position = {};
+const zeroCapabilityRoles = new Set(contract.roles.filter(role =>
+  !contract.commands.some(op => op.roles.includes(role)) && !contract.queries.some(op => op.roles.includes(role))));
+const writeWithoutReadback = [];
+for (const command of contract.commands) {
+  const written = new Set([
+    ...(command.effects ?? []).filter(e => e.op !== 'delete').map(e => e.entity),
+    ...command.modifies.map(ref => ref.split('.')[0]),
+  ]);
+  for (const entity of written) {
+    for (const role of command.roles) {
+      if (!contract.queries.some(q => q.entity === entity && q.roles.includes(role))) {
+        writeWithoutReadback.push({ command: command.id, role, entity });
+      }
+    }
+  }
+}
+const roleDeniedAll = new Set();
+function isParameterless(q) {
+  return !q.input?.some(f => f.required && !('default' in f));
+}
 async function check(scenario, expectation) {
   position = { scenario:scenario?.id ?? null, step:null, ...(expectation && {group:'expectation'}) };
   const file = join(scratch.path,`${++count}.sqlite`);
@@ -36,11 +56,27 @@ async function check(scenario, expectation) {
     accounts.set(key,cookie);
     return cookie;
   }
+  async function readSnapshot(observers) {
+    const snapshot = [];
+    for (const observer of observers) {
+      const allowed = contract.queries.filter(q => q.roles.some(r => observer.roles.includes(r)) && isParameterless(q));
+      if (!allowed.length) continue;
+      const cookie = await session(observer);
+      for (const q of allowed) {
+        const response = await request(`q/${q.id}`, cookie);
+        snapshot.push([observer.id, q.id, response.status, await response.json()]);
+      }
+    }
+    return snapshot;
+  }
   try {
     if (!scenario) {
       // Independent of the expected values in the authored scenarios.
       for (const path of ['me','caps', ...contract.queries.map(q=>`q/${q.id}`)]) {
         assert.equal((await request(path)).status,401); independent++;
+      }
+      for (const op of contract.commands) {
+        assert.equal((await request(`cmd/${op.id}`, null, {})).status, 401); independent++;
       }
       for (const role of contract.roles) {
         const actor = {id:`local-${role}`,roles:[role]};
@@ -51,28 +87,44 @@ async function check(scenario, expectation) {
           const ids = contract[key].filter(op=>op.roles.includes(role)).map(op=>op.id);
           assert.deepEqual(caps[key].map(op=>op.id),ids); independent++;
         }
-        for (const q of contract.queries.filter(q=>!q.input?.some(f=>f.required && !('default' in f)))) {
+        let deniedEveryQuery = contract.queries.length > 0;
+        for (const q of contract.queries) {
+          if (!isParameterless(q)) { unmeasuredQueries++; deniedEveryQuery = false; continue; }
           const response = await request(`q/${q.id}`,cookie);
           const result = await response.json();
-          if (q.roles.includes(role)) assert.deepEqual(result,{status:'ok',rows:[]});
-          else assert.equal(result.code,'ROLE');
+          if (q.roles.includes(role)) {
+            assert.deepEqual(result,{status:'ok',rows:[]});
+            deniedEveryQuery = false;
+          } else assert.equal(result.code,'ROLE');
           independent++;
         }
+        if (deniedEveryQuery && zeroCapabilityRoles.has(role)) roleDeniedAll.add(role);
         assert.equal((await request('logout',cookie,{})).status,200);
         assert.equal((await request('me',cookie)).status,401); independent++;
       }
       return;
+    }
+    const observers = [...new Map(scenario.steps.map(s => [JSON.stringify(s.actor), s.actor])).values()];
+    const coveredRoles = new Set(observers.flatMap(actor => actor.roles));
+    for (const role of contract.roles) {
+      if (coveredRoles.has(role)) continue;
+      if (contract.queries.some(q => q.roles.includes(role) && isParameterless(q))) {
+        observers.push({ id: `observer-${role}`, roles: [role] });
+      }
     }
     for (const [index,step] of scenario.steps.entries()) {
       position.step = index + 1;
       const cookie = await session(step.actor);
       const params = new URLSearchParams(step.input ?? {});
       if (step.id !== undefined) params.set('_id',String(step.id));
+      const checkUnchanged = step.command && step.expect.status !== 'ok';
+      const beforeRejection = checkUnchanged ? await readSnapshot(observers) : undefined;
       const reply = step.command ? await request('cmd/'+step.command,cookie,step.input ?? {}) :
         await request(`q/${step.query}?${params}`,cookie);
       const label = `${scenario.id} #${index+1}`;
       assert.equal(reply.status,{ok:200,invalid:400,denied:403,error:500}[step.expect.status],label);
       assert.deepEqual(await reply.json(),step.expect,label);
+      if (checkUnchanged) assert.deepEqual(await readSnapshot(observers), beforeRejection, `${label} unchanged`);
       steps++;
     }
   } finally { await app.close(); }
@@ -82,18 +134,24 @@ try {
   for (const scenario of contract.scenarios) await check(scenario);
   const authored = steps;
   for (const scenario of plan.scenarios) await check(scenario, {now:plan.now, sources:plan.sources, scenarios:[scenario]});
+  const independentCoverage = plan.scenarios.length > 0 ? 'verified' : 'untested';
+  const outOfGroup = roleDeniedAll.size > 0 ? 'verified' : 'untested';
   const report = {scenarios:contract.scenarios.length, steps:authored, independent,
-    independentScenarios:plan.scenarios.length, independentSteps:steps-authored, independentTransport:'HTTP', unresolved:plan.unresolved,
+    independentScenarios:plan.scenarios.length, independentSteps:steps-authored, independentTransport:'HTTP',
+    independentCoverage, outOfGroup, unresolved:plan.unresolved,
+    ...(unmeasuredQueries && {unmeasuredQueries}),
+    ...(writeWithoutReadback.length && {writeWithoutReadback}),
     ...(plan.strictAligned===false && {strictAligned:false}),
     ...(plan.unresolvedScenarios && {unresolvedScenarios:plan.unresolvedScenarios}),
     ...(plan.denialDifferences && {denialDifferences:plan.denialDifferences})};
+  const checkRecord = { ...report, writeWithoutReadback: writeWithoutReadback.length };
   if (plan.unresolved) {
     const failure = {...report,passed:false,code:'UNRESOLVED_RULES'};
-    recordReleaseCheck(directory, basis, 'acceptance', failure);
+    recordReleaseCheck(directory, basis, 'acceptance', {...checkRecord,passed:false,code:'UNRESOLVED_RULES'});
     console.error(JSON.stringify(failure));
     process.exitCode = 1;
   } else {
-    recordReleaseCheck(directory, basis, 'acceptance', {...report,passed:true});
+    recordReleaseCheck(directory, basis, 'acceptance', {...checkRecord,passed:true});
     console.log(JSON.stringify({...report,passed:true}));
   }
 } catch (error) {

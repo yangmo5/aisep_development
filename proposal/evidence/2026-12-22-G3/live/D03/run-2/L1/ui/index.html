@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>部门零星采购审批</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">部门零星采购审批</h1></header>
+<main class="stack">
+  <section class="stack-sm" id="submitArea" data-aisep-command="submit">
+    <h2>提交采购申请</h2>
+    <label for="itemName">物品名称</label>
+    <input id="itemName" name="itemName" type="text" data-aisep-input="itemName">
+    <label for="budget">预算金额</label>
+    <input id="budget" name="budget" type="number" min="1" max="5000" step="1" data-aisep-input="budget">
+    <div class="row"><button type="button" class="primary" id="submitBtn">提交申请</button></div>
+  </section>
+
+  <p role="status" id="tip"></p>
+
+  <h2>采购申请</h2>
+  <ul class="list" id="list"></ul>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const tip = $('tip'), list = $('list'), nameInput = $('itemName'), budgetInput = $('budget');
+
+function reason(e) {
+  const rule = '不满足业务规则，请核对条件';
+  return ({
+    ROLE: '无权限，请使用对应身份操作',
+    GUARD: rule,
+    INVARIANT: rule,
+    ENSURES: rule,
+    TYPE: '输入有误，请修改',
+    TARGET: '目标不可见或不存在，请刷新'
+  }[e.code] || '操作失败，请重试');
+}
+
+function tone(status) {
+  if (status === '已批准') return 'ok';
+  if (status === '已退回') return 'danger';
+  return 'info';
+}
+
+let canSubmit = false;
+
+async function run(action, okMsg) {
+  try {
+    await action();
+  } catch (e) {
+    tip.textContent = reason(e) + '。已保留输入，请修正后重试';
+    return;
+  }
+  tip.textContent = okMsg;
+  await load();
+}
+
+async function load() {
+  let caps;
+  try {
+    caps = await aisep.caps();
+  } catch (e) {
+    tip.textContent = '数据加载失败，请刷新页面重试';
+    return;
+  }
+  const cmds = caps.commands || [];
+  const findCmd = id => cmds.find(c => c.id === id);
+  canSubmit = !!findCmd('submit');
+  $('submitArea').hidden = !canSubmit;
+  $('submitBtn').disabled = !canSubmit;
+
+  list.replaceChildren();
+
+  const queries = caps.queries || [];
+  if (!queries.some(q => q.id === 'requests')) return;
+
+  let rows = [];
+  try {
+    const res = await aisep.query('requests', {});
+    rows = res.rows || [];
+  } catch (e) {
+    tip.textContent = reason(e) + '。请刷新后重试';
+    return;
+  }
+
+  if (!rows.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '暂无采购申请';
+    list.append(li);
+    return;
+  }
+
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'purchaseRequest';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = r.itemName;
+    const meta = document.createElement('span');
+    meta.textContent = '预算金额：' + r.budget + ' 元';
+    main.append(title, meta);
+    li.append(main);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.dataset.tone = tone(r.status);
+    tag.textContent = r.status;
+    actions.append(tag);
+
+    const approveCmd = findCmd('approve');
+    if (approveCmd && Array.isArray(approveCmd.ids) && approveCmd.ids.includes(r._id)) {
+      const wrap = document.createElement('span');
+      wrap.dataset.aisepCommand = 'approve';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = '批准';
+      btn.addEventListener('click', () => run(() => aisep.command('approve', { requestId: r._id }), '已批准'));
+      wrap.append(btn);
+      actions.append(wrap);
+    }
+
+    const rejectCmd = findCmd('reject');
+    if (rejectCmd && Array.isArray(rejectCmd.ids) && rejectCmd.ids.includes(r._id)) {
+      const wrap = document.createElement('span');
+      wrap.dataset.aisepCommand = 'reject';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = '退回';
+      btn.addEventListener('click', () => run(() => aisep.command('reject', { requestId: r._id }), '已退回'));
+      wrap.append(btn);
+      actions.append(wrap);
+    }
+
+    li.append(actions);
+    list.append(li);
+  }
+}
+
+$('submitBtn').addEventListener('click', () => {
+  if (!canSubmit) return;
+  const raw = budgetInput.value.trim();
+  const budget = raw !== '' && !isNaN(Number(raw)) ? Number(raw) : raw;
+  run(async () => {
+    await aisep.command('submit', { itemName: nameInput.value, budget: budget });
+    nameInput.value = '';
+    budgetInput.value = '';
+  }, '已提交');
+});
+
+load();
+</script>
+</body>
+</html>

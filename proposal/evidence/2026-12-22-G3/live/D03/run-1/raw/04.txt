@@ -1,0 +1,202 @@
+这是可直接运行的HTML代码，用于部门零星采购的在线申请与审批，采购员和主管各有一套操作界面。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>零星采购审批</title>
+<style>
+.row-between .item-main{min-width:0}
+.meta{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.tag[data-tone]{font-weight:inherit}
+</style>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">零星采购审批</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm" data-aisep-command="submit" id="submitSection" hidden>
+    <h2>提交采购申请</h2>
+    <div class="row">
+      <div class="stack-sm">
+        <label for="itemName">物品名称</label>
+        <input id="itemName" name="itemName" data-aisep-input="itemName" placeholder="填写物品名称">
+      </div>
+      <div class="stack-sm">
+        <label for="amount">预算金额</label>
+        <input id="amount" name="amount" data-aisep-input="amount" placeholder="填写预算金额（元）">
+      </div>
+      <button type="button" class="primary" id="submitBtn">提交采购申请</button>
+    </div>
+  </section>
+
+  <p role="status" id="tip"></p>
+
+  <section class="stack-sm">
+    <div class="row-between">
+      <h2 id="listTitle">采购申请</h2>
+      <button type="button" class="compact" id="refreshBtn">刷新</button>
+    </div>
+    <ul class="list" id="list"></ul>
+    <p class="empty" id="empty" hidden>暂无采购申请</p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const itemNameEl = $('itemName'), amountEl = $('amount'), tip = $('tip'), list = $('list');
+const STATUS_TONE = { pending: 'warn', approved: 'ok', rejected: 'danger' };
+const STATUS_TEXT = { pending: '待审批', approved: '已批准', rejected: '已退回' };
+const Q_TEXT = { myRequests: '我的采购申请', allRequests: '全部采购申请' };
+
+let capsCache = null;
+let lastQueryId = null;
+
+function parseAmount(raw) {
+  const v = raw.trim();
+  return /^-?\d+$/.test(v) ? Number(v) : raw;
+}
+
+function errorText(e) {
+  const rule = '不满足业务规则，请核对条件';
+  const map = {
+    ROLE: '无权限执行该操作，请使用对应身份',
+    GUARD: rule, INVARIANT: rule, ENSURES: rule,
+    TYPE: '输入有误，请修改后重试',
+    TARGET: '目标不可见或不存在，请刷新后重试'
+  };
+  return (map[e && e.code] || '操作失败，请重试') + '。已保留已填写内容。';
+}
+
+async function refresh(message) {
+  try {
+    capsCache = await aisep.caps();
+    const commands = capsCache.commands || [];
+    const queries = capsCache.queries || [];
+    const qids = queries.map(q => q.id);
+
+    const submitCmd = commands.find(c => c.id === 'submit');
+    $('submitSection').hidden = !submitCmd;
+    $('submitBtn').disabled = !submitCmd;
+
+    const approveCmd = commands.find(c => c.id === 'approve');
+    const rejectCmd = commands.find(c => c.id === 'reject');
+
+    const merged = new Map();
+    let firstQuery = null;
+    for (const qid of ['myRequests', 'allRequests']) {
+      if (!qids.includes(qid)) continue;
+      if (!firstQuery) firstQuery = qid;
+      const res = await aisep.query(qid, {});
+      for (const r of (res.rows || [])) {
+        const key = String(r._id);
+        const prev = merged.get(key) || { _id: r._id };
+        merged.set(key, Object.assign(prev, r));
+      }
+    }
+    lastQueryId = firstQuery;
+    $('listTitle').textContent = firstQuery ? Q_TEXT[firstQuery] : '采购申请';
+
+    const rows = Array.from(merged.values()).sort((a, b) => {
+      const an = Number(a._id), bn = Number(b._id);
+      if (!isNaN(an) && !isNaN(bn)) return an - bn;
+      return String(a._id).localeCompare(String(b._id));
+    });
+
+    list.replaceChildren();
+    $('empty').hidden = rows.length > 0;
+
+    for (const r of rows) {
+      const li = document.createElement('li');
+      li.dataset.aisepEntity = 'purchaseRequest';
+      li.dataset.aisepId = String(r._id);
+
+      const main = document.createElement('div');
+      main.className = 'item-main';
+
+      const title = document.createElement('div');
+      title.className = 'item-title';
+      title.textContent = String(r.itemName ?? '');
+      main.append(title);
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+
+      const amountSpan = document.createElement('span');
+      amountSpan.textContent = '预算金额：' + String(r.amount ?? '');
+      meta.append(amountSpan);
+
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      const st = String(r.status ?? '');
+      tag.dataset.tone = STATUS_TONE[st] || 'info';
+      tag.textContent = STATUS_TEXT[st] || st;
+      meta.append(tag);
+
+      main.append(meta);
+      li.append(main);
+
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+
+      if (approveCmd && Array.isArray(approveCmd.ids) && approveCmd.ids.includes(r._id)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'compact primary';
+        b.textContent = '批准';
+        b.addEventListener('click', () => run(() => aisep.command('approve', { requestId: r._id })));
+        actions.append(b);
+      }
+      if (rejectCmd && Array.isArray(rejectCmd.ids) && rejectCmd.ids.includes(r._id)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'compact';
+        b.textContent = '退回';
+        b.addEventListener('click', () => run(() => aisep.command('reject', { requestId: r._id })));
+        actions.append(b);
+      }
+      if (actions.childNodes.length) li.append(actions);
+
+      list.append(li);
+    }
+    if (message) tip.textContent = message;
+  } catch (e) {
+    tip.textContent = errorText(e) + ' 请点击“刷新”重试。';
+  }
+}
+
+async function run(action, onSuccess) {
+  try {
+    await action();
+    if (onSuccess) onSuccess();
+    await refresh('操作已完成。');
+  } catch (e) {
+    tip.textContent = errorText(e);
+  }
+}
+
+$('submitBtn').addEventListener('click', () => {
+  const itemName = itemNameEl.value;
+  const amount = parseAmount(amountEl.value);
+  run(
+    () => aisep.command('submit', { itemName: itemName, amount: amount }),
+    () => { itemNameEl.value = ''; amountEl.value = ''; }
+  );
+});
+
+$('refreshBtn').addEventListener('click', () => refresh('已刷新。'));
+
+refresh();
+</script>
+</body>
+</html>
+```
+### 角色边界下的采购申请与审批台
+
+- 页面根据权限动态显示提交区，采购员填写物品名称和预算金额，提交后即进入待审批列表。
+- 列表里每行都清楚展示物品、金额和状态标签，采购员只看到自己的申请，主管则看到全部。
+- 主管可对“待审批”的申请直接点“批准”或“退回”，按钮只出现在允许操作的记录上，避免越权。
+- 提交或审批出错时，提示会说明原因并保留已填内容；列表可随时点“刷新”重新拉取最新数据。
+---
+
+**优化建议：**预算金额的校验目前靠接口返回错误提示，您可以增加输入框实时校验，让填写时就提醒范围（1-5000整数），体验会更顺畅。

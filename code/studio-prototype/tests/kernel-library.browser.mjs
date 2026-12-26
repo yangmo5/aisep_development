@@ -94,7 +94,7 @@ test('real React Studio browses bilingual knowledge, exact sources and two deliv
   await page.getByRole('button', { name:'开发者版', exact:true }).click()
   const openKnowledge = async () => {
     await page.getByRole('tab', { name:'理解与规则', exact:true }).click()
-    await page.getByRole('navigation', { name:'理解与规则细分视图' })
+    await page.getByRole('region', { name:'需求理解', exact:true })
       .getByRole('button', { name:'知识库', exact:true }).click()
   }
   await openKnowledge()

@@ -1,0 +1,1752 @@
+{
+  "number": 1,
+  "request": null,
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": [
+      "organizer",
+      "member"
+    ],
+    "entities": [
+      {
+        "id": "Poll",
+        "fields": [
+          {
+            "id": "title",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "Entry",
+        "fields": [
+          {
+            "id": "poll",
+            "type": "ref(Poll)",
+            "required": true
+          },
+          {
+            "id": "kind",
+            "type": "enum",
+            "required": true,
+            "values": [
+              "option",
+              "ballot"
+            ]
+          },
+          {
+            "id": "label",
+            "type": "text",
+            "required": false
+          },
+          {
+            "id": "selected",
+            "type": "text",
+            "required": false
+          },
+          {
+            "id": "result",
+            "type": "text",
+            "required": false
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "createPoll",
+        "sources": [
+          "freeze"
+        ],
+        "roles": [
+          "organizer"
+        ],
+        "input": [
+          {
+            "id": "title",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "guard": [
+          "gt",
+          [
+            "len",
+            [
+              "input",
+              "title"
+            ]
+          ],
+          0
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "Poll",
+            "set": {
+              "title": [
+                "input",
+                "title"
+              ]
+            }
+          }
+        ],
+        "modifies": [
+          "Poll.title"
+        ],
+        "ensures": []
+      },
+      {
+        "id": "addOption",
+        "sources": [
+          "orig",
+          "freeze"
+        ],
+        "roles": [
+          "organizer"
+        ],
+        "input": [
+          {
+            "id": "pollId",
+            "type": "ref(Poll)",
+            "required": true
+          },
+          {
+            "id": "label",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "Poll",
+          "by": "pollId"
+        },
+        "guard": [
+          "and",
+          [
+            "gt",
+            [
+              "len",
+              [
+                "input",
+                "label"
+              ]
+            ],
+            0
+          ],
+          [
+            "not",
+            [
+              "exists",
+              "Entry",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "kind"
+                  ],
+                  "ballot"
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "poll"
+                  ],
+                  [
+                    "row",
+                    "_id",
+                    1
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "Entry",
+            "set": {
+              "poll": [
+                "row",
+                "_id"
+              ],
+              "kind": "option",
+              "label": [
+                "input",
+                "label"
+              ],
+              "selected": null,
+              "result": null
+            }
+          }
+        ],
+        "modifies": [
+          "Entry.poll",
+          "Entry.kind",
+          "Entry.label",
+          "Entry.selected",
+          "Entry.result"
+        ],
+        "ensures": []
+      },
+      {
+        "id": "removeOption",
+        "sources": [
+          "freeze"
+        ],
+        "roles": [
+          "organizer"
+        ],
+        "input": [
+          {
+            "id": "entryId",
+            "type": "ref(Entry)",
+            "required": true
+          },
+          {
+            "id": "pollId",
+            "type": "ref(Poll)",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "Entry",
+          "by": "entryId"
+        },
+        "guard": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "kind"
+            ],
+            "option"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "poll"
+            ],
+            [
+              "input",
+              "pollId"
+            ]
+          ],
+          [
+            "not",
+            [
+              "exists",
+              "Entry",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "kind"
+                  ],
+                  "ballot"
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "poll"
+                  ],
+                  [
+                    "row",
+                    "poll",
+                    1
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "effects": [
+          {
+            "op": "delete",
+            "entity": "Entry"
+          }
+        ],
+        "modifies": [
+          "Entry.poll",
+          "Entry.kind",
+          "Entry.label",
+          "Entry.selected",
+          "Entry.result"
+        ],
+        "ensures": []
+      },
+      {
+        "id": "saveChoices",
+        "sources": [
+          "orig",
+          "identity",
+          "resubmit",
+          "freeze"
+        ],
+        "roles": [
+          "member"
+        ],
+        "input": [
+          {
+            "id": "pollId",
+            "type": "ref(Poll)",
+            "required": true
+          },
+          {
+            "id": "selected",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "target": {
+          "entity": "Poll",
+          "by": "pollId"
+        },
+        "guard": true,
+        "modifies": [
+          "Entry.poll",
+          "Entry.kind",
+          "Entry.label",
+          "Entry.selected",
+          "Entry.result"
+        ],
+        "ensures": [
+          [
+            "not",
+            [
+              "exists",
+              "Entry",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "kind"
+                  ],
+                  "ballot"
+                ],
+                [
+                  "or",
+                  [
+                    "eq",
+                    [
+                      "row",
+                      "selected"
+                    ],
+                    null
+                  ],
+                  [
+                    "eq",
+                    [
+                      "row",
+                      "result"
+                    ],
+                    null
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "impl": {
+          "extern": "choiceRevision"
+        }
+      }
+    ],
+    "queries": [
+      {
+        "id": "listPolls",
+        "sources": [
+          "orig"
+        ],
+        "roles": [
+          "organizer",
+          "member"
+        ],
+        "entity": "Poll",
+        "where": true,
+        "fields": [
+          "_id",
+          "title"
+        ]
+      },
+      {
+        "id": "viewOptions",
+        "sources": [
+          "orig"
+        ],
+        "roles": [
+          "organizer",
+          "member"
+        ],
+        "entity": "Entry",
+        "where": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "kind"
+            ],
+            "option"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "poll"
+            ],
+            [
+              "input",
+              "pollId"
+            ]
+          ]
+        ],
+        "fields": [
+          "_id",
+          "poll",
+          "label"
+        ],
+        "input": [
+          {
+            "id": "pollId",
+            "type": "ref(Poll)",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "readMyChoices",
+        "sources": [
+          "identity",
+          "resubmit"
+        ],
+        "roles": [
+          "member"
+        ],
+        "entity": "Entry",
+        "where": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "kind"
+            ],
+            "ballot"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "poll"
+            ],
+            [
+              "input",
+              "pollId"
+            ]
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ],
+          [
+            "not",
+            [
+              "exists",
+              "Entry",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "kind"
+                  ],
+                  "ballot"
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "poll"
+                  ],
+                  [
+                    "row",
+                    "poll",
+                    1
+                  ]
+                ],
+                [
+                  "gt",
+                  [
+                    "row",
+                    "_id"
+                  ],
+                  [
+                    "row",
+                    "_id",
+                    1
+                  ]
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "_createdBy"
+                  ],
+                  [
+                    "actor.id"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "fields": [
+          "selected"
+        ],
+        "input": [
+          {
+            "id": "pollId",
+            "type": "ref(Poll)",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "readTotals",
+        "sources": [
+          "orig"
+        ],
+        "roles": [
+          "organizer",
+          "member"
+        ],
+        "entity": "Entry",
+        "where": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "kind"
+            ],
+            "ballot"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "poll"
+            ],
+            [
+              "input",
+              "pollId"
+            ]
+          ],
+          [
+            "not",
+            [
+              "exists",
+              "Entry",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "kind"
+                  ],
+                  "ballot"
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "poll"
+                  ],
+                  [
+                    "row",
+                    "poll",
+                    1
+                  ]
+                ],
+                [
+                  "gt",
+                  [
+                    "row",
+                    "_id"
+                  ],
+                  [
+                    "row",
+                    "_id",
+                    1
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "fields": [
+          "result"
+        ],
+        "input": [
+          {
+            "id": "pollId",
+            "type": "ref(Poll)",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "resolveOption",
+        "sources": [
+          "orig"
+        ],
+        "roles": [
+          "organizer",
+          "member"
+        ],
+        "entity": "Entry",
+        "where": [
+          "and",
+          [
+            "eq",
+            [
+              "row",
+              "kind"
+            ],
+            "option"
+          ],
+          [
+            "eq",
+            [
+              "row",
+              "_id"
+            ],
+            [
+              "input",
+              "entryId"
+            ]
+          ],
+          [
+            "exists",
+            "Poll",
+            [
+              "eq",
+              [
+                "row",
+                "_id"
+              ],
+              [
+                "row",
+                "poll",
+                1
+              ]
+            ]
+          ]
+        ],
+        "fields": [
+          "_id"
+        ],
+        "input": [
+          {
+            "id": "entryId",
+            "type": "ref(Entry)",
+            "required": true
+          }
+        ]
+      }
+    ],
+    "invariants": [],
+    "sources": [
+      {
+        "id": "orig",
+        "text": "我想给社团做个选时间的小工具，每个人可以勾好几个空档，一眼看出哪个时间最多人能来。"
+      },
+      {
+        "id": "identity",
+        "text": "用当前登录的社团成员身份区分本人，同名成员仍分别计数，不需要另建名单或填写姓名。"
+      },
+      {
+        "id": "resubmit",
+        "text": "可以随时修改，重新提交覆盖本人原选择，每个空档仍最多计 1 人"
+      },
+      {
+        "id": "freeze",
+        "text": "首个有效提交后候选空档固定，确需调整就新建一次时间选择"
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "usableFromEmpty",
+        "sources": [
+          "orig",
+          "freeze"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "createPoll",
+            "input": {
+              "title": "周五讨论"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "createPoll",
+            "input": {
+              "title": "周六讨论"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addOption",
+            "input": {
+              "pollId": 1,
+              "label": "09:00"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addOption",
+            "input": {
+              "pollId": 1,
+              "label": "11:00"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addOption",
+            "input": {
+              "pollId": 2,
+              "label": "09:00"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addOption",
+            "input": {
+              "pollId": 2,
+              "label": "11:00"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addOption",
+            "input": {
+              "pollId": 1,
+              "label": "临时候选"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "query": "viewOptions",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 5,
+                  "poll": 1,
+                  "label": "临时候选"
+                }
+              ]
+            },
+            "id": 5
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "removeOption",
+            "input": {
+              "pollId": 1,
+              "entryId": 5
+            },
+            "expect": {
+              "status": "ok",
+              "id": 5
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": []
+  },
+  "extern": {
+    "choiceRevision": "export default function ({ input, queries }) {\n  const revision = { op: 'insert', entity: 'Entry', set: {\n    poll: input.pollId, kind: 'ballot', label: null, selected: null, result: null,\n  } };\n  let values;\n  try { values = JSON.parse(input.selected); }\n  catch { return revision; }\n  const options = queries.viewOptions;\n  if (!Array.isArray(values) || !options) return revision;\n  const allowed = new Set(options.map(option => option._id));\n  const chosen = new Set(values);\n  if (values.length !== chosen.size || values.some(id => !allowed.has(id))) return revision;\n\n  const previous = queries.readMyChoices?.[0];\n  if (!values.length && !previous) return revision;\n  const old = new Set(previous ? JSON.parse(previous.selected) : []);\n  const prior = JSON.parse(queries.readTotals[0]?.result ?? '{}').counts ?? {};\n  const counts = Object.fromEntries(options.map(({ _id }) => [\n    _id, (prior[_id] ?? 0) + Number(chosen.has(_id)) - Number(old.has(_id)),\n  ]));\n  let highest = 0;\n  for (const votes of Object.values(counts)) highest = Math.max(highest, votes);\n  const leading = highest ? options.filter(({ _id }) => counts[_id] === highest).map(({ _id }) => _id) : [];\n  revision.set.selected = JSON.stringify([...chosen].sort((a, b) => a - b));\n  revision.set.result = JSON.stringify({ counts, leading });\n  return revision;\n}"
+  },
+  "html": "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>一起选时间</title>\n</head>\n<body>\n<main class=\"stack\">\n  <h1>一起选时间</h1>\n  <section id=\"create\" data-aisep-command=\"createPoll\" hidden>\n    <label for=\"title\">活动名称</label>\n    <input id=\"title\" name=\"title\" data-aisep-input=\"title\">\n    <button type=\"button\" id=\"create-button\">创建活动</button>\n  </section>\n  <label for=\"poll\">活动</label>\n  <select id=\"poll\"></select>\n  <section id=\"add\" data-aisep-command=\"addOption\" hidden>\n    <label for=\"label\">候选时间</label>\n    <input id=\"label\" name=\"label\" data-aisep-input=\"label\">\n    <button type=\"button\" id=\"add-button\">添加空档</button>\n  </section>\n  <section id=\"saved\" aria-label=\"候选时间与人数\"></section>\n  <button type=\"button\" id=\"save-button\" data-aisep-command=\"saveChoices\" hidden>保存整组选项</button>\n  <p role=\"status\" id=\"status\"></p>\n</main>\n<script>\n  const get = id => document.getElementById(id);\n  const picker = get('poll');\n  const results = get('saved');\n  const feedback = get('status');\n  let capabilities;\n  let draft = new Set();\n  let loading = 0;\n  let busy = false;\n  const command = id => capabilities?.commands.find(item => item.id === id);\n  const query = id => capabilities?.queries.some(item => item.id === id);\n  const allowed = (id, key) => command(id)?.ids?.includes(key) === true;\n  function node(tag, value) {\n    const element = document.createElement(tag);\n    if (value !== undefined) element.textContent = value;\n    return element;\n  }\n  function mark(element, entity, id) {\n    element.dataset.aisepEntity = entity;\n    element.dataset.aisepId = id;\n    return element;\n  }\n  async function read(id, pollId) { return (await aisep.query(id, { pollId })).rows; }\n  function decoded(row, field, empty) {\n    if (!row) return empty;\n    try { return JSON.parse(row[field]); }\n    catch { feedback.textContent = '暂时无法读回已保存的结果，请重新选择活动。'; return empty; }\n  }\n  async function detail(request = ++loading) {\n    results.replaceChildren();\n    const pollId = Number(picker.value);\n    results.dataset.poll = '';\n    draft = new Set();\n    get('add').hidden = !allowed('addOption', pollId);\n    get('save-button').hidden = true;\n    if (!pollId) return;\n    const [options, saved, totals] = await Promise.all([\n      read('viewOptions', pollId), query('readMyChoices') ? read('readMyChoices', pollId) : [], read('readTotals', pollId),\n    ]);\n    if (request !== loading) return;\n    draft = new Set(decoded(saved[0], 'selected', []));\n    const { counts, leading } = decoded(totals[0], 'result', { counts: {}, leading: [] });\n    const selectable = allowed('saveChoices', pollId);\n    const heading = node('h2', picker.selectedOptions[0].textContent);\n    mark(heading, 'Poll', pollId);\n    heading.dataset.aisepField = 'title';\n    results.append(heading);\n    const list = node('ul');\n    options.sort((a, b) => (counts[b._id] ?? 0) - (counts[a._id] ?? 0) || a._id - b._id);\n    for (const option of options) {\n      const item = mark(node('li'), 'Entry', option._id);\n      const label = node(selectable ? 'label' : 'span');\n      const name = node('span', option.label);\n      name.dataset.aisepField = 'label';\n      if (selectable) {\n        const check = node('input');\n        check.type = 'checkbox';\n        check.checked = draft.has(option._id);\n        check.addEventListener('change', () => {\n          if (check.checked) draft.add(option._id); else draft.delete(option._id);\n        });\n        label.append(check);\n      }\n      label.append(name);\n      const position = leading.includes(option._id) ? (leading.length > 1 ? ' · 并列领先' : ' · 领先') : '';\n      item.append(label, node('span', ` ${counts[option._id] ?? 0} 人${position} `));\n      if (allowed('removeOption', option._id)) {\n        const remove = node('button', '移除空档');\n        remove.type = 'button';\n        remove.dataset.aisepCommand = 'removeOption';\n        remove.addEventListener('click', () => run('removeOption', { entryId: option._id, pollId }, '空档已移除'));\n        item.append(remove);\n      }\n      list.append(item);\n    }\n    results.append(list);\n    get('save-button').hidden = !selectable || !options.length;\n    results.dataset.poll = pollId;\n  }\n  async function load() {\n    const request = ++loading;\n    const old = picker.value;\n    capabilities = await aisep.caps();\n    const polls = query('listPolls') ? (await aisep.query('listPolls')).rows : [];\n    if (request !== loading) return;\n    get('create').hidden = !command('createPoll');\n    picker.replaceChildren(...polls.map(row => new Option(row.title, row._id)));\n    if (polls.some(row => String(row._id) === old)) picker.value = old;\n    await detail(request);\n  }\n  async function run(id, data, confirmation, field) {\n    if (busy) return;\n    busy = true;\n    try {\n      try { await aisep.command(id, data); }\n      catch (error) {\n        feedback.textContent = ['GUARD', 'TARGET', 'ENSURES'].includes(error.code)\n          ? '提交被拒绝，请检查当前活动和选择。已保存内容仍可读回。' : '提交未完成，请检查输入后重试。';\n        return;\n      }\n      if (field) field.value = '';\n      feedback.textContent = confirmation;\n      try { await load(); } catch { failRead(); }\n    } finally { busy = false; }\n  }\n  const failRead = () => { feedback.textContent = '读回未完成，请重新载入。'; };\n  picker.addEventListener('change', () => detail().catch(failRead));\n  get('create-button').addEventListener('click', () => run('createPoll', { title: get('title').value }, '活动已创建', get('title')));\n  get('add-button').addEventListener('click', () => run('addOption', { pollId: Number(picker.value), label: get('label').value }, '空档已添加', get('label')));\n  get('save-button').addEventListener('click', () => run('saveChoices', { pollId: Number(picker.value), selected: JSON.stringify([...draft]) }, '整组选项已保存'));\n  load().catch(failRead);\n</script>\n</body>\n</html>",
+  "verification": {
+    "sources": [
+      {
+        "id": "s1",
+        "text": "我想给社团做个选时间的小工具，每个人可以勾好几个空档，一眼看出哪个时间最多人能来。"
+      },
+      {
+        "id": "s2",
+        "text": "首版怎样确认填写人，保证“每个人”有可区分的身份？"
+      },
+      {
+        "id": "s3",
+        "text": "用当前登录的社团成员身份区分本人，同名成员仍分别计数，不需要另建名单或填写姓名。"
+      },
+      {
+        "id": "s4",
+        "text": "成员提交后，本人还能不能调整自己的选择？"
+      },
+      {
+        "id": "s5",
+        "text": "可以随时修改，重新提交覆盖本人原选择，每个空档仍最多计 1 人"
+      },
+      {
+        "id": "s6",
+        "text": "有人提交后，发起人还能不能调整候选空档？"
+      },
+      {
+        "id": "s7",
+        "text": "首个有效提交后候选空档固定，确需调整就新建一次时间选择"
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "privateSetAndPublicCounts",
+        "sources": [
+          "s1",
+          "s3",
+          "s5",
+          "s7"
+        ],
+        "steps": [
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "createPoll",
+            "input": {
+              "title": "周五讨论"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "createPoll",
+            "input": {
+              "title": "周六讨论"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addOption",
+            "input": {
+              "pollId": 1,
+              "label": "09:00"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addOption",
+            "input": {
+              "pollId": 1,
+              "label": "11:00"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addOption",
+            "input": {
+              "pollId": 2,
+              "label": "09:00"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addOption",
+            "input": {
+              "pollId": 2,
+              "label": "11:00"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addOption",
+            "input": {
+              "pollId": 1,
+              "label": "临时候选"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "query": "viewOptions",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 5,
+                  "poll": 1,
+                  "label": "临时候选"
+                }
+              ]
+            },
+            "id": 5
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "removeOption",
+            "input": {
+              "pollId": 1,
+              "entryId": 5
+            },
+            "expect": {
+              "status": "ok",
+              "id": 5
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "viewOptions",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "poll": 1,
+                  "label": "09:00"
+                },
+                {
+                  "_id": 2,
+                  "poll": 1,
+                  "label": "11:00"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readMyChoices",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "command": "saveChoices",
+            "input": {
+              "pollId": 1,
+              "selected": "[1,2]"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "member-2",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "command": "saveChoices",
+            "input": {
+              "pollId": 1,
+              "selected": "[2]"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "member-2",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readTotals",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "result": "{\"counts\":{\"1\":1,\"2\":2},\"leading\":[2]}"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readMyChoices",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "selected": "[1,2]"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "member-2",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readMyChoices",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "selected": "[2]"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "command": "saveChoices",
+            "input": {
+              "pollId": 2,
+              "selected": "[4]"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 2
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readMyChoices",
+            "input": {
+              "pollId": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "selected": "[4]"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "member-2",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readMyChoices",
+            "input": {
+              "pollId": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": []
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "command": "saveChoices",
+            "input": {
+              "pollId": 1,
+              "selected": "[1]"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readTotals",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "result": "{\"counts\":{\"1\":1,\"2\":1},\"leading\":[1,2]}"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readMyChoices",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "selected": "[1]"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "member-2",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readTotals",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": []
+            },
+            "id": 6
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "command": "saveChoices",
+            "input": {
+              "pollId": 1,
+              "selected": "[2,4]"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ENSURES",
+              "ruleId": "saveChoices"
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readMyChoices",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "selected": "[1]"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "member-2",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readTotals",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "result": "{\"counts\":{\"1\":1,\"2\":1},\"leading\":[1,2]}"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "member-2",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readTotals",
+            "input": {
+              "pollId": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "result": "{\"counts\":{\"3\":0,\"4\":1},\"leading\":[4]}"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "command": "saveChoices",
+            "input": {
+              "pollId": 1,
+              "selected": "[1,1]"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "ENSURES",
+              "ruleId": "saveChoices"
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readMyChoices",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "selected": "[1]"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "removeOption",
+            "input": {
+              "pollId": 1,
+              "entryId": 4
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "removeOption"
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "removeOption",
+            "input": {
+              "pollId": 1,
+              "entryId": 1
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "removeOption"
+            }
+          },
+          {
+            "actor": {
+              "id": "organizer-1",
+              "roles": [
+                "organizer"
+              ]
+            },
+            "command": "addOption",
+            "input": {
+              "pollId": 1,
+              "label": "不可追加"
+            },
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "addOption"
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "command": "saveChoices",
+            "input": {
+              "pollId": 1,
+              "selected": "[]"
+            },
+            "expect": {
+              "status": "ok",
+              "id": 1
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readMyChoices",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "selected": "[]"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "member-2",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readMyChoices",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "selected": "[2]"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "member-2",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readTotals",
+            "input": {
+              "pollId": 1
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "result": "{\"counts\":{\"1\":0,\"2\":1},\"leading\":[2]}"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {
+              "id": "member-1",
+              "roles": [
+                "member"
+              ],
+              "attrs": {
+                "displayName": "林宁"
+              }
+            },
+            "query": "readMyChoices",
+            "input": {
+              "pollId": 2
+            },
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "selected": "[4]"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "now": "2026-01-01T00:00:00.000Z",
+    "aligned": true,
+    "passedIds": [
+      "privateSetAndPublicCounts"
+    ],
+    "disagreements": [],
+    "actions": [
+      {
+        "group": "commands",
+        "id": "createPoll",
+        "role": "organizer",
+        "success": 2,
+        "denied": 0,
+        "unchanged": 0
+      },
+      {
+        "group": "commands",
+        "id": "addOption",
+        "role": "organizer",
+        "success": 5,
+        "denied": 1,
+        "unchanged": 1
+      },
+      {
+        "group": "queries",
+        "id": "viewOptions",
+        "role": "organizer",
+        "visible": 1,
+        "empty": 0,
+        "denied": 0
+      },
+      {
+        "group": "commands",
+        "id": "removeOption",
+        "role": "organizer",
+        "success": 1,
+        "denied": 2,
+        "unchanged": 2
+      },
+      {
+        "group": "queries",
+        "id": "viewOptions",
+        "role": "member",
+        "visible": 1,
+        "empty": 0,
+        "denied": 0
+      },
+      {
+        "group": "queries",
+        "id": "readMyChoices",
+        "role": "member",
+        "visible": 9,
+        "empty": 2,
+        "denied": 0
+      },
+      {
+        "group": "commands",
+        "id": "saveChoices",
+        "role": "member",
+        "success": 5,
+        "denied": 2,
+        "unchanged": 2
+      },
+      {
+        "group": "queries",
+        "id": "readTotals",
+        "role": "member",
+        "visible": 5,
+        "empty": 1,
+        "denied": 0
+      }
+    ]
+  }
+}

@@ -77,7 +77,9 @@ test('a read-only answer finishes in the existing first call, on the one supplie
   const base = previous(), text = 'Who can see my entry?';
   const input = offline(t,{contract:[{turn:{reply:'The recorded rules allow you to see your own entry.'}}]});
   const result = await generateTurn({...input,text,previous:base});
-  assert.deepEqual(result,{reply:'The recorded rules allow you to see your own entry.'});
+  assert.equal(result.reply,'The recorded rules allow you to see your own entry.');
+  assert.equal(result.lane,'lane-0-qa');
+  assert.equal(result.ledger.at(-1).kind,'answer');
   assert.deepEqual(input.calls.map(call=>call.stage),['contract']);
   assert.match(input.calls[0].prompt,/Deliver the answer or local edit now/u);
   assert.doesNotMatch(input.calls[0].prompt,/仍输出完整契约/u);
@@ -348,7 +350,8 @@ test('structural continuation restores full prior fixtures only after the model 
   const sources = [...base.contract.sources,{text:'An earlier question?',options:['First','Second']}];
   const result = await generateTurn({...input,text,previous:base,sources});
   const [compact,expanded] = input.calls;
-  assert.deepEqual(compact.data.previous.contract.scenarios.at(-1).fixtureEntities,['item']);
+  assert.deepEqual(compact.data.previous.omittedInitials,{seeded:['item']});
+  assert.equal(Object.hasOwn(compact.data.previous.contract.scenarios.at(-1),'fixtureEntities'),false);
   assert.equal(Object.hasOwn(compact.data.previous.contract.scenarios.at(-1),'initial'),false);
   assert.deepEqual(compact.data.historyEvidence,[sources[1]]);
   assert.deepEqual(expanded.data.previous.contract,base.contract);
@@ -357,6 +360,54 @@ test('structural continuation restores full prior fixtures only after the model 
   assert.equal(result.page.html,html.replace('#223344','#336644'));
   assert.equal(result.verification.aligned,true);
   assert.equal(input.decisions.find(choice=>choice.route==='graph').source,'model');
+});
+
+test('a structural patch uses the existing correction with full authoring context and keeps the view request', async t => {
+  const base = previous();
+  const text = `${newLimit} Record a flag on each entry, defaulting to false, and make the button text green.`;
+  const field = {id:'flagged',type:'boolean',default:false};
+  const initial = {item:[{_id:1,_rev:1,_createdAt:'2026-01-01T00:00:00.000Z',_createdBy:alice.id,qty:3,active:true}]};
+  base.contract.scenarios.push({id:'seeded',sources:['request'],initial,
+    steps:[{actor:alice,query:'own',id:1,expect:{status:'ok',rows:[{_id:1,qty:3}]}}]});
+  // L5's rejected patch led with a two-part source path and included a new field.
+  const first = {ruleEdits:[{at:['sources','s2'],from:null,to:{id:'s2',text}},
+    {at:['entities','item','fields','flagged'],from:null,to:field},...edits],turn:{view:style}};
+  const {contract} = applyRuleEdits(base,{ruleEdits:edits},[text]);
+  contract.entities[0].fields.push(field);
+  contract.commands[0].modifies.push('item.flagged');
+  contract.queries[0].fields.push('flagged');
+  const expectation = checks();
+  for (const scenario of [...contract.scenarios,...expectation.scenarios]) {
+    for (const row of scenario.initial?.item ?? []) row.flagged = false;
+    for (const step of scenario.steps) {
+      for (const row of step.expect.rows ?? []) row.flagged = false;
+    }
+  }
+  const input = offline(t,{contract:[first,{contract}],expectation:[expectation],ui:[html]});
+  const result = await generateTurn({...input,text,previous:base,sources:base.contract.sources});
+  assert.deepEqual(input.calls.map(call=>call.stage),['contract','contract','expectation','ui']);
+  const [compact, correction] = input.calls;
+  assert.equal(Object.hasOwn(compact.data.previous.contract.scenarios.at(-1),'initial'),false);
+  assert.deepEqual(correction.data.previous.contract,base.contract);
+  assert.deepEqual(correction.data.pendingTurn,first.turn);
+  assert.deepEqual(JSON.parse(correction.data.previousOutput),first);
+  assert.deepEqual(correction.data.failure, {code:'RULE_EDIT_INVALID',path:'ruleEdits[0]',reason:'填写 at、from、to。'});
+  assert.match(correction.prompt,/previous 已含完整起稿资料/u);
+  assert.doesNotMatch(correction.prompt,/索要资料，已有|请求完整起稿资料/u);
+  assert.ok(existsSync(join(input.dir,'contract-failure-1.json')));
+  assert.equal(result.verification.aligned,true);
+  assert.deepEqual(result.contract.entities[0].fields.at(-1),field);
+  assert.equal(result.page.html,html.replace('#223344','#336644'));
+});
+
+test('a stale local anchor still gets only the same-base patch correction', async t => {
+  const base = previous(), first = {ruleEdits:[{...edits[0],from:3},...edits.slice(1)]};
+  const input = offline(t,{contract:[first,{ruleEdits:edits}],expectation:[checks()]});
+  const result = await generateTurn({...input,text:newLimit,previous:base,sources:base.contract.sources});
+  assert.deepEqual(input.calls.map(call=>call.stage),['contract','contract','expectation']);
+  assert.equal(input.calls[1].data.failure.path,'ruleEdits[0]');
+  assert.match(input.calls[1].prompt,/按诊断修正同一基版/u);
+  assert.equal(result.verification.aligned,true);
 });
 
 test('clarification can retain an independently answerable part without applying its style', async t => {
@@ -448,10 +499,8 @@ test('a cold draft can return both contract and inspected page, with no composit
   const result = await generateTurn({...input,text,designReview:true});
   assert.equal(result.page.html,html);
   assert.deepEqual(input.calls.map(call=>call.stage),['productDraft','expectation']);
-  assert.match(input.calls[0].prompt,/turn\.view\.html.*构图/u);
-  assert.ok(input.calls[0].prompt.includes(uiCompositionGuidance));
-  assert.equal(input.calls[0].data.historyScope.workingVersion,'none');
-  assert.equal(input.calls[0].data.historyScope.existingRecords,'unknown');
+  assert.ok(Buffer.byteLength(input.calls[0].prompt, 'utf8') < 2048);
+  assert.deepEqual(Object.keys(input.calls[0].data), ['text']);
   assert.ok(input.nodes.some(node=>node.stage==='inspectView'));
 });
 
@@ -474,7 +523,7 @@ test('a rejected supplied page delegates only the view and reuses the completed 
     ['VERIFY_AND_VIEW','kernel'],['VIEW_REPLAN','kernel'],
   ]);
   assert.deepEqual(input.calls.map(call=>call.stage),['intake','expectation','ui']);
-  assert.ok(input.calls[0].prompt.includes(uiCompositionGuidance));
+  assert.doesNotMatch(input.calls[0].prompt,/turn\.view\.html/u);
   assert.ok(input.calls[2].prompt.includes(uiCompositionGuidance));
 });
 

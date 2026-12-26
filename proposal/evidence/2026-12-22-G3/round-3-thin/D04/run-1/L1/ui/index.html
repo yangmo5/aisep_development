@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>调休申请登记</title>
+<style>
+  [hidden] { display: none !important; }
+  .leave-form { display: grid; grid-template-columns: minmax(0, 1fr) 9rem auto; gap: .75rem; align-items: end; }
+  .leave-meta { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin-top: .25rem; }
+  .leave-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+  @media (max-width: 640px) { .leave-form { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">调休申请登记</h1></header>
+<main class="stack">
+  <div id="tip" class="notice" data-tone="info" role="status" hidden></div>
+
+  <section class="stack-sm" id="submitSection" hidden>
+    <h2>提交调休申请</h2>
+    <div class="leave-form" data-aisep-command="submitLeave">
+      <div class="stack-sm">
+        <label for="note">调休说明</label>
+        <input id="note" name="note" type="text" data-aisep-input="note" required autocomplete="off">
+      </div>
+      <div class="stack-sm">
+        <label for="days">调休天数</label>
+        <input id="days" name="days" type="number" min="1" max="3" step="1" inputmode="numeric" data-aisep-input="days" required>
+      </div>
+      <button type="button" class="primary" id="submitBtn">提交调休申请</button>
+    </div>
+  </section>
+
+  <section class="stack-sm">
+    <h2>调休申请记录</h2>
+    <ul class="list" id="leaveList"></ul>
+    <p class="empty" id="empty" hidden>暂无可见的调休申请</p>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const STATUS_LABEL = { pending: '待审核', approved: '已通过', rejected: '已驳回' };
+const COMMAND_LABEL = { submitLeave: '提交调休申请', approveLeave: '通过调休申请', rejectLeave: '驳回调休申请' };
+const FIELD_LABEL = { note: '调休说明', days: '调休天数', status: '审核状态' };
+
+function setTip(text, tone) {
+  const tip = $('tip');
+  tip.textContent = text;
+  if (tone) tip.dataset.tone = tone;
+  tip.hidden = !text;
+}
+
+function statusLabel(status) {
+  return STATUS_LABEL[status] || String(status);
+}
+
+function render(rows, commands) {
+  const list = $('leaveList');
+  list.replaceChildren();
+  $('empty').hidden = rows.length > 0;
+
+  const approveCmd = commands.find((c) => c.id === 'approveLeave');
+  const rejectCmd = commands.find((c) => c.id === 'rejectLeave');
+
+  for (const row of rows) {
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'leaveRequest';
+    li.dataset.aisepId = String(row._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+
+    const title = document.createElement('div');
+    title.className = 'item-title';
+    title.textContent = String(row.note ?? '');
+
+    const meta = document.createElement('div');
+    meta.className = 'leave-meta';
+
+    const days = document.createElement('span');
+    days.textContent = FIELD_LABEL.days + '：' + String(row.days) + ' 天';
+
+    const status = document.createElement('span');
+    status.className = 'tag';
+    status.textContent = statusLabel(row.status);
+
+    meta.append(days, status);
+    main.append(title, meta);
+    li.append(main);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions leave-actions';
+
+    if (approveCmd && Array.isArray(approveCmd.ids) && approveCmd.ids.includes(row._id)) {
+      const area = document.createElement('div');
+      area.dataset.aisepCommand = 'approveLeave';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = COMMAND_LABEL.approveLeave;
+      btn.addEventListener('click', () => run(() => aisep.command('approveLeave', { leaveId: row._id })));
+      area.append(btn);
+      actions.append(area);
+    }
+
+    if (rejectCmd && Array.isArray(rejectCmd.ids) && rejectCmd.ids.includes(row._id)) {
+      const area = document.createElement('div');
+      area.dataset.aisepCommand = 'rejectLeave';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = COMMAND_LABEL.rejectLeave;
+      btn.addEventListener('click', () => run(() => aisep.command('rejectLeave', { leaveId: row._id })));
+      area.append(btn);
+      actions.append(area);
+    }
+
+    if (actions.childElementCount > 0) li.append(actions);
+    list.append(li);
+  }
+}
+
+async function refresh() {
+  const caps = await aisep.caps();
+  const commands = Array.isArray(caps.commands) ? caps.commands : [];
+  const queries = Array.isArray(caps.queries) ? caps.queries : [];
+
+  const submitCommand = commands.find((c) => c.id === 'submitLeave');
+  $('submitSection').hidden = !submitCommand;
+  $('submitBtn').disabled = !submitCommand;
+
+  let rows = [];
+  if (queries.some((q) => q.id === 'visibleLeaves')) {
+    const result = await aisep.query('visibleLeaves', {});
+    rows = Array.isArray(result.rows) ? result.rows : [];
+  }
+  render(rows, commands);
+}
+
+async function run(action, onSuccess) {
+  try {
+    await action();
+    if (onSuccess) onSuccess();
+  } catch (e) {
+    const code = e && e.code;
+    const ruleMsg = '不满足业务规则，请核对申请状态或内容后重试';
+    const reason = {
+      ROLE: '当前身份无权执行此操作，请刷新后重试',
+      GUARD: ruleMsg,
+      INVARIANT: ruleMsg,
+      ENSURES: ruleMsg,
+      TYPE: '输入有误，请修改后重试',
+      TARGET: '目标不可见或不存在，请刷新后重试'
+    }[code] || '操作失败，请刷新后重试';
+    const tone = code === 'ROLE' || code === 'TARGET' ? 'warn' : 'danger';
+    setTip(reason + '。已保留输入。', tone);
+    return;
+  }
+
+  setTip('操作已完成', 'ok');
+  try {
+    await refresh();
+  } catch (e) {
+    setTip('操作已完成，但列表刷新失败，请刷新页面重试。', 'warn');
+  }
+}
+
+$('submitBtn').addEventListener('click', () => {
+  const note = $('note').value;
+  const daysValue = $('days').value;
+  const days = daysValue === '' ? null : Number(daysValue);
+
+  run(
+    () => aisep.command('submitLeave', { note: note, days: days }),
+    () => {
+      $('note').value = '';
+      $('days').value = '';
+    }
+  );
+});
+
+(async function init() {
+  try {
+    await refresh();
+  } catch (e) {
+    setTip('加载失败，请刷新页面重试。', 'danger');
+  }
+})();
+</script>
+</body>
+</html>

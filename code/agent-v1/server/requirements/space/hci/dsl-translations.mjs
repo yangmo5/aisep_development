@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {readJsonFile, writeJsonAtomic} from '../../../store.mjs';
-import {canonicalHash} from '../../identity.mjs';
+import {canonicalHash} from '../../../core/canonical-hash.mjs';
 import {DISPLAY_LOCALE, DISPLAY_TRANSLATIONS_SCHEMA, MAX_DISPLAY_TRANSLATIONS, sanitizeNarrativeTranslations} from '../drafting/draft-language.mjs';
 
 import {createTranslator} from '../../../../ui/shared/i18n.js';
@@ -35,7 +35,7 @@ export function saveDraftTranslations(projectDir, draft, resource) {
 function displaySources({trial,project,turns=[],kernelTerms=[]}) {
   const sources=new Set();
   const add=text=>{if(typeof text==='string'&&/[a-z]{2}/iu.test(text)&&!/[\p{Script=Han}]/u.test(text)&&text.trim())sources.add(text.trim());};
-  if(['prototype','provider'].includes(project?.titleSource))add(project.title);
+  if(['prototype','provider','ai'].includes(project?.titleSource))add(project.title);
   for(const text of kernelTerms)add(text);
   add(trial.title);
   for(const item of [...trial.roles??[],...trial.commands??[],...trial.queries??[]]){

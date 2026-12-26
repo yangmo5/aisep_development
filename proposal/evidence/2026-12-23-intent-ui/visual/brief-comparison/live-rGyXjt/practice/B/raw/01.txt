@@ -1,0 +1,309 @@
+```html
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Practice log</title>
+<style>
+:root{--primary:#a8432a;--accent:#a8432a;--accent-soft:#f6e0d5;--ink:#241f19;--surface:#fffdf8;--bg:#f3ede2;--line:#e0d5c2;--muted:#7c6f5d}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:15px;line-height:1.4}
+.wrap{max-width:640px;margin:0 auto;padding:26px 16px 48px}
+.top{border-bottom:2px solid var(--ink);padding-bottom:7px;margin:0 0 16px}
+h1{margin:0;font-family:Georgia,"Iowan Old Style","Times New Roman",serif;font-size:25px;font-weight:600;line-height:1.1}
+.add{display:grid;grid-template-columns:minmax(0,1fr) 112px auto;gap:10px;align-items:end}
+.f label{display:block;font-size:11.5px;font-weight:700;letter-spacing:.02em;color:var(--muted);margin:0 0 4px;white-space:nowrap}
+.f input{width:100%;height:38px;padding:0 10px;font-family:inherit;font-size:15px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:7px;outline:none}
+.f input::placeholder{color:#b6aa98}
+.f input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--accent-soft)}
+.btn-main{height:38px;padding:0 16px;border:0;border-radius:7px;background:var(--primary);color:#fff;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap}
+.btn-main:hover{background:#8e3721}
+.btn-main:disabled{opacity:.45;cursor:default}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.addmsg{margin:9px 0 0;font-size:13px;font-weight:600;color:#a2331a;line-height:1.35}
+#listState{margin:16px 0 0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px 14px;text-align:center;font-size:13.5px;color:var(--muted)}
+#list{margin:16px 0 0;padding:0;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.item{display:grid;grid-template-columns:minmax(0,1fr) 64px 72px 84px;gap:8px;align-items:center;padding:9px 12px;border-top:1px solid #efe8da;outline:none}
+.item:first-child{border-top:0}
+.item:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+.nm{font-size:15px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.is-done .nm{color:#6c6152}
+.tg{justify-self:end;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px}
+.num{font-weight:600}
+.unit{font-size:11.5px;color:var(--muted);margin-left:3px}
+.stt{font-size:12px;color:var(--muted);white-space:nowrap}
+.stt.on{color:var(--primary);font-weight:700}
+.act{display:flex;justify-content:flex-end}
+.btn-tick{width:100%;height:28px;padding:0 4px;border:1px solid var(--primary);border-radius:6px;background:transparent;color:var(--primary);font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}
+.btn-tick:hover{background:var(--accent-soft)}
+.btn-tick:disabled{opacity:.45;cursor:default}
+@keyframes flash{0%{background:var(--accent-soft)}100%{background:transparent}}
+.item.flash{animation:flash 1.7s ease-out}
+.note{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0 0;padding:9px 11px;border:1px solid;border-radius:8px;font-size:13px;line-height:1.35}
+.note.err{background:#fbe8e1;border-color:#e9c1b3;color:#7c2a17}
+.note.warn{background:#fbf1d8;border-color:#e6d193;color:#6a4d07}
+.btn-link{border:0;background:none;padding:0;font-family:inherit;font-size:13px;font-weight:700;color:inherit;text-decoration:underline;cursor:pointer}
+.btn-link:disabled{opacity:.5;cursor:default}
+.rule{margin:12px 0 0;padding-left:9px;border-left:2px solid #cdbfa8;font-size:12.5px;line-height:1.4;color:var(--muted)}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="top"><h1>Practice log</h1></header>
+
+  <div class="add" data-aisep-command="addPiece">
+    <div class="f">
+      <label for="name">Name</label>
+      <input id="name" name="name" type="text" data-aisep-input="name" placeholder="Long tones">
+    </div>
+    <div class="f">
+      <label for="targetMinutes">Target (minutes)</label>
+      <input id="targetMinutes" name="targetMinutes" type="number" inputmode="numeric" min="1" step="1" data-aisep-input="targetMinutes" placeholder="20">
+    </div>
+    <button type="button" id="addBtn" class="btn-main" disabled>Add piece</button>
+  </div>
+  <p id="addMsg" class="addmsg" role="alert" hidden></p>
+
+  <div id="listState" class="st">Loading…</div>
+  <ul id="list" hidden></ul>
+  <div id="note" class="note" role="status" hidden></div>
+  <p id="rule" class="rule" data-aisep-rule hidden>Ticking off is final — a piece stays ticked.</p>
+</main>
+<script>
+(function(){
+'use strict';
+var caps=null, rows=[], loaded=false, addPending=false;
+var tickPending=new Set(), doneLocally=new Set();
+var addMsg='', notice=null;
+
+function $(id){return document.getElementById(id);}
+function command(id){
+  if(!caps||!Array.isArray(caps.commands)) return null;
+  var c=caps.commands.find(function(x){return x&&x.id===id;});
+  if(!c||c.unavailable===true||c.available===false) return null;
+  return c;
+}
+function codeOf(e){return String((e&&(e.code||e.error||e.reason))||'').toUpperCase();}
+function errText(e,ctx){
+  var c=codeOf(e);
+  if(c==='ROLE') return 'You don’t have access to do that.';
+  if(c==='GUARD'||c==='INVARIANT'||c==='ENSURES') return ctx==='add'?'A piece needs a name and a target above 0 minutes.':'That piece can’t be ticked off again.';
+  if(c==='TYPE') return ctx==='add'?'Enter a name and a whole number of minutes.':'That request didn’t match the piece.';
+  if(c==='TARGET') return 'That piece is no longer visible in your list.';
+  return ctx==='add'?'Couldn’t add the piece. Try again.':'Couldn’t tick that off. Try again.';
+}
+
+function renderNote(){
+  var el=$('note');
+  el.textContent='';
+  if(!notice){el.hidden=true;el.className='note';return;}
+  el.hidden=false;
+  el.className='note '+(notice.kind==='err'?'err':'warn');
+  var s=document.createElement('span');s.textContent=notice.text;el.appendChild(s);
+  if(notice.reload){
+    var b=document.createElement('button');b.type='button';b.className='btn-link';b.textContent='Reload list';
+    b.addEventListener('click',function(){b.disabled=true;refresh({retry:true});});
+    el.appendChild(b);
+  }
+}
+
+function rowEl(r,tickCmd){
+  var li=document.createElement('li');
+  li.className='item'+(r.done?' is-done':'');
+  li.setAttribute('data-aisep-entity','piece');
+  li.setAttribute('data-aisep-id',String(r._id));
+  li.tabIndex=-1;
+
+  var nm=document.createElement('span');nm.className='nm';nm.setAttribute('data-aisep-field','name');
+  nm.textContent=r.name==null?'':String(r.name);nm.title=nm.textContent;
+
+  var tg=document.createElement('span');tg.className='tg';
+  var num=document.createElement('span');num.className='num';num.setAttribute('data-aisep-field','targetMinutes');
+  num.textContent=r.targetMinutes==null?'':String(r.targetMinutes);
+  var un=document.createElement('span');un.className='unit';un.textContent='min';
+  tg.appendChild(num);tg.appendChild(un);
+
+  var stt=document.createElement('span');stt.className='stt'+(r.done?' on':'');
+  var stv=document.createElement('span');stv.setAttribute('data-aisep-field','done');
+  stv.textContent=r.done?'Ticked off':'Not yet';
+  stt.appendChild(stv);
+
+  var act=document.createElement('div');act.className='act';
+  var enabled=!!tickCmd&&Array.isArray(tickCmd.ids)&&tickCmd.ids.indexOf(r._id)>=0&&!doneLocally.has(r._id)&&!r.done;
+  if(enabled){
+    act.setAttribute('data-aisep-command','tickOff');
+    var hid=document.createElement('input');hid.type='hidden';hid.name='pieceId';
+    hid.setAttribute('data-aisep-input','pieceId');hid.value=String(r._id);
+    var b=document.createElement('button');b.type='button';b.className='btn-tick';
+    var pend=tickPending.has(r._id);
+    b.disabled=pend;b.textContent=pend?'Saving…':'Tick off';
+    b.addEventListener('click',function(){tick(r._id);});
+    act.appendChild(hid);act.appendChild(b);
+  }
+
+  li.appendChild(nm);li.appendChild(tg);li.appendChild(stt);li.appendChild(act);
+  return li;
+}
+
+function render(){
+  var addCmd=command('addPiece'), tickCmd=command('tickOff');
+  var addBtn=$('addBtn');
+  addBtn.disabled=!addCmd||addPending;
+  addBtn.textContent=addPending?'Adding…':'Add piece';
+
+  var am=$('addMsg');
+  if(addMsg){am.hidden=false;am.textContent=addMsg;}else{am.hidden=true;am.textContent='';}
+
+  var list=$('list'), st=$('listState'), rule=$('rule');
+  list.textContent='';
+  if(!loaded){
+    list.hidden=true;
+    if(notice){st.hidden=true;}
+    else{st.hidden=false;st.className='st';st.textContent='Loading…';}
+  }else if(rows.length===0){
+    list.hidden=true;st.hidden=false;st.className='st';
+    st.textContent=addCmd?'No pieces yet. Add your first one above.':'No pieces to show.';
+  }else{
+    st.hidden=true;list.hidden=false;
+    for(var i=0;i<rows.length;i++){list.appendChild(rowEl(rows[i],tickCmd));}
+  }
+  rule.hidden=!(loaded&&rows.length>0);
+  renderNote();
+}
+
+function findItem(id){
+  var items=document.querySelectorAll('#list .item');
+  for(var i=0;i<items.length;i++){if(items[i].getAttribute('data-aisep-id')===String(id)) return items[i];}
+  return null;
+}
+function focusItem(id){
+  var li=findItem(id);
+  if(li){try{li.focus({preventScroll:false});}catch(e){li.focus();}}
+}
+function flashRow(id){
+  var li=findItem(id);if(!li) return;
+  li.classList.remove('flash');
+  void li.offsetWidth;
+  li.classList.add('flash');
+  window.setTimeout(function(){if(li.parentNode) li.classList.remove('flash');},1800);
+}
+
+async function refresh(opts){
+  opts=opts||{};
+  try{caps=await aisep.caps();}
+  catch(e){
+    if(opts.afterWrite){notice={text:opts.afterWrite+' — saved, but the list hasn’t refreshed yet.',reload:true,kind:'warn'};}
+    else if(!loaded){notice={text:'Couldn’t load your list.',reload:true,kind:'err'};}
+    render();return;
+  }
+  var hasQ=Array.isArray(caps.queries)&&caps.queries.some(function(q){return q&&q.id==='listPieces';});
+  if(!hasQ){
+    rows=[];loaded=true;doneLocally.clear();
+    if(opts.afterWrite){notice={text:opts.afterWrite+' — saved, but the list isn’t readable right now.',reload:false,kind:'warn'};}
+    else if(notice&&notice.reload){notice=null;}
+    render();return;
+  }
+  try{
+    var res=await aisep.query('listPieces',{});
+    var r=(res&&Array.isArray(res.rows))?res.rows:[];
+    rows=r.filter(function(x){return x&&x._id!=null;}).slice().sort(function(a,b){
+      return a._id<b._id?-1:(a._id>b._id?1:0);
+    });
+    loaded=true;doneLocally.clear();
+    if(notice&&notice.reload){notice=null;}
+    render();
+  }catch(e){
+    if(opts.afterWrite){notice={text:opts.afterWrite+' — saved, but the list hasn’t refreshed yet.',reload:true,kind:'warn'};}
+    else if(!loaded){notice={text:'Couldn’t load your list.',reload:true,kind:'err'};}
+    render();
+  }
+}
+
+async function tick(id){
+  if(tickPending.has(id)||doneLocally.has(id)) return;
+  var c=command('tickOff');
+  if(!c||!Array.isArray(c.ids)||c.ids.indexOf(id)<0) return;
+  tickPending.add(id);
+  addMsg='';
+  if(notice&&!notice.reload){notice=null;}
+  render();
+  try{
+    await aisep.command('tickOff',{pieceId:id});
+    tickPending.delete(id);
+    doneLocally.add(id);
+    await refresh({afterWrite:'Ticked off'});
+    focusItem(id);
+    flashRow(id);
+  }catch(e){
+    tickPending.delete(id);
+    var code=codeOf(e);
+    notice={text:errText(e,'tick'),reload:false,kind:'err'};
+    if(code==='ROLE'||code==='TARGET'||code==='GUARD'){await refresh({});}
+    else{render();}
+    focusItem(id);
+  }
+}
+
+async function addPiece(){
+  if(addPending) return;
+  var c=command('addPiece');
+  if(!c){addMsg='Adding isn’t available right now.';render();return;}
+
+  var nameEl=$('name'), minEl=$('targetMinutes');
+  var name=nameEl.value.trim();
+  var raw=minEl.value.trim();
+  if(!name){addMsg='Give the piece a name.';render();nameEl.focus();return;}
+  if(!/^[0-9]+$/.test(raw)||Number(raw)<=0){
+    addMsg='Target must be a whole number of minutes above 0.';render();minEl.focus();return;
+  }
+  var mins=Number(raw);
+  var before={};
+  rows.forEach(function(r){before[r._id]=1;});
+
+  addPending=true;addMsg='';
+  if(notice&&!notice.reload){notice=null;}
+  render();
+  try{
+    await aisep.command('addPiece',{name:name,targetMinutes:mins});
+    addPending=false;
+    if(nameEl.value.trim()===name) nameEl.value='';
+    if(minEl.value.trim()===raw) minEl.value='';
+    nameEl.focus();
+    await refresh({afterWrite:'Added'});
+    var added=null;
+    for(var i=rows.length-1;i>=0;i--){if(!before[rows[i]._id]){added=rows[i]._id;break;}}
+    if(added!=null) flashRow(added);
+  }catch(e){
+    addPending=false;
+    addMsg=errText(e,'add');
+    if(codeOf(e)==='ROLE'){await refresh({});}
+    render();
+  }
+}
+
+function init(){
+  $('addBtn').addEventListener('click',function(){addPiece();});
+  ['name','targetMinutes'].forEach(function(id){
+    var el=$(id);
+    el.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();addPiece();}});
+    el.addEventListener('input',function(){
+      if(addMsg){addMsg='';var m=$('addMsg');m.hidden=true;m.textContent='';}
+    });
+  });
+  render();
+  if(typeof aisep==='undefined'){
+    notice={text:'Couldn’t load your list.',reload:false,kind:'err'};
+    render();return;
+  }
+  refresh({});
+}
+
+if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',init);}
+else{init();}
+})();
+</script>
+</body>
+</html>
+```

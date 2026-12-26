@@ -1,0 +1,663 @@
+{
+  "actors": {
+    "k1": {"roles": ["keeper"]},
+    "e1": {"roles": ["employee"]},
+    "e2": {"roles": ["employee"]}
+  },
+  "scenarios": [
+    {
+      "id": "visibility_rules",
+      "sources": ["s3", "s4"],
+      "steps": [
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"itemName": "A4", "boxes": 5},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "stocks",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 5}]}
+        },
+        {
+          "actor": "e2",
+          "query": "stocks",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 5}]}
+        },
+        {
+          "actor": "k1",
+          "query": "stocks",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 5}]}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 2, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 2, "status": "requested"}]}
+        },
+        {
+          "actor": "e2",
+          "query": "requests",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e2",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "k1",
+          "query": "requests",
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 2, "status": "requested"}]}
+        },
+        {
+          "actor": "k1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 2, "status": "requested"}]}
+        }
+      ]
+    },
+    {
+      "id": "role_permissions",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"itemName": "A4", "boxes": 5},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "registerStock",
+          "input": {"itemName": "笔", "boxes": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "k1",
+          "query": "stocks",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 5}]}
+        },
+        {
+          "actor": "k1",
+          "query": "stocks",
+          "id": 2,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "k1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 2, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 2,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "k1",
+          "command": "returnRequest",
+          "input": {"requestId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 2, "status": "requested"}]}
+        }
+      ]
+    },
+    {
+      "id": "stock_input_boundaries",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"itemName": "纸", "boxes": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "k1",
+          "query": "stocks",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "纸", "boxes": 1}]}
+        },
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"itemName": "", "boxes": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "k1",
+          "query": "stocks",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "纸", "boxes": 1}]}
+        },
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"itemName": "纸", "boxes": 0},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "k1",
+          "query": "stocks",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "纸", "boxes": 1}]}
+        },
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"boxes": 1},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "k1",
+          "query": "stocks",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "纸", "boxes": 1}]}
+        },
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"itemName": "纸"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "k1",
+          "query": "stocks",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "纸", "boxes": 1}]}
+        },
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"itemName": "纸", "boxes": "2"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "k1",
+          "query": "stocks",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "纸", "boxes": 1}]}
+        },
+        {
+          "actor": "k1",
+          "query": "stocks",
+          "expect": {"rows": [{"_id": 1, "itemName": "纸", "boxes": 1}]}
+        }
+      ]
+    },
+    {
+      "id": "request_input_boundaries",
+      "sources": ["s4", "s5"],
+      "steps": [
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"itemName": "A4", "boxes": 10},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 4},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 4, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 5},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 4, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 2,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 0},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 4, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "", "boxes": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 4, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "笔", "boxes": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 4, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 4, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"boxes": 1},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 4, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": "2"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 4, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 4, "status": "requested"}]}
+        }
+      ]
+    },
+    {
+      "id": "stock_total_boundary",
+      "sources": ["s1", "s4"],
+      "steps": [
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"itemName": "A4", "boxes": 5},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 3},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 3, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 3,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"itemName": "A4", "boxes": 1},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 1},
+          "expect": {"id": 3}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 3,
+          "expect": {"rows": [{"_id": 3, "itemName": "A4", "boxes": 1, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 3, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 4,
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "return_and_release",
+      "sources": ["s1", "s4"],
+      "steps": [
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"itemName": "A4", "boxes": 4},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"itemName": "B5", "boxes": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 3},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 3, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 2,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e2",
+          "command": "returnRequest",
+          "input": {"requestId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 3, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "stocks",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "itemName": "B5", "boxes": 2}]}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 3, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "command": "returnRequest",
+          "input": {"requestId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 3, "status": "returned"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "stocks",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "itemName": "B5", "boxes": 2}]}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 4},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "itemName": "A4", "boxes": 4, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 3, "status": "returned"}]}
+        },
+        {
+          "actor": "e1",
+          "command": "returnRequest",
+          "input": {"requestId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 3, "status": "returned"}]}
+        },
+        {
+          "actor": "e1",
+          "command": "returnRequest",
+          "input": {"requestId": 99},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 3, "status": "returned"}]}
+        }
+      ]
+    },
+    {
+      "id": "legacy_over_limit",
+      "sources": ["s4", "s5"],
+      "initial": {
+        "stock": [
+          {
+            "_id": 1,
+            "itemName": "A4",
+            "boxes": 6,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "k1"
+          }
+        ],
+        "request": [
+          {
+            "_id": 1,
+            "itemName": "A4",
+            "boxes": 6,
+            "status": "requested",
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": "k1",
+          "command": "registerStock",
+          "input": {"itemName": "B5", "boxes": 1},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "query": "stocks",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "itemName": "B5", "boxes": 1}]}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 6, "status": "requested"}]}
+        },
+        {
+          "actor": "k1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 6, "status": "requested"}]}
+        },
+        {
+          "actor": "e2",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "returnRequest",
+          "input": {"requestId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 6, "status": "returned"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "stocks",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "itemName": "B5", "boxes": 1}]}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 5},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 6, "status": "returned"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 2,
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "e1",
+          "command": "submitRequest",
+          "input": {"itemName": "A4", "boxes": 4},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "itemName": "A4", "boxes": 4, "status": "requested"}]}
+        },
+        {
+          "actor": "e1",
+          "query": "requests",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "itemName": "A4", "boxes": 6, "status": "returned"}]}
+        }
+      ]
+    }
+  ]
+}

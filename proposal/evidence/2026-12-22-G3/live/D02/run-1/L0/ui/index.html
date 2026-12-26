@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>家庭储物箱物品清单</title>
+<style>
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">家庭储物箱物品清单</h1></header>
+<main class="stack">
+<section class="stack-sm" id="recordSection" data-aisep-command="recordItem" aria-label="登记物品">
+<h2>登记物品</h2>
+<div class="row">
+<div class="stack-sm">
+<label for="itemName">物品名称</label>
+<input id="itemName" name="name" type="text" autocomplete="off" data-aisep-input="name">
+</div>
+<div class="stack-sm">
+<label for="itemBoxNo">箱号</label>
+<input id="itemBoxNo" name="boxNo" type="text" autocomplete="off" data-aisep-input="boxNo">
+</div>
+<div class="stack-sm">
+<label for="itemQuantity">件数</label>
+<input id="itemQuantity" name="quantity" type="number" min="1" step="1" inputmode="numeric" data-aisep-input="quantity">
+</div>
+</div>
+<div class="row">
+<button id="recordBtn" type="button" class="primary">登记物品</button>
+</div>
+</section>
+
+<p class="notice" id="tip" role="status" hidden></p>
+
+<h2>物品清单</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var list=$('list'),tip=$('tip'),recordSection=$('recordSection'),nameIn=$('itemName'),boxIn=$('itemBoxNo'),qtyIn=$('itemQuantity');
+  var STATUS={stored:'存放中',taken:'已取走'};
+  var busy=false;
+
+  function setTip(text,tone){tip.textContent=text;tip.dataset.tone=tone;tip.hidden=false;}
+
+  function errText(e){
+    var code=e&&e.code;
+    if(code==='ROLE')return '当前身份无权执行此操作';
+    if(code==='GUARD'||code==='INVARIANT'||code==='ENSURES')return '不满足业务规则，请核对条件后重试';
+    if(code==='TYPE')return '输入有误，请修改后重试';
+    if(code==='TARGET')return '目标不可见或不存在，请刷新后重试';
+    return '操作失败，请重试';
+  }
+
+  function findCmd(caps,id){
+    var cs=(caps&&caps.commands)||[];
+    for(var i=0;i<cs.length;i++){if(cs[i]&&cs[i].id===id)return cs[i];}
+    return null;
+  }
+
+  function canQuery(caps,id){
+    var qs=caps&&caps.queries;
+    if(!Array.isArray(qs))return true;
+    return qs.some(function(q){return q&&((typeof q==='string'?q:q.id)===id)});
+  }
+
+  function emptyRow(text){
+    var li=document.createElement('li');li.className='empty';li.textContent=text;return li;
+  }
+
+  function renderRows(rows,takeCap){
+    list.replaceChildren();
+    if(!rows.length){list.append(emptyRow('暂无物品记录'));return;}
+    var ids=(takeCap&&Array.isArray(takeCap.ids))?takeCap.ids:[];
+    rows.forEach(function(r){
+      var li=document.createElement('li');
+      li.dataset.aisepEntity='item';
+      li.dataset.aisepId=String(r._id);
+
+      var main=document.createElement('div');main.className='item-main';
+      var title=document.createElement('span');title.className='item-title';title.textContent=r.name;main.append(title);
+      var box=document.createElement('span');box.textContent='箱号：'+r.boxNo;main.append(box);
+      var qty=document.createElement('span');qty.textContent='件数：'+r.quantity;main.append(qty);
+
+      var actions=document.createElement('div');actions.className='item-actions';
+      if(takeCap)actions.dataset.aisepCommand='markTaken';
+      var status=document.createElement('span');status.className='tag';status.textContent=STATUS[r.status]||r.status;actions.append(status);
+
+      if(ids.indexOf(r._id)>-1){
+        var btn=document.createElement('button');btn.type='button';btn.className='compact';btn.textContent='标记已取走';
+        btn.addEventListener('click',function(){takeItem(r._id)});
+        actions.append(btn);
+      }
+
+      li.append(main,actions);
+      list.append(li);
+    });
+  }
+
+  async function refresh(){
+    var caps;
+    try{caps=await aisep.caps();}
+    catch(e){setTip(errText(e),'danger');list.replaceChildren(emptyRow('清单加载失败，请稍后刷新重试'));return;}
+    recordSection.hidden=!findCmd(caps,'recordItem');
+    var takeCap=findCmd(caps,'markTaken');
+    if(!canQuery(caps,'items')){
+      list.replaceChildren(emptyRow('当前身份无法查看物品清单'));
+      return;
+    }
+    try{
+      var res=await aisep.query('items',{});
+      renderRows((res&&res.rows)||[],takeCap);
+    }catch(e){
+      list.replaceChildren(emptyRow(errText(e)+'，请刷新后重试'));
+    }
+  }
+
+  async function takeItem(itemId){
+    if(busy)return;busy=true;
+    try{
+      await aisep.command('markTaken',{itemId:itemId});
+      busy=false;
+      setTip('已标记为已取走','ok');
+      await refresh();
+    }catch(e){
+      busy=false;
+      setTip(errText(e),'danger');
+      await refresh();
+    }
+  }
+
+  async function submitRecord(){
+    if(busy)return;busy=true;
+    var rawQty=qtyIn.value.trim();
+    var payload={name:nameIn.value,boxNo:boxIn.value,quantity:rawQty===''?'':Number(rawQty)};
+    try{
+      await aisep.command('recordItem',payload);
+      busy=false;
+      nameIn.value='';boxIn.value='';qtyIn.value='';
+      setTip('已登记','ok');
+      await refresh();
+    }catch(e){
+      busy=false;
+      setTip(errText(e)+'。已保留输入，请修改后重试','danger');
+    }
+  }
+
+  $('recordBtn').addEventListener('click',submitRecord);
+  refresh();
+})();
+</script>
+</body>
+</html>

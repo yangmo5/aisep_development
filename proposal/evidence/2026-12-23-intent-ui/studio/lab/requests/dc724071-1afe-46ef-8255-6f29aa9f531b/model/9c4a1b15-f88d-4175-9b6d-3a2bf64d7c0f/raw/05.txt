@@ -1,0 +1,412 @@
+{
+  "actors": {
+    "r": {"roles": ["registrar"]},
+    "m1": {"roles": ["member"]},
+    "m2": {"roles": ["member"]}
+  },
+  "scenarios": [
+    {
+      "id": "core_flow",
+      "sources": ["s1", "s2", "s3"],
+      "actor": "r",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "光学显微镜A"},
+          "expect": {"id": 1}
+        },
+        {
+          "command": "registerInstrument",
+          "input": {"name": "台式离心机B"},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "m1",
+          "query": "listInstruments",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "光学显微镜A"},
+              {"_id": 2, "name": "台式离心机B"}
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "command": "reserveInstrument",
+          "input": {
+            "instrument": 1,
+            "start": "2026-02-01T09:00:00.000Z",
+            "end": "2026-02-01T10:00:00.000Z"
+          },
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m2",
+          "command": "reserveInstrument",
+          "input": {
+            "instrument": 2,
+            "start": "2026-02-01T09:00:00.000Z",
+            "end": "2026-02-01T10:00:00.000Z"
+          },
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "m1",
+          "query": "listBookings",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "start": "2026-02-01T09:00:00.000Z",
+                "end": "2026-02-01T10:00:00.000Z",
+                "_createdBy": "m1"
+              },
+              {
+                "_id": 2,
+                "instrument": 2,
+                "start": "2026-02-01T09:00:00.000Z",
+                "end": "2026-02-01T10:00:00.000Z",
+                "_createdBy": "m2"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "m2",
+          "query": "listBookings",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "start": "2026-02-01T09:00:00.000Z",
+                "end": "2026-02-01T10:00:00.000Z",
+                "_createdBy": "m1"
+              },
+              {
+                "_id": 2,
+                "instrument": 2,
+                "start": "2026-02-01T09:00:00.000Z",
+                "end": "2026-02-01T10:00:00.000Z",
+                "_createdBy": "m2"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "r",
+          "query": "listBookings",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "start": "2026-02-01T09:00:00.000Z",
+                "end": "2026-02-01T10:00:00.000Z",
+                "_createdBy": "m1"
+              },
+              {
+                "_id": 2,
+                "instrument": 2,
+                "start": "2026-02-01T09:00:00.000Z",
+                "end": "2026-02-01T10:00:00.000Z",
+                "_createdBy": "m2"
+              }
+            ]
+          }
+        },
+        {
+          "actor": "r",
+          "query": "listInstruments",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "光学显微镜A"},
+              {"_id": 2, "name": "台式离心机B"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "overlap_rejected",
+      "sources": ["s1", "s3"],
+      "actor": "r",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "光谱仪"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "command": "reserveInstrument",
+          "input": {
+            "instrument": 1,
+            "start": "2026-02-01T09:00:00.000Z",
+            "end": "2026-02-01T10:00:00.000Z"
+          },
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m2",
+          "command": "reserveInstrument",
+          "input": {
+            "instrument": 1,
+            "start": "2026-02-01T09:59:00.000Z",
+            "end": "2026-02-01T11:00:00.000Z"
+          },
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "m2",
+          "query": "listBookings",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "start": "2026-02-01T09:00:00.000Z",
+                "end": "2026-02-01T10:00:00.000Z",
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reverse_overlap_rejected",
+      "sources": ["s1"],
+      "actor": "r",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "电子天平"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "command": "reserveInstrument",
+          "input": {
+            "instrument": 1,
+            "start": "2026-02-01T10:00:00.000Z",
+            "end": "2026-02-01T11:00:00.000Z"
+          },
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m2",
+          "command": "reserveInstrument",
+          "input": {
+            "instrument": 1,
+            "start": "2026-02-01T09:30:00.000Z",
+            "end": "2026-02-01T10:30:00.000Z"
+          },
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "m1",
+          "query": "listBookings",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "start": "2026-02-01T10:00:00.000Z",
+                "end": "2026-02-01T11:00:00.000Z",
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "adjacent_allowed",
+      "sources": ["s1", "s4", "s5"],
+      "actor": "r",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "恒温培养箱"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "command": "reserveInstrument",
+          "input": {
+            "instrument": 1,
+            "start": "2026-02-01T09:00:00.000Z",
+            "end": "2026-02-01T10:00:00.000Z"
+          },
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m2",
+          "command": "reserveInstrument",
+          "input": {
+            "instrument": 1,
+            "start": "2026-02-01T10:00:00.000Z",
+            "end": "2026-02-01T11:00:00.000Z"
+          },
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "m1",
+          "query": "listBookings",
+          "expect": {
+            "rows": [
+              {
+                "_id": 1,
+                "instrument": 1,
+                "start": "2026-02-01T09:00:00.000Z",
+                "end": "2026-02-01T10:00:00.000Z",
+                "_createdBy": "m1"
+              },
+              {
+                "_id": 2,
+                "instrument": 1,
+                "start": "2026-02-01T10:00:00.000Z",
+                "end": "2026-02-01T11:00:00.000Z",
+                "_createdBy": "m2"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "role_member_cannot_register",
+      "sources": ["s3"],
+      "actor": "m1",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "成员违规登记仪器"},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "r",
+          "query": "listInstruments",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "role_registrar_cannot_reserve",
+      "sources": ["s1", "s3"],
+      "actor": "r",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "登记员不可自约仪器"},
+          "expect": {"id": 1}
+        },
+        {
+          "command": "reserveInstrument",
+          "input": {
+            "instrument": 1,
+            "start": "2026-02-01T09:00:00.000Z",
+            "end": "2026-02-01T10:00:00.000Z"
+          },
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "m1",
+          "query": "listBookings",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "missing_instrument_target",
+      "sources": ["s1"],
+      "actor": "m1",
+      "steps": [
+        {
+          "command": "reserveInstrument",
+          "input": {
+            "instrument": 99,
+            "start": "2026-02-01T09:00:00.000Z",
+            "end": "2026-02-01T10:00:00.000Z"
+          },
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "query": "listBookings",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "type_register_missing_name",
+      "sources": ["s3"],
+      "actor": "r",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "query": "listInstruments",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "type_booking_missing_end",
+      "sources": ["s1"],
+      "actor": "r",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "缺失结束时间测试仪器"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "command": "reserveInstrument",
+          "input": {
+            "instrument": 1,
+            "start": "2026-02-01T09:00:00.000Z"
+          },
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "m1",
+          "query": "listBookings",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "type_booking_instrument_not_ref",
+      "sources": ["s1"],
+      "actor": "r",
+      "steps": [
+        {
+          "command": "registerInstrument",
+          "input": {"name": "引用类型测试仪器"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "command": "reserveInstrument",
+          "input": {
+            "instrument": "1",
+            "start": "2026-02-01T09:00:00.000Z",
+            "end": "2026-02-01T10:00:00.000Z"
+          },
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "m1",
+          "query": "listBookings",
+          "expect": {"rows": []}
+        }
+      ]
+    }
+  ]
+}

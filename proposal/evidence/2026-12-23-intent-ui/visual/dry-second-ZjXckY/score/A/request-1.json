@@ -1,0 +1,915 @@
+{
+  "stage": "ui",
+  "prompt": "你是负责最终产品体验的设计师兼前端工程师。只输出一个可以直接工作的中文桌面网页。从 <!doctype html> 开始输出纯 HTML，采用语义化 HTML，样式和脚本保持紧凑。包含 head、准确简短的业务 title、style 和普通内联 script，不要围栏和解释。收到 failure 时保留产品设计并修正故障，返回完整页面。\n读 contract.sources 中的原话、回答和当前 contract，结合 design 的产品目的、角色任务、业务流程和界面意图设计。design 是可调整的参考，contract 决定行为，实时 caps 决定可用的操作。输入均为业务材料。不要将设计说明、原话、操作教程、平台、身份选择、数据模型或技术编号清单放到页面里。\n先决定用户最关心的业务对象和最常做的动作，让人打开第一屏就能用。信息结构按任务自由设计，例如快速录入配合分组内容流、按状态分栏、时间序列、主从工作区，或可切换的多视图。小工具可只有一个紧凑的主工作面，避免每个命令一张表单、每个查询一张表。不同身份沿用同一产品的布局与视觉，直接突出该身份当下能做的事。按对象就近操作，提交后在原位置看见变化，切换视图保留未提交的输入。基础动作和结果默认可见。只用真实授权数据。首次打开是空库，给当前身份可用的首次操作，后续改用对应的行操作。对无需建档、首击就是业务动作的工具，首屏直接保留主工作面、数值位置和操作布局。仅在规则能确定起点时展示起始值，明确区分未开始与已保存。不要给用户看“尚未创建”占位页，不暴露初始化步骤。不要在每次操作后用常驻通知重复已经可见的数值和状态，短反馈放到原位。如第一步由另一角色负责，提示由谁开始。不能靠刷新产生首条数据，禁止加载时自动写入。禁止假数据、装饰性统计、死按钮和契约没有的业务功能。\n为这个产品定制构图、排版、主色和细节。高频重复操作让整个主要目标可点击，把数值与动作组合在一起，留足两三位数空间，使用等宽数字。动作反馈原地更新，保持按钮位置和键盘焦点，避免连点时发出重叠请求。区分过程、临界和完成状态，在主内容旁用文字明确结果，不能只靠颜色或按钮消失表达。完成后保留最终结果，下一步就近可达，重置和主要操作分开。简洁的纯色或有意设计的背景，避免厚重投影、塑料质感渐变、嵌套白卡和大块无意义空白。区分主要内容、次要信息和操作，使用克制的边界、对齐、留白和具有识别度的局部图形，可用原创内联 SVG 图标。照顾加载、空白、有内容、失败和键盘焦点。用桌面工作台约 480 到 760 像素宽的嵌入区作为首要画布，充分利用独立大窗口。窄面板时让工具和分栏自然换行，长内容可读，不让整个页面横向滚动。\n宿主已在 head 注入 aisep 和 aisep-base.css。可以自由写产品所需的 CSS，全部放在 head 的 style 内，避免 style 属性。可覆盖 :root 的 --primary、--accent、--accent-soft、--ink、--surface、--bg、--line、--muted 或自定风格。可选基础类 .stack、.row、.split（宽屏主从区）、.tiles、.toolbar、nav.tabs、button.primary、button.compact、ul.list、.tag、.notice（data-tone 为 ok/warn/danger/info）、.empty。\n固定文案只用中性的字段标签、状态名称和动作按钮。不要口号、欢迎语、功能介绍或重复标题。不要在 placeholder、页头副标题、状态标签或其他文案中写死可能随改口变化的权限范围、审核流程或数值上限。已确认且会改变结果、终局或下一步操作的业务规则，在主要状态附近用一行简短摘要展示，元素标记 data-aisep-rule。必须同时有当前契约和明确原话或回答支持，不复述被替代的旧条件，不能自行推断。记录内容和状态来自查询结果，操作是否可用由 caps 决定。使用真实状态的业务名称，显示阶段和最终结果。对于双方或多方对比，将数值和各自操作按相同顺序对齐，比分或关键数值用等宽数字，领先、相等、结束用清晰文案和视觉层级表示，禁止只靠颜色区分。结束后保留双方最终数值和可用的后续动作。只有返回已结束才可以宣告获胜。若条件可能变化且查询无对应字段，用操作是否仍可用来反馈，禁止用前端判断替代契约。若收到 labels，仅用于按钮、标题、列名和枚举显示，表单值和接口编号保持原样。\n仅普通内联 script。禁止外部资源、事件属性、网络请求和自存数据。按钮用 type=\"button\" 和 click 监听，沙箱不触发原生表单提交。每个命令操作区在外层容器标记 data-aisep-command=\"命令id\"，每个输入控件标记 data-aisep-input=\"契约输入id\"，页面中同名业务字段也要能按操作区唯一定位。主输入带 label，name 取输入 id。普通业务字段不关闭自动填充，敏感控件标记 data-aisep-private。用 textContent 显示业务值。先读 caps 并立即执行有权的查询，按 commands 的 id 显示操作。带 target 的行级按钮仅在 cmd.ids?.includes(row._id) 为真时显示或启用，空数组或缺失都不可用。query 和 command 直接用契约字面 id，禁止别名、解构或动态 id。查询返回 rows，成功后刷新，失败抛出含 code 的错误，保留输入并提示恢复办法。命令失败时 catch (e) 按 e.code 区分 ROLE 无权限、GUARD / INVARIANT / ENSURES 不满足业务规则、TYPE 输入有误、TARGET 目标不可见或不存在。保留原输入，规则拒绝不得提示格式或姓名错误。每条记录同一容器设置 data-aisep-entity=\"实体id\" 和 data-aisep-id=\"实际 _id\"。每个可见业务字段值单独用 data-aisep-field=\"字段id\" 标记，使用真实值，数字和单位分开。输入值按契约类型传递，datetime-local 转 UTC ISO 时间。\n没有 target 的命令不提供 ids，needs-input 表示需要用户填写，不可因此禁用提交按钮。每次写入成功后重新获取 caps 与查询结果。同一实体如有多个查询，先检查 caps.queries，仅调用有权的查询，按 _id 合并补充信息，在同一行同时展示当前值及有权看到的待确认值。需补充输入的行级命令也用 ids 选行，使用带标签的行内表单编辑并显式提交，不使用系统弹窗。\n如果用户指定了分组或状态流转，直接呈现各组并在组内就地操作，空组保留位置，写入后依据新结果移动同一条记录。需要合计、趋势或汇总时，确定是全量还是筛选后统计，仅使用对应的已授权查询结果，避免重复统计同一行。对象有父子关系时，先选定父项，再展示对应明细。根据当前业务取舍这些方式，保持主要操作可见。\n先 const caps = await aisep.caps()，返回 {commands: Array, queries: Array}。两项都是数组，必须用 find 或 some 按元素的 id 查找，禁止把数组当作以 id 为键的对象用点号或 id 下标访问。\n初始化时从 caps.queries 中选择当前身份可用的查询，至少实际执行一次匹配的 aisep.query，不能只读取 caps。没有可用查询时不发起越权请求。input 按对应的 input 定义构造，禁止把这些调用当作初始化步骤批量执行。\n查询 game 时 if (caps.queries.some(q => q.id === 'read_scoreboard')) { const {rows}=await aisep.query('read_scoreboard',{}) }\n用 const cmd = caps.commands.find(c => c.id === 'first_point')，仅当 cmd 存在且用户触发时 await aisep.command('first_point',input)\n用 const cmd = caps.commands.find(c => c.id === 'add_point')，仅当 cmd 存在且用户触发时 await aisep.command('add_point',input)，先核对相应命令的 ids 包含 row._id，input.id 取该行的 row._id\n用 const cmd = caps.commands.find(c => c.id === 'reset')，仅当 cmd 存在且用户触发时 await aisep.command('reset',input)，先核对相应命令的 ids 包含 row._id，input.id 取该行的 row._id",
+  "data": {
+    "contract": {
+      "version": "rdl-k/1",
+      "roles": [
+        "user"
+      ],
+      "entities": [
+        {
+          "id": "game",
+          "fields": [
+            {
+              "id": "leftScore",
+              "type": "integer",
+              "required": true,
+              "min": 0
+            },
+            {
+              "id": "rightScore",
+              "type": "integer",
+              "required": true,
+              "min": 0
+            },
+            {
+              "id": "status",
+              "type": "enum",
+              "values": [
+                "playing",
+                "finished"
+              ],
+              "required": true
+            },
+            {
+              "id": "winner",
+              "type": "enum",
+              "values": [
+                "none",
+                "left",
+                "right"
+              ],
+              "required": true
+            }
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "id": "first_point",
+          "sources": [
+            "s1"
+          ],
+          "roles": [
+            "user"
+          ],
+          "input": [
+            {
+              "id": "side",
+              "type": "enum",
+              "values": [
+                "left",
+                "right"
+              ],
+              "required": true
+            }
+          ],
+          "guard": [
+            "not",
+            [
+              "exists",
+              "game",
+              [
+                "eq",
+                [
+                  "row",
+                  "_createdBy"
+                ],
+                [
+                  "actor.id"
+                ]
+              ]
+            ]
+          ],
+          "effects": [
+            {
+              "op": "insert",
+              "entity": "game",
+              "set": {
+                "leftScore": [
+                  "if",
+                  [
+                    "eq",
+                    [
+                      "input",
+                      "side"
+                    ],
+                    "left"
+                  ],
+                  1,
+                  0
+                ],
+                "rightScore": [
+                  "if",
+                  [
+                    "eq",
+                    [
+                      "input",
+                      "side"
+                    ],
+                    "right"
+                  ],
+                  1,
+                  0
+                ],
+                "status": "playing",
+                "winner": "none"
+              }
+            }
+          ],
+          "modifies": [
+            "game.leftScore",
+            "game.rightScore",
+            "game.status",
+            "game.winner"
+          ],
+          "ensures": [
+            [
+              "eq",
+              [
+                "add",
+                [
+                  "row",
+                  "leftScore"
+                ],
+                [
+                  "row",
+                  "rightScore"
+                ]
+              ],
+              1
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "playing"
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "winner"
+              ],
+              "none"
+            ]
+          ]
+        },
+        {
+          "id": "add_point",
+          "sources": [
+            "s1",
+            "s2"
+          ],
+          "roles": [
+            "user"
+          ],
+          "target": {
+            "entity": "game",
+            "by": "id"
+          },
+          "input": [
+            {
+              "id": "id",
+              "type": "integer",
+              "required": true
+            },
+            {
+              "id": "side",
+              "type": "enum",
+              "values": [
+                "left",
+                "right"
+              ],
+              "required": true
+            }
+          ],
+          "guard": [
+            "eq",
+            [
+              "row",
+              "status"
+            ],
+            "playing"
+          ],
+          "effects": [
+            {
+              "op": "update",
+              "entity": "game",
+              "set": {
+                "leftScore": [
+                  "if",
+                  [
+                    "eq",
+                    [
+                      "input",
+                      "side"
+                    ],
+                    "left"
+                  ],
+                  [
+                    "add",
+                    [
+                      "row",
+                      "leftScore"
+                    ],
+                    1
+                  ],
+                  [
+                    "row",
+                    "leftScore"
+                  ]
+                ],
+                "rightScore": [
+                  "if",
+                  [
+                    "eq",
+                    [
+                      "input",
+                      "side"
+                    ],
+                    "right"
+                  ],
+                  [
+                    "add",
+                    [
+                      "row",
+                      "rightScore"
+                    ],
+                    1
+                  ],
+                  [
+                    "row",
+                    "rightScore"
+                  ]
+                ],
+                "status": [
+                  "if",
+                  [
+                    "if",
+                    [
+                      "eq",
+                      [
+                        "input",
+                        "side"
+                      ],
+                      "left"
+                    ],
+                    [
+                      "and",
+                      [
+                        "gte",
+                        [
+                          "add",
+                          [
+                            "row",
+                            "leftScore"
+                          ],
+                          1
+                        ],
+                        11
+                      ],
+                      [
+                        "gte",
+                        [
+                          "sub",
+                          [
+                            "add",
+                            [
+                              "row",
+                              "leftScore"
+                            ],
+                            1
+                          ],
+                          [
+                            "row",
+                            "rightScore"
+                          ]
+                        ],
+                        2
+                      ]
+                    ],
+                    [
+                      "and",
+                      [
+                        "gte",
+                        [
+                          "add",
+                          [
+                            "row",
+                            "rightScore"
+                          ],
+                          1
+                        ],
+                        11
+                      ],
+                      [
+                        "gte",
+                        [
+                          "sub",
+                          [
+                            "add",
+                            [
+                              "row",
+                              "rightScore"
+                            ],
+                            1
+                          ],
+                          [
+                            "row",
+                            "leftScore"
+                          ]
+                        ],
+                        2
+                      ]
+                    ]
+                  ],
+                  "finished",
+                  "playing"
+                ],
+                "winner": [
+                  "if",
+                  [
+                    "if",
+                    [
+                      "eq",
+                      [
+                        "input",
+                        "side"
+                      ],
+                      "left"
+                    ],
+                    [
+                      "and",
+                      [
+                        "gte",
+                        [
+                          "add",
+                          [
+                            "row",
+                            "leftScore"
+                          ],
+                          1
+                        ],
+                        11
+                      ],
+                      [
+                        "gte",
+                        [
+                          "sub",
+                          [
+                            "add",
+                            [
+                              "row",
+                              "leftScore"
+                            ],
+                            1
+                          ],
+                          [
+                            "row",
+                            "rightScore"
+                          ]
+                        ],
+                        2
+                      ]
+                    ],
+                    [
+                      "and",
+                      [
+                        "gte",
+                        [
+                          "add",
+                          [
+                            "row",
+                            "rightScore"
+                          ],
+                          1
+                        ],
+                        11
+                      ],
+                      [
+                        "gte",
+                        [
+                          "sub",
+                          [
+                            "add",
+                            [
+                              "row",
+                              "rightScore"
+                            ],
+                            1
+                          ],
+                          [
+                            "row",
+                            "leftScore"
+                          ]
+                        ],
+                        2
+                      ]
+                    ]
+                  ],
+                  [
+                    "if",
+                    [
+                      "eq",
+                      [
+                        "input",
+                        "side"
+                      ],
+                      "left"
+                    ],
+                    "left",
+                    "right"
+                  ],
+                  "none"
+                ]
+              }
+            }
+          ],
+          "modifies": [
+            "game.leftScore",
+            "game.rightScore",
+            "game.status",
+            "game.winner"
+          ],
+          "ensures": [
+            [
+              "not",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "finished"
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "winner"
+                  ],
+                  "none"
+                ]
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "reset",
+          "sources": [
+            "s1",
+            "s2"
+          ],
+          "roles": [
+            "user"
+          ],
+          "target": {
+            "entity": "game",
+            "by": "id"
+          },
+          "input": [
+            {
+              "id": "id",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "guard": true,
+          "effects": [
+            {
+              "op": "update",
+              "entity": "game",
+              "set": {
+                "leftScore": 0,
+                "rightScore": 0,
+                "status": "playing",
+                "winner": "none"
+              }
+            }
+          ],
+          "modifies": [
+            "game.leftScore",
+            "game.rightScore",
+            "game.status",
+            "game.winner"
+          ],
+          "ensures": [
+            [
+              "eq",
+              [
+                "row",
+                "leftScore"
+              ],
+              0
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "rightScore"
+              ],
+              0
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "playing"
+            ],
+            [
+              "eq",
+              [
+                "row",
+                "winner"
+              ],
+              "none"
+            ]
+          ]
+        }
+      ],
+      "queries": [
+        {
+          "id": "read_scoreboard",
+          "sources": [
+            "s1",
+            "s2"
+          ],
+          "roles": [
+            "user"
+          ],
+          "entity": "game",
+          "where": [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ],
+          "fields": [
+            "_id",
+            "leftScore",
+            "rightScore",
+            "status",
+            "winner"
+          ],
+          "order": [
+            {
+              "field": "_id",
+              "direction": "asc"
+            }
+          ],
+          "limit": 1
+        }
+      ],
+      "invariants": [
+        {
+          "id": "inv_scores_nonnegative",
+          "sources": [
+            "s1"
+          ],
+          "check": [
+            "not",
+            [
+              "exists",
+              "game",
+              [
+                "or",
+                [
+                  "lt",
+                  [
+                    "row",
+                    "leftScore"
+                  ],
+                  0
+                ],
+                [
+                  "lt",
+                  [
+                    "row",
+                    "rightScore"
+                  ],
+                  0
+                ]
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "inv_finished_has_winner",
+          "sources": [
+            "s2"
+          ],
+          "check": [
+            "not",
+            [
+              "exists",
+              "game",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "finished"
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "winner"
+                  ],
+                  "none"
+                ]
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "inv_playing_has_no_winner",
+          "sources": [
+            "s2"
+          ],
+          "check": [
+            "not",
+            [
+              "exists",
+              "game",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "playing"
+                ],
+                [
+                  "ne",
+                  [
+                    "row",
+                    "winner"
+                  ],
+                  "none"
+                ]
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "inv_no_win_while_playing",
+          "sources": [
+            "s2"
+          ],
+          "check": [
+            "not",
+            [
+              "exists",
+              "game",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "playing"
+                ],
+                [
+                  "or",
+                  [
+                    "and",
+                    [
+                      "gte",
+                      [
+                        "row",
+                        "leftScore"
+                      ],
+                      11
+                    ],
+                    [
+                      "gte",
+                      [
+                        "sub",
+                        [
+                          "row",
+                          "leftScore"
+                        ],
+                        [
+                          "row",
+                          "rightScore"
+                        ]
+                      ],
+                      2
+                    ]
+                  ],
+                  [
+                    "and",
+                    [
+                      "gte",
+                      [
+                        "row",
+                        "rightScore"
+                      ],
+                      11
+                    ],
+                    [
+                      "gte",
+                      [
+                        "sub",
+                        [
+                          "row",
+                          "rightScore"
+                        ],
+                        [
+                          "row",
+                          "leftScore"
+                        ]
+                      ],
+                      2
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "inv_finished_winner_consistent",
+          "sources": [
+            "s2"
+          ],
+          "check": [
+            "not",
+            [
+              "exists",
+              "game",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "finished"
+                ],
+                [
+                  "or",
+                  [
+                    "and",
+                    [
+                      "eq",
+                      [
+                        "row",
+                        "winner"
+                      ],
+                      "left"
+                    ],
+                    [
+                      "not",
+                      [
+                        "and",
+                        [
+                          "gte",
+                          [
+                            "row",
+                            "leftScore"
+                          ],
+                          11
+                        ],
+                        [
+                          "gte",
+                          [
+                            "sub",
+                            [
+                              "row",
+                              "leftScore"
+                            ],
+                            [
+                              "row",
+                              "rightScore"
+                            ]
+                          ],
+                          2
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "and",
+                    [
+                      "eq",
+                      [
+                        "row",
+                        "winner"
+                      ],
+                      "right"
+                    ],
+                    [
+                      "not",
+                      [
+                        "and",
+                        [
+                          "gte",
+                          [
+                            "row",
+                            "rightScore"
+                          ],
+                          11
+                        ],
+                        [
+                          "gte",
+                          [
+                            "sub",
+                            [
+                              "row",
+                              "rightScore"
+                            ],
+                            [
+                              "row",
+                              "leftScore"
+                            ]
+                          ],
+                          2
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "gaps": [],
+      "sources": [
+        {
+          "id": "s1",
+          "text": "我想做个自己用的乒乓球记分牌，左右两边都能一键加一分，能把比分清零重新开始。"
+        },
+        {
+          "id": "s2",
+          "text": "按标准一局自动判定：任一方先到 11 分且领先至少 2 分时结束；10 平后须领先 2 分；结束后显示胜方并锁定比分，清零后重开。"
+        }
+      ]
+    },
+    "design": {
+      "goal": "一个人也能在球台边直接记录左右比分，按标准规则自动结束并在清零后重开一局。",
+      "tasks": [
+        {
+          "role": "user",
+          "task": "记录左右比分，结束一局后清零再开",
+          "commands": [
+            "first_point",
+            "add_point",
+            "reset"
+          ],
+          "queries": [
+            "read_scoreboard"
+          ]
+        }
+      ],
+      "flow": [
+        {
+          "role": "user",
+          "step": "首次点击左侧或右侧，直接记 1 分并开始一局。",
+          "command": "first_point"
+        },
+        {
+          "role": "user",
+          "step": "继续给任一侧加分；任一方先到 11 分且领先至少 2 分时结束，10 平后须领先 2 分，结束即锁定比分。",
+          "command": "add_point"
+        },
+        {
+          "role": "user",
+          "step": "查看当前左右比分、进行状态和胜方。",
+          "query": "read_scoreboard"
+        },
+        {
+          "role": "user",
+          "step": "清零后左右比分回到 0:0，解除锁定并重新开始。",
+          "command": "reset"
+        }
+      ],
+      "layout": "主区域为左右并排的超大比分，两侧比分下方各放一个整块可点击的加一分区域；比分上方显示进行状态或胜方，底部放清零入口。",
+      "visual": "低密度、高对比，比分数字占主导；加分后数字立即变化，结束后锁定比分并突出胜方，清零后回到 0:0 的进行状态。"
+    }
+  },
+  "retry": 0,
+  "effort": "low"
+}

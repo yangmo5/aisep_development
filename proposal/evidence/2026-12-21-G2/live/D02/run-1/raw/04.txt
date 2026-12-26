@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>家庭储物箱物品清单</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">家庭储物箱物品清单</h1></header>
+<main class="stack">
+<section class="stack-sm" id="addSection" hidden>
+<h2>登记物品</h2>
+<div class="row"><label for="name">物品名称</label><input id="name" name="name"></div>
+<div class="row"><label for="box">箱号</label><input id="box" name="box"></div>
+<div class="row"><label for="quantity">件数</label><input id="quantity" name="quantity" type="number" min="1" step="1"></div>
+<button type="button" class="primary" id="addBtn">登记</button>
+</section>
+<p role="status" id="tip"></p>
+<h2>物品记录</h2>
+<ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),tip=$('tip'),list=$('list'),addSection=$('addSection');
+let caps={commands:[],queries:[]};
+const reason={ROLE:'无权限，请切换身份',GUARD:'不满足业务规则，请核对条件',INVARIANT:'不满足业务规则，请核对条件',ENSURES:'不满足业务规则，请核对条件',TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'};
+
+async function run(fn,onSuccess){
+ try{
+  await fn();
+ }catch(e){
+  tip.textContent=(reason[e.code]||'操作失败，请重试')+'。已保留输入，请按提示处理后重试';
+  return;
+ }
+ if(onSuccess)onSuccess();
+ tip.textContent='已完成';
+ await load();
+}
+
+$('addBtn').addEventListener('click',()=>run(async()=>{
+ const q=$('quantity').value;
+ await aisep.command('addItem',{
+  name:$('name').value,
+  box:$('box').value,
+  quantity:q===''?'':Number(q)
+ });
+},()=>{
+ $('name').value='';
+ $('box').value='';
+ $('quantity').value='';
+}));
+
+function render(rows){
+ list.replaceChildren();
+ if(!rows.length){
+  const li=document.createElement('li');
+  li.className='empty';
+  li.textContent='暂无物品记录';
+  list.append(li);
+  return;
+ }
+ const takeCmd=(caps.commands||[]).find(c=>c.id==='takeItem');
+ for(const r of rows){
+  const li=document.createElement('li');
+  li.dataset.aisepEntity='item';
+  li.dataset.aisepId=String(r._id);
+
+  const main=document.createElement('div');
+  main.className='item-main';
+  const title=document.createElement('span');
+  title.className='item-title';
+  title.textContent=r.name;
+  const meta=document.createElement('span');
+  meta.textContent='箱号 '+r.box+' · '+r.quantity+' 件';
+  const status=document.createElement('span');
+  status.className='tag';
+  status.textContent=r.status==='stored'?'存放中':'已取走';
+  main.append(title,meta,status);
+  li.append(main);
+
+  if(takeCmd&&Array.isArray(takeCmd.ids)&&takeCmd.ids.includes(r._id)){
+   const actions=document.createElement('div');
+   actions.className='item-actions';
+   const b=document.createElement('button');
+   b.type='button';
+   b.className='compact';
+   b.textContent='标记已取走';
+   b.addEventListener('click',()=>run(()=>aisep.command('takeItem',{itemId:r._id})));
+   actions.append(b);
+   li.append(actions);
+  }
+  list.append(li);
+ }
+}
+
+async function load(){
+ try{
+  caps=await aisep.caps();
+ }catch(e){
+  addSection.hidden=true;
+  list.replaceChildren();
+  tip.textContent=(reason[e.code]||'加载失败')+'，请刷新重试';
+  return;
+ }
+ const hasAdd=(caps.commands||[]).some(c=>c.id==='addItem');
+ addSection.hidden=!hasAdd;
+
+ const hasQuery=(caps.queries||[]).some(q=>q.id==='items');
+ if(!hasQuery){
+  list.replaceChildren();
+  tip.textContent='当前身份无法查看物品记录';
+  return;
+ }
+ try{
+  const {rows}=await aisep.query('items',{});
+  render(rows);
+ }catch(e){
+  list.replaceChildren();
+  tip.textContent=(reason[e.code]||'查询失败')+'，请刷新重试';
+ }
+}
+
+load();
+</script>
+</body>
+</html>

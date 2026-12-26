@@ -1,0 +1,63 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>展位认购与审批</title></head><body>
+<header class="app"><h1 class="brand">展位认购与审批</h1></header>
+<main class="stack">
+<section class="stack-sm" id="apply">
+<h2>提交展位申请</h2>
+<div class="row">
+<div><label for="companyName">企业名称</label><input id="companyName" name="companyName" type="text"></div>
+<div><label for="boothCount">展位个数</label><input id="boothCount" name="boothCount" type="number" inputmode="numeric"></div>
+<button type="button" class="primary" id="submit">提交申请</button>
+</div>
+</section>
+<p role="status" id="tip"></p>
+<section class="stack-sm">
+<h2>申请记录</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>暂无申请记录</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id),tip=$('tip'),list=$('list'),empty=$('empty');
+const STATUS={pending:'待审核',approved:'已批准',rejected:'已驳回'};
+const RULE='不满足业务规则，请核对申请条件';
+const REASON={ROLE:'当前身份无权执行该操作',GUARD:RULE,INVARIANT:RULE,ENSURES:RULE,TYPE:'输入有误，请修改后重试',TARGET:'目标不可见或不存在，请刷新列表'};
+async function run(action){
+ try{await action();tip.textContent='操作已完成，列表已更新';}
+ catch(e){tip.textContent=(REASON[e.code]||'操作失败，请重试')+'。已保留输入。';await load().catch(()=>{});return;}
+ await load();
+}
+$('submit').addEventListener('click',()=>run(async()=>{
+ await aisep.command('submit',{companyName:$('companyName').value,boothCount:Number($('boothCount').value)});
+ $('companyName').value='';$('boothCount').value='';
+}));
+async function load(){
+ const caps=await aisep.caps(),cmds=caps.commands||[],qs=caps.queries||[];
+ $('apply').hidden=!cmds.some(c=>c.id==='submit');
+ const map=new Map();
+ if(qs.some(q=>q.id==='mine')){(await aisep.query('mine',{})).rows.forEach(r=>map.set(r._id,{...r}))}
+ if(qs.some(q=>q.id==='all')){(await aisep.query('all',{})).rows.forEach(r=>map.set(r._id,{...(map.get(r._id)||{}),...r}))}
+ const rows=[...map.values()].sort((a,b)=>(a._id>b._id?1:a._id<b._id?-1:0));
+ const approve=cmds.find(c=>c.id==='approve'),reject=cmds.find(c=>c.id==='reject');
+ list.replaceChildren();empty.hidden=rows.length>0;
+ for(const r of rows){
+  const li=document.createElement('li');li.dataset.aisepEntity='application';li.dataset.aisepId=String(r._id);
+  const main=document.createElement('div');main.className='item-main';
+  const title=document.createElement('span');title.className='item-title';title.textContent=r.companyName||'';
+  const meta=document.createElement('span');meta.textContent='展位个数 '+r.boothCount+' · 应付金额 '+r.amount+' 元';
+  const tag=document.createElement('span');tag.className='tag';tag.textContent=STATUS[r.status]||r.status||'';
+  main.append(title,meta,tag);li.append(main);
+  const actions=document.createElement('div');actions.className='item-actions';
+  if(approve&&Array.isArray(approve.ids)&&approve.ids.includes(r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='批准';
+   b.addEventListener('click',()=>run(()=>aisep.command('approve',{appId:r._id})));actions.append(b);
+  }
+  if(reject&&Array.isArray(reject.ids)&&reject.ids.includes(r._id)){
+   const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='驳回';
+   b.addEventListener('click',()=>run(()=>aisep.command('reject',{appId:r._id})));actions.append(b);
+  }
+  if(actions.childNodes.length)li.append(actions);
+  list.append(li);
+ }
+}
+load().catch(()=>{tip.textContent='列表加载失败，请刷新重试';});
+</script></body></html>

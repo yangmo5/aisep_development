@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>样品逐格盘点</title>
+<style>
+:root{--bg:#f3f0e8;--surface:#fffdf8;--ink:#1d2522;--muted:#6b746f;--line:#d8d2c4;--primary:#0f5b55;--accent:#b86a22}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI","Noto Sans SC",sans-serif}
+.shell{max-width:1180px;margin:0 auto;padding:20px clamp(12px,3vw,32px) 48px}
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px;border-bottom:1px solid var(--line);padding-bottom:12px}
+h1{font-size:clamp(22px,2.6vw,30px);letter-spacing:.02em;margin:0;line-height:1.2;color:#16332f}
+.sub{margin:4px 0 0;color:var(--muted);font-size:13px;max-width:60ch}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px;box-shadow:0 1px 0 rgba(0,0,0,.02)}
+.panel-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:10px}
+h2{font-size:16px;margin:0;letter-spacing:.02em}
+.batch-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.batch{appearance:none;text-align:left;background:#faf7ef;border:1px solid var(--line);border-radius:8px;padding:9px 11px;cursor:pointer;color:inherit;font:inherit;display:flex;flex-direction:column;gap:5px;min-width:0}
+.batch:hover{border-color:#a8b8b0;background:#fff}
+.batch.selected{border-color:var(--primary);box-shadow:inset 3px 0 0 var(--primary);background:#f1f8f5}
+.batch-id{font-weight:600;font-size:13px;overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.batch-meta{display:flex;flex-wrap:wrap;gap:5px 12px;font-size:12px;color:var(--muted)}
+.batch-meta .mono{color:var(--ink);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.entry{margin:0}
+.aisep-entry-grid{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.aisep-field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:150px;flex:1 1 160px}
+input[type=text]{font:inherit;font-size:13px;color:var(--ink);background:#fff;border:1px solid #c9c4b7;border-radius:6px;padding:7px 9px;min-width:0;width:100%}
+input[type=text]:focus-visible{outline:2px solid var(--primary);outline-offset:1px;border-color:var(--primary)}
+button{font:inherit}
+.act{appearance:none;border:1px solid var(--primary);background:#fff;color:var(--primary);border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer;white-space:nowrap}
+.act:hover{background:#eef6f3}
+.act.primary{background:var(--primary);color:#fff}
+.act.primary:hover{background:#0b4742}
+.act:disabled,.row-btn:disabled,.link-btn:disabled{opacity:.55;cursor:not-allowed}
+.add-slot{padding:10px 12px;background:#f8f5ed;border:1px dashed var(--line);border-radius:8px;margin-bottom:12px}
+.work{min-height:320px}
+.work-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:10px}
+.meta{margin:4px 0 0;font-size:12px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.rule{margin:0;font-size:12px;color:var(--muted);max-width:56ch;border-left:2px solid var(--accent);padding-left:8px}
+#remarkRule{margin:0 0 10px}
+.aisep-scroll{overflow-x:auto;max-width:100%;border:1px solid var(--line);border-radius:8px}
+.slots{width:100%;border-collapse:collapse;min-width:560px}
+.slots th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:8px 10px;background:#f6f2e8;border-bottom:1px solid var(--line);white-space:nowrap}
+.slots td{padding:8px 10px;border-bottom:1px solid #eee8da;vertical-align:middle;font-size:13px}
+.slots tr:last-child td{border-bottom:0}
+.slots tr.hl{animation:flash 1.4s ease-out}
+@keyframes flash{0%{background:#fff1cf}100%{background:transparent}}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.tag{display:inline-block;border-radius:999px;padding:2px 8px;font-size:12px;line-height:1.4;border:1px solid transparent;white-space:nowrap}
+.tag[data-tone=ok]{background:#e6f4ec;color:#1c6b46;border-color:#b9dfc8}
+.tag[data-tone=warn]{background:#fff3df;color:#8a5314;border-color:#e8cfa6}
+.tag[data-tone=info]{background:#e8f1f6;color:#28566d;border-color:#bcd4e1}
+.action-area{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:240px}
+.action-area input[type=text]{flex:1 1 140px;min-width:110px;padding:5px 7px}
+.row-btn{appearance:none;border:1px solid var(--primary);background:#fff;color:var(--primary);border-radius:6px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+.row-btn:hover{background:#eef6f3}
+.err{margin:4px 0 0;font-size:12px;color:#a12a1f;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.link-btn{appearance:none;border:1px solid #a12a1f;background:#fff;color:#a12a1f;border-radius:5px;padding:2px 8px;font-size:12px;cursor:pointer}
+.notice{border:1px solid #e0c48f;background:#fff6e2;color:#6d4a12;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.empty{margin:8px 0;color:var(--muted);font-size:13px}
+.muted{color:var(--muted)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+tr:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+@media(max-width:760px){
+  .shell{padding:14px 12px 40px}
+  .panel{padding:12px}
+  .top{margin-bottom:10px}
+  .batch-list{grid-template-columns:1fr}
+  .slots{min-width:620px}
+}
+@media(max-width:480px){
+  .aisep-entry-grid{flex-direction:column;align-items:stretch}
+  .aisep-field{flex:1 1 auto}
+  .act{width:100%}
+  .action-area{min-width:200px}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <div>
+      <h1>样品逐格盘点</h1>
+      <p class="sub">按批次指定盘点员与复核人，逐格标记盘点状态。</p>
+    </div>
+    <div><span id="roleTag" class="tag" data-tone="info">读取身份…</span></div>
+  </header>
+
+  <div id="live" class="sr-only" aria-live="polite"></div>
+  <div id="globalNotice" class="notice" hidden></div>
+
+  <main id="main">
+    <section id="batchSection" class="panel" aria-labelledby="batchHeading">
+      <div class="panel-head">
+        <h2 id="batchHeading">批次</h2>
+        <div id="createWrap" data-aisep-command="createBatch" class="entry" hidden>
+          <div class="aisep-entry-grid">
+            <label class="aisep-field">
+              <span>盘点员账户编号</span>
+              <input type="text" name="counterId" data-aisep-input="counterId" autocomplete="off">
+            </label>
+            <label class="aisep-field">
+              <span>复核人账户编号</span>
+              <input type="text" name="reviewerId" data-aisep-input="reviewerId" autocomplete="off">
+            </label>
+            <button type="button" id="createBtn" class="act">创建批次</button>
+          </div>
+          <p id="createError" class="err" role="alert" hidden></p>
+        </div>
+      </div>
+      <div id="batchArea" class="batch-list"><p class="muted">加载批次…</p></div>
+    </section>
+
+    <section id="workspace" class="panel work" aria-labelledby="wsTitle" tabindex="-1">
+      <div id="wsEmpty" class="empty" hidden></div>
+      <div id="wsContent" hidden>
+        <div class="work-head">
+          <div>
+            <h2 id="wsTitle">批次</h2>
+            <p id="wsMeta" class="meta"></p>
+          </div>
+          <p class="rule" data-aisep-rule>每批各指定一名盘点员和一名复核人；已盘点货格保留显示，不能重复盘点。</p>
+        </div>
+
+        <div id="addSlotWrap" data-aisep-command="addSlot" class="entry add-slot" hidden>
+          <div class="aisep-entry-grid">
+            <input type="hidden" name="batchId" data-aisep-input="batchId" id="addBatchId">
+            <label class="aisep-field">
+              <span>货格编号</span>
+              <input type="text" name="cellCode" data-aisep-input="cellCode" id="cellCodeInput" autocomplete="off">
+            </label>
+            <button type="button" id="addSlotBtn" class="act">添加货格</button>
+          </div>
+          <p id="addSlotError" class="err" role="alert" hidden></p>
+        </div>
+
+        <p id="remarkRule" class="rule" data-aisep-rule hidden>备注仅在首次标记已盘点时填写，之后不能修改；仅该批指定复核人可读。</p>
+
+        <div class="aisep-scroll" id="slotScroll">
+          <table id="slotTable" class="slots">
+            <thead id="slotHead"></thead>
+            <tbody id="slotBody"></tbody>
+          </table>
+        </div>
+        <p id="slotEmpty" class="empty" hidden></p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(id){ return document.getElementById(id); };
+  var ROLE_LABEL = { supervisor: '主管', counter: '盘点员', reviewer: '复核人' };
+  var STATUS_LABEL = { pending: '未盘点', counted: '已盘点' };
+
+  var caps = { commands: [], queries: [] };
+  var mode = null;
+  var batches = [];
+  var selectedBatchId = null;
+  var slots = [];
+  var remarks = {};
+  var slotsLoading = false;
+  var slotsError = null;
+  var highlightId = null;
+  var busy = new Set();
+  var rowErrors = {};
+  var drafts = { remark: {} };
+
+  function q(id){ return caps.queries.find(function(x){ return x.id === id; }) || null; }
+  function c(id){
+    var x = caps.commands.find(function(y){ return y.id === id; });
+    if(!x) return

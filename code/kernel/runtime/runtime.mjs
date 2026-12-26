@@ -116,13 +116,13 @@ function candidateGuard(ast, missing, scope) {
   };
 }
 
-export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, inspect = false, now = () => new Date().toISOString() } = {}) {
+export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, inspect = false, readOnly = false, now = () => new Date().toISOString() } = {}) {
   const contract = structuredClone(raw);
   const { entities, commands, queries, invariants } = compileContract(contract);
   const sources = loadExterns([...commands, ...queries], externDir);
   const scenario = contract.scenarios.find(s => s.id === scenarioId);
   if (scenarioId !== undefined && (!scenario || filename !== ':memory:')) throw new Error('Invalid replay context');
-  const store = openStorage(contract, filename);
+  const store = openStorage(contract, filename, { readOnly: readOnly && scenarioId === undefined });
   const clock = () => typeof now === 'function' ? now() : now;
   if (scenario?.initial) {
     try {
@@ -191,22 +191,47 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     return { ...ctx, input: inputs(q, args) };
   }
   function visibleTarget(entity, ctx, row, selections) {
-    return queries.some(q => {
-      if (q.entity !== entity) return false;
+    let expressionError;
+    for (const q of queries) {
+      if (q.entity !== entity) continue;
       const related = relatedContext(q, ctx);
-      if (!related) return false;
-      if (!q.impl) return q.where({ ...related, row });
+      if (!related) continue;
+      if (!q.impl) {
+        try {
+          if (q.where({ ...related, row })) return true;
+        } catch (error) {
+          if (error?.code === 'EXPRESSION') { expressionError ??= error; continue; }
+          throw error;
+        }
+        continue;
+      }
       // Detail visibility precedes the list limit. Reuse only identical query inputs within one projection.
-      if (!selections) return visibleRows(q, related, row._id).length > 0;
+      if (!selections) {
+        try {
+          if (visibleRows(q, related, row._id).length > 0) return true;
+        } catch (error) {
+          if (error?.code === 'EXPRESSION') { expressionError ??= error; continue; }
+          throw error;
+        }
+        continue;
+      }
       const key = JSON.stringify([q.id, related.input]);
       if (!selections.has(key)) {
         const result = attempt(q.id, () => new Set(matchingRows(q, related).map(r => r._id)));
         selections.set(key, result);
       }
       const ids = selections.get(key);
-      if (!(ids instanceof Set)) deny(ids.code, q.id, ids.status);
-      return ids.has(row._id);
-    });
+      if (!(ids instanceof Set)) {
+        if (ids.code === 'EXPRESSION') { expressionError ??= ids; continue; }
+        deny(ids.code, q.id, ids.status);
+      }
+      if (ids.has(row._id)) return true;
+    }
+    if (expressionError) {
+      if (expressionError instanceof Error) throw expressionError;
+      deny(expressionError.code, expressionError.ruleId, expressionError.status);
+    }
+    return false;
   }
   function targetRow(op, ctx) {
     const { entity, by } = op.target;

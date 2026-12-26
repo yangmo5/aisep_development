@@ -4,6 +4,7 @@
 // 不打印、不返回 API key；健康检查只暴露 baseUrl 的 host。
 
 import fs from 'node:fs';
+import { resolveModelEffort } from './model-registry.mjs';
 
 export const DEFAULT_MODEL = 'deepseek-flash';
 export const DEFAULT_BASE_URL = 'https://api.deepseek.com';
@@ -256,6 +257,14 @@ function defaultSleep(ms) {
   });
 }
 
+/** 安全提取兼容接口返回的思维链文本（reasoning_content 优先，其次 reasoning）。 */
+function extractReasoningContent(container) {
+  if (!container || typeof container !== 'object') return '';
+  if (typeof container.reasoning_content === 'string' && container.reasoning_content) return container.reasoning_content;
+  if (typeof container.reasoning === 'string' && container.reasoning) return container.reasoning;
+  return '';
+}
+
 /** 解析 OpenAI-compatible 响应（兼容 tool_calls.function.arguments 为字符串或对象） */
 export function parseChatResponse(json) {
   if (!json || typeof json !== 'object') {
@@ -279,7 +288,7 @@ export function parseChatResponse(json) {
     }));
   return {
     content: typeof message.content === 'string' ? message.content : '',
-    reasoningContent: typeof message.reasoning_content === 'string' ? message.reasoning_content : '',
+    reasoningContent: extractReasoningContent(message),
     toolCalls,
     finishReason: choice.finish_reason === undefined ? null : choice.finish_reason,
     usage: json.usage && typeof json.usage === 'object' ? json.usage : null,
@@ -317,14 +326,10 @@ export class OpenAIChatClient {
       stream: Boolean(stream),
       temperature: options.temperature === undefined ? 0.2 : options.temperature,
     };
-    const reasoningEffort = typeof options.reasoningEffort === 'string' && options.reasoningEffort ? options.reasoningEffort : body.model==='deepseek-flash'?'high':'';
     const reasoningMode = options.reasoningMode === 'toggle' ? 'toggle' : 'effort';
-    if (reasoningMode === 'toggle') {
-      body.thinking = { type: reasoningEffort === 'off' ? 'disabled' : 'enabled' };
-    } else if (reasoningEffort === 'off') {
-      body.thinking = { type: 'disabled' };
-    } else if (reasoningEffort) {
-      body.reasoning_effort = reasoningEffort;
+    const resolvedEffort = resolveModelEffort(body.model, options.reasoningEffort, { reasoningMode });
+    if (resolvedEffort?.wireBody && typeof resolvedEffort.wireBody === 'object') {
+      Object.assign(body, resolvedEffort.wireBody);
     }
     if (Array.isArray(tools) && tools.length > 0) {
       body.tools = tools;
@@ -353,7 +358,7 @@ export class OpenAIChatClient {
     return options.requestTimeoutMs;
   }
 
-  /** @returns {Promise<{content:string,toolCalls:Array,finishReason:*,usage:*,requestId:*}>} */
+  /** @returns {Promise<{content:string,reasoningContent:string,toolCalls:Array,finishReason:*,usage:*,requestId:*}>} */
   async chat(messages, tools, options = {}) {
     const externalSignal = options.signal || null;
     const requestTimeoutMs=this.#requestTimeout(options);
@@ -445,6 +450,38 @@ export class OpenAIChatClient {
       let usage = null;
       let requestId = null;
       const toolMap = new Map();
+      const processLine = (rawLine) => {
+        if (!rawLine.startsWith('data:')) return;
+        const payload = rawLine.slice(5).trim();
+        if (!payload || payload === '[DONE]') return;
+        let json = null;
+        try { json = JSON.parse(payload); } catch { return; }
+        if (typeof json.id === 'string') requestId = json.id;
+        if (json.usage && typeof json.usage === 'object') usage = json.usage;
+        const choice = Array.isArray(json.choices) ? json.choices[0] : null;
+        if (!choice) return;
+        const delta = choice.delta || {};
+        if (typeof delta.content === 'string' && delta.content) {
+          content += delta.content;
+          try { onDelta(delta.content, content, 'content'); } catch { /* ignore */ }
+        }
+        const reasoningDelta = extractReasoningContent(delta);
+        if (reasoningDelta) {
+          reasoning += reasoningDelta;
+          try { onDelta(reasoningDelta, reasoning, 'reasoning'); } catch { /* ignore */ }
+        }
+        if (Array.isArray(delta.tool_calls)) {
+          for (const item of delta.tool_calls) {
+            const index = Number.isInteger(item.index) ? item.index : 0;
+            const current = toolMap.get(index) || { id: '', name: '', arguments: '' };
+            if (typeof item.id === 'string' && item.id) current.id = item.id;
+            if (item.function && typeof item.function.name === 'string' && item.function.name) current.name = item.function.name;
+            if (item.function && typeof item.function.arguments === 'string') current.arguments += item.function.arguments;
+            toolMap.set(index, current);
+          }
+        }
+        if (choice.finish_reason !== undefined && choice.finish_reason !== null) finishReason = choice.finish_reason;
+      };
       try {
         for (;;) {
           const { done, value } = await reader.read();
@@ -455,36 +492,16 @@ export class OpenAIChatClient {
             const rawLine = buffer.slice(0, newline).replace(/\r$/, '').trim();
             buffer = buffer.slice(newline + 1);
             newline = buffer.indexOf('\n');
-            if (!rawLine.startsWith('data:')) continue;
-            const payload = rawLine.slice(5).trim();
-            if (!payload || payload === '[DONE]') continue;
-            let json = null;
-            try { json = JSON.parse(payload); } catch { continue; }
-            if (typeof json.id === 'string') requestId = json.id;
-            if (json.usage && typeof json.usage === 'object') usage = json.usage;
-            const choice = Array.isArray(json.choices) ? json.choices[0] : null;
-            if (!choice) continue;
-            const delta = choice.delta || {};
-            if (typeof delta.content === 'string' && delta.content) {
-              content += delta.content;
-              try { onDelta(delta.content, content, 'content'); } catch { /* ignore */ }
-            }
-            if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
-              reasoning += delta.reasoning_content;
-              try { onDelta(delta.reasoning_content, reasoning, 'reasoning'); } catch { /* ignore */ }
-            }
-            if (Array.isArray(delta.tool_calls)) {
-              for (const item of delta.tool_calls) {
-                const index = Number.isInteger(item.index) ? item.index : 0;
-                const current = toolMap.get(index) || { id: '', name: '', arguments: '' };
-                if (typeof item.id === 'string' && item.id) current.id = item.id;
-                if (item.function && typeof item.function.name === 'string' && item.function.name) current.name = item.function.name;
-                if (item.function && typeof item.function.arguments === 'string') current.arguments += item.function.arguments;
-                toolMap.set(index, current);
-              }
-            }
-            if (choice.finish_reason !== undefined && choice.finish_reason !== null) finishReason = choice.finish_reason;
+            processLine(rawLine);
           }
+        }
+        // Flush any remaining UTF-8 bytes and trailing SSE line without a final newline.
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          for (const line of buffer.split('\n')) {
+            processLine(line.replace(/\r$/, '').trim());
+          }
+          buffer = '';
         }
       } finally {
         try { reader.releaseLock(); } catch { /* ignore */ }
@@ -577,9 +594,22 @@ export class OpenAIChatClient {
       let responseFailure = null;
       try {
         rawText = await response.text();
-      } catch {
+      } catch (err) {
+        if (externalSignal && externalSignal.aborted) throw abortError();
+        if (timedOut) {
+          return {
+            ok: false,
+            retryable: true,
+            error: new ModelRequestError(`Model call timed out (${Math.round(requestTimeoutMs / 1000)}s)`, {
+              code: 'timeout',
+              retryable: true,
+              cause: err,
+              responseFailure: 'body-read-timeout',
+            }),
+          };
+        }
         rawText = '';
-        responseFailure = timedOut ? 'body-read-timeout' : externalSignal?.aborted ? 'body-read-aborted' : 'body-read-failed';
+        responseFailure = 'body-read-failed';
       }
       let json = null;
       try {

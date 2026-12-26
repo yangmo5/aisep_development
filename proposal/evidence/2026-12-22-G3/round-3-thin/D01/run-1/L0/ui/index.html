@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>个人健身训练日记</title>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">个人健身训练日记</h1>
+</header>
+<main class="stack">
+  <section class="stack-sm" id="regBox" data-aisep-command="register">
+    <div class="row">
+      <label for="action">训练动作</label>
+      <input id="action" name="action" type="text" data-aisep-input="action" placeholder="请输入训练动作">
+      <label for="calories">消耗千卡</label>
+      <input id="calories" name="calories" type="number" step="1" min="10" data-aisep-input="calories" placeholder="请输入消耗千卡">
+      <button type="button" class="primary" id="regBtn">登记训练</button>
+    </div>
+  </section>
+
+  <p role="status" id="tip" class="notice" data-tone="info" hidden></p>
+
+  <section class="stack-sm">
+    <div class="row-between">
+      <h2>训练记录</h2>
+      <p>千卡合计：<span id="total">0</span></p>
+    </div>
+    <ul class="list" id="list"></ul>
+    <p class="empty" id="empty" hidden>暂无训练记录</p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const actionEl = $('action'), caloriesEl = $('calories'), tip = $('tip'), list = $('list'), empty = $('empty'), totalEl = $('total'), regBtn = $('regBtn'), regBox = $('regBox');
+const STATUS_TEXT = { normal: '正常', revoked: '已撤销' };
+
+function setTip(text, tone) {
+  tip.textContent = text;
+  tip.dataset.tone = tone;
+  tip.hidden = false;
+}
+
+function reasonFor(code) {
+  const rule = '不满足业务规则，请核对条件';
+  const map = {
+    ROLE: '当前身份无权执行该操作，请核对身份',
+    GUARD: rule,
+    INVARIANT: rule,
+    ENSURES: rule,
+    TYPE: '输入有误，请修改后重试',
+    TARGET: '目标记录不可见或不存在，请刷新后重试'
+  };
+  return map[code] || '操作失败，请重试';
+}
+
+async function run(action) {
+  try {
+    await action();
+    setTip('已完成', 'ok');
+  } catch (e) {
+    const keep = '已保留输入';
+    setTip(reasonFor(e && e.code) + '，' + keep, 'danger');
+    return;
+  }
+  try {
+    await load();
+  } catch (e) {
+    setTip('刷新数据失败，请稍后重试', 'danger');
+  }
+}
+
+regBtn.addEventListener('click', () => {
+  run(async () => {
+    const payload = {
+      action: actionEl.value.trim(),
+      calories: Number(caloriesEl.value)
+    };
+    await aisep.command('register', payload);
+    actionEl.value = '';
+    caloriesEl.value = '';
+  });
+});
+
+async function load() {
+  const caps = await aisep.caps();
+  const commands = (caps && caps.commands) || [];
+  const queries = (caps && caps.queries) || [];
+
+  const regCmd = commands.find(c => c.id === 'register');
+  regBox.hidden = !regCmd;
+  regBtn.disabled = !regCmd;
+
+  const merged = new Map();
+  for (const qid of ['list', 'myRecords']) {
+    if (!queries.some(q => q.id === qid)) continue;
+    const res = await aisep.query(qid, {});
+    const rows = (res && res.rows) || [];
+    for (const r of rows) {
+      if (!merged.has(r._id)) merged.set(r._id, Object.assign({}, r));
+      else Object.assign(merged.get(r._id), r);
+    }
+  }
+
+  const rows = Array.from(merged.values()).sort((a, b) => (a._id > b._id ? 1 : a._id < b._id ? -1 : 0));
+  const revokeCmd = commands.find(c => c.id === 'revoke');
+
+  let sum = 0;
+  list.replaceChildren();
+  for (const r of rows) {
+    sum += Number(r.calories) || 0;
+    const li = document.createElement('li');
+    li.dataset.aisepEntity = 'workout';
+    li.dataset.aisepId = String(r._id);
+
+    const main = document.createElement('div');
+    main.className = 'item-main';
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = r.action;
+    const cal = document.createElement('span');
+    cal.textContent = r.calories + ' 千卡';
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = STATUS_TEXT[r.status] || r.status;
+    main.append(title, cal, tag);
+    li.append(main);
+
+    if (revokeCmd && Array.isArray(revokeCmd.ids) && revokeCmd.ids.includes(r._id)) {
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+      actions.dataset.aisepCommand = 'revoke';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'compact';
+      btn.textContent = '撤销训练记录';
+      btn.addEventListener('click', () => {
+        run(() => aisep.command('revoke', { workoutId: r._id }));
+      });
+      actions.append(btn);
+      li.append(actions);
+    }
+
+    list.append(li);
+  }
+
+  totalEl.textContent = String(sum);
+  empty.hidden = rows.length > 0;
+}
+
+(async () => {
+  try {
+    await load();
+  } catch (e) {
+    setTip('加载失败，请稍后重试', 'danger');
+  }
+})();
+</script>
+</body>
+</html>

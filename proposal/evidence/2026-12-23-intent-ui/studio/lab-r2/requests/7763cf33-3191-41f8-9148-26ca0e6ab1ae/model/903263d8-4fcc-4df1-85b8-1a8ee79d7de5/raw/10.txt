@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>实验室仪器预约</title>
+<style>
+:root{--primary:#0f766e;--accent:#b45309;--accent-soft:#fff7e6;--ink:#16211f;--surface:#fff;--bg:#eef3f1;--line:#cfdbd7;--muted:#5d6d68}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{font:14px/1.45 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);overflow-wrap:anywhere}
+.app{max-width:760px;margin:0 auto;padding:12px;min-width:0}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.brand{font-weight:700;font-size:16px;letter-spacing:.02em}
+.tag{font-size:12px;font-weight:600;color:var(--primary);background:#e5f2ef;border:1px solid #b9dad3;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.tabs{display:flex;gap:4px;background:#dfe8e4;padding:4px;border-radius:10px;margin-bottom:12px}
+.tabs button{flex:1;border:0;background:transparent;padding:8px 10px;border-radius:7px;font:inherit;color:var(--muted);cursor:pointer;font-weight:600}
+.tabs button[aria-selected="true"]{background:var(--surface);color:var(--primary);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.panel{min-width:0}
+.block{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+.field{min-width:0}
+.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:3px;font-weight:600}
+input[type=text],input[type=datetime-local],select{width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;padding:8px 9px;font:inherit;color:var(--ink);background:#fff}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.rowline{display:flex;gap:10px;align-items:flex-end}
+.rowline .field{flex:1}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px 10px}
+.full{grid-column:1/-1}
+.btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:8px 12px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.small{padding:5px 9px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.msg{font-size:13px;margin-top:8px;min-height:1.2em}
+.msg.err{color:#a12b2b}
+.rule{font-size:12.5px;color:#6b4a0f;background:var(--accent-soft);border:1px solid #f1d6a4;border-radius:8px;padding:8px 10px;margin:9px 0}
+.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+#insList,#resList{background:var(--surface);border:1px solid var(--line);border-radius:12px;min-width:0}
+.item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;min-width:0}
+.item+.item{border-top:1px solid var(--line)}
+.item-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.item-name{font-weight:600;min-width:0}
+.status{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;border:1px solid;white-space:nowrap}
+.status.on{color:#0f6b4f;background:#e8f6ef;border-color:#b8e0cc}
+.status.off{color:#7a4b12;background:#fff4df;border-color:#f0d39a}
+.empty{padding:18px 12px;color:var(--muted);text-align:center}
+.summary{display:flex;justify-content:space-between;align-items:baseline;margin:2px 0 8px;font-size:12.5px;color:var(--muted)}
+.edit-fields{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;align-items:end;width:100%}
+.check{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding-bottom:8px;white-space:nowrap}
+.check input{width:auto;accent-color:var(--primary)}
+.item.editing,.item.stacked{display:block}
+.item.editing .row-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+.item.stacked .item-main{margin-bottom:6px}
+.item.stacked .msg{margin-top:6px;color:#7a4b12}
+.res-main{min-width:0}
+.res-name{display:block;font-weight:600}
+.res-time{font-size:13px;color:var(--muted);margin-top:2px}
+.flash{animation:flash 1.4s ease-out}
+@keyframes flash{0%{background:#fff2bf}100%{background:transparent}}
+.notice{background:var(--accent-soft);border:1px solid #f0d39a;color:#6b4a0f;border-radius:10px;padding:9px 10px;display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px;font-size:13px}
+.notice span{flex:1;min-width:0}
+body.busy button[data-act]{opacity:.6;cursor:wait}
+@media (max-width:520px){
+ .rowline{flex-direction:column;align-items:stretch}
+ .rowline .btn{width:100%}
+ .edit-fields{grid-template-columns:1fr}
+ .check{padding-bottom:0}
+}
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <div class="brand">实验室仪器预约</div>
+    <span id="roleBadge" class="tag" hidden></span>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="视图">
+    <button type="button" role="tab" id="tabIns" data-tab="instruments" aria-selected="true">仪器清单</button>
+    <button type="button" role="tab" id="tabSch" data-tab="schedule" aria-selected="false">预约日程</button>
+  </nav>
+
+  <div id="readErr" class="notice" hidden>
+    <span id="readErrText"></span>
+    <button type="button" class="btn small" data-act="retry">重试读取</button>
+  </div>
+
+  <section id="panelIns" class="panel" role="tabpanel" aria-labelledby="tabIns">
+    <div id="createArea" class="block" data-aisep-command="create_instrument" hidden>
+      <div class="rowline">
+        <div class="field">
+          <label for="createName">仪器名称</label>
+          <input id="createName" data-aisep-input="name" name="name" type="text" maxlength="80" placeholder="输入仪器名称">
+        </div>
+        <button type="button" class="btn pri" data-act="create">建立仪器</button>
+      </div>
+      <div id="createMsg" class="msg" aria-live="polite"></div>
+    </div>
+    <div id="insList"></div>
+  </section>
+
+  <section id="panelSch" class="panel" role="tabpanel" aria-labelledby="tabSch" hidden>
+    <div id="bookArea" class="block" data-aisep-command="book_instrument" hidden>
+      <div class="two">
+        <div class="field full">
+          <label for="bookInstrument">仪器</label>
+          <select id="bookInstrument" data-aisep-input="instrumentId" name="instrumentId"></select>
+        </div>
+        <div class="field">
+          <label for="bookStart">开始时间</label>
+          <input id="bookStart" data-aisep-input="start" name="start" type="datetime-local">
+        </div>
+        <div class="field">
+          <label for="bookEnd">结束时间</label>
+          <input id="bookEnd" data-aisep-input="end" name="end" type="datetime-local">
+        </div>
+      </div>
+      <div class="rule" data-aisep-rule>仅可选择可用仪器；前一场结束后可立即开始下一场，时段重叠会被拒绝。</div>
+      <div class="actions">
+        <button type="button" class="btn pri" id="bookBtn" data-act="book">提交预约</button>
+      </div>
+      <div id="bookMsg" class="msg" aria-live="polite"></div>
+    </div>
+    <div class="summary">
+      <span id="resSummary">已占用时段</span>
+      <span>按开始时间排列</span>
+    </div>
+    <div id="resList"></div>
+  </section>
+</main>
+
+<script>
+(function(){
+  'use strict';
+  const $ = id => document.getElementById(id);
+  let caps = {commands:[],queries:[]};
+  let instruments = [], reservations = [];
+  let activeTab = 'instruments';
+  let editingId = null;
+  const editDrafts = new Map();
+  const rowNotes = new Map();
+  let editMsg = null;
+  let bookingDraft = {instrumentId:'', start:'', end:''};
+  let highlight = null, hlTimer = null;
+  let pendingFocus = null;
+  let busy = false;
+  let readError = '';
+
+  function getCmd(id){
+    const c = (caps.commands || []).find(x => x.id === id);
+    if(!c) return null;
+    if(c.status === 'unavailable' || c.unavailable === true || c.available === false) return null;
+    return c;
+  }
+  function getQuery(id){
+    const q = (caps.queries || []).find(x => x.id === id);
+    if(!q) return null;
+    if(q.status === 'unavailable' || q.unavailable === true || q.available === false) return null;
+    return q;
+  }
+  function canUpdateRow(row, cmd){
+    return !!(cmd && Array.isArray(cmd.ids) && cmd.ids.includes(row._id));
+  }
+  function roleLabel(){
+    if(getCmd('update_instrument') || getCmd('create_instrument')) return '实验室设备管理员';
+    if(getCmd('book_instrument')) return '实验室成员';
+    return '';
+  }
+  function chooseTab(){
+    if(getCmd('book_instrument') && !getCmd('create_instrument') && !getCmd('update_instrument')) activeTab = 'schedule';
+    else activeTab = 'instruments';
+  }
+  function showMsg(el, text, kind){
+    if(!el) return;
+    el.textContent = text;
+    el.className = 'msg' + (kind ? ' ' + kind : '');
+  }
+  function fmtTime(v){
+    const d = new Date(v);
+    if(isNaN(d.getTime())) return String(v == null ? '' : v);
+    const p = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function timeVal(v){
+    const d = new Date(v);
+    return isNaN(d.getTime()) ? 0 : d.getTime();
+  }
+  function setBusy(v){
+    busy = v;
+    document.body.classList.toggle('busy', v);
+    document.body.setAttribute('aria-busy', v ? 'true' : 'false');
+  }
+  function setHighlight(entity, id){
+    highlight = {entity, id};
+    clearTimeout(hlTimer);
+    hlTimer = setTimeout(function(){
+      highlight = null;
+      document.querySelectorAll('.flash').forEach(function(el){ el.classList.remove('flash'); });
+    }, 1400);
+  }
+  function msgFor(e, kind){
+    const code = e && e.code ? e.code : '';
+    if(code === 'ROLE') return '当前身份无权限执行此操作。';
+    if(code === 'TARGET') return kind === 'update' ? '该仪器不可见或不存在，请重试读取。' : '所选仪器不可见或不存在，请重新选择。';
+    if(code === 'TYPE') return '输入有误，请检查填写内容。';
+    if(code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES'){
+      if(kind === 'book') return '预约被拒绝：请确认仪器可用、结束晚于开始，且时段不与已有预约重叠。';
+      return '保存被拒绝：仪器名称不能为空。';
+    }
+    return '操作未完成，请稍后重试。';
+  }
+
+  async function loadDataQuiet(){
+    let ok = true;
+    if(getQuery('list_instruments')){
+      try{
+        const r = await aisep.query('list_instruments', {});
+        instruments = Array.isArray(r && r.rows) ? r.rows : [];
+      }catch(e){ ok = false; }
+    } else instruments = [];
+    if(getQuery('list_reservations')){
+      try{
+        const r = await aisep.query('list_reservations', {});
+        reservations = Array.isArray(r && r.rows) ? r.rows : [];
+      }catch(e){ ok = false; }
+    } else reservations = [];
+    return ok;
+  }
+
+  async function refreshAll(){
+    let ok = true;
+    try{
+      const c = await aisep.caps();
+      caps = c || {commands:[],queries:[]};
+    }catch(e){ ok = false; }
+    const dataOk = await loadDataQuiet();
+    if(!dataOk) ok = false;
+    if(ok) rowNotes.clear();
+    readError = ok ? '' : '读取失败，内容可能不是最新。';
+    render();
+    return ok;
+  }
+
+  async function reloadAfterWrite(kind, targetId){
+    const oldIns = new Set(instruments.map(r => String(r._id)));
+    const oldRes = new Set(reservations.map(r => String(r._id)));
+    let ok = true;
+    try{
+      const c = await aisep.caps();
+      caps = c || {commands:[],queries:[]};
+    }catch(e){ ok = false; }
+    const dataOk = await loadDataQuiet();
+    if(!dataOk) ok = false;
+    if(ok){
+      rowNotes.clear();
+      readError = '';
+      if(kind === 'create'){
+        const added = instruments.find(r => !oldIns.has(String(r._id)));
+        if(added) setHighlight('instrument', added._id);
+        else if(targetId != null) setHighlight('instrument', targetId);
+      }else if(kind === 'update'){
+        if(targetId != null) setHighlight('instrument', targetId);
+      }else if(kind === 'book'){
+        const added = reservations.find(r => !oldRes.has(String(r._id)));
+        if(added) setHighlight('reservation', added._id);
+        else if(targetId != null) setHighlight('reservation', targetId);
+      }
+    }else{
+      readError = kind === 'create' ? '已建立，但列表尚未更新，请重试读取。'
+        : kind === 'update' ? '已保存，但列表尚未更新，请重试读取。'
+        : '已提交，但日程尚未更新，请重试读取。';
+      if(kind === 'update' && targetId != null) rowNotes.set(String(targetId), '已保存，但列表尚未更新，请重试读取。');
+    }
+    if(editingId != null){
+      const up = getCmd('update_instrument');
+      const row = instruments.find(r => String(r._id) === String(editingId));
+      if(!row || !canUpdateRow(row, up)){
+        editDrafts.delete(editingId); editingId = null; editMsg = null;
+      }
+    }
+    render();
+    return ok;
+  }
+
+  function renderTabs(){
+    const ins = $('tabIns'), sch = $('tabSch');
+    ins.setAttribute('aria-selected', activeTab === 'instruments' ? 'true' : 'false');
+    sch.setAttribute('aria-selected', activeTab === 'schedule' ? 'true' : 'false');
+    $('panelIns').hidden = activeTab !== 'instruments';
+    $('panelSch').hidden = activeTab !== 'schedule';
+  }
+
+  function render(){
+    const rl = roleLabel();
+    const badge = $('roleBadge');
+    badge.hidden = !rl;
+    if(rl) badge.textContent = rl;
+    $('createArea').hidden = !getCmd('create_instrument');
+    $('bookArea').hidden = !getCmd('book_instrument');
+    if(editingId != null){
+      const up = getCmd('update_instrument');
+      const row = instruments.find(r => String(r._id) === String(editingId));
+      if(!row || !canUpdateRow(row, up)){
+        editDrafts.delete(editingId); editingId = null; editMsg = null;
+      }
+    }
+    renderInstruments();
+    renderBook();
+    renderReservations();
+    const re = $('readErr');
+    re.hidden = !readError;
+    $('readErrText').textContent = readError || '';
+    renderTabs();
+    applyPendingFocus();
+  }
+
+  function renderInstruments(){
+    const box = $('insList');
+    box.textContent = '';
+    if(!instruments.length){
+      const d = document.createElement('div');
+      d.className = 'empty';
+      d.textContent = getCmd('create_instrument') ? '还没有仪器，可在上方建立第一台。' : '暂无可预约仪器。';
+      box.appendChild(d);
+      return;
+    }
+    const canUpd = getCmd('update_instrument');
+    instruments.forEach(function(row){
+      const item = document.createElement('div');
+      item.className = 'item';
+      item.dataset.aisepEntity = 'instrument';
+      item.dataset.aisepId = String(row._id);
+      if(highlight && highlight.entity === 'instrument' && String(highlight.id) === String(row._id)) item.classList.add('flash');
+      const editing = editingId === row._id && canUpdateRow(row, canUpd);
+      if(editing){
+        item.classList.add('editing');
+        let draft = editDrafts.get(row._id);
+        if(!draft){ draft = {name: row.name, active: !!row.active}; editDrafts.set(row._id, draft); }
+        const hid = document.createElement('input');
+        hid.type = 'hidden'; hid.name = 'id'; hid.dataset.aisepInput = 'id'; hid.value = String(row._id);
+        item.appendChild(hid);
+
+        const fields = document.createElement('div');
+        fields.className = 'edit-fields';
+
+        const nameWrap = document.createElement('div');
+        nameWrap.className = 'field';
+        const nameLabel = document.createElement('label');
+        nameLabel.htmlFor = 'insName-' + String(row._id);
+        nameLabel.textContent = '仪器名称';
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text'; nameInput.id = 'insName-' + String(row._id);
+        nameInput.name = 'name'; nameInput.dataset.aisepInput = 'name'; nameInput.dataset.aisepField = 'name';
+        nameInput.maxLength = 80; nameInput.value = draft.name;
+        nameWrap.appendChild(nameLabel); nameWrap.appendChild(nameInput);
+
+        const activeWrap = document.createElement('div');
+        const activeLabel = document.createElement('label');
+        activeLabel.className = 'check';
+        activeLabel.htmlFor = 'insActive-' + String(row._id);
+        const cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.id = 'insActive-' + String(row._id);
+        cb.name = 'active'; cb.dataset.aisepInput = 'active'; cb.dataset.aisepField = 'active';
+        cb.checked = !!draft.active;
+        activeLabel.appendChild(cb);
+        activeLabel.appendChild(document.createTextNode('可用'));
+        activeWrap.appendChild(activeLabel);
+
+        fields.appendChild(nameWrap);
+        fields.appendChild(activeWrap);
+        item.appendChild(fields);
+
+        const acts = document.createElement('div');
+        acts.className = 'row-actions';
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button'; saveBtn.className = 'btn small pri'; saveBtn.dataset.act = 'save'; saveBtn.textContent = '保存';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button'; cancelBtn.className = 'btn small'; cancelBtn.dataset.act = 'cancel'; cancelBtn.textContent = '取消';
+        acts.appendChild(saveBtn); acts.appendChild(cancelBtn);
+        item.appendChild(acts);
+
+        const msg = document.createElement('div');
+        msg.className = 'msg err';
+        msg.dataset.role = 'editMsg';
+        if(editMsg && String(editMsg.id) === String(row._id)) msg.textContent = editMsg.text;
+        item.appendChild(msg);
+      }else{
+        const main = document.createElement('div');
+        main.className = 'item-main';
+        const name = document.createElement('span');
+        name.className = 'item-name';
+        name.dataset.aisepField = 'name';
+        name.textContent = row.name;
+        const status = document.createElement('span');
+        status.className = 'status ' + (row.active === true ? 'on' : 'off');
+        status.dataset.aisepField = 'active';
+        status.textContent = row.active === true ? '可用' : '停用';
+        main.appendChild(name);
+        main.appendChild(status);
+        item.appendChild(main);
+        if(canUpdateRow(row, canUpd)){
+          const btn = document.createElement('button');
+          btn.type = 'button'; btn.className = 'btn small'; btn.dataset.act = 'edit'; btn.textContent = '维护';
+          item.appendChild(btn);
+        }
+        const note = rowNotes.get(String(row._id));
+        if(note){
+          item.classList.add('stacked');
+          const n = document.createElement('div');
+          n.className = 'msg';
+          n.textContent = note;
+          item.appendChild(n);
+        }
+      }
+      box.appendChild(item);
+    });
+  }
+
+  function renderBook(){
+    const area = $('bookArea');
+    if(area.hidden) return;
+    const sel = $('bookInstrument'), btn = $('bookBtn');
+    const active = instruments.filter(r => r.active === true);
+    sel.textContent = '';
+    if(!active.length){
+      const o = document.createElement('option');
+      o.value = ''; o.textContent = '暂无可预约仪器';
+      sel.appendChild(o);
+      sel.disabled = true;
+      btn.disabled = true;
+      bookingDraft.instrumentId = '';
+      return;
+    }
+    const ph = document.createElement('option');
+    ph.value = ''; ph.textContent = '请选择仪器';
+    sel.appendChild(ph);
+    active.forEach(function(r){
+      const o = document.createElement('option');
+      o.value = String(r._id); o.textContent = r.name;
+      sel.appendChild(o);
+    });
+    sel.disabled = false;
+    btn.disabled = false;
+    if(active.some(r => String(r._id) === bookingDraft.instrumentId)) sel.value = bookingDraft.instrumentId;
+    else { sel.value = ''; bookingDraft.instrumentId = ''; }
+  }
+
+  function renderReservations(){
+    const box = $('resList');
+    box.textContent = '';
+    $('resSummary').textContent = '共 ' + reservations.length + ' 条占用（当前可见范围）';
+    if(!reservations.length){
+      const d = document.createElement('div');
+      d.className = 'empty';
+      d.textContent = '还没有预约占用。';
+      box.appendChild(d);
+      return;
+    }
+    const nameMap = new Map(instruments.map(r => [String(r._id), r.name]));
+    const sorted = reservations.slice().sort(function(a, b){
+      const d = timeVal(a.start) - timeVal(b.start);
+      if(d !== 0) return d;
+      return String(a._id).localeCompare(String(b._id));
+    });
+    sorted.forEach(function(row){
+      const item = document.createElement('div');
+      item.className = 'item';
+      item.dataset.aisepEntity = 'reservation';
+      item.dataset.aisepId = String(row._id);
+      if(highlight && highlight.entity === 'reservation' && String(highlight.id) === String(row._id)) item.classList.add('flash');
+      const main = document.createElement('div');
+      main.className = 'res-main';
+      const nm = document.createElement('span');
+      nm.className = 'res-name';
+      nm.dataset.aisepField = 'instrumentId';
+      const refName = row.instrumentId == null ? null : nameMap.get(String(row.instrumentId));
+      nm.textContent = refName || (row.instrumentId == null ? '—' : '仪器编号 ' + row.instrumentId);
+      main.appendChild(nm);
+      const tm = document.createElement('div');
+      tm.className = 'res-time';
+      const s = document.createElement('span');
+      s.dataset.aisepField = 'start'; s.textContent = fmtTime(row.start);
+      const sep = document.createTextNode(' 至 ');
+      const e = document.createElement('span');
+      e.dataset.aisepField = 'end'; e.textContent = fmtTime(row.end);
+      tm.appendChild(s); tm.appendChild(sep); tm.appendChild(e);
+      main.appendChild(tm);
+      item.appendChild(main);
+      box.appendChild(item);
+    });
+  }
+
+  function applyPendingFocus(){
+    const pf = pendingFocus;
+    pendingFocus = null;
+    if(!pf) return;
+    if(pf.type === 'create'){ const el = $('createName'); if(el) el.focus(); return; }
+    if(pf.type === 'bookStart'){ const el = $('bookStart'); if(el) el.focus(); return; }
+    if(pf.type === 'editName' || pf.type === 'insRow'){
+      const box = $('insList');
+      let row = null;
+      for(const el of box.children){
+        if(el.dataset.aisepEntity === 'instrument' && el.dataset.aisepId === String(pf.id)){ row = el; break; }
+      }
+      if(!row) return;
+      if(pf.type === 'editName'){
+        const inp = row.querySelector('input[name="name"]');
+        if(inp) inp.focus();
+      }else{
+        const btn = row.querySelector('[data-act="edit"]');
+        if(btn) btn.focus();
+      }
+    }
+  }
+
+  async function createInstrument(){
+    if(busy) return;
+    const inp = $('createName');
+    const name = inp.value;
+    if(!name || name.length === 0){
+      showMsg($('createMsg'), '请填写仪器名称。', 'err');
+      inp.focus();
+      return;
+    }
+    setBusy(true);
+    try{
+      await aisep.command('create_instrument', {name: name});
+      inp.value = '';
+      showMsg($('createMsg'), '', '');
+      pendingFocus = {type:'create'};
+      const ok = await reloadAfterWrite('create', null);
+      setBusy(false);
+      if(!ok) showMsg($('createMsg'), '已建立，但列表尚未更新，请重试读取。', 'err');
+    }catch(e){
+      setBusy(false);
+      showMsg($('createMsg'), msgFor(e, 'create'), 'err');
+      inp.focus();
+    }
+  }
+
+  async function saveInstrument(row){
+    if(busy) return;
+    const draft = editDrafts.get(row._id) || {name: row.name, active: !!row.active};
+    if(!draft.name || draft.name.length === 0){
+      editMsg = {id: row._id, text:'仪器名称不能为空。'};
+      renderInstruments();
+      pendingFocus = {type:'editName', id: row._id};
+      applyPendingFocus();
+      return;
+    }
+    setBusy(true);
+    try{
+      await aisep.command('update_instrument', {id: row._id, name: draft.name, active: !!draft.active});
+      editingId = null;
+      editDrafts.delete(row._id);
+      editMsg = null;
+      rowNotes.delete(String(row._id));
+      pendingFocus = {type:'insRow', id: row._id};
+      await reloadAfterWrite('update', row._id);
+      setBusy(false);
+    }catch(e){
+      editMsg = {id: row._id, text: msgFor(e, 'update')};
+      renderInstruments();
+      pendingFocus = {type:'editName', id: row._id};
+      applyPendingFocus();
+      setBusy(false);
+    }
+  }
+
+  async function bookInstrument(){
+    if(busy) return;
+    const sel = $('bookInstrument');
+    const inst = instruments.find(r => String(r._id) === sel.value && r.active === true);
+    const startEl = $('bookStart'), endEl = $('bookEnd');
+    const startV = startEl.value, endV = endEl.value;
+    if(!inst){
+      showMsg($('bookMsg'), '请选择可用仪器。', 'err');
+      sel.focus();
+      return;
+    }
+    if(!startV || !endV){
+      showMsg($('bookMsg'), '请填写开始和结束时间。', 'err');
+      (!startV ? startEl : endEl).focus();
+      return;
+    }
+    const sd = new Date(startV), ed = new Date(endV);
+    if(isNaN(sd.getTime()) || isNaN(ed.getTime())){
+      showMsg($('bookMsg'), '时间格式有误，请重新填写。', 'err');
+      return;
+    }
+    if(ed.getTime() <= sd.getTime()){
+      showMsg($('bookMsg'), '结束时间需晚于开始时间。', 'err');
+      endEl.focus();
+      return;
+    }
+    setBusy(true);
+    try{
+      await aisep.command('book_instrument', {
+        instrumentId: inst._id,
+        start: sd.toISOString(),
+        end: ed.toISOString()
+      });
+      startEl.value = '';
+      endEl.value = '';
+      bookingDraft.start = '';
+      bookingDraft.end = '';
+      showMsg($('bookMsg'), '', '');
+      pendingFocus = {type:'bookStart'};
+      const ok = await reloadAfterWrite('book', null);
+      setBusy(false);
+      if(!ok) showMsg($('bookMsg'), '已提交，但日程尚未更新，请重试读取。', 'err');
+    }catch(e){
+      setBusy(false);
+      showMsg($('bookMsg'), msgFor(e, 'book'), 'err');
+    }
+  }
+
+  async function retryRead(){
+    if(busy) return;
+    setBusy(true);
+    await refreshAll();
+    setBusy(false);
+  }
+
+  function onField(e){
+    const t = e.target;
+    if(!(t instanceof HTMLElement)) return;
+    const area = t.closest('[data-aisep-command]');
+    if(!area) return;
+    const cid = area.dataset.aisepCommand;
+    const fid = t.dataset.aisepInput;
+    if(!fid) return;
+    if(cid === 'create_instrument'){
+      if(fid === 'name' && $('createMsg').textContent) showMsg($('createMsg'), '', '');
+    }else if(cid === 'book_instrument'){
+      if(fid === 'instrumentId') bookingDraft.instrumentId = t.value;
+      else if(fid === 'start') bookingDraft.start = t.value;
+      else if(fid === 'end') bookingDraft.end = t.value;
+      if($('bookMsg').textContent) showMsg($('bookMsg'), '', '');
+    }else if(cid === 'update_instrument'){
+      const item = t.closest('[data-aisep-entity="instrument"]');
+      if(!item) return;
+      const row = instruments.find(r => String(r._id) === item.dataset.aisepId);
+      if(!row) return;
+      let d = editDrafts.get(row._id);
+      if(!d){ d = {name: row.name, active: !!row.active}; editDrafts.set(row._id, d); }
+      if(fid === 'name') d.name = t.value;
+      else if(fid === 'active' && t.type === 'checkbox') d.active = t.checked;
+      if(editMsg && String(editMsg.id) === String(row._id)){
+        editMsg = null;
+        const m = item.querySelector('[data-role="editMsg"]');
+        if(m) m.textContent = '';
+      }
+    }
+  }
+
+  document.addEventListener('input', onField);
+  document.addEventListener('change', onField);
+
+  document.addEventListener('click', function(e){
+    const t = e.target;
+    if(!(t instanceof Element)) return;
+    const tabBtn = t.closest('[data-tab]');
+    if(tabBtn){
+      activeTab = tabBtn.dataset.tab;
+      renderTabs();
+      return;
+    }
+    const btn = t.closest('button[data-act]');
+    if(!btn) return;
+    if(busy) return;
+    const act = btn.dataset.act;
+    if(act === 'retry'){ retryRead(); return; }
+    if(act === 'create'){ createInstrument(); return; }
+    if(act === 'book'){ bookInstrument(); return; }
+    const item = btn.closest('[data-aisep-entity="instrument"]');
+    if(!item) return;
+    const row = instruments.find(r => String(r._id) === item.dataset.aisepId);
+    if(!row) return;
+    const up = getCmd('update_instrument');
+    if(act === 'edit'){
+      if(!canUpdateRow(row, up)) return;
+      editingId = row._id;
+      editDrafts.set(row._id, {name: row.name, active: !!row.active});
+      editMsg = null;
+      rowNotes.delete(String(row._id));
+      renderInstruments();
+      pendingFocus = {type:'editName', id: row._id};
+      applyPendingFocus();
+    }else if(act === 'cancel'){
+      editingId = null;
+      editDrafts.delete(row._

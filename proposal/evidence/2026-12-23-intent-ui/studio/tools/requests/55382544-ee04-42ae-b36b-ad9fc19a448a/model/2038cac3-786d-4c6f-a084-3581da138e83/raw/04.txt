@@ -1,0 +1,417 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["admin", "member"],
+    "entities": [
+      {
+        "id": "tool",
+        "fields": [
+          {"id": "toolNo", "type": "text", "required": true},
+          {"id": "status", "type": "enum", "values": ["free", "borrowed"], "required": true},
+          {"id": "borrower", "type": "actor", "required": false, "default": null}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "addTool",
+        "sources": ["s1"],
+        "roles": ["admin"],
+        "input": [
+          {"id": "toolNo", "type": "text", "required": true}
+        ],
+        "guard": [
+          "and",
+          ["gt", ["len", ["input", "toolNo"]], 0],
+          ["not", ["exists", "tool", ["eq", ["row", "toolNo"], ["input", "toolNo"]]]]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "tool",
+            "set": {
+              "toolNo": ["input", "toolNo"],
+              "status": "free",
+              "borrower": null
+            }
+          }
+        ],
+        "modifies": ["tool.toolNo", "tool.status", "tool.borrower"],
+        "ensures": [
+          ["eq", ["row", "toolNo"], ["input", "toolNo"]],
+          ["eq", ["row", "status"], "free"],
+          ["eq", ["row", "borrower"], null]
+        ]
+      },
+      {
+        "id": "borrowTool",
+        "sources": ["s1"],
+        "roles": ["member"],
+        "input": [
+          {"id": "toolId", "type": "integer", "required": true}
+        ],
+        "target": {"entity": "tool", "by": "toolId"},
+        "guard": [
+          "and",
+          ["eq", ["row", "status"], "free"],
+          ["eq", ["row", "borrower"], null]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "tool",
+            "set": {
+              "status": "borrowed",
+              "borrower": ["actor.id"]
+            }
+          }
+        ],
+        "modifies": ["tool.status", "tool.borrower"],
+        "ensures": [
+          ["eq", ["row", "status"], "borrowed"],
+          ["eq", ["row", "borrower"], ["actor.id"]]
+        ]
+      },
+      {
+        "id": "returnTool",
+        "sources": ["s1"],
+        "roles": ["member"],
+        "input": [
+          {"id": "toolId", "type": "integer", "required": true}
+        ],
+        "target": {"entity": "tool", "by": "toolId"},
+        "guard": [
+          "and",
+          ["eq", ["row", "status"], "borrowed"],
+          ["eq", ["row", "borrower"], ["actor.id"]]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "tool",
+            "set": {
+              "status": "free",
+              "borrower": null
+            }
+          }
+        ],
+        "modifies": ["tool.status", "tool.borrower"],
+        "ensures": [
+          ["eq", ["row", "status"], "free"],
+          ["eq", ["row", "borrower"], null]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "listTools",
+        "sources": ["s1"],
+        "roles": ["admin", "member"],
+        "entity": "tool",
+        "where": true,
+        "fields": ["_id", "toolNo", "status"],
+        "order": [{"field": "_id", "direction": "asc"}]
+      },
+      {
+        "id": "myBorrowed",
+        "sources": ["s1"],
+        "roles": ["member"],
+        "entity": "tool",
+        "where": [
+          "and",
+          ["eq", ["row", "status"], "borrowed"],
+          ["eq", ["row", "borrower"], ["actor.id"]]
+        ],
+        "fields": ["_id", "toolNo", "status"],
+        "order": [{"field": "_id", "direction": "asc"}]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "borrowerMatchesStatus",
+        "sources": ["s1"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "tool",
+            [
+              "or",
+              ["and", ["eq", ["row", "status"], "free"], ["ne", ["row", "borrower"], null]],
+              ["and", ["eq", ["row", "status"], "borrowed"], ["eq", ["row", "borrower"], null]]
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "uniqueToolNo",
+        "sources": ["s1"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "tool",
+            [
+              "exists",
+              "tool",
+              [
+                "and",
+                ["ne", ["row", "_id"], ["row", "_id", 1]],
+                ["eq", ["row", "toolNo"], ["row", "toolNo", 1]]
+              ]
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc_add_from_empty",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {"id": "admin1", "roles": ["admin"]},
+            "command": "addTool",
+            "input": {"toolNo": "A-01"},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "query": "listTools",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "toolNo": "A-01", "status": "free"}]
+            }
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "addTool",
+            "input": {"toolNo": "A-02"},
+            "expect": {"status": "denied", "code": "ROLE", "ruleId": "addTool"}
+          }
+        ]
+      },
+      {
+        "id": "sc_borrow_return_and_privacy",
+        "sources": ["s1"],
+        "initial": {
+          "tool": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2024-01-01T00:00:00.000Z",
+              "_createdBy": "admin1",
+              "toolNo": "A-01",
+              "status": "free",
+              "borrower": null
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "borrowTool",
+            "input": {"toolId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "m2", "roles": ["member"]},
+            "query": "listTools",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "toolNo": "A-01", "status": "borrowed"}]
+            }
+          },
+          {
+            "actor": {"id": "m2", "roles": ["member"]},
+            "query": "myBorrowed",
+            "expect": {"status": "ok", "rows": []}
+          },
+          {
+            "actor": {"id": "m2", "roles": ["member"]},
+            "command": "borrowTool",
+            "input": {"toolId": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "borrowTool"}
+          },
+          {
+            "actor": {"id": "m2", "roles": ["member"]},
+            "command": "returnTool",
+            "input": {"toolId": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "returnTool"}
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "query": "myBorrowed",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "toolNo": "A-01", "status": "borrowed"}]
+            }
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "returnTool",
+            "input": {"toolId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "returnTool",
+            "input": {"toolId": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "returnTool"}
+          },
+          {
+            "actor": {"id": "m2", "roles": ["member"]},
+            "query": "listTools",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "toolNo": "A-01", "status": "free"}]
+            }
+          },
+          {
+            "actor": {"id": "m2", "roles": ["member"]},
+            "command": "borrowTool",
+            "input": {"toolId": 1},
+            "expect": {"status": "ok", "id": 1}
+          }
+        ]
+      },
+      {
+        "id": "sc_duplicate_and_invalid",
+        "sources": ["s1"],
+        "initial": {
+          "tool": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2024-01-01T00:00:00.000Z",
+              "_createdBy": "admin1",
+              "toolNo": "A-01",
+              "status": "free",
+              "borrower": null
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "admin1", "roles": ["admin"]},
+            "command": "addTool",
+            "input": {"toolNo": "A-01"},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "addTool"}
+          },
+          {
+            "actor": {"id": "admin1", "roles": ["admin"]},
+            "command": "addTool",
+            "input": {"toolNo": ""},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "addTool"}
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "borrowTool",
+            "input": {"toolId": "1"},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "borrowTool"}
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "command": "borrowTool",
+            "input": {"toolId": 999},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "borrowTool"}
+          },
+          {
+            "actor": {"id": "m1", "roles": ["member"]},
+            "query": "listTools",
+            "expect": {
+              "status": "ok",
+              "rows": [{"_id": 1, "toolNo": "A-01", "status": "free"}]
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "社区工具柜，管理员给工具贴上编号放进去，大家自己借。借走了就不能再借，谁借谁还。别人只能看到编号和是否空闲。"
+      }
+    ]
+  },
+  "labels": {
+    "roles": {"admin": "管理员", "member": "居民"},
+    "entities": {"tool": "工具"},
+    "commands": {
+      "addTool": "放入工具",
+      "borrowTool": "借用工具",
+      "returnTool": "归还工具"
+    },
+    "queries": {
+      "listTools": "工具列表",
+      "myBorrowed": "我的借用"
+    },
+    "fields": {
+      "tool.toolNo": "编号",
+      "tool.status": "状态",
+      "tool.borrower": "借用人"
+    },
+    "inputs": {
+      "addTool.toolNo": "编号",
+      "borrowTool.toolId": "工具",
+      "returnTool.toolId": "工具"
+    },
+    "values": {
+      "tool.status.free": "空闲",
+      "tool.status.borrowed": "借出"
+    }
+  },
+  "design": {
+    "goal": "让管理员登记工具，居民自助借用空闲工具并由借用人本人归还。",
+    "tasks": [
+      {
+        "role": "admin",
+        "task": "给新工具编号并放入柜中",
+        "commands": ["addTool"],
+        "queries": ["listTools"]
+      },
+      {
+        "role": "member",
+        "task": "自助借用空闲工具并归还自己借出的工具",
+        "commands": ["borrowTool", "returnTool"],
+        "queries": ["listTools", "myBorrowed"]
+      }
+    ],
+    "flow": [
+      {
+        "role": "admin",
+        "step": "管理员填写唯一编号放入工具，工具显示为空闲。",
+        "command": "addTool"
+      },
+      {
+        "role": "member",
+        "step": "居民从工具列表选择空闲工具借用，该工具显示为借出。",
+        "command": "borrowTool"
+      },
+      {
+        "role": "member",
+        "step": "其他居民查看工具列表时只看到编号和借出状态，无法再次借用。",
+        "query": "listTools"
+      },
+      {
+        "role": "member",
+        "step": "借用人从自己的借用项查看当前借出的编号。",
+        "query": "myBorrowed"
+      },
+      {
+        "role": "member",
+        "step": "借用人本人归还后，工具恢复为空闲，可由其他人再次借用。",
+        "command": "returnTool"
+      }
+    ],
+    "layout": "顶部显示当前身份与入口；管理员区域提供编号输入框和放入按钮；工具列表以编号、状态两列列出，空闲项提供借用按钮；居民区域提供我的借用列表与归还按钮；入口按当前身份展示并保持清晰可见。",
+    "visual": "简洁紧凑的清单式布局，突出编号和空闲/借出状态；操作后即时更新状态，并用简短提示反馈结果或不能操作的原因。",
+    "direction": {
+      "focus": "工具编号与空闲状态",
+      "action": "一键借用或归还",
+      "result": "状态即时更新，且只有借用人能归还自己的工具",
+      "tone": "简洁、清晰、便于社区共用"
+    }
+  }
+}

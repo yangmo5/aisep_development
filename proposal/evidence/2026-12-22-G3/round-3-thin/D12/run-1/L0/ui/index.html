@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>机时申请与计费</title></head><body>
+<header class="app"><h1 class="brand">恒温箱机时申请</h1></header>
+<main class="stack">
+  <section class="stack-sm" id="submitSection" data-aisep-command="submitApplication">
+    <h2>提交机时申请</h2>
+    <div class="stack-sm">
+      <label for="title">课题名称</label>
+      <input id="title" name="title" type="text" data-aisep-input="title" placeholder="请填写课题名称">
+    </div>
+    <div class="stack-sm">
+      <label for="hours">申请小时数</label>
+      <input id="hours" name="hours" type="number" step="1" data-aisep-input="hours" placeholder="请填写申请小时数">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="submitBtn">提交机时申请</button>
+    </div>
+  </section>
+  <p role="status" id="tip"></p>
+  <h2>机时申请记录</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $=s=>document.getElementById(s),tip=$('tip'),list=$('list'),submitSection=$('submitSection'),titleEl=$('title'),hoursEl=$('hours');
+const STATUS={pending:'待审核',approved:'已批准',returned:'已退回'};
+let caps={commands:[],queries:[]};
+const cmdOf=id=>(caps.commands||[]).find(c=>c.id===id);
+const qIds=()=>(caps.queries||[]).map(q=>q.id);
+function errText(e){
+  const rule='不满足业务规则，请核对申请内容与当前状态';
+  const m={ROLE:'当前身份无权执行该操作',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改后重试',TARGET:'目标申请不存在或不可见，请刷新后重试'};
+  return (m[e&&e.code]||'操作失败，请稍后重试')+'。已保留输入。';
+}
+function render(rows){
+  list.replaceChildren();
+  if(!rows.length){
+    const d=document.createElement('div');d.className='empty';d.textContent='暂无申请记录';list.append(d);return;
+  }
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='booking';li.dataset.aisepId=String(r._id);
+    const main=document.createElement('div');main.className='item-main';
+    const t=document.createElement('div');t.className='item-title';t.textContent=r.title==null?'':String(r.title);
+    const meta=document.createElement('div');
+    meta.textContent='申请小时数：'+(r.hours==null?'':r.hours)+' 小时 · 机时费：'+(r.fee==null?'':r.fee)+' 元 · 状态：';
+    const tag=document.createElement('span');tag.className='tag';tag.textContent=STATUS[r.status]||(r.status==null?'':String(r.status));
+    meta.append(tag);
+    main.append(t,meta);
+    const actions=document.createElement('div');actions.className='item-actions';
+    const ap=cmdOf('approveApplication');
+    if(ap&&Array.isArray(ap.ids)&&ap.ids.includes(r._id)){
+      const w=document.createElement('span');w.dataset.aisepCommand='approveApplication';
+      const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='批准申请';
+      b.addEventListener('click',()=>run(()=>aisep.command('approveApplication',{bookingId:r._id})));
+      w.append(b);actions.append(w);
+    }
+    const rt=cmdOf('returnApplication');
+    if(rt&&Array.isArray(rt.ids)&&rt.ids.includes(r._id)){
+      const w=document.createElement('span');w.dataset.aisepCommand='returnApplication';
+      const b=document.createElement('button');b.type='button';b.className='compact';b.textContent='退回申请';
+      b.addEventListener('click',()=>run(()=>aisep.command('returnApplication',{bookingId:r._id})));
+      w.append(b);actions.append(w);
+    }
+    if(actions.childNodes.length)li.append(main,actions);else li.append(main);
+    list.append(li);
+  }
+}
+async function loadData(){
+  const ids=qIds(),map=new Map();
+  if(ids.includes('mineApplications')){
+    const res=await aisep.query('mineApplications',{});
+    for(const r of (res&&res.rows)||[])map.set(String(r._id),Object.assign(map.get(String(r._id))||{},r));
+  }
+  if(ids.includes('allApplications')){
+    const res=await aisep.query('allApplications',{});
+    for(const r of (res&&res.rows)||[])map.set(String(r._id),Object.assign(map.get(String(r._id))||{},r));
+  }
+  const rows=[...map.values()].sort((a,b)=>String(a._id).localeCompare(String(b._id),undefined,{numeric:true}));
+  render(rows);
+}
+async function reload(){
+  caps=await aisep.caps();
+  submitSection.style.display=cmdOf('submitApplication')?'':'none';
+  await loadData();
+}
+async function run(action){
+  try{await action();}
+  catch(e){tip.textContent=errText(e);return;}
+  tip.textContent='操作已完成';
+  try{await reload();}
+  catch(e){tip.textContent='操作已完成，但列表刷新失败，请重新加载页面后查看。';}
+}
+$('submitBtn').addEventListener('click',()=>{
+  const raw=hoursEl.value.trim();
+  const num=Number(raw);
+  const hours=raw===''?'':(Number.isFinite(num)?num:raw);
+  run(async()=>{
+    await aisep.command('submitApplication',{title:titleEl.value,hours:hours});
+    titleEl.value='';hoursEl.value='';
+  });
+});
+reload().catch(()=>{tip.textContent='加载失败，请稍后重试。';});
+</script>
+</body></html>

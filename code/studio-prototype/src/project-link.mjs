@@ -1,4 +1,5 @@
 const remoteIdPattern = /^p_[A-Za-z0-9][A-Za-z0-9_-]*$/u
+const defaultViews = ['understanding', 'dsl', 'changes', 'knowledge', 'prototype', 'collaboration', 'delivery']
 
 export function readProjectLink(search) {
   const params = new URLSearchParams(search)
@@ -12,19 +13,33 @@ export function isQaSearch(search) {
   return new URLSearchParams(search).has('qa')
 }
 
-export function readCollaborationLink(search) {
+export function readViewLink(search, validViews = defaultViews) {
   const params = new URLSearchParams(search)
   const views = params.getAll('view')
-  if (views.length !== 1 || views[0] !== 'collaboration') return null
+  if (views.length !== 1 || !validViews.includes(views[0])) return null
   const { id: projectId } = readProjectLink(search)
   if (!projectId) return null
-  const runs = params.getAll('run')
-  return { projectId, runId: runs.length === 1 ? runs[0] || null : null }
+  const view = views[0]
+  const runs = view === 'collaboration' ? params.getAll('run') : []
+  const requests = view === 'collaboration' ? params.getAll('request') : []
+  return {
+    projectId,
+    view,
+    runId: runs.length === 1 ? runs[0] || null : null,
+    requestId: requests.length === 1 ? requests[0] || null : null,
+  }
+}
+
+export function readCollaborationLink(search) {
+  const link = readViewLink(search, ['collaboration'])
+  return link ? { projectId: link.projectId, runId: link.runId } : null
 }
 
 export function withoutProjectParam(href) {
   const url = new URL(href, 'http://studio.invalid')
-  const removeCollaboration = !!readCollaborationLink(url.search)
+  const viewLink = readViewLink(url.search)
+  const removeView = !!viewLink
+  const removeCollaboration = viewLink?.view === 'collaboration'
   const query = url.search
     .slice(1)
     .split('&')
@@ -33,7 +48,9 @@ export function withoutProjectParam(href) {
       const name = part.split('=', 1)[0].replace(/\+/g, ' ')
       try {
         const decoded = decodeURIComponent(name)
-        return decoded !== 'project' && !(removeCollaboration && (decoded === 'view' || decoded === 'run'))
+        return decoded !== 'project' &&
+          !(removeView && decoded === 'view') &&
+          !(removeCollaboration && (decoded === 'run' || decoded === 'request'))
       } catch {
         return true
       }

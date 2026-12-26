@@ -1,0 +1,815 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["storekeeper", "employee"],
+    "sources": [
+      {
+        "id": "request",
+        "text": "给办公室做个耗材库存和申领登记工具，别让人领超了。"
+      },
+      {
+        "id": "answer",
+        "text": "角色有库管员和员工。包含两类记录：库管员登记入库批次，填写耗材名称和入库盒数（正整数，名称不能为空）；员工提交申领单，填写耗材名称和申领盒数（正整数，每次最多 10 盒），初始状态为已申领。只有已登记过入库的耗材才能申领，且同一耗材所有状态为已申领的盒数总和不能超过该耗材所有入库批次的盒数总和，超过则拒绝。员工可以把自己已申领的申领单退回（状态变为已退回，盒数立即释放，不能重复退回）。所有员工和库管员都能看到全部入库批次；员工只能看到自己的申领单，库管员能看到所有人的申领单。"
+      }
+    ],
+    "entities": [
+      {
+        "id": "batch",
+        "fields": [
+          {"id": "itemName", "type": "text", "required": true},
+          {"id": "boxes", "type": "integer", "required": true}
+        ]
+      },
+      {
+        "id": "claim",
+        "fields": [
+          {"id": "itemName", "type": "text", "required": true},
+          {"id": "boxes", "type": "integer", "required": true},
+          {
+            "id": "status",
+            "type": "enum",
+            "values": ["claimed", "returned"],
+            "required": true,
+            "default": "claimed"
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "receiveBatch",
+        "sources": ["answer"],
+        "roles": ["storekeeper"],
+        "input": [
+          {"id": "itemName", "type": "text", "required": true},
+          {"id": "boxes", "type": "integer", "required": true}
+        ],
+        "guard": [
+          "and",
+          ["gt", ["len", ["input", "itemName"]], 0],
+          ["gte", ["input", "boxes"], 1]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "batch",
+            "set": {
+              "itemName": ["input", "itemName"],
+              "boxes": ["input", "boxes"]
+            }
+          }
+        ],
+        "modifies": ["batch.itemName", "batch.boxes"],
+        "ensures": [
+          ["eq", ["row", "_createdBy"], ["actor.id"]]
+        ]
+      },
+      {
+        "id": "submitClaim",
+        "sources": ["answer"],
+        "roles": ["employee"],
+        "input": [
+          {"id": "itemName", "type": "text", "required": true},
+          {"id": "boxes", "type": "integer", "required": true}
+        ],
+        "guard": [
+          "and",
+          ["gt", ["len", ["input", "itemName"]], 0],
+          ["gte", ["input", "boxes"], 1],
+          ["lte", ["input", "boxes"], 10],
+          [
+            "exists",
+            "batch",
+            ["eq", ["row", "itemName"], ["input", "itemName"]]
+          ],
+          [
+            "lte",
+            [
+              "add",
+              [
+                "sum",
+                "claim",
+                [
+                  "and",
+                  ["eq", ["row", "itemName"], ["input", "itemName"]],
+                  ["eq", ["row", "status"], "claimed"]
+                ],
+                ["row", "boxes"]
+              ],
+              ["input", "boxes"]
+            ],
+            [
+              "sum",
+              "batch",
+              ["eq", ["row", "itemName"], ["input", "itemName"]],
+              ["row", "boxes"]
+            ]
+          ]
+        ],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "claim",
+            "set": {
+              "itemName": ["input", "itemName"],
+              "boxes": ["input", "boxes"],
+              "status": "claimed"
+            }
+          }
+        ],
+        "modifies": ["claim.itemName", "claim.boxes", "claim.status"],
+        "ensures": [
+          ["eq", ["row", "_createdBy"], ["actor.id"]],
+          ["eq", ["row", "status"], "claimed"]
+        ]
+      },
+      {
+        "id": "returnClaim",
+        "sources": ["answer"],
+        "roles": ["employee"],
+        "input": [
+          {"id": "claimId", "type": "ref(claim)", "required": true}
+        ],
+        "target": {
+          "entity": "claim",
+          "by": "claimId"
+        },
+        "guard": [
+          "and",
+          ["eq", ["row", "_createdBy"], ["actor.id"]],
+          ["eq", ["row", "status"], "claimed"]
+        ],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "claim",
+            "set": {
+              "status": "returned"
+            }
+          }
+        ],
+        "modifies": ["claim.status"],
+        "ensures": [
+          ["eq", ["row", "status"], "returned"]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "batches",
+        "sources": ["answer"],
+        "roles": ["storekeeper", "employee"],
+        "entity": "batch",
+        "where": true,
+        "fields": ["_id", "itemName", "boxes"],
+        "order": [{"field": "_id", "direction": "asc"}]
+      },
+      {
+        "id": "claims",
+        "sources": ["answer"],
+        "roles": ["storekeeper", "employee"],
+        "entity": "claim",
+        "where": [
+          "if",
+          ["actor.hasRole", "storekeeper"],
+          true,
+          ["eq", ["row", "_createdBy"], ["actor.id"]]
+        ],
+        "fields": ["_id", "itemName", "boxes", "status", "_createdBy"],
+        "order": [{"field": "_id", "direction": "asc"}]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "claimedWithinStock",
+        "sources": ["request", "answer"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "claim",
+            [
+              "gt",
+              [
+                "sum",
+                "claim",
+                [
+                  "and",
+                  ["eq", ["row", "itemName"], ["row", "itemName", 1]],
+                  ["eq", ["row", "status"], "claimed"]
+                ],
+                ["row", "boxes"]
+              ],
+              [
+                "sum",
+                "batch",
+                ["eq", ["row", "itemName"], ["row", "itemName", 1]],
+                ["row", "boxes"]
+              ]
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "stockAndClaimFlow",
+        "sources": ["answer"],
+        "steps": [
+          {
+            "actor": {"id": "s1", "roles": ["storekeeper"]},
+            "command": "receiveBatch",
+            "input": {"itemName": "A4纸", "boxes": 5},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "e1", "roles": ["employee"]},
+            "command": "submitClaim",
+            "input": {"itemName": "A4纸", "boxes": 3},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "e1", "roles": ["employee"]},
+            "query": "claims",
+            "id": 1,
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "itemName": "A4纸",
+                  "boxes": 3,
+                  "status": "claimed",
+                  "_createdBy": "e1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "e2", "roles": ["employee"]},
+            "query": "claims",
+            "expect": {"status": "ok", "rows": []}
+          },
+          {
+            "actor": {"id": "s1", "roles": ["storekeeper"]},
+            "query": "claims",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "itemName": "A4纸",
+                  "boxes": 3,
+                  "status": "claimed",
+                  "_createdBy": "e1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "s1", "roles": ["storekeeper"]},
+            "query": "batches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "itemName": "A4纸", "boxes": 5}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "returnAndReuse",
+        "sources": ["answer"],
+        "initial": {
+          "batch": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T08:00:00Z",
+              "_createdBy": "s1",
+              "itemName": "A4纸",
+              "boxes": 5
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T08:01:00Z",
+              "_createdBy": "s1",
+              "itemName": "订书针",
+              "boxes": 10
+            }
+          ],
+          "claim": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T09:00:00Z",
+              "_createdBy": "e1",
+              "itemName": "A4纸",
+              "boxes": 4,
+              "status": "claimed"
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T09:01:00Z",
+              "_createdBy": "e1",
+              "itemName": "订书针",
+              "boxes": 2,
+              "status": "claimed"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "e1", "roles": ["employee"]},
+            "query": "claims",
+            "id": 1,
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "itemName": "A4纸",
+                  "boxes": 4,
+                  "status": "claimed",
+                  "_createdBy": "e1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "e1", "roles": ["employee"]},
+            "command": "returnClaim",
+            "input": {"claimId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "e1", "roles": ["employee"]},
+            "query": "claims",
+            "id": 1,
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "itemName": "A4纸",
+                  "boxes": 4,
+                  "status": "returned",
+                  "_createdBy": "e1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "e1", "roles": ["employee"]},
+            "query": "claims",
+            "id": 2,
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "itemName": "订书针",
+                  "boxes": 2,
+                  "status": "claimed",
+                  "_createdBy": "e1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "e2", "roles": ["employee"]},
+            "command": "submitClaim",
+            "input": {"itemName": "A4纸", "boxes": 4},
+            "expect": {"status": "ok", "id": 3}
+          },
+          {
+            "actor": {"id": "e2", "roles": ["employee"]},
+            "query": "claims",
+            "id": 3,
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 3,
+                  "itemName": "A4纸",
+                  "boxes": 4,
+                  "status": "claimed",
+                  "_createdBy": "e2"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "e1", "roles": ["employee"]},
+            "command": "returnClaim",
+            "input": {"claimId": 1},
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "returnClaim"
+            }
+          }
+        ]
+      },
+      {
+        "id": "visibilityAndTarget",
+        "sources": ["answer"],
+        "initial": {
+          "batch": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-02T08:00:00Z",
+              "_createdBy": "s1",
+              "itemName": "笔",
+              "boxes": 10
+            }
+          ],
+          "claim": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-02T09:00:00Z",
+              "_createdBy": "e1",
+              "itemName": "笔",
+              "boxes": 2,
+              "status": "claimed"
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2025-01-02T09:01:00Z",
+              "_createdBy": "e2",
+              "itemName": "笔",
+              "boxes": 3,
+              "status": "claimed"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "e1", "roles": ["employee"]},
+            "query": "claims",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "itemName": "笔",
+                  "boxes": 2,
+                  "status": "claimed",
+                  "_createdBy": "e1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "e2", "roles": ["employee"]},
+            "query": "claims",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "itemName": "笔",
+                  "boxes": 3,
+                  "status": "claimed",
+                  "_createdBy": "e2"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "s1", "roles": ["storekeeper"]},
+            "query": "claims",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "itemName": "笔",
+                  "boxes": 2,
+                  "status": "claimed",
+                  "_createdBy": "e1"
+                },
+                {
+                  "_id": 2,
+                  "itemName": "笔",
+                  "boxes": 3,
+                  "status": "claimed",
+                  "_createdBy": "e2"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "e1", "roles": ["employee"]},
+            "command": "returnClaim",
+            "input": {"claimId": 2},
+            "expect": {
+              "status": "denied",
+              "code": "TARGET",
+              "ruleId": "returnClaim"
+            }
+          },
+          {
+            "actor": {"id": "s1", "roles": ["storekeeper"]},
+            "command": "returnClaim",
+            "input": {"claimId": 1},
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "returnClaim"
+            }
+          },
+          {
+            "actor": {"id": "e1", "roles": ["employee"]},
+            "command": "returnClaim",
+            "input": {"claimId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "s1", "roles": ["storekeeper"]},
+            "query": "claims",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "itemName": "笔",
+                  "boxes": 2,
+                  "status": "returned",
+                  "_createdBy": "e1"
+                },
+                {
+                  "_id": 2,
+                  "itemName": "笔",
+                  "boxes": 3,
+                  "status": "claimed",
+                  "_createdBy": "e2"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "overClaimAndLimits",
+        "sources": ["request", "answer"],
+        "initial": {
+          "batch": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-03T08:00:00Z",
+              "_createdBy": "s1",
+              "itemName": "笔",
+              "boxes": 2
+            },
+            {
+              "_id": 2,
+              "_rev": 1,
+              "_createdAt": "2025-01-03T08:01:00Z",
+              "_createdBy": "s1",
+              "itemName": "纸",
+              "boxes": 5
+            }
+          ],
+          "claim": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-03T09:00:00Z",
+              "_createdBy": "e1",
+              "itemName": "笔",
+              "boxes": 2,
+              "status": "claimed"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "e2", "roles": ["employee"]},
+            "command": "submitClaim",
+            "input": {"itemName": "笔", "boxes": 1},
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "submitClaim"
+            }
+          },
+          {
+            "actor": {"id": "e2", "roles": ["employee"]},
+            "command": "submitClaim",
+            "input": {"itemName": "笔", "boxes": 0},
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "submitClaim"
+            }
+          },
+          {
+            "actor": {"id": "e2", "roles": ["employee"]},
+            "command": "submitClaim",
+            "input": {"itemName": "笔", "boxes": 11},
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "submitClaim"
+            }
+          },
+          {
+            "actor": {"id": "e2", "roles": ["employee"]},
+            "command": "submitClaim",
+            "input": {"itemName": "橡皮", "boxes": 1},
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "submitClaim"
+            }
+          },
+          {
+            "actor": {"id": "e1", "roles": ["employee"]},
+            "command": "returnClaim",
+            "input": {"claimId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "e1", "roles": ["employee"]},
+            "query": "claims",
+            "id": 1,
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 1,
+                  "itemName": "笔",
+                  "boxes": 2,
+                  "status": "returned",
+                  "_createdBy": "e1"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "e2", "roles": ["employee"]},
+            "command": "submitClaim",
+            "input": {"itemName": "笔", "boxes": 2},
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "e2", "roles": ["employee"]},
+            "query": "claims",
+            "id": 2,
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {
+                  "_id": 2,
+                  "itemName": "笔",
+                  "boxes": 2,
+                  "status": "claimed",
+                  "_createdBy": "e2"
+                }
+              ]
+            }
+          },
+          {
+            "actor": {"id": "e2", "roles": ["employee"]},
+            "command": "submitClaim",
+            "input": {"itemName": "笔", "boxes": 1},
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "submitClaim"
+            }
+          },
+          {
+            "actor": {"id": "s1", "roles": ["storekeeper"]},
+            "query": "batches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "itemName": "笔", "boxes": 2},
+                {"_id": 2, "itemName": "纸", "boxes": 5}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "rolesAndInputTypes",
+        "sources": ["answer"],
+        "steps": [
+          {
+            "actor": {"id": "e1", "roles": ["employee"]},
+            "command": "receiveBatch",
+            "input": {"itemName": "笔", "boxes": 1},
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "receiveBatch"
+            }
+          },
+          {
+            "actor": {"id": "s1", "roles": ["storekeeper"]},
+            "command": "submitClaim",
+            "input": {"itemName": "笔", "boxes": 1},
+            "expect": {
+              "status": "denied",
+              "code": "ROLE",
+              "ruleId": "submitClaim"
+            }
+          },
+          {
+            "actor": {"id": "s1", "roles": ["storekeeper"]},
+            "command": "receiveBatch",
+            "input": {"itemName": "", "boxes": 1},
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "receiveBatch"
+            }
+          },
+          {
+            "actor": {"id": "s1", "roles": ["storekeeper"]},
+            "command": "receiveBatch",
+            "input": {"itemName": "笔", "boxes": 0},
+            "expect": {
+              "status": "denied",
+              "code": "GUARD",
+              "ruleId": "receiveBatch"
+            }
+          },
+          {
+            "actor": {"id": "s1", "roles": ["storekeeper"]},
+            "command": "receiveBatch",
+            "input": {"itemName": "笔", "boxes": "x"},
+            "expect": {
+              "status": "invalid",
+              "code": "TYPE",
+              "ruleId": "receiveBatch"
+            }
+          },
+          {
+            "actor": {"id": "s1", "roles": ["storekeeper"]},
+            "command": "receiveBatch",
+            "input": {"itemName": "笔", "boxes": 2},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "s1", "roles": ["storekeeper"]},
+            "query": "batches",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "itemName": "笔", "boxes": 2}
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "gaps": []
+  },
+  "labels": {
+    "roles": {
+      "storekeeper": "库管员",
+      "employee": "员工"
+    },
+    "entities": {
+      "batch": "入库批次",
+      "claim": "申领单"
+    },
+    "commands": {
+      "receiveBatch": "登记入库",
+      "submitClaim": "提交申领",
+      "returnClaim": "退回申领"
+    },
+    "queries": {
+      "batches": "入库批次",
+      "claims": "申领单"
+    },
+    "fields": {
+      "batch.itemName": "耗材名称",
+      "batch.boxes": "入库盒数",
+      "claim.itemName": "耗材名称",
+      "claim.boxes": "申领盒数",
+      "claim.status": "状态"
+    },
+    "inputs": {
+      "receiveBatch.itemName": "耗材名称",
+      "receiveBatch.boxes": "入库盒数",
+      "submitClaim.itemName": "耗材名称",
+      "submitClaim.boxes": "申领盒数",
+      "returnClaim.claimId": "申领单"
+    },
+    "values": {
+      "claim.status.claimed": "已申领",
+      "claim.status.returned": "已退回"
+    }
+  }
+}

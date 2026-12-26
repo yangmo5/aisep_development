@@ -1,0 +1,139 @@
+{
+  "actors": {
+    "m1": {"roles": ["member"]},
+    "m2": {"roles": ["member"]},
+    "mgr": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "id": "new_consumption_rule_and_bounds",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {"actor": "m1", "command": "registerConsumption", "input": {"drinkName": "零元咖啡", "amount": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "consumptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "registerConsumption", "input": {"drinkName": "", "amount": 5}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "consumptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "registerConsumption", "input": {"drinkName": "一口咖啡", "amount": 1}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "一口咖啡", "amount": 1, "points": 0}]}},
+        {"actor": "m1", "command": "registerConsumption", "input": {"drinkName": "小杯咖啡", "amount": 4}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "consumptions", "id": 2, "expect": {"rows": [{"_id": 2, "drinkName": "小杯咖啡", "amount": 4, "points": 0}]}},
+        {"actor": "m1", "command": "registerConsumption", "input": {"drinkName": "中杯咖啡", "amount": 5}, "expect": {"id": 3}},
+        {"actor": "m1", "query": "consumptions", "id": 3, "expect": {"rows": [{"_id": 3, "drinkName": "中杯咖啡", "amount": 5, "points": 1}]}},
+        {"actor": "m1", "command": "registerConsumption", "input": {"drinkName": "大杯咖啡", "amount": 9}, "expect": {"id": 4}},
+        {"actor": "m1", "query": "consumptions", "id": 4, "expect": {"rows": [{"_id": 4, "drinkName": "大杯咖啡", "amount": 9, "points": 1}]}},
+        {"actor": "m1", "command": "registerConsumption", "input": {"drinkName": "超大批咖啡", "amount": 16}, "expect": {"id": 5}},
+        {"actor": "m1", "query": "consumptions", "id": 5, "expect": {"rows": [{"_id": 5, "drinkName": "超大批咖啡", "amount": 16, "points": 3}]}}
+      ]
+    },
+    {
+      "id": "redemption_minimum_balance_and_input",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {"actor": "m1", "command": "registerConsumption", "input": {"drinkName": "储值套餐", "amount": 50}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "储值套餐", "amount": 50, "points": 10}]}},
+        {"actor": "m1", "command": "redeemGift", "input": {"giftName": "零分礼", "pointsCost": 0}, "expect": {"reject": "TYPE"}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "redeemGift", "input": {"giftName": "", "pointsCost": 5}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "redeemGift", "input": {"giftName": "小礼", "pointsCost": 4}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "redeemGift", "input": {"giftName": "超价礼", "pointsCost": 11}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "redeemGift", "input": {"giftName": "咖啡杯", "pointsCost": 5}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "咖啡杯", "pointsCost": 5}]}},
+        {"actor": "m1", "command": "redeemGift", "input": {"giftName": "甜点", "pointsCost": 6}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": [{"_id": 1, "giftName": "咖啡杯", "pointsCost": 5}]}},
+        {"actor": "m1", "command": "redeemGift", "input": {"giftName": "饼干", "pointsCost": 5}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "redemptions", "id": 2, "expect": {"rows": [{"_id": 2, "giftName": "饼干", "pointsCost": 5}]}}
+      ]
+    },
+    {
+      "id": "own_balance_only",
+      "sources": ["s6", "s7"],
+      "steps": [
+        {"actor": "m1", "command": "registerConsumption", "input": {"drinkName": "m1套餐", "amount": 50}, "expect": {"id": 1}},
+        {"actor": "m2", "command": "registerConsumption", "input": {"drinkName": "m2饮品", "amount": 5}, "expect": {"id": 2}},
+        {"actor": "m2", "query": "consumptions", "id": 2, "expect": {"rows": [{"_id": 2, "drinkName": "m2饮品", "amount": 5, "points": 1}]}},
+        {"actor": "m2", "command": "redeemGift", "input": {"giftName": "积分礼", "pointsCost": 5}, "expect": {"reject": "GUARD"}},
+        {"actor": "m2", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "redeemGift", "input": {"giftName": "m1礼", "pointsCost": 5}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "m1礼", "pointsCost": 5}]}}
+      ]
+    },
+    {
+      "id": "manager_cannot_register_or_redeem",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerConsumption", "input": {"drinkName": "正常消费", "amount": 50}, "expect": {"id": 1}},
+        {"actor": "mgr", "command": "registerConsumption", "input": {"drinkName": "代客登记", "amount": 5}, "expect": {"reject": "ROLE"}},
+        {"actor": "mgr", "query": "consumptions", "expect": {"rows": [{"_id": 1, "drinkName": "正常消费", "amount": 50, "points": 10}]}},
+        {"actor": "mgr", "command": "redeemGift", "input": {"giftName": "代客兑换", "pointsCost": 5}, "expect": {"reject": "ROLE"}},
+        {"actor": "mgr", "query": "redemptions", "expect": {"rows": []}},
+        {"actor": "m1", "command": "redeemGift", "input": {"giftName": "用尽积分", "pointsCost": 10}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "用尽积分", "pointsCost": 10}]}}
+      ]
+    },
+    {
+      "id": "consumption_visibility",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerConsumption", "input": {"drinkName": "m1咖啡", "amount": 5}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "m1咖啡", "amount": 5, "points": 1}]}},
+        {"actor": "m2", "command": "registerConsumption", "input": {"drinkName": "m2茶", "amount": 10}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "m1咖啡", "amount": 5, "points": 1}]}},
+        {"actor": "m1", "query": "consumptions", "id": 2, "expect": {"rows": []}},
+        {"actor": "m1", "query": "consumptions", "expect": {"rows": [{"_id": 1, "drinkName": "m1咖啡", "amount": 5, "points": 1}]}},
+        {"actor": "m2", "query": "consumptions", "id": 1, "expect": {"rows": []}},
+        {"actor": "m2", "query": "consumptions", "id": 2, "expect": {"rows": [{"_id": 2, "drinkName": "m2茶", "amount": 10, "points": 2}]}},
+        {"actor": "m2", "query": "consumptions", "expect": {"rows": [{"_id": 2, "drinkName": "m2茶", "amount": 10, "points": 2}]}},
+        {"actor": "mgr", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "m1咖啡", "amount": 5, "points": 1}]}},
+        {"actor": "mgr", "query": "consumptions", "id": 2, "expect": {"rows": [{"_id": 2, "drinkName": "m2茶", "amount": 10, "points": 2}]}},
+        {"actor": "mgr", "query": "consumptions", "expect": {"rows": [{"_id": 1, "drinkName": "m1咖啡", "amount": 5, "points": 1}, {"_id": 2, "drinkName": "m2茶", "amount": 10, "points": 2}]}}
+      ]
+    },
+    {
+      "id": "redemption_visibility",
+      "sources": ["s6"],
+      "steps": [
+        {"actor": "m1", "command": "registerConsumption", "input": {"drinkName": "m1储值", "amount": 50}, "expect": {"id": 1}},
+        {"actor": "m2", "command": "registerConsumption", "input": {"drinkName": "m2储值", "amount": 50}, "expect": {"id": 2}},
+        {"actor": "m1", "command": "redeemGift", "input": {"giftName": "m1礼", "pointsCost": 5}, "expect": {"id": 1}},
+        {"actor": "m1", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "m1礼", "pointsCost": 5}]}},
+        {"actor": "m2", "command": "redeemGift", "input": {"giftName": "m2礼", "pointsCost": 5}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "m1礼", "pointsCost": 5}]}},
+        {"actor": "m1", "query": "redemptions", "id": 2, "expect": {"rows": []}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": [{"_id": 1, "giftName": "m1礼", "pointsCost": 5}]}},
+        {"actor": "m2", "query": "redemptions", "id": 1, "expect": {"rows": []}},
+        {"actor": "m2", "query": "redemptions", "id": 2, "expect": {"rows": [{"_id": 2, "giftName": "m2礼", "pointsCost": 5}]}},
+        {"actor": "m2", "query": "redemptions", "expect": {"rows": [{"_id": 2, "giftName": "m2礼", "pointsCost": 5}]}},
+        {"actor": "mgr", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "m1礼", "pointsCost": 5}]}},
+        {"actor": "mgr", "query": "redemptions", "id": 2, "expect": {"rows": [{"_id": 2, "giftName": "m2礼", "pointsCost": 5}]}},
+        {"actor": "mgr", "query": "redemptions", "expect": {"rows": [{"_id": 1, "giftName": "m1礼", "pointsCost": 5}, {"_id": 2, "giftName": "m2礼", "pointsCost": 5}]}}
+      ]
+    },
+    {
+      "id": "old_records_preserved_new_rules_apply",
+      "sources": ["s6", "s7"],
+      "initial": {
+        "consumption": [
+          {"_id": 1, "drinkName": "店庆前大单", "amount": 135, "points": 13, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "m1"}
+        ],
+        "redemption": [
+          {"_id": 1, "giftName": "店庆前小礼", "pointsCost": 3, "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "m1"}
+        ]
+      },
+      "steps": [
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "店庆前大单", "amount": 135, "points": 13}]}},
+        {"actor": "m1", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "店庆前小礼", "pointsCost": 3}]}},
+        {"actor": "m1", "command": "registerConsumption", "input": {"drinkName": "店庆后饮品", "amount": 9}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "consumptions", "id": 2, "expect": {"rows": [{"_id": 2, "drinkName": "店庆后饮品", "amount": 9, "points": 1}]}},
+        {"actor": "m1", "command": "redeemGift", "input": {"giftName": "店庆后三分配", "pointsCost": 3}, "expect": {"reject": "GUARD"}},
+        {"actor": "m1", "query": "redemptions", "expect": {"rows": [{"_id": 1, "giftName": "店庆前小礼", "pointsCost": 3}]}},
+        {"actor": "m1", "command": "redeemGift", "input": {"giftName": "店庆后礼品", "pointsCost": 5}, "expect": {"id": 2}},
+        {"actor": "m1", "query": "redemptions", "id": 2, "expect": {"rows": [{"_id": 2, "giftName": "店庆后礼品", "pointsCost": 5}]}},
+        {"actor": "m1", "query": "redemptions", "id": 1, "expect": {"rows": [{"_id": 1, "giftName": "店庆前小礼", "pointsCost": 3}]}},
+        {"actor": "m1", "query": "consumptions", "id": 1, "expect": {"rows": [{"_id": 1, "drinkName": "店庆前大单", "amount": 135, "points": 13}]}}
+      ]
+    }
+  ]
+}

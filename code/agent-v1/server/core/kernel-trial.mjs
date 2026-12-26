@@ -1,4 +1,6 @@
 import { kernelTerms, localizedKernelLabels } from './kernel-language.mjs';
+import { buildVisualModel } from './kernel-visual-model.mjs';
+import { label as fallbackLabel, term } from '../../ui/shared/kernel-vocabulary.js';
 import { readDraftTranslations } from '../requirements/space/hci/dsl-translations.mjs';
 import { createTranslator } from '../../ui/shared/i18n.js';
 import { adviseQuestions, productReviewContext, reviewReady } from '../knowledge/decision-guidance.mjs';
@@ -21,16 +23,46 @@ import { digest, rebuildTrialTables } from '../../../kernel/runtime/storage.mjs'
 import { prototypePage, queryArgs, validateUi } from '../../../kernel/http.mjs';
 import { createPreviewFiles, netPreview, previewBasis } from './kernel-preview.mjs';
 import { preserveBusiness } from './kernel-preservation.mjs';
-import { beginKernelRun } from './kernel-orchestration.mjs';
+import { beginKernelRun, readKernelRuns } from './kernel-orchestration.mjs';
+import { compactConversationHistory, inspectProjectContext } from '../../../kernel/context/context-engine.mjs';
+import { applyNativeUpgrade, applyStyleOverrideRemoval, computeHistoryScope } from './kernel-native-view.mjs';
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const UNVERIFIED_CHANGE = 'UNVERIFIED_CHANGE';
-function previewRecipe({ token, baseStamp, now, trialConflict, ...recipe }, steps) {
+function previewRecipe({ token, baseStamp, now, trialConflict, parentRequestId, ...recipe }, steps) {
   return { ...recipe, resolution:steps.flatMap(step=>step.resolution ?? []) };
+}
+function cleanParams(raw) {
+  if (typeof raw === 'string') return new URLSearchParams(raw);
+  if (Array.isArray(raw)) {
+    return new URLSearchParams(raw.filter(pair => Array.isArray(pair) && pair[1] !== undefined && pair[1] !== null));
+  }
+  if (!raw || typeof raw !== 'object') return new URLSearchParams();
+  const entries = [];
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === undefined || value === null) continue;
+    entries.push([key, String(value)]);
+  }
+  return new URLSearchParams(entries);
+}
+function presentVerification(verification) {
+  const summary = verificationSummary(verification);
+  return summary ? { ...summary, ...(verification.now && { verifiedAt: verification.now }) } : undefined;
+}
+function safeDiagnostic(error) {
+  if (error?.code !== 'BUSINESS_REGRESSION' || !error.diagnostic) return undefined;
+  const { rule, step, reason } = error.diagnostic;
+  const clean = value => typeof value === 'string' && /^[A-Za-z0-9_.-]{1,128}$/u.test(value) ? value : undefined;
+  const out = {
+    ...(clean(rule) && { rule: clean(rule) }),
+    ...(Number.isSafeInteger(step) && step >= 1 && { step }),
+    ...(clean(reason) && { reason: clean(reason) }),
+  };
+  return Object.keys(out).length ? out : undefined;
 }
 const previewStamp = (state, steps) => digest({reset:state.resetId, formDraftBase:state.formDraftBase, head:steps.at(-1)?.token,
   turn:state.turns.at(-1)?.requestId, candidate:state.candidate?.requestId, pending:state.unimplemented,
-  checkpoint:state.interruptedView?.key});
+  checkpoint:state.interruptedView?.key, pendingPlan:state.pendingPlan?.planId});
 
 function ruleFingerprint(spec, group, id) {
   if (group==='roles') return digest(spec.contract.roles.includes(id));
@@ -96,9 +128,12 @@ function unresolvedRequirements(contract, originals, current) {
 }
 
 async function cardFor(requestId, decisions, current, text, ask, brief, previewRequestId) {
-  const original = decisions.map(({ text, reason, options }, i) => ({ id: `q${i}`, text, required: true,
-    options: options.map((label, j) => ({ id: `o${j}`, label, text: label })),
-    recommendation: { kind: 'ai', optionId: 'o0', reason } }));
+  const original = decisions.map(({ text, reason, options, required, optional }, i) => {
+    const isOptional = optional === true || required === false;
+    return { id: `q${i}`, text, required: !isOptional, ...(isOptional && { optional: true }),
+      options: options.map((label, j) => ({ id: `o${j}`, label, text: label })),
+      recommendation: { kind: 'ai', optionId: 'o0', reason } };
+  });
   const questions = await adviseQuestions(original, decisions, text, ask, brief);
   const hash = digest({ requestId, questions, working: basis(current), previewRequestId });
   return current ? { clarification: { schema: 'aisep-recurring-feedback-clarification/2', requestId,
@@ -150,8 +185,77 @@ function startEvidence({contract,verification}) {
   return {unreachable,emptyWrites,seeded};
 }
 
+const SECRET_TOKEN_RE = /\b(?:sk-[A-Za-z0-9_-]{8,}|Bearer\s+\S+)\b/giu;
+const KEY_ASSIGN_RE = /\b(?:api[_-]?key|secret|token)\s*[:=]\s*[^\s'",;]+/giu;
+const WIN_PATH_RE = /[A-Za-z]:[\\/][^\s'"`,;)]+/gu;
+const POSIX_PATH_RE = /\/(?:Users|home|tmp|var|etc|root|opt)\/[^\s'"`,;)]+/gu;
+
+function sanitizeThinkingText(value) {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(SECRET_TOKEN_RE, '[REDACTED]')
+    .replace(KEY_ASSIGN_RE, '[REDACTED]')
+    .replace(WIN_PATH_RE, '[path]')
+    .replace(POSIX_PATH_RE, '[path]')
+    .trim();
+}
+
+function buildTurnThinking({ generated, turn, trialWork, startedAtMs }) {
+  if (!generated || typeof generated !== 'object') return undefined;
+  const durationMs = Number.isFinite(startedAtMs) ? Math.max(0, Math.round(Date.now() - startedAtMs)) : null;
+  const tokens = Number.isFinite(trialWork?.knownTokens) && trialWork.knownTokens > 0
+    ? Math.round(trialWork.knownTokens)
+    : null;
+
+  if (typeof generated.reasoningContent === 'string' && generated.reasoningContent.trim()) {
+    const text = sanitizeThinkingText(generated.reasoningContent).slice(0, 8000);
+    if (text) {
+      const firstLine = text.split(/\r?\n/u).map(line => line.trim()).find(Boolean) ?? '模型思维链';
+      const summary = firstLine.length > 120 ? `${firstLine.slice(0, 119)}…` : firstLine;
+      return { kind: 'reasoning', summary, text, tokens, durationMs };
+    }
+  }
+
+  const decision = generated.strategyDecision ?? turn?.result?.strategyDecision;
+  if (!decision || typeof decision !== 'object') return undefined;
+  const lane = typeof (generated.lane ?? turn?.result?.lane) === 'string'
+    ? (generated.lane ?? turn.result.lane).trim()
+    : '';
+  const shape = typeof decision.shape === 'string' ? decision.shape.trim() : '';
+  const strategies = Array.isArray(decision.activeStrategies)
+    ? decision.activeStrategies.filter(item => typeof item === 'string' && item.trim()).map(item => item.trim())
+    : [];
+  const reasons = Array.isArray(decision.reasons)
+    ? decision.reasons.map(sanitizeThinkingText).filter(Boolean).slice(0, 8)
+    : [];
+  const reused = Array.isArray(generated.reusedArtifacts)
+    ? generated.reusedArtifacts.map(sanitizeThinkingText).filter(Boolean).slice(0, 8)
+    : [];
+
+  const summaryParts = [];
+  if (strategies.length) summaryParts.push(`启用 ${strategies.join(' + ')}`);
+  if (shape) summaryParts.push(shape);
+  else if (lane) summaryParts.push(lane);
+  const leadReason = reasons[0] ? (reasons[0].length > 80 ? `${reasons[0].slice(0, 79)}…` : reasons[0]) : '';
+  const summary = sanitizeThinkingText(
+    [summaryParts.join(' · '), leadReason].filter(Boolean).join('：') || '协调者策略推演',
+  ).slice(0, 160);
+
+  const lines = [];
+  if (lane) lines.push(`路由轨道：${lane}`);
+  if (shape) lines.push(`执行形态：${shape}`);
+  if (strategies.length) lines.push(`激活策略：${strategies.join(', ')}`);
+  for (const reason of reasons) lines.push(`- ${reason}`);
+  if (reused.length) lines.push(`复用产物：${reused.join(', ')}`);
+  const text = sanitizeThinkingText(lines.join('\n')).slice(0, 4000);
+  if (!text) return undefined;
+
+  return { kind: 'structured', summary, text, tokens, durationMs };
+}
+
 export function createKernelTrial(projectDir, { modelClient, inspect, authoring = 'rdl',
-  designReview = modelClient === undefined, orchestration = modelClient === undefined } = {}) {
+  designReview = modelClient === undefined, orchestration = modelClient === undefined,
+  modelId = 'deepseek-flash', harnessId = 'deepseek-harness', contextWindow = 256_000 } = {}) {
   const root = join(projectDir, 'kernel'), file = join(root, 'working.sqlite'), journal = join(root, 'conversation.json');
   mkdirSync(root, { recursive: true });
   let state = readJsonFile(journal, { turns: [], authoring });
@@ -321,7 +425,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
   // Bind a checkpoint to the adopted version (including appearance-only edits),
   // the open questionnaire, the exact replies and the verified candidate.
   function viewKey(current, point) {
-    const last = state.turns.at(-1);
+    const last = state.turns.findLast(t => t.status !== 'answered');
     return digest({ mode, base:basis(current), preview:head(), appearance:current?.appearances?.at(-1), reset:state.resetId,
       last:last?.requestId, card:state.decisions && last, decisions:state.decisions, read:state.pendingRead, point });
   }
@@ -343,6 +447,62 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     }
     return { ...point, input };
   }
+  function safeReadRuns() {
+    try { return readKernelRuns(projectDir); }
+    catch { return []; }
+  }
+  function computeKnowledgeCount() {
+    let total = 0;
+    for (const turn of state.turns) {
+      if (Array.isArray(turn?.result?.knowledge)) total += turn.result.knowledge.length;
+      if (Array.isArray(turn?.result?.aiDefaults)) total += turn.result.aiDefaults.length;
+      if (Array.isArray(turn?.result?.visualReview?.practices)) total += turn.result.visualReview.practices.length;
+    }
+    return total;
+  }
+  function computeContextUsage(current) {
+    const activeSpec = draft?.spec ?? current;
+    return inspectProjectContext({
+      contract: activeSpec?.contract ?? null,
+      turns: state.turns,
+      runs: safeReadRuns(),
+      knowledgeCount: computeKnowledgeCount(),
+      reference: null,
+      compactedTurns: Number(state.compactedTurns) || 0,
+      modelId,
+      harnessId,
+      contextWindow,
+    });
+  }
+  function compactContext({ keepRecent } = {}) {
+    if (!active && !closed) syncJournal();
+    if (active || translating || closed) fail('BUSY');
+    const current = working();
+    const activeSpec = draft?.spec ?? current;
+    const compaction = compactConversationHistory(state.turns, {
+      ...(keepRecent !== undefined && { keepRecent }),
+      contract: activeSpec?.contract ?? null,
+    });
+    if (compaction.compactedCount > 0) {
+      const prior = state;
+      const compactedTurns = Math.max(Number(state.compactedTurns) || 0, compaction.compactedCount);
+      state = {
+        ...state,
+        compactedTurns,
+        ...(compaction.summary && { contextSummary: compaction.summary }),
+      };
+      try { persist(); }
+      catch (error) {
+        state = prior;
+        throw error;
+      }
+    }
+    return {
+      ok: true,
+      compaction,
+      contextUsage: computeContextUsage(current),
+    };
+  }
   function view() {
     if (!active && !closed) syncJournal();
     if (!active && !closed && draft && !draft.change.isCurrent()) {
@@ -350,7 +510,17 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       restorePreview();
     }
     const current = working();
-    const kernel = { session, history: [], working: current && basis(current), unimplemented:unimplemented() };
+    const kernel = {
+      session,
+      history: [],
+      working: current && basis(current),
+      unimplemented: unimplemented(),
+      contextUsage: computeContextUsage(current),
+    };
+    if (state.pendingPlan) {
+      const { read: _privateRead, ...publicPlan } = state.pendingPlan;
+      kernel.pendingPlan = publicPlan;
+    }
     if (previewError) kernel.previewError=previewError;
     const point = !active && availableView(current);
     if (point) {
@@ -366,7 +536,15 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         const { number, contract } = spec;
         const changes = last ? diffRules(last, spec).map(({ group, id, kind }) => ({ group, id, kind })) : [];
         last = spec;
-        return { number, request, contract, changes, startEvidence:startEvidence(spec), ...(spec.design && {design:spec.design}), ...(spec.appearances && {appearances:spec.appearances}), labels:localizedKernelLabels(spec,translator), verification:verificationSummary(spec.verification) };
+        return {
+          number, request, contract, changes, startEvidence:startEvidence(spec),
+          ...(spec.design && {design:spec.design}),
+          ...(spec.appearances && {appearances:spec.appearances}),
+          ...(spec.presentation && {presentation:spec.presentation}),
+          ...(spec.stabilityReceipt && {stabilityReceipt:spec.stabilityReceipt}),
+          labels:localizedKernelLabels(spec,translator),
+          verification:presentVerification(spec.verification),
+        };
       }
       const requestOf = v => v.request ?? state.turns.find(r => r.initial)?.requestId;
       for (let n = 1; n < current.number; n++) {
@@ -384,8 +562,129 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           base: basis(current), parentRequestId, stepCount:previewSteps().length, canUndo:true,
           ...(presentationOnly && {presentationOnly}), ...(trialConflict && {trialConflict}), ...(noChange && {noChange}) };
       }
+      const activeSpec = draft?.spec ?? current;
+      const priorSpec = draft ? current : (current.number > 1 ? version(file, current.number - 1) : null);
+      const visualModel = buildVisualModel({
+        spec: activeSpec,
+        previous: priorSpec,
+        turns: state.turns,
+        labels: localizedKernelLabels(activeSpec, translator),
+      });
+      kernel.visualModel = visualModel;
     }
     return { kernel, workingDraft: basis(current) };
+  }
+  function perspective({ entity, recordId, basis: requestedBasis, session: key } = {}) {
+    if (!active && !closed) syncJournal();
+    if (key !== undefined) checkSession(key);
+    else if (closed) fail('STALE_BASE');
+    const current = working();
+    if (!current) fail('NO_TRIAL');
+    let usedBasis;
+    if (requestedBasis === 'preview') {
+      if (!draft) fail('NO_PREVIEW');
+      usedBasis = 'preview';
+    } else if (requestedBasis === 'working') {
+      usedBasis = 'working';
+    } else {
+      usedBasis = draft ? 'preview' : 'working';
+    }
+    const spec = usedBasis === 'preview' ? draft.spec : current;
+    const filename = usedBasis === 'preview' ? draft.change.filename : file;
+    const schema = spec.contract.entities.find(item => item.id === entity);
+    if (!schema || !Number.isSafeInteger(recordId) || recordId <= 0) fail('TARGET');
+    let rev = null;
+    {
+      using db = new DatabaseSync(filename, { readOnly: true, timeout: 5000 });
+      const row = db.prepare(`SELECT _rev FROM "${schema.id}" WHERE _id=?`).get(recordId);
+      if (row) rev = row._rev;
+    }
+    const translator = createTranslator(readDraftTranslations(projectDir), 'zh-CN');
+    const labels = localizedKernelLabels(spec, translator);
+    const labelOf = (group, id) => term(labels, group, id, true, fallbackLabel(id, true));
+    const targetedCommands = spec.contract.commands.filter(cmd => cmd.target?.entity === entity);
+    const entityQueries = spec.contract.queries.filter(q => q.entity === entity);
+    const zeroCapRoles = new Set(spec.contract.roles.filter(role =>
+      !spec.contract.commands.some(op => op.roles.includes(role)) &&
+      !spec.contract.queries.some(op => op.roles.includes(role))));
+    const actorEntries = [];
+    const existingIdentities = Object.values(actors(spec));
+    const coveredRoles = new Set(existingIdentities.flatMap(identity => identity.roles));
+    const probeIdentities = [...existingIdentities];
+    for (const role of zeroCapRoles) {
+      if (!coveredRoles.has(role)) {
+        probeIdentities.push({ id: `role-probe-${role}`, roles: [role] });
+      }
+    }
+    using kernel = openKernel(spec.contract, { filename, externDir: externDir(spec), readOnly: true });
+    for (const identity of probeIdentities) {
+      const isOutsider = identity.roles.every(role => zeroCapRoles.has(role));
+      let visible = false;
+      let hasReadableQuery = false;
+      let mergedFields = null;
+      for (const q of entityQueries) {
+        if (!q.roles.some(role => identity.roles.includes(role))) continue;
+        if (q.input?.some(f => f.required && !('default' in f))) continue;
+        hasReadableQuery = true;
+        const res = kernel.query(q.id, identity, {}, { id: recordId });
+        const found = res.status === 'ok' ? res.rows?.find(r => r._id === recordId) : undefined;
+        if (found) {
+          visible = true;
+          mergedFields = { ...(mergedFields ?? {}), ...found };
+        }
+      }
+      const caps = kernel.caps(identity, { ids: [recordId] });
+      const allowedSet = new Set(caps.commands.filter(c => c.ids?.includes(recordId)).map(c => c.id));
+      const allowedActions = [];
+      const deniedActions = [];
+      for (const cmd of targetedCommands) {
+        const cmdLabel = labelOf('commands', cmd.id);
+        if (allowedSet.has(cmd.id)) {
+          allowedActions.push({ command: cmd.id, label: cmdLabel });
+        } else {
+          const hasRole = cmd.roles.some(role => identity.roles.includes(role));
+          const reason = !hasRole ? 'ROLE' : (!visible && hasReadableQuery) ? 'TARGET' : (!visible && !hasReadableQuery) ? 'UNMEASURED' : 'GUARD';
+          deniedActions.push({ command: cmd.id, label: cmdLabel, reason, rulePath: `commands.${cmd.id}` });
+        }
+      }
+      const roleLabel = identity.roles.map(r => labelOf('roles', r)).join(' / ');
+      actorEntries.push({
+        id: identity.id,
+        label: `${roleLabel} (${identity.id})`,
+        roles: [...identity.roles],
+        isOutsider,
+        untested: false,
+        visible,
+        fields: mergedFields,
+        allowedActions,
+        deniedActions,
+      });
+    }
+    const hasOutsiderEntry = actorEntries.some(entry => entry.isOutsider);
+    if (!hasOutsiderEntry) {
+      actorEntries.push({
+        id: '__outsider__',
+        label: '非成员 / 外部身份（未声明）',
+        roles: [],
+        isOutsider: true,
+        untested: true,
+        visible: false,
+        fields: null,
+        allowedActions: [],
+        deniedActions: [],
+      });
+    }
+    const requestOf = v => v.request ?? state.turns.find(r => r.initial)?.requestId;
+    return {
+      entity,
+      recordId,
+      rev,
+      version: spec.number,
+      requestId: usedBasis === 'preview' ? head() : requestOf(current),
+      capturedAt: new Date().toISOString(),
+      basis: usedBasis,
+      actors: actorEntries,
+    };
   }
   function checkSession(key) {
     if (!active && !closed) syncJournal();
@@ -398,26 +697,46 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     const records=JSON.stringify(trialRecordInputs(active.contract)).replace(/</gu,'\\u003c');
     return prototypePage(active.html, undefined, `<script>(${trialFormAgent})(${records});(${locateTrialAgent})();</script>`);
   }
-  function action({ method, session: key, actor, id, input, entity, read, confirmed, requestId, hash, number, previewRequestId, formDraftScope },
+  function action({ method, session: key, actor, id, input, entity, read, confirmed, requestId, hash, number, previewRequestId, formDraftScope, planId, note },
     includeSelectionKey = false) {
     checkSession(key);
+    if (method === 'approvePlan') return approvePlan({ planId, note, session: key, requestId });
+    if (method === 'discardPlan') return discardPlan({ planId, session: key });
     const current = working();
     if (!current) fail('NO_TRIAL');
+    if (method === 'perspective') return perspective({ entity, recordId: id ?? arguments[0]?.recordId, basis: arguments[0]?.basis, session: key });
+    if (method === 'upgradeNative') {
+      if (active || translating || draft) fail('BUSY');
+      const presentation = applyNativeUpgrade(file, current);
+      session = randomUUID();
+      return { ok: true, presentation, ...view() };
+    }
+    if (method === 'removeStyleOverride') {
+      if (active || translating || draft) fail('BUSY');
+      if (!current.presentation) fail('NO_PRESENTATION');
+      const presentation = applyStyleOverrideRemoval(file, current, {
+        target: arguments[0]?.target,
+        clearAll: arguments[0]?.clearAll === true,
+      });
+      session = randomUUID();
+      return { ok: true, presentation, ...view() };
+    }
     if (method === 'export') {
-      if (active) fail('BUSY');
+      if (active || translating) fail('BUSY');
       if (draft) fail('PREVIEW_ACTIVE');
       if (confirmed !== true) fail('EXPORT_CONFIRMATION');
       if (current.number !== number || digest(current.contract) !== hash) fail('STALE_BASE');
       if (unimplemented().length) fail('UNIMPLEMENTED_CHANGE');
       const exports = join(projectDir, 'exports');
       const directory = join(exports, `V${current.number}-${randomUUID()}`);
-      const run = orchestration ? beginKernelRun(projectDir, { requestId, kind:'delivery', mode:'local' }) : undefined;
+      const run = orchestration ? beginKernelRun(projectDir, { requestId, kind:'delivery', mode:'local',
+        baseRevision: current.number, baseHash: digest(current.contract) }) : undefined;
       try {
         const receipt = runDelivery({ current, directory, orchestration:run?.api, build:() => {
           mkdirSync(exports, { recursive:true });
           return exportApplication(current, directory);
         } });
-        run?.finish('completed');
+        run?.finish('completed', undefined, { resultRevision: receipt.number, resultHash: receipt.hash });
         return receipt;
       } catch (error) {
         run?.finish('failed', error.code);
@@ -442,15 +761,16 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       } else if (method === 'reset') {
         if (draft) fail('PREVIEW_ACTIVE');
         if (confirmed !== true) fail('CLEAR_CONFIRMATION');
-        using db = new DatabaseSync(file);
+        using db = new DatabaseSync(file, { timeout: 5000 });
         db.exec('BEGIN IMMEDIATE');
         try {
           rebuildTrialTables(db, current.contract, current.contract);
-          // A reset can reuse a record number even if its displayed values are identical.
-          state.resetId=randomUUID();
-          persist();
           db.exec('COMMIT');
         } finally { if (db.isTransaction) db.exec('ROLLBACK'); }
+        // A reset can reuse a record number even if its displayed values are identical.
+        state.resetId = randomUUID();
+        delete state.interruptedView;
+        persist();
         session = randomUUID();
       } else {
         if (!draft) fail('NO_PREVIEW');
@@ -496,11 +816,11 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if ((formDraftScope !== undefined || method === 'draftReceipts') && formDraftScope !== formScope(current)) fail('STALE_BASE');
     if (method === 'draftReceipts') {
       if (!Array.isArray(input) || input.length > 128 || input.some(id=>typeof id!=='string' || !/^[\da-f-]{36}$/u.test(id))) fail('TYPE');
-      using db=new DatabaseSync(filename,{readOnly:true});
+      using db=new DatabaseSync(filename,{readOnly:true,timeout:5000});
       const receipt=db.prepare('SELECT 1 FROM _requests WHERE actor=? AND key=? LIMIT 1');
       return { committed:input.filter(id=>receipt.get(actor,`${formDraftScope}:${id}`)) };
     }
-    using kernel = openKernel(spec.contract, { filename, externDir: externDir(spec) });
+    using kernel = openKernel(spec.contract, { filename, externDir: externDir(spec), readOnly: method !== 'command' });
     if (method === 'caps') return kernel.caps(identity);
     if (method === 'command') {
       const idempotencyKey=formDraftScope && typeof requestId==='string' && requestId ? `${formDraftScope}:${requestId}` : requestId;
@@ -508,7 +828,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     }
     if (method === 'query') {
       const query = spec.contract.queries.find(q => q.id === id);
-      const args = queryArgs(query, new URLSearchParams(input));
+      const args = queryArgs(query, cleanParams(input));
       return kernel.query(id, identity, args.input, { id: args.id });
     }
     if (method !== 'select' || !Number.isSafeInteger(id)) fail('TARGET');
@@ -519,7 +839,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       if (read!==undefined) {
         if (q.id!==read?.query) continue;
         let args;
-        try { args=queryArgs(q,new URLSearchParams(read.input)); } catch { fail('TARGET'); }
+        try { args=queryArgs(q,cleanParams(read.input)); } catch { fail('TARGET'); }
         if (args.id!==undefined && args.id!==id) fail('TARGET');
         scope={query:q.id,input:{...args.input}};
       }
@@ -527,12 +847,12 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       if (row) {
         // Only after an authorized read, pin the server's identity and revision. Never
         // send hidden columns or presenter text to the generation model.
-        using db=new DatabaseSync(draft?.change.filename ?? file,{readOnly:true});
+        using db=new DatabaseSync(draft?.change.filename ?? file,{readOnly:true,timeout:5000});
         const stamp=db.prepare(`SELECT _createdAt, _rev FROM "${q.entity}" WHERE _id=?`).get(id);
         if (!stamp) fail('TARGET');
         const subject={actor,entity,id,stamp,reset:state.resetId,scope};
         const binding=digest({...subject,version:basis(spec),preview:head()});
-        return {actor,session,entity,id,binding,...(scope && {read:scope}),revision:spec.number,
+        return {actor,session,entity,id,rev:stamp._rev,binding,...(scope && {read:scope}),revision:spec.number,
           quote:`${entity} #${id}${recordExcerpt(spec.contract,entity,row)}`,...(includeSelectionKey && {selectionKey:digest(subject)})};
       }
     }
@@ -571,25 +891,46 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         reference:body.reference ?? (answers ? point.input.reference : undefined) };
       if (digest(submitted) !== digest(point.input)) fail('STALE_VIEW');
     }
+    const rawText = typeof body.text === 'string' ? body.text : '';
+    const approvedPlanId = typeof body.approvedPlanId === 'string' && body.approvedPlanId ? body.approvedPlanId : undefined;
+    const approvedPlan = body.approvedPlan && typeof body.approvedPlan === 'object' ? body.approvedPlan : undefined;
+    if (approvedPlanId && state.pendingPlan?.planId !== approvedPlanId) fail('PLAN_NOT_FOUND');
     // A stopped attempt leaves the existing card open. A successful draft
     // clears decisions and a replacement card gets its own id and hash.
     const last = state.decisions && state.turns.findLast(t=>t.result.intake || t.result.clarification);
-    const turn = { requestId, intent, createdAt: new Date().toISOString(), text: body.text ?? '', result: {} };
+    const turn = { requestId, intent, createdAt: new Date().toISOString(), text: rawText, result: {} };
     let resume, text = turn.text, reference = body.reference, pendingRead, selectedSubject;
     if (onlyView && reference) reference = { ...reference, read:point.read };
     if (body.answers || intent.startsWith('confirm-')) {
       const card = last?.result?.intake ?? last?.result?.clarification;
       const { answers } = body;
-      if (!card || card.requestId !== (body.intakeRequestId ?? body.feedbackRequestId) ||
+      const cardMismatch = !card || card.requestId !== (body.intakeRequestId ?? body.feedbackRequestId) ||
         (card.hash ?? card.questionnaireHash) !== (body.intakeHash ?? body.questionnaireHash) ||
         card.working?.hash !== basis(previous)?.hash || card.revision !== previous?.number ||
         card.previewRequestId !== head() || (state.cardBasis && digest(state.cardBasis)!==digest(cardBasis(current))) ||
-        !Array.isArray(answers) || answers.length !== card.questions.length || answers.some((a, i) =>
-          a.questionId !== card.questions[i].id || typeof a.text !== 'string' || !a.text.trim())) fail(onlyView ? 'STALE_VIEW' : 'STALE_CARD');
-      turn.answers = answers.map(({ questionId, text }) => ({ questionId, text }));
+        !Array.isArray(answers) || answers.length === 0 || answers.length > card.questions.length;
+      if (cardMismatch) fail(onlyView ? 'STALE_VIEW' : 'STALE_CARD');
+      const byId = new Map();
+      const validIds = new Set(card.questions.map(q => q.id));
+      for (const item of answers) {
+        if (!item || typeof item.questionId !== 'string' || !validIds.has(item.questionId) ||
+          byId.has(item.questionId) || typeof item.text !== 'string') fail(onlyView ? 'STALE_VIEW' : 'STALE_CARD');
+        byId.set(item.questionId, item.text);
+      }
+      const answeredEntries = [];
+      for (const [index, question] of card.questions.entries()) {
+        const rawText = byId.get(question.id);
+        const trimmed = typeof rawText === 'string' ? rawText.trim() : '';
+        const isRequired = question.required !== false && question.optional !== true;
+        if (isRequired && !trimmed) fail(onlyView ? 'STALE_VIEW' : 'STALE_CARD');
+        if (trimmed) answeredEntries.push({ index, questionId: question.id, text: rawText });
+      }
+      if (!answeredEntries.length) fail(onlyView ? 'STALE_VIEW' : 'STALE_CARD');
+      turn.answers = answeredEntries.map(({ questionId, text }) => ({ questionId, text }));
       turn[current ? 'feedbackRequestId' : 'intakeRequestId'] = last.requestId;
       const replies = turn.answers.map(a => a.text);
-      resume = { decisions: state.decisions, replies, answer: replies.join('\n') };
+      const answeredDecisions = answeredEntries.map(({ index }) => state.decisions[index]).filter(Boolean);
+      resume = { decisions: answeredDecisions.length ? answeredDecisions : state.decisions, replies, answer: replies.join('\n') };
       // Restore only the saved intake that passed the request, hash and version checks.
       if (!current && last.result.intake && last.result.brief) resume.brief=last.result.brief;
       text = last.text;
@@ -599,8 +940,9 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (reference) {
       // Only the server's previously saved question can outlive the iframe session.
       // Recheck the same role's visibility, version and physical record before reuse.
-      const restore = resume && reference.binding;
-      const {read,selectionKey,...selected}=action({ ...reference, method:'select', ...(restore && {session}) },true);
+      const restore = (resume || approvedPlanId) && reference.binding;
+      const savedRead = resume ? state.pendingRead : approvedPlanId ? body._pendingPlanRead : undefined;
+      const {read,selectionKey,...selected}=action({ ...reference, method:'select', ...(restore && {session, ...(savedRead && {read:savedRead})}) },true);
       pendingRead=read;
       if (reference.binding && reference.binding!==selected.binding) fail('STALE_REFERENCE');
       turn.reference=selected;
@@ -617,11 +959,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     const cached = point && digest(point.input) === digest(input) && point.candidate;
     if (onlyView && !cached) fail('STALE_VIEW');
     if (cached && resume) turn.text = point.answerText;
-    if (!cached && state.interruptedView) {
-      // A new submission supersedes the old checkpoint even if authoring fails.
-      delete state.interruptedView;
-      persist();
-    }
+    const supersedeInterrupted = Boolean(!cached && state.interruptedView && intent !== 'question');
     const journalAtStart = digest(readJsonFile(journal));
     function checkTurnBase() {
       if (cached && !availableView(working())) fail('STALE_VIEW');
@@ -636,9 +974,12 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       }
       if (selected.binding!==turn.reference.binding) fail('STALE_REFERENCE');
     }
-    const run = orchestration ? beginKernelRun(projectDir, { requestId, kind:'turn',
-      mode:modelClient ? 'simulated' : 'live' }) : undefined;
+    const runMode = modelClient ? 'simulated' : 'live';
+    const run = orchestration ? beginKernelRun(projectDir, { requestId, kind:'turn', mode: runMode,
+      baseRevision: current?.number, baseHash: current && digest(current.contract), previewRequestId: head() }) : undefined;
     const trace = run?.api;
+    const startedAtMs = Date.now();
+    let lastGenerated;
     active=turn;
     activeRun=run;
     turn.workSteps=[{key:'received',at:turn.createdAt}];
@@ -673,6 +1014,16 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       }
       function finish(next) {
         turn.result.trialWork=trialWork();
+        if (!turn.result.thinking) {
+          const thinking = buildTurnThinking({
+            generated: lastGenerated,
+            turn,
+            trialWork: turn.result.trialWork,
+            startedAtMs,
+          });
+          if (thinking) turn.result.thinking = thinking;
+        }
+        if (run) turn.result.runId = run.id;
         if (cached) turn.result.viewFailures=point.failures;
         turn.finishedAt = new Date().toISOString();
         const prior=state;
@@ -683,7 +1034,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           const duplicate=pending.retryKey && outstanding.some(item=>item.retryKey===pending.retryKey);
           state.unimplemented=duplicate ? outstanding : [...outstanding,{requestId,...pending}];
         }
-        delete state.interruptedView;
+        if (turn.status !== 'answered' && turn.status !== 'plan_pending') delete state.interruptedView;
+        if (approvedPlanId && turn.status !== 'plan_pending') delete state.pendingPlan;
         if (next) {
           state.preview=[...previewSteps(),next.entry];
           delete state.candidate;
@@ -698,7 +1050,9 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         // A completed, explicitly bound submission has used its own budget.
         // Transport and usage stops still obey the meter's existing recovery rules.
         if (guarded && !meter.summary().stopped) meter=undefined;
-        run?.finish(turn.status === 'clarification' ? 'waiting' : turn.status === 'blocked' ? 'blocked' : 'completed', pending?.code);
+        const resultSpec = next?.spec ?? (turn.initial ? working() : undefined);
+        run?.finish((turn.status === 'clarification' || turn.status === 'plan_pending') ? 'waiting' : turn.status === 'blocked' ? 'blocked' : 'completed',
+          pending?.code, resultSpec ? { resultRevision: resultSpec.number, resultHash: digest(resultSpec.contract) } : undefined);
         return turn;
       }
       // A pending card or interrupted page keeps the protocol that produced it.
@@ -746,13 +1100,21 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       };
       const originals=[...new Set([text,resume?.answer,...(resume?.replies ?? [])].filter(Boolean))];
       function preserveRules(source, location) {
+        const startedAt = new Date().toISOString();
         try {
           const result = preserveBusiness(previous,source,{ originals,
             beforeExtern:externDir(previous), afterExtern:location, trialReaders:new Set(Object.keys(actors(previous))) });
           writeJsonAtomic(join(dir,'preservation.json'),result.preservation);
+          trace?.ledger({ agent:'preservation-guard', kind:'preserve', status:'completed', startedAt,
+            finishedAt:new Date().toISOString(), summary:`held=${result.preservation.held}, replaced=${result.preservation.replaced.length}` });
           return result;
         } catch (error) {
-          if (error.code==='BUSINESS_REGRESSION') writeJsonAtomic(join(dir,'preservation-failure.json'),error.diagnostic);
+          if (error.code==='BUSINESS_REGRESSION') {
+            writeJsonAtomic(join(dir,'preservation-failure.json'),error.diagnostic);
+            trace?.ledger({ agent:'preservation-guard', kind:'counterexample', status:'failed', startedAt,
+              finishedAt:new Date().toISOString(),
+              mismatch:{ ruleRef:error.diagnostic?.rule, actual:error.diagnostic?.reason ?? 'BUSINESS_REGRESSION' } });
+          }
           throw error;
         }
       }
@@ -762,24 +1124,105 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         if (!checkedRules(source) || !diffRules(current,source).length) return;
         return preserveRules(source,source.externDir);
       }
+      const revokeDefault = body.revokeDefault;
+      const historyScope = computeHistoryScope(current, previous, draft?.change.filename ?? file);
+      const pendingIssues = unimplemented();
+      const priorFailure = pendingIssues.length
+        ? { count: pendingIssues.length, code: pendingIssues.at(-1)?.code }
+        : undefined;
+      const selectedTarget = body.selectedTarget && typeof body.selectedTarget === 'object' && typeof body.selectedTarget.target === 'string'
+        ? body.selectedTarget
+        : null;
+      const useNativePresentation = Boolean(!previous || previous.presentation || selectedTarget);
       const generated = cached || await generateTurn({ ask, text, reviewReady, reviewContext:trialReviewContext,
+        enablePlanGate: true,
+        native: useNativePresentation,
+        ...(selectedTarget && { selectedTarget }),
+        historyScope,
+        ...(priorFailure && { priorFailure }),
+        ...(approvedPlan && { approvedPlan }),
         designReview:useDesignReview, parallelUi:useDesignReview ? {inspect:inspectPage} : undefined,
         conversation:true, authoring:mode, sources:previous?.verification?.sources ?? adoptedSources(current), previous, selection, resume, dir,
         checkCurrent:checkTurnBase,
+        onLedgerEvent: event => trace?.ledger(event),
+        onBlackboardEvent: event => trace?.ledger(event),
+        ...(revokeDefault && { revokeDefault }),
         ...(trace && { orchestration: { ...trace, inspect:inspectPage,
           ...(current && guarded && {preserve:preserveChecked}) } }) });
+      lastGenerated = generated;
       checkTurnBase();
+      if (generated.lane) {
+        trace?.setLane(generated.lane);
+        turn.result.lane = generated.lane;
+      }
+      if (generated.strategyDecision) {
+        trace?.setStrategy(generated.strategyDecision, generated.reusedArtifacts);
+        turn.result.strategyDecision = generated.strategyDecision;
+      }
+      if (approvedPlanId) turn.result.approvedPlanId = approvedPlanId;
+      const ledgerEvents = Array.isArray(generated.ledger) ? generated.ledger
+        : Array.isArray(generated.blackboard) ? generated.blackboard : null;
+      if (ledgerEvents) trace?.setLedger(ledgerEvents);
+      const inheritedAiDefaults = resume
+        ? (Array.isArray(last?.result?.aiDefaults) && last.result.aiDefaults.length
+          ? last.result.aiDefaults
+          : Array.isArray(last?.result?.productDraft?.aiDefaults) && last.result.productDraft.aiDefaults.length
+            ? last.result.productDraft.aiDefaults
+            : undefined)
+        : undefined;
+      const aiDefaults = Array.isArray(generated.aiDefaults) && generated.aiDefaults.length
+        ? generated.aiDefaults
+        : inheritedAiDefaults;
+      if (Array.isArray(aiDefaults)) turn.result.aiDefaults = aiDefaults;
+      if (revokeDefault?.id) turn.result.revokedDefaults = [revokeDefault.id];
       // Keep the review record in the transcript and with a verified page retry.
       const designRecord = !current ? Object.fromEntries(['productDraft','brief','removed','understanding','knowledge']
         .filter(key => generated[key] !== undefined).map(key => [key,generated[key]])) : {};
       Object.assign(turn.result,designRecord);
       const presentationOnly = generated.presentationOnly === true;
       const note = typeof generated.note === 'string' ? generated.note.trim() : '';
-      if (intent==='question' && (generated.contract || presentationOnly)) fail('QUESTION_UNANSWERED');
+      if (intent==='question' && !generated.reply) fail('QUESTION_UNANSWERED');
+      if (generated.planProposal) {
+        const planId = randomUUID();
+        const strategyReasons = Array.isArray(generated.strategyReasons)
+          ? generated.strategyReasons
+          : Array.isArray(generated.planProposal.strategyReasons)
+            ? generated.planProposal.strategyReasons
+            : Array.isArray(generated.strategyDecision?.reasons)
+              ? generated.strategyDecision.reasons
+              : [];
+        const signals = generated.signals ?? generated.planProposal.signals ?? generated.strategyDecision?.signals ?? null;
+        const activeStrategies = Array.isArray(generated.activeStrategies)
+          ? generated.activeStrategies
+          : Array.isArray(generated.planProposal.activeStrategies)
+            ? generated.planProposal.activeStrategies
+            : Array.isArray(generated.strategyDecision?.activeStrategies)
+              ? generated.strategyDecision.activeStrategies
+              : ['plan'];
+        state.pendingPlan = {
+          planId,
+          requestId,
+          text,
+          ...(turn.reference && { reference: turn.reference }),
+          ...(pendingRead && { read: pendingRead }),
+          createdAt: turn.createdAt,
+          proposal: generated.planProposal,
+          strategyReasons,
+          ...(signals && { signals }),
+          activeStrategies,
+        };
+        turn.status = 'plan_pending';
+        turn.result.planId = planId;
+        turn.result.planProposal = generated.planProposal;
+        if (strategyReasons.length) turn.result.strategyReasons = strategyReasons;
+        if (note) turn.result.message = note;
+        return finish();
+      }
       if (generated.reply) {
         turn.status='answered';
         turn.result.message=generated.reply;
       } else if (!generated.contract && !presentationOnly) {
+        if (supersedeInterrupted && state.interruptedView) { delete state.interruptedView; persist(); }
         turn.status = 'clarification';
         Object.assign(turn.result,await cardFor(requestId, generated.decisions, previous, text, ask, generated.brief, head()));
         checkTurnBase();
@@ -793,6 +1236,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         state.decisions = presented.questions.map((q,i) => ({...generated.decisions[i],
           options:q.options.map(o=>o.text),reason:q.recommendation.reason}));
       } else {
+        if (supersedeInterrupted && state.interruptedView) { delete state.interruptedView; persist(); }
         const source = presentationOnly ? previous : generated;
         const { contract, extern, labels, design } = source;
         let verification=source.verification;
@@ -837,6 +1281,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
               inspectPage(contract,html,{ ...options, parentId:rendering }) : inspectPage;
             page = await generateUi({ ask:askView, contract, labels, design, brief:turn.result.brief, dir, externDir:location,
               inspect:inspectView, previous, uiRequested:restyle || !!cached, cosmetic:presentationOnly && generated.cosmetic,
+              native: useNativePresentation, ...(selectedTarget && { selectedTarget }),
               request:previous ? originals.slice(0,resume ? 2 : 1).join('\n') : undefined });
             trace?.end(rendering, { status:'completed', artifact:'ui/index.html' });
           }
@@ -864,9 +1309,14 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           throw error;
         }
         checkTurnBase();
-        const { html, title } = page;
-        const spec = { contract, extern, html, labels, ...(design && {design}), selection:presentationOnly ? previous.selection : selection, verification };
-        turn.result.verification = verificationSummary(spec.verification);
+        const { html, title, presentation, stabilityReceipt } = page;
+        const spec = { contract, extern, html, labels, ...(design && {design}),
+          ...(presentation && { presentation }),
+          ...(stabilityReceipt && { stabilityReceipt }),
+          ...(Array.isArray(aiDefaults) && { aiDefaults }),
+          selection:presentationOnly ? previous.selection : selection, verification };
+        if (stabilityReceipt) turn.result.stabilityReceipt = stabilityReceipt;
+        turn.result.verification = presentVerification(spec.verification);
         turn.result.stageSummary = { uiAttempts:page.attempts, ...(alignment && {alignment}) };
         if (page.visualReview) turn.result.visualReview = page.visualReview;
         const rendered = rendering ?? generated.runNodes?.render;
@@ -906,7 +1356,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           {predecessor:draft,allowNoChange:!!draft}), { dependsOn:[preservation,rendered].filter(Boolean), artifact:'ui/index.html' }).value;
           turn.status = 'note';
           if (presentationOnly) turn.result.presentationOnly=true;
-          turn.result.verification=verificationSummary(next.spec.verification);
+          turn.result.verification=presentVerification(next.spec.verification);
           turn.result.preview={base:basis(current), parentRequestId:head(), steps:[...previewSteps().map(entry=>entry.requestId),requestId]};
           turn.result.message = [note, '改动已生成，可在右侧试用并决定是否采用。'].filter(Boolean).join('\n\n');
         }
@@ -916,6 +1366,10 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       }
       return finish();
     } catch (error) {
+      if (supersedeInterrupted && state.interruptedView && !['VIEW_INTERRUPTED', 'UI_INVALID'].includes(error.code)) {
+        delete state.interruptedView;
+        try { persist(); } catch { /* ignore cleanup error on failure */ }
+      }
       run?.finish('failed', error.code);
       throw error;
     } finally {
@@ -928,6 +1382,69 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (!active && !closed) syncJournal();
     return state.turns;
   }
-  return { submit, action, frame, view, translationBasis, translateTerms, progress, turns,
+  function recovery(error) {
+    const current = working();
+    const diagnostic = safeDiagnostic(error);
+    return {
+      workingPreserved: Boolean(current),
+      cardOpen: Boolean(state.decisions),
+      canResumeView: Boolean(!active && availableView(current)),
+      ...(diagnostic && { diagnostic }),
+    };
+  }
+  async function approvePlan({ planId, note, session: key, requestId = randomUUID() } = {}) {
+    if (!active && !closed) syncJournal();
+    if (key !== undefined) checkSession(key);
+    else if (closed) fail('STALE_BASE');
+    const plan = state.pendingPlan;
+    if (!plan || typeof planId !== 'string' || plan.planId !== planId) fail('PLAN_NOT_FOUND');
+    const trimmedNote = typeof note === 'string' ? note.trim() : '';
+    const approvedPlan = {
+      ...structuredClone(plan.proposal),
+      ...(trimmedNote && { note: trimmedNote }),
+    };
+    return submit({
+      requestId,
+      intent: 'requirements',
+      text: plan.text,
+      ...(plan.reference && { reference: plan.reference }),
+      ...(plan.read && { _pendingPlanRead: plan.read }),
+      approvedPlan,
+      approvedPlanId: planId,
+      session: key ?? session,
+      ...(head() && { previewRequestId: head() }),
+    });
+  }
+  function discardPlan({ planId, session: key } = {}) {
+    if (!active && !closed) syncJournal();
+    if (key !== undefined) checkSession(key);
+    else if (closed) fail('STALE_BASE');
+    if (active || translating) fail('BUSY');
+    const plan = state.pendingPlan;
+    if (!plan || typeof planId !== 'string' || plan.planId !== planId) fail('PLAN_NOT_FOUND');
+    delete state.pendingPlan;
+    persist();
+    return view();
+  }
+  async function revokeDefault({ requestId = randomUUID(), defaultId, session: key, previewRequestId } = {}) {
+    if (!active && !closed) syncJournal();
+    if (key !== undefined) checkSession(key);
+    const current = working();
+    if (!current) fail('NO_TRIAL');
+    if (typeof defaultId !== 'string' || !defaultId.trim()) fail('DEFAULT_NOT_FOUND');
+    const activeSpec = draft?.spec ?? current;
+    const model = buildVisualModel({ spec: activeSpec, turns: state.turns });
+    const found = model.aiDefaults.find(item => item.id === defaultId && item.reversible && item.active);
+    if (!found) fail('DEFAULT_NOT_FOUND');
+    return submit({
+      requestId,
+      intent: 'revoke-default',
+      text: `关闭默认规则：${found.label}`,
+      revokeDefault: found,
+      session: key ?? session,
+      ...(previewRequestId !== undefined ? { previewRequestId } : head() ? { previewRequestId: head() } : {}),
+    });
+  }
+  return { submit, action, frame, view, perspective, compactContext, approvePlan, discardPlan, revokeDefault, translationBasis, translateTerms, progress, turns, recovery,
     close: () => { closed=true; activeRun?.finish('failed','RUN_INTERRUPTED'); draft?.change.close(); } };
 }

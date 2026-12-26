@@ -13,7 +13,6 @@ import { Store } from '../../agent-v1/server/store.mjs'
 
 const exec = promisify(execFile)
 const entry = fileURLToPath(new URL('../local/start.mjs', import.meta.url))
-const legacyEntry = fileURLToPath(new URL('../../studio.mjs', import.meta.url))
 
 test('the default launcher serves React and Kernel on one port and only reuses matching Studio instances', { timeout: 60000 }, async (t) => {
   const scratch = await mkdtemp(resolve(tmpdir(), 'aisep-studio-start-'))
@@ -76,9 +75,6 @@ test('the default launcher serves React and Kernel on one port and only reuses m
     for (const change of ['--workflow=workflow-v3', `--data-dir=${otherDir}`]) {
       await assert.rejects(run(entry, ...args, occupied, '--reuse', change), /busy or runs a different configuration/u)
     }
-    await assert.rejects(exec(process.execPath, [legacyEntry, ...args, occupied, '--reuse'], {
-      ...options, env: { ...env, AISEP_STUDIO_TRIAL_BACKEND: 'kernel' },
-    }), /busy or runs a different configuration/u)
     await assert.rejects(run(entry, `--data-dir=${otherDir}`, occupied), /EADDRINUSE/u)
     await assert.rejects(stat(otherDir), { code: 'ENOENT' })
 
@@ -94,11 +90,11 @@ test('the default launcher serves React and Kernel on one port and only reuses m
     const { project } = await response.json()
     assert.equal(project.trialBackend, 'kernel')
     assert.equal((await request(workbench(project.id))).status, 200)
-    const unconfirmed = await request('/__build', {
+    // Legacy static-demo /__build service was pruned; confirm it is no longer mounted.
+    const removedBuild = await request('/__build', {
       method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: '{}',
     })
-    assert.equal(unconfirmed.status, 409)
-    assert.equal((await unconfirmed.json()).error, 'CONFIRMATION_REQUIRED')
+    assert.equal(removedBuild.status, 404)
   } finally {
     lines.close()
     if (child.connected) child.send('shutdown')

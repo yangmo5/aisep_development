@@ -50,8 +50,10 @@ test('preview is isolated, requires explicit proof, and publishes a complete app
   assert.equal(first.stats.accounts,1);
   assert.equal(first.stats.sequences.item,1);
   assert.match(first.proof,/^[0-9a-f]{64}$/);
-  upgrade('0'.repeat(64),false);
+  const missingProof = JSON.parse(upgrade('0'.repeat(64),false));
+  assert.equal(missingProof.code, 'PROOF');
   cli(next,['add','b','member'],false,'temporary\n');
+  cli(next,['restore',source],false);
   unchanged(bytes);
   const result=upgrade(first.proof);
   assert.equal(result.version,5);

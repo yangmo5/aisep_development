@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>甜品店下单计价</title>
+</head>
+<body>
+<header class="app">
+  <h1 class="brand">甜品店下单计价</h1>
+</header>
+<main class="stack">
+  <p role="status" id="tip" hidden></p>
+
+  <section class="stack-sm" id="createSection" data-aisep-command="createOrder" hidden>
+    <h2>下单</h2>
+    <div class="row">
+      <div class="stack-sm">
+        <label for="name">甜品名称</label>
+        <input id="name" name="name" type="text" required data-aisep-input="name">
+      </div>
+      <div class="stack-sm">
+        <label for="originalPrice">商品原价</label>
+        <input id="originalPrice" name="originalPrice" type="number" min="1" step="1" required inputmode="numeric" data-aisep-input="originalPrice">
+      </div>
+      <div class="stack-sm">
+        <label for="pickupMethod">取餐方式</label>
+        <select id="pickupMethod" name="pickupMethod" required data-aisep-input="pickupMethod">
+          <option value="pickup">自提</option>
+          <option value="delivery">外送</option>
+        </select>
+      </div>
+      <div class="stack-sm">
+        <button type="button" class="primary" id="createBtn">下单</button>
+      </div>
+    </div>
+  </section>
+
+  <h2 id="ordersHeading">订单</h2>
+  <p class="empty" id="empty" hidden>暂无订单</p>
+  <ul class="list" id="orderList"></ul>
+</main>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const tip = $('tip');
+  const createSection = $('createSection');
+  const createBtn = $('createBtn');
+  const nameInput = $('name');
+  const priceInput = $('originalPrice');
+  const methodInput = $('pickupMethod');
+  const orderList = $('orderList');
+  const empty = $('empty');
+  const ordersHeading = $('ordersHeading');
+
+  function setTip(message, tone) {
+    if (!message) {
+      tip.textContent = '';
+      tip.className = '';
+      tip.hidden = true;
+      tip.style.display = 'none';
+      tip.removeAttribute('data-tone');
+      return;
+    }
+    tip.textContent = message;
+    tip.className = 'notice';
+    tip.dataset.tone = tone || 'info';
+    tip.hidden = false;
+    tip.style.display = '';
+  }
+
+  function errorText(error) {
+    const rule = '不满足业务规则，请核对条件后重试';
+    const map = {
+      ROLE: '无权限，请切换身份后重试',
+      GUARD: rule,
+      INVARIANT: rule,
+      ENSURES: rule,
+      TYPE: '输入有误，请修改后重试',
+      TARGET: '目标不可见或不存在，请刷新后重试'
+    };
+    return (error && map[error.code]) || '操作失败，请重试';
+  }
+
+  function errorTone(error) {
+    return error && error.code === 'ROLE' ? 'danger' : 'warn';
+  }
+
+  function pickupLabel(value) {
+    if (value === 'pickup') return '自提';
+    if (value === 'delivery') return '外送';
+    return value;
+  }
+
+  function statusLabel(value) {
+    if (value === 'active') return '有效';
+    if (value === 'voided') return '已作废';
+    return value;
+  }
+
+  function statusTone(value) {
+    if (value === 'active') return 'ok';
+    if (value === 'voided') return 'warn';
+    return 'info';
+  }
+
+  function yuan(value) {
+    if (value === null || value === undefined || value === '') return '—';
+    return String(value) + ' 元';
+  }
+
+  function detail(label, value) {
+    const span = document.createElement('span');
+    span.textContent = label + '：' + value;
+    return span;
+  }
+
+  function render(rows, commands) {
+    orderList.replaceChildren();
+    empty.hidden = rows.length > 0;
+    empty.style.display = rows.length > 0 ? 'none' : '';
+
+    const voidCmd = commands.find(c => c.id === 'voidOrder');
+
+    for (const r of rows) {
+      const li = document.createElement('li');
+      li.dataset.aisepEntity = 'order';
+      li.dataset.aisepId = String(r._id);
+
+      const main = document.createElement('div');
+      main.className = 'item-main';
+
+      const title = document.createElement('div');
+      title.className = 'item-title';
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = r.name;
+      title.append(nameSpan);
+      const statusSpan = document.createElement('span');
+      statusSpan.className = 'tag';
+      statusSpan.dataset.tone = statusTone(r.status);
+      statusSpan.textContent = statusLabel(r.status);
+      title.append(statusSpan);
+      main.append(title);
+
+      const details = document.createElement('div');
+      details.className = 'row';
+      details.append(
+        detail('商品原价', yuan(r.originalPrice)),
+        detail('取餐方式', pickupLabel(r.pickupMethod)),
+        detail('优惠金额', yuan(r.discount)),
+        detail('配送费', yuan(r.deliveryFee)),
+        detail('实付金额', yuan(r.paidAmount))
+      );
+      main.append(details);
+      li.append(main);
+
+      const canVoid = voidCmd && Array.isArray(voidCmd.ids) && voidCmd.ids.includes(r._id);
+      if (canVoid) {
+        const actions = document.createElement('div');
+        actions.className = 'item-actions';
+        actions.dataset.aisepCommand = 'voidOrder';
+
+        const orderIdInput = document.createElement('input');
+        orderIdInput.type = 'hidden';
+        orderIdInput.name = 'orderId';
+        orderIdInput.dataset.aisepInput = 'orderId';
+        orderIdInput.value = String(r._id);
+        actions.append(orderIdInput);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'compact';
+        btn.textContent = '作废订单';
+        btn.addEventListener('click', () => {
+          run(() => aisep.command('voidOrder', { orderId: r._id }), '订单已作废');
+        });
+        actions.append(btn);
+        li.append(actions);
+      }
+
+      orderList.append(li);
+    }
+  }
+
+  async function load() {
+    const caps = await aisep.caps();
+    const commands = caps.commands || [];
+    const queries = caps.queries || [];
+    const queryIds = new Set(queries.map(q => q.id));
+
+    const createCmd = commands.find(c => c.id === 'createOrder');
+    createSection.hidden = !createCmd;
+    createSection.style.display = createCmd ? '' : 'none';
+    createBtn.disabled = !createCmd;
+
+    if (queryIds.has('mine') && queryIds.has('all')) {
+      ordersHeading.textContent = '订单';
+    } else if (queryIds.has('mine')) {
+      ordersHeading.textContent = '我的订单';
+    } else if (queryIds.has('all')) {
+      ordersHeading.textContent = '全部订单';
+    } else {
+      ordersHeading.textContent = '订单';
+    }
+
+    const merged = new Map();
+
+    async function fetchInto(queryId) {
+      const result = await aisep.query(queryId, {});
+      for (const row of result.rows || []) {
+        const existing = merged.get(row._id);
+        merged.set(row._id, existing ? Object.assign({}, existing, row) : row);
+      }
+    }
+
+    if (queryIds.has('mine')) await fetchInto('mine');
+    if (queryIds.has('all')) await fetchInto('all');
+
+    render(Array.from(merged.values()), commands);
+  }
+
+  async function run(action, successMessage) {
+    try {
+      await action();
+      setTip(successMessage, 'ok');
+    } catch (error) {
+      setTip(errorText(error) + '。已保留输入', errorTone(error));
+      return;
+    }
+
+    try {
+      await load();
+    } catch (error) {
+      setTip('刷新数据失败，请刷新页面重试', 'warn');
+    }
+  }
+
+  createBtn.addEventListener('click', () => {
+    const priceRaw = priceInput.value.trim();
+    const originalPrice = priceRaw === '' ? null : Number(priceRaw);
+    run(async () => {
+      await aisep.command('createOrder', {
+        name: nameInput.value,
+        originalPrice,
+        pickupMethod: methodInput.value
+      });
+      nameInput.value = '';
+      priceInput.value = '';
+      methodInput.value = 'pickup';
+    }, '下单成功');
+  });
+
+  load().catch(() => {
+    setTip('加载失败，请刷新页面重试', 'danger');
+  });
+})();
+</script>
+</body>
+</html>

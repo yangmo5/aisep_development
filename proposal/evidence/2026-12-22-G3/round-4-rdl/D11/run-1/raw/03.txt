@@ -1,0 +1,155 @@
+{
+  "actors": {
+    "e1": {"roles": ["exhibitor"]},
+    "e2": {"roles": ["exhibitor"]},
+    "e3": {"roles": ["exhibitor"]},
+    "e4": {"roles": ["exhibitor"]},
+    "o1": {"roles": ["organizer"]}
+  },
+  "scenarios": [
+    {
+      "id": "amount_low",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "Alpha", "booths": 1}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "myApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "Alpha", "booths": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "e2", "command": "submit", "input": {"company": "Beta", "booths": 2}, "expect": {"id": 2}},
+        {"actor": "e2", "query": "myApplications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "Beta", "booths": 2, "amount": 6000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "amount_high",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "Gamma", "booths": 3}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "myApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "Gamma", "booths": 3, "amount": 8000, "status": "pending"}]}},
+        {"actor": "e2", "command": "submit", "input": {"company": "Delta", "booths": 4}, "expect": {"id": 2}},
+        {"actor": "e2", "query": "myApplications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "Delta", "booths": 4, "amount": 11000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "amount_max",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "Epsilon", "booths": 5}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "myApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "Epsilon", "booths": 5, "amount": 14000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "submit_validation",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "", "booths": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "e1", "query": "myApplications", "expect": {"rows": []}},
+        {"actor": "e1", "command": "submit", "input": {"company": "ValidName", "booths": 0}, "expect": {"reject": "GUARD"}},
+        {"actor": "e1", "query": "myApplications", "expect": {"rows": []}},
+        {"actor": "e1", "command": "submit", "input": {"company": "ValidName", "booths": 6}, "expect": {"reject": "GUARD"}},
+        {"actor": "e1", "query": "myApplications", "expect": {"rows": []}},
+        {"actor": "e1", "command": "submit", "input": {"booths": 1}, "expect": {"reject": "TYPE"}},
+        {"actor": "e1", "query": "myApplications", "expect": {"rows": []}},
+        {"actor": "e1", "command": "submit", "input": {"company": "ValidName"}, "expect": {"reject": "TYPE"}},
+        {"actor": "e1", "query": "myApplications", "expect": {"rows": []}},
+        {"actor": "e1", "command": "submit", "input": {"company": "ValidName", "booths": "1"}, "expect": {"reject": "TYPE"}},
+        {"actor": "e1", "query": "myApplications", "expect": {"rows": []}},
+        {"actor": "e1", "command": "submit", "input": {"company": "ValidName", "booths": 1}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "myApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ValidName", "booths": 1, "amount": 3000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "capacity_approved",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "ExhibOne", "booths": 5}, "expect": {"id": 1}},
+        {"actor": "e2", "command": "submit", "input": {"company": "ExhibTwo", "booths": 4}, "expect": {"id": 2}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ExhibOne", "booths": 5, "amount": 14000, "status": "pending"}]}},
+        {"actor": "o1", "query": "allApplications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "ExhibTwo", "booths": 4, "amount": 11000, "status": "pending"}]}},
+        {"actor": "o1", "command": "approve", "input": {"applicationId": 1}, "expect": {"id": 1}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ExhibOne", "booths": 5, "amount": 14000, "status": "approved"}]}},
+        {"actor": "o1", "query": "allApplications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "ExhibTwo", "booths": 4, "amount": 11000, "status": "pending"}]}},
+        {"actor": "e3", "command": "submit", "input": {"company": "OverByTwo", "booths": 2}, "expect": {"reject": "GUARD"}},
+        {"actor": "e3", "query": "myApplications", "expect": {"rows": []}},
+        {"actor": "e3", "command": "submit", "input": {"company": "ExactlyTen", "booths": 1}, "expect": {"id": 3}},
+        {"actor": "e3", "query": "myApplications", "id": 3, "expect": {"rows": [{"_id": 3, "company": "ExactlyTen", "booths": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "e4", "command": "submit", "input": {"company": "OverByOne", "booths": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "e4", "query": "myApplications", "expect": {"rows": []}}
+      ]
+    },
+    {
+      "id": "reject_release",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "FiveA", "booths": 5}, "expect": {"id": 1}},
+        {"actor": "e2", "command": "submit", "input": {"company": "FiveB", "booths": 5}, "expect": {"id": 2}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "FiveA", "booths": 5, "amount": 14000, "status": "pending"}]}},
+        {"actor": "o1", "query": "allApplications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "FiveB", "booths": 5, "amount": 14000, "status": "pending"}]}},
+        {"actor": "o1", "command": "reject", "input": {"applicationId": 1}, "expect": {"id": 1}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "FiveA", "booths": 5, "amount": 14000, "status": "rejected"}]}},
+        {"actor": "o1", "query": "allApplications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "FiveB", "booths": 5, "amount": 14000, "status": "pending"}]}},
+        {"actor": "e1", "query": "myApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "FiveA", "booths": 5, "amount": 14000, "status": "rejected"}]}},
+        {"actor": "e3", "command": "submit", "input": {"company": "ReusingSlot", "booths": 5}, "expect": {"id": 3}},
+        {"actor": "e3", "query": "myApplications", "id": 3, "expect": {"rows": [{"_id": 3, "company": "ReusingSlot", "booths": 5, "amount": 14000, "status": "pending"}]}},
+        {"actor": "o1", "command": "reject", "input": {"applicationId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "FiveA", "booths": 5, "amount": 14000, "status": "rejected"}]}},
+        {"actor": "o1", "command": "approve", "input": {"applicationId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "FiveA", "booths": 5, "amount": 14000, "status": "rejected"}]}}
+      ]
+    },
+    {
+      "id": "approve_locked",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "ApproveMe", "booths": 2}, "expect": {"id": 1}},
+        {"actor": "e2", "command": "submit", "input": {"company": "ControlRow", "booths": 1}, "expect": {"id": 2}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ApproveMe", "booths": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "o1", "query": "allApplications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "ControlRow", "booths": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "o1", "command": "approve", "input": {"applicationId": 1}, "expect": {"id": 1}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ApproveMe", "booths": 2, "amount": 6000, "status": "approved"}]}},
+        {"actor": "o1", "query": "allApplications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "ControlRow", "booths": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "e1", "query": "myApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ApproveMe", "booths": 2, "amount": 6000, "status": "approved"}]}},
+        {"actor": "o1", "command": "approve", "input": {"applicationId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ApproveMe", "booths": 2, "amount": 6000, "status": "approved"}]}},
+        {"actor": "o1", "command": "reject", "input": {"applicationId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ApproveMe", "booths": 2, "amount": 6000, "status": "approved"}]}}
+      ]
+    },
+    {
+      "id": "visibility_roles",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "VisibleCo", "booths": 2}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "myApplications", "expect": {"rows": [{"_id": 1, "company": "VisibleCo", "booths": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "e1", "query": "myApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "VisibleCo", "booths": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "e2", "query": "myApplications", "expect": {"rows": []}},
+        {"actor": "e2", "query": "myApplications", "id": 1, "expect": {"rows": []}},
+        {"actor": "o1", "query": "allApplications", "expect": {"rows": [{"_id": 1, "company": "VisibleCo", "booths": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "VisibleCo", "booths": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "e1", "query": "allApplications", "expect": {"reject": "ROLE"}},
+        {"actor": "o1", "query": "myApplications", "expect": {"reject": "ROLE"}},
+        {"actor": "e1", "command": "approve", "input": {"applicationId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "e1", "query": "myApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "VisibleCo", "booths": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "e1", "command": "reject", "input": {"applicationId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "e1", "query": "myApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "VisibleCo", "booths": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "o1", "command": "submit", "input": {"company": "OrganizerCo", "booths": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "o1", "query": "allApplications", "expect": {"rows": [{"_id": 1, "company": "VisibleCo", "booths": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "e2", "command": "submit", "input": {"company": "SecondCo", "booths": 1}, "expect": {"id": 2}},
+        {"actor": "e2", "query": "myApplications", "expect": {"rows": [{"_id": 2, "company": "SecondCo", "booths": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "e2", "query": "myApplications", "id": 1, "expect": {"rows": []}},
+        {"actor": "e1", "query": "myApplications", "expect": {"rows": [{"_id": 1, "company": "VisibleCo", "booths": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "e1", "query": "myApplications", "id": 2, "expect": {"rows": []}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "VisibleCo", "booths": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "o1", "query": "allApplications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "SecondCo", "booths": 1, "amount": 3000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "missing_target",
+      "sources": ["s1"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "Existing", "booths": 1}, "expect": {"id": 1}},
+        {"actor": "o1", "command": "approve", "input": {"applicationId": 999}, "expect": {"reject": "TARGET"}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "Existing", "booths": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "o1", "command": "reject", "input": {"applicationId": 999}, "expect": {"reject": "TARGET"}},
+        {"actor": "o1", "query": "allApplications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "Existing", "booths": 1, "amount": 3000, "status": "pending"}]}}
+      ]
+    }
+  ]
+}

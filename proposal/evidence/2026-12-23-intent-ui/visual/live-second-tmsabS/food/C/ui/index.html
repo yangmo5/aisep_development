@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>社区共享冰箱</title>
+<style>
+:root{
+  --primary:#2f6b4f;--accent:#b55a1f;--accent-soft:#f8e8dc;--ink:#1f2a24;
+  --surface:#fffdf8;--bg:#f3eee3;--line:#ded5c5;--muted:#6f6a5f;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}
+.app{width:100%;max-width:760px;margin:0 auto;padding:16px 16px 28px}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:14px}
+h1{margin:0;font-size:22px;line-height:1.2;font-weight:700;color:#1d3228}
+.rule{margin:0;font-size:12.5px;color:var(--muted)}
+.register{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 12px 6px;margin-bottom:16px}
+.register-area{display:flex;flex-direction:column;gap:6px}
+.field-label{font-size:13px;font-weight:600;color:#405046}
+.input-row{display:flex;align-items:center;gap:8px}
+.input-row input{flex:1;min-width:0;height:42px;padding:0 12px;border:1px solid #cfc5b5;border-radius:9px;background:#fff;color:var(--ink);font:inherit}
+.input-row input::placeholder{color:#9a9488}
+.input-row input:read-only{background:#f5f1e9}
+button.primary{height:42px;padding:0 18px;border:1px solid transparent;border-radius:9px;background:var(--primary);color:#fff;font:inherit;font-weight:650;white-space:nowrap;cursor:pointer}
+button.primary:hover:not(:disabled){background:#275a42}
+button:disabled{opacity:.58;cursor:not-allowed}
+.feedback{min-height:18px;margin:5px 2px 0;font-size:13px;line-height:1.4;color:var(--muted)}
+.feedback.error{color:#9a2f24}
+.list-section{min-width:0}
+.read-issue{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;margin-bottom:12px;border:1px solid #ecd3b8;border-radius:10px;background:#f9efe3;color:#6b4a2f;font-size:13.5px;overflow-wrap:anywhere}
+.retry-btn{height:32px;padding:0 12px;border:1px solid #d7b58f;border-radius:8px;background:#fffaf3;color:#6b4a2f;font:inherit;font-size:13px;white-space:nowrap;cursor:pointer}
+.retry-btn:hover:not(:disabled){background:#fff}
+.state{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:16px 2px;color:var(--muted);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;align-items:start}
+.card{position:relative;min-width:0;display:flex;flex-direction:column;gap:10px;padding:12px 12px 10px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 1px 2px rgba(31,42,36,.04)}
+.card:focus{outline:none}
+.card:focus-visible{outline:3px solid rgba(47,107,79,.28);outline-offset:2px}
+.card.is-claimed{background:#f8f4ec;border-color:#e6dfd2;box-shadow:none}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;min-width:0}
+.food-name{margin:0;min-width:0;font-size:17px;line-height:1.35;font-weight:650;color:#1f2a24;overflow-wrap:anywhere}
+.card.is-claimed .food-name{color:#747068;font-weight:600}
+.status{flex:none;display:inline-flex;align-items:center;padding:3px 9px;border:1px solid transparent;border-radius:999px;font-size:12px;line-height:1.3;font-weight:600;white-space:nowrap}
+.status.open{background:var(--accent-soft);color:#8f4510;border-color:#efcfb5}
+.status.claimed{background:#ebe8e0;color:#6e6a60;border-color:#ded9cd}
+.card-action{display:flex;align-items:center;gap:8px;margin-top:auto}
+.claim-btn{width:100%;height:38px;padding:0 12px;border:1px solid transparent;border-radius:9px;background:var(--accent);color:#fff;font:inherit;font-weight:650;cursor:pointer}
+.claim-btn:hover:not(:disabled){background:#9c4a17}
+.claim-btn:disabled{background:#ece8df;color:#777267;border-color:#dfd8ca;cursor:not-allowed;opacity:1}
+.card-msg{margin:0;padding:7px 9px;border:1px solid #e5ded0;border-radius:8px;background:#f3efe6;color:#5e5a51;font-size:12.5px;line-height:1.45;overflow-wrap:anywhere}
+.card-msg.error{background:#fbecea;color:#9a2f24;border-color:#f1c9c3}
+.card-msg.info{background:#f2f4ef;color:#4b5c4e;border-color:#dfe5db}
+@keyframes added{0%{box-shadow:0 0 0 3px rgba(47,107,79,.32)}100%{box-shadow:0 1px 2px rgba(31,42,36,.04)}}
+.card.just-added{animation:added 1.1s ease-out 1}
+input:focus-visible,button:focus-visible{outline:3px solid rgba(47,107,79,.28);outline-offset:2px}
+@media (max-width:520px){.food-name{font-size:16px}}
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <h1>社区共享冰箱</h1>
+    <p class="rule" data-aisep-rule>每份食品只能认领一次，认领后不再放回。</p>
+  </header>
+
+  <section id="registerSection" class="register" aria-label="登记食品" hidden>
+    <div class="register-area" data-aisep-command="registerFood">
+      <label class="field-label" for="foodName">食品名称</label>
+      <div class="input-row">
+        <input id="foodName" name="name" type="text" data-aisep-input="name" autocomplete="on" placeholder="例如：全麦面包">
+        <button id="registerBtn" class="primary" type="button">登记食品</button>
+      </div>
+    </div>
+    <p id="registerMsg" class="feedback" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="list-section" aria-label="食品列表">
+    <div id="readIssue" class="read-issue" role="status" aria-live="polite" hidden></div>
+    <div id="listState" class="state" role="status" aria-live="polite"></div>
+    <div id="foodList" class="grid"></div>
+  </section>
+</main>
+
+<script>
+(function(){
+  'use strict';
+
+  var els = {
+    registerSection: document.getElementById('registerSection'),
+    foodName: document.getElementById('foodName'),
+    registerBtn: document.getElementById('registerBtn'),
+    registerMsg: document.getElementById('registerMsg'),
+    readIssue: document.getElementById('readIssue'),
+    listState: document.getElementById('listState'),
+    foodList: document.getElementById('foodList')
+  };
+
+  var state = {
+    caps: {commands: [], queries: []},
+    foods: [],
+    loading: true,
+    loadError: '',
+    readIssue: false,
+    retrying: false,
+    busyReg: false,
+    busyClaim: new Set(),
+    regMsg: {text: '', tone: ''},
+    cardMsgs: new Map(),
+    highlight: null,
+    focusAfterRender: null
+  };
+
+  function findCommand(id){
+    var list = state.caps.commands || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === id) return list[i];
+    }
+    return null;
+  }
+  function isUsable(cmd){
+    if (!cmd) return false;
+    if (cmd.unavailable === true || cmd.available === false || cmd.status === 'unavailable') return false;
+    return true;
+  }
+  function hasQuery(id){
+    var list = state.caps.queries || [];
+    return list.some(function(q){ return q && q.id === id; });
+  }
+  function errorCode(err){
+    return err && err.code ? String(err.code).toUpperCase() : '';
+  }
+  function includesId(cmd, id){
+    if (!cmd || !Array.isArray(cmd.ids)) return false;
+    return cmd.ids.some(function(x){ return x === id || String(x) === String(id); });
+  }
+
+  async function refresh(afterWrite){
+    try {
+      var c = await aisep.caps();
+      state.caps = {
+        commands: c && Array.isArray(c.commands) ? c.commands : [],
+        queries: c && Array.isArray(c.queries) ? c.queries : []
+      };
+    } catch (e) {
+      state.loading = false;
+      if (afterWrite) state.readIssue = true;
+      else state.loadError = '无法读取当前可用操作，请重试。';
+      return false;
+    }
+
+    if (!hasQuery('listFoods')) {
+      state.foods = [];
+      state.loadError = '';
+      state.readIssue = false;
+      state.loading = false;
+      return true;
+    }
+
+    try {
+      var res = await aisep.query('listFoods', {});
+      var rows = res && Array.isArray(res.rows) ? res.rows : [];
+      var map = new Map();
+      rows.forEach(function(r){
+        if (!r || r._id === undefined || r._id === null) return;
+        map.set(r._id, {
+          _id: r._id,
+          name: r.name === undefined || r.name === null ? '' : String(r.name),
+          claimed: r.claimed === true
+        });
+      });
+      state.foods = Array.from(map.values());
+      state.loadError = '';
+      state.readIssue = false;
+      state.loading = false;
+      return true;
+    } catch (e) {
+      state.loading = false;
+      if (afterWrite) state.readIssue = true;
+      else state.loadError = '食品列表暂时无法读取，请重试。';
+      return false;
+    }
+  }
+
+  function makeRetryBtn(){
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'retry-btn';
+    b.textContent = '重试读取';
+    b.disabled = state.retrying;
+    b.addEventListener('click', retryRead);
+    return b;
+  }
+
+  async function retryRead(){
+    if (state.retrying) return;
+    state.retrying = true;
+    render();
+    await refresh(true);
+    state.retrying = false;
+    render();
+  }
+
+  function setCardMsg(id, text, tone){
+    state.cardMsgs.set(id, {text: text, tone: tone});
+  }
+
+  function buildCard(row){
+    var claimCmd = findCommand('claimFood');
+    var claimUsable = isUsable(claimCmd);
+
+    var card = document.createElement('article');
+    card.className = 'card' + (row.claimed ? ' is-claimed' : '') + (state.highlight === row._id ? ' just-added' : '');
+    card.tabIndex = -1;
+    card.setAttribute('data-aisep-entity', 'Food');
+    card.setAttribute('data-aisep-id', String(row._id));
+
+    var head = document.createElement('div');
+    head.className = 'card-head';
+
+    var name = document.createElement('h2');
+    name.className = 'food-name';
+    name.setAttribute('data-aisep-field', 'name');
+    name.textContent = row.name;
+
+    var status = document.createElement('span');
+    status.className = 'status ' + (row.claimed ? 'claimed' : 'open');
+    status.setAttribute('data-aisep-field', 'claimed');
+    status.textContent = row.claimed ? '已被认领' : '未被认领';
+
+    head.appendChild(name);
+    head.appendChild(status);
+    card.appendChild(head);
+
+    if (claimUsable) {
+      var action = document.createElement('div');
+      action.className = 'card-action';
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'claim-btn';
+      if (state.busyClaim.has(row._id)) {
+        btn.disabled = true;
+        btn.textContent = '认领中…';
+      } else if (row.claimed) {
+        btn.disabled = true;
+        btn.textContent = '已被认领';
+      } else if (includesId(claimCmd, row._id)) {
+        btn.textContent = '认领';
+        btn.addEventListener('click', function(){ doClaim(row._id); });
+      } else {
+        btn.disabled = true;
+        btn.textContent = '认领';
+      }
+      action.appendChild(btn);
+      card.appendChild(action);
+    }
+
+    var msg = state.cardMsgs.get(row._id);
+    if (msg) {
+      var p = document.createElement('p');
+      p.className = 'card-msg' + (msg.tone ? ' ' + msg.tone : '');
+      p.textContent = msg.text;
+      card.appendChild(p);
+    }
+    return card;
+  }
+
+  function render(){
+    var regUsable = isUsable(findCommand('registerFood'));
+    els.registerSection.hidden = !regUsable;
+    els.registerBtn.disabled = state.busyReg || !regUsable;
+    els.foodName.readOnly = !regUsable;
+    els.registerMsg.textContent = state.regMsg.text;
+    els.registerMsg.className = 'feedback' + (state.regMsg.tone ? ' ' + state.regMsg.tone : '');
+
+    if (state.readIssue) {
+      els.readIssue.hidden = false;
+      els.readIssue.textContent = '';
+      var s = document.createElement('span');
+      s.textContent = '食品列表尚未更新，请重试读取。';
+      els.readIssue.appendChild(s);
+      els.readIssue.appendChild(makeRetryBtn());
+    } else {
+      els.readIssue.hidden = true;
+    }
+
+    els.listState.textContent = '';
+    if (state.loading) {
+      els.listState.hidden = false;
+      els.listState.textContent = '正在读取食品列表…';
+    } else if (state.loadError) {
+      els.listState.hidden = false;
+      var sp = document.createElement('span');
+      sp.textContent = state.loadError;
+      els.listState.appendChild(sp);
+      els.listState.appendChild(makeRetryBtn());
+    } else if (!state.foods.length) {
+      els.listState.hidden = false;
+      els.listState.textContent = regUsable ? '还没有食品，登记第一份吧。' : '当前没有可查看的食品。';
+    } else {
+      els.listState.hidden = true;
+    }
+
+    els.foodList.textContent = '';
+    state.foods.forEach(function(row){
+      els.foodList.appendChild(buildCard(row));
+    });
+
+    if (state.focusAfterRender) {
+      var fid = state.focusAfterRender.id;
+      state.focusAfterRender = null;
+      var cards = els.foodList.querySelectorAll('[data-aisep-entity="Food"]');
+      for (var i = 0; i < cards.length; i++) {
+        if (cards[i].getAttribute('data-aisep-id') === String(fid)) {
+          var b = cards[i].querySelector('.claim-btn:not(:disabled)');
+          if (b) b.focus(); else cards[i].focus();
+          break;
+        }
+      }
+    }
+  }
+
+  async function doClaim(rowId){
+    if (state.busyClaim.has(rowId)) return;
+    var cmd = findCommand('claimFood');
+    if (!isUsable(cmd) || !includesId(cmd, rowId)) return;
+
+    state.busyClaim.add(rowId);
+    state.cardMsgs.delete(rowId);
+    render();
+
+    var ok = false;
+    try {
+      await aisep.command('claimFood', {id: rowId});
+      ok = true;
+      state.highlight = rowId;
+    } catch (err) {
+      var code = errorCode(err);
+      if (code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') {
+        setCardMsg(rowId, '这份食品已被认领。', 'info');
+        await refresh(true);
+      } else if (code === 'ROLE') {
+        setCardMsg(rowId, '当前身份无法认领，请刷新后重试。', 'error');
+      } else if (code === 'TYPE') {
+        setCardMsg(rowId, '数据有误，请刷新后重试。', 'error');
+      } else if (code === 'TARGET') {
+        setCardMsg(rowId, '这份食品已不存在，请重试读取列表。', 'error');
+      } else {
+        setCardMsg(rowId, '认领未成功，请稍后重试。', 'error');
+      }
+    }
+    if (ok) {
+      await refresh(true);
+      if (!state.readIssue) state.cardMsgs.delete(rowId);
+    }
+    state.busyClaim.delete(rowId);
+    state.focusAfterRender = {id: rowId};
+    render();
+    if (state.highlight === rowId) {
+      setTimeout(function(){
+        if (state.highlight === rowId) state.highlight = null;
+      }, 1400);
+    }
+  }
+
+  async function doRegister(){
+    if (state.busyReg) return;
+    var cmd = findCommand('registerFood');
+    if (!isUsable(cmd)) return;
+    var name = els.foodName.value.trim();
+    if (!name) {
+      state.regMsg = {text: '请填写食品名称。', tone: 'error'};
+      render();
+      els.foodName.focus();
+      return;
+    }
+    var before = new Set(state.foods.map(function(f){ return String(f._id); }));
+    state.busyReg = true;
+    state.regMsg = {text: '', tone: ''};
+    render();
+
+    var ok = false;
+    try {
+      await aisep.command('registerFood', {name: name});
+      ok = true;
+      if (els.foodName.value.trim() === name) els.foodName.value = '';
+    } catch (err) {
+      var code = errorCode(err);
+      if (code === 'ROLE') state.regMsg = {text: '当前身份无法登记食品。', tone: 'error'};
+      else if (code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') state.regMsg = {text: '食品名称不符合要求，请检查后重试。', tone: 'error'};
+      else if (code === 'TYPE') state.regMsg = {text: '输入有误，请检查食品名称。', tone: 'error'};
+      else if (code === 'TARGET') state.regMsg = {text: '登记失败：目标不可见。', tone: 'error'};
+      else state.regMsg = {text: '登记未成功，请稍后重试。', tone: 'error'};
+    }
+    if (ok) {
+      await refresh(true);
+      var added = state.foods.filter(function(f){ return !before.has(String(f._id)); });
+      if (added.length) state.highlight = added[added.length - 1]._id;
+    }
+    state.busyReg = false;
+    render();
+    if (state.highlight !== null) {
+      var hid = state.highlight;
+      setTimeout(function(){ if (state.highlight === hid) state.highlight = null; }, 1400);
+    }
+    els.foodName.focus();
+  }
+
+  els.registerBtn.addEventListener('click', doRegister);
+  els.foodName.addEventListener('keydown', function(e){
+    if (e.key === 'Enter') { e.preventDefault(); doRegister(); }
+  });
+
+  (async function init(){
+    state.loading = true;
+    render();
+    await refresh(false);
+    render();
+  })();
+})();
+</script>
+</body>
+</html>

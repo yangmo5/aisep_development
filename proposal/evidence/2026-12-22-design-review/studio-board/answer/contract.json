@@ -1,0 +1,406 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "member"
+  ],
+  "entities": [
+    {
+      "id": "Message",
+      "fields": [
+        {
+          "id": "text",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "author",
+          "type": "actor",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "post_message",
+      "sources": [
+        "s_text",
+        "s_post"
+      ],
+      "roles": [
+        "member"
+      ],
+      "input": [
+        {
+          "id": "text",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "guard": [
+        "gt",
+        [
+          "len",
+          [
+            "input",
+            "text"
+          ]
+        ],
+        0
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "Message",
+          "set": {
+            "text": [
+              "input",
+              "text"
+            ],
+            "author": [
+              "actor.id"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "Message.text",
+        "Message.author"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "author"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "text"
+          ],
+          [
+            "input",
+            "text"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "delete_message",
+      "sources": [
+        "s_text",
+        "s_post"
+      ],
+      "roles": [
+        "member"
+      ],
+      "target": {
+        "entity": "Message",
+        "by": "messageId"
+      },
+      "input": [
+        {
+          "id": "messageId",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "guard": [
+        "eq",
+        [
+          "row",
+          "author"
+        ],
+        [
+          "actor.id"
+        ]
+      ],
+      "effects": [
+        {
+          "op": "delete",
+          "entity": "Message"
+        }
+      ],
+      "modifies": [
+        "Message.text",
+        "Message.author"
+      ],
+      "ensures": []
+    }
+  ],
+  "queries": [
+    {
+      "id": "list_messages",
+      "sources": [
+        "s_text",
+        "s_see"
+      ],
+      "roles": [
+        "member"
+      ],
+      "entity": "Message",
+      "where": true,
+      "fields": [
+        "_id",
+        "text",
+        "author"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "message_author_is_creator",
+      "sources": [
+        "s_post"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "Message",
+          [
+            "ne",
+            [
+              "row",
+              "author"
+            ],
+            [
+              "row",
+              "_createdBy"
+            ]
+          ]
+        ]
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "first_post_from_empty",
+      "sources": [
+        "s_text",
+        "s_post",
+        "s_see"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "post_message",
+          "input": {
+            "text": "周末有人一起去看展吗？"
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_messages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "text": "周末有人一起去看展吗？",
+                "author": "alice"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reject_empty_text",
+      "sources": [
+        "s_text",
+        "s_post"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "post_message",
+          "input": {
+            "text": ""
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "post_message"
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_messages",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "delete_only_own_message",
+      "sources": [
+        "s_text",
+        "s_post",
+        "s_see"
+      ],
+      "initial": {
+        "Message": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2024-05-01T09:00:00Z",
+            "_createdBy": "alice",
+            "text": "周末有人一起去看展吗？",
+            "author": "alice"
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2024-05-01T09:05:00Z",
+            "_createdBy": "bob",
+            "text": "好啊，几点集合？",
+            "author": "bob"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "bob",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "delete_message",
+          "input": {
+            "messageId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "delete_message"
+          }
+        },
+        {
+          "actor": {
+            "id": "bob",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_messages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "text": "周末有人一起去看展吗？",
+                "author": "alice"
+              },
+              {
+                "_id": 2,
+                "text": "好啊，几点集合？",
+                "author": "bob"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "delete_message",
+          "input": {
+            "messageId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "list_messages",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "text": "好啊，几点集合？",
+                "author": "bob"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "alice",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "delete_message",
+          "input": {
+            "messageId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "delete_message"
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": [],
+  "sources": [
+    {
+      "id": "s_text",
+      "text": "我想做一个轻量的留言板软件。"
+    },
+    {
+      "id": "s_see",
+      "text": "只有被加入这面墙的成员能看。"
+    },
+    {
+      "id": "s_post",
+      "text": "成员都能发文字留言，只有作者能删自己的留言，不能删别人的。"
+    }
+  ]
+}

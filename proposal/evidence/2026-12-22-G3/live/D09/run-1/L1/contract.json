@@ -1,0 +1,770 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "employee",
+    "canteenAdmin"
+  ],
+  "sources": [
+    {
+      "id": "request",
+      "text": "做个园区晚餐预订登记：角色有员工和食堂管理员。员工预订晚餐时填写套餐名称和份数（整数，1 到 2 份，套餐名称不能为空），初始状态为已预订。规则是：只有在截止时间 2027-04-10T10:00:00Z 之前（含该时刻）员工才能提交预订或取消自己的已预订记录（取消后状态变为已取消，已取消的不能重复取消）；一旦当前时间超过 2027-04-10T10:00:00Z，既不能新提交预订也不能取消已有预订。每位员工同时最多只能有 1 条状态为已预订的记录（截止时间前取消后可重新预订）。员工只能查看和操作自己的订餐单，食堂管理员能查看所有人的订餐单但不能代订或代取消。"
+    },
+    {
+      "id": "change1",
+      "text": "今天加班人多，把下单和取消的截止时间延长到 2027-04-10T11:30:00Z（含该时刻），每人同时最多保留 1 条已预订的限制不变，已有记录保持原状态。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "dinnerOrder",
+      "fields": [
+        {
+          "id": "mealName",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "portions",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "reserved",
+            "cancelled"
+          ],
+          "required": true,
+          "default": "reserved"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "reserve",
+      "sources": [
+        "request",
+        "change1"
+      ],
+      "roles": [
+        "employee"
+      ],
+      "input": [
+        {
+          "id": "mealName",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "portions",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 2
+        }
+      ],
+      "guard": [
+        "and",
+        [
+          "lte",
+          [
+            "now"
+          ],
+          "2027-04-10T11:30:00Z"
+        ],
+        [
+          "gt",
+          [
+            "len",
+            [
+              "input",
+              "mealName"
+            ]
+          ],
+          0
+        ],
+        [
+          "eq",
+          [
+            "count",
+            "dinnerOrder",
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "row",
+                  "_createdBy"
+                ],
+                [
+                  "actor.id"
+                ]
+              ],
+              [
+                "eq",
+                [
+                  "row",
+                  "status"
+                ],
+                "reserved"
+              ]
+            ]
+          ],
+          0
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "dinnerOrder",
+          "set": {
+            "mealName": [
+              "input",
+              "mealName"
+            ],
+            "portions": [
+              "input",
+              "portions"
+            ],
+            "status": "reserved"
+          }
+        }
+      ],
+      "modifies": [
+        "dinnerOrder.mealName",
+        "dinnerOrder.portions",
+        "dinnerOrder.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "reserved"
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "cancel",
+      "sources": [
+        "request",
+        "change1"
+      ],
+      "roles": [
+        "employee"
+      ],
+      "input": [
+        {
+          "id": "orderId",
+          "type": "ref(dinnerOrder)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "dinnerOrder",
+        "by": "orderId"
+      },
+      "guard": [
+        "and",
+        [
+          "lte",
+          [
+            "now"
+          ],
+          "2027-04-10T11:30:00Z"
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "reserved"
+        ]
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "dinnerOrder",
+          "set": {
+            "status": "cancelled"
+          }
+        }
+      ],
+      "modifies": [
+        "dinnerOrder.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "cancelled"
+        ]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "orders",
+      "sources": [
+        "request"
+      ],
+      "roles": [
+        "employee",
+        "canteenAdmin"
+      ],
+      "entity": "dinnerOrder",
+      "where": [
+        "or",
+        [
+          "actor.hasRole",
+          "canteenAdmin"
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ],
+      "fields": [
+        "_id",
+        "mealName",
+        "portions",
+        "status",
+        "_createdBy"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "validOrderContent",
+      "sources": [
+        "request"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "dinnerOrder",
+          [
+            "or",
+            [
+              "lte",
+              [
+                "len",
+                [
+                  "row",
+                  "mealName"
+                ]
+              ],
+              0
+            ],
+            [
+              "lt",
+              [
+                "row",
+                "portions"
+              ],
+              1
+            ],
+            [
+              "gt",
+              [
+                "row",
+                "portions"
+              ],
+              2
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "oneReservedPerEmployee",
+      "sources": [
+        "request"
+      ],
+      "check": [
+        "not",
+        [
+          "exists",
+          "dinnerOrder",
+          [
+            "gt",
+            [
+              "count",
+              "dinnerOrder",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "_createdBy"
+                  ],
+                  [
+                    "row",
+                    "_createdBy",
+                    1
+                  ]
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "reserved"
+                ]
+              ]
+            ],
+            1
+          ]
+        ]
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "reserveView",
+      "sources": [
+        "request"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "红烧肉套餐",
+            "portions": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "红烧肉套餐",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "canteenAdmin"
+            ]
+          },
+          "query": "orders",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "红烧肉套餐",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancelAndRebook",
+      "sources": [
+        "request"
+      ],
+      "initial": {
+        "dinnerOrder": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2027-04-01T09:00:00Z",
+            "_createdBy": "e1",
+            "mealName": "鱼香肉丝套餐",
+            "portions": 2,
+            "status": "reserved"
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2027-04-01T09:10:00Z",
+            "_createdBy": "e2",
+            "mealName": "宫保鸡丁套餐",
+            "portions": 1,
+            "status": "reserved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancel",
+          "input": {
+            "orderId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "鱼香肉丝套餐",
+                "portions": 2,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancel",
+          "input": {
+            "orderId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "cancel"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "番茄牛腩套餐",
+            "portions": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "鱼香肉丝套餐",
+                "portions": 2,
+                "status": "cancelled",
+                "_createdBy": "e1"
+              },
+              {
+                "_id": 3,
+                "mealName": "番茄牛腩套餐",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "mealName": "宫保鸡丁套餐",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e2"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "permissionsAndDuplicate",
+      "sources": [
+        "request"
+      ],
+      "initial": {
+        "dinnerOrder": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2027-04-01T09:00:00Z",
+            "_createdBy": "e1",
+            "mealName": "鱼香肉丝套餐",
+            "portions": 2,
+            "status": "reserved"
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2027-04-01T09:10:00Z",
+            "_createdBy": "e2",
+            "mealName": "宫保鸡丁套餐",
+            "portions": 1,
+            "status": "reserved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "canteenAdmin"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "红烧肉套餐",
+            "portions": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "reserve"
+          }
+        },
+        {
+          "actor": {
+            "id": "admin1",
+            "roles": [
+              "canteenAdmin"
+            ]
+          },
+          "command": "cancel",
+          "input": {
+            "orderId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "cancel"
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "cancel",
+          "input": {
+            "orderId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "cancel"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "番茄牛腩套餐",
+            "portions": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "reserve"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "mealName": "鱼香肉丝套餐",
+                "portions": 2,
+                "status": "reserved",
+                "_createdBy": "e1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "orders",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "mealName": "宫保鸡丁套餐",
+                "portions": 1,
+                "status": "reserved",
+                "_createdBy": "e2"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "inputChecks",
+      "sources": [
+        "request"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "",
+            "portions": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "reserve"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "reserve",
+          "input": {
+            "mealName": "红烧肉套餐",
+            "portions": 3
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "reserve"
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

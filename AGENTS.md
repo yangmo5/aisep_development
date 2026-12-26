@@ -2,7 +2,7 @@
 
 ## 先看什么
 
-以[论文](paper/AISEP.pdf)为完整研究依据。涉及方向、实现或实验时，先读 [proposal/](proposal/) 根目录唯一的 `YYYY-MM-DD-aisep-proposal-vNN.md`，再按任务核对代码、原始需求和实验回执。当前开发顺序、代码入口和逐项验收见[内核与留言板阶梯方案](proposal/plans/2026-12-21-kernel-and-board-ladder.md)。新代码在 `code/kernel/`，另有 [code/kernel/AGENTS.md](code/kernel/AGENTS.md)。[2026-12-18 开发技术方案](proposal/plans/2026-12-18-aisep-v2-development.md)保留为历史参考。提案说明判断，运行结果说明现状。发现矛盾时写清证据和影响。无需每轮重读全部历史材料。
+以[论文](paper/AISEP.pdf)为完整研究依据。涉及方向、实现或实验时，先读 [proposal/](proposal/) 根目录唯一的 `YYYY-MM-DD-aisep-proposal-vNN.md`（现行 [v09](proposal/2026-12-26-aisep-proposal-v09.md)），再按需查阅其下三份互相对照的专题规范：[产品与交互](proposal/docs/01-product-ux.md)、[架构与自主路由](proposal/docs/02-architecture-and-routing.md)、[案例与验收](proposal/docs/03-cases-and-acceptance.md) 以及[周会原始纪要](proposal/meeting/AISEP周会-元宝笔记.txt)。新代码在 `code/kernel/`，另有 [code/kernel/AGENTS.md](code/kernel/AGENTS.md)。提案说明判断，运行结果说明现状。发现矛盾时写清证据和影响。无需每轮重读全部历史材料。
 
 ## 与项目负责人协作
 
@@ -16,14 +16,14 @@
 
 ## 产品主动性与判断依据
 
-- [需求理解与生成界面联合方案](proposal/plans/2026-12-23-intent-ui.md)固定团队共识。模型像专业产品经理一样主动理解真实目标、参与人、对象、第一笔操作、常识和边界，允许丰富构想。首版只落实原话、用户实答和充分推导。专业建议与未决分歧单列。重大分歧应有可核实的去向，按实际业务后果评价，不能用追问数量替代质量判断。
+- [产品与交互规范](proposal/docs/01-product-ux.md)与[架构与自主路由规范](proposal/docs/02-architecture-and-routing.md)固定团队共识。模型像专业产品经理一样主动理解真实目标、参与人、对象、第一笔操作、常识和边界，允许丰富构想。首版只落实原话、用户实答和充分推导。专业建议与未决分歧单列。重大分歧应有可核实的去向，按实际业务后果评价，不能用追问数量替代质量判断。
 - 先检查模型实际收到的原话、提示、模板、知识筛选、输出、解析和传递。用对照确定信息在哪一步丢失，禁止针对单个需求追加行业分支。区分领域知识、工程检查、可为首项背书的依据、界面实践。可提醒问题的实践无须能决定答案。
 - 用户版维持现有工作台。生成的软件按自己的业务设计首屏焦点、频繁操作和即时反馈。对照真实右栏和独立窗口，保留过程、拒绝、结果与角色差异。开发者版在已有轮次按需呈现事实、推导、问题去向、参考依据、实答、规则和检查，缺失内容不补造。仅展示可核实的业务结论，不展示模型内部推理。
 
 ## 产品范围与交互
 
 - AISEP Studio 当前只做电脑浏览器 Web 端。正式生成的软件当前只考虑在电脑上部署和使用。单表导出的离线 HTML 是原型副本。不要为手机、平板或其他客户端增加分支、截图和模型任务。
-- 进入项目后默认三栏。左侧管理项目，中间自然对话，右侧默认只显示试用原型。原话和实际问答留在历史。最新回复下方只保留一份当前项目理解，按角色、动作、条件和结果组织，突出本轮变化，细节就地展开。项目理解只解释业务，技术要求保留在原话和工程依据中。按[业务版本设计](proposal/plans/2026-12-18-business-versions-and-rdl.md)迭代，当前版默认展开，历史版折叠在对应回复下，只读对比不改变右侧原型。预览、试填、换语言及纯样式修改不升业务版。纯问答不改业务规则，不在每一轮复述范围和验收清单。首轮和后续反馈共用中栏一张临时问题卡，必要时每轮零到四题，逐题回改、一次提交。
+- 进入项目后默认三栏。左侧管理项目（保留新建项目、项目列表与归档、单行底部用户/开发者切换与设置入口，其余配置及已归档项目收进设置弹窗），中间自然对话，右侧默认只显示试用原型。原话和实际问答留在历史。最新回复下方保留一条默认折叠的当前版本理解胶囊，点开按层展示本轮真实变化、角色能力速览、模块化关系图（Graph）及二级折叠细则；历史版同样折叠在对应回复下，只读对比不改变右侧原型。预览、试填、换语言及纯样式修改不升业务版。纯问答不改业务规则，不在每一轮复述范围和验收清单。首轮和后续反馈共用中栏一张临时问题卡，必要时每轮零到四题，逐题回改、一次提交。`grill-me / plan / boost` 由协调者根据任务复杂度与项目状态自主触发，不向用户暴露手动模式按钮。
 - 项目理解与原型必须来自同一份当前工作版和试用状态。预览、采用、放弃、刷新、切项目与换语言时分别核对。不能只更新文字，也要用用户原话独立检验两边是否遗漏条件。表单、影响预览和采用放在右侧业务对象旁。从左下角切换开发者版，按需看规则、DSL、知识、运行和交付。右上角根据阶段显示生成应用、查看生成进度、部署应用或打开应用。技术日志按需展开。
 - 先让用户用交互原型和内置数据流跑通主要业务，再根据确认的规格生成正式应用。复用 AISEP-RDL 工作版、原生试用服务和独立的试用数据，支持录入、计算、状态变化和拒绝路径。试用记录不自动迁入正式应用。选择单件要绑定稳定标识，显式批量操作另行说明。可撤销的默认筛选与查询权限分开验证。模型设计的临时视图只读已授权的试用结果，不能单独保存另一份业务数据。
 - 试用身份和「选择元素」在原型主界面可达。只有公开业务才提供游客。切换试用身份保持项目理解和工作区布局，试用记录、业务草稿和引用按身份隔离。选择只添加引用，不执行动作。关联记录按业务键定位，目标失效时支持重新选择。
@@ -38,7 +38,7 @@
 - 从 [启动说明](code/README.md)开始。[根目录脚本](start-aisep.ps1)和 `code/` 的 `npm start` 默认共用 [React Studio](code/studio-prototype/local/start.mjs)、[Studio 配置](code/studio-config.mjs)和[同源 Kernel 服务](code/studio-prototype/local/kernel-service.mjs)。首次安装分别在 `code/` 与 `code/studio-prototype/` 运行 `npm ci`。配置项见 [code/.env.example](code/.env.example)。在 `code/` 运行 `npm run config` 核对生效值。不要打印、提交或覆盖本机 `.env`、密钥和私有数据。
 - 工作台从 [App.jsx](code/studio-prototype/src/App.jsx) 进入 [KernelWorkspace.jsx](code/studio-prototype/src/KernelWorkspace.jsx)，请求经 [Studio HTTP 服务](code/agent-v1/server/index.mjs)、[试用服务](code/agent-v1/server/core/kernel-trial.mjs) 到[生成管线](code/kernel/gen/pipeline.mjs)。优先核对[首轮理解](code/kernel/gen/product-review.mjs)、[路由与变更](code/kernel/gen/route-turn.mjs)、[页面指令](code/kernel/gen/prompts.mjs)和[随页布局](code/kernel/gen/visual-foundation.mjs)。普通试用、历史回看与已采用版的本地导出均须独立于新的生成请求。
 - 界面按[设计约定](code/docs/ui/DESIGN.md)和[任务验收](code/docs/ui/acceptance.md)检查。用鼠标和键盘走真实任务，参考桌面窗口 1440×900、1280×800。只改文案或配置时按影响范围验证。
-- React 新项目直接使用 Kernel。传统项目用 `-Legacy` 或 `npm run start:legacy`，入口为 [studio.mjs](code/studio.mjs) 和 [原界面](code/agent-v1/ui/studio/)。`AISEP_STUDIO_TRIAL_BACKEND` 指定传统入口新建项目的后端。旧的[统一理解](code/agent-v1/server/core/unified-intake.mjs)、[需求工作流](code/agent-v1/server/requirements/space/agents/workflow/)、[原型提示](code/agent-v1/prompts/v2/)和[工程任务包](code/agent-v1/server/harness/task-package.mjs)按实际入口排查。`legacy` 与 `rdl-v2` 只修缺陷。
+- React Studio 全部项目直接使用 Kernel；历史传统入口、旧 MVP 与冗余 `agent-v1` 模块已清理，瘦身前完整快照保留在标签 `pre-slim-20261225`。
 
 ## 验证与成本
 

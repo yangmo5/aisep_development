@@ -1,0 +1,204 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["user"],
+    "sources": [
+      {
+        "id": "request",
+        "text": "帮我做个个人健身训练日记：每位用户只记录和查看自己的训练记录，看不到也不能操作别人的记录。每次登记训练动作和消耗千卡（正整数，至少 10 千卡，训练动作不能为空），登记后状态为正常；本人可以把自己的正常记录标为已撤销（已撤销的不能重复撤销），已撤销的记录不再出现在列表和千卡合计中。"
+      }
+    ],
+    "entities": [
+      {
+        "id": "record",
+        "fields": [
+          {"id": "action", "type": "text", "required": true},
+          {"id": "kcal", "type": "integer", "required": true, "min": 10},
+          {"id": "status", "type": "enum", "values": ["normal", "revoked"], "default": "normal", "required": true}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "createRecord",
+        "sources": ["request"],
+        "roles": ["user"],
+        "input": [
+          {"id": "action", "type": "text", "required": true},
+          {"id": "kcal", "type": "integer", "required": true}
+        ],
+        "guard": ["and", ["gt", ["len", ["input", "action"]], 0], ["gte", ["input", "kcal"], 10]],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "record",
+            "set": {
+              "action": ["input", "action"],
+              "kcal": ["input", "kcal"],
+              "status": "normal"
+            }
+          }
+        ],
+        "modifies": ["record.action", "record.kcal", "record.status"],
+        "ensures": [
+          ["eq", ["row", "status"], "normal"],
+          ["eq", ["row", "_createdBy"], ["actor.id"]]
+        ]
+      },
+      {
+        "id": "revokeRecord",
+        "sources": ["request"],
+        "roles": ["user"],
+        "input": [{"id": "recordId", "type": "ref(record)", "required": true}],
+        "target": {"entity": "record", "by": "recordId"},
+        "guard": ["eq", ["row", "status"], "normal"],
+        "effects": [
+          {"op": "update", "entity": "record", "set": {"status": "revoked"}}
+        ],
+        "modifies": ["record.status"],
+        "ensures": [["eq", ["row", "status"], "revoked"]]
+      }
+    ],
+    "queries": [
+      {
+        "id": "myActiveRecords",
+        "sources": ["request"],
+        "roles": ["user"],
+        "entity": "record",
+        "where": ["and", ["eq", ["row", "_createdBy"], ["actor.id"]], ["eq", ["row", "status"], "normal"]],
+        "fields": ["_id", "action", "kcal", "status"],
+        "order": [{"field": "_id", "direction": "asc"}]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "recordConstraints",
+        "sources": ["request"],
+        "check": ["not", ["exists", "record", ["or", ["lt", ["row", "kcal"], 10], ["eq", ["len", ["row", "action"]], 0]]]]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "lifecycle",
+        "sources": ["request"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createRecord",
+            "input": {"action": "跑步", "kcal": 300},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "query": "myActiveRecords",
+            "expect": {"status": "ok", "rows": []}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["user"]},
+            "command": "revokeRecord",
+            "input": {"recordId": 1},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "revokeRecord"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "myActiveRecords",
+            "expect": {"status": "ok", "rows": [{"_id": 1, "action": "跑步", "kcal": 300, "status": "normal"}]}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "revokeRecord",
+            "input": {"recordId": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "revokeRecord",
+            "input": {"recordId": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "revokeRecord"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "myActiveRecords",
+            "expect": {"status": "ok", "rows": []}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createRecord",
+            "input": {"action": "游泳", "kcal": 500},
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "myActiveRecords",
+            "expect": {"status": "ok", "rows": [{"_id": 2, "action": "游泳", "kcal": 500, "status": "normal"}]}
+          }
+        ]
+      },
+      {
+        "id": "validation",
+        "sources": ["request"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createRecord",
+            "input": {"action": "", "kcal": 20},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "createRecord"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createRecord",
+            "input": {"action": "跑步", "kcal": 9},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "createRecord"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createRecord",
+            "input": {"action": "跑步", "kcal": "很多"},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "createRecord"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "command": "createRecord",
+            "input": {"action": "拉伸", "kcal": 10},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["user"]},
+            "query": "myActiveRecords",
+            "expect": {"status": "ok", "rows": [{"_id": 1, "action": "拉伸", "kcal": 10, "status": "normal"}]}
+          }
+        ]
+      }
+    ],
+    "gaps": []
+  },
+  "labels": {
+    "roles": {
+      "user": "用户"
+    },
+    "entities": {
+      "record": "训练记录"
+    },
+    "commands": {
+      "createRecord": "登记训练",
+      "revokeRecord": "撤销记录"
+    },
+    "queries": {
+      "myActiveRecords": "我的正常记录"
+    },
+    "fields": {
+      "record.action": "训练动作",
+      "record.kcal": "消耗千卡",
+      "record.status": "状态"
+    },
+    "inputs": {
+      "createRecord.action": "训练动作",
+      "createRecord.kcal": "消耗千卡",
+      "revokeRecord.recordId": "记录"
+    },
+    "values": {
+      "record.status.normal": "正常",
+      "record.status.revoked": "已撤销"
+    }
+  }
+}

@@ -1,0 +1,539 @@
+{
+  "version": "rdl-k/1",
+  "roles": ["keeper", "employee"],
+  "sources": [
+    {
+      "id": "ask",
+      "text": "给办公室做个耗材库存和申领登记工具，别让人领超了。"
+    },
+    {
+      "id": "spec",
+      "text": "角色有库管员和员工。包含两类记录：库管员登记入库批次，填写耗材名称和入库盒数（正整数，名称不能为空）；员工提交申领单，填写耗材名称和申领盒数（正整数，每次最多 10 盒），初始状态为已申领。只有已登记过入库的耗材才能申领，且同一耗材所有状态为已申领的盒数总和不能超过该耗材所有入库批次的盒数总和，超过则拒绝。员工可以把自己已申领的申领单退回（状态变为已退回，盒数立即释放，不能重复退回）。所有员工和库管员都能看到全部入库批次；员工只能看到自己的申领单，库管员能看到所有人的申领单。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "batch",
+      "fields": [
+        {"id": "name", "type": "text", "required": true},
+        {"id": "boxes", "type": "integer", "required": true}
+      ]
+    },
+    {
+      "id": "request",
+      "fields": [
+        {"id": "name", "type": "text", "required": true},
+        {"id": "boxes", "type": "integer", "required": true},
+        {
+          "id": "status",
+          "type": "enum",
+          "values": ["requested", "returned"],
+          "required": true,
+          "default": "requested"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "registerInbound",
+      "sources": ["spec"],
+      "roles": ["keeper"],
+      "input": [
+        {"id": "name", "type": "text", "required": true},
+        {"id": "boxes", "type": "integer", "required": true}
+      ],
+      "guard": [
+        "and",
+        ["gt", ["len", ["input", "name"]], 0],
+        ["gt", ["input", "boxes"], 0]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "batch",
+          "set": {
+            "name": ["input", "name"],
+            "boxes": ["input", "boxes"]
+          }
+        }
+      ],
+      "modifies": ["batch.name", "batch.boxes"],
+      "ensures": [
+        ["eq", ["row", "name"], ["input", "name"]],
+        ["eq", ["row", "boxes"], ["input", "boxes"]]
+      ]
+    },
+    {
+      "id": "submitRequest",
+      "sources": ["spec"],
+      "roles": ["employee"],
+      "input": [
+        {"id": "name", "type": "text", "required": true},
+        {"id": "boxes", "type": "integer", "required": true}
+      ],
+      "guard": [
+        "and",
+        ["gt", ["len", ["input", "name"]], 0],
+        [
+          "and",
+          ["gt", ["input", "boxes"], 0],
+          [
+            "and",
+            ["lte", ["input", "boxes"], 10],
+            [
+              "and",
+              ["exists", "batch", ["eq", ["row", "name"], ["input", "name"]]],
+              [
+                "lte",
+                [
+                  "add",
+                  [
+                    "sum",
+                    "request",
+                    "boxes",
+                    [
+                      "and",
+                      ["eq", ["row", "name"], ["input", "name"]],
+                      ["eq", ["row", "status"], "requested"]
+                    ]
+                  ],
+                  ["input", "boxes"]
+                ],
+                [
+                  "sum",
+                  "batch",
+                  "boxes",
+                  ["eq", ["row", "name"], ["input", "name"]]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "request",
+          "set": {
+            "name": ["input", "name"],
+            "boxes": ["input", "boxes"],
+            "status": "requested"
+          }
+        }
+      ],
+      "modifies": ["request.name", "request.boxes", "request.status"],
+      "ensures": [
+        ["eq", ["row", "name"], ["input", "name"]],
+        ["eq", ["row", "boxes"], ["input", "boxes"]],
+        ["eq", ["row", "status"], "requested"]
+      ]
+    },
+    {
+      "id": "returnRequest",
+      "sources": ["spec"],
+      "roles": ["employee"],
+      "input": [
+        {"id": "requestId", "type": "ref(request)", "required": true}
+      ],
+      "target": {"entity": "request", "by": "requestId"},
+      "guard": [
+        "and",
+        ["eq", ["row", "status"], "requested"],
+        ["eq", ["row", "_createdBy"], ["actor.id"]]
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "request",
+          "set": {"status": "returned"}
+        }
+      ],
+      "modifies": ["request.status"],
+      "ensures": [
+        ["eq", ["row", "status"], "returned"]
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "batches",
+      "sources": ["spec"],
+      "roles": ["keeper", "employee"],
+      "entity": "batch",
+      "where": ["eq", 1, 1],
+      "fields": ["_id", "name", "boxes"],
+      "order": [{"field": "_id", "direction": "asc"}]
+    },
+    {
+      "id": "requests",
+      "sources": ["spec"],
+      "roles": ["keeper", "employee"],
+      "entity": "request",
+      "where": [
+        "or",
+        ["actor.hasRole", "keeper"],
+        ["eq", ["row", "_createdBy"], ["actor.id"]]
+      ],
+      "fields": ["_id", "name", "boxes", "status"],
+      "order": [{"field": "_id", "direction": "asc"}]
+    }
+  ],
+  "invariants": [],
+  "scenarios": [
+    {
+      "id": "inboundAndSubmitLimits",
+      "sources": ["ask", "spec"],
+      "steps": [
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "registerInbound",
+          "input": {"name": "打印纸", "boxes": 15},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitRequest",
+          "input": {"name": "打印纸", "boxes": 10},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitRequest",
+          "input": {"name": "打印纸", "boxes": 6},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitRequest"
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitRequest",
+          "input": {"name": "签字笔", "boxes": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitRequest"
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitRequest",
+          "input": {"name": "打印纸", "boxes": 11},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitRequest"
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitRequest",
+          "input": {"name": "打印纸", "boxes": 0},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitRequest"
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitRequest",
+          "input": {"name": "", "boxes": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitRequest"
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitRequest",
+          "input": {"name": "打印纸", "boxes": 5},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitRequest",
+          "input": {"name": "打印纸", "boxes": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitRequest"
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitRequest",
+          "input": {"name": "打印纸", "boxes": "10"},
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitRequest"
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "requests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "打印纸", "boxes": 10, "status": "requested"},
+              {"_id": 2, "name": "打印纸", "boxes": 5, "status": "requested"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rolesAndVisibility",
+      "sources": ["spec"],
+      "initial": {
+        "batch": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00Z",
+            "_createdBy": "keeper1",
+            "name": "笔",
+            "boxes": 10
+          }
+        ],
+        "request": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-02T00:00:00Z",
+            "_createdBy": "e1",
+            "name": "笔",
+            "boxes": 4,
+            "status": "requested"
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-03T00:00:00Z",
+            "_createdBy": "e2",
+            "name": "笔",
+            "boxes": 3,
+            "status": "returned"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "submitRequest",
+          "input": {"name": "笔", "boxes": 1},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitRequest"
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "registerInbound",
+          "input": {"name": "笔", "boxes": 5},
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "registerInbound"
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "requests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "笔", "boxes": 4, "status": "requested"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "query": "requests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 2, "name": "笔", "boxes": 3, "status": "returned"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "query": "requests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "笔", "boxes": 4, "status": "requested"},
+              {"_id": 2, "name": "笔", "boxes": 3, "status": "returned"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "query": "requests",
+          "id": 1,
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "command": "returnRequest",
+          "input": {"requestId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "returnRequest"
+          }
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "query": "batches",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "笔", "boxes": 10}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "returnReleasesStock",
+      "sources": ["spec"],
+      "steps": [
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "registerInbound",
+          "input": {"name": "文件夹", "boxes": 8},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "submitRequest",
+          "input": {"name": "文件夹", "boxes": 5},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "command": "submitRequest",
+          "input": {"name": "文件夹", "boxes": 4},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitRequest"
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "returnRequest",
+          "input": {"requestId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "requests",
+          "id": 1,
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "文件夹", "boxes": 5, "status": "returned"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "returnRequest",
+          "input": {"requestId": 1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "returnRequest"
+          }
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "command": "submitRequest",
+          "input": {"name": "文件夹", "boxes": 8},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "query": "requests",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 2, "name": "文件夹", "boxes": 8, "status": "requested"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "inboundValidation",
+      "sources": ["spec"],
+      "steps": [
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "registerInbound",
+          "input": {"name": "", "boxes": 3},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "registerInbound"
+          }
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "registerInbound",
+          "input": {"name": "订书钉", "boxes": 0},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "registerInbound"
+          }
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "registerInbound",
+          "input": {"name": "订书钉", "boxes": -1},
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "registerInbound"
+          }
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "registerInbound",
+          "input": {"name": "订书钉", "boxes": "3"},
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "registerInbound"
+          }
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "registerInbound",
+          "input": {"name": "订书钉", "boxes": 3},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "batches",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "name": "订书钉", "boxes": 3}
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

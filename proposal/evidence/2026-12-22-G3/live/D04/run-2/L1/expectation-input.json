@@ -1,0 +1,134 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮我们门店做个调休申请登记，提交之后得有人批一下。"
+    },
+    {
+      "id": "s2",
+      "text": "调休申请由谁发起、由谁审批？"
+    },
+    {
+      "id": "s3",
+      "text": "申请记录在什么条件下对谁可见？"
+    },
+    {
+      "id": "s4",
+      "text": "角色分为店员和店长。店员提交调休申请，填写调休说明和调休天数（整数天，1 到 3 天，调休说明不能为空），初始状态为待审核；店长不能提交调休申请。待审核和已驳回的调休单只有申请人本人和店长能看到；一旦店长审核通过（状态变为已通过），全店所有店员和店长都能看到这条已通过的调休单以便协调排班。店长可对待审核申请执行通过或驳回（状态变为已驳回），处理后不能再审。"
+    },
+    {
+      "id": "s5",
+      "text": "为了保护隐私，已通过的调休单也不向其他店员公开了，改成所有状态的调休单都只有申请人本人和店长可见；已有记录的状态保持不变。"
+    }
+  ],
+  "roles": [
+    "clerk",
+    "manager"
+  ],
+  "entities": [
+    {
+      "id": "leaveRequest",
+      "fields": [
+        {
+          "id": "note",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "days",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "pending",
+            "approved",
+            "rejected"
+          ],
+          "required": true,
+          "default": "pending"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "submitLeave",
+      "roles": [
+        "clerk"
+      ],
+      "input": [
+        {
+          "id": "note",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "days",
+          "type": "integer",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "approveLeave",
+      "roles": [
+        "manager"
+      ],
+      "input": [
+        {
+          "id": "requestId",
+          "type": "ref(leaveRequest)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "leaveRequest",
+        "by": "requestId"
+      }
+    },
+    {
+      "id": "rejectLeave",
+      "roles": [
+        "manager"
+      ],
+      "input": [
+        {
+          "id": "requestId",
+          "type": "ref(leaveRequest)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "leaveRequest",
+        "by": "requestId"
+      }
+    }
+  ],
+  "queries": [
+    {
+      "id": "visibleLeaves",
+      "roles": [
+        "clerk",
+        "manager"
+      ],
+      "entity": "leaveRequest",
+      "input": [
+        {
+          "id": "requestId",
+          "type": "integer",
+          "required": false
+        }
+      ],
+      "fields": [
+        "_id",
+        "note",
+        "days",
+        "status",
+        "_createdBy"
+      ]
+    }
+  ]
+}

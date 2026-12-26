@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>社区共享冰箱</title>
+<style>
+:root{
+  --primary:#2f6b4f;
+  --accent:#b55a1f;
+  --accent-soft:#f8e8dc;
+  --ink:#1f2a24;
+  --surface:#fffdf8;
+  --bg:#f3eee3;
+  --line:#ded5c5;
+  --muted:#6f6a5f;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg);
+  color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:15px;
+  line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+}
+[hidden]{display:none!important}
+.app{
+  width:100%;
+  max-width:760px;
+  margin:0 auto;
+  padding:16px 16px 28px;
+}
+.top{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:6px 14px;
+  margin-bottom:14px;
+}
+h1{
+  margin:0;
+  font-size:22px;
+  line-height:1.2;
+  font-weight:700;
+  letter-spacing:.01em;
+  color:#1d3228;
+}
+.rule{
+  margin:0;
+  font-size:12.5px;
+  color:var(--muted);
+}
+.register{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:12px 12px 6px;
+  margin-bottom:16px;
+  box-shadow:0 1px 0 rgba(31,42,36,.03);
+}
+.register-area{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.field-label{
+  font-size:13px;
+  font-weight:600;
+  color:#405046;
+}
+.input-row{
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.input-row input{
+  flex:1;
+  min-width:0;
+  height:42px;
+  padding:0 12px;
+  border:1px solid #cfc5b5;
+  border-radius:9px;
+  background:#fff;
+  color:var(--ink);
+  font:inherit;
+}
+.input-row input::placeholder{color:#9a9488}
+.input-row input:read-only{background:#f5f1e9}
+button.primary{
+  height:42px;
+  padding:0 18px;
+  border:1px solid transparent;
+  border-radius:9px;
+  background:var(--primary);
+  color:#fff;
+  font:inherit;
+  font-weight:650;
+  white-space:nowrap;
+  cursor:pointer;
+  transition:background .15s;
+}
+button.primary:hover:not(:disabled){background:#275a42}
+button:disabled{opacity:.58;cursor:not-allowed}
+.feedback{
+  min-height:18px;
+  margin:5px 2px 0;
+  font-size:13px;
+  line-height:1.4;
+  color:var(--muted);
+}
+.feedback.error{color:#9a2f24}
+.feedback.info{color:#4b5c4e}
+.list-section{
+  min-width:0;
+}
+.list-section:focus{outline:none}
+.list-section:focus-visible{
+  outline:3px solid rgba(47,107,79,.2);
+  outline-offset:4px;
+  border-radius:10px;
+}
+.read-issue{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+  padding:10px 12px;
+  margin-bottom:12px;
+  border:1px solid #ecd3b8;
+  border-radius:10px;
+  background:#f9efe3;
+  color:#6b4a2f;
+  font-size:13.5px;
+  overflow-wrap:anywhere;
+}
+.retry-btn{
+  height:32px;
+  padding:0 12px;
+  border:1px solid #d7b58f;
+  border-radius:8px;
+  background:#fffaf3;
+  color:#6b4a2f;
+  font:inherit;
+  font-size:13px;
+  white-space:nowrap;
+  cursor:pointer;
+}
+.retry-btn:hover:not(:disabled){background:#fff}
+.state{
+  padding:18px 4px;
+  color:var(--muted);
+  font-size:14px;
+}
+.grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(220px,1fr));
+  gap:12px;
+  align-items:start;
+}
+.card{
+  position:relative;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  padding:12px 12px 10px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--surface);
+  box-shadow:0 1px 2px rgba(31,42,36,.04);
+  transition:background .18s,border-color .18s,box-shadow .18s;
+}
+.card:focus{outline:none}
+.card:focus-visible{
+  outline:3px solid rgba(47,107,79,.28);
+  outline-offset:2px;
+}
+.card.is-claimed{
+  background:#f8f4ec;
+  border-color:#e6dfd2;
+  box-shadow:none;
+}
+.card-head{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:10px;
+  min-width:0;
+}
+.food-name{
+  margin:0;
+  min-width:0;
+  font-size:17px;
+  line-height:1.35;
+  font-weight:650;
+  color:#1f2a24;
+  overflow-wrap:anywhere;
+}
+.card.is-claimed .food-name{
+  color:#747068;
+  font-weight:600;
+}
+.status{
+  flex:none;
+  display:inline-flex;
+  align-items:center;
+  padding:3px 9px;
+  border:1px solid transparent;
+  border-radius:999px;
+  font-size:12px;
+  line-height:1.3;
+  font-weight:600;
+  white-space:nowrap;
+}
+.status.open{
+  background:var(--accent-soft);
+  color:#8f4510;
+  border-color:#efcfb5;
+}
+.status.claimed{
+  background:#ebe8e0;
+  color:#6e6a60;
+  border-color:#ded9cd;
+}
+.card-action{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin-top:auto;
+}
+.claim-btn{
+  width:100%;
+  height:38px;
+  padding:0 12px;
+  border:1px solid transparent;
+  border-radius:9px;
+  background:var(--accent);
+  color:#fff;
+  font:inherit;
+  font-weight:650;
+  cursor:pointer;
+  transition:background .15s,transform .05s;
+}
+.claim-btn:hover:not(:disabled){background:#9c4a17}
+.claim-btn:active:not(:disabled){transform:translateY(1px)}
+.claim-btn:disabled,
+.claim-btn.locked{
+  background:#ece8df;
+  color:#777267;
+  border-color:#dfd8ca;
+  cursor:not-allowed;
+  opacity:1;
+}
+.card-msg{
+  margin:0;
+  padding:7px 9px;
+  border:1px solid #e5ded0;
+  border-radius:8px;
+  background:#f3efe6;
+  color:#5e5a51;
+  font-size:12.5px;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
+.card-msg.error{
+  background:#fbecea;
+  color:#9a2f24;
+  border-color:#f1c9c3;
+}
+.card-msg.info{
+  background:#f2f4ef;
+  color:#4b5c4e;
+  border-color:#dfe5db;
+}
+@keyframes added{
+  0%{box-shadow:0 0 0 3px rgba(47,107,79,.32)}
+  100%{box-shadow:0 1px 2px rgba(31,42,36,.04)}
+}
+.card.just-added{animation:added 1.1s ease-out 1}
+input:focus-visible,
+button:focus-visible{
+  outline:3px solid rgba(47,107,79,.28);
+  outline-offset:2px;
+}
+.claim-btn:focus-visible{
+  outline-color:rgba(181,90,31,.34);
+}
+@media (max-width:520px){
+  .register{padding:12px 12px 6px}
+  .food-name{font-size:16px}
+}
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <h1>社区共享冰箱</h1>
+    <p class="rule" data-aisep-rule>每份食品只能认领一次；认领后不可撤回或放回。</p>
+  </header>
+
+  <section id="registerSection" class="register" aria-label="登记食品" hidden>
+    <div id="registerArea" class="register-area" data-aisep-command="registerFood">
+      <label class="field-label" for="foodName">食品名称</label>
+      <div class="input-row">
+        <input id="foodName" name="name" type="text" data-aisep-input="name" autocomplete="on" placeholder="例如：全麦面包">
+        <button id="registerBtn" class="primary" type="button">登记食品</button>
+      </div>
+    </div>
+    <p id="registerMsg" class="feedback" role="status" aria-live="polite"></p>
+  </section>
+
+  <section id="listSection" class="list-section" aria-label="食品列表" tabindex="-1">
+    <div id="readIssue" class="read-issue" role="status" aria-live="polite" hidden></div>
+    <div id="listState" class="state" role="status" aria-live="polite">正在读取食品列表…</div>
+    <div id="foodList" class="grid"></div>
+  </section>
+</main>
+
+<script>
+(function(){
+  'use strict';
+
+  var els = {
+    registerSection: document.getElementById('registerSection'),
+    registerArea: document.getElementById('registerArea'),
+    foodName: document.getElementById('foodName'),
+    registerBtn: document.getElementById('registerBtn'),
+    registerMsg: document.getElementById('registerMsg'),
+    listSection: document.getElementById('listSection'),
+    readIssue: document.getElementById('readIssue'),
+    listState: document.getElementById('listState'),
+    foodList: document.getElementById('foodList')
+  };
+
+  var state = {
+    caps: {commands: [], queries: []},
+    capsReady: false,
+    foods: [],
+    loading: true,
+    loadError: '',
+    readIssue: '',
+    readAfterWrite: false,
+    retrying: false,
+    busyRegister: false,
+    busyClaimIds: new Set(),
+    confirmedClaimed: new Set(),
+    regMsg: {text: '', tone: ''},
+    cardMsgs: new Map(),
+    highlightId: null,
+    focusAfterRender: null
+  };
+
+  function findCommand(id){
+    if (!state.caps || !Array.isArray(state.caps.commands)) return null;
+    for (var i = 0; i < state.caps.commands.length; i++) {
+      var cmd = state.caps.commands[i];
+      if (cmd && cmd.id === id) return cmd;
+    }
+    return null;
+  }
+
+  function isUsable(cmd){
+    if (!cmd) return false;
+    if (cmd.unavailable === true) return false;
+    if (cmd.available === false) return false;
+    if (cmd.status === 'unavailable') return false;
+    return true;
+  }
+
+  function canListFoods(){
+    if (!state.caps || !Array.isArray(state.caps.queries)) return false;
+    return state.caps.queries.some(function(q){ return q && q.id === 'listFoods'; });
+  }
+
+  function errorCode(err){
+    return err && err.code ? String(err.code).toUpperCase() : '';
+  }
+
+  async function fetchCaps(){
+    var c = await aisep.caps();
+    state.caps = {
+      commands: c && Array.isArray(c.commands) ? c.commands : [],
+      queries: c && Array.isArray(c.queries) ? c.queries : []
+    };
+  }
+
+  async function loadFoods(){
+    var res = await aisep.query('listFoods', {});
+    var rows = res && Array.isArray(res.rows) ? res.rows : [];
+    var map = new Map();
+
+    rows.forEach(function(r){
+      if (!r || r._id === undefined || r._id === null) return;
+      var prev = map.get(r._id) || {};
+      var hasName = r.name !== undefined && r.name !== null;
+      var hasClaimed = r.claimed !== undefined && r.claimed !== null;
+      var merged = {
+        _id: r._id,
+        name: hasName ? String(r.name) : (prev.name !== undefined ? prev.name : ''),
+        claimed: hasClaimed ? r.claimed === true : prev.claimed === true
+      };
+      map.set(r._id, merged);
+    });
+
+    state.foods = Array.from(map.values());
+    state.confirmedClaimed.clear();
+  }
+
+  async function runCommand(id, input){
+    var res = await aisep.command(id, input);
+    if (res && res.ok === false) {
+      var e = new Error('command rejected');
+      e.code = res.code || (res.error && res.error.code) || '';
+      throw e;
+    }
+    return res;
+  }
+
+  async function loadAll(options){
+    var opts = options || {};
+    var afterWrite = opts.afterWrite === true;
+    var initial = !state.capsReady;
+
+    try {
+      await fetchCaps();
+      state.capsReady = true;
+    } catch (e) {
+      state.loading = false;
+      if (initial) {
+        state.loadError = '无法读取当前可用操作，请重试。';
+      } else {
+        state.readAfterWrite = afterWrite;
+        state.readIssue = afterWrite ? '列表尚未更新，请重试读取。' : '食品列表暂时无法读取，请重试。';
+      }
+      return false;
+    }
+
+    state.loadError = '';
+
+    if (!canListFoods()) {
+      state.foods = [];
+      state.confirmedClaimed.clear();
+      state.readIssue = '';
+      state.readAfterWrite = false;
+      state.loading = false;
+      return true;
+    }
+
+    try {
+      await loadFoods();
+      state.readIssue = '';
+      state.readAfterWrite = false;
+      state.loading = false;
+      return true;
+    } catch (e) {
+      state.loading = false;
+      state

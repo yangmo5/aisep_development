@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>家庭储物箱物品清单</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">家庭储物箱物品清单</h1></header>
+<main class="stack">
+  <section class="stack-sm" aria-label="登记物品">
+    <label for="name">物品名称</label>
+    <input id="name" name="name" type="text">
+    <label for="box">箱号</label>
+    <input id="box" name="box" type="text">
+    <label for="quantity">件数</label>
+    <div class="row">
+      <input id="quantity" name="quantity" type="number" min="1" step="1">
+      <button type="button" class="primary" id="add">登记物品</button>
+    </div>
+  </section>
+  <p role="status" id="tip"></p>
+  <h2>物品记录</h2>
+  <ul class="list" id="list"></ul>
+  <p class="empty" id="empty" hidden>暂无物品记录</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const nameInput=$('name'),boxInput=$('box'),qtyInput=$('quantity'),tip=$('tip'),list=$('list'),empty=$('empty'),addBtn=$('add');
+function reasonText(code){
+  const rule='不满足业务规则，请核对条件';
+  const map={ROLE:'无权限，请切换身份后重试',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新后重试'};
+  return map[code]||'操作失败，请重试';
+}
+function showError(e){
+  tip.textContent=reasonText(e&&e.code)+'。已保留输入';
+}
+async function run(action){
+  try{
+    await action();
+    tip.textContent='已完成';
+  }catch(e){
+    showError(e);
+    return;
+  }
+  try{
+    await load();
+  }catch(e){
+    tip.textContent=reasonText(e&&e.code)+'。请刷新后重试';
+  }
+}
+function statusText(status){
+  return status==='taken'?'已取走':'存放中';
+}
+function render(rows,takeCmd,canQuery){
+  list.replaceChildren();
+  empty.hidden=rows.length>0;
+  if(rows.length===0){
+    empty.textContent=canQuery?'暂无物品记录':'暂无可查看的物品记录';
+  }
+  for(const row of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='item';
+    li.dataset.aisepId=String(row._id);
+
+    const main=document.createElement('div');
+    main.className='item-main';
+    const title=document.createElement('div');
+    title.className='item-title';
+    title.textContent=row.name;
+    const meta=document.createElement('div');
+    meta.textContent='箱号：'+row.box+' · 件数：'+row.quantity;
+    const tag=document.createElement('span');
+    tag.className='tag';
+    tag.textContent=statusText(row.status);
+    main.append(title,meta,tag);
+
+    const actions=document.createElement('div');
+    actions.className='item-actions';
+    if(takeCmd&&takeCmd.ids&&takeCmd.ids.includes(row._id)){
+      const btn=document.createElement('button');
+      btn.type='button';
+      btn.className='compact';
+      btn.textContent='标为已取走';
+      btn.addEventListener('click',()=>run(()=>aisep.command('markTaken',{itemId:row._id})));
+      actions.append(btn);
+    }
+    li.append(main,actions);
+    list.append(li);
+  }
+}
+async function load(){
+  const caps=await aisep.caps();
+  const commands=caps.commands||[],queries=caps.queries||[];
+  addBtn.disabled=!commands.some(c=>c.id==='addItem');
+  const takeCmd=commands.find(c=>c.id==='markTaken');
+  const canQuery=queries.some(q=>q.id==='items');
+  let rows=[];
+  if(canQuery){
+    const result=await aisep.query('items',{});
+    rows=result.rows||[];
+  }
+  render(rows,takeCmd,canQuery);
+}
+addBtn.addEventListener('click',()=>run(async()=>{
+  await aisep.command('addItem',{
+    name:nameInput.value,
+    box:boxInput.value,
+    quantity:Number(qtyInput.value)
+  });
+  nameInput.value='';
+  boxInput.value='';
+  qtyInput.value='';
+}));
+load().catch(e=>{tip.textContent=reasonText(e&&e.code)+'。请刷新后重试';});
+</script>
+</body>
+</html>

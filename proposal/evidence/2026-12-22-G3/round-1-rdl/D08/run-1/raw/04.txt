@@ -1,0 +1,75 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>咖啡馆积分台账</title></head>
+<body>
+<header class="app"><h1 class="brand">咖啡馆积分台账</h1></header>
+<main class="stack">
+<section class="stack-sm">
+<h2>登记消费</h2>
+<div class="row">
+<div class="stack-sm"><label for="drinkName">饮品名称</label><input id="drinkName" name="drinkName"></div>
+<div class="stack-sm"><label for="amount">消费金额（元）</label><input id="amount" name="amount" inputmode="numeric"></div>
+<button type="button" class="primary" id="subConsume">登记消费</button>
+</div>
+</section>
+<section class="stack-sm">
+<h2>提交兑换</h2>
+<div class="row">
+<div class="stack-sm"><label for="giftName">礼品名称</label><input id="giftName" name="giftName"></div>
+<div class="stack-sm"><label for="pointsCost">消耗积分</label><input id="pointsCost" name="pointsCost" inputmode="numeric"></div>
+<button type="button" class="primary" id="subRedeem">提交兑换</button>
+</div>
+</section>
+<p role="status" id="tip"></p>
+<h2>台账记录</h2>
+<ul class="list" id="list"></ul>
+<p class="empty" id="empty" hidden>暂无记录</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),tip=$('tip'),list=$('list');
+async function run(action){
+ try{await action();}catch(e){
+  const rule='不满足业务规则，请核对条件后重试';
+  const reason={ROLE:'当前身份无此操作权限，请切换身份后重试',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改后重试',TARGET:'目标不可见或不存在，请刷新后重试'};
+  tip.textContent=(reason[e.code]||'操作失败，请重试')+'。已保留原输入';
+  return;
+ }
+ tip.textContent='已完成';
+ await load();
+}
+$('subConsume').addEventListener('click',()=>run(async()=>{
+ await aisep.command('submitConsumption',{drinkName:$('drinkName').value,amount:$('amount').value});
+ $('drinkName').value='';$('amount').value='';
+}));
+$('subRedeem').addEventListener('click',()=>run(async()=>{
+ await aisep.command('submitRedemption',{giftName:$('giftName').value,pointsCost:$('pointsCost').value});
+ $('giftName').value='';$('pointsCost').value='';
+}));
+function addRow(entity,id,title,meta){
+ const li=document.createElement('li');
+ li.dataset.aisepEntity=entity;li.dataset.aisepId=String(id);
+ const main=document.createElement('div');main.className='item-main';
+ const t=document.createElement('span');t.className='item-title';t.textContent=title;
+ const m=document.createElement('span');m.className='item-main';m.textContent=meta;
+ main.append(t);main.append(m);li.append(main);list.append(li);
+}
+async function load(){
+ const caps=await aisep.caps();
+ const cmds=caps.commands||[],qs=caps.queries||[];
+ const has=id=>cmds.some(c=>c.id===id);
+ const canQ=id=>qs.some(q=>q.id===id);
+ $('subConsume').hidden=!has('submitConsumption');
+ $('subRedeem').hidden=!has('submitRedemption');
+ let rows=[];
+ try{
+  if(canQ('consumptionLedger'))rows=rows.concat((await aisep.query('consumptionLedger',{})).rows.map(r=>({e:'consumption',r})));
+  if(canQ('redemptionLedger'))rows=rows.concat((await aisep.query('redemptionLedger',{})).rows.map(r=>({e:'redemption',r})));
+ }catch(e){tip.textContent='加载失败，请刷新页面重试';return;}
+ list.replaceChildren();
+ for(const {e,r} of rows){
+  if(e==='consumption')addRow('consumption',r._id,r.drinkName,'消费金额 '+r.amount+' 元 · 获得 '+r.points+' 积分 · 会员 '+r._createdBy);
+  else addRow('redemption',r._id,r.giftName,'消耗 '+r.pointsCost+' 积分 · 会员 '+r._createdBy);
+ }
+ $('empty').hidden=rows.length>0;
+}
+load();
+</script>
+</body></html>

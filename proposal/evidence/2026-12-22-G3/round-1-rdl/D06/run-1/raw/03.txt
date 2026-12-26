@@ -1,0 +1,535 @@
+{
+  "scenarios": [
+    {
+      "id": "batchVisibilityBothRoles",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "recordBatch",
+          "input": {"itemName": "Paper", "boxes": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "batches",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 1}]
+          }
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "query": "batches",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 1}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "batchRoleAndInputBoundaries",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "recordBatch",
+          "input": {"itemName": "Paper", "boxes": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "recordBatch"}
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "query": "batches",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "recordBatch",
+          "input": {"itemName": "Paper", "boxes": 0},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "recordBatch"}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "batches",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "recordBatch",
+          "input": {"itemName": "", "boxes": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "recordBatch"}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "batches",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "claimVisibilityAndQueryRoles",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "recordBatch",
+          "input": {"itemName": "Paper", "boxes": 10},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 10},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 10, "status": "claimed"}]
+          }
+        },
+        {
+          "actor": {"id": "empB", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "query": "allClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 10, "status": "claimed", "_createdBy": "empA"}]
+          }
+        },
+        {
+          "actor": {"id": "empB", "roles": ["employee"]},
+          "query": "allClaims",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "allClaims"}
+        },
+        {
+          "actor": {"id": "empB", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "myClaims"}
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "query": "allClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 10, "status": "claimed", "_createdBy": "empA"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "claimInputBounds",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 11},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitClaim"}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 0},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submitClaim"}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "keeperCannotClaimAndUnregisteredItemRejected",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submitClaim"}
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "query": "allClaims",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "recordBatch",
+          "input": {"itemName": "Pen", "boxes": 5},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitClaim"}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "capacityAcrossEmployeesAndExactLimit",
+      "sources": ["s1", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "recordBatch",
+          "input": {"itemName": "Paper", "boxes": 3},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empB", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 2},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitClaim"}
+        },
+        {
+          "actor": {"id": "empB", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "empB", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 1},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "empB", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 2, "itemName": "Paper", "boxes": 1, "status": "claimed"}]
+          }
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 2, "status": "claimed"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "capacitySumsAllBatches",
+      "sources": ["s1", "s4"],
+      "steps": [
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "recordBatch",
+          "input": {"itemName": "Paper", "boxes": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "recordBatch",
+          "input": {"itemName": "Paper", "boxes": 3},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 5},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submitClaim"}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 5, "status": "claimed"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "capacityIndependentPerItem",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "recordBatch",
+          "input": {"itemName": "Paper", "boxes": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "recordBatch",
+          "input": {"itemName": "Pen", "boxes": 1},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Pen", "boxes": 1},
+          "expect": {"status": "ok", "id": 2}
+        }
+      ]
+    },
+    {
+      "id": "returnReleasesCapacityAndRetainsRecord",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "recordBatch",
+          "input": {"itemName": "Paper", "boxes": 5},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 5},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 5, "status": "claimed"}]
+          }
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "returnClaim",
+          "input": {"claimId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 5, "status": "returned"}]
+          }
+        },
+        {
+          "actor": {"id": "empB", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "query": "allClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 5, "status": "returned", "_createdBy": "empA"}]
+          }
+        },
+        {
+          "actor": {"id": "empB", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 5},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 5, "status": "returned"}]
+          }
+        },
+        {
+          "actor": {"id": "empB", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 2, "itemName": "Paper", "boxes": 5, "status": "claimed"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cannotReturnTwice",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "recordBatch",
+          "input": {"itemName": "Paper", "boxes": 5},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "returnClaim",
+          "input": {"claimId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "returnClaim",
+          "input": {"claimId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "returnClaim"}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 2, "status": "returned"}]
+          }
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "query": "allClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 2, "status": "returned", "_createdBy": "empA"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "otherEmployeeAndKeeperCannotReturn",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "recordBatch",
+          "input": {"itemName": "Paper", "boxes": 5},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "submitClaim",
+          "input": {"itemName": "Paper", "boxes": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "empB", "roles": ["employee"]},
+          "command": "returnClaim",
+          "input": {"claimId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "returnClaim"}
+        },
+        {
+          "actor": {"id": "empB", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 2, "status": "claimed"}]
+          }
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "command": "returnClaim",
+          "input": {"claimId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "returnClaim"}
+        },
+        {
+          "actor": {"id": "keeper1", "roles": ["keeper"]},
+          "query": "allClaims",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [{"_id": 1, "itemName": "Paper", "boxes": 2, "status": "claimed", "_createdBy": "empA"}]
+          }
+        }
+      ]
+    },
+    {
+      "id": "returnMissingTarget",
+      "sources": ["s4"],
+      "steps": [
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "command": "returnClaim",
+          "input": {"claimId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "returnClaim"}
+        },
+        {
+          "actor": {"id": "empA", "roles": ["employee"]},
+          "query": "myClaims",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    }
+  ]
+}

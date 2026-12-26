@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh">
+<head><meta charset="utf-8"><title>家庭储物箱物品清单</title></head>
+<body>
+<header class="app"><h1 class="brand">家庭储物箱物品清单</h1></header>
+<main class="stack">
+  <section class="stack-sm" data-aisep-command="addItem">
+    <div class="row">
+      <div class="stack-sm">
+        <label for="name">物品名称</label>
+        <input id="name" name="name" data-aisep-input="name">
+      </div>
+      <div class="stack-sm">
+        <label for="box">箱号</label>
+        <input id="box" name="box" data-aisep-input="box">
+      </div>
+      <div class="stack-sm">
+        <label for="quantity">件数</label>
+        <input id="quantity" name="quantity" data-aisep-input="quantity" inputmode="numeric">
+      </div>
+      <button type="button" class="primary" id="addBtn">登记物品</button>
+    </div>
+  </section>
+  <p role="status" id="tip"></p>
+  <h2>物品清单</h2>
+  <ul class="list" id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const tip=$('tip'),list=$('list'),addBtn=$('addBtn');
+const nameEl=$('name'),boxEl=$('box'),qtyEl=$('quantity');
+
+function reason(e){
+  const rule='不满足业务规则，请核对内容';
+  const map={ROLE:'无权限，请切换为家庭成员后重试',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'};
+  return map[e.code]||'操作失败，请重试';
+}
+
+async function run(action){
+  try{
+    await action();
+    tip.textContent='已完成';
+  }catch(e){
+    tip.textContent=reason(e)+'。已保留输入';
+    await load();
+    return;
+  }
+  await load();
+}
+
+addBtn.addEventListener('click',()=>run(async()=>{
+  const raw=qtyEl.value.trim();
+  const quantity=/^-?\d+$/.test(raw)?Number(raw):qtyEl.value;
+  await aisep.command('addItem',{name:nameEl.value,box:boxEl.value,quantity:quantity});
+  nameEl.value='';
+  boxEl.value='';
+  qtyEl.value='';
+}));
+
+async function load(){
+  const caps=await aisep.caps();
+  const cmds=caps.commands||[];
+  const addCmd=cmds.find(c=>c.id==='addItem');
+  addBtn.hidden=!addCmd;
+  addBtn.disabled=!addCmd;
+  const mk=cmds.find(c=>c.id==='markTaken');
+  const ids=new Set(mk&&Array.isArray(mk.ids)?mk.ids:[]);
+
+  list.replaceChildren();
+  const canQuery=(caps.queries||[]).some(q=>q.id==='items');
+  if(!canQuery){
+    const li=document.createElement('li');
+    li.className='empty';
+    li.textContent='当前身份无法查看物品清单';
+    list.append(li);
+    return;
+  }
+
+  let rows;
+  try{
+    rows=(await aisep.query('items',{})).rows;
+  }catch(e){
+    const li=document.createElement('li');
+    li.className='empty';
+    li.textContent=reason(e);
+    list.append(li);
+    return;
+  }
+
+  if(!rows.length){
+    const li=document.createElement('li');
+    li.className='empty';
+    li.textContent='暂无物品记录';
+    list.append(li);
+    return;
+  }
+
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='item';
+    li.dataset.aisepId=String(r._id);
+
+    const main=document.createElement('div');
+    main.className='item-main';
+    const title=document.createElement('div');
+    title.className='item-title';
+    title.textContent=r.name;
+    const meta=document.createElement('div');
+    meta.className='stack-sm';
+    meta.textContent='箱号：'+r.box+' · 件数：'+r.quantity;
+    main.append(title,meta);
+
+    const acts=document.createElement('div');
+    acts.className='item-actions';
+    const st=document.createElement('span');
+    st.className='tag';
+    st.textContent=r.status==='taken'?'已取走':'存放中';
+    acts.append(st);
+
+    if(ids.has(r._id)){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='compact';
+      b.textContent='标记已取走';
+      b.addEventListener('click',()=>run(()=>aisep.command('markTaken',{itemId:r._id})));
+      acts.append(b);
+    }
+
+    li.append(main,acts);
+    list.append(li);
+  }
+}
+
+load().catch(e=>{tip.textContent=reason(e);});
+</script>
+</body></html>

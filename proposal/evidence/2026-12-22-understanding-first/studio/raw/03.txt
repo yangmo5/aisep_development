@@ -1,0 +1,542 @@
+{
+  "contract": {
+    "version": "rdl-k/1",
+    "roles": ["Player"],
+    "entities": [
+      {
+        "id": "Game",
+        "fields": [
+          {"id": "owner", "type": "actor", "required": true},
+          {"id": "leftScore", "type": "integer", "required": true, "default": 0, "min": 0},
+          {"id": "rightScore", "type": "integer", "required": true, "default": 0, "min": 0},
+          {"id": "winner", "type": "enum", "required": true, "values": ["none", "left", "right"], "default": "none"}
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "startLeft",
+        "sources": ["s1"],
+        "roles": ["Player"],
+        "input": [],
+        "guard": ["not", ["exists", "Game", ["eq", ["row", "owner"], ["actor.id"]]]],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "Game",
+            "set": {
+              "owner": ["actor.id"],
+              "leftScore": 1,
+              "rightScore": 0,
+              "winner": "none"
+            }
+          }
+        ],
+        "modifies": ["Game.owner", "Game.leftScore", "Game.rightScore", "Game.winner"],
+        "ensures": [
+          ["eq", ["row", "owner"], ["actor.id"]],
+          ["eq", ["row", "leftScore"], 1],
+          ["eq", ["row", "rightScore"], 0],
+          ["eq", ["row", "winner"], "none"]
+        ]
+      },
+      {
+        "id": "startRight",
+        "sources": ["s1"],
+        "roles": ["Player"],
+        "input": [],
+        "guard": ["not", ["exists", "Game", ["eq", ["row", "owner"], ["actor.id"]]]],
+        "effects": [
+          {
+            "op": "insert",
+            "entity": "Game",
+            "set": {
+              "owner": ["actor.id"],
+              "leftScore": 0,
+              "rightScore": 1,
+              "winner": "none"
+            }
+          }
+        ],
+        "modifies": ["Game.owner", "Game.leftScore", "Game.rightScore", "Game.winner"],
+        "ensures": [
+          ["eq", ["row", "owner"], ["actor.id"]],
+          ["eq", ["row", "leftScore"], 0],
+          ["eq", ["row", "rightScore"], 1],
+          ["eq", ["row", "winner"], "none"]
+        ]
+      },
+      {
+        "id": "addLeft",
+        "sources": ["s1", "s2"],
+        "roles": ["Player"],
+        "input": [
+          {"id": "id", "type": "integer", "required": true}
+        ],
+        "target": {"entity": "Game", "by": "id"},
+        "guard": ["eq", ["row", "winner"], "none"],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "Game",
+            "set": {
+              "leftScore": ["add", ["row", "leftScore"], 1],
+              "winner": [
+                "if",
+                [
+                  "and",
+                  ["gte", ["add", ["row", "leftScore"], 1], 11],
+                  ["gte", ["sub", ["add", ["row", "leftScore"], 1], ["row", "rightScore"]], 2]
+                ],
+                "left",
+                "none"
+              ]
+            }
+          }
+        ],
+        "modifies": ["Game.leftScore", "Game.winner"],
+        "ensures": [
+          ["or", ["eq", ["row", "winner"], "none"], ["eq", ["row", "winner"], "left"]]
+        ]
+      },
+      {
+        "id": "addRight",
+        "sources": ["s1", "s2"],
+        "roles": ["Player"],
+        "input": [
+          {"id": "id", "type": "integer", "required": true}
+        ],
+        "target": {"entity": "Game", "by": "id"},
+        "guard": ["eq", ["row", "winner"], "none"],
+        "effects": [
+          {
+            "op": "update",
+            "entity": "Game",
+            "set": {
+              "rightScore": ["add", ["row", "rightScore"], 1],
+              "winner": [
+                "if",
+                [
+                  "and",
+                  ["gte", ["add", ["row", "rightScore"], 1], 11],
+                  ["gte", ["sub", ["add", ["row", "rightScore"], 1], ["row", "leftScore"]], 2]
+                ],
+                "right",
+                "none"
+              ]
+            }
+          }
+        ],
+        "modifies": ["Game.rightScore", "Game.winner"],
+        "ensures": [
+          ["or", ["eq", ["row", "winner"], "none"], ["eq", ["row", "winner"], "right"]]
+        ]
+      },
+      {
+        "id": "resetGame",
+        "sources": ["s1", "s2"],
+        "roles": ["Player"],
+        "input": [
+          {"id": "id", "type": "integer", "required": true}
+        ],
+        "target": {"entity": "Game", "by": "id"},
+        "guard": true,
+        "effects": [
+          {
+            "op": "update",
+            "entity": "Game",
+            "set": {
+              "leftScore": 0,
+              "rightScore": 0,
+              "winner": "none"
+            }
+          }
+        ],
+        "modifies": ["Game.leftScore", "Game.rightScore", "Game.winner"],
+        "ensures": [
+          ["eq", ["row", "leftScore"], 0],
+          ["eq", ["row", "rightScore"], 0],
+          ["eq", ["row", "winner"], "none"]
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "id": "currentGame",
+        "sources": ["s1", "s2"],
+        "roles": ["Player"],
+        "entity": "Game",
+        "where": ["eq", ["row", "owner"], ["actor.id"]],
+        "fields": ["_id", "owner", "leftScore", "rightScore", "winner"],
+        "order": [{"field": "_id", "direction": "asc"}],
+        "limit": 1
+      }
+    ],
+    "invariants": [
+      {
+        "id": "winnerMatchesScore",
+        "sources": ["s2"],
+        "check": [
+          "not",
+          [
+            "exists",
+            "Game",
+            [
+              "not",
+              [
+                "or",
+                [
+                  "and",
+                  ["eq", ["row", "winner"], "none"],
+                  ["not", ["and", ["gte", ["row", "leftScore"], 11], ["gte", ["sub", ["row", "leftScore"], ["row", "rightScore"]], 2]]],
+                  ["not", ["and", ["gte", ["row", "rightScore"], 11], ["gte", ["sub", ["row", "rightScore"], ["row", "leftScore"]], 2]]]
+                ],
+                [
+                  "and",
+                  ["eq", ["row", "winner"], "left"],
+                  ["gte", ["row", "leftScore"], 11],
+                  ["gte", ["sub", ["row", "leftScore"], ["row", "rightScore"]], 2]
+                ],
+                [
+                  "and",
+                  ["eq", ["row", "winner"], "right"],
+                  ["gte", ["row", "rightScore"], 11],
+                  ["gte", ["sub", ["row", "rightScore"], ["row", "leftScore"]], 2]
+                ]
+              ]
+            ]
+          ]
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "firstLeftFromEmpty",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "startLeft",
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "query": "currentGame",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "owner": "u1", "leftScore": 1, "rightScore": 0, "winner": "none"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "startRight",
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "startRight"}
+          }
+        ]
+      },
+      {
+        "id": "firstRightFromEmpty",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "startRight",
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "query": "currentGame",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "owner": "u1", "leftScore": 0, "rightScore": 1, "winner": "none"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "addLeft",
+            "input": {"id": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "query": "currentGame",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "owner": "u1", "leftScore": 1, "rightScore": 1, "winner": "none"}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "winAtEleven",
+        "sources": ["s1", "s2"],
+        "initial": {
+          "Game": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T00:00:00.000Z",
+              "_createdBy": "u1",
+              "owner": "u1",
+              "leftScore": 10,
+              "rightScore": 9,
+              "winner": "none"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "addLeft",
+            "input": {"id": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "query": "currentGame",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "owner": "u1", "leftScore": 11, "rightScore": 9, "winner": "left"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "addLeft",
+            "input": {"id": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "addLeft"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "resetGame",
+            "input": {"id": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "query": "currentGame",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "owner": "u1", "leftScore": 0, "rightScore": 0, "winner": "none"}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "deuceBoundary",
+        "sources": ["s1", "s2"],
+        "initial": {
+          "Game": [
+            {
+              "_id": 1,
+              "_rev": 1,
+              "_createdAt": "2025-01-01T00:00:00.000Z",
+              "_createdBy": "u1",
+              "owner": "u1",
+              "leftScore": 10,
+              "rightScore": 10,
+              "winner": "none"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "addLeft",
+            "input": {"id": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "query": "currentGame",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "owner": "u1", "leftScore": 11, "rightScore": 10, "winner": "none"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "addLeft",
+            "input": {"id": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "query": "currentGame",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "owner": "u1", "leftScore": 12, "rightScore": 10, "winner": "left"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "addRight",
+            "input": {"id": 1},
+            "expect": {"status": "denied", "code": "GUARD", "ruleId": "addRight"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "resetGame",
+            "input": {"id": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "query": "currentGame",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "owner": "u1", "leftScore": 0, "rightScore": 0, "winner": "none"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "addRight",
+            "input": {"id": 1},
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "query": "currentGame",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "owner": "u1", "leftScore": 0, "rightScore": 1, "winner": "none"}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "separateUsers",
+        "sources": ["s1"],
+        "steps": [
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "startLeft",
+            "expect": {"status": "ok", "id": 1}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["Player"]},
+            "command": "startRight",
+            "expect": {"status": "ok", "id": 2}
+          },
+          {
+            "actor": {"id": "u2", "roles": ["Player"]},
+            "query": "currentGame",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 2, "owner": "u2", "leftScore": 0, "rightScore": 1, "winner": "none"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u2", "roles": ["Player"]},
+            "command": "addLeft",
+            "input": {"id": 1},
+            "expect": {"status": "denied", "code": "TARGET", "ruleId": "addLeft"}
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "query": "currentGame",
+            "expect": {
+              "status": "ok",
+              "rows": [
+                {"_id": 1, "owner": "u1", "leftScore": 1, "rightScore": 0, "winner": "none"}
+              ]
+            }
+          },
+          {
+            "actor": {"id": "u1", "roles": ["Player"]},
+            "command": "addLeft",
+            "input": {"id": "1"},
+            "expect": {"status": "invalid", "code": "TYPE", "ruleId": "addLeft"}
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "sources": [
+      {
+        "id": "s1",
+        "text": "我想做个自己用的乒乓球记分牌，左右两边都能一键加一分，能把比分清零重新开始。"
+      },
+      {
+        "id": "s2",
+        "text": "按标准规则：先到 11 分获胜，10 平后须领先 2 分；分出胜负后显示结果并锁定比分，清零后可继续下一局。"
+      }
+    ]
+  },
+  "labels": {
+    "Player": "玩家",
+    "Game": "对局",
+    "startLeft": "左侧首分",
+    "startRight": "右侧首分",
+    "addLeft": "左侧加一分",
+    "addRight": "右侧加一分",
+    "resetGame": "清零",
+    "currentGame": "当前比分",
+    "Game.owner": "使用者",
+    "Game.leftScore": "左侧比分",
+    "Game.rightScore": "右侧比分",
+    "Game.winner": "胜负",
+    "Game.winner.none": "未分胜负",
+    "Game.winner.left": "左侧获胜",
+    "Game.winner.right": "右侧获胜"
+  },
+  "design": {
+    "goal": "自用的双人乒乓球单局记分牌，左右各自一键加分，按标准规则判定胜负并锁定，清零后继续下一局。",
+    "tasks": [
+      {
+        "role": "Player",
+        "task": "左右两侧各自加一分，查看当前比分与胜负；分出胜负后清零继续下一局。",
+        "commands": ["startLeft", "startRight", "addLeft", "addRight", "resetGame"],
+        "queries": ["currentGame"]
+      }
+    ],
+    "flow": [
+      {
+        "role": "Player",
+        "step": "空库时点击左侧“+1”，直接建立本人记分牌并给左侧加一分。",
+        "command": "startLeft"
+      },
+      {
+        "role": "Player",
+        "step": "已有记分牌后点击右侧“+1”，只给右侧加一分。",
+        "command": "addRight"
+      },
+      {
+        "role": "Player",
+        "step": "查看当前左右比分；任一侧达到胜分条件时显示该侧获胜。",
+        "query": "currentGame"
+      },
+      {
+        "role": "Player",
+        "step": "一方获胜后再点加分会被拒绝，比分保持锁定。",
+        "command": "addLeft"
+      },
+      {
+        "role": "Player",
+        "step": "点击“清零”，左右比分回到 0 并解除锁定，可继续下一局。",
+        "command": "resetGame"
+      }
+    ],
+    "layout": "主区域并排显示左侧比分和右侧比分，两侧各放一个醒目的“+1”按钮；底部放“清零”按钮；分出胜负后在对应一侧显示获胜结果。",
+    "visual": "大号比分高对比显示，左右按钮间隔清晰、点击反馈即时；比分锁定后弱化加分按钮并突出清零，适合快速连续记分。"
+  }
+}

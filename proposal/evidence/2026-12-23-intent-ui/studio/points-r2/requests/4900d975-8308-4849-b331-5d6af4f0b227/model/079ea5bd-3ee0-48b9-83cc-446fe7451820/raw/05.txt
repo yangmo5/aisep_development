@@ -1,0 +1,200 @@
+这是可直接运行的乒乓球记分器 HTML 代码，左右各点一下加一分，还能一键清零。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>乒乓球记分器</title>
+<style>
+:root{--bg:#0e1115;--surface:#171d24;--ink:#f2f6fa;--muted:#8ea0b2;--line:#26313c;--accent:#38bdf8;--accent-soft:#17303e;--primary:#1b2733}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(120% 90% at 50% 0%,#151c24 0%,var(--bg) 60%);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI","Noto Sans SC",sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:920px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;gap:10px;padding:14px}
+.bar{display:flex;align-items:center;gap:10px;min-height:42px}
+.msg{flex:1;min-width:0;font-size:13px;color:#fca5a5;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.retry{font:inherit;font-size:12px;padding:5px 10px;border-radius:6px;border:1px solid var(--line);background:#1b222b;color:var(--ink);cursor:pointer}
+.board{flex:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-height:0}
+.side{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;width:100%;min-height:210px;padding:16px 10px 20px;border:1px solid var(--line);border-top-width:4px;border-radius:16px;background:var(--surface);color:inherit;font:inherit;cursor:pointer;overflow:hidden;transition:background .15s,border-color .15s,transform .05s}
+.side.left{border-top-color:#2dd4bf}
+.side.right{border-top-color:#fbbf24}
+.side:hover:not(:disabled){background:#1d2630}
+.side:active:not(:disabled){transform:scale(.994)}
+.side:disabled{cursor:default}
+.side:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.name{font-size:14px;letter-spacing:.18em;color:var(--muted)}
+.side.left .name{color:#7fe3d4}
+.side.right .name{color:#f2c97a}
+.score{font-size:clamp(56px,16vw,120px);line-height:1;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
+.score.pop{animation:pop .5s ease-out}
+@keyframes pop{0%{color:var(--accent);transform:scale(1.06)}60%{color:#fff}100%{color:var(--ink);transform:scale(1)}}
+.reset{display:inline-flex;align-items:center;gap:6px;padding:9px 18px;border-radius:999px;border:1px solid var(--line);background:#1a222c;color:var(--ink);font:inherit;font-weight:600;cursor:pointer;white-space:nowrap;transition:border-color .15s,color .15s,background .15s}
+.reset:hover:not(:disabled){border-color:#f87171;color:#fca5a5;background:#221a1c}
+.reset:disabled{opacity:.42;cursor:not-allowed}
+.reset:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hint{margin:0;font-size:12px;color:var(--muted);text-align:center}
+@media (prefers-reduced-motion:reduce){.score.pop{animation:none}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="bar">
+    <div class="msg" role="status" aria-live="polite"><span id="msgText"></span><button type="button" class="retry" id="retryBtn" hidden>重试读取</button></div>
+    <button type="button" class="reset" data-aisep-command="reset" disabled>
+      <input type="hidden" name="id" data-aisep-input="id" id="resetId" disabled>
+      清零
+    </button>
+  </div>
+  <div class="board" id="board">
+    <button type="button" class="side left" data-side="left" data-aisep-command="firstPoint">
+      <input type="hidden" name="side" value="left" data-aisep-input="side">
+      <input type="hidden" name="id" data-aisep-input="id" class="idIn" disabled>
+      <span class="name">左方</span>
+      <span class="score">0</span>
+    </button>
+    <button type="button" class="side right" data-side="right" data-aisep-command="firstPoint">
+      <input type="hidden" name="side" value="right" data-aisep-input="side">
+      <input type="hidden" name="id" data-aisep-input="id" class="idIn" disabled>
+      <span class="name">右方</span>
+      <span class="score">0</span>
+    </button>
+  </div>
+  <p class="hint" data-aisep-rule>点击任一侧区域，为该方加 1 分；清零后左右两侧同时归零，可直接开始下一场。</p>
+</main>
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id);};
+  var board=$('board');
+  var sides=Array.prototype.slice.call(board.querySelectorAll('.side'));
+  var resetBtn=document.querySelector('.reset');
+  var resetId=$('resetId');
+  var msgText=$('msgText');
+  var retryBtn=$('retryBtn');
+  var caps={commands:[],queries:[]},row=null,busy=false;
+
+  function cmdById(id){return caps.commands.find(function(c){return c.id===id;});}
+  function hasQuery(id){return caps.queries.some(function(q){return q.id===id;});}
+  function canTarget(id){
+    var c=cmdById(id);
+    if(!c||!row)return false;
+    if(Array.isArray(c.ids))return c.ids.map(String).indexOf(String(row._id))>=0;
+    return true;
+  }
+  function setMsg(t,retry){msgText.textContent=t||'';retryBtn.hidden=!retry;}
+
+  function render(){
+    var has=!!row;
+    if(has){board.setAttribute('data-aisep-entity','scoreboard');board.setAttribute('data-aisep-id',String(row._id));}
+    else{board.removeAttribute('data-aisep-entity');board.removeAttribute('data-aisep-id');}
+    var addOk=has&&canTarget('addPoint');
+    var firstOk=!has&&!!cmdById('firstPoint');
+    sides.forEach(function(b){
+      var side=b.dataset.side;
+      var score=b.querySelector('.score');
+      var field=side==='left'?'leftScore':'rightScore';
+      if(has){score.setAttribute('data-aisep-field',field);score.textContent=String(row[field]);}
+      else{score.removeAttribute('data-aisep-field');score.textContent='0';}
+      b.setAttribute('data-aisep-command',has?'addPoint':'firstPoint');
+      b.disabled=busy||!(has?addOk:firstOk);
+      var idi=b.querySelector('.idIn');
+      if(has&&addOk){idi.value=String(row._id);idi.disabled=false;}
+      else{idi.value='';idi.disabled=true;}
+    });
+    var resetOk=has&&canTarget('reset');
+    resetBtn.disabled=busy||!resetOk;
+    if(resetOk){resetId.value=String(row._id);resetId.disabled=false;}
+    else{resetId.value='';resetId.disabled=true;}
+  }
+
+  async function refresh(){
+    var c=await aisep.caps();
+    caps={commands:(c&&c.commands)||[],queries:(c&&c.queries)||[]};
+    if(!hasQuery('getScoreboard')){row=null;return;}
+    var res=await aisep.query('getScoreboard',{});
+    var rows=(res&&res.rows)||[];
+    row=rows.find(function(r){return r&&r._id!==undefined&&r._id!==null;})||null;
+  }
+
+  function pulse(side){
+    var b=sides.find(function(x){return x.dataset.side===side;});
+    if(!b)return;
+    var s=b.querySelector('.score');
+    s.classList.remove('pop');
+    void s.offsetWidth;
+    s.classList.add('pop');
+    setTimeout(function(){s.classList.remove('pop');},520);
+  }
+
+  var ERR={ROLE:'当前身份无权执行此操作。',GUARD:'当前状态不允许该操作，已重新读取比分。',INVARIANT:'操作被记分规则拒绝，比分未改变。',ENSURES:'操作未满足记分规则，比分未改变。',TYPE:'输入有误，请检查后重试。',TARGET:'记分板不可见或已不存在，已重新读取。'};
+
+  async function run(cmdId,area){
+    if(busy)return;
+    var c=cmdById(cmdId);
+    if(!c)return;
+    var input={};
+    area.querySelectorAll('[data-aisep-input]').forEach(function(el){
+      if(el.disabled)return;
+      var name=el.getAttribute('data-aisep-input');
+      var spec=(c.input||[]).find(function(i){return i.id===name;});
+      if(!spec)return;
+      var v=el.value;
+      if(spec.type==='integer')v=Number(v);
+      input[name]=v;
+    });
+    busy=true;setMsg('',false);render();
+    var side=area.dataset.side;
+    try{
+      await aisep.command(cmdId,input);
+    }catch(e){
+      busy=false;
+      var code=String((e&&(e.code||(e.error&&e.error.code)))||'').toUpperCase();
+      setMsg(ERR[code]||'操作未完成，请重试。',false);
+      try{await refresh();}catch(_){}
+      render();
+      return;
+    }
+    try{
+      await refresh();
+    }catch(_){
+      busy=false;render();
+      setMsg('已提交，但比分暂未刷新。',true);
+      return;
+    }
+    busy=false;render();
+    if(side)pulse(side);else sides.forEach(function(b){pulse(b.dataset.side);});
+  }
+
+  retryBtn.addEventListener('click',async function(){
+    retryBtn.hidden=true;
+    try{await refresh();setMsg('',false);}
+    catch(_){setMsg('仍无法读取比分，请稍后再试。',true);}
+    render();
+  });
+  sides.forEach(function(b){
+    b.addEventListener('click',function(){run(b.getAttribute('data-aisep-command'),b);});
+  });
+  resetBtn.addEventListener('click',function(){run('reset',resetBtn);});
+
+  (async function boot(){
+    try{await refresh();}
+    catch(_){setMsg('读取比分失败，请稍后重试。',true);}
+    render();
+  })();
+})();
+</script>
+</body>
+</html>
+```
+### 玩法与交互说明
+
+整个页面就是一块简洁的记分板，操作非常直接，适合在比赛中快速记分。
+
+- **左右加分**：左、右两侧各有一个大区域，点击任意一侧，该方分数立即加一，数字会短暂跳一下作为反馈。
+- **首次点击**：还没有记分板记录时，第一次点击任一侧会创建一条记分板，并给点击的那一侧记 1 分。
+- **一键清零**：顶部“清零”按钮会同时把左右比分归零，而不会删除记分板，方便连续开始下一场。
+- **错误反馈**：如果操作被规则拒绝、输入有误或记分板不可见，页面上方会用简短文字提示，必要时可点“重试读取”重新同步比分。
+- **键盘焦点**：左右区域和清零按钮都支持键盘操作，按下 Tab 可以切换焦点。
+---
+
+**优化建议：** 计分器没有设置双方名称或获胜分数上限，如果您想用于正式比赛，可以联系开发人员补充这些配置。

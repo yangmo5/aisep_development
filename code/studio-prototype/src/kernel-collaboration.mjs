@@ -51,6 +51,35 @@ export function collaborationHistory(runs, turns) {
   return [...recorded, ...archive].sort((a, b) => (timeOf(b.at) || 0) - (timeOf(a.at) || 0))
 }
 
+export function collaborationRequestId(entry) {
+  return entry?.run?.kind === 'turn' ? entry.run.requestId : entry?.turn?.requestId
+}
+
+export function resolveCollaborationRequestIds(requested, kernel, turns = []) {
+  if (!requested) return []
+  const ids = new Set([requested])
+  const versionMatch = /^version-(\d+)$/u.exec(requested)
+  if (versionMatch) {
+    const number = Number(versionMatch[1])
+    const spec = [...list(kernel?.history), kernel?.current].find((item) => item?.number === number)
+    const request = spec?.request ?? (number === 1 ? list(turns).find((turn) => turn?.initial)?.requestId : undefined)
+    if (request) ids.add(request)
+  }
+  const linkedTurn = list(turns).find((turn) => ids.has(turn?.requestId))
+  const cardId = linkedTurn?.intakeRequestId ?? linkedTurn?.feedbackRequestId
+  if (cardId) ids.add(cardId)
+  return [...ids]
+}
+
+export function findCollaborationEntry(history, requested, kernel, turns = []) {
+  const ids = resolveCollaborationRequestIds(requested, kernel, turns)
+  for (const id of ids) {
+    const match = history.find((item) => collaborationRequestId(item) === id)
+    if (match) return match
+  }
+  return undefined
+}
+
 export function eventKind(type) {
   return ({
     'node-start': 'start', 'node-end': 'end', 'node-pending': 'pending',

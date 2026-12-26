@@ -1,0 +1,908 @@
+{
+  "version": "rdl-k/1",
+  "roles": [
+    "keeper",
+    "employee"
+  ],
+  "sources": [
+    {
+      "id": "s1",
+      "text": "给办公室做个耗材库存和申领登记工具，别让人领超了。"
+    },
+    {
+      "id": "s2",
+      "text": "角色有库管员和员工。包含两类记录：库管员登记入库批次，填写耗材名称和入库盒数（正整数，名称不能为空）；员工提交申领单，填写耗材名称和申领盒数（正整数，每次最多 10 盒），初始状态为已申领。只有已登记过入库的耗材才能申领，且同一耗材所有状态为已申领的盒数总和不能超过该耗材所有入库批次的盒数总和，超过则拒绝。员工可以把自己已申领的申领单退回（状态变为已退回，盒数立即释放，不能重复退回）。所有员工和库管员都能看到全部入库批次；员工只能看到自己的申领单，库管员能看到所有人的申领单。"
+    }
+  ],
+  "entities": [
+    {
+      "id": "inbound",
+      "fields": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "boxes",
+          "type": "integer",
+          "required": true,
+          "min": 1
+        }
+      ]
+    },
+    {
+      "id": "requisition",
+      "fields": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "boxes",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 10
+        },
+        {
+          "id": "status",
+          "type": "enum",
+          "values": [
+            "requested",
+            "returned"
+          ],
+          "default": "requested"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "registerInbound",
+      "roles": [
+        "keeper"
+      ],
+      "input": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "boxes",
+          "type": "integer",
+          "required": true,
+          "min": 1
+        }
+      ],
+      "guard": [
+        "and",
+        [
+          "gt",
+          [
+            "len",
+            [
+              "input",
+              "name"
+            ]
+          ],
+          0
+        ],
+        [
+          "gt",
+          [
+            "input",
+            "boxes"
+          ],
+          0
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "inbound",
+          "set": {
+            "name": [
+              "input",
+              "name"
+            ],
+            "boxes": [
+              "input",
+              "boxes"
+            ]
+          }
+        }
+      ],
+      "modifies": [
+        "inbound.name",
+        "inbound.boxes"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    },
+    {
+      "id": "submitRequisition",
+      "roles": [
+        "employee"
+      ],
+      "input": [
+        {
+          "id": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "boxes",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 10
+        }
+      ],
+      "guard": [
+        "and",
+        [
+          "and",
+          [
+            "and",
+            [
+              "and",
+              [
+                "gt",
+                [
+                  "len",
+                  [
+                    "input",
+                    "name"
+                  ]
+                ],
+                0
+              ],
+              [
+                "gt",
+                [
+                  "input",
+                  "boxes"
+                ],
+                0
+              ]
+            ],
+            [
+              "lte",
+              [
+                "input",
+                "boxes"
+              ],
+              10
+            ]
+          ],
+          [
+            "exists",
+            "inbound",
+            [
+              "eq",
+              [
+                "row",
+                "name"
+              ],
+              [
+                "input",
+                "name"
+              ]
+            ]
+          ]
+        ],
+        [
+          "lte",
+          [
+            "add",
+            [
+              "sum",
+              "requisition",
+              [
+                "and",
+                [
+                  "eq",
+                  [
+                    "row",
+                    "name"
+                  ],
+                  [
+                    "input",
+                    "name"
+                  ]
+                ],
+                [
+                  "eq",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "requested"
+                ]
+              ],
+              [
+                "row",
+                "boxes"
+              ]
+            ],
+            [
+              "input",
+              "boxes"
+            ]
+          ],
+          [
+            "sum",
+            "inbound",
+            [
+              "eq",
+              [
+                "row",
+                "name"
+              ],
+              [
+                "input",
+                "name"
+              ]
+            ],
+            [
+              "row",
+              "boxes"
+            ]
+          ]
+        ]
+      ],
+      "effects": [
+        {
+          "op": "insert",
+          "entity": "requisition",
+          "set": {
+            "name": [
+              "input",
+              "name"
+            ],
+            "boxes": [
+              "input",
+              "boxes"
+            ],
+            "status": "requested"
+          }
+        }
+      ],
+      "modifies": [
+        "requisition.name",
+        "requisition.boxes",
+        "requisition.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "_createdBy"
+          ],
+          [
+            "actor.id"
+          ]
+        ],
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "requested"
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    },
+    {
+      "id": "returnRequisition",
+      "roles": [
+        "employee"
+      ],
+      "input": [
+        {
+          "id": "requisitionId",
+          "type": "ref(requisition)",
+          "required": true
+        }
+      ],
+      "target": {
+        "entity": "requisition",
+        "by": "requisitionId"
+      },
+      "guard": [
+        "eq",
+        [
+          "row",
+          "status"
+        ],
+        "requested"
+      ],
+      "effects": [
+        {
+          "op": "update",
+          "entity": "requisition",
+          "set": {
+            "status": "returned"
+          }
+        }
+      ],
+      "modifies": [
+        "requisition.status"
+      ],
+      "ensures": [
+        [
+          "eq",
+          [
+            "row",
+            "status"
+          ],
+          "returned"
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "inboundList",
+      "roles": [
+        "keeper",
+        "employee"
+      ],
+      "entity": "inbound",
+      "where": true,
+      "fields": [
+        "_id",
+        "name",
+        "boxes"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "input": []
+    },
+    {
+      "id": "myRequisitions",
+      "roles": [
+        "employee"
+      ],
+      "entity": "requisition",
+      "where": [
+        "eq",
+        [
+          "row",
+          "_createdBy"
+        ],
+        [
+          "actor.id"
+        ]
+      ],
+      "fields": [
+        "_id",
+        "name",
+        "boxes",
+        "status"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "input": []
+    },
+    {
+      "id": "allRequisitions",
+      "roles": [
+        "keeper"
+      ],
+      "entity": "requisition",
+      "where": true,
+      "fields": [
+        "_id",
+        "name",
+        "boxes",
+        "status",
+        "_createdBy"
+      ],
+      "order": [
+        {
+          "field": "_id",
+          "direction": "asc"
+        }
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "input": []
+    }
+  ],
+  "invariants": [
+    {
+      "id": "inboundPositive",
+      "check": [
+        "not",
+        [
+          "exists",
+          "inbound",
+          [
+            "not",
+            [
+              "gt",
+              [
+                "row",
+                "boxes"
+              ],
+              0
+            ]
+          ]
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    },
+    {
+      "id": "requisitionPositive",
+      "check": [
+        "not",
+        [
+          "exists",
+          "requisition",
+          [
+            "not",
+            [
+              "and",
+              [
+                "gt",
+                [
+                  "row",
+                  "boxes"
+                ],
+                0
+              ],
+              [
+                "lte",
+                [
+                  "row",
+                  "boxes"
+                ],
+                10
+              ]
+            ]
+          ]
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    },
+    {
+      "id": "noOverClaim",
+      "check": [
+        "not",
+        [
+          "exists",
+          "requisition",
+          [
+            "not",
+            [
+              "or",
+              [
+                "ne",
+                [
+                  "row",
+                  "status"
+                ],
+                "requested"
+              ],
+              [
+                "lte",
+                [
+                  "sum",
+                  "requisition",
+                  [
+                    "and",
+                    [
+                      "eq",
+                      [
+                        "row",
+                        "name"
+                      ],
+                      [
+                        "row",
+                        "name",
+                        1
+                      ]
+                    ],
+                    [
+                      "eq",
+                      [
+                        "row",
+                        "status"
+                      ],
+                      "requested"
+                    ]
+                  ],
+                  [
+                    "row",
+                    "boxes"
+                  ]
+                ],
+                [
+                  "sum",
+                  "inbound",
+                  [
+                    "eq",
+                    [
+                      "row",
+                      "name"
+                    ],
+                    [
+                      "row",
+                      "name",
+                      1
+                    ]
+                  ],
+                  [
+                    "row",
+                    "boxes"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "cycle",
+      "steps": [
+        {
+          "actor": {
+            "id": "k1",
+            "roles": [
+              "keeper"
+            ]
+          },
+          "command": "registerInbound",
+          "input": {
+            "name": "打印纸",
+            "boxes": 20
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "k1",
+            "roles": [
+              "keeper"
+            ]
+          },
+          "command": "registerInbound",
+          "input": {
+            "name": "签字笔",
+            "boxes": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "registerInbound",
+          "input": {
+            "name": "测试",
+            "boxes": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "registerInbound"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitRequisition",
+          "input": {
+            "name": "打印纸",
+            "boxes": 10
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitRequisition",
+          "input": {
+            "name": "签字笔",
+            "boxes": 5
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitRequisition",
+          "input": {
+            "name": "签字笔",
+            "boxes": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitRequisition"
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "returnRequisition",
+          "input": {
+            "requisitionId": 2
+          },
+          "expect": {
+            "status": "ok",
+            "id": 2
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "returnRequisition",
+          "input": {
+            "requisitionId": 2
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "returnRequisition"
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitRequisition",
+          "input": {
+            "name": "签字笔",
+            "boxes": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 3
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "returnRequisition",
+          "input": {
+            "requisitionId": 3
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "returnRequisition"
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "myRequisitions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 3,
+                "name": "签字笔",
+                "boxes": 1,
+                "status": "requested"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "myRequisitions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "打印纸",
+                "boxes": 10,
+                "status": "requested"
+              },
+              {
+                "_id": 2,
+                "name": "签字笔",
+                "boxes": 5,
+                "status": "returned"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "k1",
+            "roles": [
+              "keeper"
+            ]
+          },
+          "query": "allRequisitions",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "打印纸",
+                "boxes": 10,
+                "status": "requested",
+                "_createdBy": "e1"
+              },
+              {
+                "_id": 2,
+                "name": "签字笔",
+                "boxes": 5,
+                "status": "returned",
+                "_createdBy": "e1"
+              },
+              {
+                "_id": 3,
+                "name": "签字笔",
+                "boxes": 1,
+                "status": "requested",
+                "_createdBy": "e2"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e2",
+            "roles": [
+              "employee"
+            ]
+          },
+          "query": "inboundList",
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "name": "打印纸",
+                "boxes": 20
+              },
+              {
+                "_id": 2,
+                "name": "签字笔",
+                "boxes": 5
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "e1",
+            "roles": [
+              "employee"
+            ]
+          },
+          "command": "submitRequisition",
+          "input": {
+            "name": "胶带",
+            "boxes": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitRequisition"
+          }
+        }
+      ],
+      "sources": [
+        "s1",
+        "s2"
+      ]
+    }
+  ],
+  "gaps": []
+}

@@ -1,0 +1,521 @@
+{
+  "scenarios": [
+    {
+      "id": "reserve_success_visibility",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "reserve",
+          "input": {"mealName": "鸡腿饭", "portions": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "鸡腿饭", "portions": 1, "status": "reserved", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "鸡腿饭", "portions": 1, "status": "reserved", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "query": "reservations",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["admin"]},
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "鸡腿饭", "portions": 1, "status": "reserved", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["admin"]},
+          "query": "reservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "鸡腿饭", "portions": 1, "status": "reserved", "_createdBy": "e1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reserve_success_max_portions",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "reserve",
+          "input": {"mealName": "牛肉面", "portions": 2},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "牛肉面", "portions": 2, "status": "reserved", "_createdBy": "e1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reserve_empty_meal_guard",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "reserve",
+          "input": {"mealName": "", "portions": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "reserve"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "reserve_portions_below_min_invalid",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "reserve",
+          "input": {"mealName": "鸡腿饭", "portions": 0},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "reserve"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "reserve_portions_above_max_invalid",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "reserve",
+          "input": {"mealName": "鸡腿饭", "portions": 3},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "reserve"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "reserve_missing_meal_invalid",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "reserve",
+          "input": {"portions": 1},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "reserve"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "duplicate_active_reservation_guard",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "mealName": "鸡腿饭",
+            "portions": 1,
+            "status": "reserved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "reserve",
+          "input": {"mealName": "牛肉面", "portions": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "reserve"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "鸡腿饭", "portions": 1, "status": "reserved", "_createdBy": "e1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "admin_cannot_reserve",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["admin"]},
+          "command": "reserve",
+          "input": {"mealName": "鸡腿饭", "portions": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "reserve"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["admin"]},
+          "query": "reservations",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "cancel_own_before_after",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "mealName": "鸡腿饭",
+            "portions": 1,
+            "status": "reserved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "鸡腿饭", "portions": 1, "status": "reserved", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "cancel",
+          "input": {"reservationId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "鸡腿饭", "portions": 1, "status": "cancelled", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["admin"]},
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "鸡腿饭", "portions": 1, "status": "cancelled", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "cancel_other_employee_denied",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "mealName": "鸡腿饭",
+            "portions": 1,
+            "status": "reserved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "command": "cancel",
+          "input": {"reservationId": 1},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancel"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["admin"]},
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "鸡腿饭", "portions": 1, "status": "reserved", "_createdBy": "e1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel_missing_target_denied",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "cancel",
+          "input": {"reservationId": 99},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "cancel"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "id": 99,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "cancel_repeated_guard",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "mealName": "鸡腿饭",
+            "portions": 1,
+            "status": "cancelled"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "cancel",
+          "input": {"reservationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "cancel"}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "鸡腿饭", "portions": 1, "status": "cancelled", "_createdBy": "e1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "admin_cannot_cancel",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "mealName": "鸡腿饭",
+            "portions": 1,
+            "status": "reserved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "admin1", "roles": ["admin"]},
+          "command": "cancel",
+          "input": {"reservationId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "cancel"}
+        },
+        {
+          "actor": {"id": "admin1", "roles": ["admin"]},
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "鸡腿饭", "portions": 1, "status": "reserved", "_createdBy": "e1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rebook_after_cancel_preserves_old",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "mealName": "鸡腿饭",
+            "portions": 1,
+            "status": "cancelled"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "command": "reserve",
+          "input": {"mealName": "牛肉面", "portions": 2},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "id": 2,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 2, "mealName": "牛肉面", "portions": 2, "status": "reserved", "_createdBy": "e1"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "鸡腿饭", "portions": 1, "status": "cancelled", "_createdBy": "e1"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "different_employee_can_reserve",
+      "sources": ["s1"],
+      "initial": {
+        "reservation": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "e1",
+            "mealName": "鸡腿饭",
+            "portions": 1,
+            "status": "reserved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "command": "reserve",
+          "input": {"mealName": "牛肉面", "portions": 2},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "e2", "roles": ["employee"]},
+          "query": "reservations",
+          "id": 2,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 2, "mealName": "牛肉面", "portions": 2, "status": "reserved", "_createdBy": "e2"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "e1", "roles": ["employee"]},
+          "query": "reservations",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "mealName": "鸡腿饭", "portions": 1, "status": "reserved", "_createdBy": "e1"}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

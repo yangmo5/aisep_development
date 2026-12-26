@@ -1,0 +1,905 @@
+{
+  "scenarios": [
+    {
+      "id": "submit_min_success_pending_fee",
+      "sources": ["s2", "s5"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submit",
+          "input": {"projectName": "最低时长实验", "hours": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "最低时长实验",
+                "hours": 1,
+                "fee": 150,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_max_success_pending_fee",
+      "sources": ["s2", "s5"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submit",
+          "input": {"projectName": "最高时长实验", "hours": 10},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "最高时长实验",
+                "hours": 10,
+                "fee": 1500,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_empty_project_denied",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submit",
+          "input": {"projectName": "", "hours": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "submit_hours_below_min_invalid",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submit",
+          "input": {"projectName": "零时长实验", "hours": 0},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "submit_hours_above_max_invalid",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submit",
+          "input": {"projectName": "超时长实验", "hours": 11},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "submit_missing_hours_invalid",
+      "sources": ["s5"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "submit",
+          "input": {"projectName": "缺少时长实验"},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "admin_cannot_submit",
+      "sources": ["s2", "s5"],
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "submit",
+          "input": {"projectName": "管理员尝试提交", "hours": 2},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "researcher_all_list_denied",
+      "sources": ["s3", "s5"],
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "allApplications"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "visibility_single_record",
+      "sources": ["s3", "s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "可见性实验",
+            "hours": 2,
+            "fee": 300,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "可见性实验",
+                "hours": 2,
+                "fee": 300,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r2", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "可见性实验",
+                "hours": 2,
+                "fee": 300,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r2", "roles": ["researcher"]},
+          "query": "myApplications",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "可见性实验",
+                "hours": 2,
+                "fee": 300,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "可见性实验",
+                "hours": 2,
+                "fee": 300,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve_success_then_no_reject",
+      "sources": ["s4", "s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "批准流程实验",
+            "hours": 4,
+            "fee": 600,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "批准流程实验",
+                "hours": 4,
+                "fee": 600,
+                "status": "approved",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "批准流程实验",
+                "hours": 4,
+                "fee": 600,
+                "status": "approved",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "批准流程实验",
+                "hours": 4,
+                "fee": 600,
+                "status": "approved",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reject_success_then_no_approve",
+      "sources": ["s4", "s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "退回流程实验",
+            "hours": 3,
+            "fee": 450,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "退回流程实验",
+                "hours": 3,
+                "fee": 450,
+                "status": "rejected",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "退回流程实验",
+                "hours": 3,
+                "fee": 450,
+                "status": "rejected",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "退回流程实验",
+                "hours": 3,
+                "fee": 450,
+                "status": "rejected",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "researcher_cannot_approve",
+      "sources": ["s4", "s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "越权批准实验",
+            "hours": 2,
+            "fee": 300,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "approve",
+          "input": {"applicationId": 1, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "越权批准实验",
+                "hours": 2,
+                "fee": 300,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "researcher_cannot_reject",
+      "sources": ["s4", "s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "越权退回实验",
+            "hours": 2,
+            "fee": 300,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "command": "reject",
+          "input": {"applicationId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "越权退回实验",
+                "hours": 2,
+                "fee": 300,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve_missing_target",
+      "sources": ["s4", "s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "保留记录实验",
+            "hours": 2,
+            "fee": 300,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 999, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "id": 999,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "approve_missing_applicant_invalid",
+      "sources": ["s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "缺少申请人参数实验",
+            "hours": 2,
+            "fee": 300,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 1},
+          "expect": {"status": "invalid", "code": "TYPE", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "projectName": "缺少申请人参数实验",
+                "hours": 2,
+                "fee": 300,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "budget_over_cap_denied",
+      "sources": ["s1", "s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "已批准实验",
+            "hours": 6,
+            "fee": 900,
+            "status": "approved",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "超额待审实验",
+            "hours": 3,
+            "fee": 450,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 2, "applicantId": "r1"},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "id": 2,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "projectName": "超额待审实验",
+                "hours": 3,
+                "fee": 450,
+                "status": "pending",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "budget_exact_cap_allowed",
+      "sources": ["s1", "s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "既有批准实验",
+            "hours": 5,
+            "fee": 750,
+            "status": "approved",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "达到上限实验",
+            "hours": 3,
+            "fee": 450,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 2, "applicantId": "r1"},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "id": 2,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "projectName": "达到上限实验",
+                "hours": 3,
+                "fee": 450,
+                "status": "approved",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r1", "roles": ["researcher"]},
+          "query": "myApplications",
+          "id": 2,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "projectName": "达到上限实验",
+                "hours": 3,
+                "fee": 450,
+                "status": "approved",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "budget_is_per_applicant",
+      "sources": ["s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "研究员一满额实验",
+            "hours": 8,
+            "fee": 1200,
+            "status": "approved",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r2",
+            "projectName": "研究员二独立预算实验",
+            "hours": 1,
+            "fee": 150,
+            "status": "pending",
+            "applicant": {"id": "r2", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 2, "applicantId": "r2"},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "id": 2,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "projectName": "研究员二独立预算实验",
+                "hours": 1,
+                "fee": 150,
+                "status": "approved",
+                "applicant": {"id": "r2", "roles": ["researcher"]}
+              }
+            ]
+          }
+        },
+        {
+          "actor": {"id": "r2", "roles": ["researcher"]},
+          "query": "myApplications",
+          "id": 2,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 2,
+                "projectName": "研究员二独立预算实验",
+                "hours": 1,
+                "fee": 150,
+                "status": "approved",
+                "applicant": {"id": "r2", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "budget_counts_only_approved",
+      "sources": ["s5"],
+      "initial": {
+        "application": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "已批准计入预算实验",
+            "hours": 7,
+            "fee": 1050,
+            "status": "approved",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          },
+          {
+            "_id": 2,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "已退回不计入实验",
+            "hours": 3,
+            "fee": 450,
+            "status": "rejected",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          },
+          {
+            "_id": 3,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "r1",
+            "projectName": "待批准补足预算实验",
+            "hours": 1,
+            "fee": 150,
+            "status": "pending",
+            "applicant": {"id": "r1", "roles": ["researcher"]}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "command": "approve",
+          "input": {"applicationId": 3, "applicantId": "r1"},
+          "expect": {"status": "ok", "id": 3}
+        },
+        {
+          "actor": {"id": "a1", "roles": ["admin"]},
+          "query": "allApplications",
+          "id": 3,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 3,
+                "projectName": "待批准补足预算实验",
+                "hours": 1,
+                "fee": 150,
+                "status": "approved",
+                "applicant": {"id": "r1", "roles": ["researcher"]}
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

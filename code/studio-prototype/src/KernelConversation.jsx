@@ -2,8 +2,12 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   ArrowUp,
+  Brain,
+  CaretDown,
+  Check,
   CheckCircle,
   Circle,
+  Crosshair,
   Paperclip,
   Selection,
   X,
@@ -11,10 +15,21 @@ import {
   ArrowsClockwise,
 } from '@phosphor-icons/react'
 import { Brand, IconButton } from './ui.jsx'
-import { currentCard, answerBody, issue } from './kernel-client.mjs'
+import { ContextMeter } from './ContextMeter.jsx'
+import {
+  FALLBACK_PROVIDERS,
+  formatContextWindow,
+  formatTokenCount,
+  isModelSelectable,
+  resolveModelMeta,
+} from './provider-catalog.mjs'
+import { formatUiElementContext } from './proto-capture.mjs'
+import { currentCard, answerBody, failedCardAnswers, isGenerationFailure, isQuestionOptional, issue } from './kernel-client.mjs'
 import { replyForTurn } from './kernel-conversation-reply.mjs'
 import { answerValues, questionState, sameReplies, viewFailure } from './kernel-resume.mjs'
 import { renderWorkspaceSummary } from './kernel-summary.mjs'
+import { KernelPlanCard } from './KernelPlanCard.jsx'
+import { KernelUnderstandingPill } from './KernelUnderstandingPill.jsx'
 import {
   recordLabel,
   releaseKernelSummary,
@@ -51,24 +66,51 @@ function Activity({ turn, locale, t }) {
     </details>
   )
 }
-function Pending({ flight, steps, locale, t }) {
+function Pending({ flight, steps, locale, developer = true, onCancel, media, onZoom, t }) {
   const [now, tick] = useState(Date.now)
   useEffect(() => {
     const id = setInterval(() => tick(Date.now()), 1000)
     return () => clearInterval(id)
   }, [])
+  const currentStep = steps.at(-1)?.key || (flight.actionKind === 'revokeDefault' ? 'rules' : flight.actionKind === 'approvePlan' ? 'plan' : 'submitting')
+  const liveLabel = phaseLabel(conversationPhase(currentStep), locale)
   return (
     <div className="turn k-running">
-      {flight.text && <Bubble text={flight.text} t={t} />}
-      <div className="by">
-        <Brand size={21} />
-        <b>AISEP</b>
-        <small>{workTime(Math.max(0, now - flight.startedAt), locale, true)}</small>
+      {(flight.text || media?.screenshots?.length > 0 || media?.quote) && (
+        <Bubble
+          text={media?.displayText ?? flight.text}
+          quote={media?.quote}
+          uiElement={media?.uiElement}
+          uiThumb={media?.uiThumb}
+          screenshots={media?.screenshots}
+          onZoom={onZoom}
+          t={t}
+        />
+      )}
+      <div className="k-pending-head">
+        <div className="by">
+          <Brand size={21} />
+          <b>AISEP</b>
+          <small>{workTime(Math.max(0, now - flight.startedAt), locale, true)}</small>
+        </div>
+        {onCancel && (
+          <button
+            type="button"
+            className="k-cancel-wait"
+            data-testid="kernel-cancel-wait"
+            onClick={onCancel}
+          >
+            <X size={12} aria-hidden="true" />
+            {t('暂停等待', 'Pause')}
+          </button>
+        )}
       </div>
-      <p role="status">{phaseLabel(conversationPhase(steps.at(-1)?.key || 'submitting'), locale)}</p>
+      <p role="status">
+        {liveLabel}
+      </p>
       {steps.length > 1 && (
         <details className="turn-trace">
-          <summary>{t('阶段记录', 'Recorded steps')}</summary>
+          <summary>{developer ? t('阶段记录', 'Recorded steps') : t(`查看进展（${steps.length} 步）`, `View progress (${steps.length} steps)`)}</summary>
           {steps.slice(0, -1).map((s, i) => (
             <p key={i}>{phaseLabel(conversationPhase(s.key), locale).replace(/^正在/u, '')}</p>
           ))}
@@ -77,18 +119,77 @@ function Pending({ flight, steps, locale, t }) {
     </div>
   )
 }
-function Bubble({ text, t, quote }) {
+function CaptureLightbox({ shot, close, t }) {
+  const ref = useRef()
+  useEffect(() => {
+    const el = ref.current
+    if (!shot || !el) return
+    el.showModal()
+    return () => {
+      if (el.open) el.close()
+    }
+  }, [shot])
+  if (!shot) return null
+  return (
+    <dialog
+      ref={ref}
+      className="capture-lightbox"
+      aria-label={shot.label || t('截图预览', 'Screenshot preview')}
+      onCancel={(e) => { e.preventDefault(); close() }}
+      onClick={(e) => { if (e.target === ref.current) close() }}
+    >
+      <div className="capture-lightbox-in">
+        <header>
+          <b>{shot.label || t('原型截图', 'Prototype screenshot')}</b>
+          <IconButton as={X} size={18} label={t('关闭预览', 'Close preview')} onClick={close} />
+        </header>
+        <div className="capture-lightbox-body">
+          <img src={shot.dataUrl} alt={shot.label || t('原型截图', 'Prototype screenshot')} />
+        </div>
+      </div>
+    </dialog>
+  )
+}
+
+function Bubble({ text, t, quote, uiElement, uiThumb, screenshots, onZoom }) {
   const [open, toggle] = useState(false)
-  const { collapsed, full, preview } = messagePresentation(text, 230)
+  const { collapsed, full, preview } = messagePresentation(text || '', 230)
+  const hasScreenshots = Array.isArray(screenshots) && screenshots.length > 0
   return (
     <div className="bubble">
       {quote && (
-        <small>
-          <Selection />
-          {quote}
+        <small className={uiElement ? 'bubble-ref is-ui' : 'bubble-ref'} title={uiElement?.cssPath || undefined}>
+          {uiThumb && (
+            <button
+              type="button"
+              className="bubble-ref-thumb"
+              onClick={() => onZoom?.({ dataUrl: uiThumb, label: quote })}
+              aria-label={t('放大元素截图', 'Zoom element preview')}
+            >
+              <img src={uiThumb} alt="" />
+            </button>
+          )}
+          {uiElement && !uiThumb ? <Crosshair size={13} /> : !uiThumb ? <Selection size={13} /> : null}
+          <span>{quote}</span>
         </small>
       )}
-      {open ? full : preview}
+      {hasScreenshots && (
+        <div className="bubble-attachments">
+          {screenshots.map((shot) => (
+            <button
+              key={shot.id}
+              type="button"
+              className="bubble-shot"
+              onClick={() => onZoom?.(shot)}
+              title={shot.label}
+              aria-label={shot.label || t('查看截图', 'View screenshot')}
+            >
+              <img src={shot.dataUrl} alt={shot.label || t('原型截图', 'Prototype screenshot')} />
+            </button>
+          ))}
+        </div>
+      )}
+      {text && (open ? full : preview)}
       {collapsed && (
         <button type="button" className="k-text-toggle" onClick={() => toggle(!open)}>
           {open ? t('收起', 'Collapse') : t('展开原话', 'Show more')}
@@ -97,21 +198,214 @@ function Bubble({ text, t, quote }) {
     </div>
   )
 }
-function Turn({ turn, turns, kernel, t, locale }) {
+const STRATEGY_SHAPE_LABELS = {
+  direct: ['直达', 'Direct'],
+  'single-hop': ['单跳复用', 'Single-hop'],
+  'clarify-gate': ['澄清闸门', 'Clarify gate'],
+  'plan-gate': ['方案确认', 'Plan gate'],
+  'dynamic-dag': ['动态编排', 'Dynamic DAG'],
+}
+
+const STRATEGY_BADGE_LABELS = {
+  'grill-me': ['自动启用 Grill-Me', 'Auto Grill-Me'],
+  plan: ['自动启用 Plan', 'Auto Plan'],
+  boost: ['自动启用 Boost', 'Auto Boost'],
+}
+
+function StrategyHint({ turn, t }) {
+  const decision = turn?.result?.strategyDecision ?? turn?.strategyDecision
+  if (!decision || typeof decision !== 'object') return null
+  const shape = decision.shape
+  const active = Array.isArray(decision.activeStrategies)
+    ? decision.activeStrategies.filter((id) => Object.hasOwn(STRATEGY_BADGE_LABELS, id))
+    : []
+  const reason = Array.isArray(decision.reasons) ? decision.reasons.find((r) => typeof r === 'string' && r.trim()) : ''
+  if (!Object.hasOwn(STRATEGY_SHAPE_LABELS, shape) && !active.length && !reason) return null
+  return (
+    <div className="k-strategy-hint" data-testid="chat-strategy-hint">
+      {Object.hasOwn(STRATEGY_SHAPE_LABELS, shape) && (
+        <span className="k-strategy-shape">{t(...STRATEGY_SHAPE_LABELS[shape])}</span>
+      )}
+      {active.map((id) => (
+        <span key={id} className="k-strategy-pill" data-strategy={id}>
+          {t(...STRATEGY_BADGE_LABELS[id])}
+        </span>
+      ))}
+      {reason && <span className="k-strategy-reason">{reason}</span>}
+    </div>
+  )
+}
+
+function resolveTurnThinking(turn, t) {
+  const raw = turn?.result?.thinking
+  if (raw && typeof raw === 'object' && (raw.text || raw.summary)) {
+    return {
+      kind: raw.kind === 'reasoning' ? 'reasoning' : 'structured',
+      summary: typeof raw.summary === 'string' && raw.summary.trim()
+        ? raw.summary.trim()
+        : t('协调者推演完成', 'Thought process'),
+      text: typeof raw.text === 'string' ? raw.text.trim() : '',
+      tokens: Number.isFinite(Number(raw.tokens)) && Number(raw.tokens) > 0 ? Math.round(Number(raw.tokens)) : null,
+      durationMs: Number.isFinite(Number(raw.durationMs)) && Number(raw.durationMs) > 0 ? Math.round(Number(raw.durationMs)) : null,
+    }
+  }
+  const decision = turn?.result?.strategyDecision ?? turn?.strategyDecision
+  if (decision && typeof decision === 'object') {
+    const reasons = Array.isArray(decision.reasons)
+      ? decision.reasons.filter((r) => typeof r === 'string' && r.trim())
+      : []
+    const active = Array.isArray(decision.activeStrategies) ? decision.activeStrategies : []
+    const lines = []
+    if (decision.shape) lines.push(`${t('执行形态', 'Shape')}: ${decision.shape}`)
+    if (active.length) lines.push(`${t('自主策略', 'Strategies')}: ${active.join(', ')}`)
+    for (const reason of reasons) lines.push(`- ${reason}`)
+    if (lines.length) {
+      return {
+        kind: 'structured',
+        summary: reasons[0] || t('协调者已评估策略与边界', 'Coordinator evaluated strategy'),
+        text: lines.join('\n'),
+        tokens: null,
+        durationMs: null,
+      }
+    }
+  }
+  return null
+}
+
+function ThoughtCard({ turn, t }) {
+  const thought = resolveTurnThinking(turn, t)
+  if (!thought) return null
+  const isReasoning = thought.kind === 'reasoning'
+  const metaParts = []
+  if (thought.durationMs != null) {
+    metaParts.push(thought.durationMs >= 1000 ? `${(thought.durationMs / 1000).toFixed(1)}s` : `${thought.durationMs}ms`)
+  }
+  if (thought.tokens != null) {
+    metaParts.push(`${formatTokenCount(thought.tokens)} tok`)
+  }
+  return (
+    <details className="k-thought" data-testid="turn-thinking-card" data-kind={thought.kind}>
+      <summary className="k-thought-summary">
+        <Brain size={13} weight="duotone" className="k-thought-icon" aria-hidden="true" />
+        <span className="k-thought-kind">
+          {isReasoning ? t('模型思维链', 'Model reasoning') : t('协调者推演', 'Coordinator trace')}
+        </span>
+        <span className="k-thought-preview">{thought.summary}</span>
+        {metaParts.length > 0 && (
+          <span className="k-thought-meta">{metaParts.join(' · ')}</span>
+        )}
+        <CaretDown size={12} className="k-thought-caret" aria-hidden="true" />
+      </summary>
+      {thought.text && (
+        <div className="k-thought-body">{thought.text}</div>
+      )}
+    </details>
+  )
+}
+
+function ModelPicker({ providers, selectedModelId, onSelectModel, onOpenSettings, t, en }) {
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef(null)
+  const catalog = providers?.models?.length ? providers : FALLBACK_PROVIDERS
+  const current = resolveModelMeta(catalog, selectedModelId || catalog.activeModelId)
+
+  useEffect(() => {
+    if (!open) return
+    const handleOutside = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false)
+    }
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('pointerdown', handleOutside)
+    window.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside)
+      window.removeEventListener('keydown', handleKey)
+    }
+  }, [open])
+
+  const label = en ? (current?.labelEn || current?.label) : (current?.label || current?.id)
+  return (
+    <div className="k-model-picker" ref={wrapRef}>
+      <button
+        type="button"
+        className="k-model-trigger"
+        data-testid="composer-model-picker"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        title={t('切换模型或查看适配器状态', 'Switch model or inspect provider adapters')}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span className="k-model-trigger-name">{label}</span>
+        <CaretDown size={11} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="k-model-menu" role="listbox" aria-label={t('选择模型', 'Select model')}>
+          <div className="k-model-menu-head">
+            <span>{t('模型适配器', 'Model providers')}</span>
+            <small>{t('实时状态', 'Status')}</small>
+          </div>
+          {catalog.models.map((item) => {
+            const selectable = isModelSelectable(item)
+            const selected = item.id === current?.id
+            const statusText = item.status === 'active' || (selected && selectable)
+              ? t('已激活', 'Active')
+              : item.status === 'ready'
+                ? t('已连接', 'Ready')
+                : item.status === 'unconfigured'
+                  ? t('未配置', 'Unconfigured')
+                  : t('待接入', 'Planned')
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={`k-model-option${selected ? ' is-selected' : ''}${!selectable ? ' is-planned' : ''}`}
+                data-model-id={item.id}
+                onClick={() => {
+                  setOpen(false)
+                  if (selectable) onSelectModel?.(item.id)
+                  else onOpenSettings?.('models')
+                }}
+              >
+                <span className="k-model-option-main">
+                  <strong>{en ? (item.labelEn || item.label) : item.label}</strong>
+                  <small>{formatContextWindow(item.contextWindow)}{item.supportsThinking ? ' · Thinking' : ''}</small>
+                </span>
+                <span className="k-model-option-right">
+                  <em data-status={selected && selectable ? 'active' : item.status}>{statusText}</em>
+                  {selected && selectable && <Check size={12} weight="bold" aria-hidden="true" />}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Turn({ turn, turns, kernel, t, locale, en = false, developer = true, workStyle = 'knowledge', showStrategyHint = false, historySpec = null, historyPrevious = null, onLocate, media, onZoom }) {
   const prior = turns.find((r) => r.requestId === (turn.intakeRequestId || turn.feedbackRequestId))
   const questions = prior?.result.intake?.questions || prior?.result.clarification?.questions
   const spec = [...(kernel?.history || []), kernel?.current].find(
     (v) => v?.number === turn.reference?.revision,
   )
+  const quote = media?.quote || (turn.reference && recordLabel(turn.reference, locale === 'zh-CN', spec?.labels))
+  const displayText = media?.displayText ?? turn.text
   return (
     <div className="turn">
-      {turn.text && (
+      {(displayText || quote || media?.screenshots?.length > 0) && (
         <Bubble
-          {...{
-            text: turn.text,
-            t,
-            quote: turn.reference && recordLabel(turn.reference, locale === 'zh-CN', spec?.labels),
-          }}
+          text={displayText}
+          t={t}
+          quote={quote}
+          uiElement={media?.uiElement}
+          uiThumb={media?.uiThumb}
+          screenshots={media?.screenshots}
+          onZoom={onZoom}
         />
       )}
       {turn.answers && (
@@ -127,11 +421,24 @@ function Turn({ turn, turns, kernel, t, locale }) {
         </details>
       )}
       <div className="by">
-        <Brand size={21} />
+        <Brand size={15} />
         <b>AISEP</b>
       </div>
+      {workStyle === 'engineering' && <ThoughtCard turn={turn} t={t} />}
       <p className="reply">{replyForTurn(turn, kernel, t, turns)}</p>
-      <Activity {...{ turn, locale, t }} />
+      {showStrategyHint && <StrategyHint turn={turn} t={t} />}
+      {developer && <Activity {...{ turn, locale, t }} />}
+      {historySpec && (
+        <KernelUnderstandingPill
+          kernel={kernel}
+          spec={historySpec}
+          previous={historyPrevious}
+          isHistory
+          onLocate={onLocate}
+          t={t}
+          en={en}
+        />
+      )}
       <div className="k-history-slot" id={'turn-' + turn.requestId} />
     </div>
   )
@@ -146,8 +453,8 @@ function PageNotice({ t, resume, error, changed, card }) {
       {card && (
         <details>
           <summary>{t('查看上次提交的回答', 'View submitted answers')}</summary>
-          {resume.answers.map(({ questionId, text }, i) => (
-            <p key={questionId}>{card.questions[i].text} <b>{text}</b></p>
+          {resume.answers.map(({ questionId, text }) => (
+            <p key={questionId}>{card.questions.find((q) => q.id === questionId)?.text || questionId} <b>{text}</b></p>
           ))}
         </details>
       )}
@@ -159,14 +466,33 @@ function Questions({ card, t, save, stored, submit, busy, resume, error }) {
   const { index, values, custom } = state
   const q = card.questions[index],
     pick = values[q.id],
+    optional = isQuestionOptional(q),
     last = index === card.questions.length - 1
   const answers = answerValues(card, state)
   const body = answerBody(card, answers)
   const matching = sameReplies(resume, body)
-  const choose = (id) => save({ ...state, values: { ...values, [q.id]: id } })
+  const missingRequired = card.questions.findIndex((item) => !isQuestionOptional(item) && !answers[item.id]?.trim())
+  const canSubmit = !busy && missingRequired < 0 && body.answers.length > 0
+  const choose = (id) => {
+    const nextValues = { ...values }
+    if (optional && id !== 'custom' && pick === id) delete nextValues[q.id]
+    else nextValues[q.id] = id
+    save({ ...state, values: nextValues })
+  }
+  const clearCurrent = () => {
+    const nextValues = { ...values }
+    const nextCustom = { ...custom }
+    delete nextValues[q.id]
+    delete nextCustom[q.id]
+    save({ ...state, values: nextValues, custom: nextCustom })
+  }
   const move = (n) => save({ ...state, index: n })
   function next() {
     if (!last) return move(index + 1)
+    if (!canSubmit) {
+      if (missingRequired >= 0) move(missingRequired)
+      return
+    }
     // A different browser can recover without having a local draft yet.
     if (resume) save(state)
     submit(matching ? { ...resume, resumeView: true } : body)
@@ -177,14 +503,34 @@ function Questions({ card, t, save, stored, submit, busy, resume, error }) {
       {card.questions.length > 1 && (
         <div className="progress-label">
           <b>{index + 1} / {card.questions.length}</b>
-          <div className="k-question-steps" aria-hidden="true">
-            {card.questions.map((item, i) => (
-              <i key={item.id} data-progress={i <= index ? 'reached' : 'next'} />
-            ))}
+          <div className="k-question-steps" role="group" aria-label={t('切换问题', 'Switch question')}>
+            {card.questions.map((item, i) => {
+              const answered = !!answers[item.id]?.trim()
+              const stepLabel = t(
+                `第 ${i + 1} 题${answered ? '（已答）' : isQuestionOptional(item) ? '（可选）' : ''}`,
+                `Question ${i + 1}${answered ? ' (answered)' : isQuestionOptional(item) ? ' (optional)' : ''}`,
+              )
+              return (
+                <button
+                  type="button"
+                  key={item.id}
+                  className="k-question-step"
+                  disabled={busy}
+                  aria-current={i === index ? 'step' : undefined}
+                  aria-label={stepLabel}
+                  title={stepLabel}
+                  data-progress={i === index ? 'current' : answered ? 'answered' : i < index ? 'reached' : 'next'}
+                  onClick={() => move(i)}
+                />
+              )
+            })}
           </div>
         </div>
       )}
-      <h3>{q.text}</h3>
+      <h3>
+        {q.text}
+        {optional && <small className="k-optional-badge">{t('可选', 'Optional')}</small>}
+      </h3>
       {q.options.map((o) => {
         const advice = q.recommendation?.optionId === o.id && q.recommendation
         // Separate a short leading caption, never alter the submitted answer.
@@ -192,6 +538,7 @@ function Questions({ card, t, save, stored, submit, busy, resume, error }) {
         return (
           <button
             key={o.id}
+            type="button"
             disabled={busy}
             className="answer"
             aria-pressed={pick === o.id}
@@ -216,6 +563,7 @@ function Questions({ card, t, save, stored, submit, busy, resume, error }) {
         )
       })}
       <button
+        type="button"
         className="answer"
         aria-pressed={pick === 'custom'}
         disabled={busy}
@@ -236,15 +584,27 @@ function Questions({ card, t, save, stored, submit, busy, resume, error }) {
           onChange={(e) => save({ ...state, custom: { ...custom, [q.id]: e.target.value } })}
         />
       )}
+      {last && missingRequired >= 0 && missingRequired !== index && (
+        <p className="k-question-hint" role="status">
+          {t(`第 ${missingRequired + 1} 题尚未作答，可点击上方进度条或“上一题”补齐。`,
+            `Question ${missingRequired + 1} still needs an answer. Jump back using the step bar or Back.`)}
+        </p>
+      )}
       <footer>
         {index > 0 && (
-          <button className="quiet" disabled={busy} onClick={() => move(index - 1)}>
+          <button type="button" className="quiet" disabled={busy} onClick={() => move(index - 1)}>
             {t('上一题', 'Back')}
           </button>
         )}
+        {optional && (pick || custom[q.id]?.trim()) && (
+          <button type="button" className="quiet" disabled={busy} onClick={clearCurrent}>
+            {t('暂不作答', 'Skip')}
+          </button>
+        )}
         <button
+          type="button"
           className="primary"
-          disabled={busy || !answers[q.id]?.trim() || (last && body.answers.some((a) => !a.text))}
+          disabled={busy || (!last && !optional && !answers[q.id]?.trim()) || (last && !canSubmit)}
           onClick={next}
         >
           {!last ? t('下一题', 'Next')
@@ -294,6 +654,7 @@ export function KernelConversation({
   t,
   en,
   model,
+  developer = true,
   inputRef,
   notify,
   locate,
@@ -302,8 +663,38 @@ export function KernelConversation({
   reference,
   referenceStale,
   clearReference,
+  attachments = [],
+  removeAttachment,
+  clearAttachments,
+  restoreAttachments,
+  settings,
+  onChangeSettings,
+  providers,
+  onOpenSettings,
 }) {
-  const { kernel, turns, steps, loading, problem, send, busy, refresh } = model
+  const { kernel, turns, steps, loading, problem, send, busy, refresh, compactContext, trialAction } = model
+  const workStyle = settings?.workStyle === 'engineering' ? 'engineering' : 'knowledge'
+  const selectedModelId = settings?.selectedModelId || providers?.activeModelId || 'deepseek-flash'
+  const selectedHarnessId = settings?.selectedHarnessId || providers?.activeHarnessId || 'aisep-kernel-native'
+  const handleSelectModel = (nextModelId) => {
+    onChangeSettings?.({ ...settings, selectedModelId: nextModelId })
+  }
+  const handleCompactContext = async () => {
+    if (!compactContext) return
+    const res = await compactContext()
+    if (res?.ok) {
+      const saved = Number(res.compaction?.savedTokens) || 0
+      const count = Number(res.compaction?.compactedCount) || 0
+      notify?.(count > 0
+        ? t(`已整理 ${count} 轮旧历史，释放约 ${formatTokenCount(saved)} tokens`, `Compacted ${count} turns (~${formatTokenCount(saved)} tokens saved)`)
+        : t('当前历史已很精简，无需压缩。', 'History is already compact.'))
+    } else {
+      notify?.(issue(res?.error || 'UNAVAILABLE', t))
+    }
+  }
+  const [sentMedia, setSentMedia] = useState({})
+  const [zoomShot, setZoomShot] = useState(null)
+  const pendingMediaRef = useRef(null)
   const log = useRef(),
     thread = useRef(),
     file = useRef(),
@@ -320,9 +711,9 @@ export function KernelConversation({
   const saveDraft = (fields) => patch(p.id, (pr) => ({
     ...pr, drafts: { ...pr.drafts, [owner]: { ...pr.drafts[owner], ...fields } },
   }))
-  const setText = (text) => saveDraft({ text })
+  const setText = (nextText) => saveDraft({ text: nextText })
   // Old browser drafts predate per-actor storage. Only initial cards have no actor.
-  const stored = draft.answers ?? (owner === 'start' && card?.hash && !resume && p.answers
+  const localAnswers = draft.answers ?? (owner === 'start' && card?.hash && !resume && p.answers
     ? { ...p.answers, hash: card.hash } : null)
   const ownError = p.failed && p.failed.owner !== owner ? null : p.error
   const recovered = resume && ['VIEW_INTERRUPTED', 'UI_INVALID', 'INTERRUPTED'].includes(ownError)
@@ -333,41 +724,76 @@ export function KernelConversation({
   const showComposer = !card || !!flight || !!draft.text
   const welcome = !kernel?.current && !turns.length && !pending && !error && !resume
   const cardActor = card && turns.find((turn) => turn.requestId === card.requestId)?.reference?.actor
-  const generationError = ['CONTRACT_INVALID', 'EXPECTATION_INVALID', 'OUTPUT_TRUNCATED'].includes(error)
+  const generationError = !problem && isGenerationFailure(error)
+  const savedReplies = generationError && failedCardAnswers(card, p.failed, owner)
+  const stored = savedReplies ? questionState(card, localAnswers, { answers:savedReplies }) : localAnswers
+  const versionHint = generationError && (kernel?.current
+    ? t(`已采用的 V${kernel.current.number} 和试用数据保持原样。`,
+      `Adopted V${kernel.current.number} and its trial data are unchanged.`)
+    : t('第一版还没有生成。', 'The first version has not been created yet.'))
   const retryInEditor = generationError ||
     ['VIEW_INTERRUPTED', 'UI_INVALID', 'STALE_VIEW', 'MODEL_ERROR', 'INTERRUPTED'].includes(error)
   const failedText = !pending && p.failed?.owner === owner && p.failed.text !== text && p.failed.text
   let retryHint = ''
   if (retryInEditor && !problem && !resume) {
     if (!card) {
-      retryHint = failedText && text.trim()
-        ? t('当前草稿已保留，可展开查看上次提交。', 'Your draft is saved. Expand to see the previous submission.')
-        : text.trim()
-        ? t('文字还在输入框里，可以直接再发送。', 'Your text is still in the message box. You can send it again.')
-        : t('输入框是空的，请重新输入后发送。', 'The message box is empty. Enter your request and send it again.')
+      if (text.trim()) {
+        retryHint = failedText
+          ? t('当前草稿已保留，可展开查看上次提交。', 'Your draft is saved. Expand to see the previous submission.')
+          : t('文字还在输入框里，可以直接再发送。', 'Your text is still in the message box. You can send it again.')
+      } else {
+        retryHint = failedText && generationError && error !== 'OUTPUT_TRUNCATED'
+          ? t('可从「上次发送的文字」取回原话后再发送。', 'Restore your text from “Previous submission” to send it again.')
+          : t('输入框是空的，请重新输入后发送。', 'The message box is empty. Enter your request and send it again.')
+      }
     } else if (!cardActor || cardActor === actor) {
       const answers = answerValues(card, questionState(card, stored))
       const answered = Object.values(answers).filter((text) => text?.trim()).length
+      const missingRequired = card.questions.filter((item) => !isQuestionOptional(item) && !answers[item.id]?.trim()).length
       if (!answered) {
         retryHint = t(
           '题卡里没有可恢复的回答，请作答后提交。',
           'There are no answers to restore on this card. Answer the questions and submit again.',
         )
-      } else if (answered < card.questions.length) {
+      } else if (missingRequired > 0) {
         retryHint = t('题卡上还有部分回答，补齐后可提交。', 'Some answers are still on the card. Complete the rest and submit.')
+      } else if (error === 'UNVERIFIED_CHANGE') {
+        retryHint = t('回答还在题卡上。可以原样再提交。', 'Your answers are still on the card. You can submit them again as they are.')
       } else {
         retryHint = t(
-          '回答还在题卡上。可以原样再提交，也可以只改其中一题。',
-          'Your answers are still on the card. You can submit them again as they are or change just one.',
+          '回答还在题卡上。可以原样再提交。想调整时，也可以只改其中一题。',
+          'Your answers are still on the card. You can submit them again as they are. Editing an answer is optional.',
         )
       }
     }
   }
-  useLayoutEffect(() => {
-    const el = log.current
-    if (kernel?.current) renderWorkspaceSummary(el, kernel, t, (ref) => follow.current(ref))
-    return () => releaseKernelSummary(el)
-  }, [kernel, en])
+  const comparing = Boolean(kernel?.preview && !kernel.preview.presentationOnly)
+  const activeUnderstandingSpec = comparing ? kernel.preview : kernel?.current
+  const historyList = Array.isArray(kernel?.history) ? kernel.history : []
+  const activePreviousSpec = comparing
+    ? kernel?.current
+    : historyList.at(-1) ?? null
+  const historyByRequest = new Map()
+  const orderedHistory = comparing ? [...historyList, kernel?.current].filter(Boolean) : historyList
+  orderedHistory.forEach((specItem, idx) => {
+    if (specItem?.request) {
+      historyByRequest.set(specItem.request, {
+        spec: specItem,
+        previous: idx > 0 ? orderedHistory[idx - 1] : null,
+      })
+    }
+  })
+  const activeRoleId = kernel?.actors?.find((a) => a.id === actor)?.roles?.[0] ?? null
+  const rawAiDefaults = kernel?.visualModel?.aiDefaults ??
+    activeUnderstandingSpec?.aiDefaults ??
+    turns?.at(-1)?.result?.aiDefaults ?? []
+  const handleRevokeDefault = model.revokeDefault ? async (id) => {
+    const res = await model.revokeDefault(id, owner)
+    if (res?.ok) notify?.(t('已关闭该默认护栏', 'Default safeguard disabled'))
+    else if (res?.turn?.status === 'blocked') {
+      notify?.(t('未能关闭该默认护栏，请查看下方原因。', 'Could not disable this default. See details below.'))
+    }
+  } : null
   useEffect(() => {
     const area = thread.current
     if (!area) return
@@ -381,13 +807,60 @@ export function KernelConversation({
       )
   }, [turns.length, kernel?.session, flight?.requestId, error, card?.requestId, stored?.index, owner, !!resume])
   useEffect(() => {
+    const reqId = flight?.requestId
+    if (!reqId || !pendingMediaRef.current) return
+    const captured = pendingMediaRef.current
+    pendingMediaRef.current = null
+    setSentMedia((prev) => ({ ...prev, [reqId]: captured }))
+  }, [flight?.requestId])
+  useEffect(() => {
+    if (!p.sync || !error) return
+    const failedMedia = sentMedia[p.sync]
+    if (failedMedia?.screenshots?.length && restoreAttachments && p.failed?.owner === owner) {
+      restoreAttachments(owner, failedMedia.screenshots)
+      setSentMedia((prev) => {
+        const next = { ...prev }
+        delete next[p.sync]
+        return next
+      })
+    }
+  }, [p.sync, error, p.failed?.owner, owner])
+  useEffect(() => {
     const completed = turns.find((turn) => turn.requestId === p.sync)
-    if (!pending && !error && !resume && !draft.text && reference && completed?.status !== 'blocked' &&
+    if (!pending && !error && !resume && !draft.text && reference && reference.kind !== 'ui' && completed?.status !== 'blocked' &&
         completed?.reference?.binding === reference.binding) clearReference()
-  }, [p.sync, pending])
+  }, [p.sync, pending, turns, error, resume, draft.text, reference, clearReference])
   function submit() {
-    if (!text.trim() || disabled || matching) return
-    send({ text, ...(reference && { reference }) }, owner)
+    if ((!text.trim() && !attachments.length) || disabled || matching) return
+    const rawText = text.trim() || t('请查看我附带的原型截图并给出修改建议。', 'Please review the attached prototype screenshot.')
+    const uiContext = reference?.uiElement ? formatUiElementContext(reference.uiElement, !en) : ''
+    const outgoingText = uiContext ? `${rawText}\n\n${uiContext}` : rawText
+    const hasBinding = !!reference && reference.kind !== 'ui' && !!reference.binding
+    if (attachments.length || reference?.uiElement) {
+      pendingMediaRef.current = {
+        displayText: rawText,
+        quote: reference?.quote || '',
+        uiElement: reference?.uiElement ?? null,
+        uiThumb: reference?.previewDataUrl ?? null,
+        screenshots: attachments,
+      }
+    } else {
+      pendingMediaRef.current = null
+    }
+    const selectedTarget = reference?.uiElement?.dslTarget
+      ? {
+          target: reference.uiElement.dslTarget,
+          label: reference.uiElement.dslLabel || reference.uiElement.label || reference.uiElement.dslTarget,
+          ...(reference.uiElement.dslAnchor && { semanticAnchor: reference.uiElement.dslAnchor }),
+        }
+      : null
+    if (attachments.length) clearAttachments?.(owner)
+    if (reference?.kind === 'ui') clearReference()
+    send({
+      text: outgoingText,
+      ...(selectedTarget && { selectedTarget }),
+      ...(hasBinding && { reference: { ...reference, previewDataUrl: undefined } }),
+    }, owner)
   }
   async function attach(e) {
     const f = e.target.files?.[0]
@@ -420,18 +893,70 @@ export function KernelConversation({
           )}
           <div ref={log} className="k-log">
             <div className="k-turns">
-              {turns.map((turn) => (
-                <Turn key={turn.requestId} {...{ turn, turns, kernel, t, locale }} />
-              ))}
+              {turns.map((turn) => {
+                const hist = historyByRequest.get(turn.requestId)
+                return (
+                  <Turn
+                    key={turn.requestId}
+                    {...{ turn, turns, kernel, t, locale, en, developer }}
+                    workStyle={workStyle}
+                    showStrategyHint={!!settings?.showStrategyHintInChat}
+                    historySpec={hist?.spec ?? null}
+                    historyPrevious={hist?.previous ?? null}
+                    media={sentMedia[turn.requestId] ?? null}
+                    onZoom={setZoomShot}
+                    onLocate={(ref) => follow.current?.(ref)}
+                  />
+                )
+              })}
             </div>
+            {activeUnderstandingSpec && (
+              <KernelUnderstandingPill
+                kernel={kernel}
+                spec={activeUnderstandingSpec}
+                previous={activePreviousSpec}
+                isPreview={comparing}
+                activeRoleId={activeRoleId}
+                aiDefaults={rawAiDefaults}
+                onRevokeDefault={handleRevokeDefault}
+                busy={busy}
+                onLocate={(ref) => follow.current?.(ref)}
+                t={t}
+                en={en}
+              />
+            )}
           </div>
-          {flight && <Pending {...{ steps, locale, t }}
+          {!flight && kernel?.pendingPlan && (
+            <KernelPlanCard
+              pendingPlan={kernel.pendingPlan}
+              busy={busy}
+              autoContinue={!!settings?.planAutoContinue}
+              countdownSec={settings?.planCountdownSec || 5}
+              onOpenSettings={onOpenSettings}
+              t={t}
+              onApprove={model.approvePlan ? async (planId, note) => {
+                const res = await model.approvePlan(planId, note, owner)
+                if (res?.ok) notify?.(t('方案已开始执行并完成。', 'Plan executed.'))
+                else if (res?.turn?.status === 'blocked') {
+                  notify?.(t('方案执行未通过检查，请查看下方原因。', 'Plan execution was blocked. See details below.'))
+                }
+              } : null}
+              onDiscard={model.discardPlan ? async (planId) => {
+                const res = await model.discardPlan(planId)
+                if (res) notify?.(t('已放弃该方案', 'Plan discarded'))
+              } : null}
+            />
+          )}
+          {flight && <Pending {...{ steps, locale, developer, t }}
+            onCancel={model.abortRequest}
+            media={sentMedia[flight.requestId] ?? null}
+            onZoom={setZoomShot}
             flight={flight.owner && flight.owner !== owner ? { startedAt: flight.startedAt } : flight} />}
           {error && (
             <div className="k-error" role="alert">
               <WarningCircle size={19} />
               <div>
-                {issue(error, t)}{retryHint && ` ${retryHint}`}
+                {[issue(error, t), versionHint, retryHint].filter(Boolean).join(' ')}
                 {generationError && (
                   <details key={error}>
                     <summary>{t('错误详情', 'Error details')}</summary>
@@ -439,7 +964,7 @@ export function KernelConversation({
                   </details>
                 )}
               </div>
-              {p.remoteId && !['VIEW_INTERRUPTED', 'UI_INVALID', 'STALE_VIEW'].includes(error) && (
+              {p.remoteId && !generationError && !['VIEW_INTERRUPTED', 'UI_INVALID', 'STALE_VIEW'].includes(error) && (
                   <button
                     onClick={() => {
                       patch(p.id, { error: null })
@@ -510,8 +1035,22 @@ export function KernelConversation({
           {!card && resume && <PageNotice {...{ t, resume }} error={kernel.viewError} changed={!matching} />}
           <div className="composer">
             {reference && (
-              <div className="reference">
-                <Selection size={14} />
+              <div
+                className={'reference' + (reference.kind === 'ui' || reference.uiElement ? ' is-ui' : '')}
+                title={reference.uiElement?.cssPath || undefined}
+                data-testid={reference.kind === 'ui' ? 'ui-element-reference' : 'record-reference'}
+              >
+                {reference.previewDataUrl && (
+                  <button
+                    type="button"
+                    className="ref-thumb"
+                    onClick={() => setZoomShot({ dataUrl: reference.previewDataUrl, label: reference.quote })}
+                    aria-label={t('放大元素预览图', 'Zoom element preview')}
+                  >
+                    <img src={reference.previewDataUrl} alt="" />
+                  </button>
+                )}
+                {reference.kind === 'ui' ? <Crosshair size={14} /> : <Selection size={14} />}
                 <span>{reference.quote}</span>
                 {referenceStale && <small>{t('请重新选择或移除引用', 'Reselect or remove this reference')}</small>}
                 <IconButton
@@ -519,10 +1058,36 @@ export function KernelConversation({
                   size={13}
                   label={t('取消引用', 'Remove reference')}
                   onClick={() => {
-                    if (resume?.reference) saveDraft({ removedBinding: resume.reference.binding })
+                    if (resume?.reference && reference.kind !== 'ui') saveDraft({ removedBinding: resume.reference.binding })
                     clearReference()
                   }}
                 />
+              </div>
+            )}
+            {attachments.length > 0 && (
+              <div className="compose-attachments" data-testid="compose-attachments" aria-label={t('已附加截图', 'Attached screenshots')}>
+                {attachments.map((shot) => (
+                  <div key={shot.id} className="attach-card">
+                    <button
+                      type="button"
+                      className="attach-preview"
+                      onClick={() => setZoomShot(shot)}
+                      title={t('点击放大查看截图', 'Click to zoom screenshot')}
+                      aria-label={shot.label || t('查看截图', 'View screenshot')}
+                    >
+                      <img src={shot.dataUrl} alt={shot.label || t('原型截图', 'Prototype screenshot')} />
+                    </button>
+                    <button
+                      type="button"
+                      className="attach-remove"
+                      aria-label={t('移除截图', 'Remove screenshot')}
+                      onClick={() => removeAttachment?.(shot.id)}
+                    >
+                      <X size={11} weight="bold" />
+                    </button>
+                    <span className="attach-meta">{shot.width}×{shot.height}</span>
+                  </div>
+                ))}
               </div>
             )}
             <textarea
@@ -556,6 +1121,28 @@ export function KernelConversation({
                 disabled={editorDisabled}
                 onClick={() => file.current.click()}
               />
+              <ModelPicker
+                providers={providers}
+                selectedModelId={selectedModelId}
+                onSelectModel={handleSelectModel}
+                onOpenSettings={onOpenSettings}
+                t={t}
+                en={en}
+              />
+              <ContextMeter
+                contextUsage={kernel?.contextUsage ?? null}
+                kernel={kernel}
+                turns={turns}
+                providers={providers}
+                modelId={selectedModelId}
+                harnessId={selectedHarnessId}
+                canCompact={Boolean(p.remoteId && turns.length > 0 && !busy)}
+                compacting={trialAction === 'compactContext'}
+                onCompact={handleCompactContext}
+                onOpenSettings={onOpenSettings}
+                t={t}
+                en={en}
+              />
               {matching ? (
                 <button className="primary k-resume" disabled={disabled} onClick={() => {
                   setText(text)
@@ -569,7 +1156,7 @@ export function KernelConversation({
                   className="send"
                   aria-label={t('发送', 'Send')}
                   onClick={submit}
-                  disabled={disabled || !text.trim()}
+                  disabled={disabled || (!text.trim() && !attachments.length)}
                 >
                   <ArrowUp size={18} weight="bold" />
                 </button>
@@ -578,6 +1165,7 @@ export function KernelConversation({
           </div>
         </div>
       )}
+      <CaptureLightbox shot={zoomShot} close={() => setZoomShot(null)} t={t} />
     </>
   )
 }

@@ -1,0 +1,122 @@
+这是一个可直接运行的HTML记分器，左右点按加分，先到9分立即结束，8平也不加赛，底部按钮一键重开且不保存记录。
+```html
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>排球练习记分</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background:#111; color:#fff; overflow:hidden; user-select:none;
+  }
+  .wrap { position:relative; display:flex; height:100%; }
+  .side {
+    flex:1; border:none; color:#fff; cursor:pointer;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px;
+  }
+  .left  { background:#1f6feb; }
+  .right { background:#d9480f; }
+  .side:not(.ended):active { filter:brightness(1.25); }
+  .side.ended { filter:grayscale(.6) brightness(.55); cursor:default; }
+  .name  { font-size:clamp(16px,4vw,26px); opacity:.85; letter-spacing:2px; }
+  .score { font-size:clamp(80px,26vw,220px); font-weight:700; line-height:1; }
+  .reset {
+    position:absolute; left:50%; bottom:24px; transform:translateX(-50%);
+    padding:12px 30px; border-radius:999px;
+    border:2px solid rgba(255,255,255,.75); background:rgba(0,0,0,.45);
+    color:#fff; font-size:18px; cursor:pointer; z-index:2;
+  }
+  .reset:active { background:rgba(0,0,0,.8); }
+  .over {
+    position:absolute; inset:0; display:none; z-index:1;
+    flex-direction:column; align-items:center; justify-content:center; gap:10px;
+    background:rgba(0,0,0,.35); pointer-events:none;
+  }
+  .over.show { display:flex; }
+  .over .t { font-size:clamp(28px,7vw,64px); font-weight:700; letter-spacing:2px;
+             text-shadow:0 2px 12px rgba(0,0,0,.6); }
+  .over .s { font-size:clamp(20px,5vw,40px); opacity:.95; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <button class="side left" id="sideA">
+    <span class="name">左队</span>
+    <span class="score" id="scoreA">0</span>
+  </button>
+  <button class="side right" id="sideB">
+    <span class="name">右队</span>
+    <span class="score" id="scoreB">0</span>
+  </button>
+  <button class="reset" id="reset">重开</button>
+  <div class="over" id="over">
+    <div class="t" id="winTitle"></div>
+    <div class="s" id="winScore"></div>
+  </div>
+</div>
+<script>
+(function () {
+  var TARGET = 9;
+  var a = 0, b = 0, over = false;
+
+  var sideA = document.getElementById('sideA');
+  var sideB = document.getElementById('sideB');
+  var scoreA = document.getElementById('scoreA');
+  var scoreB = document.getElementById('scoreB');
+  var resetBtn = document.getElementById('reset');
+  var overBox = document.getElementById('over');
+  var winTitle = document.getElementById('winTitle');
+  var winScore = document.getElementById('winScore');
+
+  function render() {
+    scoreA.textContent = a;
+    scoreB.textContent = b;
+    sideA.classList.toggle('ended', over);
+    sideB.classList.toggle('ended', over);
+    overBox.classList.toggle('show', over);
+  }
+
+  function add(side) {
+    if (over) return;                 // 已结束，锁死，防止继续拍
+    if (side === 'A') a++; else b++;
+    if (a >= TARGET || b >= TARGET) { // 先到 9 分立刻结束，8 平也不加赛
+      over = true;
+      var leftWon = a > b;
+      winTitle.textContent = (leftWon ? '左队' : '右队') + ' 获胜';
+      winScore.textContent = a + ' : ' + b;
+    }
+    render();
+  }
+
+  sideA.addEventListener('click', function () { add('A'); });
+  sideB.addEventListener('click', function () { add('B'); });
+
+  resetBtn.addEventListener('click', function () {
+    a = 0; b = 0; over = false;       // 只清空，不记录任何历史
+    winTitle.textContent = '';
+    winScore.textContent = '';
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
+```
+### 玩法与记分规则
+
+操作靠点按，计分和结束都自动完成。
+
+- **加分方式**：左半边蓝区点一下左队加1分，右半边橙区点一下右队加1分。
+- **结束条件**：任意一方达到9分时立即结束，8平也会继续打直到9分，不加赛。
+- **结束表现**：两侧区域变暗，分数上方显示“左队/右队获胜”和最终比分，不能再加分。
+- **重开方式**：底部“重开”按钮一键清零，不会保留上一局历史。
+- **视觉反馈**：点击时颜色变亮，结束后变灰锁定状态，避免误触。
+---
+
+**优化建议：** 如果您需要调整每局目标分，可以打开文件找到脚本开头的“var TARGET = 9;”，把数字9改成您想要的分数，比如15或25。

@@ -1,0 +1,1127 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "做一个部门零星采购审批工具：角色有采购员和主管。采购员提交采购申请，填写物品名称和预算金额（整数元，1 到 5000 元，物品名称不能为空），提交后状态为待审批。采购员只能看到自己提交的申请，主管能看到所有人的申请。主管可对状态为待审批的申请执行批准（状态变为已批准）或退回（状态变为已退回）；已批准或已退回的申请不能再审批。采购员不能审批，主管也不能提交采购申请。"
+    },
+    {
+      "id": "s2",
+      "text": "收紧审批权限：预算金额超过 2000 元的待审批申请，主管不能批准（只能退回）；2000 元及以下的照常批准。此前已经批准过的老申请保持已批准不变。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "visibility_owner_other_supervisor",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "laptop",
+            "budget": 1000
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "laptop",
+                "budget": 1000,
+                "status": "pending",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "laptop",
+                "budget": 1000,
+                "status": "pending",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer2",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer2",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "laptop",
+                "budget": 1000,
+                "status": "pending",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "laptop",
+                "budget": 1000,
+                "status": "pending",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "buyer_cannot_approve_or_reject",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "mouse",
+            "budget": 100
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "requestId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "mouse",
+                "budget": 100,
+                "status": "pending",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "requestId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "reject"
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "mouse",
+                "budget": 100,
+                "status": "pending",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "supervisor_cannot_submit",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "mouse",
+            "budget": 100
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_business_bounds_and_empty_name",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "mouse",
+            "budget": 0
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "",
+            "budget": 100
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "mouse",
+            "budget": 5001
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_input_type_checks",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "budget": 100
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "mouse",
+            "budget": "100"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submit"
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_budget_min_boundary",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "pencil",
+            "budget": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "pencil",
+                "budget": 1,
+                "status": "pending",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit_budget_max_boundary",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "desk",
+            "budget": 5000
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "desk",
+                "budget": 5000,
+                "status": "pending",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve_at_2000_and_terminal_guard",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "tablet",
+            "budget": 2000
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "requestId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "tablet",
+                "budget": 2000,
+                "status": "approved",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "tablet",
+                "budget": 2000,
+                "status": "approved",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "requestId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "tablet",
+                "budget": 2000,
+                "status": "approved",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "requestId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "reject"
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "tablet",
+                "budget": 2000,
+                "status": "approved",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "over_2000_cannot_approve_but_can_reject",
+      "sources": [
+        "s1",
+        "s2"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "command": "submit",
+          "input": {
+            "itemName": "server",
+            "budget": 2001
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "requestId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "server",
+                "budget": 2001,
+                "status": "pending",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "requestId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "server",
+                "budget": 2001,
+                "status": "rejected",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "server",
+                "budget": 2001,
+                "status": "rejected",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "requestId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "server",
+                "budget": 2001,
+                "status": "rejected",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "requestId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "reject"
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "server",
+                "budget": 2001,
+                "status": "rejected",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "old_approved_over_2000_preserved",
+      "sources": [
+        "s2"
+      ],
+      "initial": {
+        "purchaseRequest": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "buyer1",
+            "itemName": "legacy server",
+            "budget": 3000,
+            "status": "approved"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "legacy server",
+                "budget": 3000,
+                "status": "approved",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "buyer1",
+            "roles": [
+              "buyer"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "legacy server",
+                "budget": 3000,
+                "status": "approved",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "requestId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "itemName": "legacy server",
+                "budget": 3000,
+                "status": "approved",
+                "_createdBy": "buyer1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "missing_target_denied",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "approve",
+          "input": {
+            "requestId": 999
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "approve"
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "command": "reject",
+          "input": {
+            "requestId": 123
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "reject"
+          }
+        },
+        {
+          "actor": {
+            "id": "sup1",
+            "roles": [
+              "supervisor"
+            ]
+          },
+          "query": "purchaseRequests",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

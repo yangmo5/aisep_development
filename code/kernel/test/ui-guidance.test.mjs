@@ -7,7 +7,7 @@ import { designInstructions } from '../gen/design.mjs';
 import { generateContract } from '../gen/pipeline.mjs';
 import { editableDraft } from '../gen/thin.mjs';
 import { thinPrompt } from '../gen/thin-prompt.mjs';
-import { changePrompt, contractPrompt, uiPrompt, uiVisualGuidance, viewBindings } from '../gen/prompts.mjs';
+import { changePrompt, contractPrompt, uiInteractionGuidance, uiPrompt, uiVisualGuidance, viewBindings } from '../gen/prompts.mjs';
 import { planGuidance } from '../gen/route-turn.mjs';
 import { viewDirection } from '../gen/view-design.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
@@ -32,7 +32,7 @@ test('the removable visual passage puts the task first and keeps local authoriza
   assert.match(uiVisualGuidance, /新作.*明确重排/u);
   assert.match(uiVisualGuidance, /main\.aisep-sheet.*\.aisep-entry-grid.*\.aisep-field.*\.aisep-grow/u);
   assert.match(uiVisualGuidance, /对照多条记录.*\.aisep-scroll > table\.aisep-records.*thead.*scope="col"/u);
-  assert.match(uiVisualGuidance, /\.aisep-number.*\.aisep-state.*\.tag.*状态文字/u);
+  assert.match(uiVisualGuidance, /\.aisep-number.*\.aisep-state.*\.aisep-pill.*状态文字/u);
   assert.match(uiVisualGuidance, /单列正文.*列表.*少量关键值.*工作区/u);
   assert.doesNotMatch(uiPrompt, /各身份沿用相同布局/u);
   const local = uiPrompt.replace(uiVisualGuidance, '');
@@ -55,6 +55,12 @@ test('the design flow describes alternatives, and rendered styles follow the hos
   assert.match(planGuidance, /inspectView.*独立界面工作/u);
   assert.match(planGuidance, /纯界面请求.*inspectView.*不能.*契约.*ruleEdits/u);
   assert.match(planGuidance, /单纯回答.*turn\.reply.*改规则.*ruleEdits/u);
+});
+
+test('shared page instructions separate submission receipts from confirmed final outcomes', () => {
+  assert.ok(uiPrompt.includes(uiInteractionGuidance));
+  assert.match(uiInteractionGuidance, /授权读回.*等待处理.*已提交，等待处理.*状态未知.*只确认提交/u);
+  assert.match(uiInteractionGuidance, /只有读回证实.*已生效.*才显示已发布、已完成或终态成功提示/u);
 });
 
 test('a creator is stored even when no read path returns the creator field', t => {

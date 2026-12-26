@@ -13,7 +13,8 @@ export function initializeAccounts(filename) {
 }
 
 export async function addAccount(filename, login, password, actor) {
-  if (!login.trim() || !password.trim() || Buffer.byteLength(password) > 4096) throw new Error('Invalid credentials');
+  if (typeof login !== 'string' || !login.trim() || login !== login.trim() || /\p{Cc}/u.test(login) ||
+    typeof password !== 'string' || !password.trim() || Buffer.byteLength(password) > 4096) throw new Error('Invalid credentials');
   const salt = randomBytes(16), hash = await encode(password, salt);
   using db = new DatabaseSync(filename, { timeout: 5000 });
   db.prepare('INSERT INTO _accounts VALUES (?, ?, ?, ?)').run(login, JSON.stringify(actor), salt, hash);

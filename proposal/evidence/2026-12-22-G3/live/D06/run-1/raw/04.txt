@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>耗材库存与申领</title>
+</head>
+<body>
+<header class="app"><h1 class="brand">耗材库存与申领</h1></header>
+<main class="stack">
+  <p role="status" aria-live="polite" class="notice" id="tip" data-tone="info" hidden></p>
+
+  <section class="stack-sm" id="receiveSection" data-aisep-command="receiveBatch" hidden>
+    <h2>登记入库</h2>
+    <div class="row">
+      <label for="receiveItemName">耗材名称</label>
+      <input id="receiveItemName" name="itemName" data-aisep-input="itemName" type="text" placeholder="请输入耗材名称" autocomplete="off">
+    </div>
+    <div class="row">
+      <label for="receiveBoxes">入库盒数</label>
+      <input id="receiveBoxes" name="boxes" data-aisep-input="boxes" type="text" inputmode="numeric" placeholder="请输入盒数" autocomplete="off">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="receiveBtn">登记入库</button>
+    </div>
+  </section>
+
+  <section class="stack-sm" id="claimSection" data-aisep-command="submitClaim" hidden>
+    <h2>提交申领</h2>
+    <div class="row">
+      <label for="claimItemName">耗材名称</label>
+      <input id="claimItemName" name="itemName" data-aisep-input="itemName" type="text" placeholder="请输入耗材名称" autocomplete="off">
+    </div>
+    <div class="row">
+      <label for="claimBoxes">申领盒数</label>
+      <input id="claimBoxes" name="boxes" data-aisep-input="boxes" type="text" inputmode="numeric" placeholder="请输入盒数" autocomplete="off">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="claimBtn">提交申领</button>
+    </div>
+  </section>
+
+  <section class="stack-sm">
+    <h2>入库批次</h2>
+    <ul class="list" id="batchesList"></ul>
+    <p class="empty" id="batchesEmpty" hidden>暂无入库批次</p>
+  </section>
+
+  <section class="stack-sm">
+    <h2>申领单</h2>
+    <ul class="list" id="claimsList"></ul>
+    <p class="empty" id="claimsEmpty" hidden>暂无申领单</p>
+  </section>
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const tip = $('tip');
+  const receiveSection = $('receiveSection');
+  const claimSection = $('claimSection');
+  const receiveBtn = $('receiveBtn');
+  const claimBtn = $('claimBtn');
+
+  const labels = {
+    commands: {
+      receiveBatch: '登记入库',
+      submitClaim: '提交申领',
+      returnClaim: '退回申领'
+    },
+    values: {
+      'claim.status.claimed': '已申领',
+      'claim.status.returned': '已退回'
+    }
+  };
+
+  function showTip(text, tone) {
+    tip.hidden = false;
+    tip.dataset.tone = tone || 'info';
+    tip.textContent = text;
+  }
+
+  function hideTip() {
+    tip.hidden = true;
+    tip.textContent = '';
+  }
+
+  function errorText(code) {
+    if (code === 'ROLE') return '当前身份无权限执行该操作。';
+    if (code === 'GUARD' || code === 'INVARIANT' || code === 'ENSURES') return '不满足业务规则，操作未完成。';
+    if (code === 'TYPE') return '输入有误，请检查后重试。';
+    if (code === 'TARGET') return '目标不可见或不存在。';
+    return '操作失败，请重试。';
+  }
+
+  function toIntegerInput(raw) {
+    const text = String(raw).trim();
+    if (/^-?\d+$/.test(text)) return Number(text);
+    return raw;
+  }
+
+  async function run(action, options) {
+    const isForm = Boolean(options && options.form);
+    try {
+      await action();
+      showTip('已完成。', 'ok');
+      if (isForm && options.clear) options.clear();
+      await load();
+    } catch (e) {
+      const message = errorText(e && e.code) + (isForm ? ' 已保留输入，可修正后重新提交。' : ' 请刷新后重试。');
+      showTip(message, 'danger');
+    }
+  }
+
+  function hasQuery(queries, id) {
+    if (!Array.isArray(queries)) return false;
+    return queries.some((q) => q === id || (q && q.id === id));
+  }
+
+  function renderBatches(rows) {
+    const list = $('batchesList');
+    const empty = $('batchesEmpty');
+    list.replaceChildren();
+    const hasRows = rows.length > 0;
+    list.hidden = !hasRows;
+    empty.hidden = hasRows;
+
+    for (const r of rows) {
+      const li = document.createElement('li');
+      li.dataset.aisepEntity = 'batch';
+      li.dataset.aisepId = String(r._id);
+
+      const main = document.createElement('div');
+      main.className = 'item-main';
+
+      const title = document.createElement('span');
+      title.className = 'item-title';
+      title.textContent = r.itemName == null ? '' : String(r.itemName);
+
+      const boxes = document.createElement('span');
+      boxes.className = 'tag';
+      boxes.textContent = String(r.boxes) + ' 盒';
+
+      main.append(title, boxes);
+      li.append(main);
+      list.append(li);
+    }
+  }
+
+  function renderClaims(rows, returnCmd) {
+    const list = $('claimsList');
+    const empty = $('claimsEmpty');
+    list.replaceChildren();
+    const hasRows = rows.length > 0;
+    list.hidden = !hasRows;
+    empty.hidden = hasRows;
+
+    const returnIds = returnCmd && Array.isArray(returnCmd.ids) ? returnCmd.ids : [];
+
+    for (const r of rows) {
+      const li = document.createElement('li');
+      li.dataset.aisepEntity = 'claim';
+      li.dataset.aisepId = String(r._id);
+
+      const main = document.createElement('div');
+      main.className = 'item-main';
+
+      const title = document.createElement('span');
+      title.className = 'item-title';
+      title.textContent = r.itemName == null ? '' : String(r.itemName);
+
+      const boxes = document.createElement('span');
+      boxes.className = 'tag';
+      boxes.textContent = String(r.boxes) + ' 盒';
+
+      const status = document.createElement('span');
+      status.className = 'tag';
+      status.textContent = labels.values['claim.status.' + r.status] || String(r.status);
+
+      main.append(title, boxes, status);
+      li.append(main);
+
+      if (returnCmd && returnIds.includes(r._id)) {
+        const actions = document.createElement('div');
+        actions.className = 'item-actions';
+        actions.dataset.aisepCommand = 'returnClaim';
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'compact';
+        btn.textContent = labels.commands.returnClaim;
+        btn.addEventListener('click', () => {
+          run(() => aisep.command('returnClaim', { claimId: r._id }), { form: false });
+        });
+
+        actions.append(btn);
+        li.append(actions);
+      }
+
+      list.append(li);
+    }
+  }
+
+  async function load() {
+    try {
+      const caps = await aisep.caps();
+      const commands = Array.isArray(caps.commands) ? caps.commands : [];
+      const queries = caps.queries;
+
+      const receiveCmd = commands.find((c) => c && c.id === 'receiveBatch');
+      const submitCmd = commands.find((c) => c && c.id === 'submitClaim');
+      const returnCmd = commands.find((c) => c && c.id === 'returnClaim');
+
+      receiveSection.hidden = !receiveCmd;
+      claimSection.hidden = !submitCmd;
+      receiveBtn.disabled = !receiveCmd;
+      claimBtn.disabled = !submitCmd;
+
+      let batches = [];
+      if (hasQuery(queries, 'batches')) {
+        const result = await aisep.query('batches', {});
+        batches = result && Array.isArray(result.rows) ? result.rows : [];
+      }
+
+      let claims = [];
+      if (hasQuery(queries, 'claims')) {
+        const result = await aisep.query('claims', {});
+        claims = result && Array.isArray(result.rows) ? result.rows : [];
+      }
+
+      renderBatches(batches);
+      renderClaims(claims, returnCmd);
+    } catch (e) {
+      showTip('数据加载失败，请刷新后重试。', 'danger');
+    }
+  }
+
+  receiveBtn.addEventListener('click', () => {
+    run(async () => {
+      const itemName = $('receiveItemName').value;
+      const boxes = toIntegerInput($('receiveBoxes').value);
+      await aisep.command('receiveBatch', { itemName, boxes });
+    }, {
+      form: true,
+      clear: () => {
+        $('receiveItemName').value = '';
+        $('receiveBoxes').value = '';
+      }
+    });
+  });
+
+  claimBtn.addEventListener('click', () => {
+    run(async () => {
+      const itemName = $('claimItemName').value;
+      const boxes = toIntegerInput($('claimBoxes').value);
+      await aisep.command('submitClaim', { itemName, boxes });
+    }, {
+      form: true,
+      clear: () => {
+        $('claimItemName').value = '';
+        $('claimBoxes').value = '';
+      }
+    });
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

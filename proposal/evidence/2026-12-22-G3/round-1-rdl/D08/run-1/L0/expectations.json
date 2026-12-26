@@ -1,0 +1,1001 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮咖啡店做个会员消费积分与礼品兑换台账，消费怎么算积分、谁来登记你先问我。"
+    },
+    {
+      "id": "s2",
+      "text": "谁有资格登记会员的消费并记入积分？"
+    },
+    {
+      "id": "s3",
+      "text": "登记后的积分台账和礼品兑换记录，会员在什么条件下能看到哪些内容？"
+    },
+    {
+      "id": "s4",
+      "text": "消费金额如何折算成积分？"
+    },
+    {
+      "id": "s5",
+      "text": "角色有会员和店长。包含两类记录：会员本人登记消费单（填写饮品名称和消费金额，消费金额为正整数元，名称不能为空），系统自动计算获得积分，规则是消费每满 10 元得 1 积分，不足 10 元的零头直接舍去（例如 135 元得 13 积分，9 元得 0 积分）；会员本人也可提交兑换单（填写礼品名称和消耗积分，消耗积分为正整数，名称不能为空），提交时消耗积分不能超过该会员自己的可用积分余额（可用积分等于该会员本人累计获得积分减去本人累计消耗积分），超过则拒绝。会员只能看到自己的消费单和兑换单，店长能看到所有会员的消费单和兑换单，但店长不能代会员登记消费或兑换。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "sc01_consumption_points_135",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitConsumption",
+          "input": {
+            "drinkName": "Latte",
+            "amount": 135
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptionLedger",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "drinkName": "Latte",
+                "amount": 135,
+                "points": 13,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc02_consumption_amount_9_zero_points",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitConsumption",
+          "input": {
+            "drinkName": "Water",
+            "amount": 9
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptionLedger",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "drinkName": "Water",
+                "amount": 9,
+                "points": 0,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc03_consumption_amount_10_one_point",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitConsumption",
+          "input": {
+            "drinkName": "Tea",
+            "amount": 10
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptionLedger",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "drinkName": "Tea",
+                "amount": 10,
+                "points": 1,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc04_consumption_visibility",
+      "sources": [
+        "s3",
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitConsumption",
+          "input": {
+            "drinkName": "Latte",
+            "amount": 100
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptionLedger",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "drinkName": "Latte",
+                "amount": 100,
+                "points": 10,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptionLedger",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "consumptionLedger",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "drinkName": "Latte",
+                "amount": 100,
+                "points": 10,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "drinkName": "Latte",
+                "amount": 100,
+                "points": 10,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "consumptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "drinkName": "Latte",
+                "amount": 100,
+                "points": 10,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc05_consumption_empty_name_rejected",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitConsumption",
+          "input": {
+            "drinkName": "",
+            "amount": 100
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitConsumption"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "consumptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc06_consumption_amount_zero_invalid",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitConsumption",
+          "input": {
+            "drinkName": "Latte",
+            "amount": 0
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitConsumption"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "consumptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "consumptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc07_manager_cannot_submit_consumption",
+      "sources": [
+        "s2",
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "submitConsumption",
+          "input": {
+            "drinkName": "Latte",
+            "amount": 100
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitConsumption"
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "consumptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc08_redemption_equal_balance_then_exceed",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitConsumption",
+          "input": {
+            "drinkName": "Latte",
+            "amount": 100
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitRedemption",
+          "input": {
+            "giftName": "Mug",
+            "pointsCost": 10
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "redemptionLedger",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "giftName": "Mug",
+                "pointsCost": 10,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitRedemption",
+          "input": {
+            "giftName": "Sticker",
+            "pointsCost": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitRedemption"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "redemptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "giftName": "Mug",
+                "pointsCost": 10,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "redemptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "giftName": "Mug",
+                "pointsCost": 10,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc09_member_cannot_use_other_members_points",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitConsumption",
+          "input": {
+            "drinkName": "Latte",
+            "amount": 100
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitRedemption",
+          "input": {
+            "giftName": "Cup",
+            "pointsCost": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitRedemption"
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "redemptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "redemptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc10_redemption_visibility",
+      "sources": [
+        "s3",
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitConsumption",
+          "input": {
+            "drinkName": "Latte",
+            "amount": 100
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitRedemption",
+          "input": {
+            "giftName": "Notebook",
+            "pointsCost": 3
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "redemptionLedger",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "giftName": "Notebook",
+                "pointsCost": 3,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "redemptionLedger",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "redemptionLedger",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "giftName": "Notebook",
+                "pointsCost": 3,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "redemptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "giftName": "Notebook",
+                "pointsCost": 3,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "m2",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "redemptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "redemptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "giftName": "Notebook",
+                "pointsCost": 3,
+                "_createdBy": "m1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc11_redemption_empty_gift_name_rejected",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitConsumption",
+          "input": {
+            "drinkName": "Latte",
+            "amount": 100
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitRedemption",
+          "input": {
+            "giftName": "",
+            "pointsCost": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "submitRedemption"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "redemptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "redemptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc12_redemption_cost_zero_invalid",
+      "sources": [
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitConsumption",
+          "input": {
+            "drinkName": "Latte",
+            "amount": 100
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "command": "submitRedemption",
+          "input": {
+            "giftName": "Mug",
+            "pointsCost": 0
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "submitRedemption"
+          }
+        },
+        {
+          "actor": {
+            "id": "m1",
+            "roles": [
+              "member"
+            ]
+          },
+          "query": "redemptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "redemptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "sc13_manager_cannot_submit_redemption",
+      "sources": [
+        "s2",
+        "s5"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "command": "submitRedemption",
+          "input": {
+            "giftName": "Mug",
+            "pointsCost": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "ROLE",
+            "ruleId": "submitRedemption"
+          }
+        },
+        {
+          "actor": {
+            "id": "boss",
+            "roles": [
+              "manager"
+            ]
+          },
+          "query": "redemptionLedger",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

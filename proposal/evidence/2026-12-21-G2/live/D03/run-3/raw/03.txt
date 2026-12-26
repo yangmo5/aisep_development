@@ -1,0 +1,459 @@
+{
+  "scenarios": [
+    {
+      "id": "a1ValidSubmit",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submit",
+          "input": {"itemName": "打印纸", "budget": 5000},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "打印纸", "budget": 5000, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a2InvalidInputs",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submit",
+          "input": {"itemName": "", "budget": 100},
+          "expect": {"status": "denied", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submit",
+          "input": {"itemName": "纸", "budget": 0},
+          "expect": {"status": "denied", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submit",
+          "input": {"itemName": "笔", "budget": 5001},
+          "expect": {"status": "denied", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submit",
+          "input": {"itemName": "本", "budget": 10.5},
+          "expect": {"status": "denied", "code": "TYPE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "a3SupervisorCannotSubmit",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "command": "submit",
+          "input": {"itemName": "投影仪", "budget": 2000},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "submit"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "a4PurchaserCannotApprove",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submit",
+          "input": {"itemName": "签字笔", "budget": 100},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "approve",
+          "input": {"purchaseId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "签字笔", "budget": 100, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "reject",
+          "input": {"purchaseId": 1},
+          "expect": {"status": "denied", "code": "ROLE", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "签字笔", "budget": 100, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a5MissingTargetRejected",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "command": "approve",
+          "input": {"purchaseId": 999},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "command": "reject",
+          "input": {"purchaseId": 999},
+          "expect": {"status": "denied", "code": "TARGET", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        }
+      ]
+    },
+    {
+      "id": "a6ApproveTransition",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submit",
+          "input": {"itemName": "打印机", "budget": 1800},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "command": "approve",
+          "input": {"purchaseId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "打印机", "budget": 1800, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "command": "approve",
+          "input": {"purchaseId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "打印机", "budget": 1800, "status": "approved"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "command": "reject",
+          "input": {"purchaseId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "打印机", "budget": 1800, "status": "approved"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a7RejectTransition",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submit",
+          "input": {"itemName": "文件夹", "budget": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "command": "reject",
+          "input": {"purchaseId": 1},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "文件夹", "budget": 1, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "command": "approve",
+          "input": {"purchaseId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "approve"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "文件夹", "budget": 1, "status": "rejected"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "command": "reject",
+          "input": {"purchaseId": 1},
+          "expect": {"status": "denied", "code": "GUARD", "ruleId": "reject"}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "文件夹", "budget": 1, "status": "rejected"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a8VisibilitySameRecord",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submit",
+          "input": {"itemName": "标签纸", "budget": 20},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "标签纸", "budget": 20, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "标签纸", "budget": 20, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "p2", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "p2", "roles": ["purchaser"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "标签纸", "budget": 20, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "标签纸", "budget": 20, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a9TwoPurchasersOwnership",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "command": "submit",
+          "input": {"itemName": "键盘", "budget": 125},
+          "expect": {"status": "ok", "id": 1}
+        },
+        {
+          "actor": {"id": "p2", "roles": ["purchaser"]},
+          "command": "submit",
+          "input": {"itemName": "鼠标", "budget": 75},
+          "expect": {"status": "ok", "id": 2}
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "键盘", "budget": 125, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "p2", "roles": ["purchaser"]},
+          "query": "purchases",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 2, "itemName": "鼠标", "budget": 75, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "p1", "roles": ["purchaser"]},
+          "query": "purchases",
+          "id": 2,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "p2", "roles": ["purchaser"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {"status": "ok", "rows": []}
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "id": 1,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 1, "itemName": "键盘", "budget": 125, "status": "pending"}
+            ]
+          }
+        },
+        {
+          "actor": {"id": "s1", "roles": ["supervisor"]},
+          "query": "purchases",
+          "id": 2,
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {"_id": 2, "itemName": "鼠标", "budget": 75, "status": "pending"}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

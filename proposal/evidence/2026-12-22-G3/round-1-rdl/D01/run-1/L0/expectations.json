@@ -1,0 +1,494 @@
+{
+  "sources": [
+    {
+      "id": "s1",
+      "text": "帮我做个个人健身训练日记：每位用户只记录和查看自己的训练记录，看不到也不能操作别人的记录。每次登记训练动作和消耗千卡（正整数，至少 10 千卡，训练动作不能为空），登记后状态为正常；本人可以把自己的正常记录标为已撤销（已撤销的不能重复撤销），已撤销的记录不再出现在列表和千卡合计中。"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "logAtMinimumAndListOwn",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logWorkout",
+          "input": {
+            "exercise": "快走",
+            "calories": 10
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "exercise": "快走",
+                "calories": 10,
+                "status": "normal"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "listIsolationBetweenUsers",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "workout": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "u1",
+            "exercise": "深蹲",
+            "calories": 100,
+            "status": "normal"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u2",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "exercise": "深蹲",
+                "calories": 100,
+                "status": "normal"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "revokeOtherUserDenied",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "workout": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "u1",
+            "exercise": "俯卧撑",
+            "calories": 60,
+            "status": "normal"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u2",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "revokeWorkout",
+          "input": {
+            "workoutId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "revokeWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "exercise": "俯卧撑",
+                "calories": 60,
+                "status": "normal"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "revokeOwnThenHiddenFromList",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "workout": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "u1",
+            "exercise": "跑步",
+            "calories": 200,
+            "status": "normal"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": [
+              {
+                "_id": 1,
+                "exercise": "跑步",
+                "calories": 200,
+                "status": "normal"
+              }
+            ]
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "revokeWorkout",
+          "input": {
+            "workoutId": 1
+          },
+          "expect": {
+            "status": "ok",
+            "id": 1
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "revokedCannotBeRevokedAgain",
+      "sources": [
+        "s1"
+      ],
+      "initial": {
+        "workout": [
+          {
+            "_id": 1,
+            "_rev": 1,
+            "_createdAt": "2026-01-01T00:00:00.000Z",
+            "_createdBy": "u1",
+            "exercise": "骑行",
+            "calories": 150,
+            "status": "revoked"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "revokeWorkout",
+          "input": {
+            "workoutId": 1
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "revokeWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "emptyExerciseDenied",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logWorkout",
+          "input": {
+            "exercise": "",
+            "calories": 100
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "logWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "caloriesBelowMinimumDenied",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logWorkout",
+          "input": {
+            "exercise": "拉伸",
+            "calories": 9
+          },
+          "expect": {
+            "status": "denied",
+            "code": "GUARD",
+            "ruleId": "logWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "missingRequiredCaloriesRejected",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logWorkout",
+          "input": {
+            "exercise": "游泳"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "logWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "caloriesWrongTypeRejected",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "logWorkout",
+          "input": {
+            "exercise": "跳绳",
+            "calories": "100"
+          },
+          "expect": {
+            "status": "invalid",
+            "code": "TYPE",
+            "ruleId": "logWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "revokeMissingTargetDenied",
+      "sources": [
+        "s1"
+      ],
+      "steps": [
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "command": "revokeWorkout",
+          "input": {
+            "workoutId": 999
+          },
+          "expect": {
+            "status": "denied",
+            "code": "TARGET",
+            "ruleId": "revokeWorkout"
+          }
+        },
+        {
+          "actor": {
+            "id": "u1",
+            "roles": [
+              "user"
+            ]
+          },
+          "query": "myWorkouts",
+          "input": {},
+          "expect": {
+            "status": "ok",
+            "rows": []
+          }
+        }
+      ]
+    }
+  ],
+  "now": "2026-01-01T00:00:00.000Z"
+}

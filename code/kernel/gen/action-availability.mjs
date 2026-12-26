@@ -1,6 +1,25 @@
 import { isDeepStrictEqual } from 'node:util';
 import { openKernel } from '../runtime/runtime.mjs';
 
+export function backendActionGuidance() {
+  return [
+    'Separate page filters from authorization. A filtered list may need a lookup by target ID using the command target key and the same row and parent access rules; project only needed fields.',
+    'Use stable record and authenticated actor IDs for ownership, eligibility, and designated recipients. A display name is a label and a shared role alone does not identify a recipient.',
+    'For a targeted action, enforce parent membership and current permissions in the command even when a separate lookup by child key authorizes the child. Treat needs-input as requiring actual input.',
+    'Validate and replace saved variable-length sets in one command so any rejected item leaves the previous set intact. Expose private selections and shared aggregates through separate projections.',
+  ].join('\n');
+}
+
+export function uiActionGuidance() {
+  return [
+    'DOM dataset、select value 和 hidden input 都是字符串；用 aisep.recordFromDom(rows, token) 还原回已授权查询行，并保留其原始 _id 类型用于选择、比较、查询与提交，禁止用文案、显示名或数组下标充当键。',
+    'aisep.actionRows(cmd, rows, {field, id}) 返回 cmd.ids 与当前父项下已授权行的交集（查询本身已按父项过滤时可省去第三参数）；仅作用于当前视图，切勿外推到其他父项。',
+    '点击提交时从当前交集重新解析目标行与父项键；对只声明子键的既有命令，先核对父子归属并只发送契约已声明的入参。',
+    '写入成功后重新向服务端读取最新能力与结果；切换父项、身份或刷新后只恢复当前上下文获准的已存值；拒绝时保留草稿并核实数据未变。',
+    '父项仍获准时保持选中，切换上下文时清空旧明细或草稿绑定，并忽略针对旧父项或旧身份的迟到响应。',
+  ].join('\n');
+}
+
 export function actionAvailabilityGuidance() {
   return [
     'Separate page filters from authorization. A filtered list may need a lookup by target ID, using the command target key and the same row and parent access rules. Project only the fields each query needs.',

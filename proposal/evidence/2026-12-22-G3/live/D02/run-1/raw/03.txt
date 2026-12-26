@@ -1,0 +1,367 @@
+{
+  "actors": {
+    "m1": {"roles": ["member"]},
+    "m2": {"roles": ["member"]},
+    "g1": {"roles": ["guest"]}
+  },
+  "scenarios": [
+    {
+      "id": "record_and_member_visibility",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "m1",
+          "command": "recordItem",
+          "input": {"name": "winter blanket", "boxNo": "A1", "quantity": 2},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {"rows": [{"_id": 1, "name": "winter blanket", "boxNo": "A1", "quantity": 2, "status": "stored"}]}
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "expect": {"rows": [{"_id": 1, "name": "winter blanket", "boxNo": "A1", "quantity": 2, "status": "stored"}]}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "winter blanket", "boxNo": "A1", "quantity": 2, "status": "stored"}]}
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "winter blanket", "boxNo": "A1", "quantity": 2, "status": "stored"}]}
+        },
+        {
+          "actor": "g1",
+          "query": "items",
+          "expect": {"reject": "ROLE"}
+        }
+      ]
+    },
+    {
+      "id": "record_input_and_business_boundaries",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "m1",
+          "command": "recordItem",
+          "input": {"name": "pens", "boxNo": "A2", "quantity": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "pens", "boxNo": "A2", "quantity": 1, "status": "stored"}]}
+        },
+        {
+          "actor": "m1",
+          "command": "recordItem",
+          "input": {"name": "zero", "boxNo": "A3", "quantity": 0},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {"rows": [{"_id": 1, "name": "pens", "boxNo": "A2", "quantity": 1, "status": "stored"}]}
+        },
+        {
+          "actor": "m1",
+          "command": "recordItem",
+          "input": {"name": "negative", "boxNo": "A3", "quantity": -1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {"rows": [{"_id": 1, "name": "pens", "boxNo": "A2", "quantity": 1, "status": "stored"}]}
+        },
+        {
+          "actor": "m1",
+          "command": "recordItem",
+          "input": {"name": "", "boxNo": "A3", "quantity": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {"rows": [{"_id": 1, "name": "pens", "boxNo": "A2", "quantity": 1, "status": "stored"}]}
+        },
+        {
+          "actor": "m1",
+          "command": "recordItem",
+          "input": {"name": "boxless", "boxNo": "", "quantity": 2},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {"rows": [{"_id": 1, "name": "pens", "boxNo": "A2", "quantity": 1, "status": "stored"}]}
+        },
+        {
+          "actor": "m1",
+          "command": "recordItem",
+          "input": {"boxNo": "A4", "quantity": 2},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {"rows": [{"_id": 1, "name": "pens", "boxNo": "A2", "quantity": 1, "status": "stored"}]}
+        },
+        {
+          "actor": "m1",
+          "command": "recordItem",
+          "input": {"name": "wrong type", "boxNo": "A4", "quantity": "2"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {"rows": [{"_id": 1, "name": "pens", "boxNo": "A2", "quantity": 1, "status": "stored"}]}
+        }
+      ]
+    },
+    {
+      "id": "creator_only_take_and_state_change",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "m1",
+          "command": "recordItem",
+          "input": {"name": "ladder", "boxNo": "B1", "quantity": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "command": "recordItem",
+          "input": {"name": "stool", "boxNo": "B2", "quantity": 2},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "name": "stool", "boxNo": "B2", "quantity": 2, "status": "stored"}]}
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "ladder", "boxNo": "B1", "quantity": 1, "status": "stored"}]}
+        },
+        {
+          "actor": "m2",
+          "command": "markTaken",
+          "input": {"itemId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "ladder", "boxNo": "B1", "quantity": 1, "status": "stored"}]}
+        },
+        {
+          "actor": "g1",
+          "command": "markTaken",
+          "input": {"itemId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "ladder", "boxNo": "B1", "quantity": 1, "status": "stored"}]}
+        },
+        {
+          "actor": "m1",
+          "command": "markTaken",
+          "input": {"itemId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "ladder", "boxNo": "B1", "quantity": 1, "status": "taken"}]}
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "ladder", "boxNo": "B1", "quantity": 1, "status": "taken"}]}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "name": "stool", "boxNo": "B2", "quantity": 2, "status": "stored"}]}
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "id": 2,
+          "expect": {"rows": [{"_id": 2, "name": "stool", "boxNo": "B2", "quantity": 2, "status": "stored"}]}
+        },
+        {
+          "actor": "m1",
+          "command": "markTaken",
+          "input": {"itemId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "ladder", "boxNo": "B1", "quantity": 1, "status": "taken"}]}
+        },
+        {
+          "actor": "m1",
+          "command": "markTaken",
+          "input": {"itemId": 999},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "id": 999,
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "second_member_record_and_take_own",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "m2",
+          "command": "recordItem",
+          "input": {"name": "toolbox", "boxNo": "C1", "quantity": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "toolbox", "boxNo": "C1", "quantity": 1, "status": "stored"}]}
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "toolbox", "boxNo": "C1", "quantity": 1, "status": "stored"}]}
+        },
+        {
+          "actor": "m2",
+          "command": "markTaken",
+          "input": {"itemId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "toolbox", "boxNo": "C1", "quantity": 1, "status": "taken"}]}
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "toolbox", "boxNo": "C1", "quantity": 1, "status": "taken"}]}
+        }
+      ]
+    },
+    {
+      "id": "outsider_cannot_record_query_or_take",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "m1",
+          "command": "recordItem",
+          "input": {"name": "charger", "boxNo": "D1", "quantity": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "g1",
+          "command": "recordItem",
+          "input": {"name": "outside item", "boxNo": "D9", "quantity": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {"rows": [{"_id": 1, "name": "charger", "boxNo": "D1", "quantity": 1, "status": "stored"}]}
+        },
+        {
+          "actor": "g1",
+          "query": "items",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "g1",
+          "command": "markTaken",
+          "input": {"itemId": 1},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "charger", "boxNo": "D1", "quantity": 1, "status": "stored"}]}
+        }
+      ]
+    },
+    {
+      "id": "taken_record_visible_in_lists",
+      "sources": ["s6"],
+      "steps": [
+        {
+          "actor": "m1",
+          "command": "recordItem",
+          "input": {"name": "tent", "boxNo": "E1", "quantity": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {"rows": [{"_id": 1, "name": "tent", "boxNo": "E1", "quantity": 1, "status": "stored"}]}
+        },
+        {
+          "actor": "m1",
+          "command": "markTaken",
+          "input": {"itemId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "expect": {"rows": [{"_id": 1, "name": "tent", "boxNo": "E1", "quantity": 1, "status": "taken"}]}
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "expect": {"rows": [{"_id": 1, "name": "tent", "boxNo": "E1", "quantity": 1, "status": "taken"}]}
+        },
+        {
+          "actor": "m1",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "tent", "boxNo": "E1", "quantity": 1, "status": "taken"}]}
+        },
+        {
+          "actor": "m2",
+          "query": "items",
+          "id": 1,
+          "expect": {"rows": [{"_id": 1, "name": "tent", "boxNo": "E1", "quantity": 1, "status": "taken"}]}
+        }
+      ]
+    }
+  ]
+}

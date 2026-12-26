@@ -1,0 +1,31 @@
+{
+  "stage": "productReview",
+  "instruction": "只根据 text 设计一版用户能亲手试的业务。draft 是其他设计者的假设，open 是他标出的疑问，两者都会漏项或凭空加人。checks、practices 也只作参考。先独立确定你现在必须交给用户的 decisions，再处理旧分歧，最后写共同成立的 brief。\n假如现在要给两个人试用，能否凭原话给每个必要动作分配权限？当用户只说一个组织、场所或业务流程，却没说谁在软件里执行时，请先问清哪些人能分别做这些操作。本人自助、由专人统一办理、分工交接，若都讲得通就合在一个实际问题里。不能用“当前身份”“经办人”代替未定分工。自动记下操作者无需提问。个人使用或原话已明确分工时不要问。保密时区分谁能看到内容和身份。若依赖先有对象，还要知道谁来提供。\n同一笔正常操作，两个合理答案会造成什么不同的重要结果？关注原动作在累计超量、占用冲突、临界或重复时的结果。用户未要求的全新动作、应用重开与普通交互取舍，不主动扩成必答题。惯例在用户允许的范围内用，不能覆盖例外。每个备选都须满足明确条件，不能为了凑选项提供相反做法。只问最影响首次试用的问题，合并重复，零到四题。约束完整时用 []。把来源和范围说明写得简短，不复述原话。\n\n输出一个 JSON 对象，先写 decisions，再说明分歧去向，最后写 brief。\ndecisions 是数组。每题有 text、options（2 到 4 个简短互斥的字符串，首项给出适用实践或合理建议，不加标签）、reason（首项的业务好处或影响，一句话）。\nchoices 按 open 的编号 n 每项交代一次去向。问了就给 {\"n\":1,\"question\":1}，题号从 1 起。多项可对应一题，可补问初稿遗漏的题。未问的写 {\"n\":2,\"disposition\":\"given\",\"quote\":\"完整原话分句\"}。given 只用于原话已决定，quote 逐字包含否定、条件和单位，可补充 reason。其他可用 design（可逆的界面选择）、outside（额外设想或明确排除）、deferred（不影响主流程，暂不实现），说明具体 reason，省略 quote。没有 open 时 choices 用 []。\ninferences 与 suggestions 是简短字符串数组，分别给出直接推导的业务结果和可选的交互建议，不复述原话或未选方案。可选 removed 只列确实删掉的额外功能，用字符串数组。\nbrief 是非空字符串。独立可读，不引用题号，不代答。\n\nUse the language of the original text for every user-facing string, including the questions, choices, reasons and brief. Do not follow the language of the reference material.",
+  "data": {
+    "text": "社区旧书角要登记捐入和领走，同一本只能领走一次，书名一样的可能有好几本。",
+    "draft": "# 业务理解：社区旧书角捐入与领走登记\n\n**要办成的事**：把捐入旧书角的每一本书记进可领库存，并在有人领走时登记到具体那一本，保证同一本只能被领走一次；书名相同也要能分清不同册。\n\n**主流程（从空白到首次完成）**\n1. **登记捐入**：录入书名，并为这一本建立独立册记录（唯一册标识）。该书状态记为“可领”，同名书每捐一本就多一册。\n2. **登记领走**：按书名筛选后，选中具体某一本可领册，登记领走；该册状态改为“已领走”，从可领库存中扣减。\n3. **完成结果**：捐入后书进入旧书角可领库存；领走后领取人拿走该具体一本，这本书不再可领。\n\n**对象、数量与状态**\n- 对象是“实体册”，不是书名。同名多本各自独立，可领数量按册计。\n- 每册领走次数上限为 1；同一册再次领走应拒绝。\n- 领走数量不能超过该书名当前可领册数；最后一本领走后，该书名可领数为 0。\n- 捐入同名书只增加对应册数，不合并实体。\n\n**谁做、谁确认、谁可见**\n- 原话未指定具体执行岗位、确认人和可见范围；不预设角色和审批，由实际经办登记的人完成捐入和领走登记。\n- 原话已明确的规则是：同一本只能领走一次，同名书按不同册处理。\n\n**交互亮点**：领走时先按书名筛选，只列出当前“可领”的具体册，点选一本即登记，减少同名书误扣。\n\n? 领走登记是否记录领取人：记录则留下“谁领走了哪一册”的可查结果；不记录则只把该册标为已领走，无法追溯领取人。\n\n@ 捐入登记 | 领走登记 | 实体册唯一标识 | 可领库存 | 已领走状态 | 同名多册 | 重复领走校验",
+    "open": [
+      {
+        "n": 1,
+        "text": "领走登记是否记录领取人：记录则留下“谁领走了哪一册”的可查结果；不记录则只把该册标为已领走，无法追溯领取人。"
+      }
+    ],
+    "practices": [
+      {
+        "id": "record-identity",
+        "scope": "Single-record operations among repeated names, similar identifiers or reordered rows.",
+        "guidance": "Bind the action and linked details to the selected item’s stable key within the visible scope. Preserve leading zeros when meaningful. If the item disappears, ask for a new selection instead of choosing a matching name.",
+        "exceptions": "A declared bulk operation may select many rows. If normalization is requested, retain both the original token and the comparison key.",
+        "sourceNote": "Keys and tabular relationships motivate identity checks. Display labels and equivalence rules are project decisions.",
+        "version": "2.2.0",
+        "hash": "a7ea29e0aa34f60204f78e5b1deb27bb75a986b5a9a782cfe0873fb081a7bfbf",
+        "reviewOnly": true
+      }
+    ],
+    "checks": [
+      "从空状态走一遍主要业务。每步依赖的对象、候选值或数据从哪来、由谁提供？沿用原话给定的来源；外部已提供时不增加维护流程。",
+      "把排除的功能和外部流程留在范围之外。用两个合理答案各走一遍，只有可观察结果不同、且原话没有解决的业务选择才值得追问。相同业务决定只问一次。"
+    ]
+  },
+  "retry": 0
+}

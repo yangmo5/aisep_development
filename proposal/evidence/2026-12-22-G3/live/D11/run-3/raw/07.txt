@@ -1,0 +1,166 @@
+{
+  "actors": {
+    "e1": {"roles": ["exhibitor"]},
+    "e2": {"roles": ["exhibitor"]},
+    "org1": {"roles": ["organizer"]}
+  },
+  "scenarios": [
+    {
+      "id": "amount_count_boundaries_and_discount",
+      "sources": ["s4", "s5"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "A", "count": 1}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "A", "count": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "e1", "command": "submit", "input": {"company": "B", "count": 5}, "expect": {"id": 2}},
+        {"actor": "e1", "query": "applications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "B", "count": 5, "amount": 13500, "status": "pending"}]}},
+        {"actor": "e1", "command": "submit", "input": {"company": "C", "count": 0}, "expect": {"reject": "GUARD"}},
+        {"actor": "e1", "query": "applications", "id": 3, "expect": {"rows": []}},
+        {"actor": "e1", "command": "submit", "input": {"company": "D", "count": 6}, "expect": {"reject": "GUARD"}},
+        {"actor": "e1", "query": "applications", "id": 3, "expect": {"rows": []}},
+        {"actor": "e1", "command": "submit", "input": {"company": "E", "count": 2}, "expect": {"id": 3}},
+        {"actor": "e1", "query": "applications", "id": 3, "expect": {"rows": [{"_id": 3, "company": "E", "count": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "e1", "command": "submit", "input": {"company": "F", "count": 3}, "expect": {"id": 4}},
+        {"actor": "e1", "query": "applications", "id": 4, "expect": {"rows": [{"_id": 4, "company": "F", "count": 3, "amount": 7500, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "capacity_accounting_and_release",
+      "sources": ["s1", "s4", "s5"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "E1-Five", "count": 5}, "expect": {"id": 1}},
+        {"actor": "org1", "command": "approve", "input": {"applicationId": 1}, "expect": {"id": 1}},
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "E1-Five", "count": 5, "amount": 13500, "status": "approved"}]}},
+        {"actor": "e2", "command": "submit", "input": {"company": "E2-Five", "count": 5}, "expect": {"id": 2}},
+        {"actor": "e1", "command": "submit", "input": {"company": "E1-Four", "count": 4}, "expect": {"id": 3}},
+        {"actor": "org1", "query": "applications", "id": 3, "expect": {"rows": [{"_id": 3, "company": "E1-Four", "count": 4, "amount": 10500, "status": "pending"}]}},
+        {"actor": "e2", "command": "submit", "input": {"company": "E2-One", "count": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "e2", "query": "applications", "expect": {"rows": [{"_id": 2, "company": "E2-Five", "count": 5, "amount": 13500, "status": "pending"}]}},
+        {"actor": "org1", "command": "reject", "input": {"applicationId": 2}, "expect": {"id": 2}},
+        {"actor": "org1", "query": "applications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "E2-Five", "count": 5, "amount": 13500, "status": "rejected"}]}},
+        {"actor": "e2", "command": "submit", "input": {"company": "E2-Five-Replacement", "count": 5}, "expect": {"id": 4}},
+        {"actor": "e2", "query": "applications", "id": 4, "expect": {"rows": [{"_id": 4, "company": "E2-Five-Replacement", "count": 5, "amount": 13500, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "company_must_not_be_empty",
+      "sources": ["s1", "s4"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "", "count": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "e1", "query": "applications", "id": 1, "expect": {"rows": []}},
+        {"actor": "e1", "command": "submit", "input": {"company": "ValidCo", "count": 1}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ValidCo", "count": 1, "amount": 3000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "input_type_validation",
+      "sources": ["s4", "s5"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"count": 1}, "expect": {"reject": "TYPE"}},
+        {"actor": "e1", "query": "applications", "expect": {"rows": []}},
+        {"actor": "e1", "command": "submit", "input": {"company": "A"}, "expect": {"reject": "TYPE"}},
+        {"actor": "e1", "query": "applications", "expect": {"rows": []}},
+        {"actor": "e1", "command": "submit", "input": {"company": 123, "count": 1}, "expect": {"reject": "TYPE"}},
+        {"actor": "e1", "query": "applications", "expect": {"rows": []}},
+        {"actor": "e1", "command": "submit", "input": {"company": "A", "count": "3"}, "expect": {"reject": "TYPE"}},
+        {"actor": "e1", "query": "applications", "expect": {"rows": []}},
+        {"actor": "e1", "command": "submit", "input": {"company": "A", "count": 1}, "expect": {"id": 1}},
+        {"actor": "org1", "command": "approve", "input": {"applicationId": "1"}, "expect": {"reject": "TYPE"}},
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "A", "count": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "org1", "command": "approve", "input": {}, "expect": {"reject": "TYPE"}},
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "A", "count": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "org1", "command": "reject", "input": {"applicationId": "1"}, "expect": {"reject": "TYPE"}},
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "A", "count": 1, "amount": 3000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "role_permissions",
+      "sources": ["s1", "s4"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "ExpoCo", "count": 1}, "expect": {"id": 1}},
+        {"actor": "e1", "command": "approve", "input": {"applicationId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ExpoCo", "count": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "e1", "command": "reject", "input": {"applicationId": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ExpoCo", "count": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "org1", "command": "submit", "input": {"company": "OrgCo", "count": 1}, "expect": {"reject": "ROLE"}},
+        {"actor": "org1", "query": "applications", "expect": {"rows": [{"_id": 1, "company": "ExpoCo", "count": 1, "amount": 3000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "approval_state_machine",
+      "sources": ["s1", "s4", "s5"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "ApproveMe", "count": 3}, "expect": {"id": 1}},
+        {"actor": "org1", "command": "approve", "input": {"applicationId": 1}, "expect": {"id": 1}},
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ApproveMe", "count": 3, "amount": 7500, "status": "approved"}]}},
+        {"actor": "org1", "command": "approve", "input": {"applicationId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ApproveMe", "count": 3, "amount": 7500, "status": "approved"}]}},
+        {"actor": "org1", "command": "reject", "input": {"applicationId": 1}, "expect": {"reject": "GUARD"}},
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "ApproveMe", "count": 3, "amount": 7500, "status": "approved"}]}},
+        {"actor": "e1", "command": "submit", "input": {"company": "RejectMe", "count": 2}, "expect": {"id": 2}},
+        {"actor": "org1", "command": "reject", "input": {"applicationId": 2}, "expect": {"id": 2}},
+        {"actor": "org1", "query": "applications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "RejectMe", "count": 2, "amount": 6000, "status": "rejected"}]}},
+        {"actor": "org1", "command": "approve", "input": {"applicationId": 2}, "expect": {"reject": "GUARD"}},
+        {"actor": "org1", "query": "applications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "RejectMe", "count": 2, "amount": 6000, "status": "rejected"}]}},
+        {"actor": "org1", "command": "reject", "input": {"applicationId": 2}, "expect": {"reject": "GUARD"}},
+        {"actor": "org1", "query": "applications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "RejectMe", "count": 2, "amount": 6000, "status": "rejected"}]}}
+      ]
+    },
+    {
+      "id": "visibility_and_positive_control",
+      "sources": ["s1", "s4"],
+      "steps": [
+        {"actor": "e1", "command": "submit", "input": {"company": "E1-ONE", "count": 1}, "expect": {"id": 1}},
+        {"actor": "e2", "command": "submit", "input": {"company": "E2-ONE", "count": 1}, "expect": {"id": 2}},
+        {"actor": "e1", "query": "applications", "expect": {"rows": [{"_id": 1, "company": "E1-ONE", "count": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "e2", "query": "applications", "expect": {"rows": [{"_id": 2, "company": "E2-ONE", "count": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "org1", "query": "applications", "expect": {"rows": [{"_id": 1, "company": "E1-ONE", "count": 1, "amount": 3000, "status": "pending"}, {"_id": 2, "company": "E2-ONE", "count": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "e1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "E1-ONE", "count": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "e2", "query": "applications", "id": 1, "expect": {"rows": []}},
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "E1-ONE", "count": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "e1", "query": "applications", "id": 2, "expect": {"rows": []}},
+        {"actor": "e2", "query": "applications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "E2-ONE", "count": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "org1", "query": "applications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "E2-ONE", "count": 1, "amount": 3000, "status": "pending"}]}},
+        {"actor": "e1", "command": "submit", "input": {"company": "E1-CONTROL", "count": 2}, "expect": {"id": 3}},
+        {"actor": "e1", "query": "applications", "id": 3, "expect": {"rows": [{"_id": 3, "company": "E1-CONTROL", "count": 2, "amount": 6000, "status": "pending"}]}},
+        {"actor": "org1", "command": "approve", "input": {"applicationId": 1}, "expect": {"id": 1}},
+        {"actor": "e1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "E1-ONE", "count": 1, "amount": 3000, "status": "approved"}]}},
+        {"actor": "e2", "query": "applications", "id": 1, "expect": {"rows": []}},
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "E1-ONE", "count": 1, "amount": 3000, "status": "approved"}]}},
+        {"actor": "e1", "query": "applications", "id": 3, "expect": {"rows": [{"_id": 3, "company": "E1-CONTROL", "count": 2, "amount": 6000, "status": "pending"}]}}
+      ]
+    },
+    {
+      "id": "legacy_amounts_and_statuses_preserved",
+      "sources": ["s1", "s4", "s5"],
+      "initial": {
+        "application": [
+          {"_id": 1, "company": "Legacy-Three", "count": 3, "amount": 8000, "status": "pending", "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1"},
+          {"_id": 2, "company": "Legacy-Four", "count": 4, "amount": 11000, "status": "approved", "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1"},
+          {"_id": 3, "company": "Legacy-Five", "count": 5, "amount": 14000, "status": "rejected", "_rev": 1, "_createdAt": "2026-01-01T00:00:00.000Z", "_createdBy": "e1"}
+        ]
+      },
+      "steps": [
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "Legacy-Three", "count": 3, "amount": 8000, "status": "pending"}]}},
+        {"actor": "org1", "query": "applications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "Legacy-Four", "count": 4, "amount": 11000, "status": "approved"}]}},
+        {"actor": "org1", "query": "applications", "id": 3, "expect": {"rows": [{"_id": 3, "company": "Legacy-Five", "count": 5, "amount": 14000, "status": "rejected"}]}},
+        {"actor": "e1", "command": "submit", "input": {"company": "New-Three", "count": 3}, "expect": {"id": 4}},
+        {"actor": "org1", "query": "applications", "id": 4, "expect": {"rows": [{"_id": 4, "company": "New-Three", "count": 3, "amount": 7500, "status": "pending"}]}},
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "Legacy-Three", "count": 3, "amount": 8000, "status": "pending"}]}},
+        {"actor": "org1", "command": "approve", "input": {"applicationId": 1}, "expect": {"id": 1}},
+        {"actor": "org1", "query": "applications", "id": 1, "expect": {"rows": [{"_id": 1, "company": "Legacy-Three", "count": 3, "amount": 8000, "status": "approved"}]}},
+        {"actor": "org1", "query": "applications", "id": 2, "expect": {"rows": [{"_id": 2, "company": "Legacy-Four", "count": 4, "amount": 11000, "status": "approved"}]}},
+        {"actor": "org1", "query": "applications", "id": 3, "expect": {"rows": [{"_id": 3, "company": "Legacy-Five", "count": 5, "amount": 14000, "status": "rejected"}]}}
+      ]
+    },
+    {
+      "id": "missing_approval_targets",
+      "sources": ["s1", "s4"],
+      "steps": [
+        {"actor": "org1", "command": "approve", "input": {"applicationId": 1}, "expect": {"reject": "TARGET"}},
+        {"actor": "org1", "query": "applications", "expect": {"rows": []}},
+        {"actor": "org1", "command": "reject", "input": {"applicationId": 1}, "expect": {"reject": "TARGET"}},
+        {"actor": "org1", "query": "applications", "expect": {"rows": []}}
+      ]
+    }
+  ]
+}

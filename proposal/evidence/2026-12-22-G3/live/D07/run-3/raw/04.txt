@@ -1,0 +1,444 @@
+{
+  "actors": {
+    "c1": {"roles": ["customer"]},
+    "c2": {"roles": ["customer"]},
+    "m1": {"roles": ["manager"]}
+  },
+  "scenarios": [
+    {
+      "id": "price_below_threshold_self_pickup",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"name": "布丁", "originalPrice": 99, "pickup": "自提"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "布丁", "originalPrice": 99, "pickup": "自提", "status": "有效", "paid": 99}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "price_threshold_self_pickup",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"name": "蛋糕", "originalPrice": 100, "pickup": "自提"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "蛋糕", "originalPrice": 100, "pickup": "自提", "status": "有效", "paid": 80}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "price_below_threshold_delivery",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"name": "泡芙", "originalPrice": 99, "pickup": "外送"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "泡芙", "originalPrice": 99, "pickup": "外送", "status": "有效", "paid": 107}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "price_threshold_delivery",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"name": "慕斯", "originalPrice": 100, "pickup": "外送"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "慕斯", "originalPrice": 100, "pickup": "外送", "status": "有效", "paid": 88}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "price_minimum_valid",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"name": "糖果", "originalPrice": 1, "pickup": "自提"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "糖果", "originalPrice": 1, "pickup": "自提", "status": "有效", "paid": 1}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reject_price_zero",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"name": "布丁", "originalPrice": 0, "pickup": "自提"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "reject_empty_name",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"name": "", "originalPrice": 50, "pickup": "自提"},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "reject_missing_name",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"originalPrice": 50, "pickup": "自提"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "reject_invalid_pickup",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"name": "布丁", "originalPrice": 50, "pickup": "堂食"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "reject_missing_pickup",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"name": "布丁", "originalPrice": 50},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "reject_missing_original_price",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"name": "布丁", "pickup": "自提"},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "manager_cannot_place_order",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "m1",
+          "command": "placeOrder",
+          "input": {"name": "布丁", "originalPrice": 50, "pickup": "自提"},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "m1",
+          "query": "allOrders",
+          "expect": {"rows": []}
+        }
+      ]
+    },
+    {
+      "id": "visibility_and_query_roles",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"name": "布丁", "originalPrice": 50, "pickup": "自提"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c2",
+          "command": "placeOrder",
+          "input": {"name": "曲奇", "originalPrice": 60, "pickup": "外送"},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "布丁", "originalPrice": 50, "pickup": "自提", "status": "有效", "paid": 50}
+            ]
+          }
+        },
+        {
+          "actor": "c2",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 2, "name": "曲奇", "originalPrice": 60, "pickup": "外送", "status": "有效", "paid": 68}
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "query": "allOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "布丁", "originalPrice": 50, "pickup": "自提", "status": "有效", "paid": 50},
+              {"_id": 2, "name": "曲奇", "originalPrice": 60, "pickup": "外送", "status": "有效", "paid": 68}
+            ]
+          }
+        },
+        {
+          "actor": "c1",
+          "query": "allOrders",
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "m1",
+          "query": "myOrders",
+          "expect": {"reject": "ROLE"}
+        }
+      ]
+    },
+    {
+      "id": "cancel_lifecycle_and_permissions",
+      "sources": ["s1"],
+      "steps": [
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"name": "芝士蛋糕", "originalPrice": 120, "pickup": "自提"},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "command": "placeOrder",
+          "input": {"name": "曲奇", "originalPrice": 30, "pickup": "自提"},
+          "expect": {"id": 2}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "芝士蛋糕", "originalPrice": 120, "pickup": "自提", "status": "有效", "paid": 100},
+              {"_id": 2, "name": "曲奇", "originalPrice": 30, "pickup": "自提", "status": "有效", "paid": 30}
+            ]
+          }
+        },
+        {
+          "actor": "c1",
+          "command": "cancelOrder",
+          "input": {"orderId": 0},
+          "expect": {"reject": "TYPE"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "芝士蛋糕", "originalPrice": 120, "pickup": "自提", "status": "有效", "paid": 100},
+              {"_id": 2, "name": "曲奇", "originalPrice": 30, "pickup": "自提", "status": "有效", "paid": 30}
+            ]
+          }
+        },
+        {
+          "actor": "c1",
+          "command": "cancelOrder",
+          "input": {"orderId": 99},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "芝士蛋糕", "originalPrice": 120, "pickup": "自提", "status": "有效", "paid": 100},
+              {"_id": 2, "name": "曲奇", "originalPrice": 30, "pickup": "自提", "status": "有效", "paid": 30}
+            ]
+          }
+        },
+        {
+          "actor": "c2",
+          "query": "myOrders",
+          "expect": {"rows": []}
+        },
+        {
+          "actor": "c2",
+          "command": "cancelOrder",
+          "input": {"orderId": 1},
+          "expect": {"reject": "TARGET"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "芝士蛋糕", "originalPrice": 120, "pickup": "自提", "status": "有效", "paid": 100},
+              {"_id": 2, "name": "曲奇", "originalPrice": 30, "pickup": "自提", "status": "有效", "paid": 30}
+            ]
+          }
+        },
+        {
+          "actor": "c1",
+          "command": "cancelOrder",
+          "input": {"orderId": 1},
+          "expect": {"id": 1}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "芝士蛋糕", "originalPrice": 120, "pickup": "自提", "status": "已作废", "paid": 0},
+              {"_id": 2, "name": "曲奇", "originalPrice": 30, "pickup": "自提", "status": "有效", "paid": 30}
+            ]
+          }
+        },
+        {
+          "actor": "c1",
+          "command": "cancelOrder",
+          "input": {"orderId": 1},
+          "expect": {"reject": "GUARD"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "芝士蛋糕", "originalPrice": 120, "pickup": "自提", "status": "已作废", "paid": 0},
+              {"_id": 2, "name": "曲奇", "originalPrice": 30, "pickup": "自提", "status": "有效", "paid": 30}
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "query": "allOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "芝士蛋糕", "originalPrice": 120, "pickup": "自提", "status": "已作废", "paid": 0},
+              {"_id": 2, "name": "曲奇", "originalPrice": 30, "pickup": "自提", "status": "有效", "paid": 30}
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "command": "cancelOrder",
+          "input": {"orderId": 2},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "c1",
+          "query": "myOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "芝士蛋糕", "originalPrice": 120, "pickup": "自提", "status": "已作废", "paid": 0},
+              {"_id": 2, "name": "曲奇", "originalPrice": 30, "pickup": "自提", "status": "有效", "paid": 30}
+            ]
+          }
+        },
+        {
+          "actor": "m1",
+          "command": "placeOrder",
+          "input": {"name": "代下单", "originalPrice": 50, "pickup": "自提"},
+          "expect": {"reject": "ROLE"}
+        },
+        {
+          "actor": "m1",
+          "query": "allOrders",
+          "expect": {
+            "rows": [
+              {"_id": 1, "name": "芝士蛋糕", "originalPrice": 120, "pickup": "自提", "status": "已作废", "paid": 0},
+              {"_id": 2, "name": "曲奇", "originalPrice": 30, "pickup": "自提", "status": "有效", "paid": 30}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,151 @@
+这是可直接运行的家庭储物箱物品清单工具HTML代码，家人可登记物品、查看记录并标记取走。
+```html
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>家庭储物箱物品清单</title>
+<style>
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header class="app"><h1 class="brand">家庭储物箱物品清单</h1></header>
+<main class="stack">
+  <section class="stack-sm" id="addSection" data-aisep-command="addItem" hidden>
+    <h2>登记物品</h2>
+    <div class="row">
+      <label for="itemName">物品名称</label>
+      <input id="itemName" name="name" data-aisep-input="name" autocomplete="off">
+      <label for="itemBox">箱号</label>
+      <input id="itemBox" name="box" data-aisep-input="box" autocomplete="off">
+      <label for="itemQty">件数</label>
+      <input id="itemQty" name="quantity" type="number" min="1" step="1" data-aisep-input="quantity">
+      <button type="button" class="primary" id="addBtn">登记物品</button>
+    </div>
+  </section>
+  <p role="status" id="tip"></p>
+  <section class="stack-sm">
+    <h2>物品清单</h2>
+    <div class="notice" id="deny" data-tone="warn" hidden></div>
+    <p class="empty" id="empty" hidden>暂无物品记录</p>
+    <ul class="list" id="list"></ul>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const addSection=$('addSection'),addBtn=$('addBtn'),nameEl=$('itemName'),boxEl=$('itemBox'),qtyEl=$('itemQty'),tip=$('tip'),list=$('list'),empty=$('empty'),deny=$('deny');
+let caps={commands:[],queries:[]};
+
+function reason(e){
+  const rule='不满足业务规则，请核对条件';
+  const map={ROLE:'无权限，请切换身份',GUARD:rule,INVARIANT:rule,ENSURES:rule,TYPE:'输入有误，请修改',TARGET:'目标不可见或不存在，请刷新'};
+  return map[e.code]||'操作失败，请重试';
+}
+
+async function refresh(){
+  let next;
+  try{ next=await aisep.caps(); }
+  catch(e){ tip.textContent=reason(e)+'。请稍后重试。'; return; }
+  caps=next;
+  const commands=caps.commands||[];
+  const queries=caps.queries||[];
+  addSection.hidden=!commands.some(c=>c.id==='addItem');
+  const markCmd=commands.find(c=>c.id==='markTaken');
+  list.replaceChildren();
+  empty.hidden=true;
+  deny.hidden=true;
+  if(!queries.some(q=>q.id==='items')){
+    deny.hidden=false; deny.textContent='当前身份无法查看物品清单。';
+    return;
+  }
+  let rows;
+  try{ ({rows}=await aisep.query('items',{})); }
+  catch(e){
+    deny.hidden=false; deny.textContent=reason(e)+'。请刷新后重试。';
+    return;
+  }
+  if(!rows||!rows.length){ empty.hidden=false; return; }
+  for(const r of rows){
+    const li=document.createElement('li');
+    li.dataset.aisepEntity='item';
+    li.dataset.aisepId=String(r._id);
+    const main=document.createElement('div');
+    main.className='item-main';
+    const title=document.createElement('div');
+    title.className='item-title';
+    title.textContent=r.name;
+    const meta=document.createElement('div');
+    meta.className='row';
+    const boxSpan=document.createElement('span');
+    boxSpan.textContent='箱号：'+r.box;
+    const qtySpan=document.createElement('span');
+    qtySpan.textContent='件数：'+r.quantity;
+    meta.append(boxSpan,qtySpan);
+    const tag=document.createElement('span');
+    tag.className='tag';
+    tag.textContent=r.status==='taken'?'已取走':'存放中';
+    main.append(title,meta,tag);
+    const actions=document.createElement('div');
+    actions.className='item-actions';
+    actions.dataset.aisepCommand='markTaken';
+    if(markCmd&&Array.isArray(markCmd.ids)&&markCmd.ids.includes(r._id)){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='compact';
+      b.textContent='标记取走';
+      b.addEventListener('click',()=>take(r._id,b));
+      actions.append(b);
+    }
+    li.append(main,actions);
+    list.append(li);
+  }
+}
+
+async function take(id,btn){
+  btn.disabled=true;
+  try{
+    await aisep.command('markTaken',{itemId:id});
+    tip.textContent='已标记取走';
+  }catch(e){
+    tip.textContent=reason(e)+'。请刷新后重试。';
+    btn.disabled=false;
+    return;
+  }
+  await refresh();
+}
+
+addBtn.addEventListener('click',async()=>{
+  const rawQty=qtyEl.value.trim();
+  let qty='';
+  if(rawQty!==''){
+    const n=Number(rawQty);
+    qty=Number.isFinite(n)?n:rawQty;
+  }
+  try{
+    await aisep.command('addItem',{name:nameEl.value,box:boxEl.value,quantity:qty});
+    tip.textContent='登记成功';
+    nameEl.value=''; boxEl.value=''; qtyEl.value='';
+  }catch(e){
+    tip.textContent=reason(e)+'。已保留输入。';
+    return;
+  }
+  await refresh();
+});
+
+refresh();
+</script>
+</body>
+</html>
+```
+### 储物箱清单的日常使用方式
+
+页面把登记和取走两个动作放在最顺手的位置，点几下就能完成。
+
+- **登记物品**：填写物品名称、箱号和件数后点击“登记物品”，新物品会以“存放中”状态出现在下方清单中。
+- **查看清单**：所有物品卡片都显示名称、箱号、件数和当前状态，状态用“存放中”或“已取走”标签区分。
+- **标记取走**：只有物品登记人本人会看到“标记取走”按钮，点击后状态变为“已取走”，其他人看不到该按钮。
+- **状态提示**：顶部提示区会反馈登记成功、取走成功或权限错误，且失败时保留已填内容。
+---
+
+**优化建议：** 清单初始为空，您可以先登记几件物品看看界面效果。如需调整箱号格式或状态文案，可在 `itemBox` 输入框和 `tag.textContent` 处修改。

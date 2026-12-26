@@ -1,0 +1,1855 @@
+{
+  "history": [],
+  "working": {
+    "revision": 1,
+    "hash": "1697c8055301ffa125a6286c5b6d0b3c5c359a84975eb76f3493291577e04fef"
+  },
+  "unimplemented": [],
+  "formDraftScope": "bd359aac7f2c0a9e51b6632a49ecc06a152a21dfbf6840432a255abe63c1bd75",
+  "current": {
+    "number": 1,
+    "request": "97b82c3a-bf2c-469c-b4ff-b006c5e6f815",
+    "contract": {
+      "version": "rdl-k/1",
+      "roles": [
+        "colleague",
+        "manager"
+      ],
+      "entities": [
+        {
+          "id": "claim",
+          "fields": [
+            {
+              "id": "reason",
+              "type": "text",
+              "required": true
+            },
+            {
+              "id": "amount",
+              "type": "integer",
+              "required": true,
+              "min": 1
+            },
+            {
+              "id": "status",
+              "type": "enum",
+              "values": [
+                "pending",
+                "approved"
+              ],
+              "required": true
+            }
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "id": "submitClaim",
+          "sources": [
+            "s_req",
+            "s_a3"
+          ],
+          "roles": [
+            "colleague"
+          ],
+          "input": [
+            {
+              "id": "reason",
+              "type": "text",
+              "required": true
+            },
+            {
+              "id": "amount",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "guard": [
+            "and",
+            [
+              "gt",
+              [
+                "len",
+                [
+                  "input",
+                  "reason"
+                ]
+              ],
+              0
+            ],
+            [
+              "gt",
+              [
+                "input",
+                "amount"
+              ],
+              0
+            ],
+            [
+              "not",
+              [
+                "actor.hasRole",
+                "manager"
+              ]
+            ]
+          ],
+          "effects": [
+            {
+              "op": "insert",
+              "entity": "claim",
+              "set": {
+                "reason": [
+                  "input",
+                  "reason"
+                ],
+                "amount": [
+                  "input",
+                  "amount"
+                ],
+                "status": [
+                  "if",
+                  [
+                    "lte",
+                    [
+                      "input",
+                      "amount"
+                    ],
+                    200
+                  ],
+                  "approved",
+                  "pending"
+                ]
+              }
+            }
+          ],
+          "modifies": [
+            "claim.reason",
+            "claim.amount",
+            "claim.status"
+          ],
+          "ensures": [
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              [
+                "if",
+                [
+                  "lte",
+                  [
+                    "row",
+                    "amount"
+                  ],
+                  200
+                ],
+                "approved",
+                "pending"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "approveClaim",
+          "sources": [
+            "s_req",
+            "s_a1",
+            "s_a2",
+            "s_a3"
+          ],
+          "roles": [
+            "manager"
+          ],
+          "input": [
+            {
+              "id": "claimId",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "target": {
+            "entity": "claim",
+            "by": "claimId"
+          },
+          "guard": [
+            "and",
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "pending"
+            ],
+            [
+              "gt",
+              [
+                "row",
+                "amount"
+              ],
+              200
+            ]
+          ],
+          "effects": [
+            {
+              "op": "update",
+              "entity": "claim",
+              "set": {
+                "status": "approved"
+              }
+            }
+          ],
+          "modifies": [
+            "claim.status"
+          ],
+          "ensures": [
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "approved"
+            ]
+          ]
+        }
+      ],
+      "queries": [
+        {
+          "id": "myClaims",
+          "sources": [
+            "s_req"
+          ],
+          "roles": [
+            "colleague"
+          ],
+          "entity": "claim",
+          "where": [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ],
+          "fields": [
+            "_id",
+            "reason",
+            "amount",
+            "status"
+          ]
+        },
+        {
+          "id": "pendingApprovals",
+          "sources": [
+            "s_req",
+            "s_a1",
+            "s_a2",
+            "s_a3"
+          ],
+          "roles": [
+            "manager"
+          ],
+          "entity": "claim",
+          "where": [
+            "and",
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "pending"
+            ],
+            [
+              "gt",
+              [
+                "row",
+                "amount"
+              ],
+              200
+            ]
+          ],
+          "fields": [
+            "_id",
+            "_createdBy",
+            "reason",
+            "amount",
+            "status"
+          ]
+        }
+      ],
+      "invariants": [
+        {
+          "id": "amountPositive",
+          "sources": [
+            "s_req"
+          ],
+          "check": [
+            "not",
+            [
+              "exists",
+              "claim",
+              [
+                "lte",
+                [
+                  "row",
+                  "amount"
+                ],
+                0
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "withinLimitApproved",
+          "sources": [
+            "s_req"
+          ],
+          "check": [
+            "not",
+            [
+              "exists",
+              "claim",
+              [
+                "and",
+                [
+                  "lte",
+                  [
+                    "row",
+                    "amount"
+                  ],
+                  200
+                ],
+                [
+                  "ne",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "approved"
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "limit_200_auto_approved",
+          "sources": [
+            "s_req"
+          ],
+          "steps": [
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "报销文具",
+                "amount": 200
+              },
+              "expect": {
+                "status": "ok",
+                "id": 1
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "query": "myClaims",
+              "expect": {
+                "status": "ok",
+                "rows": [
+                  {
+                    "_id": 1,
+                    "reason": "报销文具",
+                    "amount": 200,
+                    "status": "approved"
+                  }
+                ]
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "approveClaim",
+              "input": {
+                "claimId": 1
+              },
+              "expect": {
+                "status": "denied",
+                "code": "ROLE",
+                "ruleId": "approveClaim"
+              }
+            },
+            {
+              "actor": {
+                "id": "m1",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "query": "pendingApprovals",
+              "expect": {
+                "status": "ok",
+                "rows": []
+              }
+            }
+          ]
+        },
+        {
+          "id": "over_limit_first_approval",
+          "sources": [
+            "s_req",
+            "s_a1",
+            "s_a2",
+            "s_a3"
+          ],
+          "steps": [
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "培训",
+                "amount": 201
+              },
+              "expect": {
+                "status": "ok",
+                "id": 1
+              }
+            },
+            {
+              "actor": {
+                "id": "m1",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "负责人报销",
+                "amount": 100
+              },
+              "expect": {
+                "status": "denied",
+                "code": "ROLE",
+                "ruleId": "submitClaim"
+              }
+            },
+            {
+              "actor": {
+                "id": "m1",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "query": "pendingApprovals",
+              "expect": {
+                "status": "ok",
+                "rows": [
+                  {
+                    "_id": 1,
+                    "_createdBy": "c1",
+                    "reason": "培训",
+                    "amount": 201,
+                    "status": "pending"
+                  }
+                ]
+              }
+            },
+            {
+              "actor": {
+                "id": "m1",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "command": "approveClaim",
+              "input": {
+                "claimId": 1
+              },
+              "expect": {
+                "status": "ok",
+                "id": 1
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "query": "myClaims",
+              "expect": {
+                "status": "ok",
+                "rows": [
+                  {
+                    "_id": 1,
+                    "reason": "培训",
+                    "amount": 201,
+                    "status": "approved"
+                  }
+                ]
+              }
+            },
+            {
+              "actor": {
+                "id": "m1",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "query": "pendingApprovals",
+              "expect": {
+                "status": "ok",
+                "rows": []
+              }
+            },
+            {
+              "actor": {
+                "id": "m2",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "command": "approveClaim",
+              "input": {
+                "claimId": 1
+              },
+              "expect": {
+                "status": "denied",
+                "code": "TARGET",
+                "ruleId": "approveClaim"
+              }
+            }
+          ]
+        },
+        {
+          "id": "guard_and_type_rejections",
+          "sources": [
+            "s_req"
+          ],
+          "steps": [
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "测试",
+                "amount": 0
+              },
+              "expect": {
+                "status": "denied",
+                "code": "GUARD",
+                "ruleId": "submitClaim"
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "",
+                "amount": 10
+              },
+              "expect": {
+                "status": "denied",
+                "code": "GUARD",
+                "ruleId": "submitClaim"
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "测试",
+                "amount": "十"
+              },
+              "expect": {
+                "status": "invalid",
+                "code": "TYPE",
+                "ruleId": "submitClaim"
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "query": "myClaims",
+              "expect": {
+                "status": "ok",
+                "rows": []
+              }
+            }
+          ]
+        },
+        {
+          "id": "own_and_pending_visibility",
+          "sources": [
+            "s_req",
+            "s_a2",
+            "s_a3"
+          ],
+          "steps": [
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "同事一",
+                "amount": 50
+              },
+              "expect": {
+                "status": "ok",
+                "id": 1
+              }
+            },
+            {
+              "actor": {
+                "id": "c2",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "同事二",
+                "amount": 300
+              },
+              "expect": {
+                "status": "ok",
+                "id": 2
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "query": "myClaims",
+              "expect": {
+                "status": "ok",
+                "rows": [
+                  {
+                    "_id": 1,
+                    "reason": "同事一",
+                    "amount": 50,
+                    "status": "approved"
+                  }
+                ]
+              }
+            },
+            {
+              "actor": {
+                "id": "c2",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "query": "myClaims",
+              "expect": {
+                "status": "ok",
+                "rows": [
+                  {
+                    "_id": 2,
+                    "reason": "同事二",
+                    "amount": 300,
+                    "status": "pending"
+                  }
+                ]
+              }
+            },
+            {
+              "actor": {
+                "id": "m1",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "query": "pendingApprovals",
+              "expect": {
+                "status": "ok",
+                "rows": [
+                  {
+                    "_id": 2,
+                    "_createdBy": "c2",
+                    "reason": "同事二",
+                    "amount": 300,
+                    "status": "pending"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "gaps": [],
+      "sources": [
+        {
+          "id": "s_req",
+          "text": "部门要个报销本，同事自己填事由和金额，只能看自己的。200 元以内提交就过，超过 200 元才要负责人点头。"
+        },
+        {
+          "id": "s_a1",
+          "text": "由任一具备负责人身份的人员处理，先对该笔点头者即生效"
+        },
+        {
+          "id": "s_a2",
+          "text": "不能，负责人只在待点头时看到该笔记录及其提交内容"
+        },
+        {
+          "id": "s_a3",
+          "text": "不提交，负责人只处理同事超过 200 元的审批"
+        }
+      ]
+    },
+    "changes": [],
+    "startEvidence": {
+      "unreachable": [],
+      "emptyWrites": 3,
+      "seeded": 1
+    },
+    "design": {
+      "goal": "为部门提供同事只登记和查看自己的报销、按单笔金额自动分流负责人审批的报销本。",
+      "tasks": [
+        {
+          "role": "colleague",
+          "task": "填写事由和金额提交报销，并查看自己的状态",
+          "commands": [
+            "submitClaim"
+          ],
+          "queries": [
+            "myClaims"
+          ]
+        },
+        {
+          "role": "manager",
+          "task": "查看待点头的超过 200 元报销并点头通过",
+          "commands": [
+            "approveClaim"
+          ],
+          "queries": [
+            "pendingApprovals"
+          ]
+        }
+      ],
+      "flow": [
+        {
+          "role": "colleague",
+          "step": "提交事由和金额；200 元以内直接通过，超过 200 元进入待负责人点头。",
+          "command": "submitClaim"
+        },
+        {
+          "role": "manager",
+          "step": "在待点头列表查看超过 200 元报销的提交人、事由和金额。",
+          "query": "pendingApprovals"
+        },
+        {
+          "role": "manager",
+          "step": "对一笔待点头报销点头后该笔通过并从待点头列表消失；先点头的负责人使其生效。",
+          "command": "approveClaim"
+        },
+        {
+          "role": "colleague",
+          "step": "在“我的报销”中看到该笔记账状态变为已通过。",
+          "query": "myClaims"
+        }
+      ],
+      "layout": "单页报销本分为同事区和负责人区：同事区提供事由、金额输入及“我的报销”列表；负责人区仅列出待点头的超过 200 元记录，显示提交人、事由、金额和“点头通过”按钮。金额输入旁提示 200 元边界，提交或点头后就地反馈结果。",
+      "visual": "紧凑清晰的列表布局，以金额和状态标签为视觉重点；提交后立即显示状态，点头后待办行即时消失。"
+    },
+    "appearances": [
+      "expense-live-remove"
+    ],
+    "labels": {
+      "roles": {
+        "colleague": "同事",
+        "manager": "负责人"
+      },
+      "entities": {
+        "claim": "报销单"
+      },
+      "commands": {
+        "submitClaim": "提交报销",
+        "approveClaim": "点头通过"
+      },
+      "queries": {
+        "myClaims": "我的报销",
+        "pendingApprovals": "待点头报销"
+      },
+      "fields": {
+        "claim.reason": "事由",
+        "claim.amount": "金额（元）",
+        "claim.status": "状态"
+      },
+      "inputs": {
+        "submitClaim.reason": "事由",
+        "submitClaim.amount": "金额（元）",
+        "approveClaim.claimId": "报销编号"
+      },
+      "values": {
+        "claim.status.pending": "待负责人点头",
+        "claim.status.approved": "已通过"
+      }
+    },
+    "verification": {
+      "aligned": true,
+      "passed": 5,
+      "total": 5,
+      "disagreements": [],
+      "actions": [
+        {
+          "group": "commands",
+          "id": "submitClaim",
+          "role": "colleague",
+          "success": 4,
+          "denied": 4,
+          "unchanged": 4
+        },
+        {
+          "group": "queries",
+          "id": "myClaims",
+          "role": "colleague",
+          "visible": 18,
+          "empty": 7,
+          "denied": 0,
+          "separateReaders": true
+        },
+        {
+          "group": "queries",
+          "id": "pendingApprovals",
+          "role": "manager",
+          "visible": 11,
+          "empty": 8,
+          "denied": 0,
+          "transition": true
+        },
+        {
+          "group": "commands",
+          "id": "approveClaim",
+          "role": "manager",
+          "success": 2,
+          "denied": 3,
+          "unchanged": 3
+        },
+        {
+          "group": "commands",
+          "id": "approveClaim",
+          "role": "colleague",
+          "success": 0,
+          "denied": 1,
+          "unchanged": 1
+        },
+        {
+          "group": "queries",
+          "id": "pendingApprovals",
+          "role": "colleague",
+          "visible": 0,
+          "empty": 0,
+          "denied": 1
+        },
+        {
+          "group": "queries",
+          "id": "myClaims",
+          "role": "manager",
+          "visible": 0,
+          "empty": 0,
+          "denied": 1
+        },
+        {
+          "group": "commands",
+          "id": "submitClaim",
+          "role": "manager",
+          "success": 0,
+          "denied": 1,
+          "unchanged": 1
+        }
+      ]
+    }
+  },
+  "actors": [
+    {
+      "id": "colleague-1",
+      "roles": [
+        "colleague"
+      ]
+    },
+    {
+      "id": "colleague-2",
+      "roles": [
+        "colleague"
+      ]
+    },
+    {
+      "id": "manager-1",
+      "roles": [
+        "manager"
+      ]
+    },
+    {
+      "id": "manager-2",
+      "roles": [
+        "manager"
+      ]
+    }
+  ],
+  "canPreview": false,
+  "preview": {
+    "number": 1,
+    "request": "b89c6355-f79a-44de-abcb-5118cc528035",
+    "contract": {
+      "version": "rdl-k/1",
+      "roles": [
+        "colleague",
+        "manager"
+      ],
+      "entities": [
+        {
+          "id": "claim",
+          "fields": [
+            {
+              "id": "reason",
+              "type": "text",
+              "required": true
+            },
+            {
+              "id": "amount",
+              "type": "integer",
+              "required": true,
+              "min": 1
+            },
+            {
+              "id": "status",
+              "type": "enum",
+              "values": [
+                "pending",
+                "approved"
+              ],
+              "required": true
+            }
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "id": "submitClaim",
+          "sources": [
+            "s_req",
+            "s_a3"
+          ],
+          "roles": [
+            "colleague"
+          ],
+          "input": [
+            {
+              "id": "reason",
+              "type": "text",
+              "required": true
+            },
+            {
+              "id": "amount",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "guard": [
+            "and",
+            [
+              "gt",
+              [
+                "len",
+                [
+                  "input",
+                  "reason"
+                ]
+              ],
+              0
+            ],
+            [
+              "gt",
+              [
+                "input",
+                "amount"
+              ],
+              0
+            ],
+            [
+              "not",
+              [
+                "actor.hasRole",
+                "manager"
+              ]
+            ]
+          ],
+          "effects": [
+            {
+              "op": "insert",
+              "entity": "claim",
+              "set": {
+                "reason": [
+                  "input",
+                  "reason"
+                ],
+                "amount": [
+                  "input",
+                  "amount"
+                ],
+                "status": [
+                  "if",
+                  [
+                    "lte",
+                    [
+                      "input",
+                      "amount"
+                    ],
+                    200
+                  ],
+                  "approved",
+                  "pending"
+                ]
+              }
+            }
+          ],
+          "modifies": [
+            "claim.reason",
+            "claim.amount",
+            "claim.status"
+          ],
+          "ensures": [
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              [
+                "if",
+                [
+                  "lte",
+                  [
+                    "row",
+                    "amount"
+                  ],
+                  200
+                ],
+                "approved",
+                "pending"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "approveClaim",
+          "sources": [
+            "s_req",
+            "s_a1",
+            "s_a2",
+            "s_a3"
+          ],
+          "roles": [
+            "manager"
+          ],
+          "input": [
+            {
+              "id": "claimId",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "target": {
+            "entity": "claim",
+            "by": "claimId"
+          },
+          "guard": [
+            "and",
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "pending"
+            ],
+            [
+              "gt",
+              [
+                "row",
+                "amount"
+              ],
+              200
+            ]
+          ],
+          "effects": [
+            {
+              "op": "update",
+              "entity": "claim",
+              "set": {
+                "status": "approved"
+              }
+            }
+          ],
+          "modifies": [
+            "claim.status"
+          ],
+          "ensures": [
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "approved"
+            ]
+          ]
+        }
+      ],
+      "queries": [
+        {
+          "id": "myClaims",
+          "sources": [
+            "s_req"
+          ],
+          "roles": [
+            "colleague"
+          ],
+          "entity": "claim",
+          "where": [
+            "eq",
+            [
+              "row",
+              "_createdBy"
+            ],
+            [
+              "actor.id"
+            ]
+          ],
+          "fields": [
+            "_id",
+            "reason",
+            "amount",
+            "status"
+          ]
+        },
+        {
+          "id": "pendingApprovals",
+          "sources": [
+            "s_req",
+            "s_a1",
+            "s_a2",
+            "s_a3"
+          ],
+          "roles": [
+            "manager"
+          ],
+          "entity": "claim",
+          "where": [
+            "and",
+            [
+              "eq",
+              [
+                "row",
+                "status"
+              ],
+              "pending"
+            ],
+            [
+              "gt",
+              [
+                "row",
+                "amount"
+              ],
+              200
+            ]
+          ],
+          "fields": [
+            "_id",
+            "_createdBy",
+            "reason",
+            "amount",
+            "status"
+          ]
+        }
+      ],
+      "invariants": [
+        {
+          "id": "amountPositive",
+          "sources": [
+            "s_req"
+          ],
+          "check": [
+            "not",
+            [
+              "exists",
+              "claim",
+              [
+                "lte",
+                [
+                  "row",
+                  "amount"
+                ],
+                0
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "withinLimitApproved",
+          "sources": [
+            "s_req"
+          ],
+          "check": [
+            "not",
+            [
+              "exists",
+              "claim",
+              [
+                "and",
+                [
+                  "lte",
+                  [
+                    "row",
+                    "amount"
+                  ],
+                  200
+                ],
+                [
+                  "ne",
+                  [
+                    "row",
+                    "status"
+                  ],
+                  "approved"
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "limit_200_auto_approved",
+          "sources": [
+            "s_req"
+          ],
+          "steps": [
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "报销文具",
+                "amount": 200
+              },
+              "expect": {
+                "status": "ok",
+                "id": 1
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "query": "myClaims",
+              "expect": {
+                "status": "ok",
+                "rows": [
+                  {
+                    "_id": 1,
+                    "reason": "报销文具",
+                    "amount": 200,
+                    "status": "approved"
+                  }
+                ]
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "approveClaim",
+              "input": {
+                "claimId": 1
+              },
+              "expect": {
+                "status": "denied",
+                "code": "ROLE",
+                "ruleId": "approveClaim"
+              }
+            },
+            {
+              "actor": {
+                "id": "m1",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "query": "pendingApprovals",
+              "expect": {
+                "status": "ok",
+                "rows": []
+              }
+            }
+          ]
+        },
+        {
+          "id": "over_limit_first_approval",
+          "sources": [
+            "s_req",
+            "s_a1",
+            "s_a2",
+            "s_a3"
+          ],
+          "steps": [
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "培训",
+                "amount": 201
+              },
+              "expect": {
+                "status": "ok",
+                "id": 1
+              }
+            },
+            {
+              "actor": {
+                "id": "m1",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "负责人报销",
+                "amount": 100
+              },
+              "expect": {
+                "status": "denied",
+                "code": "ROLE",
+                "ruleId": "submitClaim"
+              }
+            },
+            {
+              "actor": {
+                "id": "m1",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "query": "pendingApprovals",
+              "expect": {
+                "status": "ok",
+                "rows": [
+                  {
+                    "_id": 1,
+                    "_createdBy": "c1",
+                    "reason": "培训",
+                    "amount": 201,
+                    "status": "pending"
+                  }
+                ]
+              }
+            },
+            {
+              "actor": {
+                "id": "m1",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "command": "approveClaim",
+              "input": {
+                "claimId": 1
+              },
+              "expect": {
+                "status": "ok",
+                "id": 1
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "query": "myClaims",
+              "expect": {
+                "status": "ok",
+                "rows": [
+                  {
+                    "_id": 1,
+                    "reason": "培训",
+                    "amount": 201,
+                    "status": "approved"
+                  }
+                ]
+              }
+            },
+            {
+              "actor": {
+                "id": "m1",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "query": "pendingApprovals",
+              "expect": {
+                "status": "ok",
+                "rows": []
+              }
+            },
+            {
+              "actor": {
+                "id": "m2",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "command": "approveClaim",
+              "input": {
+                "claimId": 1
+              },
+              "expect": {
+                "status": "denied",
+                "code": "TARGET",
+                "ruleId": "approveClaim"
+              }
+            }
+          ]
+        },
+        {
+          "id": "guard_and_type_rejections",
+          "sources": [
+            "s_req"
+          ],
+          "steps": [
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "测试",
+                "amount": 0
+              },
+              "expect": {
+                "status": "denied",
+                "code": "GUARD",
+                "ruleId": "submitClaim"
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "",
+                "amount": 10
+              },
+              "expect": {
+                "status": "denied",
+                "code": "GUARD",
+                "ruleId": "submitClaim"
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "测试",
+                "amount": "十"
+              },
+              "expect": {
+                "status": "invalid",
+                "code": "TYPE",
+                "ruleId": "submitClaim"
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "query": "myClaims",
+              "expect": {
+                "status": "ok",
+                "rows": []
+              }
+            }
+          ]
+        },
+        {
+          "id": "own_and_pending_visibility",
+          "sources": [
+            "s_req",
+            "s_a2",
+            "s_a3"
+          ],
+          "steps": [
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "同事一",
+                "amount": 50
+              },
+              "expect": {
+                "status": "ok",
+                "id": 1
+              }
+            },
+            {
+              "actor": {
+                "id": "c2",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "command": "submitClaim",
+              "input": {
+                "reason": "同事二",
+                "amount": 300
+              },
+              "expect": {
+                "status": "ok",
+                "id": 2
+              }
+            },
+            {
+              "actor": {
+                "id": "c1",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "query": "myClaims",
+              "expect": {
+                "status": "ok",
+                "rows": [
+                  {
+                    "_id": 1,
+                    "reason": "同事一",
+                    "amount": 50,
+                    "status": "approved"
+                  }
+                ]
+              }
+            },
+            {
+              "actor": {
+                "id": "c2",
+                "roles": [
+                  "colleague"
+                ]
+              },
+              "query": "myClaims",
+              "expect": {
+                "status": "ok",
+                "rows": [
+                  {
+                    "_id": 2,
+                    "reason": "同事二",
+                    "amount": 300,
+                    "status": "pending"
+                  }
+                ]
+              }
+            },
+            {
+              "actor": {
+                "id": "m1",
+                "roles": [
+                  "manager"
+                ]
+              },
+              "query": "pendingApprovals",
+              "expect": {
+                "status": "ok",
+                "rows": [
+                  {
+                    "_id": 2,
+                    "_createdBy": "c2",
+                    "reason": "同事二",
+                    "amount": 300,
+                    "status": "pending"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "gaps": [],
+      "sources": [
+        {
+          "id": "s_req",
+          "text": "部门要个报销本，同事自己填事由和金额，只能看自己的。200 元以内提交就过，超过 200 元才要负责人点头。"
+        },
+        {
+          "id": "s_a1",
+          "text": "由任一具备负责人身份的人员处理，先对该笔点头者即生效"
+        },
+        {
+          "id": "s_a2",
+          "text": "不能，负责人只在待点头时看到该笔记录及其提交内容"
+        },
+        {
+          "id": "s_a3",
+          "text": "不提交，负责人只处理同事超过 200 元的审批"
+        }
+      ]
+    },
+    "changes": [],
+    "startEvidence": {
+      "unreachable": [],
+      "emptyWrites": 3,
+      "seeded": 1
+    },
+    "design": {
+      "goal": "为部门提供同事只登记和查看自己的报销、按单笔金额自动分流负责人审批的报销本。",
+      "tasks": [
+        {
+          "role": "colleague",
+          "task": "填写事由和金额提交报销，并查看自己的状态",
+          "commands": [
+            "submitClaim"
+          ],
+          "queries": [
+            "myClaims"
+          ]
+        },
+        {
+          "role": "manager",
+          "task": "查看待点头的超过 200 元报销并点头通过",
+          "commands": [
+            "approveClaim"
+          ],
+          "queries": [
+            "pendingApprovals"
+          ]
+        }
+      ],
+      "flow": [
+        {
+          "role": "colleague",
+          "step": "提交事由和金额；200 元以内直接通过，超过 200 元进入待负责人点头。",
+          "command": "submitClaim"
+        },
+        {
+          "role": "manager",
+          "step": "在待点头列表查看超过 200 元报销的提交人、事由和金额。",
+          "query": "pendingApprovals"
+        },
+        {
+          "role": "manager",
+          "step": "对一笔待点头报销点头后该笔通过并从待点头列表消失；先点头的负责人使其生效。",
+          "command": "approveClaim"
+        },
+        {
+          "role": "colleague",
+          "step": "在“我的报销”中看到该笔记账状态变为已通过。",
+          "query": "myClaims"
+        }
+      ],
+      "layout": "单页报销本分为同事区和负责人区：同事区提供事由、金额输入及“我的报销”列表；负责人区仅列出待点头的超过 200 元记录，显示提交人、事由、金额和“点头通过”按钮。金额输入旁提示 200 元边界，提交或点头后就地反馈结果。",
+      "visual": "紧凑清晰的列表布局，以金额和状态标签为视觉重点；提交后立即显示状态，点头后待办行即时消失。"
+    },
+    "labels": {
+      "roles": {
+        "colleague": "同事",
+        "manager": "负责人"
+      },
+      "entities": {
+        "claim": "报销单"
+      },
+      "commands": {
+        "submitClaim": "提交报销",
+        "approveClaim": "点头通过"
+      },
+      "queries": {
+        "myClaims": "我的报销",
+        "pendingApprovals": "待点头报销"
+      },
+      "fields": {
+        "claim.reason": "事由",
+        "claim.amount": "金额（元）",
+        "claim.status": "状态"
+      },
+      "inputs": {
+        "submitClaim.reason": "事由",
+        "submitClaim.amount": "金额（元）",
+        "approveClaim.claimId": "报销编号"
+      },
+      "values": {
+        "claim.status.pending": "待负责人点头",
+        "claim.status.approved": "已通过"
+      }
+    },
+    "verification": {
+      "aligned": true,
+      "passed": 5,
+      "total": 5,
+      "disagreements": [],
+      "actions": [
+        {
+          "group": "commands",
+          "id": "submitClaim",
+          "role": "colleague",
+          "success": 4,
+          "denied": 4,
+          "unchanged": 4
+        },
+        {
+          "group": "queries",
+          "id": "myClaims",
+          "role": "colleague",
+          "visible": 18,
+          "empty": 7,
+          "denied": 0,
+          "separateReaders": true
+        },
+        {
+          "group": "queries",
+          "id": "pendingApprovals",
+          "role": "manager",
+          "visible": 11,
+          "empty": 8,
+          "denied": 0,
+          "transition": true
+        },
+        {
+          "group": "commands",
+          "id": "approveClaim",
+          "role": "manager",
+          "success": 2,
+          "denied": 3,
+          "unchanged": 3
+        },
+        {
+          "group": "commands",
+          "id": "approveClaim",
+          "role": "colleague",
+          "success": 0,
+          "denied": 1,
+          "unchanged": 1
+        },
+        {
+          "group": "queries",
+          "id": "pendingApprovals",
+          "role": "colleague",
+          "visible": 0,
+          "empty": 0,
+          "denied": 1
+        },
+        {
+          "group": "queries",
+          "id": "myClaims",
+          "role": "manager",
+          "visible": 0,
+          "empty": 0,
+          "denied": 1
+        },
+        {
+          "group": "commands",
+          "id": "submitClaim",
+          "role": "manager",
+          "success": 0,
+          "denied": 1,
+          "unchanged": 1
+        }
+      ]
+    },
+    "layoutChanged": false,
+    "clearedRows": 0,
+    "visibility": [],
+    "actionImpact": [],
+    "base": {
+      "revision": 1,
+      "hash": "1697c8055301ffa125a6286c5b6d0b3c5c359a84975eb76f3493291577e04fef"
+    },
+    "parentRequestId": "e7806ba1-37d5-4b87-b2da-e25b913c2c94",
+    "stepCount": 2,
+    "canUndo": true,
+    "presentationOnly": true
+  }
+}

@@ -4,121 +4,65 @@ import {
   Plus,
   MagnifyingGlass,
   GlobeSimple,
-  ClockCounterClockwise,
-  CaretDown,
   CaretUpDown,
   Check,
   DotsThree,
-  ArrowRight,
-  ArrowsOutSimple,
-  ArrowsInSimple,
-  ArrowCounterClockwise,
-  Monitor,
-  Code,
-  ArrowLeft,
   PencilSimple,
-  Info,
-  CursorClick,
   Translate,
-  AppWindow,
   Cube,
+  GearSix,
+  User,
+  Code,
 } from '@phosphor-icons/react'
-import { tr, initial, create, title, role, actors, names, differences } from './model.mjs'
-import { Brand, IconButton, Modal, Feedback, Field, Choice } from './ui.jsx'
-import { Conversation, Summary, startPreview, resolvePreview } from './Conversation.jsx'
-import { recordRead, observedPost } from './observations.mjs'
-import { Music, Board, Price } from './Products.jsx'
-import { useReleases, linkedProject } from './useReleases.js'
-import { GenerationPanel, GenerationDialog, ReleaseAction } from './Generation.jsx'
-import { KernelWorkspace, Perspective, SampleDetails } from './KernelWorkspace.jsx'
+import { tr, projectTitle, initialWorkspace } from './studio-helpers.mjs'
+import { Brand, IconButton, Modal, Feedback } from './ui.jsx'
+import { KernelWorkspace, Perspective } from './KernelWorkspace.jsx'
+import { SettingsModal } from './SettingsModal.jsx'
+import { applyTheme, loadSettings, saveSettings } from './studio-settings.mjs'
+import { FALLBACK_PROVIDERS, normalizeProviderCatalog } from './provider-catalog.mjs'
 import { usePopup } from './TrialToolbar.jsx'
 import { projectListings, ProjectSearchResults, RecentProjects } from './ProjectDirectory.jsx'
-import { api, kernelProject, root, mergeProjects, issue } from './kernel-client.mjs'
-import { isQaSearch, readCollaborationLink, readProjectLink, withoutProjectParam } from './project-link.mjs'
+import {
+  api,
+  archiveRemote,
+  deleteRemote,
+  isUntouchedDraft,
+  kernelProject,
+  root,
+  mergeProjects,
+  issue,
+} from './kernel-client.mjs'
+import { isQaSearch, readProjectLink, readViewLink, withoutProjectParam } from './project-link.mjs'
+
 const storageKey = 'aisep.studio.design.4' + (isQaSearch(location.search) ? '.qa' : '')
 const requestedProjectLink = readProjectLink(location.search)
-const requestedCollaboration = readCollaborationLink(location.search)
+const requestedView = readViewLink(location.search)
+
 const load = () => {
   try {
-    const state = JSON.parse(localStorage.getItem(storageKey)) || initial()
-    if (!state.kernelWorkspace && location.protocol !== 'file:') {
-      const blank = { ...kernelProject(), welcome: true }
-      state.kernelWorkspace = true
-      state.projects.unshift(blank)
-      if (!localStorage.getItem(storageKey)) state.current = blank.id
+    const raw = localStorage.getItem(storageKey)
+    const parsed = raw ? JSON.parse(raw) : null
+    if (!parsed || !Array.isArray(parsed.projects)) return initialWorkspace()
+    // Prune any legacy static-demo entries from old browser storage.
+    const projects = parsed.projects.filter((item) => item && item.backend === 'kernel')
+    const state = {
+      en: !!parsed.en,
+      developer: !!parsed.developer,
+      collapsed: !!parsed.collapsed,
+      width: typeof parsed.width === 'number' ? parsed.width : null,
+      kernelWorkspace: true,
+      current: parsed.current,
+      projects: projects.length ? projects : [{ ...kernelProject(), welcome: true }],
     }
-    const linked = linkedProject(state.projects)
-    return linked ? { ...state, current: linked.id } : state
+    if (!state.projects.some((item) => item.id === state.current)) {
+      state.current = state.projects[0].id
+    }
+    return state
   } catch {
-    return initial()
+    return initialWorkspace()
   }
 }
-function Edit({ p, t, close, save }) {
-  const [form, set] = useState(p.rules)
-  const diff = differences(p.kind, p.rules, form, t)
-  const fields = {
-    music: [
-      ['daily', t('每天最多可约', 'Bookings per day'), t('次', ''), 1, 14],
-      ['hours', t('每次最长', 'Duration per booking'), t('小时', 'h'), 1, 14],
-    ],
-    board: [['review', t('留言公开方式', 'Visibility')]],
-    price: [['rate', t('默认优惠', 'Discount'), '%', 0, 100]],
-  }[p.kind]
-  function preview() {
-    const text = diff.map(([label, b, a]) => `${label} ${b} → ${a}`).join('，')
-    save(startPreview(p, form, text, undefined, true))
-    close()
-  }
-  return (
-    <Modal t={t} title={t('修改规则', 'Edit rules')} close={close}>
-      <div className="edit-fields">
-        {fields.map(([key, label, unit, min, max]) => (
-          <Field label={label} key={key}>
-            <Choice
-              value={String(form[key])}
-              onChange={(e) =>
-                set({
-                  ...form,
-                  [key]:
-                    key === 'review'
-                      ? e.target.value === 'students'
-                        ? 'students'
-                        : e.target.value === 'true'
-                      : +e.target.value,
-                })
-              }
-            >
-              {key === 'review' ? (
-                <>
-                  <option value="true">{t('老师审核后全班可见', 'After teacher approval')}</option>
-                  <option value="students">
-                    {t('只审核学生的新留言', 'Review student posts only')}
-                  </option>
-                  <option value="false">{t('发布后立即可见', 'Immediately')}</option>
-                </>
-              ) : (
-                Array.from({ length: max - min + 1 }, (_, i) => i + min).map((i) => (
-                  <option key={i} value={i}>
-                    {i} {unit}
-                  </option>
-                ))
-              )}
-            </Choice>
-          </Field>
-        ))}
-      </div>
-      <footer>
-        <button className="outline" onClick={close}>
-          {t('取消', 'Cancel')}
-        </button>
-        <button className="primary" disabled={!diff.length} onClick={preview}>
-          {t('预览改动', 'Preview changes')}
-          <ArrowRight size={16} />
-        </button>
-      </footer>
-    </Modal>
-  )
-}
+
 function useWorkspacePopup(name, menu, setMenu) {
   const trigger = useRef()
   const setOpen = React.useCallback((open) => {
@@ -133,39 +77,68 @@ export function App() {
     [modal, setModal] = useState(''),
     [query, setQuery] = useState(''),
     [expanded, expand] = useState(false),
-    [picking, pick] = useState(false),
     [toast, setToast] = useState(''),
     [renamed, setRenamed] = useState(''),
-    [openingCollaboration, setOpeningCollaboration] = useState(!!requestedCollaboration)
+    [openingView, setOpeningView] = useState(!!requestedView),
+    [canTranslate, setCanTranslate] = useState(false),
+    [settings, setSettings] = useState(loadSettings),
+    [settingsOpen, setSettingsOpen] = useState(false),
+    [settingsSection, setSettingsSection] = useState('profile'),
+    [providers, setProviders] = useState(FALLBACK_PROVIDERS)
   const inputRef = useRef(),
     timer = useRef(),
-    stage = useRef(),
-    located = useRef(),
-    target = useRef(),
+    persistTimer = useRef(),
+    latestState = useRef(state),
     actions = useRef(),
     sidebar = useRef(),
     resultsRef = useRef(),
     linkCanceled = useRef(false)
-  const roleMenu = useWorkspacePopup('role', menu, menuSet)
+  latestState.current = state
   const localeMenu = useWorkspacePopup('locale', menu, menuSet)
   const { en, projects, current, collapsed, width } = state,
     t = tr(en),
     p = projects.find((j) => j.id === current) || projects[0],
-    live = p.backend === 'kernel',
-    initialView = openingCollaboration && live && p.remoteId === requestedCollaboration?.projectId ? 'collaboration' : undefined,
-    developer = !!state.developer || !!initialView,
-    k = p.kind,
-    mode = p.preview ? 'preview' : '',
-    Product = { music: Music, board: Board, price: Price }[k]
-  const [observations, setObservations] = useState(null)
-  const onBoardRead = React.useCallback((project, ids, unfiltered) => {
-    setObservations((previous) => recordRead(previous, project, ids, unfiltered))
-  }, [])
-  const release = useReleases(p, en)
-  const delivery = release.open && !picking
+    initialView = openingView && p.remoteId === requestedView?.projectId ? requestedView.view : undefined,
+    developer = !!state.developer || !!initialView
+
   function update(fields) {
     setState((s) => ({ ...s, ...fields }))
   }
+  const updateSettings = React.useCallback((next) => {
+    setSettings(saveSettings(next))
+  }, [])
+  const openSettings = React.useCallback((section = 'profile') => {
+    menuSet('')
+    setModal('')
+    setSettingsSection(section)
+    setSettingsOpen(true)
+  }, [])
+  const syncProviders = React.useCallback(async () => {
+    try {
+      const payload = await api('/api/providers/sync', { method: 'POST', body: {} })
+      setProviders(normalizeProviderCatalog(payload))
+      notify(t('已从官方接口同步模型能力与思考档位', 'Synced model capabilities & effort levels from official API'))
+      return payload
+    } catch (error) {
+      notify(t('同步官方模型能力失败，已保留本地清单', 'Failed to sync official model capabilities; kept local manifest'))
+      return null
+    }
+  }, [t])
+  useEffect(() => {
+    applyTheme(settings.theme)
+  }, [settings.theme])
+  useEffect(() => {
+    if (location.protocol === 'file:') return
+    const controller = new AbortController()
+    api('/api/providers', { signal: controller.signal })
+      .then((payload) => {
+        if (!controller.signal.aborted) setProviders(normalizeProviderCatalog(payload))
+      })
+      .catch(() => {
+        // Keep safe offline fallback catalog when /api/providers is unavailable.
+      })
+    return () => controller.abort()
+  }, [])
   const patch = React.useCallback((id, fields) => {
     setState((s) => ({
       ...s,
@@ -175,25 +148,28 @@ export function App() {
     }))
   }, [])
   const [connection, connect] = useState(location.protocol === 'file:' ? 'offline' : 'checking')
-  useEffect(() => {
-    if (location.protocol === 'file:') return
-    const controller = new AbortController()
-    api(root, { signal: controller.signal })
-      .then(({ projects }) => {
-        if (controller.signal.aborted) return
+  const [archivedProjects, setArchivedProjects] = useState([])
+
+  const syncProjects = React.useCallback((signal, { allowLink = false } = {}) => {
+    if (location.protocol === 'file:') return Promise.resolve()
+    return api(root, { signal })
+      .then(({ projects: remote, archivedProjects: archived }) => {
+        if (signal?.aborted) return
+        if (Array.isArray(archived)) setArchivedProjects(archived)
         const projectId =
-          requestedProjectLink.present && !linkCanceled.current
+          allowLink && requestedProjectLink.present && !linkCanceled.current
             ? requestedProjectLink.id
             : undefined
         const found =
+          allowLink &&
           requestedProjectLink.present &&
-          Array.isArray(projects) &&
-          projects.some(
+          Array.isArray(remote) &&
+          remote.some(
             (row) => row?.id === requestedProjectLink.id && row.trialBackend === 'kernel',
           )
-        setState((s) => mergeProjects(s, projects, { projectId }))
-        if (requestedProjectLink.present && !linkCanceled.current && !found) {
-          setOpeningCollaboration(false)
+        setState((s) => mergeProjects(s, remote, { ...(allowLink ? { projectId } : { projectId: null }) }))
+        if (allowLink && requestedProjectLink.present && !linkCanceled.current && !found) {
+          setOpeningView(false)
           notify(
             t(
               '未找到链接中的项目，未切换项目。',
@@ -204,21 +180,23 @@ export function App() {
         connect('ready')
       })
       .catch(() => {
-        if (!controller.signal.aborted) connect('offline')
+        if (!signal?.aborted && allowLink) connect('offline')
       })
-    return () => controller.abort()
   }, [])
+
   useEffect(() => {
-    if (modal !== 'search' || connection !== 'ready') return
     const controller = new AbortController()
-    api(root, { signal: controller.signal }).then(({ projects }) => {
-      if (!controller.signal.aborted) setState((s) => mergeProjects(s, projects, { projectId: null }))
-    }).catch(() => {})
+    syncProjects(controller.signal, { allowLink: true })
     return () => controller.abort()
-  }, [modal, connection])
-  function save(next) {
-    setState((s) => ({ ...s, projects: s.projects.map((x) => (x.id === next.id ? next : x)) }))
-  }
+  }, [syncProjects])
+
+  useEffect(() => {
+    if (!settingsOpen || connection !== 'ready') return
+    const controller = new AbortController()
+    syncProjects(controller.signal, { allowLink: false })
+    return () => controller.abort()
+  }, [settingsOpen, connection, syncProjects])
+
   function notify(msg) {
     clearTimeout(timer.current)
     setToast(msg)
@@ -229,47 +207,135 @@ export function App() {
     setQuery('')
     menuSet('')
   }
-  function toggleMenu(id) {
-    menuSet(menu === id ? '' : id)
-  }
   function dialog(id) {
     setToast('')
     close()
     setModal(id)
-    setRenamed(title(p, t))
-    pick(false)
+    setRenamed(projectTitle(p, t))
   }
   function cancelProjectLink() {
     if (!requestedProjectLink.present || linkCanceled.current) return
     linkCanceled.current = true
-    setOpeningCollaboration(false)
+    setOpeningView(false)
     window.history.replaceState(null, '', withoutProjectParam(window.location.href))
   }
   function select(project) {
     cancelProjectLink()
-    release.back()
     close()
-    pick(false)
     expand(false)
     setToast('')
-    update({ current: project.id })
+    setState((s) => {
+      const nextProjects = s.projects.filter(
+        (item) => item.id === project.id || !isUntouchedDraft(item),
+      )
+      return {
+        ...s,
+        current: project.id,
+        projects: nextProjects.some((item) => item.id === project.id)
+          ? nextProjects
+          : [project, ...nextProjects],
+      }
+    })
     setTimeout(() => {
-      if (!project.kind) inputRef.current?.focus()
+      inputRef.current?.focus()
     }, 0)
   }
   function start(text = '') {
-    const existing =
-      !text &&
-      projects.find(
-        (x) =>
-          x.backend === 'kernel' && !x.remoteId && !x.inFlight && !x.title && !x.drafts.start?.text,
-      )
+    const existing = !text && projects.find((x) => x.backend === 'kernel' && isUntouchedDraft(x))
     const item = existing || kernelProject(text)
     if (!existing) setState((s) => ({ ...s, projects: [item, ...s.projects] }))
     select(item)
   }
   function add() {
     start()
+  }
+  async function archiveProject(target) {
+    if (!target || target.inFlight) return
+    const name = projectTitle(target, t)
+    if (!target.remoteId) {
+      setState((s) => {
+        const remaining = s.projects.filter((item) => item.id !== target.id)
+        const nextList = remaining.length ? remaining : [kernelProject()]
+        const nextCurrent = s.current === target.id ? nextList[0].id : s.current
+        return { ...s, projects: nextList, current: nextCurrent }
+      })
+      notify(t('已移除未保存的新项目草稿', 'Discarded unsaved project draft'))
+      return
+    }
+    try {
+      const { project: archived } = await archiveRemote(target.remoteId, true)
+      cancelProjectLink()
+      setState((s) => {
+        const remaining = s.projects.filter((item) => item.id !== target.id && item.remoteId !== target.remoteId)
+        const nextList = remaining.length ? remaining : [kernelProject()]
+        const nextCurrent = s.current === target.id ? nextList[0].id : s.current
+        return { ...s, projects: nextList, current: nextCurrent }
+      })
+      setArchivedProjects((prev) => [
+        archived || {
+          id: target.remoteId,
+          title: target.title || name,
+          updatedAt: new Date().toISOString(),
+          archived: true,
+          archivedAt: new Date().toISOString(),
+          trialBackend: 'kernel',
+        },
+        ...prev.filter((item) => item.id !== target.remoteId),
+      ])
+      notify(t(`已归档「${name}」，可在设置中恢复或彻底删除`, `Archived "${name}". Manage it in Settings.`))
+    } catch (error) {
+      notify(issue(error.code, t))
+    }
+  }
+  async function restoreProject(archivedItem) {
+    if (!archivedItem?.id) return
+    try {
+      const { project: restored } = await archiveRemote(archivedItem.id, false)
+      setArchivedProjects((prev) => prev.filter((item) => item.id !== archivedItem.id))
+      const entry = {
+        ...kernelProject(),
+        id: restored?.id || archivedItem.id,
+        remoteId: restored?.id || archivedItem.id,
+        title: restored?.title || archivedItem.title,
+        updatedAt: restored?.updatedAt || new Date().toISOString(),
+      }
+      setState((s) => {
+        const cleaned = s.projects.filter(
+          (item) => item.remoteId !== entry.remoteId && !isUntouchedDraft(item),
+        )
+        return {
+          ...s,
+          projects: [entry, ...cleaned],
+          current: entry.id,
+        }
+      })
+      notify(t(`已恢复项目「${entry.title || entry.id}」`, `Restored "${entry.title || entry.id}"`))
+    } catch (error) {
+      notify(issue(error.code, t))
+    }
+  }
+  async function permanentlyDeleteProject(archivedItem) {
+    if (!archivedItem?.id) return
+    try {
+      await deleteRemote(archivedItem.id)
+      setArchivedProjects((prev) => prev.filter((item) => item.id !== archivedItem.id))
+      setState((s) => {
+        const remaining = s.projects.filter(
+          (item) => item.id !== archivedItem.id && item.remoteId !== archivedItem.id,
+        )
+        const nextList = remaining.length ? remaining : [kernelProject()]
+        const nextCurrent = nextList.some((item) => item.id === s.current) ? s.current : nextList[0].id
+        return { ...s, projects: nextList, current: nextCurrent }
+      })
+      notify(
+        t(
+          `已彻底删除「${archivedItem.title || archivedItem.id}」及全部关联数据`,
+          `Permanently deleted "${archivedItem.title || archivedItem.id}" and all artifacts`,
+        ),
+      )
+    } catch (error) {
+      notify(issue(error.code, t))
+    }
   }
   async function translateProject() {
     const active = actions.current
@@ -278,81 +344,17 @@ export function App() {
       const result = await active.translate()
       if (!result || active.project !== actions.current?.project) return
       update({ en: false })
-      notify(result.added ? '已补充项目译文' : '已使用现有中文译词')
+      notify(result.added
+        ? t('已补充项目译文', 'Project translations added')
+        : t('已使用现有中文译词', 'Using existing Chinese translations'))
     } catch (error) {
       notify(issue(error.code || 'TRANSLATION_FAILED', t))
     }
   }
-  function choose(developer) {
-    setOpeningCollaboration(false)
-    update({ developer })
+  function choose(dev) {
+    setOpeningView(false)
+    update({ developer: dev })
     menuSet('')
-  }
-  function clearTarget() {
-    if (target.current) target.current.removeAttribute('data-picked')
-    target.current = null
-  }
-  function clearLocation() {
-    if (!located.current) return
-    const { el, timeout } = located.current
-    clearTimeout(timeout)
-    el.removeAttribute('data-rule-location')
-    located.current = null
-  }
-  useEffect(
-    () => clearLocation,
-    [p.id, p.actor, p.preview?.id, p.versions.length, delivery, picking],
-  )
-  function locate(id, record) {
-    clearLocation()
-    if (delivery) return t('请先返回试用。', 'Return to the trial first.')
-    if (picking) return t('请先退出选择元素。', 'Exit selection mode first.')
-    const selectors = {
-      post: '.post-box',
-      review: '.post-box',
-      access: '.board .zero',
-      book: '.schedule .cta',
-      overlap: '.calendar',
-      cancel: '.schedule .app-tabs',
-      staff: '.calendar',
-      discount: '.price [data-discount]',
-      total: '.price .total, .price .form-error',
-    }
-    const el =
-      record != null
-        ? [...stage.current.querySelectorAll('[data-record-id]')].find(
-            (n) => n.dataset.recordId === String(record),
-          )
-        : stage.current.querySelector(selectors[id])
-    if (!el || !el.getClientRects().length)
-      return t('当前视图没有对应项，请检查筛选后重试。', 'Check the current filter and try again.')
-    el.setAttribute('data-rule-location', '')
-    el.scrollIntoView({ block: 'nearest' })
-    located.current = { el, timeout: setTimeout(clearLocation, 3200) }
-    return t('已在右侧标出', 'Highlighted on the right')
-  }
-  function highlight(e) {
-    if (!picking) return
-    const n = e.target.closest('[data-ref]')
-    if (n !== target.current) {
-      clearTarget()
-      if (n) {
-        n.setAttribute('data-picked', '')
-        target.current = n
-      }
-    }
-  }
-  function capture(e) {
-    if (!picking) return
-    e.preventDefault()
-    e.stopPropagation()
-    const n = e.target.closest('[data-ref]')
-    if (!n) return
-    const ref = n.dataset.ref
-    save({ ...p, drafts: { ...p.drafts, [p.actor]: { ...p.drafts[p.actor], ref } } })
-    pick(false)
-    clearTarget()
-    inputRef.current?.focus()
   }
   function changeWidth(px) {
     update({
@@ -362,30 +364,74 @@ export function App() {
       ),
     })
   }
+
+  const lastStructuralRef = useRef('')
+  const lastSavedRef = useRef('')
+  const pendingPersistRef = useRef(false)
+
+  // Persist immediately on structural/lifecycle changes; debounce pure draft typing.
   useEffect(() => {
-    if (!picking) clearTarget()
-  }, [picking])
-  useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(state))
-    } catch {
-      notify(t('存储空间不足，当前更改只保留到关闭页面。', 'Storage full. Changes are temporary.'))
-    }
     document.documentElement.lang = en ? 'en' : 'zh-CN'
-    document.title = `${title(p, t)} · AISEP`
+    document.title = `${projectTitle(p, t)} · AISEP`
+    const serialized = JSON.stringify(state)
+    const structural = JSON.stringify({
+      en: state.en,
+      developer: state.developer,
+      collapsed: state.collapsed,
+      width: state.width,
+      current: state.current,
+      projects: state.projects.map((item) => [
+        item.id, item.remoteId, item.title, item.inFlight?.requestId, item.error,
+        item.failed?.requestId, item.sync, item.previewing, item.updatedAt,
+      ]),
+    })
+    const write = () => {
+      pendingPersistRef.current = false
+      lastSavedRef.current = serialized
+      try {
+        localStorage.setItem(storageKey, serialized)
+      } catch {
+        notify(t('存储空间不足，当前更改只保留到关闭页面。', 'Storage full. Changes are temporary.'))
+      }
+    }
+    clearTimeout(persistTimer.current)
+    if (structural !== lastStructuralRef.current) {
+      lastStructuralRef.current = structural
+      write()
+    } else if (serialized !== lastSavedRef.current) {
+      pendingPersistRef.current = true
+      persistTimer.current = setTimeout(write, 250)
+    }
   }, [state])
+
+  useEffect(() => {
+    const flush = () => {
+      clearTimeout(persistTimer.current)
+      if (!pendingPersistRef.current) return
+      pendingPersistRef.current = false
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(latestState.current))
+      } catch {
+        // Ignore storage quota errors during page teardown.
+      }
+    }
+    window.addEventListener('pagehide', flush)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      flush()
+    }
+  }, [])
+
   useEffect(() => {
     const handle = (e) => {
-      if (e.key === 'Escape' && !modal) {
+      if (e.key === 'Escape' && !modal && !settingsOpen) {
         menuSet('')
-        if (picking) {
-          pick(false)
-          clearTarget()
-        } else expand(false)
+        expand(false)
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !modal) {
+      if ((e.ctrlKey || e.metaKey) && e.key === ',') {
         e.preventDefault()
-        dialog('search')
+        if (settingsOpen) setSettingsOpen(false)
+        else openSettings('profile')
       }
     }
     const outside = (e) => {
@@ -397,57 +443,31 @@ export function App() {
       window.removeEventListener('keydown', handle)
       document.removeEventListener('pointerdown', outside)
     }
-  }, [modal, picking, p.id, en])
-  const button = (id, I, label, fn, tail) => (
-    <button
-      key={id}
-      onClick={() => {
-        menuSet('')
-        fn()
-      }}
-    >
-      <I size={17} />
-      {label}
-      {tail}
-    </button>
-  )
+  }, [modal, settingsOpen, openSettings, p.id, en])
+
   const directory = projectListings(projects, t)
   const searchText = query.trim().toLowerCase()
   const searchResults = directory.filter(({ name, project }) =>
     name.toLowerCase().includes(searchText) || project.remoteId?.includes(searchText),
   )
-  const projectTitle = title(p, t)
-  const switchIdentity = t('切换试用身份', 'Switch trial identity')
-  const actorName = names[p.actor]
-  const actorRole = role(k, p.actor, t)
-  const identityLabel = `${switchIdentity} · ${actorName} · ${actorRole}`
+  const currentTitle = projectTitle(p, t)
+
   const header = (
     <header className="bar chat-bar">
       <IconButton
         className="open-sidebar"
         label={t('项目列表', 'Project list')}
         as={SidebarSimple}
-        onClick={() => {
-          if (innerWidth < 1140) dialog('search')
-          else update({ collapsed: false })
-        }}
+        onClick={() => update({ collapsed: false })}
       />
       <button
         className="title-btn"
-        title={`${projectTitle} · ${t('重命名项目', 'Rename project')}`}
+        title={`${currentTitle} · ${t('重命名项目', 'Rename project')}`}
         onClick={() => dialog('rename')}
       >
-        <strong>{projectTitle}</strong>
+        <strong>{currentTitle}</strong>
         <PencilSimple size={15} />
       </button>
-      {k && (
-        <IconButton
-          as={ClockCounterClockwise}
-          size={19}
-          label={t('版本历史', 'Version history')}
-          onClick={() => dialog('history')}
-        />
-      )}
       <div className="compact-only">
         <IconButton label={t('新建项目', 'New project')} as={Plus} onClick={add} />
       </div>
@@ -485,41 +505,7 @@ export function App() {
       />
     </>
   )
-  const summary = (
-    <div className="pop end">
-      <IconButton
-        as={DotsThree}
-        size={22}
-        label={t('更多操作', 'More options')}
-        aria-expanded={menu === 'options'}
-        onClick={() => toggleMenu('options')}
-      />
-      {menu === 'options' && (
-        <div className="dropdown">
-          {k &&
-            !p.preview &&
-            release.versions.length > 0 &&
-            button('delivery', Code, t('工程与代码', 'Builds and code'), () => {
-              pick(false)
-              release.choose(release.current?.id || release.versions[0].id)
-            })}
-          {button('rename', PencilSimple, t('重命名项目', 'Rename project'), () =>
-            dialog('rename'),
-          )}
-          {k &&
-            button('history', ClockCounterClockwise, t('版本历史', 'Version history'), () =>
-              dialog('history'),
-            )}
-          {k &&
-            !p.preview &&
-            button('reset', ArrowCounterClockwise, t('重置试用数据', 'Reset trial data'), () =>
-              dialog('reset'),
-            )}
-          {button('info', Info, t('关于这个原型', 'About this prototype'), () => dialog('info'))}
-        </div>
-      )}
-    </div>
-  )
+
   return (
     <div
       className={`shell ${collapsed ? 'collapsed' : ''} ${expanded ? 'expanded' : ''}`}
@@ -543,300 +529,89 @@ export function App() {
             <Plus size={18} weight="bold" />
             {t('新建项目', 'New project')}
           </button>
-          <button onClick={() => dialog('search')}>
-            <MagnifyingGlass size={18} />
-            {t('搜索项目', 'Search')}
-            <span className="shortcut" aria-hidden="true">
-              <kbd>Ctrl</kbd>
-              <kbd>K</kbd>
-            </span>
-          </button>
         </nav>
         <div className="group-title">{t('最近项目', 'Recent projects')}</div>
-        <RecentProjects entries={directory} current={p.id} {...{ select, t }} />
+        <RecentProjects entries={directory} current={p.id} onArchive={archiveProject} {...{ select, t }} />
         <div className="side-bottom">
-          <Perspective {...{ developer, t, choose }} />
-          <div className="pop above" {...localeMenu.container}>
-            <button type="button" className="language" {...localeMenu.button}>
-              <GlobeSimple size={18} />
-              {en ? 'English' : '简体中文'}
-              <CaretUpDown size={14} />
-            </button>
-            {localeMenu.open && (
-              <div id={localeMenu.id} className="dropdown" role="group" aria-label={t('界面语言', 'Interface language')}>
-                {[false, true].map((english) => (
-                  <button
-                    type="button"
-                    key={String(english)}
-                    lang={english ? 'en' : 'zh-CN'}
-                    aria-pressed={english === en}
-                    onClick={() => {
-                      localeMenu.dismiss()
-                      update({ en: english })
-                    }}
-                  >
-                    <Translate size={17} />
-                    {english ? 'English' : '简体中文'}
-                    {english === en && <Check size={16} />}
-                  </button>
-                ))}
-                {live && actions.current?.canTranslate && (
-                  <button type="button" onClick={() => {
-                    localeMenu.dismiss()
-                    translateProject()
-                  }}>
-                    <Translate size={17} />
-                    {t('翻译此项目为中文', 'Translate project to Chinese')}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-          <button className="identity" onClick={() => dialog('info')}>
-            <span className="avatar">
-              <Cube size={18} weight="duotone" />
+          <button
+            type="button"
+            className="side-profile-pill"
+            data-testid="open-profile-settings"
+            data-role={developer ? 'developer' : 'user'}
+            title={t('角色与工作模式设置', 'Role & work mode settings')}
+            onClick={() => openSettings('profile')}
+          >
+            <span className="side-profile-avatar" aria-hidden="true">
+              {developer ? <Code size={13} weight="bold" /> : <User size={13} weight="fill" />}
             </span>
-            <span>
-              <b>{t('我的工作区', 'My workspace')}</b>
-              <small>
-                {live
-                  ? connection === 'ready'
-                    ? t('本机 Kernel', 'Local Kernel')
-                    : connection === 'checking'
-                      ? t('正在连接', 'Connecting')
-                      : t('内核离线', 'Kernel offline')
-                  : t('本地样例', 'Local example')}
-              </small>
+            <span className="side-profile-label">
+              {developer
+                ? t('开发者', 'Developer')
+                : settings.workStyle === 'engineering'
+                  ? t('用户 · 透明', 'User · Transparent')
+                  : t('用户 · 简洁', 'User · Concise')}
             </span>
-            <DotsThree size={20} />
+          </button>
+          <button
+            type="button"
+            className="settings-trigger"
+            data-testid="open-settings"
+            title={t('设置 (Ctrl+,)', 'Settings (Ctrl+,)')}
+            aria-label={t('设置', 'Settings')}
+            onClick={() => openSettings('profile')}
+          >
+            <GearSix size={17} />
           </button>
         </div>
       </aside>
-      {live ? (
-        <KernelWorkspace
-          key={p.id}
-          {...{
-            p,
-            patch,
-            developer,
-            initialView,
-            initialRunId: initialView && requestedCollaboration.runId,
-            t,
-            en,
-            header,
-            split,
-            expanded,
-            expand,
-            inputRef,
-            notify,
-            actions,
-          }}
+      <KernelWorkspace
+        key={p.id}
+        {...{
+          p,
+          patch,
+          developer,
+          initialView,
+          initialRunId: initialView === 'collaboration' ? requestedView.runId : undefined,
+          initialRequestId: initialView === 'collaboration' ? requestedView.requestId : undefined,
+          t,
+          en,
+          header,
+          split,
+          expanded,
+          expand,
+          inputRef,
+          notify,
+          actions,
+          onCanTranslate: setCanTranslate,
+          settings,
+          onChangeSettings: updateSettings,
+          providers,
+          onOpenSettings: openSettings,
+        }}
+      />
+      {settingsOpen && (
+        <SettingsModal
+          open={settingsOpen}
+          initialSection={settingsSection}
+          settings={settings}
+          onChangeSettings={updateSettings}
+          providers={providers}
+          onSyncProviders={syncProviders}
+          en={en}
+          onChangeEn={(nextEn) => update({ en: nextEn })}
+          developer={developer}
+          onChangeDeveloper={(nextDev) => choose(nextDev)}
+          canTranslate={canTranslate}
+          onTranslateProject={translateProject}
+          connection={connection}
+          archivedProjects={archivedProjects}
+          onRestoreProject={restoreProject}
+          onDeleteProject={permanentlyDeleteProject}
+          onClose={() => setSettingsOpen(false)}
+          t={t}
         />
-      ) : (
-        <>
-          <section className="chat-panel">
-            {header}
-            <Conversation
-              key={p.id}
-              {...{
-                p,
-                save,
-                t,
-                en,
-                notify,
-                locate,
-                observed: observedPost(observations, p),
-                job: release.matches ? release.job : null,
-                edit: () => dialog('edit'),
-                picking,
-                setPicking: (next) => {
-                  if (next) release.back()
-                  pick(next)
-                },
-                inputRef,
-              }}
-            />
-            {split}
-          </section>
-          <main className="stage">
-            <header className="bar stage-bar">
-              {delivery ? (
-                <button className="back-to-trial" onClick={release.back}>
-                  <ArrowLeft size={17} />
-                  {t('返回试用', 'Back to trial')}
-                </button>
-              ) : (
-                <div className="bar-title">
-                  <Monitor size={19} weight="duotone" />
-                  <b>{t('试用原型', 'Prototype')}</b>
-                </div>
-              )}
-              {!delivery && (k === 'music' || k === 'board') && (
-                <div className="pop user-menu" {...roleMenu.container}>
-                  <button
-                    type="button"
-                    {...roleMenu.button}
-                    aria-label={identityLabel}
-                    title={identityLabel}
-                  >
-                    <span aria-hidden="true" className={`avatar color-${p.actor}`}>
-                      {actorName[0]}
-                    </span>
-                    {actorName}
-                    {!actorName.endsWith(actorRole) && <span className="role-name">{actorRole}</span>}
-                    <CaretDown size={13} />
-                  </button>
-                  {roleMenu.open && (
-                    <div className="dropdown" id={roleMenu.id} role="group" aria-label={switchIdentity}>
-                      <small>{switchIdentity}</small>
-                      {actors(k).map((id) => (
-                        <button
-                          type="button"
-                          key={id}
-                          aria-pressed={id === p.actor}
-                          onClick={() => {
-                            roleMenu.dismiss()
-                            pick(false)
-                            setToast('')
-                            save({ ...p, actor: id })
-                          }}
-                        >
-                          <span aria-hidden="true" className={`avatar color-${id}`}>
-                            {names[id][0]}
-                          </span>
-                          {names[id]}
-                          <small>{role(k, id, t)}</small>
-                          {id === p.actor && <Check size={16} />}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-              <div className="tool-right">
-                <IconButton
-                  as={expanded ? ArrowsInSimple : ArrowsOutSimple}
-                  label={
-                    expanded
-                      ? t('退出全屏', 'Restore')
-                      : delivery
-                        ? t('放大工程', 'Expand build')
-                        : t('放大原型', 'Expand prototype')
-                  }
-                  onClick={() => {
-                    expand(!expanded)
-                    pick(false)
-                  }}
-                />
-                {k && !p.preview && <ReleaseAction {...{ release, dialog, t }} />}
-                {summary}
-              </div>
-            </header>
-            {developer && !delivery && <SampleDetails {...{ p, t, start }} />}
-            {p.preview && (
-              <div className="preview-banner">
-                <div>
-                  <b>{t('改动预览', 'Preview')}</b>
-                  <small>{t('试填记录仅在预览中有效', 'Preview entries are temporary')}</small>
-                </div>
-                <button className="quiet" onClick={() => save(resolvePreview(p, false))}>
-                  {t('放弃', 'Discard')}
-                </button>
-                <button className="primary" onClick={() => save(resolvePreview(p, true))}>
-                  <Check size={16} />
-                  {t('采用改动', 'Apply changes')}
-                </button>
-              </div>
-            )}
-            {picking && (
-              <div className="preview-banner">
-                <CursorClick size={18} />
-                {t('点击原型中的元素，在对话里引用', 'Select an element to reference in chat')}
-                <button
-                  className="quiet"
-                  onClick={() => {
-                    pick(false)
-                    clearTarget()
-                  }}
-                >
-                  {t('退出选择', 'Cancel')}
-                </button>
-              </div>
-            )}
-            <div className={'stage-inner ' + mode}>
-              <div
-                ref={stage}
-                className={`surface ${picking ? 'picking' : ''}`}
-                onMouseDownCapture={(e) => {
-                  if (picking) e.preventDefault()
-                }}
-                onClickCapture={capture}
-                onMouseOver={highlight}
-                onMouseLeave={clearTarget}
-                onFocusCapture={highlight}
-                onKeyDownCapture={(e) => {
-                  if (picking && (e.key === 'Enter' || e.key === ' ')) capture(e)
-                }}
-              >
-                {delivery ? (
-                  <GenerationPanel {...{ release, p, t, dialog, notify }} />
-                ) : Product ? (
-                  <Product
-                    key={[p.id, p.actor, p.preview?.id].join('.')}
-                    onBoardRead={onBoardRead}
-                    {...{
-                      p: { ...p, names },
-                      t,
-                      en,
-                      save: ({ names: _, ...next }) => save(next),
-                      notify,
-                    }}
-                  />
-                ) : (
-                  <div className="blank-stage">
-                    <AppWindow size={44} weight="duotone" />
-                    <b>
-                      {p.question
-                        ? t('回答后即可试用', 'Answer to begin')
-                        : t('原型会出现在这里', 'Your prototype will appear here')}
-                    </b>
-                  </div>
-                )}
-              </div>
-            </div>
-          </main>
-        </>
       )}
       {toast && <Feedback>{toast}</Feedback>}
-      {modal === 'edit' && <Edit {...{ p, t, close, save }} />}
-      {['review', 'deploy', 'account', 'stop'].includes(modal) && (
-        <GenerationDialog key={modal} {...{ modal, p, t, close, release, notify }} />
-      )}
-      {modal === 'history' && (
-        <Modal title={t('版本历史', 'Version history')} close={close} t={t}>
-          <div className="history">
-            <p className="hint">
-              {t(
-                '只读查看，不会切换右侧原型。',
-                'Viewing an older version won’t change the prototype.',
-              )}
-            </p>
-            {p.versions
-              .map((rules, i) => (
-                <Summary
-                  key={i}
-                  num={i + 1}
-                  r={rules}
-                  p={p}
-                  t={t}
-                  past={i !== p.versions.length - 1 || !!p.preview}
-                  compact={i === p.versions.length - 1 && !p.preview}
-                />
-              ))
-              .reverse()}
-          </div>
-        </Modal>
-      )}
       {modal === 'search' && (
         <Modal title={t('搜索项目', 'Search projects')} close={close} t={t}>
           <input
@@ -881,13 +656,17 @@ export function App() {
               if (renamed.trim()) {
                 try {
                   const name = renamed.trim()
-                  if (live && p.remoteId) {
+                  if (p.remoteId) {
                     const { project } = await api(`${root}/${p.remoteId}/title`, {
                       method: 'PUT',
                       body: { title: name },
                     })
-                    patch(p.id, { title: project.title, updatedAt: project.updatedAt })
-                  } else patch(p.id, { title: name })
+                    patch(p.id, {
+                      title: project.title,
+                      titleSource: project.titleSource || 'user',
+                      updatedAt: project.updatedAt,
+                    })
+                  } else patch(p.id, { title: name, titleSource: 'user' })
                 } catch (error) {
                   notify(issue(error.code, t))
                   return
@@ -899,10 +678,36 @@ export function App() {
             <input
               autoFocus
               value={renamed}
-              maxLength={live ? 32 : 48}
+              maxLength={32}
               onChange={(e) => setRenamed(e.target.value)}
             />
             <footer>
+              {p.remoteId && p.titleSource === 'user' && (
+                <button
+                  type="button"
+                  className="quiet"
+                  style={{ marginRight: 'auto' }}
+                  onClick={async () => {
+                    try {
+                      const { project } = await api(`${root}/${p.remoteId}/title`, {
+                        method: 'PUT',
+                        body: { autoTitle: true },
+                      })
+                      patch(p.id, {
+                        title: project.title,
+                        titleSource: project.titleSource || 'ai',
+                        updatedAt: project.updatedAt,
+                      })
+                      notify(t('已恢复 AI 按对话自动总结标题', 'Resumed AI auto-summarized titles'))
+                      close()
+                    } catch (error) {
+                      notify(issue(error.code, t))
+                    }
+                  }}
+                >
+                  {t('恢复 AI 自动命名', 'Resume AI auto-title')}
+                </button>
+              )}
               <button type="button" className="outline" onClick={close}>
                 {t('取消', 'Cancel')}
               </button>
@@ -913,51 +718,18 @@ export function App() {
           </form>
         </Modal>
       )}
-      {modal === 'reset' && (
-        <Modal title={t('重置试用数据？', 'Reset trial data?')} t={t} close={close}>
-          <p>
-            {t(
-              '当前项目的试填和记录将被样例数据替换。规则和对话会保留。',
-              'This replaces trial entries in this project with example data, keeping the conversation and rules.',
-            )}
-          </p>
-          <footer>
-            <button className="outline" onClick={close}>
-              {t('返回', 'Back')}
-            </button>
-            <button
-              className="danger"
-              onClick={() => {
-                const fresh = create(k, true)
-                save({
-                  ...fresh,
-                  id: p.id,
-                  title: p.title,
-                  rules: p.rules,
-                  versions: p.versions,
-                  turns: p.turns,
-                })
-                close()
-                notify(t('已恢复样例数据', 'Examples restored'))
-              }}
-            >
-              {t('重置数据', 'Reset data')}
-            </button>
-          </footer>
-        </Modal>
-      )}
       {modal === 'info' && (
         <Modal title={t('关于此工作区', 'About this workspace')} close={close} t={t}>
           <p>
             {t(
-              '新项目使用本机 Kernel。项目理解和试用原型共用一份工作版。切换到开发者版，可以查看规则、检查结果和模型用量。',
-              'New projects use the local Kernel. The business summary and trial share one working version. Developer view shows rules, checks and usage.',
+              '项目理解和试用原型共用同一份工作版。切换到开发者版，可以查看规则、模块关系图、检查结果与运行记录。',
+              'The business summary and trial prototype share one working version. Switch to Developer view for rules, module graphs, checks, and run records.',
             )}
           </p>
           <p>
             {t(
-              '切换视图不会改变试用身份或权限。标有「样例」的项目保留在浏览器中，独立于内核项目。',
-              'Changing views preserves your trial identity and permissions. Projects labeled Sample stay in this browser, separate from Kernel projects.',
+              '切换视图不会改变试用身份或权限。',
+              'Changing views preserves your trial identity and permissions.',
             )}
           </p>
           <footer>

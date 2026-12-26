@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowBendDownLeft } from '@phosphor-icons/react'
-import { title } from './model.mjs'
+import { Archive, ArrowBendDownLeft, Trash } from '@phosphor-icons/react'
+import { projectTitle } from './studio-helpers.mjs'
 import { KindIcon } from './ui.jsx'
 
 function sharedTitleStarts(entries) {
@@ -24,7 +24,7 @@ function sharedTitleStarts(entries) {
 export function projectListings(projects, t) {
   const counts = new Map()
   const entries = projects.map((project) => {
-    const name = title(project, t)
+    const name = projectTitle(project, t)
     const key = name.toLowerCase()
     if (project.remoteId) counts.set(key, (counts.get(key) || 0) + 1)
     return { project, name, key }
@@ -67,11 +67,7 @@ function ProjectMeta({ entry }) {
   )
 }
 
-function SampleLabel({ project, t }) {
-  return project.backend !== 'kernel' && <span className="k-example">{t('样例', 'Sample')}</span>
-}
-
-export function RecentProjects({ entries, current, select, t }) {
+export function RecentProjects({ entries, current, select, onArchive, t }) {
   const [peek, setPeek] = useState(null)
   const card = useRef()
   const entry = peek && entries.find(({ project }) => project.id === peek.id)
@@ -103,7 +99,7 @@ export function RecentProjects({ entries, current, select, t }) {
     const name = anchor.querySelector('.project-name')
     if (!activeEntry.project.remoteId && name.scrollWidth <= name.clientWidth) return
     const bounds = anchor.getBoundingClientRect()
-    setPeek({ id: activeEntry.project.id, anchor, left: bounds.right, top: bounds.top })
+    setPeek({ id: activeEntry.project.id, anchor, left: bounds.right + 10, top: bounds.top })
   }
 
   function leave(event) {
@@ -127,33 +123,55 @@ export function RecentProjects({ entries, current, select, t }) {
       <nav className="projects" aria-label={t('最近项目', 'Recent projects')} onScroll={keepInView}>
         {entries.map((item) => {
           const { project, name, updated, projectNumber } = item
+          const isCurrent = current === project.id
+          const canArchive = typeof onArchive === 'function' && !project.inFlight
+          const archiveLabel = project.remoteId
+            ? t(`归档「${name}」`, `Archive "${name}"`)
+            : t(`移除未保存草稿「${name}」`, `Discard unsaved draft "${name}"`)
           return (
-            <button
-              key={project.id}
-              type="button"
-              data-project-id={project.remoteId}
-              aria-label={project.remoteId ? name : undefined}
-              aria-description={[updated, projectNumber].filter(Boolean).join('. ') || undefined}
-              aria-current={current === project.id ? 'page' : undefined}
-              onPointerEnter={(event) => reveal(event, item)}
-              onPointerLeave={leave}
-              onFocus={(event) => reveal(event, item)}
-              onBlur={leave}
-              onClick={() => {
-                setPeek(null)
-                select(project)
-              }}
-            >
-              <KindIcon kind={project.kind} />
-              <RecentTitle {...item} />
-              <SampleLabel {...{ project, t }} />
-              {(project.inFlight || project.preview || project.previewing) && (
-                <span
-                  className="dot"
-                  title={project.inFlight ? t('正在处理', 'Working') : t('预览中', 'Previewing')}
-                />
+            <div className="project-row" key={project.id} data-current={isCurrent || undefined}>
+              <button
+                type="button"
+                className="project-item-btn"
+                data-project-id={project.remoteId}
+                aria-label={project.remoteId ? name : undefined}
+                aria-description={[updated, projectNumber].filter(Boolean).join('. ') || undefined}
+                aria-current={isCurrent ? 'page' : undefined}
+                onPointerEnter={(event) => reveal(event, item)}
+                onPointerLeave={leave}
+                onFocus={(event) => reveal(event, item)}
+                onBlur={leave}
+                onClick={() => {
+                  setPeek(null)
+                  select(project)
+                }}
+              >
+                <KindIcon />
+                <RecentTitle {...item} />
+                {(project.inFlight || project.preview || project.previewing) && (
+                  <span
+                    className="dot"
+                    title={project.inFlight ? t('正在处理', 'Working') : t('预览中', 'Previewing')}
+                  />
+                )}
+              </button>
+              {canArchive && (
+                <button
+                  type="button"
+                  className="project-archive-btn"
+                  data-testid={project.remoteId ? `archive-project-${project.remoteId}` : 'discard-draft-project'}
+                  title={archiveLabel}
+                  aria-label={archiveLabel}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setPeek(null)
+                    onArchive(project)
+                  }}
+                >
+                  {project.remoteId ? <Archive size={14} /> : <Trash size={14} />}
+                </button>
               )}
-            </button>
+            </div>
           )
         })}
       </nav>
@@ -176,12 +194,11 @@ export function ProjectSearchResults({ entries, current, select, t, resultsRef }
         return (
           <button key={project.id} type="button" data-project-id={project.remoteId}
             aria-current={current === project.id ? 'page' : undefined} onClick={() => select(project)}>
-            <KindIcon kind={project.kind} />
+            <KindIcon />
             <span className="project-search-label">
               <span className="project-name" dir="auto">{name}</span>
               <ProjectMeta {...{ entry }} />
             </span>
-            <SampleLabel {...{ project, t }} />
             <ArrowBendDownLeft size={15} aria-hidden="true" />
           </button>
         )

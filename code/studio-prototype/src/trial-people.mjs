@@ -1,5 +1,5 @@
 import { label, term } from '../../agent-v1/ui/shared/kernel-vocabulary.js'
-import { names } from './model.mjs'
+import { trialAliasNames as names } from './studio-helpers.mjs'
 
 // Display aliases only. The Kernel remains the sole source of identities and permissions.
 const palette = ['a', 'b', 'c', 'd', 'e', 't']

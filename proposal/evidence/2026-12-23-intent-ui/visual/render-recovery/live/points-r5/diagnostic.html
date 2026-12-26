@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>乒乓球记分</title>
+<style>
+:root{--primary:#0f766e;--accent:#b45309;--ink:#111827;--surface:#ffffff;--bg:#f3f4f6;--line:#d1d5db;--muted:#6b7280}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:960px;margin:0 auto;padding:16px}
+.board{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}
+.scores{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.side{border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center;transition:background .2s}
+.side.changed{background:#ecfdf5}
+.side h2{margin:0 0 4px;font-size:18px;color:var(--muted);font-weight:600}
+.score{font-size:clamp(56px,14vw,120px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.side button{margin-top:12px;width:100%;min-height:56px;font-size:18px;font-weight:700;border:0;border-radius:10px;background:var(--primary);color:#fff;cursor:pointer}
+.side button:disabled{background:#9ca3af;cursor:not-allowed}
+.status{margin:16px 0;text-align:center;font-size:18px;font-weight:600}
+.status .winner{color:var(--accent)}
+.reset{display:block;margin:0 auto;min-height:48px;padding:0 24px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);cursor:pointer}
+.reset:disabled{opacity:.5;cursor:not-allowed}
+.msg{margin-top:12px;text-align:center;color:#b91c1c;font-size:14px;min-height:20px}
+.msg.ok{color:var(--primary)}
+.start{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.start button{min-height:64px;font-size:18px;font-weight:700;border:0;border-radius:10px;background:var(--primary);color:#fff;cursor:pointer}
+.start button:disabled{background:#9ca3af;cursor:not-allowed}
+.hint{text-align:center;color:var(--muted);font-size:14px;margin:8px 0 0}
+@media(max-width:480px){main{padding:8px}.board{padding:10px}.score{font-size:64px}}
+</style>
+</head>
+<body>
+<main>
+<section class="board" id="board">
+  <div class="scores">
+    <div class="side" id="sideLeft">
+      <h2>左方</h2>
+      <div class="score" id="scoreLeft" data-aisep-field="scoreLeft">0</div>
+      <button type="button" id="btnLeft" data-aisep-command="scoreLeft">左方加一分</button>
+    </div>
+    <div class="side" id="sideRight">
+      <h2>右方</h2>
+      <div class="score" id="scoreRight" data-aisep-field="scoreRight">0</div>
+      <button type="button" id="btnRight" data-aisep-command="scoreRight">右方加一分</button>
+    </div>
+  </div>
+  <div class="status" id="status" data-aisep-field="finished"></div>
+  <button type="button" class="reset" id="btnReset" data-aisep-command="resetGame">重新开局</button>
+  <div class="start" id="startArea">
+    <button type="button" id="btnStartLeft" data-aisep-command="scoreLeftStart">左方首分</button>
+    <button type="button" id="btnStartRight" data-aisep-command="scoreRightStart">右方首分</button>
+  </div>
+  <p class="hint" id="hint"></p>
+  <div class="msg" id="msg"></div>
+</section>
+</main>
+<script>
+(function(){
+  var state={caps:null,game:null,busy:false,msg:'',msgOk:false,changed:null};
+  var $=function(id){return document.getElementById(id)};
+  function cmd(id){return state.caps&&state.caps.commands.find(function(c){return c.id===id})}
+  function can(id){var c=cmd(id);return !!(c&&c.available!==false&&c.available!==undefined?c.available!==false:true)}
+  function cmdAvailable(id){var c=cmd(id);if(!c)return false;if(c.available===false)return false;return true}
+  function targetOk(id){var c=cmd(id);if(!c)return false;if(!state.game)return false;if(c.ids&&Array.isArray(c.ids))return c.ids.indexOf(state.game._id)!==-1;return true}
+  function setMsg(t,ok){state.msg=t||'';state.msgOk=!!ok;render()}
+  function render(){
+    var g=state.game;
+    var hasGame=!!g;
+    var finished=hasGame&&g.finished===true;
+    $('scoreLeft').textContent=hasGame?String(g.scoreLeft):'0';
+    $('scoreRight').textContent=hasGame?String(g.scoreRight):'0';
+    var st=$('status');
+    if(!hasGame){st.textContent='尚无对局';}
+    else if(finished){
+      var w=g.winner==='left'?'左方':g.winner==='right'?'右方':'未定';
+      st.innerHTML='';
+      st.appendChild(document.createTextNode('本局已结束 · 胜方：'));
+      var sp=document.createElement('span');sp.className='winner';sp.textContent=w;st.appendChild(sp);
+    } else {st.textContent='进行中';}
+    var bl=$('btnLeft'),br=$('btnRight'),breset=$('btnReset');
+    var canLeft=hasGame&&!finished&&cmdAvailable('scoreLeft')&&targetOk('scoreLeft');
+    var canRight=hasGame&&!finished&&cmdAvailable('scoreRight')&&targetOk('scoreRight');
+    bl.disabled=!canLeft||state.busy;
+    br.disabled=!canRight||state.busy;
+    breset.disabled=!(hasGame&&cmdAvailable('resetGame')&&targetOk('resetGame'))||state.busy;
+    var startArea=$('startArea');
+    if(hasGame){startArea.style.display='none';}
+    else{
+      startArea.style.display='grid';
+      $('btnStartLeft').disabled=!(cmdAvailable('scoreLeftStart'))||state.busy;
+      $('btnStartRight').disabled=!(cmdAvailable('scoreRightStart'))||state.busy;
+    }
+    $('hint').textContent=hasGame?'':'选择先得分的一方开始本局';
+    $('sideLeft').classList.toggle('changed',state.changed==='left');
+    $('sideRight').classList.toggle('changed',state.changed==='right');
+    var m=$('msg');m.textContent=state.msg;m.className='msg'+(state.msgOk?' ok':'');
+  }
+  async function loadCaps(){state.caps=await aisep.caps();}
+  async function loadGame(){
+    if(!state.caps.queries.some(function(q){return q.id==='currentGame'})){state.game=null;return;}
+    var res=await aisep.query('currentGame',{});
+    var rows=res&&res.rows?res.rows:[];
+    state.game=rows.length?rows[0]:null;
+  }
+  async function refresh(){
+    await loadCaps();
+    await loadGame();
+    render();
+  }
+  async function run(id,input,side){
+    if(state.busy)return;
+    if(!cmdAvailable(id))return;
+    if(input&&input.id!==undefined&&!targetOk(id))return;
+    state.busy=true;state.msg='';state.changed=side||null;render();
+    try{
+      await aisep.command(id,input||{});
+      await refresh();
+      state.changed=side||null;
+      render();
+      setTimeout(function(){state.changed=null;render();},600);
+    }catch(e){
+      var code=e&&e.code?e.code:'';
+      var t='操作失败';
+      if(code==='ROLE')t='无权限执行该操作';
+      else if(code==='GUARD'||code==='INVARIANT'||code==='ENSURES')t='被业务规则拒绝，请检查当前状态';
+      else if(code==='TYPE')t='输入有误';
+      else if(code==='TARGET')t='目标不可见或不存在';
+      state.msg=t;state.msgOk=false;
+      state.busy=false;render();
+      return;
+    }
+    state.busy=false;
+    render();
+  }
+  $('btnLeft').addEventListener('click',function(){if(state.game)run('scoreLeft',{id:state.game._id},'left')});
+  $('btnRight').addEventListener('click',function(){if(state.game)run('scoreRight',{id:state.game._id},'right')});
+  $('btnReset').addEventListener('click',function(){if(state.game)run('resetGame',{id:state.game._id},null)});
+  $('btnStartLeft').addEventListener('click',function(){run('scoreLeftStart',{},'left')});
+  $('btnStartRight').addEventListener('click',function(){run('scoreRightStart',{},'right')});
+  (async function init(){
+    try{await refresh();}catch(e){state.msg='加载失败，请重试';state.msgOk=false;render();}
+  })();
+})();
+</script>
+</body>
+</html>

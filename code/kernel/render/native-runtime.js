@@ -36,6 +36,7 @@
     stepByNode: new Map(),
     selectedTreeRow: new Map(),
     tableSearch: new Map(),
+    tableFilter: new Map(),
     formState: new Map(), // Preserve user input across re-renders & denials!
     overlay: null,
     banner: null,         // { tone, text }
@@ -51,6 +52,49 @@
       if (typeof pick === 'string' && pick.trim()) return pick.trim();
     }
     return fallback;
+  }
+
+  function navSvgIcon(index) {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.5');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('class', 'dsl-nav-ico');
+    svg.setAttribute('aria-hidden', 'true');
+    const paths = [
+      ['M2.5 4.5h11', 'M2.5 8h11', 'M2.5 11.5h7'],
+      ['M3 3h4v4H3z', 'M9 3h4v4H9z', 'M3 9h4v4H3z', 'M9 9h4v4H9z'],
+      ['M3 12.5V6.5l5-3.5 5 3.5v6', 'M6.5 12.5V9h3v3.5'],
+      ['M2.5 4.5a1.5 1.5 0 0 1 1.5-1.5h8a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z', 'M5.5 7h5', 'M5.5 10h3'],
+    ];
+    for (const d of paths[index % paths.length]) {
+      const p = document.createElementNS(svgNS, 'path');
+      p.setAttribute('d', d);
+      svg.appendChild(p);
+    }
+    return svg;
+  }
+
+  function countForView(view) {
+    let found = null;
+    function scan(n) {
+      if (!n || typeof n !== 'object' || found !== null) return;
+      if ((n.type === 'table' || n.type === 'repeat' || n.type === 'tree') && n.query && ui.rowsByQuery.has(n.query)) {
+        found = (ui.rowsByQuery.get(n.query) || []).length;
+        return;
+      }
+      for (const k of ['children', 'headerActions', 'rowActions']) if (Array.isArray(n[k])) n[k].forEach(scan);
+      if (n.content) scan(n.content);
+      if (n.item) scan(n.item);
+    }
+    scan(view?.root);
+    return found;
   }
 
   function formatError(err) {
@@ -598,6 +642,11 @@
     if (node.type === 'grid') {
       const children = (node.children || []).map((c) => renderNode(c, row, entityCtx)).filter(Boolean);
       if (!children.length) return null;
+      const allMetrics = children.every((c) => c.classList?.contains('dsl-metric'));
+      if (allMetrics && children.length === 1) {
+        children[0].classList.add('dsl-metric-standalone');
+        return applyOverrides(el('div', { class: 'dsl-metric-row' }, children), node.id, `Grid · ${node.id}`);
+      }
       const effectiveCols = Math.min(Math.max(1, node.cols || children.length), children.length, 6);
       const cols = Array.isArray(node.ratios) && node.ratios.length === children.length
         ? node.ratios.map((r) => `${r}fr`).join(' ')
@@ -816,9 +865,17 @@
       const allRows = rowsFor(node.query, node.filter);
       const searchQ = (ui.tableSearch.get(node.id) || '').trim().toLowerCase();
       const cols = node.columns || [];
-      const rows = searchQ
-        ? allRows.filter((r) => cols.some((col) => String(r[col.field] ?? '').toLowerCase().includes(searchQ)))
+      const statusCol = cols.find((c) => c.kind === 'badge' || (c.toneMap && Object.keys(c.toneMap).length > 0));
+      const statusValues = statusCol
+        ? [...new Set(allRows.map((r) => r[statusCol.field]).filter((v) => v !== null && v !== undefined && v !== ''))]
+        : [];
+      const activeStatus = ui.tableFilter.get(node.id) || '__all__';
+      const statusFiltered = (statusCol && activeStatus !== '__all__' && statusValues.includes(activeStatus))
+        ? allRows.filter((r) => r[statusCol.field] === activeStatus)
         : allRows;
+      const rows = searchQ
+        ? statusFiltered.filter((r) => cols.some((col) => String(r[col.field] ?? '').toLowerCase().includes(searchQ)))
+        : statusFiltered;
       const rowActionsSpec = node.rowActions || [];
       const autoRowForms = qDef?.entity ? (activeAutoRowActionsByEntity.get(qDef.entity) || []) : [];
       const visibleAutoForms = autoRowForms.filter((entry) => {
@@ -827,16 +884,32 @@
       });
       const hasAnyAction = rowActionsSpec.some((a) => !a.command || Boolean(findCapCommand(a.command))) || visibleAutoForms.length > 0;
 
+      const filterPills = statusValues.length >= 2 ? el('div', { class: 'dsl-filter-pills', role: 'group' }, [
+        el('button', {
+          type: 'button',
+          class: `dsl-filter-pill${activeStatus === '__all__' ? ' active' : ''}`,
+          onClick: () => { ui.tableFilter.set(node.id, '__all__'); render(); },
+        }, isEn ? 'All' : '全部'),
+        ...statusValues.map((val) => el('button', {
+          type: 'button',
+          class: `dsl-filter-pill${activeStatus === val ? ' active' : ''}`,
+          onClick: () => { ui.tableFilter.set(node.id, val); render(); },
+        }, formatCellValue(qDef?.entity, statusCol.field, val))),
+      ]) : null;
+
       const toolbarEl = allRows.length > 0 ? el('div', { class: 'dsl-table-toolbar' }, [
-        el('input', {
-          type: 'search',
-          class: 'dsl-table-search',
-          value: ui.tableSearch.get(node.id) || '',
-          placeholder: isEn ? 'Filter rows…' : '筛选关键词…',
-          'aria-label': isEn ? 'Filter table' : '筛选表格',
-          onInput: (e) => { ui.tableSearch.set(node.id, e.target.value); render(); },
-        }),
-        el('span', { class: 'dsl-table-count' }, searchQ
+        el('div', { class: 'dsl-table-toolbar-left' }, [
+          el('input', {
+            type: 'search',
+            class: 'dsl-table-search',
+            value: ui.tableSearch.get(node.id) || '',
+            placeholder: isEn ? 'Filter rows…' : '筛选关键词…',
+            'aria-label': isEn ? 'Filter table' : '筛选表格',
+            onInput: (e) => { ui.tableSearch.set(node.id, e.target.value); render(); },
+          }),
+          filterPills,
+        ]),
+        el('span', { class: 'dsl-table-count' }, (searchQ || activeStatus !== '__all__')
           ? (isEn ? `${rows.length} of ${allRows.length}` : `匹配 ${rows.length} / ${allRows.length} 条`)
           : (isEn ? `${allRows.length} record(s)` : `共 ${allRows.length} 条`)),
       ]) : null;
@@ -1168,11 +1241,18 @@
         }, sub.title), `app::sub.${sub.id}`, `Subsystem · ${sub.title}`, { part: `sub.${sub.id}` }))),
       ]), 'app::subsystems', isEn ? 'Subsystem Bar' : '子系统切换栏', { part: 'subsystems' });
 
-      const sidebar = applyOverrides(el('aside', { class: 'dsl-sidebar' }, scopedViews.map((v) => applyOverrides(el('button', {
-        type: 'button',
-        class: `dsl-nav-btn${v.id === activeView?.id ? ' active' : ''}`,
-        onClick: () => { ui.viewId = v.id; render(); },
-      }, [el('span', { class: 'dsl-nav-dot', 'aria-hidden': 'true' }), el('span', {}, v.title || v.id)]), `app::nav.${v.id}`, `Nav · ${v.title || v.id}`, { part: `nav.${v.id}` }))), 'app::sidebar', isEn ? 'Sidebar Navigation' : '左侧导航栏', { part: 'sidebar' });
+      const sidebar = applyOverrides(el('aside', { class: 'dsl-sidebar' }, scopedViews.map((v, idx) => {
+        const cnt = countForView(v);
+        return applyOverrides(el('button', {
+          type: 'button',
+          class: `dsl-nav-btn${v.id === activeView?.id ? ' active' : ''}`,
+          onClick: () => { ui.viewId = v.id; render(); },
+        }, [
+          navSvgIcon(idx),
+          el('span', { class: 'dsl-nav-label' }, v.title || v.id),
+          cnt !== null && el('span', { class: 'dsl-nav-count' }, String(cnt)),
+        ]), `app::nav.${v.id}`, `Nav · ${v.title || v.id}`, { part: `nav.${v.id}` });
+      })), 'app::sidebar', isEn ? 'Sidebar Navigation' : '左侧导航栏', { part: 'sidebar' });
 
       appWrap.appendChild(el('div', { class: 'dsl-shell-platform' }, [
         topBar,
@@ -1187,11 +1267,18 @@
           el('span', { class: 'dsl-brand-mark', 'aria-hidden': 'true' }, markChar),
           el('div', { class: 'dsl-sidebar-title' }, brandName),
         ]), 'app::brand', `App Brand · ${brandName}`, { part: 'brand' }),
-        ...views.map((v) => applyOverrides(el('button', {
-          type: 'button',
-          class: `dsl-nav-btn${v.id === activeView?.id ? ' active' : ''}`,
-          onClick: () => { ui.viewId = v.id; render(); },
-        }, [el('span', { class: 'dsl-nav-dot', 'aria-hidden': 'true' }), el('span', {}, v.title || v.id)]), `app::nav.${v.id}`, `Nav · ${v.title || v.id}`, { part: `nav.${v.id}` })),
+        ...views.map((v, idx) => {
+          const cnt = countForView(v);
+          return applyOverrides(el('button', {
+            type: 'button',
+            class: `dsl-nav-btn${v.id === activeView?.id ? ' active' : ''}`,
+            onClick: () => { ui.viewId = v.id; render(); },
+          }, [
+            navSvgIcon(idx),
+            el('span', { class: 'dsl-nav-label' }, v.title || v.id),
+            cnt !== null && el('span', { class: 'dsl-nav-count' }, String(cnt)),
+          ]), `app::nav.${v.id}`, `Nav · ${v.title || v.id}`, { part: `nav.${v.id}` });
+        }),
       ]), 'app::sidebar', isEn ? 'Sidebar Navigation' : '左侧导航栏', { part: 'sidebar' });
 
       appWrap.appendChild(el('div', { class: 'dsl-shell-sidebar' }, [

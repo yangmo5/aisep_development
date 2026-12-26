@@ -143,8 +143,8 @@ function buildHarnessPrompt({ releaseDir, strategy, customPrompt }) {
   const handoffFile = join(releaseDir, 'handoff', 'HANDOFF.md');
   const handoffText = existsSync(handoffFile) ? readFileSync(handoffFile, 'utf8') : '';
   const strategyDirective = strategy === HANDOFF_STRATEGIES.FULL_STACK_SPEC
-    ? 'Strategy is `full-stack-spec`: you may refactor both backend and frontend freely according to `handoff/contract.json` and `handoff/presentation.json`, while preserving the HTTP API surface tested by `node tests/acceptance.mjs`.'
-    : 'Strategy is `kernel-backed`: keep `runtime/`, `contract.json`, `app/server.mjs`, `app/accounts.mjs`, and `app/worker.mjs` untouched so business rules cannot regress; apply focused engineering polish or custom UI/documentation enhancements inside `ui/` or `README.md` without breaking any `data-aisep-*` bindings or external-resource restrictions.';
+    ? 'Strategy is `full-stack-spec`: you are free to design and write clean, commercial-grade frontend (and backend if needed) according to `handoff/contract.json` and `handoff/presentation.json`, keeping the interface restrained and uncluttered (no filler security badges, fake English subtitles, sidebar disclaimer boxes, or unrequested decorative bars) while strictly satisfying `node tests/acceptance.mjs`.'
+    : 'Strategy is `kernel-backed`: keep `runtime/`, `contract.json`, `app/server.mjs`, `app/accounts.mjs`, and `app/worker.mjs` untouched so business rules cannot regress; apply clean, restrained commercial UI enhancements inside `ui/` or `app/login.html` with zero engineering clutter and zero external CDN dependencies.';
 
   return [
     'You are executing an AISEP Stage 4 Spec-Driven Handoff inside an exported standalone application directory.',

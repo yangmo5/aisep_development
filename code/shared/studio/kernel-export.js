@@ -49,8 +49,8 @@ export function reviewKernelExport({
   const trackGroup = el('div', '', 'ke-track-group');
   trackGroup.style.cssText = 'display:grid;gap:8px;margin:10px 0 12px;';
 
-  let selectedHarness = 'kernel-native';
-  let selectedStrategy = 'kernel-backed';
+  let selectedHarness = dshAvailable ? 'deepseek-harness' : 'kernel-native';
+  let selectedStrategy = 'full-stack-spec';
 
   const makeTrackOption = ({ id, name, desc, checked, disabled = false, badge = '' }) => {
     const label = document.createElement('label');
@@ -79,41 +79,41 @@ export function reviewKernelExport({
     return { label, radio };
   };
 
-  const trackA = makeTrackOption({
-    id: 'kernel-native',
-    name: tr('轨道 A · 内核同构极速交付', 'Track A · Kernel Isomorphic Delivery'),
-    desc: tr('0 Token 毫秒级编译为独立 Node 24 + SQLite 桌面应用，自动跑全角色黑盒验收。', 'Zero-token instant export to standalone Node 24 + SQLite app with automatic black-box acceptance.'),
-    checked: true,
-    badge: tr('推荐 · 默认', 'Recommended'),
-  });
-
   const trackB = makeTrackOption({
     id: 'deepseek-harness',
-    name: tr('轨道 B · DeepSeek Harness 深度工程交接', 'Track B · DeepSeek Harness Engineering Handoff'),
+    name: tr('DeepSeek Harness 商业正式生成', 'DeepSeek Harness Commercial App Build'),
     desc: dshAvailable
-      ? tr('调用本机 DeepSeek Harness SDK 按 aisep-handoff/1 规格进行定制工程交付，完工后由 AISEP 黑盒验收裁判。', 'Hands off aisep-handoff/1 to local DeepSeek Harness SDK and gates completion on AISEP black-box acceptance.')
+      ? tr('交付 8 元组规格包由 DeepSeek Harness 自由编写简洁大方的商业级完整应用，完工后由 AISEP 黑盒验收卡底线。', 'Hands off the 8-tuple spec to DeepSeek Harness to build a clean commercial app gated by AISEP black-box acceptance.')
       : tr('需本机安装 DeepSeek Harness 与有效 API Key（当前未检测到完整运行环境）。', 'Requires local DeepSeek Harness runtime and API key.'),
-    checked: false,
+    checked: dshAvailable,
     disabled: !dshAvailable,
-    badge: dshAvailable ? tr('本机已就绪', 'Local SDK Ready') : tr('未就绪', 'Unavailable'),
+    badge: dshAvailable ? tr('推荐 · 正式交付', 'Recommended') : tr('未就绪', 'Unavailable'),
+  });
+
+  const trackA = makeTrackOption({
+    id: 'kernel-native',
+    name: tr('极速导出原型副本（0 Token）', 'Instant Prototype Copy Export (0 Token)'),
+    desc: tr('毫秒级打包当前原型为独立 Node 24 + SQLite 应用并自动跑完黑盒验收，适合快速本地试运行。', 'Zero-token instant standalone export of the current prototype with automatic black-box acceptance.'),
+    checked: !dshAvailable,
+    badge: tr('秒级可用', 'Instant'),
   });
 
   const trackBConfig = el('div');
-  trackBConfig.style.cssText = 'display:none;margin:2px 0 4px 26px;padding:10px 12px;border-radius:8px;background:var(--surface-subtle,#f8fafc);border:1px solid var(--border,#e5e7eb);gap:8px;flex-direction:column;';
+  trackBConfig.style.cssText = `display:${dshAvailable ? 'flex' : 'none'};margin:2px 0 4px 26px;padding:10px 12px;border-radius:8px;background:var(--surface-subtle,#f8fafc);border:1px solid var(--border,#e5e7eb);gap:8px;flex-direction:column;`;
 
-  const stratLabel = el('div', tr('Harness 接管策略', 'Harness Boundary Strategy'));
+  const stratLabel = el('div', tr('工程生成策略', 'Build Strategy'));
   stratLabel.style.cssText = 'font-size:12px;font-weight:600;';
   const stratSelect = document.createElement('select');
   stratSelect.style.cssText = 'padding:6px 8px;border:1px solid var(--border,#d1d5db);border-radius:6px;font-size:12px;background:#fff;';
   stratSelect.innerHTML = `
-    <option value="kernel-backed">${tr('内核保底 + Harness 定制外围/界面（推荐）', 'Kernel-backed + Harness UI/extensions (Recommended)')}</option>
-    <option value="full-stack-spec">${tr('全栈按 8 元组规格自由重写（AISEP 验收卡门禁）', 'Full-stack rewrite from 8-tuple spec (AISEP acceptance gated)')}</option>
+    <option value="full-stack-spec" selected>${tr('按 8 元组规格自由重写（推荐 · 简洁大方商业级成品）', 'Full-stack spec rewrite (Recommended · Clean commercial app)')}</option>
+    <option value="kernel-backed">${tr('内核保底 + 仅定制前端与扩展', 'Kernel-backed + custom UI/extensions only')}</option>
   `;
   stratSelect.onchange = () => { selectedStrategy = stratSelect.value; };
 
   const customInput = document.createElement('textarea');
   customInput.rows = 2;
-  customInput.placeholder = tr('可选：补充给 DeepSeek Harness 的工程定制要求（如页面视觉微调、补齐 gaps 外部集成说明等）', 'Optional: additional engineering instructions for DeepSeek Harness');
+  customInput.placeholder = tr('可选：补充给 DeepSeek Harness 的视觉风格或定制需求（默认简洁大方、零多余装饰）', 'Optional: visual or functional instructions for DeepSeek Harness');
   customInput.style.cssText = 'width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--border,#d1d5db);border-radius:6px;font-size:12px;font-family:inherit;resize:vertical;';
   trackBConfig.append(stratLabel, stratSelect, customInput);
 
@@ -124,7 +124,7 @@ export function reviewKernelExport({
   trackA.radio.onchange = syncTrack;
   trackB.radio.onchange = syncTrack;
 
-  trackGroup.append(trackA.label, trackB.label, trackBConfig);
+  trackGroup.append(trackB.label, trackBConfig, trackA.label);
   contents.append(trackGroup);
 
   const engineering = el('details', '', 'kernel-export-engineering');

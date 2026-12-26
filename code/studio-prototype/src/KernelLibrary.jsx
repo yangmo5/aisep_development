@@ -589,7 +589,31 @@ function ReleaseCheck({ kind, title, entry, t }) {
   </dd></div>
 }
 
-function ReleaseRow({ item, revision, t }) {
+const HANDOFF_TABS = ['HANDOFF.md', 'ACCEPTANCE.md', 'handoff-manifest.json', 'presentation.json', 'harness-receipt.json']
+
+function HarnessStrip({ harnesses = [], t }) {
+  if (!harnesses.length) return null
+  return <section className="kl-block" data-testid="harness-adapter-strip" style={{ marginBottom: 12 }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+      <strong style={{ marginRight: 4 }}>{t('编码交付适配器', 'Coding Harness Adapters')}</strong>
+      {harnesses.map((h) => {
+        const tone = h.status === 'active' ? 'good' : h.status === 'ready' ? 'warn' : ''
+        const badge = h.status === 'active' ? t('就绪', 'Active') : h.status === 'ready' ? t('待配密钥', 'Ready') : t('已预留', 'Planned')
+        return <span key={h.id} title={h.description} style={{
+          display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 9px', borderRadius: 999,
+          border: h.status === 'planned' ? '1px dashed var(--border, #cbd5e1)' : '1px solid var(--border, #e2e8f0)',
+          background: h.status === 'active' ? '#f0fdf4' : 'var(--surface, #fff)',
+          opacity: h.status === 'planned' ? 0.72 : 1,
+        }}>
+          <span>{t(h.label, h.labelEn || h.label)}</span>
+          <Pill tone={tone}>{badge}</Pill>
+        </span>
+      })}
+    </div>
+  </section>
+}
+
+function ReleaseRow({ item, revision, projectId, roles = [], runtime, onRefresh, t }) {
   const relation = packageRelation(item, revision)
   const current = relation === 'exact'
   const labels = {
@@ -600,14 +624,78 @@ function ReleaseRow({ item, revision, t }) {
   }
   const stages = releaseStages(t)
   const checks = item.checks ?? {}
+  const [busy, setBusy] = useState('')
+  const [liveRuntime, setLiveRuntime] = useState(runtime || null)
+  const [feedback, setFeedback] = useState(null)
+  const [showAcct, setShowAcct] = useState(false)
+  const [login, setLogin] = useState('admin')
+  const [password, setPassword] = useState('')
+  const [acctRole, setAcctRole] = useState('__all__')
+  const [handoffFile, setHandoffFile] = useState('')
+  const [handoffText, setHandoffText] = useState('')
+
+  useEffect(() => { setLiveRuntime(runtime || null) }, [runtime?.running, runtime?.url])
+
+  async function runDelivery(body, tag) {
+    if (!projectId) return
+    setBusy(tag)
+    setFeedback(null)
+    try {
+      const res = await api(`${base(projectId)}/delivery`, { method: 'POST', body: { ...body, releaseId: item.id } })
+      if (tag === 'start') {
+        setLiveRuntime(res)
+        setFeedback({ ok: true, text: t(`独立应用已运行：${res.url}`, `Standalone app running at ${res.url}`) })
+      } else if (tag === 'stop') {
+        setLiveRuntime({ running: false })
+        setFeedback({ ok: true, text: t('已停止独立应用。', 'Standalone app stopped.') })
+      } else if (tag === 'verify') {
+        setFeedback({
+          ok: res.passed,
+          text: res.passed
+            ? t(`✓ 黑盒验收全绿（${res.report?.steps ?? 0} 步契约 + ${res.report?.independentSteps ?? 0} 步独立 · ${(res.durationMs / 1000).toFixed(1)}s）`,
+                `✓ Acceptance passed (${res.report?.steps ?? 0} authored + ${res.report?.independentSteps ?? 0} independent in ${(res.durationMs / 1000).toFixed(1)}s)`)
+            : t(`✕ 验收未通过：${res.error || JSON.stringify(res.failure || {})}`, `✕ Failed: ${res.error || JSON.stringify(res.failure || {})}`),
+        })
+      } else if (tag === 'account') {
+        setPassword('')
+        setFeedback({ ok: true, text: t(`✓ 已创建本地账号 ${res.login}（${res.roles.join(' / ')}）`, `✓ Account ${res.login} created (${res.roles.join(' / ')})`) })
+      }
+      onRefresh?.()
+    } catch (err) {
+      setFeedback({ ok: false, text: err.message || t('操作失败', 'Action failed') })
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function openHandoff(fileName) {
+    if (handoffFile === fileName) { setHandoffFile(''); setHandoffText(''); return }
+    setHandoffFile(fileName)
+    setHandoffText(t('加载中…', 'Loading…'))
+    try {
+      const res = await api(`${base(projectId)}/delivery?releaseId=${encodeURIComponent(item.id)}&file=${encodeURIComponent(fileName)}`)
+      setHandoffText(res.text || '')
+    } catch (err) {
+      setHandoffText(err.message || t('此导出包未包含该文件。', 'File not present in this release.'))
+    }
+  }
+
+  const receipt = item.harnessReceipt
+  const handoff = item.handoff
+  const trackLabel = receipt?.track === 'B'
+    ? t(`轨道 B · ${receipt.harnessId} (${receipt.strategy || 'kernel-backed'})`, `Track B · ${receipt.harnessId} (${receipt.strategy || 'kernel-backed'})`)
+    : t('轨道 A · 内核同构', 'Track A · Kernel Isomorphic')
+
   return <li data-release-id={item.id}>
-    <details>
+    <details open={current}>
       <summary className="kl-package-row"><DisclosureTitle>
         <span className="kl-package-content">
           <span className="kl-package-heading">
             <strong>{item.number ? `V${item.number}` : item.id}</strong>
             {item.releaseHash && <Hash value={item.releaseHash} />}
             <Pill tone={current ? 'accent' : ['changed', 'incomplete'].includes(relation) ? 'warn' : ''}>{labels[relation]}</Pill>
+            <Pill tone={receipt?.track === 'B' ? 'accent' : ''}>{trackLabel}</Pill>
+            {liveRuntime?.running && <Pill tone="good">{t(`运行中 :${liveRuntime.port}`, `Running :${liveRuntime.port}`)}</Pill>}
             <span className="kl-package-time">{headingTime(item.exportedAt, t)}</span>
           </span>
           {current && <span className="kl-release-steps">
@@ -624,9 +712,73 @@ function ReleaseRow({ item, revision, t }) {
           </span>}
         </span>
       </DisclosureTitle></summary>
+
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '10px 0 8px' }}>
+        <button type="button" className="btn ghost" disabled={!!busy} onClick={() => runDelivery({ action: 'verify' }, 'verify')}>
+          {busy === 'verify' ? t('验收中…', 'Verifying…') : t('运行黑盒验收', 'Run Acceptance')}
+        </button>
+        {liveRuntime?.running ? <>
+          <a href={liveRuntime.url} target="_blank" rel="noopener noreferrer" className="btn primary" style={{ textDecoration: 'none' }}>
+            {t('打开正式应用', 'Open App')} ↗
+          </a>
+          <button type="button" className="btn ghost" disabled={!!busy} onClick={() => runDelivery({ action: 'stop' }, 'stop')}>
+            {busy === 'stop' ? t('停止中…', 'Stopping…') : t('停止应用', 'Stop App')}
+          </button>
+        </> : (
+          <button type="button" className="btn primary" disabled={!!busy} onClick={() => runDelivery({ action: 'start' }, 'start')}>
+            {busy === 'start' ? t('启动中…', 'Starting…') : t('启动独立应用', 'Start Standalone App')}
+          </button>
+        )}
+        <button type="button" className="btn ghost" onClick={() => setShowAcct((v) => !v)}>
+          {t('新建本地账号', 'Add Local Account')}
+        </button>
+      </div>
+
+      {showAcct && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', padding: '8px 10px', marginBottom: 8, borderRadius: 8, background: 'var(--surface-subtle, #f8fafc)', border: '1px solid var(--border, #e2e8f0)' }}>
+          <input value={login} onChange={(e) => setLogin(e.target.value)} placeholder={t('账号名', 'Login')} style={{ padding: '4px 8px', width: 110, fontSize: 12 }} />
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t('密码（>=4位）', 'Password (4+)')} style={{ padding: '4px 8px', width: 120, fontSize: 12 }} />
+          <select value={acctRole} onChange={(e) => setAcctRole(e.target.value)} style={{ padding: '4px 8px', fontSize: 12 }}>
+            {roles.length > 1 && <option value="__all__">{t('全部角色', 'All roles')} ({roles.join(', ')})</option>}
+            {roles.map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+          <button type="button" className="btn primary" disabled={!!busy || !password}
+            onClick={() => runDelivery({ action: 'createAccount', login, password, roles: acctRole === '__all__' ? roles : [acctRole] }, 'account')}>
+            {busy === 'account' ? t('创建中…', 'Creating…') : t('确认建号', 'Create')}
+          </button>
+        </div>
+      )}
+
+      {feedback && (
+        <p style={{ margin: '4px 0 8px', fontSize: 12, color: feedback.ok ? '#166534' : '#b91c1c' }}>{feedback.text}</p>
+      )}
+
+      {handoff && (
+        <div style={{ margin: '6px 0 10px', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border, #e2e8f0)', background: 'var(--surface, #fff)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12 }}>
+            <strong>{t('规格交接包', 'Handoff Bundle')}</strong>
+            <code>{handoff.format}</code>
+            <Pill>{handoff.strategy}</Pill>
+            {HANDOFF_TABS.map((fname) => (
+              <button key={fname} type="button" onClick={() => openHandoff(fname)} style={{
+                fontSize: 11, padding: '2px 7px', borderRadius: 6, cursor: 'pointer',
+                border: '1px solid var(--border, #cbd5e1)',
+                background: handoffFile === fname ? '#eff6ff' : 'transparent',
+                color: handoffFile === fname ? '#1d4ed8' : 'inherit',
+              }}>{fname}</button>
+            ))}
+          </div>
+          {handoffFile && (
+            <pre style={{ marginTop: 8, maxHeight: 260, overflow: 'auto', fontSize: 11, lineHeight: 1.5, padding: 10, borderRadius: 6, background: '#0f172a', color: '#e2e8f0', whiteSpace: 'pre-wrap' }}>
+              {handoffText}
+            </pre>
+          )}
+        </div>
+      )}
+
       <dl className="kl-pairs kl-package-detail">
         {stages.map(([kind, title]) => <ReleaseCheck key={kind} title={title} kind={kind} entry={checks[kind]} t={t} />)}
-        <div><dt>{t('正式部署', 'Deployment')}</dt><dd className="kl-muted">{t('无记录', 'Unrecorded')}</dd></div>
+        <div><dt>{t('正式运行', 'Local Runtime')}</dt><dd>{liveRuntime?.running ? <a href={liveRuntime.url} target="_blank" rel="noopener noreferrer">{liveRuntime.url}</a> : <span className="kl-muted">{t('未启动', 'Stopped')}</span>}</dd></div>
         <div className="kl-inventory-detail"><dt>{t('导出清单', 'Export inventory')}</dt><dd>
           <span>{item.integrity === 'legacy' ? t('旧包，按白名单重新计算', 'Legacy package, recomputed from allowlisted files')
             : item.integrity === 'verified' ? t('文件与清单相符', 'Files match the inventory') : labels[relation]}</span>
@@ -642,11 +794,11 @@ function ReleaseRow({ item, revision, t }) {
   </li>
 }
 
-function Releases({ listing, t }) {
-  const { releases, revision } = listing
+function Releases({ listing, projectId, roles, onRefresh, t }) {
+  const { releases, revision, runningReleases = {} } = listing
   const { exact, other } = deliveryPackages(releases, revision)
   const releaseList = packages => <ul className="kl-rows">
-    {packages.map(item => <ReleaseRow key={item.id} {...{ item, revision, t }} />)}
+    {packages.map(item => <ReleaseRow key={item.id} {...{ item, revision, projectId, roles, runtime: runningReleases[item.id], onRefresh, t }} />)}
   </ul>
   return <section className="kl-block kl-packages">
     <h3><Package size={17} aria-hidden="true" />{t('实际导出包', 'Exported packages')}</h3>
@@ -722,7 +874,8 @@ export function KernelDelivery({ model, t, projectId, focus = {}, navigate }) {
           </button>
         </li>)}</ul>
       </div>}
-      <Releases {...{ listing, t }} />
+      <HarnessStrip harnesses={listing.harnesses || []} t={t} />
+      <Releases {...{ listing, projectId, roles: model?.kernel?.current?.contract?.roles || [], onRefresh: response.retry, t }} />
       <dl className="kl-hashes">
         <div><dt>{t('契约 SHA-256', 'Contract SHA-256')}</dt><dd><Hash value={listing.revision.hash} /></dd></div>
         <div><dt>{t('页面 SHA-256', 'Page SHA-256')}</dt><dd><Hash value={listing.revision.pageHash} /></dd></div>
@@ -739,7 +892,7 @@ export function KernelDelivery({ model, t, projectId, focus = {}, navigate }) {
     </> : listing && <p className="kl-empty">{listing.interrupted
       ? t('制页中断，尚无已采用的源码。', 'Page production was interrupted. No adopted sources yet.')
       : t('项目还没有已采用的源码。', 'This project has no adopted sources yet.')}</p>}
-    {listing && !listing.revision && !!listing.releases?.length && <Releases {...{ listing, t }} />}
+    {listing && !listing.revision && !!listing.releases?.length && <Releases {...{ listing, projectId, roles: model?.kernel?.current?.contract?.roles || [], onRefresh: response.retry, t }} />}
     {!projectId && <p className="kl-empty">{t('打开一个 Kernel 项目后查看源码。', 'Open a Kernel project to view sources.')}</p>}
   </section>
 }

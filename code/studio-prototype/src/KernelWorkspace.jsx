@@ -150,6 +150,7 @@ export function KernelWorkspace({
   })
   const [knowledgeVisit, setKnowledgeVisit] = useState(0)
   const [delivery, setDelivery] = useState({ revision: 0, exporting: false })
+  const [liveApp, setLiveApp] = useState(null)
   const [locating, setLocating] = useState(null)
   const [previewControls, setPreviewControls] = useState(null)
   const [picking, pick] = useState(false)
@@ -546,6 +547,17 @@ export function KernelWorkspace({
       identity: t('当前试用身份没有这项操作。', 'This operation is unavailable to the current trial identity.'),
     }[reason])
   }, [showTrial, locating])
+  useEffect(() => {
+    setLiveApp(null)
+    if (!p.remoteId) return
+    let cancelled = false
+    api(path + '/delivery').then((res) => {
+      if (cancelled || !res?.running) return
+      const first = Object.values(res.running)[0]
+      if (first?.url) setLiveApp(first)
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [p.remoteId, delivery.revision])
   function review(e) {
     if (locked || !kernel?.current) return
     const trigger = e.currentTarget
@@ -555,7 +567,14 @@ export function KernelWorkspace({
       tr: t,
       trigger,
       developer,
+      harnesses: providers?.harnesses || [],
       renderUnderstanding: renderWorkspaceReview,
+      deliveryAction: async (body) => {
+        const res = await api(path + '/delivery', { method: 'POST', body })
+        setDelivery((previous) => ({ ...previous, revision: previous.revision + 1 }))
+        return res
+      },
+      onAppStarted: (rt) => setLiveApp(rt),
       active: () => active.current?.kernel?.session === kernel.session &&
         active.current.kernel.working.hash === kernel.working.hash && !active.current.locked && !active.current.outstanding,
       confirm: async (body) => {
@@ -685,6 +704,7 @@ export function KernelWorkspace({
               expand,
               review,
               locked,
+              liveApp,
               trial: { actor, kernel, bridge, picking, more, frameState, capturing, onCapture: handleCapture, t },
             }}
           />

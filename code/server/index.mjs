@@ -7,6 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createHarnessRegistry } from '../kernel/adapters/harness-adapter.mjs';
+import { resolveDeepSeekHarnessRuntime } from '../kernel/adapters/deepseek-harness-runner.mjs';
+import { createReleaseManager } from './core/release-manager.mjs';
 import { send as sendKernelPage } from '../kernel/http.mjs';
 import {
   PROJECT_TITLE_MAX_LENGTH,
@@ -235,6 +237,7 @@ export function createApp(options = {}) {
 
   function detectLocalDeepSeekHarness() {
     if (offlineDemo) return false;
+    if (resolveDeepSeekHarnessRuntime({ env }).available) return true;
     if (typeof env.AISEP_DSH_BIN === 'string' && env.AISEP_DSH_BIN.trim()) {
       try { return fs.existsSync(env.AISEP_DSH_BIN.trim()); } catch { return false; }
     }
@@ -255,7 +258,8 @@ export function createApp(options = {}) {
 
   const store = new Store({ dataRoot });
   const modelRegistry = createModelRegistry(env);
-  const harnessRegistry = createHarnessRegistry({ deepseekDetected: detectLocalDeepSeekHarness() });
+  const harnessRegistry = createHarnessRegistry({ deepseekDetected: detectLocalDeepSeekHarness(), env });
+  const releaseManager = createReleaseManager();
   const kernelTrials = new Map();
   const state = { server: null, port: null, closed: false };
 
@@ -285,6 +289,8 @@ export function createApp(options = {}) {
         orchestration: !offlineDemo && (options.orchestration ?? !injectedModelClient),
         modelId: modelName,
         harnessId: harnessRegistry.getDefaultId(),
+        harnessRegistry,
+        env,
         contextWindow: modelMeta?.contextWindow ?? 256_000,
       }));
     }
@@ -738,6 +744,57 @@ export function createApp(options = {}) {
         throw new HttpError(405, 'method-not-allowed', 'method-not-allowed');
       }
 
+      // GET|POST /api/projects/:id/requirement-space/delivery (Stage 4 runtime, acceptance & handoff viewer)
+      if (endpoint === 'delivery') {
+        requireSameOrigin(req);
+        const project = requireProject(pid);
+        const directory = store.projectDir(project.id);
+        if (trialBackend(directory) !== 'kernel') throw new HttpError(404, 'Not found.', 'not-found');
+        if (method === 'GET') {
+          const releaseId = url.searchParams.get('releaseId');
+          const handoffFile = url.searchParams.get('file');
+          if (releaseId && handoffFile) {
+            try {
+              return sendJson(res, 200, releaseManager.readReleaseHandoffFile(directory, releaseId, handoffFile));
+            } catch (error) {
+              throw new HttpError(error.status || 400, error.message, error.code || 'HANDOFF_READ_FAILED');
+            }
+          }
+          return sendJson(res, 200, {
+            running: releaseManager.listRunningForProject(directory),
+            harnesses: harnessRegistry.list(),
+          });
+        }
+        if (method === 'POST') {
+          const body = await readJsonBody(req);
+          const act = String(body?.action || '').trim();
+          const releaseId = body?.releaseId;
+          try {
+            if (act === 'start') {
+              return sendJson(res, 200, await releaseManager.startRelease(directory, releaseId, { port: body?.port ?? 0 }));
+            }
+            if (act === 'stop') {
+              return sendJson(res, 200, await releaseManager.stopRelease(directory, releaseId));
+            }
+            if (act === 'verify') {
+              return sendJson(res, 200, await releaseManager.verifyRelease(directory, releaseId));
+            }
+            if (act === 'createAccount') {
+              return sendJson(res, 200, await releaseManager.createAccount(directory, releaseId, {
+                login: body?.login,
+                password: body?.password,
+                roles: body?.roles,
+              }));
+            }
+            throw new HttpError(400, 'Unknown delivery action.', 'DELIVERY_ACTION_INVALID');
+          } catch (error) {
+            if (error instanceof HttpError) throw error;
+            throw new HttpError(error.status || 400, error.message, error.code || 'DELIVERY_ACTION_FAILED');
+          }
+        }
+        throw new HttpError(405, 'method-not-allowed', 'method-not-allowed');
+      }
+
       // Kernel trial endpoints
       if (['workbench', 'conversation', 'kernel', 'kernel-frame', 'context-compact'].includes(endpoint)) {
         const project = requireProject(pid);
@@ -765,7 +822,11 @@ export function createApp(options = {}) {
           try {
             const result = view === 'knowledge'
               ? readKernelKnowledge(directory)
-              : readKernelSources(directory, { requestId, file, compare: compare === '1' });
+              : {
+                  ...readKernelSources(directory, { requestId, file, compare: compare === '1' }),
+                  runningReleases: releaseManager.listRunningForProject(directory),
+                  harnesses: harnessRegistry.list(),
+                };
             return sendJson(res, 200, result);
           } catch (error) {
             if (error.status === 404) throw new HttpError(404, 'Requested source is unavailable.', error.code);
@@ -825,7 +886,7 @@ export function createApp(options = {}) {
               });
             }
             if (body.method === 'discardPlan') return sendJson(res, 200, trial.discardPlan(body));
-            return sendJson(res, 200, trial.action(body));
+            return sendJson(res, 200, await trial.action(body));
           }
           throw new HttpError(405, 'Method not allowed.', 'method-not-allowed');
         } catch (error) {
@@ -877,6 +938,7 @@ export function createApp(options = {}) {
   async function close() {
     if (state.closed) return;
     state.closed = true;
+    await releaseManager.stopAll();
     for (const trial of kernelTrials.values()) trial.close();
     const serverInstance = state.server;
     if (!serverInstance || !serverInstance.listening) return;

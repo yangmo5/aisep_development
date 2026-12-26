@@ -14,7 +14,7 @@ import { readJsonFile, writeJsonAtomic } from '../store.mjs';
 import { generateTurn, generateUi, intakeEvidence, materialize, missingCreationPaths, missingTargetProjections } from '../../kernel/gen/pipeline.mjs';
 import { renderPresentationHtml } from '../../kernel/render/index.mjs';
 import { runDelivery } from '../../kernel/gen/coordinator.mjs';
-import { exportApplication } from '../../kernel/export/index.mjs';
+import { exportApplication, writeHandoffBundle } from '../../kernel/export/index.mjs';
 import { verificationSummary } from '../../kernel/gen/expectation.mjs';
 import { createMeter } from '../../kernel/gen/usage.mjs';
 import { diffRules, rollbackToVersion, startTrial, version } from '../../kernel/gen/change.mjs';
@@ -258,7 +258,7 @@ function buildTurnThinking({ generated, turn, trialWork, startedAtMs }) {
 
 export function createKernelTrial(projectDir, { modelClient, inspect, authoring = 'rdl',
   designReview = modelClient === undefined, orchestration = modelClient === undefined,
-  modelId = 'deepseek-flash', harnessId = 'deepseek-harness', contextWindow = 256_000 } = {}) {
+  modelId = 'deepseek-flash', harnessId = 'deepseek-harness', harnessRegistry = null, env = process.env, contextWindow = 256_000 } = {}) {
   const root = join(projectDir, 'kernel'), file = join(root, 'working.sqlite'), journal = join(root, 'conversation.json');
   mkdirSync(root, { recursive: true });
   let state = readJsonFile(journal, { turns: [], authoring });
@@ -711,7 +711,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     const records=JSON.stringify(trialRecordInputs(active.contract)).replace(/</gu,'\\u003c');
     return prototypePage(html, undefined, `<script>(${trialFormAgent})(${records});(${locateTrialAgent})();</script>`);
   }
-  function action({ method, session: key, actor, id, input, entity, read, confirmed, requestId, hash, number, previewRequestId, formDraftScope, planId, note, targetRequestId },
+  function action({ method, session: key, actor, id, input, entity, read, confirmed, requestId, hash, number, previewRequestId, formDraftScope, planId, note, targetRequestId, harnessId: requestedHarnessId, strategy: requestedStrategyRaw, customPrompt: rawCustomPrompt, runAcceptance: rawRunAcceptance },
     includeSelectionKey = false) {
     checkSession(key);
     if (method === 'approvePlan') return approvePlan({ planId, note, session: key, requestId });
@@ -742,21 +742,69 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       if (confirmed !== true) fail('EXPORT_CONFIRMATION');
       if (current.number !== number || digest(current.contract) !== hash) fail('STALE_BASE');
       if (unimplemented().length) fail('UNIMPLEMENTED_CHANGE');
+      const requestedHarness = typeof requestedHarnessId === 'string' && requestedHarnessId.trim()
+        ? requestedHarnessId.trim()
+        : 'kernel-native';
+      const requestedStrategy = typeof requestedStrategyRaw === 'string' && requestedStrategyRaw.trim()
+        ? requestedStrategyRaw.trim()
+        : 'kernel-backed';
+      const customPrompt = typeof rawCustomPrompt === 'string' ? rawCustomPrompt.trim() : '';
+      const runAcceptance = rawRunAcceptance !== false;
       const exports = join(projectDir, 'exports');
-      const directory = join(exports, `V${current.number}-${randomUUID()}`);
-      const run = orchestration ? beginKernelRun(projectDir, { requestId, kind:'delivery', mode:'local',
+      const releaseId = `V${current.number}-${randomUUID()}`;
+      const directory = join(exports, releaseId);
+      const exportSpec = current.presentation
+        ? { ...current, html: renderPresentationHtml({ contract: current.contract, presentation: current.presentation, labels: current.labels || {} }) }
+        : current;
+      const run = orchestration ? beginKernelRun(projectDir, { requestId, kind:'delivery', mode: requestedHarness === 'kernel-native' ? 'local' : requestedHarness,
         baseRevision: current.number, baseHash: digest(current.contract) }) : undefined;
-      try {
-        const receipt = runDelivery({ current, directory, orchestration:run?.api, build:() => {
-          mkdirSync(exports, { recursive:true });
-          return exportApplication(current, directory);
-        } });
-        run?.finish('completed', undefined, { resultRevision: receipt.number, resultHash: receipt.hash });
-        return receipt;
-      } catch (error) {
-        run?.finish('failed', error.code);
-        throw error;
-      }
+      return (async () => {
+        try {
+          const receipt = runDelivery({ current: exportSpec, directory, orchestration:run?.api, build:() => {
+            mkdirSync(exports, { recursive:true });
+            return exportApplication(exportSpec, directory);
+          } });
+          const handoff = writeHandoffBundle(exportSpec, directory, {
+            strategy: requestedStrategy,
+            customPrompt,
+          });
+          let harnessResult = null;
+          if (harnessRegistry && (requestedHarness !== 'kernel-native' || runAcceptance)) {
+            harnessResult = await harnessRegistry.execute(requestedHarness, {
+              releaseDir: directory,
+              strategy: requestedStrategy,
+              customPrompt,
+              sessionId: `aisep-${releaseId.slice(0, 14)}`,
+              maxRepairs: 1,
+            }, { env });
+          }
+          const ok = harnessResult ? Boolean(harnessResult.ok) : true;
+          run?.finish(ok ? 'completed' : 'failed', ok ? undefined : 'ACCEPTANCE_FAILED', { resultRevision: receipt.number, resultHash: receipt.hash });
+          return {
+            ...receipt,
+            releaseId,
+            handoff: handoff.manifest,
+            harnessId: requestedHarness,
+            strategy: requestedStrategy,
+            ...(harnessResult ? {
+              acceptance: harnessResult.acceptance || null,
+              harnessResult: {
+                ok: harnessResult.ok,
+                track: harnessResult.track,
+                model: harnessResult.model || null,
+                durationMs: harnessResult.durationMs || null,
+                repairs: harnessResult.repairs ?? 0,
+                usage: harnessResult.usage || null,
+                traceCount: harnessResult.traceCount ?? 0,
+                trace: harnessResult.trace || [],
+              },
+            } : {}),
+          };
+        } catch (error) {
+          run?.finish('failed', error.code);
+          throw error;
+        }
+      })();
     }
     if (['preview','discard','adopt','undo','reset','withdrawUnimplemented'].includes(method)) {
       if (active || translating) fail('BUSY');

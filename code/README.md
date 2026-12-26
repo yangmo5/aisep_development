@@ -6,7 +6,7 @@ AISEP Studio 是面向软件工程需求的桌面浏览器 Web 工具。用户�
 
 ## 当前依据
 
-- [主提案 2026-12-26 v09](../proposal/2026-12-26-aisep-proposal-v09.md) · [论文](../paper/AISEP.pdf) · [周会纪要](../proposal/meeting/AISEP周会-元宝笔记.txt)
+- [主提案 2026-12-26 v10](../proposal/2026-12-26-aisep-proposal-v10.md) · [论文](../paper/AISEP.pdf) · [周会纪要](../proposal/meeting/AISEP周会-元宝笔记.txt)
 - [01 · 产品定位与双视角交互规范](../proposal/docs/01-product-ux.md)
 - [02 · 内核契约、自主路由与动态编排](../proposal/docs/02-architecture-and-routing.md)
 - [03 · 递进案例、6 幕演示与泛化评测](../proposal/docs/03-cases-and-acceptance.md)

@@ -1,4 +1,12 @@
 // Zero-dependency, domain-agnostic pluggable Coding Harness adapter interface and registry.
+// Supports Track A (kernel-native deterministic delivery) and Track B (DeepSeek Harness real SDK
+// execution with AISEP black-box acceptance gate), plus reserved slots for Codex / Claude Code / Antigravity.
+
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { HANDOFF_STRATEGIES, runReleaseAcceptance } from '../export/handoff.mjs';
+import { resolveDeepSeekHarnessRuntime, runDeepSeekHarnessTask } from './deepseek-harness-runner.mjs';
 
 export const HARNESS_STATUS = Object.freeze({
   ACTIVE: 'active',
@@ -23,6 +31,7 @@ function publicMetaOf(adapter) {
     id: adapter.id,
     label: adapter.label,
     labelEn: adapter.labelEn,
+    track: adapter.track || 'B',
     status: adapter.status,
     description: adapter.description,
     descriptionEn: adapter.descriptionEn,
@@ -36,6 +45,13 @@ function notImplementedError(id) {
   err.harnessId = id;
   err.status = HARNESS_STATUS.PLANNED;
   return err;
+}
+
+function writeReceipt(releaseDir, receipt) {
+  try {
+    const file = join(resolve(releaseDir), 'handoff', 'harness-receipt.json');
+    writeFileSync(file, JSON.stringify(receipt, null, 2) + '\n');
+  } catch { /* non-fatal if handoff dir absent */ }
 }
 
 /**
@@ -55,6 +71,7 @@ export function createPlannedHarnessAdapter(meta = {}) {
     id,
     label,
     labelEn,
+    track: 'B',
     status,
     description,
     descriptionEn,
@@ -73,9 +90,78 @@ export function createPlannedHarnessAdapter(meta = {}) {
   });
 }
 
-function createDeepSeekHarnessAdapter({ detected = false } = {}) {
+function createKernelNativeAdapter() {
+  const id = 'kernel-native';
+  return Object.freeze({
+    id,
+    label: 'AISEP 内核同构极速交付',
+    labelEn: 'AISEP Kernel Isomorphic Delivery',
+    track: 'A',
+    status: HARNESS_STATUS.ACTIVE,
+    description: '默认轨道 A：0 Token 毫秒级同构编译为独立 Node 24 + SQLite 桌面 Web 应用并自动执行黑盒验收。',
+    descriptionEn: 'Track A (default): zero-token deterministic export to standalone Node 24 + SQLite desktop web app with automatic black-box acceptance.',
+    capabilities: normalizeCapabilities({
+      canEditFiles: false,
+      canRunChecks: true,
+      canStreamThinking: false,
+      supportsSandbox: true,
+      supportsInterrupt: false,
+    }),
+    async execute(task = {}, options = {}) {
+      const releaseDir = task?.releaseDir ? resolve(task.releaseDir) : null;
+      if (!releaseDir) {
+        return { ok: true, harnessId: id, track: 'A', mode: 'ready' };
+      }
+      options.onEvent?.({ seq: 1, at: new Date().toISOString(), type: 'acceptance/start', summary: 'Running AISEP black-box acceptance gate (node tests/acceptance.mjs)...' });
+      const acceptance = await runReleaseAcceptance(releaseDir, { timeoutMs: options.timeoutMs ?? 90_000 });
+      const receipt = {
+        harnessId: id,
+        track: 'A',
+        strategy: HANDOFF_STRATEGIES.KERNEL_BACKED,
+        completedAt: new Date().toISOString(),
+        passed: acceptance.passed,
+        acceptance,
+      };
+      writeReceipt(releaseDir, receipt);
+      options.onEvent?.({
+        seq: 2,
+        at: new Date().toISOString(),
+        type: 'acceptance/end',
+        summary: acceptance.passed
+          ? `Acceptance passed (${acceptance.report?.steps ?? 0} authored + ${acceptance.report?.independentSteps ?? 0} independent steps).`
+          : `Acceptance failed: ${acceptance.error || JSON.stringify(acceptance.failure || {})}`,
+      });
+      return { ok: acceptance.passed, ...receipt };
+    },
+    async checkHealth() {
+      return { ok: true, id, track: 'A', status: HARNESS_STATUS.ACTIVE, detected: true };
+    },
+  });
+}
+
+function buildHarnessPrompt({ releaseDir, strategy, customPrompt }) {
+  const handoffFile = join(releaseDir, 'handoff', 'HANDOFF.md');
+  const handoffText = existsSync(handoffFile) ? readFileSync(handoffFile, 'utf8') : '';
+  const strategyDirective = strategy === HANDOFF_STRATEGIES.FULL_STACK_SPEC
+    ? 'Strategy is `full-stack-spec`: you may refactor both backend and frontend freely according to `handoff/contract.json` and `handoff/presentation.json`, while preserving the HTTP API surface tested by `node tests/acceptance.mjs`.'
+    : 'Strategy is `kernel-backed`: keep `runtime/`, `contract.json`, `app/server.mjs`, `app/accounts.mjs`, and `app/worker.mjs` untouched so business rules cannot regress; apply focused engineering polish or custom UI/documentation enhancements inside `ui/` or `README.md` without breaking any `data-aisep-*` bindings or external-resource restrictions.';
+
+  return [
+    'You are executing an AISEP Stage 4 Spec-Driven Handoff inside an exported standalone application directory.',
+    strategyDirective,
+    'Read `handoff/HANDOFF.md` (included below) and perform the requested engineering delivery cleanly and concisely.',
+    'Before finishing, you MUST run `node tests/acceptance.mjs` in this workspace and confirm exit code 0.',
+    customPrompt?.trim() ? `\nUser Engineering Request:\n${customPrompt.trim()}` : '',
+    handoffText ? `\n--- handoff/HANDOFF.md ---\n${handoffText}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = {}) {
   const id = 'deepseek-harness';
-  const status = detected ? HARNESS_STATUS.ACTIVE : HARNESS_STATUS.READY;
+  const runtimeInfo = resolveDeepSeekHarnessRuntime({ env });
+  const isAvailable = Boolean(detected || runtimeInfo.available);
+  const isReady = isAvailable && runtimeInfo.configured;
+  const status = isReady ? HARNESS_STATUS.ACTIVE : HARNESS_STATUS.READY;
   const capabilities = normalizeCapabilities({
     canEditFiles: true,
     canRunChecks: true,
@@ -88,13 +174,14 @@ function createDeepSeekHarnessAdapter({ detected = false } = {}) {
     id,
     label: 'DeepSeek Harness',
     labelEn: 'DeepSeek Harness',
+    track: 'B',
     status,
-    description: detected
-      ? '主力编码执行器（已检测到本机 dsh 运行时，基于 DeepSeek Harness 协议适配，不自造轮子）。'
-      : '主力编码执行器（基于 DeepSeek Harness 协议适配；需本机安装 dsh 运行时以执行外部工程编码）。',
-    descriptionEn: detected
-      ? 'Primary coding harness (local dsh runtime detected; adapts DeepSeek Harness protocol directly).'
-      : 'Primary coding harness (adapts DeepSeek Harness protocol; requires local dsh runtime for external coding).',
+    description: isReady
+      ? '轨道 B 主力编码代理（已检测到本机 DeepSeek Harness SDK 运行时，按 aisep-handoff/1 规格交接并由 AISEP 独立验收裁判）。'
+      : '轨道 B 主力编码代理（基于 DeepSeek Harness SDK 协议适配；需本机安装 DeepSeek Harness 与有效密钥）。',
+    descriptionEn: isReady
+      ? 'Track B primary coding harness (local DeepSeek Harness SDK detected; executes aisep-handoff/1 bundle under AISEP acceptance gate).'
+      : 'Track B primary coding harness (adapts DeepSeek Harness SDK protocol; requires local runtime & API key).',
     capabilities,
     async execute(task = {}, options = {}) {
       if (options?.signal?.aborted) {
@@ -105,21 +192,102 @@ function createDeepSeekHarnessAdapter({ detected = false } = {}) {
       }
       if (typeof options?.runner === 'function') {
         const output = await options.runner(task, { signal: options.signal || null, harnessId: id });
-        return { ok: true, harnessId: id, mode: 'executed', output };
+        return { ok: true, harnessId: id, track: 'B', mode: 'executed', output };
       }
-      return {
-        ok: true,
+      if (!task?.releaseDir) {
+        return {
+          ok: true,
+          harnessId: id,
+          track: 'B',
+          mode: isReady ? 'runtime-ready' : 'adapter-ready',
+          task: task && typeof task === 'object' ? { ...task } : { value: task },
+        };
+      }
+
+      const releaseDir = resolve(task.releaseDir);
+      const strategy = task.strategy === HANDOFF_STRATEGIES.FULL_STACK_SPEC
+        ? HANDOFF_STRATEGIES.FULL_STACK_SPEC
+        : HANDOFF_STRATEGIES.KERNEL_BACKED;
+      const maxRepairs = Number.isInteger(task.maxRepairs) ? Math.max(0, Math.min(2, task.maxRepairs)) : 1;
+      const runEnv = options.env || env;
+      const homeDir = task.homeDir ? resolve(task.homeDir) : join(releaseDir, '.dsh-home');
+      const basePrompt = buildHarnessPrompt({ releaseDir, strategy, customPrompt: task.customPrompt || '' });
+
+      let attempt = 0;
+      let lastRun = null;
+      let acceptance = null;
+      const allTraces = [];
+      const startedAt = Date.now();
+
+      while (attempt <= maxRepairs) {
+        const sessionId = `${task.sessionId || `aisep-${randomUUID().slice(0, 8)}`}-a${attempt + 1}`;
+        const prompt = attempt === 0
+          ? basePrompt
+          : `${basePrompt}\n\n[AISEP ACCEPTANCE GATE FAILURE — REPAIR ROUND ${attempt}]\nYour previous build failed \`node tests/acceptance.mjs\`:\n${JSON.stringify(acceptance?.failure || acceptance?.error || {}, null, 2)}\nFix ONLY the root cause while preserving all contract boundaries, then re-verify \`node tests/acceptance.mjs\`.`;
+
+        options.onEvent?.({
+          seq: allTraces.length + 1,
+          at: new Date().toISOString(),
+          type: 'harness/attempt',
+          summary: attempt === 0 ? `Launching DeepSeek Harness (${strategy})...` : `Repair round ${attempt} after acceptance failure...`,
+        });
+
+        lastRun = await runDeepSeekHarnessTask({
+          workspaceDir: releaseDir,
+          homeDir,
+          sessionId,
+          prompt,
+          env: runEnv,
+          reasoningEffort: task.reasoningEffort || 'low',
+          timeoutMs: options.timeoutMs ?? 8 * 60_000,
+          signal: options.signal,
+          onEvent: (ev) => {
+            allTraces.push(ev);
+            options.onEvent?.(ev);
+          },
+        });
+
+        options.onEvent?.({
+          seq: allTraces.length + 1,
+          at: new Date().toISOString(),
+          type: 'acceptance/start',
+          summary: 'Running AISEP black-box acceptance gate (node tests/acceptance.mjs)...',
+        });
+        acceptance = await runReleaseAcceptance(releaseDir, { timeoutMs: 90_000 });
+        if (acceptance.passed) break;
+        attempt++;
+      }
+
+      const receipt = {
         harnessId: id,
-        mode: detected ? 'runtime-ready' : 'adapter-ready',
-        task: task && typeof task === 'object' ? { ...task } : { value: task },
+        track: 'B',
+        strategy,
+        model: lastRun?.model || runtimeInfo.model,
+        reasoningEffort: lastRun?.reasoningEffort || 'low',
+        repairs: attempt,
+        durationMs: Date.now() - startedAt,
+        completedAt: new Date().toISOString(),
+        passed: Boolean(acceptance?.passed),
+        usage: lastRun?.usage || null,
+        finalResponse: (lastRun?.finalResponse || '').slice(0, 2000),
+        traceCount: allTraces.length,
+        trace: allTraces.slice(-40),
+        acceptance,
       };
+      writeReceipt(releaseDir, receipt);
+      return { ok: receipt.passed, ...receipt };
     },
     async checkHealth() {
+      const live = resolveDeepSeekHarnessRuntime({ env });
       return {
-        ok: detected,
+        ok: live.ready,
         id,
-        status,
-        detected,
+        track: 'B',
+        status: live.ready ? HARNESS_STATUS.ACTIVE : HARNESS_STATUS.READY,
+        detected: live.available,
+        configured: live.configured,
+        model: live.model,
+        profile: live.profile,
         sandbox: true,
         interrupt: true,
       };
@@ -132,33 +300,33 @@ const DEFAULT_PLANNED_HARNESSES = Object.freeze([
     id: 'codex-cli',
     label: 'Codex CLI',
     labelEn: 'Codex CLI',
-    description: 'Codex 命令行编码代理适配器（接口已预留，待接入）。',
-    descriptionEn: 'Codex CLI coding agent adapter (interface reserved).',
+    description: 'Codex 命令行编码代理适配器（已对齐 aisep-handoff/1 接口，待接入）。',
+    descriptionEn: 'Codex CLI coding agent adapter (aligned with aisep-handoff/1 interface; planned).',
     capabilities: { canEditFiles: true, canRunChecks: true, canStreamThinking: true, supportsSandbox: true, supportsInterrupt: true },
   }),
   Object.freeze({
     id: 'claude-code',
     label: 'Claude Code',
     labelEn: 'Claude Code',
-    description: 'Claude Code 编码代理适配器（接口已预留，待接入）。',
-    descriptionEn: 'Claude Code coding agent adapter (interface reserved).',
+    description: 'Claude Code 编码代理适配器（已对齐 aisep-handoff/1 接口，待接入）。',
+    descriptionEn: 'Claude Code coding agent adapter (aligned with aisep-handoff/1 interface; planned).',
     capabilities: { canEditFiles: true, canRunChecks: true, canStreamThinking: true, supportsSandbox: true, supportsInterrupt: true },
   }),
   Object.freeze({
     id: 'antigravity-agent',
     label: 'Antigravity',
     labelEn: 'Antigravity',
-    description: 'Antigravity 编码代理适配器（接口已预留，待接入）。',
-    descriptionEn: 'Antigravity coding agent adapter (interface reserved).',
+    description: 'Antigravity 编码代理适配器（已对齐 aisep-handoff/1 接口，待接入）。',
+    descriptionEn: 'Antigravity coding agent adapter (aligned with aisep-handoff/1 interface; planned).',
     capabilities: { canEditFiles: true, canRunChecks: true, canStreamThinking: true, supportsSandbox: true, supportsInterrupt: true },
   }),
 ]);
 
 /**
  * Create a pluggable Coding Harness registry.
- * DeepSeek Harness is the primary coding harness; other external coding agents are reserved slots.
+ * Includes Track A (kernel-native) and Track B (deepseek-harness + reserved external coding agents).
  */
-export function createHarnessRegistry({ deepseekDetected = false } = {}) {
+export function createHarnessRegistry({ deepseekDetected = false, env = process.env } = {}) {
   const adapters = new Map();
   let defaultId = 'deepseek-harness';
 
@@ -174,7 +342,8 @@ export function createHarnessRegistry({ deepseekDetected = false } = {}) {
     return publicMetaOf(adapter);
   }
 
-  register(createDeepSeekHarnessAdapter({ detected: deepseekDetected }));
+  register(createKernelNativeAdapter());
+  register(createDeepSeekHarnessAdapter({ detected: deepseekDetected, env }));
   for (const spec of DEFAULT_PLANNED_HARNESSES) {
     register(createPlannedHarnessAdapter(spec));
   }

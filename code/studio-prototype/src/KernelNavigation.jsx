@@ -25,7 +25,7 @@ export function WorkspaceRuleReturn({ t, target, back, backButton, openKnowledge
 }
 
 export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expanded, expand,
-  kernel, review, locked, trial, clarifying }) {
+  kernel, review, locked, trial, clarifying, liveApp }) {
   function keyboard(e, index) {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const last = workspaceGroups.length - 1
@@ -44,6 +44,19 @@ export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expande
         label={expanded ? t('退出全屏', 'Exit full screen') : t('展开工作区', 'Expand workspace')}
         onClick={() => expand(!expanded)}
       />
+      {liveApp?.url && (
+        <a
+          className="outline generate"
+          href={liveApp.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="open-live-app"
+          style={{ textDecoration: 'none', color: '#15803d', borderColor: '#86efac', background: '#f0fdf4' }}
+          title={liveApp.url}
+        >
+          {t('打开应用', 'Open app')} ↗
+        </a>
+      )}
       {kernel?.current && (
         <button className="primary generate" title={locked || undefined} disabled={!!locked}
           aria-haspopup="dialog" onClick={review}>

@@ -5,8 +5,8 @@ import { readStudioConfig } from '../../studio-config.mjs'
 // Embed Studio's existing HTTP handler. There is one project store, one trial
 // per project and no additional port or translation of the kernel protocol.
 const routes = {
-  GET: ['workbench', 'conversation', 'kernel-frame', 'kernel'],
-  POST: ['conversation', 'kernel', 'dsl-translations', 'context-compact'],
+  GET: ['workbench', 'conversation', 'kernel-frame', 'kernel', 'delivery'],
+  POST: ['conversation', 'kernel', 'dsl-translations', 'context-compact', 'delivery'],
 }
 const matchProject =
   /^\/api\/projects\/(p_\d{8}_[a-f0-9]{6})(?:\/(title|archive|attachments(?:\/[^/]+)?|requirement-space\/([a-z-]+)))?$/

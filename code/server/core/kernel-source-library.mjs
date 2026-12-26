@@ -2,7 +2,9 @@ import { readdirSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseExpressionAt } from 'acorn';
 import { releaseSources } from '../../kernel/export/index.mjs';
+import { readHandoffManifest } from '../../kernel/export/handoff.mjs';
 import { fileHash, inspectRelease, readReleaseChecks } from '../../kernel/export/release-record.mjs';
+import { readReleaseReceipt } from './release-manager.mjs';
 import { digest } from '../../kernel/runtime/storage.mjs';
 import { items, libraryError, libraryState } from './kernel-library-state.mjs';
 
@@ -26,8 +28,12 @@ function releases(directory, expected) {
     if (!stat?.isDirectory()) return [];
     const { manifest, integrity } = inspectRelease(path);
     const checks = integrity === 'verified' ? readReleaseChecks(path, manifest) : {};
+    const handoff = readHandoffManifest(path);
+    const harnessReceipt = readReleaseReceipt(path);
     const { number, hash, pageHash, uiHash, externHash, releaseHash, files } = manifest ?? {};
     return [{ id: entry.name, integrity, ...(number && { number }), hash, pageHash, uiHash, externHash, releaseHash, checks,
+      ...(handoff && { handoff }),
+      ...(harnessReceipt && { harnessReceipt }),
       fileCount: files?.length, bytes: files?.reduce((sum, f) => sum + f.bytes, 0),
       exportedAt: stat.birthtime.toISOString(),
       matches: ['verified', 'legacy'].includes(integrity) && expected?.releaseHash === releaseHash }];

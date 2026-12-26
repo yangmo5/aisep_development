@@ -4,6 +4,8 @@ import { validateContract } from '../runtime/contract.mjs';
 import { digest } from '../runtime/storage.mjs';
 import { checkResources } from '../client/page.mjs';
 import { describeRelease, manifestFile, releasePaths } from './release-record.mjs';
+import { HANDOFF_STRATEGIES, readHandoffManifest, runReleaseAcceptance, writeHandoffBundle } from './handoff.mjs';
+export { HANDOFF_FORMAT, HANDOFF_STRATEGIES, readHandoffManifest, runReleaseAcceptance, writeHandoffBundle } from './handoff.mjs';
 
 const json = data => JSON.stringify(data, null, 2) + '\n';
 
@@ -55,7 +57,7 @@ export function releaseSources({ number, contract, html, extern = {}, verificati
   return { manifest, sources };
 }
 
-export function exportApplication(spec, destination) {
+export function exportApplication(spec, destination, options = {}) {
   const { number, contract, html, extern = {} } = spec;
   validateContract(contract);
   checkResources(html);
@@ -71,8 +73,15 @@ export function exportApplication(spec, destination) {
     for (const dir of ['runtime', 'ui', 'app', 'tests', ...(names.size ? ['extern'] : [])]) mkdirSync(join(directory, dir));
     for (const [path, bytes] of sources) write(path, bytes);
     write(manifestFile, json(manifest));
+    const handoff = options.includeHandoff
+      ? writeHandoffBundle(spec, directory, {
+          strategy: options.strategy ?? HANDOFF_STRATEGIES.KERNEL_BACKED,
+          customPrompt: options.customPrompt ?? '',
+        })
+      : null;
     const { hash, pageHash, uiHash, externHash, releaseHash } = manifest;
     return { directory, number, hash, pageHash, uiHash, externHash, releaseHash,
+      ...(handoff ? { handoff: handoff.manifest } : {}),
       start: 'node app/server.mjs', acceptance: 'node tests/acceptance.mjs' };
   } catch (error) {
     rmSync(directory,{recursive:true,force:true});

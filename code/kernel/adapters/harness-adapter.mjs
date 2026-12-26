@@ -239,7 +239,7 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
           prompt,
           env: runEnv,
           reasoningEffort: task.reasoningEffort || 'low',
-          timeoutMs: options.timeoutMs ?? 8 * 60_000,
+          timeoutMs: options.timeoutMs ?? 15 * 60_000,
           signal: options.signal,
           onEvent: (ev) => {
             allTraces.push(ev);

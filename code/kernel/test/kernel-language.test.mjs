@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { dirname } from 'node:path';
 import { tempFile } from './database.mjs';
 import { example } from './example.mjs';
-import { createTranslator } from '../../agent-v1/ui/shared/i18n.js';
-import { kernelTerms,localizedKernelLabels } from '../../agent-v1/server/core/kernel-language.mjs';
-import { translateProjectLabels } from '../../agent-v1/server/requirements/space/hci/dsl-translations.mjs';
+import { createTranslator } from '../../shared/i18n.js';
+import { kernelTerms,localizedKernelLabels } from '../../server/core/kernel-language.mjs';
+import { translateProjectLabels } from '../../server/core/dsl-translations.mjs';
 
 function fixture() {
   const contract=example();

@@ -8,7 +8,7 @@ import { fileHash } from '../export/release-record.mjs';
 import { digest } from '../runtime/storage.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
 import { previewChange, startTrial } from '../gen/change.mjs';
-import { previewBasis } from '../../agent-v1/server/core/kernel-preview.mjs';
+import { previewBasis } from '../../server/core/kernel-preview.mjs';
 import { alice, bob, example, now } from './example.mjs';
 
 export const ids = { question: 'opening-question', adopted: 'first-adopted', appearance: 'appearance-adopted',

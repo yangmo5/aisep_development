@@ -1,4 +1,4 @@
-import { renderKernelSummary, understanding } from '../../agent-v1/ui/studio/kernel-understanding.js'
+import { renderKernelSummary, understanding } from '../../shared/studio/kernel-understanding.js'
 import { accessScopeOf, ACCESS_SCOPE_CONFLICT, recordedLabel } from './kernel-access-scope.mjs'
 
 const summaryOptions = { originalDesign: true }

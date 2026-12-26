@@ -12,7 +12,7 @@ import {
   Stack,
   WarningCircle,
 } from '@phosphor-icons/react'
-import { label, term } from '../../agent-v1/ui/shared/kernel-vocabulary.js'
+import { label, term } from '../../shared/kernel-vocabulary.js'
 import { renderWorkspaceReview } from './kernel-summary.mjs'
 import { resolveVisualModel } from './kernel-visual-model.mjs'
 import './kernel-understanding-pill.css'

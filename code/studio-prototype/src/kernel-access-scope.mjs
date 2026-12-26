@@ -1,4 +1,4 @@
-import { term, validCaption } from '../../agent-v1/ui/shared/kernel-vocabulary.js'
+import { term, validCaption } from '../../shared/kernel-vocabulary.js'
 
 export const ACCESS_SCOPE_CONFLICT = 'ACCESS_SCOPE_CONFLICT'
 const unproven = 'ACCESS_SCOPE_UNPROVEN'

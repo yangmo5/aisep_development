@@ -4,14 +4,14 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import test from 'node:test';
-import { createKernelTrial } from '../../agent-v1/server/core/kernel-trial.mjs';
+import { createKernelTrial } from '../../server/core/kernel-trial.mjs';
 import { startTrial, version } from '../gen/change.mjs';
 import { replay } from '../runtime/replay.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
 import { tempFile } from './database.mjs';
 import { currentCard } from '../../studio-prototype/src/kernel-client.mjs';
 
-const expenseFixture = new URL('./fixtures/preview-replay/expense/', import.meta.url);
+const expenseFixture = new URL('./fixtures/preview-replay/expense', import.meta.url);
 const original = JSON.parse(readFileSync(new URL('contract.json', expenseFixture), 'utf8'));
 const originalHtml = readFileSync(new URL('index.html', expenseFixture), 'utf8');
 const layout = originalHtml.replace('<style>', '<style>\n#amount{font-size:2rem} #submitOp{display:grid;grid-template-columns:1fr auto}');
@@ -155,7 +155,7 @@ async function setupExpenseHttp(t) {
   t.after(async()=>app?.close());
   const dataRoot=dirname(tempFile(t));
   const {modelClient,calls,queue}=fixedExpenseModel();
-  const {createApp}=await import('../../agent-v1/server/index.mjs');
+  const {createApp}=await import('../../server/index.mjs');
   const options={dataRoot,loadEnv:false,newTrialBackend:'kernel',kernelAuthoring:'rdl',modelClient,
     modelName:'fixed-expense',enableTitleGeneration:false,localWorkspaceConfig:false,harnessConfig:{enabled:false}};
   async function start() { app=createApp(options); await app.listen(); }
@@ -471,7 +471,7 @@ test('a fresh process restores the preview and the server remeasures after a con
   p.post('colleague-1',300,'进程重启后可读');
   const old=p.action('adopt');
   p.service().close();
-  const worker=`import { createKernelTrial } from ${JSON.stringify(new URL('../../agent-v1/server/core/kernel-trial.mjs',import.meta.url).href)};
+  const worker=`import { createKernelTrial } from ${JSON.stringify(new URL('../../server/core/kernel-trial.mjs',import.meta.url).href)};
     const [, , projectDir, old] = process.argv;
     const trial=createKernelTrial(projectDir,{modelClient:null});
     try {

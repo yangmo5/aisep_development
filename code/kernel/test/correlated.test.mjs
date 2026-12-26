@@ -7,7 +7,7 @@ import { openKernel } from '../runtime/runtime.mjs';
 import { compileExpression } from '../runtime/expression.mjs';
 import { compileDraft } from '../gen/thin.mjs';
 import { lowerFormula } from '../gen/formula.mjs';
-import { ruleRows } from '../../agent-v1/ui/studio/kernel-understanding.js';
+import { ruleRows } from '../../shared/studio/kernel-understanding.js';
 import { tempFile, rowHashes } from './database.mjs';
 import { alice, bob } from './example.mjs';
 

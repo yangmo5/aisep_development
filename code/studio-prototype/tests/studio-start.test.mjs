@@ -9,7 +9,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import test from 'node:test'
-import { Store } from '../../agent-v1/server/store.mjs'
+import { Store } from '../../server/store.mjs'
 
 const exec = promisify(execFile)
 const entry = fileURLToPath(new URL('../local/start.mjs', import.meta.url))

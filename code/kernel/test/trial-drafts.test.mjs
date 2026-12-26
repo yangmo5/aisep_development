@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trialDrafts } from '../../agent-v1/ui/studio/kernel-drafts.js';
+import { trialDrafts } from '../../shared/studio/kernel-drafts.js';
 
 const memory = () => {
   const data=new Map();

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { openStorage } from '../runtime/storage.mjs';
 import { now } from './example.mjs';
 
-export const fixture = new URL('./fixtures/board/', import.meta.url);
+export const fixture = new URL('./fixtures/board', import.meta.url);
 export const contract = JSON.parse(readFileSync(new URL('L2.json', fixture), 'utf8'));
 export const actors = [{ id: 'b', roles: ['student'] }, { id: 't', roles: ['teacher'] }];
 

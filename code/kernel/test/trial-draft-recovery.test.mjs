@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { trialDrafts } from '../../agent-v1/ui/studio/kernel-drafts.js';
+import { trialDrafts } from '../../shared/studio/kernel-drafts.js';
 
 function tabStorage() {
   const data=new Map();

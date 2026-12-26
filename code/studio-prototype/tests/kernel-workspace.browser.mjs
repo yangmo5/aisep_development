@@ -16,7 +16,7 @@ import { openKernel } from '../../kernel/runtime/runtime.mjs'
 import { expenseChecks as checks, expenseDesign as design, expenseLabels as labels, expenseTurns } from './fixtures/record-replay/expense.mjs'
 
 const studio = resolve(import.meta.dirname, '..')
-const expense = new URL('../../kernel/test/fixtures/preview-replay/expense/', import.meta.url)
+const expense = new URL('../../kernel/test/fixtures/preview-replay/expense', import.meta.url)
 const output = process.env.AISEP_NAVIGATION_EVIDENCE
 const noteArchive = process.env.AISEP_CONVERSATION_ARCHIVE
 let browser, fixture

@@ -1,8 +1,8 @@
-import { constraintCondition, ruleRows } from '../../agent-v1/ui/studio/kernel-understanding.js'
-import { term, label } from '../../agent-v1/ui/shared/kernel-vocabulary.js'
-import { independentStatus } from '../../agent-v1/ui/shared/independent-status.js'
+import { constraintCondition, ruleRows } from '../../shared/studio/kernel-understanding.js'
+import { term, label } from '../../shared/kernel-vocabulary.js'
+import { independentStatus } from '../../shared/independent-status.js'
 
-import { turnDuration, workTime } from '../../agent-v1/ui/shared/conversation-content.js'
+import { turnDuration, workTime } from '../../shared/conversation-content.js'
 import { blockedChange, currentCard } from './kernel-client.mjs'
 import { recoverView, viewFailure } from './kernel-resume.mjs'
 import { accessScopeOf, recordedLabel } from './kernel-access-scope.mjs'

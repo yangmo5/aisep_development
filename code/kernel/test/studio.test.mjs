@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tempFile } from './database.mjs';
-import { createKernelTrial } from '../../agent-v1/server/core/kernel-trial.mjs';
+import { createKernelTrial } from '../../server/core/kernel-trial.mjs';
 
 const spec = n => JSON.parse(readFileSync(new URL(`fixtures/board/L${n}.json`, import.meta.url)));
 const source = n => spec(n).sources.at(-1).text;
@@ -148,7 +148,7 @@ test('Studio keeps one project from V1 to V4, isolates drafts, verifies visible 
 });
 
 test('Studio HTTP selects kernel only on creation, preserves backend on restart and isolates legacy projects', async t => {
-  const { createApp } = await import('../../agent-v1/server/index.mjs');
+  const { createApp } = await import('../../server/index.mjs');
   const dataRoot = dirname(tempFile(t));
   const options = { dataRoot, engine: 'v2', loadEnv: false, modelClient: { chat: async () => ({
     content: JSON.stringify(questions), usage: { total_tokens: 20 } }) } };
@@ -163,7 +163,7 @@ test('Studio HTTP selects kernel only on creation, preserves backend on restart 
   const create = async () => (await (await api('', { title: '试用' })).json()).project;
   await start('kernel');
   const first = await create();
-  const { trialBackend } = await import('../../agent-v1/server/core/rdl-v2/storage.mjs');
+  const { trialBackend } = await import('../../server/core/trial-backend-storage.mjs');
   assert.equal(first.trialBackend, 'kernel');
   assert.equal(trialBackend(app.store.projectDir(first.id)), 'kernel');
   const { execFileSync } = await import('node:child_process');

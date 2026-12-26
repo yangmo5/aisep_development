@@ -4,12 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { startServer } from '../../agent-v1/server/index.mjs';
+import { startServer } from '../../server/index.mjs';
 import {
   canAutoUpdateTitle,
   sanitizeSummarizedTitle,
   summarizeProjectTitle,
-} from '../../agent-v1/server/core/project-title-summarizer.mjs';
+} from '../../server/core/project-title-summarizer.mjs';
 
 test('sanitizeSummarizedTitle cleans wrappers, prefixes, punctuation, and placeholders', () => {
   assert.equal(sanitizeSummarizedTitle('标题：「实验室器材借用管理」。'), '实验室器材借用管理');

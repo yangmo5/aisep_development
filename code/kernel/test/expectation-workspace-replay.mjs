@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApp } from '../../agent-v1/server/index.mjs';
+import { createApp } from '../../server/index.mjs';
 import { version } from '../gen/change.mjs';
 import { verifyExpectations } from '../gen/expectation.mjs';
 import { replay, testContract } from '../runtime/replay.mjs';

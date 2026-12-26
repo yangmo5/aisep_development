@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import path from 'node:path';
-import {loadEnvFile} from './agent-v1/server/model.mjs';
+import {loadEnvFile} from './server/model.mjs';
 
 const LOOP_DEFAULTS = Object.freeze({maxModelCalls: 400, maxToolCalls: 1200, tokenSoftLimit: 60_000_000});
 const PROMPT_PROFILES = Object.freeze(['full', 'concise']);

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
-import { createApp } from '../../agent-v1/server/index.mjs';
+import { createApp } from '../../server/index.mjs';
 import { aimAt } from '../ladder/browser.mjs';
 import { tempFile } from './database.mjs';
 

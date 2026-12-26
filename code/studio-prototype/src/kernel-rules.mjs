@@ -1,5 +1,5 @@
-import { label, term } from '../../agent-v1/ui/shared/kernel-vocabulary.js'
-import { independentStatus } from '../../agent-v1/ui/shared/independent-status.js'
+import { label, term } from '../../shared/kernel-vocabulary.js'
+import { independentStatus } from '../../shared/independent-status.js'
 
 export const list = (value) => Array.isArray(value) ? value : []
 export const groups = ['commands', 'queries', 'entities', 'invariants', 'roles']

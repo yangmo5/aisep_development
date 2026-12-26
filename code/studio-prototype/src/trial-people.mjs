@@ -1,4 +1,4 @@
-import { label, term } from '../../agent-v1/ui/shared/kernel-vocabulary.js'
+import { label, term } from '../../shared/kernel-vocabulary.js'
 import { trialAliasNames as names } from './studio-helpers.mjs'
 
 // Display aliases only. The Kernel remains the sole source of identities and permissions.

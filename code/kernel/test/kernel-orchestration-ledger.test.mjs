@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { beginKernelRun, readKernelRuns } from '../../agent-v1/server/core/kernel-orchestration.mjs';
+import { beginKernelRun, readKernelRuns } from '../../server/core/kernel-orchestration.mjs';
 import { runPlan } from '../gen/coordinator.mjs';
 import { tempFile } from './database.mjs';
 
@@ -96,7 +96,7 @@ test('older ledgers expose only scope groups without rewriting their archived de
 
 test('reading an abruptly interrupted run reports interruption while keeping the original snapshot and events', t => {
   const dir = dirname(tempFile(t));
-  const module = new URL('../../agent-v1/server/core/kernel-orchestration.mjs',import.meta.url);
+  const module = new URL('../../server/core/kernel-orchestration.mjs',import.meta.url);
   const child = spawnSync(process.execPath, ['--input-type=module','--eval', `
     import { beginKernelRun } from ${JSON.stringify(module.href)};
     const run = beginKernelRun(process.argv[1], { requestId:'interrupted',kind:'turn',mode:'simulated' });

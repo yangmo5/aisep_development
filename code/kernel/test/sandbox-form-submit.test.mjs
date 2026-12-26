@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { dirname } from 'node:path';
 import { test } from 'node:test';
-import { beginKernelRun, readKernelRuns } from '../../agent-v1/server/core/kernel-orchestration.mjs';
+import { beginKernelRun, readKernelRuns } from '../../server/core/kernel-orchestration.mjs';
 import { EDGE_TYPES, createCoordLedger } from '../gen/coord-ledger.mjs';
 import { tempFile } from './database.mjs';
 

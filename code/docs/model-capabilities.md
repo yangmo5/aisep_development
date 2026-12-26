@@ -1,6 +1,6 @@
 # AISEP 模型能力与思考档位清单
 
-> 本文件由 [model-capabilities.json](../agent-v1/server/model-capabilities.json) 与模型适配器 [model-registry.mjs](../agent-v1/server/model-registry.mjs) 联动维护，可通过设置页「同步官方能力」或 `POST /api/providers/sync` 直接向官方 `/models` 接口拉取最新能力字段并自动刷新。
+> 本文件由 [model-capabilities.json](../server/model-capabilities.json) 与模型适配器 [model-registry.mjs](../server/model-registry.mjs) 联动维护，可通过设置页「同步官方能力」或 `POST /api/providers/sync` 直接向官方 `/models` 接口拉取最新能力字段并自动刷新。
 >
 > **最后同步时间**：`2026-12-26T04:05:07.643Z` · **AISEP 通用工作预算**：`256K`
 
@@ -22,5 +22,5 @@
 
 ## 与适配器融合方式
 
-1. **单一事实源**：[model-registry.mjs](../agent-v1/server/model-registry.mjs) 启动时加载 [model-capabilities.json](../agent-v1/server/model-capabilities.json)，[model.mjs](../agent-v1/server/model.mjs) 构造请求体时调用 `resolveModelEffort()` 决定 `reasoning_effort` / `thinking` 字段。
+1. **单一事实源**：[model-registry.mjs](../server/model-registry.mjs) 启动时加载 [model-capabilities.json](../server/model-capabilities.json)，[model.mjs](../server/model.mjs) 构造请求体时调用 `resolveModelEffort()` 决定 `reasoning_effort` / `thinking` 字段。
 2. **官方接口动态同步**：调用 `syncModelCapabilitiesFromApi()`（或 HTTP `POST /api/providers/sync`）向已配置 Provider 的 `/models` 端点请求最新元数据，自动合并 `context_window`、`max_output_tokens`、`input_modalities`、`effort.supported_levels` 与 `effort.default_level`，同时保留本地 `workingContextBudget`（256K）与安全边界（绝不暴露 API Key）。

@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
-import { beginKernelRun, readKernelRuns } from '../../agent-v1/server/core/kernel-orchestration.mjs'
+import { beginKernelRun, readKernelRuns } from '../../server/core/kernel-orchestration.mjs'
 import { ids, postJson, seedLibrary } from '../../kernel/test/kernel-library-fixture.mjs'
 
 const output = process.env.AISEP_COLLAB_SCREENSHOTS
@@ -46,7 +46,7 @@ async function setup(t, { chat, calls = 0 } = {}) {
     },
   }
   if (baseline) {
-    const { createApp } = await import(pathToFileURL(resolve(baseline, 'agent-v1/server/index.mjs')))
+    const { createApp } = await import(pathToFileURL(resolve(baseline, 'server/index.mjs')))
     // This opt-in path validates the client against C's real records even
     // when another team's in-progress pipeline cannot load. It reads the old
     // server implementation and uses the same disposable data root.

@@ -58,7 +58,7 @@ export async function verifyDelivery(out) {
   const start=performance.now();
   using scratch=mkdtempDisposableSync(join(tmpdir(),'k7-clean-'));
   const cwd=join(scratch.path,'application');
-  const projectRoot=fileURLToPath(new URL('../../../../',import.meta.url));
+  const projectRoot=fileURLToPath(new URL('../../../..',import.meta.url));
   assert.ok(!resolve(cwd).startsWith(resolve(projectRoot)));
   try {
     phase('Studio');

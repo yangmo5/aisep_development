@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { dirname } from 'node:path';
 import test from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import { beginKernelRun, readKernelRuns } from '../../agent-v1/server/core/kernel-orchestration.mjs';
+import { beginKernelRun, readKernelRuns } from '../../server/core/kernel-orchestration.mjs';
 import { runPlan } from '../gen/coordinator.mjs';
 import { tempFile } from './database.mjs';
 

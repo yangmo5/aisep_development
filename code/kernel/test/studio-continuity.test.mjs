@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
-import { createKernelTrial } from '../../agent-v1/server/core/kernel-trial.mjs';
+import { createKernelTrial } from '../../server/core/kernel-trial.mjs';
 import { startTrial } from '../gen/change.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
 import { tempFile } from './database.mjs';

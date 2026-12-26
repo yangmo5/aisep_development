@@ -1,4 +1,4 @@
-import { label, term } from '../../agent-v1/ui/shared/kernel-vocabulary.js'
+import { label, term } from '../../shared/kernel-vocabulary.js'
 
 const list = (v) => (Array.isArray(v) ? v : [])
 const identity = (v) => (typeof v === 'string' ? v : '')

@@ -1,4 +1,4 @@
-import { label, term } from '../../agent-v1/ui/shared/kernel-vocabulary.js'
+import { label, term } from '../../shared/kernel-vocabulary.js'
 import { observeRecord } from './kernel-observations.mjs'
 import { trialPeople } from './trial-people.mjs'
 

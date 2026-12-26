@@ -6,7 +6,7 @@ import { mkdtempDisposableSync, readFileSync, writeFileSync, existsSync, readdir
 import { basename, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { createApp } from '../../agent-v1/server/index.mjs';
+import { createApp } from '../../server/index.mjs';
 import { exportApplication } from '../export/index.mjs';
 import { fileHash, inspectRelease, manifestFile, readReleaseChecks } from '../export/release-record.mjs';
 import { changedLines, searchPractices, ruleLocation } from '../../studio-prototype/src/kernel-library.mjs';

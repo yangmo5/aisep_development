@@ -4,7 +4,7 @@
 
 ## Studio 首轮理解
 
-新版 Studio 通过 [Kernel 试用服务](../agent-v1/server/core/kernel-trial.mjs)进入[生成管线](gen/pipeline.mjs)。真实空项目默认开启 `designReview`。第一步 `productDraft` 只读 `text`，用原话的语言自由描述从空白到第一次得到结果的体验。随后 `productReview` 结合原话、草案和[适用的实践与业务检查](../agent-v1/server/knowledge/decision-guidance.mjs)生成 `brief`、零至四个 `decisions` 和可选的 `removed`。两个步骤均用高推理。可展开的草案与复核结果只在开发者版出现。普通用户有问题时一次提交，零题直接进入生成。旧 `intake`、已有问题卡和归档继续可用。注入测试客户端或调用独立运行器时，须显式选择实验路径。
+新版 Studio 通过 [Kernel 试用服务](../server/core/kernel-trial.mjs)进入[生成管线](gen/pipeline.mjs)。真实空项目默认开启 `designReview`。第一步 `productDraft` 只读 `text`，用原话的语言自由描述从空白到第一次得到结果的体验。随后 `productReview` 结合原话、草案和[适用的实践与业务检查](../server/knowledge/decision-guidance.mjs)生成 `brief`、零至四个 `decisions` 和可选的 `removed`。两个步骤均用高推理。可展开的草案与复核结果只在开发者版出现。普通用户有问题时一次提交，零题直接进入生成。旧 `intake`、已有问题卡和归档继续可用。注入测试客户端或调用独立运行器时，须显式选择实验路径。
 
 提交回答按原请求与卡片恢复。`brief` 只提供设计建议。规则来源限用户原话与实际回答，独立预期可以看必要的题干和公开接口，不读取产品草案、复核建议或契约实现。首次页面和独立检查按同一版契约并行。若复核改动契约、显示标签、设计或扩展，丢弃预生成页面并重绘。改口和局部调整沿用当前工作版。
 
@@ -73,7 +73,7 @@ console.log(k.query('feed', b, {}, { id })); // 只返回查询声明的列
 
 ## 从原话运行 L0–L3
 
-在仓库根目录执行下列命令。第一条用于单轮观察，第二条独立运行三次并汇总 K4 验收，第三条单轮运行至 K5 的 L3。每条命令都需要新的空输出目录。用本机已安装的 Playwright 和 Chrome，配置方法同上。真实运行与 [Studio](../studio-config.mjs) 共用[模型配置加载器](../agent-v1/server/model.mjs)。`loadEnvFile` 在进程环境的副本上从 `code/.env` 补齐缺项，再由 `resolveModelConfig` 解析。已有环境变量优先。注入模拟客户端时跳过加载。缺少配置会在发出请求前记录 `MODEL_NOT_CONFIGURED` 并退出。
+在仓库根目录执行下列命令。第一条用于单轮观察，第二条独立运行三次并汇总 K4 验收，第三条单轮运行至 K5 的 L3。每条命令都需要新的空输出目录。用本机已安装的 Playwright 和 Chrome，配置方法同上。真实运行与 [Studio](../studio-config.mjs) 共用[模型配置加载器](../server/model.mjs)。`loadEnvFile` 在进程环境的副本上从 `code/.env` 补齐缺项，再由 `resolveModelConfig` 解析。已有环境变量优先。注入模拟客户端时跳过加载。缺少配置会在发出请求前记录 `MODEL_NOT_CONFIGURED` 并退出。
 
 ```powershell
 node code/kernel/ladder/run.mjs --suite board --to L2 --out tmp/ladder-one
@@ -104,14 +104,14 @@ node code/kernel/ladder/run.mjs --suite board --to L3 --out tmp/ladder-k5
 
 ### K6 的 Studio 入口
 
-- [服务](../agent-v1/server/core/kernel-trial.mjs)按项目复用对话和问题卡。项目目录下的 `kernel/working.sqlite` 保存工作数据与版本。`conversation.json` 保存问答和待决候选，独立运行目录记录 `usage.jsonl` 与模型原文。在同一服务进程内，一个项目共用一个计量器，限 20 次调用、400,000 token。卡片作答直接从保存的问题继续。
-- [宿主](../agent-v1/ui/studio/kernel-trial.js)在脚本沙箱内加载生成界面。每个契约角色提供甲、乙两个试用身份。页面不能选择身份，宿主验证窗口和会话后转发能力、查询与命令。引用按当前身份重查记录，选择本身不执行业务动作。重置只清空当前工作版的试用记录与幂等请求，保留契约和版本历史。
-- [项目理解](../agent-v1/ui/studio/kernel-understanding.js)根据角色、表达式、写入效果、查询投影和 `diffRules` 直接渲染。没有本地译词的标识符保留原名。旧版只读。跨结构预览须点击「清空并采用」。放弃后可重新预览同一候选，重新按工作库现状计算影响。浏览器刷新保留当前副本。服务正常关闭时释放副本，重启后可重新预览，试填不回写。
+- [服务](../server/core/kernel-trial.mjs)按项目复用对话和问题卡。项目目录下的 `kernel/working.sqlite` 保存工作数据与版本。`conversation.json` 保存问答和待决候选，独立运行目录记录 `usage.jsonl` 与模型原文。在同一服务进程内，一个项目共用一个计量器，限 20 次调用、400,000 token。卡片作答直接从保存的问题继续。
+- [宿主](../shared/studio/kernel-trial.js)在脚本沙箱内加载生成界面。每个契约角色提供甲、乙两个试用身份。页面不能选择身份，宿主验证窗口和会话后转发能力、查询与命令。引用按当前身份重查记录，选择本身不执行业务动作。重置只清空当前工作版的试用记录与幂等请求，保留契约和版本历史。
+- [项目理解](../shared/studio/kernel-understanding.js)根据角色、表达式、写入效果、查询投影和 `diffRules` 直接渲染。没有本地译词的标识符保留原名。旧版只读。跨结构预览须点击「清空并采用」。放弃后可重新预览同一候选，重新按工作库现状计算影响。浏览器刷新保留当前副本。服务正常关闭时释放副本，重启后可重新预览，试填不回写。
 - 项目工具 `node trial-backend.mjs --project <项目编号> --data-dir <数据目录>` 可只读核对执行器与业务版。`--contract` 输出当前契约，可能含私有原话，只在本机使用。验证方法与失败批次见 [K6 回执](../../proposal/evidence/2026-12-21-K6/receipt.md)。
 
 ### K7 导出独立应用
 
-`kernel` 项目有已采用版本、无待决预览且生成结束时，可点右上角「生成应用」。在[审阅窗口](../agent-v1/ui/studio/kernel-export.js)核对版本、契约哈希、规则摘要和交付内容。返回或按 Esc 直接回到试用。点「确认导出」后，[服务](../agent-v1/server/core/kernel-trial.mjs)复核会话、版本与哈希，调用[导出器](export/index.mjs)生成项目目录下的 `exports/V<版本号>-<UUID>/`。审阅、返回、确认和导出不请求模型。导出不会启动服务。
+`kernel` 项目有已采用版本、无待决预览且生成结束时，可点右上角「生成应用」。在[审阅窗口](../shared/studio/kernel-export.js)核对版本、契约哈希、规则摘要和交付内容。返回或按 Esc 直接回到试用。点「确认导出」后，[服务](../server/core/kernel-trial.mjs)复核会话、版本与哈希，调用[导出器](export/index.mjs)生成项目目录下的 `exports/V<版本号>-<UUID>/`。审阅、返回、确认和导出不请求模型。导出不会启动服务。
 
 **使用独立目录。** 复制整个新目录后可关闭 Studio。按随包 [README](export/README.md) 里的角色列表建号，运行 `node app/cli.mjs add <账号> <角色>` 后在终端输入不回显的密码。用 `node app/server.mjs` 启动本机服务。首次使用时新建 `data/app.sqlite`，无试用记录和默认账号。只需 Node.js 24.15 或兼容版本，无需安装 npm 包。契约含原话和验收样例，备份含账号与业务数据，均应妥善保管。备份或恢复前停服并停止建号，恢复只适用于同一契约，会整库替换。
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { diffRules } from '../gen/change.mjs';
-import { ruleRows, kernelReply, recordLabel } from '../../agent-v1/ui/studio/kernel-understanding.js';
+import { ruleRows, kernelReply, recordLabel } from '../../shared/studio/kernel-understanding.js';
 const load = level => JSON.parse(readFileSync(new URL(`fixtures/board/L${level}.json`, import.meta.url)));
 
 test('project understanding follows role-specific conditions, effects and actual changes, independently of source prose', () => {

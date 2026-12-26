@@ -1,5 +1,5 @@
-import { createApp } from '../../agent-v1/server/index.mjs'
-import { trialBackend } from '../../agent-v1/server/core/rdl-v2/storage.mjs'
+import { createApp } from '../../server/index.mjs'
+import { trialBackend } from '../../server/core/trial-backend-storage.mjs'
 import { readStudioConfig } from '../../studio-config.mjs'
 
 // Embed Studio's existing HTTP handler. There is one project store, one trial

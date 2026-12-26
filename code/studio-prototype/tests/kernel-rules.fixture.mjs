@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createPreviewFiles } from '../../agent-v1/server/core/kernel-preview.mjs'
+import { createPreviewFiles } from '../../server/core/kernel-preview.mjs'
 import { previewChange, startTrial, version } from '../../kernel/gen/change.mjs'
 import { replay, testContract } from '../../kernel/runtime/replay.mjs'
 import { openKernel } from '../../kernel/runtime/runtime.mjs'

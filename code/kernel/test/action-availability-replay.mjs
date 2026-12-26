@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createKernelTrial } from '../../agent-v1/server/core/kernel-trial.mjs';
+import { createKernelTrial } from '../../server/core/kernel-trial.mjs';
 import { actionAvailabilityGuidance } from '../gen/action-availability.mjs';
 import { version } from '../gen/change.mjs';
 import { pollFixture, readFixture, warehouseFixture } from './action-availability-fixtures.mjs';

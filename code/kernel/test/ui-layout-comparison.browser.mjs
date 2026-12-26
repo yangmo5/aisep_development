@@ -89,7 +89,7 @@ test('Chrome reports a bound action moving off the first screen only at the affe
 });
 
 test('archived optional-field revision keeps the amount and submit action together', async t => {
-  const archive = new URL('../../../proposal/evidence/2026-12-23-workspace/visual/candidates/', import.meta.url);
+  const archive = new URL('../../../proposal/evidence/2026-12-23-workspace/visual/candidates', import.meta.url);
   const snapshot = name => ({
     html: readFileSync(new URL(`${name}/ui/index.html`, archive), 'utf8'),
     contract: JSON.parse(readFileSync(new URL(`${name}/contract.json`, archive), 'utf8')),
@@ -155,7 +155,7 @@ test('identical HTML and a first draft use only the candidate inspection page', 
 });
 
 test('isolated Studio shows the latest preview comparison in its developer measurement disclosure', { timeout: 45000 }, async t => {
-  const studio = new URL('../../studio-prototype/', import.meta.url);
+  const studio = new URL('../../studio-prototype', import.meta.url);
   const { build } = createRequire(new URL('package.json', studio))('esbuild');
   const { outputFiles } = await build({ absWorkingDir: fileURLToPath(studio), entryPoints: ['src/main.jsx'],
     bundle: true, platform: 'browser', write: false, outdir: 'assets', loader: { '.woff2': 'dataurl' } });
@@ -163,7 +163,7 @@ test('isolated Studio shows the latest preview comparison in its developer measu
   const document = readFileSync(new URL('index.html', studio), 'utf8')
     .replace('</head>', '<link rel="stylesheet" href="/assets/main.css"></head>')
     .replace('/src/main.jsx', '/assets/main.js');
-  const { createApp } = await import('../../agent-v1/server/index.mjs');
+  const { createApp } = await import('../../server/index.mjs');
   const dataRoot = dirname(tempFile(t));
   const contract = example();
   const adopted = page({ css: 'form { flex-direction: column; align-items: start; gap: 50px }' });

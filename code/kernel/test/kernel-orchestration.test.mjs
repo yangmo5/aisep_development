@@ -3,8 +3,8 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import { createApp } from '../../agent-v1/server/index.mjs';
-import { createKernelTrial } from '../../agent-v1/server/core/kernel-trial.mjs';
+import { createApp } from '../../server/index.mjs';
+import { createKernelTrial } from '../../server/core/kernel-trial.mjs';
 import { tempFile } from './database.mjs';
 import { exampleExpectations } from './expectation-simulation.mjs';
 

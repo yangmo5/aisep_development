@@ -50,7 +50,7 @@ npm --prefix code/studio-prototype ci
 
 - `studio-prototype/`：React 工作台界面、构建脚本、同源 Kernel 服务（[local/start.mjs](studio-prototype/local/start.mjs)、[local/kernel-service.mjs](studio-prototype/local/kernel-service.mjs)）及工作台测试。
 - `kernel/`：业务内核运行时、生成管线（[gen/pipeline.mjs](kernel/gen/pipeline.mjs)、[gen/prompts.mjs](kernel/gen/prompts.mjs)、[gen/visual-foundation.mjs](kernel/gen/visual-foundation.mjs)）、导出器、阶梯运行器及内核测试，详见 [kernel/README.md](kernel/README.md)。
-- `agent-v1/`：精简后的 Kernel 专属服务端（[server/index.mjs](agent-v1/server/index.mjs)）、存储、模型配置、Kernel 试用与知识库及少数共享 UI 辅助模块。
+- `server/` 与 `shared/`：精简后的 Kernel 专属服务端（[server/index.mjs](server/index.mjs)）、存储、模型配置、Kernel 试用与知识库及少数共享 UI 辅助模块。
 - `software_engineering_templates/`：集中维护的工程模板与行业实践库（[practices/](software_engineering_templates/practices/)）。
 - `studio-config.mjs`：统一配置解析。
 - `trial-backend.mjs`：只读核对或检查单项目执行器与契约的命令行工具。

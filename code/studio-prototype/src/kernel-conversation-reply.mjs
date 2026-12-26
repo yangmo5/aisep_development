@@ -1,6 +1,6 @@
-import { independentStatus } from '../../agent-v1/ui/shared/independent-status.js'
-import { term } from '../../agent-v1/ui/shared/kernel-vocabulary.js'
-import { kernelReply } from '../../agent-v1/ui/studio/kernel-understanding.js'
+import { independentStatus } from '../../shared/independent-status.js'
+import { term } from '../../shared/kernel-vocabulary.js'
+import { kernelReply } from '../../shared/studio/kernel-understanding.js'
 
 // The journal stores the preview prompt at the end of result.message. The
 // workbench owns its current status, which can change after that turn.

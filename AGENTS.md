@@ -36,7 +36,7 @@
 ## 有效入口与配置
 
 - 从 [启动说明](code/README.md)开始。[根目录脚本](start-aisep.ps1)和 `code/` 的 `npm start` 默认共用 [React Studio](code/studio-prototype/local/start.mjs)、[Studio 配置](code/studio-config.mjs)和[同源 Kernel 服务](code/studio-prototype/local/kernel-service.mjs)。首次安装分别在 `code/` 与 `code/studio-prototype/` 运行 `npm ci`。配置项见 [code/.env.example](code/.env.example)。在 `code/` 运行 `npm run config` 核对生效值。不要打印、提交或覆盖本机 `.env`、密钥和私有数据。
-- 工作台从 [App.jsx](code/studio-prototype/src/App.jsx) 进入 [KernelWorkspace.jsx](code/studio-prototype/src/KernelWorkspace.jsx)，请求经 [Studio HTTP 服务](code/agent-v1/server/index.mjs)、[试用服务](code/agent-v1/server/core/kernel-trial.mjs) 到[生成管线](code/kernel/gen/pipeline.mjs)。优先核对[首轮理解](code/kernel/gen/product-review.mjs)、[路由与变更](code/kernel/gen/route-turn.mjs)、[页面指令](code/kernel/gen/prompts.mjs)和[随页布局](code/kernel/gen/visual-foundation.mjs)。普通试用、历史回看与已采用版的本地导出均须独立于新的生成请求。
+- 工作台从 [App.jsx](code/studio-prototype/src/App.jsx) 进入 [KernelWorkspace.jsx](code/studio-prototype/src/KernelWorkspace.jsx)，请求经 [Studio HTTP 服务](code/server/index.mjs)、[试用服务](code/server/core/kernel-trial.mjs) 到[生成管线](code/kernel/gen/pipeline.mjs)。优先核对[首轮理解](code/kernel/gen/product-review.mjs)、[路由与变更](code/kernel/gen/route-turn.mjs)、[页面指令](code/kernel/gen/prompts.mjs)和[随页布局](code/kernel/gen/visual-foundation.mjs)。普通试用、历史回看与已采用版的本地导出均须独立于新的生成请求。
 - 界面按[设计约定](code/docs/ui/DESIGN.md)和[任务验收](code/docs/ui/acceptance.md)检查。用鼠标和键盘走真实任务，参考桌面窗口 1440×900、1280×800。只改文案或配置时按影响范围验证。
 - React Studio 全部项目直接使用 Kernel；历史传统入口、旧 MVP 与冗余 `agent-v1` 模块已清理，瘦身前完整快照保留在标签 `pre-slim-20261225`。
 

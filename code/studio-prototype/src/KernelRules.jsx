@@ -5,7 +5,7 @@ import {
 } from '@phosphor-icons/react'
 import { issue } from './kernel-client.mjs'
 import { viewFailure } from './kernel-resume.mjs'
-import { label, term } from '../../agent-v1/ui/shared/kernel-vocabulary.js'
+import { label, term } from '../../shared/kernel-vocabulary.js'
 import {
   atPath, checkEvidence, commandBranches, compareRules, comparisonBase, dataRelations, expressionText,
   groupTitle, list, pickRule, revisionChoices, revisionFor, revisionTitle, ruleEntities, ruleFocus,

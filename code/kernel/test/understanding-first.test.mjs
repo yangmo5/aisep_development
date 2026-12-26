@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { createKernelTrial } from '../../agent-v1/server/core/kernel-trial.mjs';
+import { createKernelTrial } from '../../server/core/kernel-trial.mjs';
 import { generateTurn, generateUi } from '../gen/pipeline.mjs';
 import * as prompts from '../gen/prompts.mjs';
 import { editableDraft } from '../gen/thin.mjs';

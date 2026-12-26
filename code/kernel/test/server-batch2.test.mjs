@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { createApp } from '../../agent-v1/server/index.mjs';
-import { beginKernelRun, readKernelRuns } from '../../agent-v1/server/core/kernel-orchestration.mjs';
-import { buildVisualModel } from '../../agent-v1/server/core/kernel-visual-model.mjs';
+import { createApp } from '../../server/index.mjs';
+import { beginKernelRun, readKernelRuns } from '../../server/core/kernel-orchestration.mjs';
+import { buildVisualModel } from '../../server/core/kernel-visual-model.mjs';
 import { runSixActShowcase } from '../ladder/board/showcase-6act.mjs';
 import { startTrial } from '../gen/change.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
@@ -225,7 +225,7 @@ test('perspective always includes declared zero-cap outsider role even when abse
     { actor: { id: 'o1', roles: ['outsider'] }, query: 'own', expect: { status: 'denied', code: 'ROLE', ruleId: 'own' } },
   ] }];
   const { root } = seedProject(projectDir, c);
-  const { createKernelTrial } = await import('../../agent-v1/server/core/kernel-trial.mjs');
+  const { createKernelTrial } = await import('../../server/core/kernel-trial.mjs');
   const trial = createKernelTrial(projectDir, { modelClient: null, orchestration: false });
   t.after(() => trial.close());
   const session = trial.view().kernel.session;

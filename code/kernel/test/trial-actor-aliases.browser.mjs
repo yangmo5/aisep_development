@@ -18,7 +18,7 @@ test('the Studio query bridge displays only returned actor fields and leaves que
   const row = { _id:1, author:'member-1', _createdBy:'member-1', body:'member-1' };
   const origin = 'https://aisep-trial.invalid';
   const app = `<main></main><script type="module">
-    import { mountKernelTrial } from '/code/agent-v1/ui/studio/kernel-trial.js';
+    import { mountKernelTrial } from '/code/shared/studio/kernel-trial.js';
     import { trialPeople } from '/code/studio-prototype/src/trial-people.mjs';
     const actors = ['member-1', 'member-2'].map(id => ({id, roles:['member']}));
     const contract = { roles:['member'], commands:[{ id:'write' }],

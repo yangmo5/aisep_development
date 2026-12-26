@@ -7,7 +7,7 @@ import { openKernel } from '../runtime/runtime.mjs';
 import { generateUi } from '../gen/pipeline.mjs';
 import { startTrial, previewChange, version } from '../gen/change.mjs';
 import { exportApplication } from '../export/index.mjs';
-import { applyNativeUpgrade, applyStyleOverrideRemoval } from '../../agent-v1/server/core/kernel-native-view.mjs';
+import { applyNativeUpgrade, applyStyleOverrideRemoval } from '../../server/core/kernel-native-view.mjs';
 
 const contractV1 = {
   version: 'rdl-k/1',

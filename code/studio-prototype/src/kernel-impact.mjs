@@ -1,5 +1,5 @@
-import { constraintCondition } from '../../agent-v1/ui/studio/kernel-understanding.js'
-import { label, term } from '../../agent-v1/ui/shared/kernel-vocabulary.js'
+import { constraintCondition } from '../../shared/studio/kernel-understanding.js'
+import { label, term } from '../../shared/kernel-vocabulary.js'
 import { recordedLabel } from './kernel-access-scope.mjs'
 
 const list = (value) => Array.isArray(value) ? value : []

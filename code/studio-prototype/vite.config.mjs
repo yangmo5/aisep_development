@@ -37,7 +37,7 @@ export function studioViteConfig({ kernelOptions, registerClose } = {}) {
     server: {
       host: '127.0.0.1',
       port: 4327,
-      fs: { allow: [import.meta.dirname, resolve(import.meta.dirname, '../agent-v1/ui')] },
+      fs: { allow: [import.meta.dirname, resolve(import.meta.dirname, '../shared')] },
       strictPort: true,
       warmup: {
         clientFiles: ['./src/main.jsx'],

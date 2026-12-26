@@ -192,7 +192,7 @@ test('source IDs in the contract and in the black-box plan are separate namespac
 });
 
 test('a real archived model output catches the missing L2 author rule by replay without a new model call', async t => {
-  const dir = new URL('../../../proposal/evidence/2026-12-21-K9/counterexample/',import.meta.url);
+  const dir = new URL('../../../proposal/evidence/2026-12-21-K9/counterexample',import.meta.url);
   const opts = simulation(t,defect(),load(new URL('raw/01.txt',dir)),load(new URL('raw/02.txt',dir)));
   opts.sources = [levels[0].say,levels[0].answer,levels[1].say].map(text=>({text}));
   const result = await generateContract(opts);
@@ -207,7 +207,7 @@ test('a real archived model output catches the missing L2 author rule by replay 
 
 
 test('K9 archived syntax retry preserves all 110 independent steps including the original TYPE refusal',async t=>{
-  const base=new URL('../../../proposal/evidence/2026-12-21-K9/',import.meta.url);
+  const base=new URL('../../../proposal/evidence/2026-12-21-K9',import.meta.url);
   const data=path=>load(new URL(path,base));
   const original=data('live/raw/12.txt'),retry=data('syntax/raw/01.txt');
   const input=data('live/L2/expectation-input.json');

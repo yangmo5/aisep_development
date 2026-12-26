@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { preserveBusiness } from '../../agent-v1/server/core/kernel-preservation.mjs';
+import { preserveBusiness } from '../../server/core/kernel-preservation.mjs';
 import { replay, testContract } from '../runtime/replay.mjs';
 import { alice, bob, example } from './example.mjs';
 

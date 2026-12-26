@@ -6,7 +6,7 @@ import { join, relative } from 'node:path';
 import { generateContract } from '../gen/pipeline.mjs';
 import { createMeter } from '../gen/usage.mjs';
 
-const base = fileURLToPath(new URL('../../../proposal/evidence/2026-12-21-K9/',import.meta.url));
+const base = fileURLToPath(new URL('../../../proposal/evidence/2026-12-21-K9',import.meta.url));
 const dir = process.argv[2];
 const prior = path => readFileSync(join(base,'live',path),'utf8');
 const input = JSON.parse(prior('L2/expectation-input.json'));

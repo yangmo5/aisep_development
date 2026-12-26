@@ -1,5 +1,5 @@
 import { createProject } from './studio-helpers.mjs'
-import { limitProjectTitle } from '../../agent-v1/ui/shared/project-title.js'
+import { limitProjectTitle } from '../../shared/project-title.js'
 
 export const root = '/api/projects'
 export const base = (id) => `${root}/${encodeURIComponent(id)}/requirement-space`

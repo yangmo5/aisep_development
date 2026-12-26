@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-const archive = new URL('../../../proposal/evidence/2026-12-23-intent-ui/studio/lab/requests/', import.meta.url);
+const archive = new URL('../../../proposal/evidence/2026-12-23-intent-ui/studio/lab/requests', import.meta.url);
 const opening = new URL('9402c7f8-1aa6-43b9-9931-bd6db33e5e04/', archive);
 const answer = new URL('dc724071-1afe-46ef-8255-6f29aa9f531b/', archive);
 const textFile = (base, file) => readFileSync(new URL(file, base), 'utf8');
@@ -28,7 +28,7 @@ const expectations = { actors: { clerk: { roles: ['registrar'] }, reader: { role
 // Keep the normal HTTP entry point and its default parallel Studio path. Swap only
 // the model client supplied to the real meter, before any model config is loaded.
 const meter = new URL('../gen/usage.mjs', import.meta.url).href;
-const trial = new URL('../../agent-v1/server/core/kernel-trial.mjs', import.meta.url).href;
+const trial = new URL('../../server/core/kernel-trial.mjs', import.meta.url).href;
 const clientKey = Symbol.for('aisep.test.studioEntryClient');
 const modelShim = 'data:text/javascript,' + encodeURIComponent(`
   import { createMeter as realMeter } from ${JSON.stringify(meter)};
@@ -44,7 +44,7 @@ const hook = registerHooks({ resolve(specifier, context, next) {
   substituted = true;
   return { url: modelShim, shortCircuit: true };
 } });
-const { startServer } = await import('../../agent-v1/server/index.mjs').finally(() => hook.deregister());
+const { startServer } = await import('../../server/index.mjs').finally(() => hook.deregister());
 assert.ok(substituted, 'do not start Studio without the offline model seam');
 
 const { chromium } = createRequire(import.meta.url)('playwright');

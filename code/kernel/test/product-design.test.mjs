@@ -11,7 +11,7 @@ import { productDesign } from '../gen/design.mjs';
 import { version } from '../gen/change.mjs';
 import { runLadder } from '../ladder/run.mjs';
 import { simulation } from './ladder-simulation.mjs';
-import { createKernelTrial } from '../../agent-v1/server/core/kernel-trial.mjs';
+import { createKernelTrial } from '../../server/core/kernel-trial.mjs';
 import { tempFile } from './database.mjs';
 import { example, alice, bob } from './example.mjs';
 

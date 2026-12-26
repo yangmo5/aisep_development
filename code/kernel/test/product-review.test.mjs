@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import * as guidance from '../../agent-v1/server/knowledge/decision-guidance.mjs';
-import { currentPractices } from '../../agent-v1/server/knowledge/practices.mjs';
+import * as guidance from '../../server/knowledge/decision-guidance.mjs';
+import { currentPractices } from '../../server/knowledge/practices.mjs';
 import { draftNotes, productDraftPrompt, productReviewPrompt, traceReview } from '../gen/product-review.mjs';
 
 test('product drafting does not turn silence into a negative business rule', () => {

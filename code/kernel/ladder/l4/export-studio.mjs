@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApp } from '../../../agent-v1/server/index.mjs';
+import { createApp } from '../../../server/index.mjs';
 import { digest } from '../../runtime/storage.mjs';
 import { aimAt } from '../browser.mjs';
 import { rowHashes } from '../../row-hashes.mjs';

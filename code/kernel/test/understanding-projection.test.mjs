@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { lowerFormula } from '../gen/formula.mjs';
 import { diffRules } from '../gen/change.mjs';
-import { ruleRows, recordLabel, understanding, renderKernelSummary, releaseKernelSummary } from '../../agent-v1/ui/studio/kernel-understanding.js';
+import { ruleRows, recordLabel, understanding, renderKernelSummary, releaseKernelSummary } from '../../shared/studio/kernel-understanding.js';
 
 const zh = (cn,en) => cn;
 const en = (cn,english) => english;
@@ -1014,7 +1014,7 @@ test('brief changes remain paired with their version and actual changed limits, 
 });
 
 test('personal pronouns do not turn into synthetic role names when choosing an identity',async()=>{
-  const {trialIdentity}=await import('../../agent-v1/ui/studio/kernel-trial.js');
+  const {trialIdentity}=await import('../../shared/studio/kernel-trial.js');
   assert.equal(trialIdentity('你','user-1',true),'用户 1');
   assert.equal(trialIdentity('我','user-2',true),'用户 2');
   assert.equal(trialIdentity('撰写人','writer-1',true),'撰写人甲');

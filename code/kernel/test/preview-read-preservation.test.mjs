@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { dirname } from 'node:path';
 import test from 'node:test';
-import { preserveBusiness } from '../../agent-v1/server/core/kernel-preservation.mjs';
+import { preserveBusiness } from '../../server/core/kernel-preservation.mjs';
 import { verifyExpectations } from '../gen/expectation.mjs';
 import { replay, testContract } from '../runtime/replay.mjs';
 import { tempFile } from './database.mjs';

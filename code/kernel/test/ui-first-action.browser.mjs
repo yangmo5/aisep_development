@@ -6,7 +6,7 @@ import { validateUi } from '../ui-check.mjs';
 import { example } from './example.mjs';
 
 const options = { checkCreate: true };
-const archives = new URL('../../../proposal/evidence/2026-12-23-workspace/visual/second/', import.meta.url);
+const archives = new URL('../../../proposal/evidence/2026-12-23-workspace/visual/second', import.meta.url);
 
 for (const [location, code, command, actor] of [
   ['recovery/practice-fence', 'UI_ENTRY_NATIVE_SUBMIT', 'addPiece', 'user-1'],

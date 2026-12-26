@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { runLadder } from './run.mjs';
 import { diffRules } from '../gen/change.mjs';
 
-const base = new URL('../../../proposal/evidence/2026-12-21-K9/',import.meta.url);
+const base = new URL('../../../proposal/evidence/2026-12-21-K9',import.meta.url);
 const read = path => readFileSync(new URL(path,base),'utf8');
 const json = path => JSON.parse(read(path));
 const entries = dir => read(`${dir}/usage.jsonl`).trim().split('\n').map(line=>({...JSON.parse(line),dir}));

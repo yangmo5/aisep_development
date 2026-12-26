@@ -13,7 +13,7 @@ import { studioKernel } from '../local/kernel-service.mjs'
 import { trialPeople } from '../src/trial-people.mjs'
 
 const studio = resolve(import.meta.dirname, '..')
-const board = new URL('../../kernel/test/fixtures/board/', import.meta.url)
+const board = new URL('../../kernel/test/fixtures/board', import.meta.url)
 const author = 'student-1', peer = 'student-2', reviewer = 'teacher-1', outside = 'outside-1'
 const message = '合成核对 · 待审正文'
 let browser, fixture

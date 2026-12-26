@@ -12,7 +12,7 @@ import { tempFile } from './database.mjs';
 import { example } from './example.mjs';
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
-const archived = fileURLToPath(new URL('../../../proposal/evidence/2026-12-21-G2/live/', import.meta.url));
+const archived = fileURLToPath(new URL('../../../proposal/evidence/2026-12-21-G2/live', import.meta.url));
 
 test('contract errors preserve existing paths and carry the precise failing subexpression', () => {
   for (const [ast, path, reason] of [

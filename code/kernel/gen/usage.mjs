@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { MODEL_RESPONSE_FAILURE_CATEGORIES, createModelClient, loadEnvFile, normalizeUsageDetail, resolveModelConfig } from '../../agent-v1/server/model.mjs';
+import { MODEL_RESPONSE_FAILURE_CATEGORIES, createModelClient, loadEnvFile, normalizeUsageDetail, resolveModelConfig } from '../../server/model.mjs';
 import { systemFields } from '../runtime/expression.mjs';
 
 export const limits = Object.freeze({ calls: 20, tokens: 400000 });

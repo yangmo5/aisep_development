@@ -1,12 +1,12 @@
 // Offline only. Project a review checklist from the same revision as the
 // renderer and trial. This module is never imported by Studio or the matcher.
 import {isDeepStrictEqual as equal} from 'node:util';
-import {selectPractices} from '../../agent-v1/server/knowledge/practices.mjs';
-import {workingIdentity} from '../../agent-v1/server/requirements/space/hci/governance.mjs';
-import {permitsTrialRole} from '../../agent-v1/server/requirements/space/hci/trial-flow.mjs';
-import {requestedEffects, validEffects} from '../../agent-v1/server/requirements/space/presentation-effects.mjs';
-import {collectionMatches} from '../../agent-v1/ui/studio/collection-prototype.js';
-import * as renderer from '../../agent-v1/ui/studio/prototype-effects.js';
+import {selectPractices} from '../../server/knowledge/practices.mjs';
+import {workingIdentity} from '../../server/requirements/space/hci/governance.mjs';
+import {permitsTrialRole} from '../../server/requirements/space/hci/trial-flow.mjs';
+import {requestedEffects, validEffects} from '../../server/requirements/space/presentation-effects.mjs';
+import {collectionMatches} from '../../shared/studio/collection-prototype.js';
+import * as renderer from '../../shared/studio/prototype-effects.js';
 import candidate from './1.2.0.json' with {type: 'json'};
 
 export function reviewCollection({plan, space, trial}) {

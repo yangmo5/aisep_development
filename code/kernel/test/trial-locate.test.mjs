@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
-import {trialLocator, locateTrialAgent, relatedRules} from '../../agent-v1/ui/studio/kernel-locate.js';
+import {trialLocator, locateTrialAgent, relatedRules} from '../../shared/studio/kernel-locate.js';
 
 const command = (id,role='owner',target) => ({id,roles:[role],target});
 const kernel = {actors:[{id:'a',roles:['owner']},{id:'b',roles:['reader']}],current:{contract:{

@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dirname,join } from 'node:path';
 import { existsSync,readFileSync } from 'node:fs';
-import { createKernelTrial } from '../../agent-v1/server/core/kernel-trial.mjs';
-import { kernelReply } from '../../agent-v1/ui/studio/kernel-understanding.js';
-import { questionTurn,receiptFor } from '../../agent-v1/ui/space/clarification-card.js';
+import { createKernelTrial } from '../../server/core/kernel-trial.mjs';
+import { kernelReply } from '../../shared/studio/kernel-understanding.js';
+import { questionTurn,receiptFor } from '../../shared/space/clarification-card.js';
 import { exampleExpectations } from './expectation-simulation.mjs';
 import { tempFile } from './database.mjs';
 

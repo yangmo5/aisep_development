@@ -33,14 +33,14 @@ import { KernelUnderstandingPill } from './KernelUnderstandingPill.jsx'
 import {
   recordLabel,
   releaseKernelSummary,
-} from '../../agent-v1/ui/studio/kernel-understanding.js'
+} from '../../shared/studio/kernel-understanding.js'
 import {
   phaseLabel,
   turnDuration,
   workTime,
   turnSummary,
   messagePresentation,
-} from '../../agent-v1/ui/shared/conversation-content.js'
+} from '../../shared/conversation-content.js'
 
 // The conversation keeps the existing business-language progress labels.
 const conversationPhase = (key) => {

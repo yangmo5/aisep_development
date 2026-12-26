@@ -1,4 +1,4 @@
-import { trialDrafts } from '../../agent-v1/ui/studio/kernel-drafts.js'
+import { trialDrafts } from '../../shared/studio/kernel-drafts.js'
 
 export const workspaceGroups = [
   { id: 'understanding', label: ['理解与规则', 'Understanding & rules'], views: ['understanding', 'dsl', 'changes', 'knowledge'] },

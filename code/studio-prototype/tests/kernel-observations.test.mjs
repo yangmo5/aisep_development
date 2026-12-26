@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempDisposableSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { createKernelTrial } from '../../agent-v1/server/core/kernel-trial.mjs'
+import { createKernelTrial } from '../../server/core/kernel-trial.mjs'
 import { startTrial } from '../../kernel/gen/change.mjs'
 import { openKernel } from '../../kernel/runtime/runtime.mjs'
 import { observationScope, observationTarget, observeRecord, sameObservationTarget } from '../src/kernel-observations.mjs'
 
-const fixture = new URL('../../kernel/test/fixtures/board/', import.meta.url)
+const fixture = new URL('../../kernel/test/fixtures/board', import.meta.url)
 const board = () => JSON.parse(readFileSync(new URL('L2.json', fixture), 'utf8'))
 const author = 'student-1', peer = 'student-2', teacher = 'teacher-1', outside = 'outside-1'
 

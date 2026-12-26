@@ -2,7 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { join, resolve } from 'node:path';
-import { loadEnvFile, resolveModelConfig } from '../../agent-v1/server/model.mjs';
+import { loadEnvFile, resolveModelConfig } from '../../server/model.mjs';
 import { runSemanticExperiment } from '../gen/semantic-draft.mjs';
 import { createMeter } from '../gen/usage.mjs';
 

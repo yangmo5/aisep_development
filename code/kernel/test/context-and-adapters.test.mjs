@@ -23,8 +23,8 @@ import {
   resolveModelEffort,
   resolveProviderAdapter,
   syncModelCapabilitiesFromApi,
-} from '../../agent-v1/server/model-registry.mjs';
-import { OpenAIChatClient, parseChatResponse } from '../../agent-v1/server/model.mjs';
+} from '../../server/model-registry.mjs';
+import { OpenAIChatClient, parseChatResponse } from '../../server/model.mjs';
 
 test('context-engine: estimateTokens handles empty, ASCII, CJK, mixed, JSON, and circular values', () => {
   assert.equal(estimateTokens(null), 0);

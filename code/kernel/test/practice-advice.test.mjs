@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {dirname} from 'node:path';
 import {tempFile} from './database.mjs';
-import {createKernelTrial} from '../../agent-v1/server/core/kernel-trial.mjs';
-import {validRecommendation} from '../../agent-v1/server/core/question-group.mjs';
-import {choicePolicy} from '../../agent-v1/ui/space/clarification-card.js';
-import {decisionPractices,practiceEntries,applicablePracticeEntries} from '../../agent-v1/server/knowledge/practices.mjs';
-import {adviseQuestions} from '../../agent-v1/server/knowledge/decision-guidance.mjs';
+import {createKernelTrial} from '../../server/core/kernel-trial.mjs';
+import {validRecommendation} from '../../server/core/question-group.mjs';
+import {choicePolicy} from '../../shared/space/clarification-card.js';
+import {decisionPractices,practiceEntries,applicablePracticeEntries} from '../../server/knowledge/practices.mjs';
+import {adviseQuestions} from '../../server/knowledge/decision-guidance.mjs';
 
 test('practice review explicitly requests JSON for the structured response mode',async()=>{
   let instruction;

@@ -1020,6 +1020,55 @@ export function findSelfContradictoryCreatorDisagreements(contract, plan, disagr
   return found;
 }
 
+const selfAuditPrompt = `你是独立的黑盒业务验收复核员。你看不到系统实现代码，只能依据用户原话 sources、公开接口和当前测试场景的前置步骤做独立核算。
+系统作者认为自己在下列分歧步骤上严格遵守了用户原话，怀疑验收场景的预期存在算术、额度累计或前置状态推演笔误。
+请逐行重新核算该场景前面每一步对状态与数值的累计影响：
+1. 若系统实测结果确实违背用户原话，必须坚持拒绝，返回：{"verdict":"contract_wrong","reason":"<一句话指出违背了哪条原话>"}
+2. 仅当你独立核算后确证是验收场景自己的预期写错（例如额度算术相加有误、忽略了前面某步已占用或已修改的状态），返回：
+{"verdict":"expectation_bug","reason":"<写出精确算术或状态推演>","patchedSteps":[{"scenario":"<scenarioId>","step":<1-based步骤号>,"expect":<修正后的精确expect对象>}]}
+只返回严格 JSON。`;
+
+async function runBlindVerifierAudit({ ask, dir, input, plan, disagreements }) {
+  const affectedIds = [...new Set(disagreements.map(d => d.scenario).filter(Boolean))];
+  const affectedScenarios = plan.scenarios.filter(s => affectedIds.includes(s.id));
+  if (!affectedScenarios.length) return null;
+  const auditPayload = {
+    sources: input.sources,
+    scenarios: affectedScenarios,
+    disagreements: disagreements.map(({ scenario, step, command, query, input: stepInput, expected, actual }) => ({
+      scenario, step, ...(command && { command }), ...(query && { query }), ...(stepInput && { input: stepInput }), expected, actual,
+    })),
+  };
+  let raw;
+  try {
+    raw = await ask('expectation', selfAuditPrompt, auditPayload, 1, { effort: 'low', responseFormat: 'json_object' });
+  } catch { return null; }
+  let parsed;
+  try { parsed = parseUnique(raw); } catch { return null; }
+  save(dir, 'verifier-self-audit.json', parsed);
+  if (parsed?.verdict !== 'expectation_bug' || !Array.isArray(parsed.patchedSteps) || !parsed.patchedSteps.length) {
+    return null;
+  }
+  const nextPlan = structuredClone(plan);
+  let applied = 0;
+  for (const patch of parsed.patchedSteps) {
+    if (!patch || typeof patch.scenario !== 'string' || !Number.isSafeInteger(patch.step) || !record(patch.expect)) continue;
+    const sc = nextPlan.scenarios.find(s => s.id === patch.scenario);
+    const st = sc?.steps?.[patch.step - 1];
+    if (!st) continue;
+    const op = st.command ? input.commands.find(c => c.id === st.command) : input.queries.find(q => q.id === st.query);
+    if (!op) continue;
+    const errs = [];
+    const candidateStep = { ...st, expect: patch.expect };
+    checkResult(candidateStep, op, input, `${patch.scenario}.steps[${patch.step - 1}].expect`, (p, m) => errs.push({ p, m }), true);
+    if (errs.length) continue;
+    st.expect = patch.expect;
+    applied++;
+  }
+  if (!applied) return null;
+  return { plan: nextPlan, reason: typeof parsed.reason === 'string' ? parsed.reason : '', applied };
+}
+
 // Archive callers may supply the frozen instruction that explicitly applied the
 // scene-level actor to every omitted step. Production uses the current protocol.
 export async function verifyExpectations({ ask, dir, candidate, sources, previous, revise, archivedScenarioActorInstruction, orchestration, ledger, lane, maxFixRounds, existingPlan }) {
@@ -1144,7 +1193,31 @@ export async function verifyExpectations({ ask, dir, candidate, sources, previou
       fixHandle?.finish({ status: 'failed', summary: `Peer fix round ${round} rejected: INTERFACE_CHANGED` });
       break;
     }
-    const unchangedContract = isDeepStrictEqual(fixed.contract, candidate.contract) && isDeepStrictEqual(fixed.extern ?? {}, candidate.extern ?? {});
+    const unchangedContract = Boolean(fixed.defended) || (isDeepStrictEqual(fixed.contract, candidate.contract) && isDeepStrictEqual(fixed.extern ?? {}, candidate.extern ?? {}));
+    if (unchangedContract && !comparison.verifierSelfAudit) {
+      const audit = await runBlindVerifierAudit({ ask, dir, input, plan, disagreements });
+      if (audit) {
+        const rechecked = observe(candidate, audit.plan, dir, `audit-r${round}`);
+        const keptBefore = new Set(rechecked.comparison.passedIds);
+        if (!comparison.passedIds.some(id => !keptBefore.has(id))) {
+          plan = audit.plan;
+          save(dir, 'expectations-audited.json', plan);
+          ({ comparison, scenarios, observations } = rechecked);
+          comparison.verifierSelfAudit = { status: 'corrected', applied: audit.applied, reason: audit.reason };
+          const auditClean = comparison.aligned && (!orchestration || (comparison.strictAligned !== false && !comparison.denialDifferences?.length));
+          fixHandle?.finish({
+            status: auditClean ? 'completed' : 'failed',
+            summary: auditClean
+              ? `Blind verifier self-audit corrected ${audit.applied} scenario expectation(s) and aligned.`
+              : `Blind verifier self-audit corrected ${audit.applied} step(s); ${comparison.disagreements.length} disagreement(s) remain.`,
+          });
+          if (auditClean) break;
+          continue;
+        }
+      }
+      fixHandle?.finish({ status: 'failed', summary: `Peer fix round ${round} left contract unchanged; blind audit did not overturn disagreement.` });
+      break;
+    }
     const proposed=observe(fixed, plan, dir, round === 1 ? 2 : `2-r${round}`);
     let issue=revisionProblem(input,comparison,proposed,candidate,fixed,plan,actors,observations);
     if (!issue && sampleCorrections) {

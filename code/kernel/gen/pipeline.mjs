@@ -901,11 +901,14 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     } else if (isModularDelta) {
       const compiledDelta = compileContractDelta(previous.contract, raw.contractDelta, editSources);
       deltaLabels = mergeDeltaLabels(previous.labels, raw.labels);
+      const mergedDesign = raw.design
+        ? { ...raw.design, ...(compiledDelta.subsystems?.length ? { subsystems: compiledDelta.subsystems } : {}) }
+        : (compiledDelta.subsystems?.length ? { subsystems: compiledDelta.subsystems } : undefined);
       value = {
         contract: compiledDelta.contract,
         extern: { ...(previous.extern ?? {}), ...(raw.extern ?? {}) },
         labels: deltaLabels,
-        ...(raw.design && { design: raw.design }),
+        ...(mergedDesign && { design: mergedDesign }),
       };
       ledger?.record({
         lane: 'lane-4-structural',
@@ -1033,6 +1036,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     summary: revisePatch ? 'Drafting local rule patch.' : useModularDeltaPrompt ? 'Drafting modular contractDelta patch.' : 'Drafting full executable contract.',
   });
   const draftOpts = {
+    ...(useModularDeltaPrompt && { responseFormat: 'json_object' }),
     ...(boostEffort && { effort: boostEffort }),
     ...(draftHandle && { onCallEnd: facts => draftHandle.addUsage?.(facts) }),
   };
@@ -1156,20 +1160,39 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
       ? '\n本次改口后的业务回归检查未通过（BUSINESS_REGRESSION）。请依据 diagnostic 和原规则，仅修复破坏既有已确认行为或历史记录兼容性的规则，保留本轮新需求、全部公开接口签名及未受影响的自测意图。'
       : '\n独立验收与试运行有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。同一对象有多个查询时先核对各自职责及合法读取路径。已有精确长度的合成输入时复用样例值，不重写长串，不从实测倒推预期。' + ordering;
     const allowSurgicalPatch = Boolean(orchestration && !thin && active?.contract && (active.contract.entities?.length ?? 0) >= 2 && !isRegression);
-    const patchHint = allowSurgicalPatch
-      ? '\n【定向补丁模式】如果仅需修正个别命令的 guard/ensures/effects、查询 where、不变量 check 或场景 expect，强烈推荐直接返回精简的 {"ruleEdits":[{"at":["commands","cmdId","guard",...],"from":...,"to":...}]} 补丁（相对 previousOutput 中的 contract），无需重写整份契约。'
-      : '';
-    const peerHint = failure?.ledgerSummary ? `\n对照黑板反例 ${failure.ledgerSummary} 精准修正受影响规则。` : '';
-    const response = await receive(send, 'contract', reviseBasePrompt + reviseHint + patchHint + peerHint, request, 1, undefined, allowSurgicalPatch ? { effort: 'low' } : (boostEffort ? { effort: boostEffort } : undefined));
-    try {
-      if (response.truncation) throw response.truncation;
-      return check(parseUnique(response.raw), 'alignment', active);
-    } catch (e) {
-      if (e.syscall) throw e;
-      const error = e.code ?? 'CONTRACT_INVALID';
-      save(dir, 'alignment-failure.json', { error, failure:e.diagnostic, previousOutput:response.raw });
-      return { error };
+    const surgicalPrompt = allowSurgicalPatch
+      ? '你是 AISEP 契约定向对齐修订器。请对照用户原话 sources 与独立验收分歧 failure，检查 previousOutput 中的当前契约（contract）是否违背原话。\n' +
+        '严禁修改实体结构、角色列表、命令输入签名或查询返回列（避免 INTERFACE_CHANGED）。\n' +
+        '若当前契约的规则确有漏洞，只返回精简 JSON：{"ruleEdits":[{"at":["commands"|"queries"|"invariants"|"scenarios","<id>",...],"from":<原值>,"to":<新值>}]}。\n' +
+        '若你逐行核算用户原话与场景前面步骤的数值/状态后，确认当前契约完全忠实于用户原话、而独立验收的预期存在算术或状态推演失误，请返回 {"ruleEdits":[],"reason":"<一句话说明算术或业务事实依据>"}，宿主将触发黑盒验收复核。' +
+        (ordering ? `\n${ordering}` : '')
+      : reviseBasePrompt + reviseHint + (failure?.ledgerSummary ? `\n对照黑板反例 ${failure.ledgerSummary} 精准修正受影响规则。` : '');
+    const reviseOpts = allowSurgicalPatch
+      ? { effort: 'low', responseFormat: 'json_object' }
+      : (boostEffort ? { effort: boostEffort, responseFormat: 'json_object' } : { responseFormat: 'json_object' });
+    let lastErr;
+    let lastRaw;
+    for (let retry = 0; retry <= (allowSurgicalPatch ? 1 : 0); retry++) {
+      const attemptReq = retry === 0
+        ? request
+        : { ...request, previousOutput: lastRaw, failure: { ...failure, patchError: lastErr?.diagnostic ?? String(lastErr) } };
+      const response = await receive(send, 'contract', surgicalPrompt, attemptReq, retry + 1, undefined, reviseOpts);
+      lastRaw = response.raw;
+      try {
+        if (response.truncation) throw response.truncation;
+        const parsed = parseUnique(response.raw);
+        if (allowSurgicalPatch && Array.isArray(parsed?.ruleEdits) && parsed.ruleEdits.length === 0) {
+          return { ...active, defended: true, defenseReason: typeof parsed.reason === 'string' ? parsed.reason : '' };
+        }
+        return check(parsed, 'alignment', active);
+      } catch (e) {
+        if (e.syscall) throw e;
+        lastErr = e;
+      }
     }
+    const error = lastErr?.code ?? 'CONTRACT_INVALID';
+    save(dir, 'alignment-failure.json', { error, failure: lastErr?.diagnostic, previousOutput: lastRaw });
+    return { error };
   };
   save(dir, 'contract.json', result.contract);
   save(dir, 'replay.json', result.report);
@@ -1788,6 +1811,7 @@ export async function generateUi({ ask, contract, labels, design:rawDesign, brie
   if (native && !authoredHtml) {
     const out = await generateNativePresentation({
       ask, contract, labels, design, previous, request, cosmetic, selectedTarget,
+      subsystems: Array.isArray(rawDesign?.subsystems) ? rawDesign.subsystems : undefined,
     });
     mkdirSync(join(dir, 'ui'), { recursive: true });
     const uiFile = join(dir, 'ui', 'index.html');

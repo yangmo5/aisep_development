@@ -129,6 +129,37 @@ function preserveOverrides(nextPresentation, previousPresentation) {
   return next;
 }
 
+function attachSubsystemsIfMissing(presentation, contract, recommendedSubsystems) {
+  if (!Array.isArray(recommendedSubsystems) || recommendedSubsystems.length < 2) return presentation;
+  const next = structuredClone(presentation);
+  if (!Array.isArray(next.subsystems) || next.subsystems.length < 2) {
+    next.subsystems = recommendedSubsystems.map((s) => ({ id: s.id, title: s.title || s.label || s.id }));
+  }
+  const entityToGroup = new Map();
+  for (const s of recommendedSubsystems) {
+    for (const eid of s.entities || []) entityToGroup.set(eid, s.id);
+  }
+  const queryToEntity = new Map((contract.queries || []).map((q) => [q.id, q.entity]));
+  const firstGroup = next.subsystems[0]?.id;
+  for (const v of next.views || []) {
+    if (v.group && next.subsystems.some((s) => s.id === v.group)) continue;
+    let inferred = null;
+    const scan = (node) => {
+      if (!node || typeof node !== 'object' || inferred) return;
+      if (node.query && queryToEntity.has(node.query)) {
+        const g = entityToGroup.get(queryToEntity.get(node.query));
+        if (g) { inferred = g; return; }
+      }
+      for (const child of node.children || []) scan(child);
+      if (node.content) scan(node.content);
+      if (node.item) scan(node.item);
+    };
+    scan(v.root);
+    v.group = inferred || firstGroup;
+  }
+  return next;
+}
+
 /**
  * Generates or surgically patches an 8-tuple Native Presentation (P), validates beta_P bindings
  * and change stability, and compiles deterministic self-contained HTML via renderPresentationHtml.
@@ -142,6 +173,7 @@ export async function generateNativePresentation({
   request = '',
   cosmetic = false,
   selectedTarget = null,
+  subsystems = null,
   lang = 'zh-CN',
 }) {
   const prevP = previous?.presentation || (previous?.contract ? deriveFallbackPresentation(previous.contract, previous.labels, previous.design) : null);
@@ -208,13 +240,14 @@ export async function generateNativePresentation({
           contract: slimContractForPresentation(contract),
           ...(labels && Object.keys(labels).length ? { labels } : {}),
           ...(design && Object.keys(design).length ? { design } : {}),
+          ...(Array.isArray(subsystems) && subsystems.length ? { subsystems } : {}),
           ...(request ? { request } : {}),
           ...(prevP ? { previousPresentation: prevP } : {}),
           ...(lastErrors ? { failure: lastErrors } : {}),
         }, retry, { effort: 'low', responseFormat: 'json_object' });
         const parsed = parseJsonObject(raw);
         if (!parsed.version) parsed.version = PRESENTATION_VERSION;
-        const withOverrides = preserveOverrides(parsed, prevP);
+        const withOverrides = attachSubsystemsIfMissing(preserveOverrides(parsed, prevP), contract, subsystems);
         const check = validatePresentation(contract, withOverrides);
         if (check.ok) {
           presentation = withOverrides;
@@ -229,7 +262,7 @@ export async function generateNativePresentation({
 
   let mode = 'native';
   if (!presentation) {
-    presentation = preserveOverrides(deriveFallbackPresentation(contract, labels, design), prevP);
+    presentation = attachSubsystemsIfMissing(preserveOverrides(deriveFallbackPresentation(contract, labels, design), prevP), contract, subsystems);
     mode = 'fallback';
   }
 

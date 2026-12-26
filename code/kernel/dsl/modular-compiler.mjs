@@ -153,14 +153,85 @@ export function compileContractDelta(previousContract, delta, requiredSources = 
   next.invariants = upsertById(next.invariants, delta.addInvariants, delta.replaceInvariants, delta.removeInvariants, 'invariants');
   next.scenarios = upsertById(next.scenarios, delta.addScenarios, delta.replaceScenarios, delta.removeScenarios, 'scenarios');
 
+  // Auto-sync `modifies` for any insert/delete command targeting an extended entity:
+  // SQLite runtime enforces that insert/delete `modifies` covers every business column of the entity,
+  // so untouched frozen V1 insert/delete commands must automatically inherit newly added columns.
+  if (addedFieldsByEntity.size > 0 && Array.isArray(next.commands)) {
+    for (const cmd of next.commands) {
+      if (!Array.isArray(cmd.effects) || !Array.isArray(cmd.modifies)) continue;
+      const modSet = new Set(cmd.modifies);
+      for (const eff of cmd.effects) {
+        if (eff?.op !== 'insert' && eff?.op !== 'delete') continue;
+        const addedFields = addedFieldsByEntity.get(eff.entity);
+        if (!addedFields?.length) continue;
+        for (const f of addedFields) {
+          const key = `${eff.entity}.${f.id}`;
+          if (!modSet.has(key)) {
+            cmd.modifies.push(key);
+            modSet.add(key);
+          }
+        }
+      }
+    }
+  }
+
+  // Auto-backfill newly added nullable/default columns into preserved V1 scenario expect.rows
+  // whenever an existing query's projection gained those newly added columns.
+  if (addedFieldsByEntity.size > 0 && Array.isArray(next.scenarios)) {
+    const editedScenarioIds = new Set([
+      ...(Array.isArray(delta.addScenarios) ? delta.addScenarios.map(s => s?.id) : []),
+      ...(Array.isArray(delta.replaceScenarios) ? delta.replaceScenarios.map(s => s?.id) : []),
+    ]);
+    const queryById = new Map(next.queries.map(q => [q.id, q]));
+    for (const sc of next.scenarios) {
+      if (editedScenarioIds.has(sc.id) || !Array.isArray(sc.steps)) continue;
+      for (const step of sc.steps) {
+        if (!step?.query || step.expect?.status !== 'ok' || !Array.isArray(step.expect.rows)) continue;
+        const q = queryById.get(step.query);
+        if (!q) continue;
+        const addedFields = addedFieldsByEntity.get(q.entity);
+        if (!addedFields?.length) continue;
+        const projectedAdded = addedFields.filter(f => Array.isArray(q.fields) && q.fields.includes(f.id));
+        if (!projectedAdded.length) continue;
+        for (const row of step.expect.rows) {
+          if (!isObj(row)) continue;
+          for (const f of projectedAdded) {
+            if (!Object.hasOwn(row, f.id)) {
+              row[f.id] = Object.hasOwn(f, 'default') ? f.default : null;
+            }
+          }
+        }
+      }
+    }
+  }
+
   if (Array.isArray(delta.gaps)) next.gaps = structuredClone(delta.gaps);
   else next.gaps = [];
 
   // Normalize optional subsystem partition metadata (kept alongside contract/presentation, never breaking rdl-k/1 schema)
   const subsystems = normalizeSubsystems(delta.subsystems, next.entities);
 
-  // Full deterministic compile check on the merged contract
-  compileContract(next);
+  // Full deterministic compile check on the merged contract, annotating item IDs on failure
+  // so modular retries always know which exact command/query/entity/scenario failed.
+  try {
+    compileContract(next);
+  } catch (err) {
+    const p = err?.diagnostic?.path || err?.path || '';
+    const m = /^\$\.(entities|commands|queries|invariants|scenarios)\[(\d+)\]/.exec(p);
+    if (m) {
+      const [, bucket, idxStr] = m;
+      const item = next[bucket]?.[Number(idxStr)];
+      if (item?.id && err.diagnostic) {
+        err.diagnostic = {
+          ...err.diagnostic,
+          bucket,
+          itemId: item.id,
+          reason: `[${bucket} id=${item.id}] ${err.diagnostic.reason || String(err)}`,
+        };
+      }
+    }
+    throw err;
+  }
 
   const prevEntitySet = new Set(previousContract.entities.map(e => e.id));
   const touchedSet = new Set([
@@ -233,7 +304,7 @@ export const MODULAR_DELTA_PROMPT = `你是 AISEP 模块化 8 元组增量编译
       {"id": "<inv>", "sources": ["s_new_1"], "check": <expr>}
     ],
     "addScenarios": [
-      {"id": "<sc_id>", "sources": ["s_new_1"], "steps": [{"actor": {"id": "a1", "roles": ["<r>"]}, "command"|"query": "<id>", "input": {...}, "expect": {"status": "ok", "id": 1} | {"status": "ok", "rows": [...]} | {"status": "denied", "code": "GUARD|ROLE|TARGET|INVARIANT", "ruleId": "<id>"} | {"status": "invalid", "code": "TYPE", "ruleId": "<id>"}}]}
+      {"id": "<sc_id>", "sources": ["s_new_1"], "steps": [{"actor": {"id": "a1", "roles": ["<r>"], "attrs"?: {"k": 1}}, "command"|"query": "<id>", "input": {...}, "expect": {"status": "ok", "id": 1} | {"status": "ok", "rows": [...]} | {"status": "denied", "code": "GUARD|ROLE|TARGET|INVARIANT", "ruleId": "<id>"} | {"status": "invalid", "code": "TYPE", "ruleId": "<id>"}}]}
     ]
   },
   "labels": {
@@ -242,15 +313,23 @@ export const MODULAR_DELTA_PROMPT = `你是 AISEP 模块化 8 元组增量编译
   "design": { "title": "<新平台名称>", "summary": "<一句话概述>" }
 }
 
-RDL-K 表达式语法速查（前缀数组）：
-- 值引用：["input","f"]、["row","f"]、["actor","id"]、["actor","attr","k"]、["hasRole","r"]、["now"]
-- 运算与聚合：and / or / not / eq / ne / gt / gte / lt / lte / add / sub / mul / len / in / exists / count / sum
-- 集合聚合写法：["exists","entity",<cond>]、["sum","entity","field",<cond>]、["count","entity",<cond>]（集合内用 ["row","f"] 访问被遍历行，外层用 ["input","f"] 或 ["row","f",1]）
+RDL-K 表达式严格语法速查（前缀数组，严格区分点号运算符）：
+- 值引用：["input","f"]、["row","f"]、["actor.id"]、["actor.attr","k"]、["actor.hasRole","r"]、["now"]（注意：绝不能写成 ["actor","attr","k"] 或 ["hasRole","r"]）
+- 逻辑与比较：and / or / not / eq / ne / gt / gte / lt / lte / if / in / len
+- 算术运算：add / sub / mul / div / mod / min / max
+- 集合聚合（注意 sum 的参数顺序！）：
+  * ["exists","entity",<whereBooleanExpr>]
+  * ["count","entity",<whereBooleanExpr>]
+  * ["sum","entity",<whereBooleanExpr>,<numberValueExpr>]（先放布尔条件，最后放数值表达式如 ["row","amount"]！）
+  * 集合内 ["row","f"] 指被遍历行；仅在嵌套聚合内部访问外层行才用 ["row","f",1]，离开内层集合后立即恢复 ["row","f"]（例：["not",["exists","parent",["gt",["sum","child",["eq",["row","parent_id"],["row","_id",1]],["row","val"]],["row","limit"]]]]）；全局 invariant 只能在 exists/count/sum 内使用 row。
 - 重要约束：
-  1. extendEntities 新增字段必须 required:false 或提供 default，确保旧数据零损迁移；
-  2. 非 target 的 ref(entity) 字段，运行时已在进入 guard 前统一校验存在性并返回 {"status":"invalid","code":"TYPE","ruleId":"<cmd>"}；
-  3. addScenarios 保持精炼（2 至 3 组关键场景即可，覆盖新模块主流程、跨模块限额/拒绝和旧记录兼容）；
-  4. 所有新增项的 sources 引用必须已在旧来源或 addSources 中声明，addSources.text 须逐字取自 text 与回答。
+  1. 每个 command 必填 "guard"（无条件写 true）；若通过 replaceCommands 改动已有命令，必须完整保留该命令原有 guard、effects 与 modifies 中的既有规则，只增量追加新规则，绝不丢弃旧条件；
+  2. extendEntities 新增字段必须 required:false 或提供 default，确保旧数据零损迁移（宿主编译器会自动向冻结的旧自测回填新增可空列的默认值）；
+  3. 非 target 的 ref(entity) 字段，运行时已在进入 guard 前统一校验存在性并返回 {"status":"invalid","code":"TYPE","ruleId":"<cmd>"}；
+  4. 关于 actor.attr 跨组织隔离与旧版兼容：运行时 if / and / or 严格短路，但读取 ["actor.attr","k"] 时若当前身份未提供 attrs.k 会报 EXPRESSION。因此：若用户明确要求按归属组织/工厂隔离，(a) 在新增查询/命令中可用 ["if",["actor.hasRole","<上级管理角色>"],true,["eq",...,["actor.attr","<k>"]]] 并在 addScenarios 为对应角色补全 attrs；(b) 在既有旧查询/旧命令中若加入归属过滤，必须用 if 先短路放行旧数据（例如 ["if",["eq",["row","<新增外键>"],null],true,...]），确保不带 attrs 的冻结旧自测和历史记录完全兼容、绝不触发 EXPRESSION；
+  5. addScenarios 中所有成功 command 的 expect 必须包含 "id"（如 {"status":"ok","id":1}，update/delete 也必须写目标行 id）；带 target 的命令若目标对当前角色不可见，拒绝码为 "TARGET" 而非 "GUARD"；
+  6. addScenarios 保持精炼（2 至 3 组关键场景即可，覆盖新模块主流程、跨模块限额/拒绝和旧记录兼容）；
+  7. 所有新增项的 sources 引用必须已在旧来源或 addSources 中声明，addSources.text 须逐字取自 text 与回答。
 只输出严格紧凑 JSON，不输出代码块围栏或解释。`;
 
 export function summarizePreviousContract(previous) {
@@ -260,13 +339,10 @@ export function summarizePreviousContract(previous) {
     version: c.version,
     roles: c.roles,
     entities: c.entities,
-    commands: (c.commands || []).map(({ id, roles, target, input, modifies, sources }) => ({
-      id, roles, ...(target && { target }), input, modifies, sources,
-    })),
-    queries: (c.queries || []).map(({ id, roles, entity, input, fields, sources }) => ({
-      id, roles, entity, ...(input?.length && { input }), fields, sources,
-    })),
-    invariants: (c.invariants || []).map(({ id, sources }) => ({ id, sources })),
+    commands: c.commands || [],
+    queries: c.queries || [],
+    invariants: c.invariants || [],
+    frozenScenarioIds: (c.scenarios || []).map(s => s.id),
     sources: c.sources,
   };
 }

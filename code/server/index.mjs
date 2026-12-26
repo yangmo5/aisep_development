@@ -26,6 +26,8 @@ import {
 } from './core/project-title-summarizer.mjs';
 import { configureTrialBackend, trialBackend } from './core/trial-backend-storage.mjs';
 import { createModelRegistry } from './model-registry.mjs';
+import { loadRuntimePolicy, saveRuntimePolicy } from './policy.mjs';
+import { ingestProjectAttachment, readAttachmentIndex, resolveAttachmentFile } from './skills/document-skill.mjs';
 import { createModelClient, loadEnvFile, modelInfo, resolveModelConfig } from './model.mjs';
 import { readDraftTranslations, translateProjectLabels } from './core/dsl-translations.mjs';
 import { escapeHtml, isValidProjectId } from './safety.mjs';
@@ -543,6 +545,20 @@ export function createApp(options = {}) {
       return sendJson(res, 200, providersPayload());
     }
 
+    // GET|PUT /api/system-policy (Developer-maintained runtime rules & Skills registry)
+    if (segments.length === 2 && segments[1] === 'system-policy') {
+      requireSameOrigin(req);
+      if (method === 'GET') {
+        return sendJson(res, 200, { ok: true, policy: loadRuntimePolicy() });
+      }
+      if (method === 'PUT') {
+        const body = await readJsonBody(req);
+        const updated = saveRuntimePolicy(body?.policy || body);
+        return sendJson(res, 200, { ok: true, policy: updated });
+      }
+      throw new HttpError(405, 'method-not-allowed', 'method-not-allowed');
+    }
+
     // POST /api/providers/sync
     if (segments.length === 3 && segments[1] === 'providers' && segments[2] === 'sync') {
       if (method !== 'POST') throw new HttpError(405, 'method-not-allowed', 'method-not-allowed');
@@ -632,6 +648,48 @@ export function createApp(options = {}) {
     if (segments.length === 4 && sub === 'archive') {
       if (method !== 'PUT') throw new HttpError(405, 'method-not-allowed', 'method-not-allowed');
       return handleProjectArchivePut(req, res, pid);
+    }
+
+    // GET|POST /api/projects/:id/attachments  &  GET /api/projects/:id/attachments/:attId
+    if (sub === 'attachments' && (segments.length === 4 || segments.length === 5)) {
+      const project = requireProject(pid);
+      const projectDir = store.projectDir(project.id);
+      if (segments.length === 4 && method === 'GET') {
+        return sendJson(res, 200, { ok: true, attachments: readAttachmentIndex(projectDir) });
+      }
+      if (segments.length === 4 && method === 'POST') {
+        requireSameOrigin(req);
+        const body = await readJsonBody(req);
+        try {
+          const policy = loadRuntimePolicy();
+          const meta = ingestProjectAttachment({
+            projectDir,
+            projectId: project.id,
+            name: body?.name,
+            mimeType: body?.mimeType,
+            dataBase64: body?.dataBase64,
+            dataUrl: body?.dataUrl,
+            policy,
+          });
+          return sendJson(res, 201, { ok: true, attachment: meta });
+        } catch (err) {
+          throw new HttpError(err?.status || 400, err?.message || '附件处理失败', err?.code || 'ATTACHMENT_FAILED');
+        }
+      }
+      if (segments.length === 5 && method === 'GET') {
+        const found = resolveAttachmentFile(projectDir, segments[4]);
+        if (!found) throw new HttpError(404, 'Attachment not found.', 'not-found');
+        const bytes = fs.readFileSync(found.fullPath);
+        res.writeHead(200, {
+          'Content-Type': found.meta.mimeType || 'application/octet-stream',
+          'Content-Length': bytes.length,
+          'Cache-Control': 'private, max-age=3600',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end(bytes);
+        return;
+      }
+      throw new HttpError(405, 'method-not-allowed', 'method-not-allowed');
     }
 
     if (sub === 'requirement-space' && segments.length === 5) {

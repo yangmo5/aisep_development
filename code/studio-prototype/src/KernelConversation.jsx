@@ -8,6 +8,7 @@ import {
   CheckCircle,
   Circle,
   Crosshair,
+  FileText,
   Paperclip,
   Selection,
   X,
@@ -151,10 +152,44 @@ function CaptureLightbox({ shot, close, t }) {
   )
 }
 
-function Bubble({ text, t, quote, uiElement, uiThumb, screenshots, onZoom }) {
+function formatAttachmentSize(bytes) {
+  const n = Number(bytes) || 0
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function attachmentExtBadge(name = '', mime = '') {
+  const ext = String(name).split('.').pop()?.toLowerCase() || ''
+  if (ext && ext.length <= 5 && ext !== name.toLowerCase()) return ext.toUpperCase()
+  if (String(mime).startsWith('image/')) return 'IMG'
+  if (mime === 'application/pdf') return 'PDF'
+  return 'FILE'
+}
+
+function isImageAttachment(att) {
+  if (!att) return false
+  if (att.kind === 'image' || att.category === 'image') return true
+  if (String(att.mime || '').startsWith('image/')) return true
+  return /\.(png|jpe?g|webp|gif)$/i.test(String(att.name || ''))
+}
+
+function resolveAttachmentImageSrc(att, projectId) {
+  if (att?.dataUrl) return att.dataUrl
+  if (projectId && att?.id) {
+    return `/api/projects/${encodeURIComponent(projectId)}/attachments/${encodeURIComponent(att.id)}`
+  }
+  return ''
+}
+
+function Bubble({ text, t, quote, uiElement, uiThumb, screenshots, attachments, projectId, onZoom }) {
   const [open, toggle] = useState(false)
   const { collapsed, full, preview } = messagePresentation(text || '', 230)
-  const hasScreenshots = Array.isArray(screenshots) && screenshots.length > 0
+  const merged = Array.isArray(screenshots) && screenshots.length > 0
+    ? screenshots
+    : Array.isArray(attachments) ? attachments : []
+  const imageItems = merged.filter((item) => isImageAttachment(item) && resolveAttachmentImageSrc(item, projectId))
+  const docItems = merged.filter((item) => !isImageAttachment(item))
   return (
     <div className="bubble">
       {quote && (
@@ -173,19 +208,33 @@ function Bubble({ text, t, quote, uiElement, uiThumb, screenshots, onZoom }) {
           <span>{quote}</span>
         </small>
       )}
-      {hasScreenshots && (
+      {(imageItems.length > 0 || docItems.length > 0) && (
         <div className="bubble-attachments">
-          {screenshots.map((shot) => (
-            <button
-              key={shot.id}
-              type="button"
-              className="bubble-shot"
-              onClick={() => onZoom?.(shot)}
-              title={shot.label}
-              aria-label={shot.label || t('查看截图', 'View screenshot')}
+          {imageItems.map((shot) => {
+            const src = resolveAttachmentImageSrc(shot, projectId)
+            return (
+              <button
+                key={shot.id || shot.name}
+                type="button"
+                className="bubble-shot"
+                onClick={() => onZoom?.({ ...shot, dataUrl: src, label: shot.label || shot.name })}
+                title={shot.label || shot.name}
+                aria-label={shot.label || shot.name || t('查看图片', 'View image')}
+              >
+                <img src={src} alt={shot.label || shot.name || t('图片附件', 'Image attachment')} />
+              </button>
+            )
+          })}
+          {docItems.map((doc) => (
+            <span
+              key={doc.id || doc.name}
+              className="bubble-doc-chip"
+              title={doc.summary || doc.name}
             >
-              <img src={shot.dataUrl} alt={shot.label || t('原型截图', 'Prototype screenshot')} />
-            </button>
+              <FileText size={13} aria-hidden="true" />
+              <span className="bubble-doc-name">{doc.name || doc.label || t('文档附件', 'Document')}</span>
+              <span className="bubble-doc-ext">{attachmentExtBadge(doc.name, doc.mime)}</span>
+            </span>
           ))}
         </div>
       )}
@@ -272,34 +321,96 @@ function resolveTurnThinking(turn, t) {
   return null
 }
 
-function ThoughtCard({ turn, t }) {
+function formatDurationHuman(ms, t) {
+  if (ms == null) return ''
+  if (ms < 1000) return t('< 1 秒', '< 1s')
+  const sec = Math.round(ms / 1000)
+  return t(`${sec} 秒`, `${sec}s`)
+}
+
+function ThoughtCard({ turn, t, developer = false }) {
   const thought = resolveTurnThinking(turn, t)
   if (!thought) return null
   const isReasoning = thought.kind === 'reasoning'
-  const metaParts = []
+  const devMeta = []
   if (thought.durationMs != null) {
-    metaParts.push(thought.durationMs >= 1000 ? `${(thought.durationMs / 1000).toFixed(1)}s` : `${thought.durationMs}ms`)
+    devMeta.push(thought.durationMs >= 1000 ? `${(thought.durationMs / 1000).toFixed(1)}s` : `${thought.durationMs}ms`)
   }
   if (thought.tokens != null) {
-    metaParts.push(`${formatTokenCount(thought.tokens)} tok`)
+    devMeta.push(`${formatTokenCount(thought.tokens)} tok`)
   }
+  const humanDuration = formatDurationHuman(thought.durationMs, t)
+  const humanLabel = humanDuration
+    ? t(`已思考 ${humanDuration}`, `Thought for ${humanDuration}`)
+    : t('思考过程', 'Thought process')
   return (
     <details className="k-thought" data-testid="turn-thinking-card" data-kind={thought.kind}>
       <summary className="k-thought-summary">
-        <Brain size={13} weight="duotone" className="k-thought-icon" aria-hidden="true" />
-        <span className="k-thought-kind">
-          {isReasoning ? t('模型思维链', 'Model reasoning') : t('协调者推演', 'Coordinator trace')}
-        </span>
-        <span className="k-thought-preview">{thought.summary}</span>
-        {metaParts.length > 0 && (
-          <span className="k-thought-meta">{metaParts.join(' · ')}</span>
+        <Brain size={13} weight="regular" className="k-thought-icon" aria-hidden="true" />
+        {developer ? (
+          <>
+            <span className="k-thought-kind">
+              {isReasoning ? t('模型思维链', 'Model reasoning') : t('协调者推演', 'Coordinator trace')}
+            </span>
+            <span className="k-thought-preview">{thought.summary}</span>
+            {devMeta.length > 0 && <span className="k-thought-meta">{devMeta.join(' · ')}</span>}
+          </>
+        ) : (
+          <span className="k-thought-human">{humanLabel}</span>
         )}
-        <CaretDown size={12} className="k-thought-caret" aria-hidden="true" />
+        <CaretDown size={11} className="k-thought-caret" aria-hidden="true" />
       </summary>
-      {thought.text && (
-        <div className="k-thought-body">{thought.text}</div>
+      {(thought.text || thought.summary) && (
+        <div className="k-thought-body">{thought.text || thought.summary}</div>
       )}
     </details>
+  )
+}
+
+function renderInlineEmphasis(text) {
+  const parts = String(text || '').split(/(\*\*[^*]+\*\*)/gu)
+  return parts.map((seg, i) => {
+    if (seg.startsWith('**') && seg.endsWith('**') && seg.length > 4) {
+      return <strong key={i}>{seg.slice(2, -2)}</strong>
+    }
+    return seg
+  })
+}
+
+function ReplyProse({ text }) {
+  const blocks = String(text || '').trim().split(/\r?\n\s*\r?\n/u).filter(Boolean)
+  if (!blocks.length) return null
+  return (
+    <div className="reply">
+      {blocks.map((block, idx) => {
+        const lines = block.split(/\r?\n/u).map((l) => l.trim()).filter(Boolean)
+        const bulletLines = lines.filter((l) => /^[-•*]\s+/u.test(l))
+        if (bulletLines.length === lines.length && bulletLines.length > 0) {
+          return (
+            <ul key={idx}>
+              {lines.map((l, li) => (
+                <li key={li}>{renderInlineEmphasis(l.replace(/^[-•*]\s+/u, ''))}</li>
+              ))}
+            </ul>
+          )
+        }
+        // Mixed intro line followed by bullet lines inside one block
+        const firstBullet = lines.findIndex((l) => /^[-•*]\s+/u.test(l))
+        if (firstBullet > 0 && lines.slice(firstBullet).every((l) => /^[-•*]\s+/u.test(l))) {
+          return (
+            <React.Fragment key={idx}>
+              <p>{renderInlineEmphasis(lines.slice(0, firstBullet).join(' '))}</p>
+              <ul>
+                {lines.slice(firstBullet).map((l, li) => (
+                  <li key={li}>{renderInlineEmphasis(l.replace(/^[-•*]\s+/u, ''))}</li>
+                ))}
+              </ul>
+            </React.Fragment>
+          )
+        }
+        return <p key={idx}>{renderInlineEmphasis(lines.join('\n'))}</p>
+      })}
+    </div>
   )
 }
 
@@ -387,7 +498,7 @@ function ModelPicker({ providers, selectedModelId, onSelectModel, onOpenSettings
   )
 }
 
-function Turn({ turn, turns, kernel, t, locale, en = false, developer = true, workStyle = 'knowledge', showStrategyHint = false, historySpec = null, historyPrevious = null, onLocate, media, onZoom }) {
+function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, developer = true, workStyle = 'knowledge', showStrategyHint = false, historySpec = null, historyPrevious = null, hasCurrentFootnote = false, onLocate, media, onZoom }) {
   const prior = turns.find((r) => r.requestId === (turn.intakeRequestId || turn.feedbackRequestId))
   const questions = prior?.result.intake?.questions || prior?.result.clarification?.questions
   const spec = [...(kernel?.history || []), kernel?.current].find(
@@ -395,9 +506,13 @@ function Turn({ turn, turns, kernel, t, locale, en = false, developer = true, wo
   )
   const quote = media?.quote || (turn.reference && recordLabel(turn.reference, locale === 'zh-CN', spec?.labels))
   const displayText = media?.displayText ?? turn.text
+  const persistedAttachments = Array.isArray(turn.attachments) ? turn.attachments : []
+  const replyText = replyForTurn(turn, kernel, t, turns, {
+    hasVersionFootnote: Boolean(historySpec || hasCurrentFootnote),
+  })
   return (
     <div className="turn">
-      {(displayText || quote || media?.screenshots?.length > 0) && (
+      {(displayText || quote || media?.screenshots?.length > 0 || persistedAttachments.length > 0) && (
         <Bubble
           text={displayText}
           t={t}
@@ -405,6 +520,8 @@ function Turn({ turn, turns, kernel, t, locale, en = false, developer = true, wo
           uiElement={media?.uiElement}
           uiThumb={media?.uiThumb}
           screenshots={media?.screenshots}
+          attachments={persistedAttachments}
+          projectId={projectId}
           onZoom={onZoom}
         />
       )}
@@ -424,8 +541,8 @@ function Turn({ turn, turns, kernel, t, locale, en = false, developer = true, wo
         <Brand size={15} />
         <b>AISEP</b>
       </div>
-      {workStyle === 'engineering' && <ThoughtCard turn={turn} t={t} />}
-      <p className="reply">{replyForTurn(turn, kernel, t, turns)}</p>
+      {workStyle === 'engineering' && <ThoughtCard turn={turn} t={t} developer={developer} />}
+      <ReplyProse text={replyText} />
       {showStrategyHint && <StrategyHint turn={turn} t={t} />}
       {developer && <Activity {...{ turn, locale, t }} />}
       {historySpec && (
@@ -664,6 +781,7 @@ export function KernelConversation({
   referenceStale,
   clearReference,
   attachments = [],
+  addAttachments,
   removeAttachment,
   clearAttachments,
   restoreAttachments,
@@ -694,6 +812,7 @@ export function KernelConversation({
   }
   const [sentMedia, setSentMedia] = useState({})
   const [zoomShot, setZoomShot] = useState(null)
+  const [dragOver, setDragOver] = useState(false)
   const pendingMediaRef = useRef(null)
   const log = useRef(),
     thread = useRef(),
@@ -831,18 +950,19 @@ export function KernelConversation({
         completed?.reference?.binding === reference.binding) clearReference()
   }, [p.sync, pending, turns, error, resume, draft.text, reference, clearReference])
   function submit() {
-    if ((!text.trim() && !attachments.length) || disabled || matching) return
-    const rawText = text.trim() || t('请查看我附带的原型截图并给出修改建议。', 'Please review the attached prototype screenshot.')
+    if (!text.trim() || disabled || matching) return
+    const rawText = text.trim()
     const uiContext = reference?.uiElement ? formatUiElementContext(reference.uiElement, !en) : ''
     const outgoingText = uiContext ? `${rawText}\n\n${uiContext}` : rawText
     const hasBinding = !!reference && reference.kind !== 'ui' && !!reference.binding
-    if (attachments.length || reference?.uiElement) {
+    const pendingFiles = attachments.slice()
+    if (pendingFiles.length || reference?.uiElement) {
       pendingMediaRef.current = {
         displayText: rawText,
         quote: reference?.quote || '',
         uiElement: reference?.uiElement ?? null,
         uiThumb: reference?.previewDataUrl ?? null,
-        screenshots: attachments,
+        screenshots: pendingFiles,
       }
     } else {
       pendingMediaRef.current = null
@@ -854,26 +974,83 @@ export function KernelConversation({
           ...(reference.uiElement.dslAnchor && { semanticAnchor: reference.uiElement.dslAnchor }),
         }
       : null
-    if (attachments.length) clearAttachments?.(owner)
+    if (pendingFiles.length) clearAttachments?.(owner)
     if (reference?.kind === 'ui') clearReference()
     send({
       text: outgoingText,
+      ...(pendingFiles.length && { pendingAttachments: pendingFiles }),
       ...(selectedTarget && { selectedTarget }),
       ...(hasBinding && { reference: { ...reference, previewDataUrl: undefined } }),
     }, owner)
   }
+  async function ingestFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean)
+    if (!files.length) return
+    const allowedExt = /\.(png|jpe?g|webp|gif|pdf|docx|xlsx|csv|txt|md)$/i
+    const maxBytes = 15 * 1024 * 1024
+    const parsed = []
+    for (const f of files) {
+      const mime = String(f.type || '').toLowerCase()
+      const okType = mime.startsWith('image/') || allowedExt.test(f.name || '')
+      if (!okType) {
+        notify?.(t(
+          `暂不支持「${f.name}」，支持图片、PDF、Word、Excel/CSV 及文本文件。`,
+          `Unsupported file "${f.name}". Supported: images, PDF, Word, Excel/CSV, and text.`,
+        ))
+        continue
+      }
+      if (f.size > maxBytes) {
+        notify?.(t(
+          `「${f.name}」超过 15 MB 上限，请压缩后再试。`,
+          `"${f.name}" exceeds the 15 MB limit.`,
+        ))
+        continue
+      }
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ''))
+        reader.onerror = () => reject(reader.error || new Error('READ_FAILED'))
+        reader.readAsDataURL(f)
+      }).catch(() => null)
+      if (!dataUrl) continue
+      const isImg = mime.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name || '')
+      parsed.push({
+        id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        kind: isImg ? 'image' : 'document',
+        name: f.name || (isImg ? `pasted-image-${Date.now()}.png` : 'attachment'),
+        label: f.name || (isImg ? t('粘贴图片', 'Pasted image') : t('文档附件', 'Document')),
+        mime: f.type || (isImg ? 'image/png' : 'application/octet-stream'),
+        size: f.size,
+        dataUrl,
+      })
+    }
+    if (parsed.length) {
+      addAttachments?.(owner, parsed)
+      inputRef.current?.focus()
+    }
+  }
   async function attach(e) {
-    const f = e.target.files?.[0]
+    const files = e.target.files
+    await ingestFiles(files)
     e.target.value = ''
-    if (!f) return
-    if (f.size > 24576)
-      return notify(t('请选用 24 KB 以内的文本。', 'Choose a text file under 24 KB.'))
-    const content = await f.text()
-    patch(p.id, (project) => ({ ...project, drafts: {
-      ...project.drafts,
-      [owner]: { ...project.drafts[owner], text: [project.drafts[owner]?.text ?? '', content].filter(Boolean).join('\n') },
-    } }))
-    inputRef.current?.focus()
+  }
+  function handlePaste(e) {
+    const items = Array.from(e.clipboardData?.items || [])
+    const pastedFiles = items
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile())
+      .filter(Boolean)
+    if (pastedFiles.length > 0) {
+      e.preventDefault()
+      ingestFiles(pastedFiles)
+    }
+  }
+  function handleDrop(e) {
+    e.preventDefault()
+    setDragOver(false)
+    if (editorDisabled) return
+    const files = e.dataTransfer?.files
+    if (files?.length) ingestFiles(files)
   }
   return (
     <>
@@ -893,16 +1070,19 @@ export function KernelConversation({
           )}
           <div ref={log} className="k-log">
             <div className="k-turns">
-              {turns.map((turn) => {
+              {turns.map((turn, idx) => {
                 const hist = historyByRequest.get(turn.requestId)
+                const isLatestWithFootnote = Boolean(activeUnderstandingSpec && idx === turns.length - 1)
                 return (
                   <Turn
                     key={turn.requestId}
                     {...{ turn, turns, kernel, t, locale, en, developer }}
+                    projectId={p.remoteId}
                     workStyle={workStyle}
                     showStrategyHint={!!settings?.showStrategyHintInChat}
                     historySpec={hist?.spec ?? null}
                     historyPrevious={hist?.previous ?? null}
+                    hasCurrentFootnote={isLatestWithFootnote}
                     media={sentMedia[turn.requestId] ?? null}
                     onZoom={setZoomShot}
                     onLocate={(ref) => follow.current?.(ref)}
@@ -1033,7 +1213,18 @@ export function KernelConversation({
       {showComposer && (
         <div className="compose-wrap">
           {!card && resume && <PageNotice {...{ t, resume }} error={kernel.viewError} changed={!matching} />}
-          <div className="composer">
+          <div
+            className={'composer' + (dragOver ? ' is-drag-over' : '')}
+            onDragOver={(e) => {
+              if (editorDisabled) return
+              e.preventDefault()
+              if (!dragOver) setDragOver(true)
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false)
+            }}
+            onDrop={handleDrop}
+          >
             {reference && (
               <div
                 className={'reference' + (reference.kind === 'ui' || reference.uiElement ? ' is-ui' : '')}
@@ -1065,28 +1256,50 @@ export function KernelConversation({
               </div>
             )}
             {attachments.length > 0 && (
-              <div className="compose-attachments" data-testid="compose-attachments" aria-label={t('已附加截图', 'Attached screenshots')}>
-                {attachments.map((shot) => (
-                  <div key={shot.id} className="attach-card">
-                    <button
-                      type="button"
-                      className="attach-preview"
-                      onClick={() => setZoomShot(shot)}
-                      title={t('点击放大查看截图', 'Click to zoom screenshot')}
-                      aria-label={shot.label || t('查看截图', 'View screenshot')}
-                    >
-                      <img src={shot.dataUrl} alt={shot.label || t('原型截图', 'Prototype screenshot')} />
-                    </button>
-                    <button
-                      type="button"
-                      className="attach-remove"
-                      aria-label={t('移除截图', 'Remove screenshot')}
-                      onClick={() => removeAttachment?.(shot.id)}
-                    >
-                      <X size={11} weight="bold" />
-                    </button>
-                    <span className="attach-meta">{shot.width}×{shot.height}</span>
-                  </div>
+              <div className="compose-attachments" data-testid="compose-attachments" aria-label={t('已添加附件', 'Attached files')}>
+                {attachments.map((att) => (
+                  isImageAttachment(att) ? (
+                    <div key={att.id} className="attach-card">
+                      <button
+                        type="button"
+                        className="attach-preview"
+                        onClick={() => setZoomShot(att)}
+                        title={att.label || att.name || t('点击放大查看图片', 'Click to zoom image')}
+                        aria-label={att.label || att.name || t('查看图片', 'View image')}
+                      >
+                        <img src={att.dataUrl} alt={att.label || att.name || t('图片附件', 'Image attachment')} />
+                      </button>
+                      <button
+                        type="button"
+                        className="attach-remove"
+                        aria-label={t('移除附件', 'Remove attachment')}
+                        onClick={() => removeAttachment?.(att.id)}
+                      >
+                        <X size={11} weight="bold" />
+                      </button>
+                      <span className="attach-meta">
+                        {att.width && att.height ? `${att.width}×${att.height}` : formatAttachmentSize(att.size)}
+                      </span>
+                    </div>
+                  ) : (
+                    <div key={att.id} className="attach-doc-chip" data-testid="attach-doc-chip">
+                      <FileText size={15} className="attach-doc-icon" aria-hidden="true" />
+                      <div className="attach-doc-info">
+                        <span className="attach-doc-name" title={att.name}>{att.name || att.label}</span>
+                        <small className="attach-doc-meta">
+                          {attachmentExtBadge(att.name, att.mime)} · {formatAttachmentSize(att.size)}
+                        </small>
+                      </div>
+                      <button
+                        type="button"
+                        className="attach-doc-remove"
+                        aria-label={t('移除附件', 'Remove attachment')}
+                        onClick={() => removeAttachment?.(att.id)}
+                      >
+                        <X size={11} weight="bold" />
+                      </button>
+                    </div>
+                  )
                 ))}
               </div>
             )}
@@ -1097,15 +1310,18 @@ export function KernelConversation({
               disabled={editorDisabled}
               aria-label={t('对话', 'Chat')}
               placeholder={
-                pending
-                  ? t('可以先写下一条，处理完成后再发送…', 'Draft your next message while this runs…')
-                  : kernel?.preview
-                    ? t('继续修改这份预览，或问一问结果…', 'Keep editing this preview, or ask about its results…')
-                    : kernel?.current
-                      ? t('说说你想怎么改…', 'What would you like to change?')
-                      : t('描述你的想法…', 'Describe your idea…')
+                attachments.length > 0 && !text.trim()
+                  ? t('请补充一句说明（例如「参考这份表格做采购单」）…', 'Add a short note explaining what to do with the attachment…')
+                  : pending
+                    ? t('可以先写下一条，处理完成后再发送…', 'Draft your next message while this runs…')
+                    : kernel?.preview
+                      ? t('继续修改这份预览，或问一问结果…', 'Keep editing this preview, or ask about its results…')
+                      : kernel?.current
+                        ? t('说说你想怎么改…', 'What would you like to change?')
+                        : t('描述你的想法，支持拖拽或粘贴图片与文档…', 'Describe your idea, or drop/paste images & documents…')
               }
               onChange={(e) => setText(e.target.value)}
+              onPaste={handlePaste}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !disabled) {
                   e.preventDefault()
@@ -1114,10 +1330,17 @@ export function KernelConversation({
               }}
             />
             <div className="compose-bottom">
-              <input hidden ref={file} type="file" accept=".txt,.md" onChange={attach} />
+              <input
+                hidden
+                ref={file}
+                type="file"
+                multiple
+                accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.xlsx,.csv,.txt,.md"
+                onChange={attach}
+              />
               <IconButton
                 as={Paperclip}
-                label={t('导入文本或 Markdown', 'Import text or Markdown')}
+                label={t('添加图片或文档（PDF / Word / Excel / 文本）', 'Attach images or documents (PDF / Word / Excel / Text)')}
                 disabled={editorDisabled}
                 onClick={() => file.current.click()}
               />
@@ -1156,7 +1379,7 @@ export function KernelConversation({
                   className="send"
                   aria-label={t('发送', 'Send')}
                   onClick={submit}
-                  disabled={disabled || (!text.trim() && !attachments.length)}
+                  disabled={disabled || !text.trim()}
                 >
                   <ArrowUp size={18} weight="bold" />
                 </button>

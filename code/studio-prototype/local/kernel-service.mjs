@@ -9,7 +9,7 @@ const routes = {
   POST: ['conversation', 'kernel', 'dsl-translations', 'context-compact'],
 }
 const matchProject =
-  /^\/api\/projects\/(p_\d{8}_[a-f0-9]{6})(?:\/(title|archive|requirement-space\/([a-z-]+)))?$/
+  /^\/api\/projects\/(p_\d{8}_[a-f0-9]{6})(?:\/(title|archive|attachments(?:\/[^/]+)?|requirement-space\/([a-z-]+)))?$/
 const matchKernelApi =
   /^\/api\/kernel\/(p_\d{8}_[a-f0-9]{6})\/(revoke-default|perspective|plan)$/
 function send(res, status, body) {
@@ -39,6 +39,9 @@ export function studioKernel({ dataRoot, modelClient, orchestration,
       return app.server.emit('request', req, res)
     }
     if (path === '/api/providers/sync' && req.method === 'POST') {
+      return app.server.emit('request', req, res)
+    }
+    if (path === '/api/system-policy' && (req.method === 'GET' || req.method === 'PUT')) {
       return app.server.emit('request', req, res)
     }
     if (!['GET', 'DELETE'].includes(req.method) && req.headers['content-type']?.split(';')[0] !== 'application/json') {
@@ -81,7 +84,9 @@ export function studioKernel({ dataRoot, modelClient, orchestration,
           ? routes[req.method]?.includes(spaceEndpoint)
           : sub === 'title' || sub === 'archive'
             ? req.method === 'PUT'
-            : !sub && req.method === 'DELETE')
+            : sub && sub.startsWith('attachments')
+              ? req.method === 'GET' || req.method === 'POST'
+              : !sub && req.method === 'DELETE')
       if (!allowed) return send(res, 404, { error: 'NOT_FOUND' })
     }
     app.server.emit('request', req, res)

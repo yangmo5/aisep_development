@@ -187,15 +187,28 @@ test('KernelConversation hides Thought card in knowledge mode and renders collap
   assert.match(knowledgeHtml, /data-testid="composer-model-picker"/)
   assert.match(knowledgeHtml, /data-testid="context-meter-trigger"/)
 
-  const engineeringHtml = renderToStaticMarkup(React.createElement(KernelConversation, {
+  // User mode (developer: false) renders quiet plain-language Thought toggle without router/token jargon
+  const userTransparentHtml = renderToStaticMarkup(React.createElement(KernelConversation, {
     ...baseProps,
+    developer: false,
     settings: { workStyle: 'engineering', selectedModelId: 'deepseek-flash', selectedHarnessId: 'aisep-kernel-native' },
   }))
-  assert.match(engineeringHtml, /data-testid="turn-thinking-card"[^>]*data-kind="reasoning"/)
-  assert.match(engineeringHtml, /模型思维链/)
-  assert.match(engineeringHtml, /确认匿名不可发布与审核流程/)
-  assert.match(engineeringHtml, /1\.8s · 420 tok/)
-  assert.match(engineeringHtml, /data-testid="turn-thinking-card"[^>]*data-kind="structured"/)
-  assert.match(engineeringHtml, /协调者推演/)
-  assert.match(engineeringHtml, /评估存量记录影响/)
+  assert.match(userTransparentHtml, /data-testid="turn-thinking-card"[^>]*data-kind="reasoning"/)
+  assert.match(userTransparentHtml, /已思考 2 秒/)
+  assert.doesNotMatch(userTransparentHtml, /420 tok/)
+  assert.match(userTransparentHtml, /先梳理角色与状态流转/)
+
+  // Developer mode (developer: true) keeps full technical telemetry
+  const devEngineeringHtml = renderToStaticMarkup(React.createElement(KernelConversation, {
+    ...baseProps,
+    developer: true,
+    settings: { workStyle: 'engineering', selectedModelId: 'deepseek-flash', selectedHarnessId: 'aisep-kernel-native' },
+  }))
+  assert.match(devEngineeringHtml, /data-testid="turn-thinking-card"[^>]*data-kind="reasoning"/)
+  assert.match(devEngineeringHtml, /模型思维链/)
+  assert.match(devEngineeringHtml, /确认匿名不可发布与审核流程/)
+  assert.match(devEngineeringHtml, /1\.8s · 420 tok/)
+  assert.match(devEngineeringHtml, /data-testid="turn-thinking-card"[^>]*data-kind="structured"/)
+  assert.match(devEngineeringHtml, /协调者推演/)
+  assert.match(devEngineeringHtml, /评估存量记录影响/)
 })

@@ -127,9 +127,18 @@ export function createMeter(dir, simulatedClient) {
       }
       if (!client) stop('MODEL_NOT_CONFIGURED');
       if (launched >= limits.calls) stop('CALL_LIMIT');
-      turns = [{ role: 'system', content: instruction }, { role: 'user', content: JSON.stringify(data) }];
+      const images = Array.isArray(options.images) ? options.images.filter((img) => img && typeof img.url === 'string' && img.url) : [];
+      const userText = JSON.stringify(data);
+      const userContent = images.length
+        ? [
+            { type: 'text', text: userText },
+            ...images.map((img) => ({ type: 'image_url', image_url: { url: img.url } })),
+          ]
+        : userText;
+      turns = [{ role: 'system', content: instruction }, { role: 'user', content: userContent }];
       // Reserve the input allowance and the whole requested completion until settlement.
-      const inputTokens = Buffer.byteLength(JSON.stringify(turns)) + 256;
+      // Charge fixed visual token estimate per image rather than raw base64 bytes.
+      const inputTokens = Buffer.byteLength(instruction) + Buffer.byteLength(userText) + images.length * 1024 + 256;
       const reservedTokens = [...active].reduce((sum, other) => sum + other.tokens, 0);
       const remaining = limits.tokens - observedTokens() - reservedTokens - inputTokens;
       if (remaining < 1) stop('TOKEN_LIMIT');

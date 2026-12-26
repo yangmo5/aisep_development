@@ -416,6 +416,19 @@ export function KernelWorkspace({
     setReferences((items) => ({ ...items, [actor]: null }))
   }
   const actorAttachments = attachments[actor] ?? []
+  useEffect(() => {
+    const anyPending = Object.values(attachments).some((list) => Array.isArray(list) && list.length > 0)
+    if (Boolean(p.hasDraftAttachments) !== anyPending) {
+      patch(p.id, { hasDraftAttachments: anyPending })
+    }
+  }, [attachments, p.id, p.hasDraftAttachments, patch])
+  function addAttachments(nextItems, targetActor = actor) {
+    if (!Array.isArray(nextItems) || !nextItems.length) return
+    setAttachments((items) => ({
+      ...items,
+      [targetActor]: [...(items[targetActor] ?? []), ...nextItems].slice(0, 5),
+    }))
+  }
   function removeAttachment(id) {
     setAttachments((items) => ({
       ...items,
@@ -427,7 +440,7 @@ export function KernelWorkspace({
   }
   function restoreAttachments(targetActor, list) {
     if (!Array.isArray(list) || !list.length) return
-    setAttachments((items) => ({ ...items, [targetActor]: [...list, ...(items[targetActor] ?? [])].slice(0, 4) }))
+    setAttachments((items) => ({ ...items, [targetActor]: [...list, ...(items[targetActor] ?? [])].slice(0, 5) }))
   }
   async function handleCapture() {
     if (capturing || !bridge.current?.capture) return
@@ -442,6 +455,9 @@ export function KernelWorkspace({
       const rendered = await renderCaptureToDataUrl(payload)
       const shot = {
         id: crypto.randomUUID(),
+        kind: 'image',
+        name: `prototype-capture.${rendered.format === 'svg' ? 'png' : rendered.format}`,
+        mimeType: rendered.format === 'svg' ? 'image/svg+xml' : 'image/png',
         dataUrl: rendered.dataUrl,
         format: rendered.format,
         width: rendered.width,
@@ -449,10 +465,7 @@ export function KernelWorkspace({
         label: t(`原型截图 · ${rendered.width}×${rendered.height}`, `Prototype · ${rendered.width}×${rendered.height}`),
         createdAt: Date.now(),
       }
-      setAttachments((items) => ({
-        ...items,
-        [targetActor]: [...(items[targetActor] ?? []).slice(-3), shot],
-      }))
+      addAttachments([shot], targetActor)
       notify(t('已将当前原型截图添加到对话输入框', 'Prototype screenshot added to chat'))
       inputRef.current?.focus()
     } catch {
@@ -633,6 +646,7 @@ export function KernelWorkspace({
             referenceStale,
             clearReference,
             attachments: actorAttachments,
+            addAttachments,
             removeAttachment,
             clearAttachments,
             restoreAttachments,

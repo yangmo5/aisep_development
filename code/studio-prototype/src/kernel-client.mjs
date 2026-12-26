@@ -24,7 +24,7 @@ export function kernelProject(text = '') {
   return createProject(text)
 }
 export function isUntouchedDraft(project) {
-  if (!project || project.remoteId || project.inFlight || project.title) return false
+  if (!project || project.remoteId || project.inFlight || project.title || project.hasDraftAttachments) return false
   const drafts = project.drafts && typeof project.drafts === 'object' ? Object.values(project.drafts) : []
   return !drafts.some(
     (entry) =>

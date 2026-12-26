@@ -26,6 +26,8 @@ import { preserveBusiness } from './kernel-preservation.mjs';
 import { beginKernelRun, readKernelRuns } from './kernel-orchestration.mjs';
 import { compactConversationHistory, inspectProjectContext } from '../../kernel/context/context-engine.mjs';
 import { applyNativeUpgrade, applyStyleOverrideRemoval, computeHistoryScope } from './kernel-native-view.mjs';
+import { loadRuntimePolicy } from '../policy.mjs';
+import { loadTurnAttachments } from '../skills/document-skill.mjs';
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const UNVERIFIED_CHANGE = 'UNVERIFIED_CHANGE';
@@ -872,7 +874,9 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (previewRequestId !== undefined && previewRequestId !== head()) fail('STALE_BASE');
     if (draft && previewRequestId === undefined && body.session === undefined) fail(onlyView ? 'STALE_VIEW' : 'PREVIEW_ACTIVE');
     if (modelClient === null) fail('MODEL_NOT_CONFIGURED');
-    if (body.images?.length || body.materials?.length) fail('TEXT_ONLY');
+    const policy = loadRuntimePolicy();
+    const rawAttachments = Array.isArray(body.attachments) ? body.attachments.slice(0, policy.attachments.maxPerTurn) : [];
+    const loadedAttachments = loadTurnAttachments(projectDir, rawAttachments);
     const current = working();
     const previous = draft?.spec ?? current;
     const baseKey=previewBasis(current), startedFrom=draft;
@@ -898,7 +902,11 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     // A stopped attempt leaves the existing card open. A successful draft
     // clears decisions and a replacement card gets its own id and hash.
     const last = state.decisions && state.turns.findLast(t=>t.result.intake || t.result.clarification);
-    const turn = { requestId, intent, createdAt: new Date().toISOString(), text: rawText, result: {} };
+    const turn = {
+      requestId, intent, createdAt: new Date().toISOString(), text: rawText,
+      ...(loadedAttachments.records.length && { attachments: loadedAttachments.records }),
+      result: {},
+    };
     let resume, text = turn.text, reference = body.reference, pendingRead, selectedSubject;
     if (onlyView && reference) reference = { ...reference, read:point.read };
     if (body.answers || intent.startsWith('confirm-')) {
@@ -1075,8 +1083,12 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         else stage(current?'feedback':resume?'draft':'intake');
         effortSteps.set(kind,turn.workSteps.at(-1));
         let call;
+        const turnImages = loadedAttachments.imageDataUrls.length && ['productDraft', 'productReview', 'intake', 'contract', 'ui'].includes(kind)
+          ? loadedAttachments.imageDataUrls
+          : undefined;
         return send(kind,instruction,data,retry,{resumeView:turn.result.resumedView===true,
           ...(parallel && {parallel:true}), ...(useDesignReview && {autoEffort:true}), effort,
+          ...(turnImages && { images: turnImages }),
           ...(trace && {
             onCallStart: facts => {
               call = trace.start({ stage:kind, executor:'model', parentId, ...facts });
@@ -1134,7 +1146,10 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         ? body.selectedTarget
         : null;
       const useNativePresentation = Boolean(!previous || previous.presentation || selectedTarget);
-      const generated = cached || await generateTurn({ ask, text, reviewReady, reviewContext:trialReviewContext,
+      const effectiveTurnText = loadedAttachments.documentBlocks.length
+        ? `${text}\n\n${loadedAttachments.documentBlocks.join('\n\n')}`
+        : text;
+      const generated = cached || await generateTurn({ ask, text: effectiveTurnText, reviewReady, reviewContext:trialReviewContext,
         enablePlanGate: true,
         native: useNativePresentation,
         ...(selectedTarget && { selectedTarget }),

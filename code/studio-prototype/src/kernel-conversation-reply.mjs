@@ -51,7 +51,7 @@ function prototypeReply(turn, kernel, message, t) {
       )
 }
 
-export function replyForTurn(turn, kernel, t, turns = []) {
+export function replyForTurn(turn, kernel, t, turns = [], { hasVersionFootnote = false } = {}) {
   const { status, requestId, result } = turn
   if (status === 'blocked')
     return kernelReply(turn, kernel, t) || t('这次没能完成要求。', 'I couldn’t complete this request.')
@@ -63,10 +63,13 @@ export function replyForTurn(turn, kernel, t, turns = []) {
     const mixedPreview = livePreview && result?.presentationOnly === true &&
       kernel.preview.presentationOnly !== true &&
       (kernel.preview.changes?.length > 0 || result?.preview?.steps?.length > 1)
+    if (note && !livePreview && hasVersionFootnote) {
+      return note
+    }
     const receipt = mixedPreview
       ? kernelReply(turn, kernel, t, turns)
       : note && livePreview
-        ? t('可在右侧试用，之后可采用或放弃。', 'Try the change on the right, then adopt or discard it.')
+        ? t('你可以在右侧试一下，满意后点「采用」即可生效。', 'Try it on the right, and click Adopt whenever it looks good.')
         : kernelReply(turn, kernel, t, turns)
     return [note, receipt].filter(Boolean).join('\n\n')
   }

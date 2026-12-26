@@ -162,39 +162,60 @@ export function useKernelProject(p, patch) {
   async function send(body, owner) {
     if (busy || sending.has(p.id) || acting.has(p.id)) return
     const working = data.kernel?.working
-    const submission = workingRequest({ ...body, ...(working && { working }) }, data.kernel)
+    const { pendingAttachments, ...restBody } = body
+    const submission = workingRequest({ ...restBody, ...(working && { working }) }, data.kernel)
     const outcome = await runFlight({
       owner,
-      text: body.answers ? undefined : body.text,
-      detached: !body.answers,
-      binding: body.reference?.binding,
+      text: restBody.answers ? undefined : restBody.text,
+      detached: !restBody.answers,
+      binding: restBody.reference?.binding,
       extraFlight: {
         previewRequestId: submission.previewRequestId,
-        ...(body.answers && {
-          answers: body.answers,
-          intakeRequestId: body.intakeRequestId,
-          intakeHash: body.intakeHash,
-          feedbackRequestId: body.feedbackRequestId,
-          questionnaireHash: body.questionnaireHash,
+        ...(restBody.answers && {
+          answers: restBody.answers,
+          intakeRequestId: restBody.intakeRequestId,
+          intakeHash: restBody.intakeHash,
+          feedbackRequestId: restBody.feedbackRequestId,
+          questionnaireHash: restBody.questionnaireHash,
         }),
       },
       execute: async ({ requestId, signal, markPosted }) => {
         let id = remote
         if (!id) {
-          const project = await createRemote(p, body.text)
+          const project = await createRemote(p, restBody.text)
           id = project.id
           patch(p.id, {
             remoteId: id,
+            hasDraftAttachments: false,
             title: project.title,
             ...(project.titleSource && { titleSource: project.titleSource }),
             updatedAt: project.updatedAt,
           })
         }
+        let uploadedRefs = []
+        if (Array.isArray(pendingAttachments) && pendingAttachments.length > 0) {
+          for (const item of pendingAttachments) {
+            const up = await api(`/api/projects/${encodeURIComponent(id)}/attachments`, {
+              method: 'POST',
+              signal,
+              body: {
+                name: item.name || item.label || 'attachment.png',
+                mimeType: item.mimeType || (item.format === 'png' ? 'image/png' : ''),
+                dataUrl: item.dataUrl,
+              },
+            })
+            if (up?.attachment?.id) uploadedRefs.push({ id: up.attachment.id, name: up.attachment.name })
+          }
+        }
         markPosted()
         const result = await api(base(id) + '/conversation', {
           method: 'POST',
           signal,
-          body: { ...submission, requestId },
+          body: {
+            ...submission,
+            ...(uploadedRefs.length > 0 && { attachments: uploadedRefs }),
+            requestId,
+          },
         })
         api(root).then(({ projects }) => {
           const row = projects.find((item) => item.id === id)

@@ -98,6 +98,47 @@ export function version(filename, number) {
   return getVersion(db, number);
 }
 
+/**
+ * Atomically rolls back the working trial database to an earlier adopted version
+ * (and optional appearance overlay request id), rebuilding trial tables when schema changed.
+ */
+export function rollbackToVersion(filename, { versionNumber, appearanceRequest = null } = {}) {
+  if (!Number.isSafeInteger(versionNumber) || versionNumber < 1) fail('VERSION_MISSING');
+  using db = new DatabaseSync(filename, { timeout: 5000 });
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const current = getVersion(db);
+    const targetRow = db.prepare('SELECT * FROM _versions WHERE number=?').get(versionNumber);
+    if (!targetRow) fail('VERSION_MISSING');
+    const targetSpec = JSON.parse(targetRow.spec);
+    const layoutChanged = digest(current.contract.entities) !== digest(targetSpec.contract.entities);
+    db.prepare('DELETE FROM _versions WHERE number > ?').run(versionNumber);
+    if (hasViews(db)) {
+      db.prepare('DELETE FROM _appearances WHERE version > ?').run(versionNumber);
+      if (appearanceRequest) {
+        const anchor = db.prepare('SELECT seq FROM _appearances WHERE version=? AND request=?').get(versionNumber, appearanceRequest);
+        if (anchor) {
+          db.prepare('DELETE FROM _appearances WHERE version=? AND seq > ?').run(versionNumber, anchor.seq);
+        } else {
+          db.prepare('DELETE FROM _appearances WHERE version=?').run(versionNumber);
+        }
+      } else {
+        db.prepare('DELETE FROM _appearances WHERE version=?').run(versionNumber);
+      }
+    }
+    if (layoutChanged) {
+      rebuildTrialTables(db, current.contract, targetSpec.contract);
+    } else {
+      db.prepare('UPDATE _meta SET hash=?').run(digest(targetSpec.contract));
+    }
+    const restored = getVersion(db);
+    db.exec('COMMIT');
+    return structuredClone(restored);
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK');
+  }
+}
+
 // Initialise history on an already playable trial. Never backfill earlier versions from a new spec.
 export function startTrial(filename, initial) {
   const spec = snapshot(initial);

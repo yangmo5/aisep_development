@@ -7,7 +7,7 @@ import { adviseQuestions, productReviewContext, reviewReady } from '../knowledge
 import { locateTrialAgent } from '../../shared/studio/kernel-locate.js';
 import { trialFormAgent, trialRecordInputs } from '../../shared/studio/kernel-drafts.js';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, renameSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { readJsonFile, writeJsonAtomic } from '../store.mjs';
@@ -16,7 +16,7 @@ import { runDelivery } from '../../kernel/gen/coordinator.mjs';
 import { exportApplication } from '../../kernel/export/index.mjs';
 import { verificationSummary } from '../../kernel/gen/expectation.mjs';
 import { createMeter } from '../../kernel/gen/usage.mjs';
-import { diffRules, startTrial, version } from '../../kernel/gen/change.mjs';
+import { diffRules, rollbackToVersion, startTrial, version } from '../../kernel/gen/change.mjs';
 import { canPreserveLayout } from '../../kernel/runtime/layout.mjs';
 import { openKernel } from '../../kernel/runtime/runtime.mjs';
 import { digest, rebuildTrialTables } from '../../kernel/runtime/storage.mjs';
@@ -560,7 +560,15 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       if (draft) {
         const { layoutChanged, clearedRows, preservedRows, visibility, actionImpact, noChange } = draft.change;
         const { presentationOnly, trialConflict, parentRequestId } = draft.entry;
-        kernel.preview = { ...present(draft.spec, head()), layoutChanged, clearedRows, preservedRows, visibility, actionImpact,
+        const ruleDiffs = diffRules(current, draft.spec);
+        const diffSummary = {
+          added: ruleDiffs.filter(d => d.kind === 'added').length,
+          changed: ruleDiffs.filter(d => d.kind === 'changed').length,
+          removed: ruleDiffs.filter(d => d.kind === 'removed').length,
+          items: ruleDiffs.slice(0, 12).map(({ group, id, kind }) => ({ group, id, kind })),
+          frozenCount: draft.spec.stabilityReceipt?.frozenScope?.count ?? 0,
+        };
+        kernel.preview = { ...present(draft.spec, head()), layoutChanged, clearedRows, preservedRows, visibility, actionImpact, diffSummary,
           base: basis(current), parentRequestId, stepCount:previewSteps().length, canUndo:true,
           ...(presentationOnly && {presentationOnly}), ...(trialConflict && {trialConflict}), ...(noChange && {noChange}) };
       }
@@ -699,11 +707,12 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     const records=JSON.stringify(trialRecordInputs(active.contract)).replace(/</gu,'\\u003c');
     return prototypePage(active.html, undefined, `<script>(${trialFormAgent})(${records});(${locateTrialAgent})();</script>`);
   }
-  function action({ method, session: key, actor, id, input, entity, read, confirmed, requestId, hash, number, previewRequestId, formDraftScope, planId, note },
+  function action({ method, session: key, actor, id, input, entity, read, confirmed, requestId, hash, number, previewRequestId, formDraftScope, planId, note, targetRequestId },
     includeSelectionKey = false) {
     checkSession(key);
     if (method === 'approvePlan') return approvePlan({ planId, note, session: key, requestId });
     if (method === 'discardPlan') return discardPlan({ planId, session: key });
+    if (method === 'undoToTurn') return undoToTurn({ targetRequestId, session: key });
     const current = working();
     if (!current) fail('NO_TRIAL');
     if (method === 'perspective') return perspective({ entity, recordId: id ?? arguments[0]?.recordId, basis: arguments[0]?.basis, session: key });
@@ -1150,7 +1159,8 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         ? `${text}\n\n${loadedAttachments.documentBlocks.join('\n\n')}`
         : text;
       const generated = cached || await generateTurn({ ask, text: effectiveTurnText, reviewReady, reviewContext:trialReviewContext,
-        enablePlanGate: true,
+        enablePlanGate: policy.routing.enablePlanGate !== false,
+        teamworkMinModules: policy.routing.teamworkMinModules || 2,
         native: useNativePresentation,
         ...(selectedTarget && { selectedTarget }),
         historyScope,
@@ -1160,7 +1170,6 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         conversation:true, authoring:mode, sources:previous?.verification?.sources ?? adoptedSources(current), previous, selection, resume, dir,
         checkCurrent:checkTurnBase,
         onLedgerEvent: event => trace?.ledger(event),
-        onBlackboardEvent: event => trace?.ledger(event),
         ...(revokeDefault && { revokeDefault }),
         ...(trace && { orchestration: { ...trace, inspect:inspectPage,
           ...(current && guarded && {preserve:preserveChecked}) } }) });
@@ -1369,11 +1378,30 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           next=localStep('preview', () => previewFiles.open(current,{...net, base:current.number, requestId, parentRequestId:head(),
             baseStamp:draft?.entry.baseStamp, preserveRows:mode==='thin' || canPreserveLayout(current.contract,contract,file), resolution},
           {predecessor:draft,allowNoChange:!!draft}), { dependsOn:[preservation,rendered].filter(Boolean), artifact:'ui/index.html' }).value;
-          turn.status = 'note';
-          if (presentationOnly) turn.result.presentationOnly=true;
-          turn.result.verification=presentVerification(next.spec.verification);
-          turn.result.preview={base:basis(current), parentRequestId:head(), steps:[...previewSteps().map(entry=>entry.requestId),requestId]};
-          turn.result.message = [note, '改动已生成，可在右侧试用并决定是否采用。'].filter(Boolean).join('\n\n');
+          const autoDirectStyle = Boolean(
+            presentationOnly
+            && selectedTarget
+            && !startedFrom
+            && policy.routing.autoStyleDirectApply !== false
+            && !next.change.noChange,
+          );
+          if (autoDirectStyle) {
+            next.change.adopt(requestId);
+            turn.status = 'note';
+            turn.result.presentationOnly = true;
+            turn.result.directApplied = true;
+            turn.result.verification = presentVerification(next.spec.verification);
+            const targetLabel = selectedTarget.label || selectedTarget.target;
+            turn.result.message = note || `已直接更新「${targetLabel}」的外观样式，如有需要可随时回退。`;
+            session = randomUUID();
+            next = undefined;
+          } else {
+            turn.status = 'note';
+            if (presentationOnly) turn.result.presentationOnly=true;
+            turn.result.verification=presentVerification(next.spec.verification);
+            turn.result.preview={base:basis(current), parentRequestId:head(), steps:[...previewSteps().map(entry=>entry.requestId),requestId]};
+            turn.result.message = [note, '改动已生成，可在右侧试用并决定是否采用。'].filter(Boolean).join('\n\n');
+          }
         }
         clearCard();
         if (resume && last.result.intake) last.result.intake.confirmedByRequestId = requestId;
@@ -1460,6 +1488,90 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       ...(previewRequestId !== undefined ? { previewRequestId } : head() ? { previewRequestId: head() } : {}),
     });
   }
-  return { submit, action, frame, view, perspective, compactContext, approvePlan, discardPlan, revokeDefault, translationBasis, translateTerms, progress, turns, recovery,
+  function undoToTurn({ targetRequestId, session: key } = {}) {
+    if (!active && !closed) syncJournal();
+    if (key !== undefined) checkSession(key);
+    else if (closed) fail('STALE_BASE');
+    if (active || translating) fail('BUSY');
+    const policy = loadRuntimePolicy();
+    if (policy.routing.enableCheckpointUndo === false) fail('UNDO_DISABLED');
+    if (typeof targetRequestId !== 'string' || !targetRequestId.trim()) fail('TARGET_REQUIRED');
+    const idx = state.turns.findIndex(t => t.requestId === targetRequestId);
+    if (idx < 0) fail('TURN_NOT_FOUND');
+
+    // Safely archive current conversation & trial database before mutating.
+    const archiveStamp = `${Date.now()}-${randomUUID().slice(0, 6)}`;
+    const archiveDir = join(root, 'undo-archive', archiveStamp);
+    mkdirSync(archiveDir, { recursive: true });
+    if (existsSync(journal)) copyFileSync(journal, join(archiveDir, 'conversation.json'));
+    if (existsSync(file)) copyFileSync(file, join(archiveDir, 'trial.sqlite'));
+
+    // Discard any open preview draft & pending gates.
+    if (draft) {
+      draft.change.discard();
+      draft = undefined;
+    }
+    const keptTurns = state.turns.slice(0, idx + 1);
+    const removedCount = state.turns.length - keptTurns.length;
+    const keptIds = new Set(keptTurns.map(t => t.requestId));
+
+    let restoredVersion = null;
+    if (existsSync(file)) {
+      const hasInitial = keptTurns.some(t => t.initial);
+      if (!hasInitial) {
+        rmSync(file, { force: true });
+      } else {
+        let targetVersionNumber = 1;
+        let targetAppearanceRequest = null;
+        {
+          using db = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+          const versions = db.prepare('SELECT number, request FROM _versions ORDER BY number ASC').all();
+          for (const v of versions) {
+            if (v.number === 1 || (v.request && keptIds.has(v.request))) {
+              targetVersionNumber = v.number;
+            }
+          }
+          const hasApp = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='_appearances'").get();
+          if (hasApp) {
+            const apps = db.prepare('SELECT request FROM _appearances WHERE version=? ORDER BY seq ASC').all(targetVersionNumber);
+            for (const a of apps) {
+              if (keptIds.has(a.request)) targetAppearanceRequest = a.request;
+            }
+          }
+        }
+        const restored = rollbackToVersion(file, {
+          versionNumber: targetVersionNumber,
+          appearanceRequest: targetAppearanceRequest,
+        });
+        restoredVersion = restored.number;
+      }
+    }
+
+    state = {
+      ...state,
+      turns: keptTurns,
+      preview: [],
+    };
+    delete state.decisions;
+    delete state.pendingRead;
+    delete state.cardBasis;
+    delete state.pendingPlan;
+    delete state.interruptedView;
+    delete state.candidate;
+    if (Array.isArray(state.unimplemented)) {
+      state.unimplemented = state.unimplemented.filter(item => keptIds.has(item.requestId));
+    }
+    session = randomUUID();
+    persist();
+    return {
+      ok: true,
+      targetRequestId,
+      removedTurns: removedCount,
+      restoredVersion,
+      archiveStamp,
+      ...view(),
+    };
+  }
+  return { submit, action, frame, view, perspective, compactContext, approvePlan, discardPlan, revokeDefault, undoToTurn, translationBasis, translateTerms, progress, turns, recovery,
     close: () => { closed=true; activeRun?.finish('failed','RUN_INTERRUPTED'); draft?.change.close(); } };
 }

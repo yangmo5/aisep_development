@@ -398,9 +398,32 @@ export function useKernelProject(p, patch) {
     }
   }
 
+  async function undoToTurn(targetRequestId) {
+    if (!p.remoteId || !targetRequestId || acting.has(p.id)) return { ok: false, error: 'BUSY' }
+    acting.add(p.id)
+    setTrialAction('undoToTurn')
+    try {
+      const result = await api(path + '/kernel', {
+        method: 'POST',
+        body: {
+          method: 'undoToTurn',
+          targetRequestId,
+          ...(data.kernel?.session && { session: data.kernel.session }),
+        },
+      })
+      await refresh()
+      return { ok: true, ...result }
+    } catch (e) {
+      return { ok: false, error: e.code || 'INTERRUPTED' }
+    } finally {
+      acting.delete(p.id)
+      setTrialAction(null)
+    }
+  }
+
   return {
     ...data, actor, setActor, busy, steps, loading, problem, translating, translate,
-    apply, send, act, revokeDefault, approvePlan, discardPlan, compactContext, abortRequest,
+    apply, send, act, revokeDefault, approvePlan, discardPlan, compactContext, undoToTurn, abortRequest,
     trialAction, trialError, refresh,
   }
 }

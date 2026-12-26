@@ -23,6 +23,7 @@ import { applyScopedStyles, retainScopedStyles, styleContext, uiCapabilityGuidan
 import { checkUiFollowUp } from './route-follow-up.mjs';
 import { generationPlan, turnExecution } from './route-plan.mjs';
 import { generateNativePresentation } from './presentation-gen.mjs';
+import { buildImpactGraph } from '../dsl/stability-guard.mjs';
 export { generateNativePresentation } from './presentation-gen.mjs';
 
 const nonempty = s => typeof s === 'string' && s.trim().length > 0;
@@ -523,14 +524,14 @@ function mergeAiDefaults(previousDefaults, authoredDefaults, revokeDefault) {
   return [...byId.values()];
 }
 
-export async function generateCandidate({ ask, text: rawText, intake = false, designReview = false, reviewContext, reviewReady, conversation = false, previous, selection, answer, resume, answers, confirmProceed = false, dir, now, sources = [], authoring = 'rdl', orchestration, revokeDefault, onLedgerEvent, ledger: externalLedger, thinkingMode: rawThinkingMode, approvedPlan, historyScope, priorFailure, enablePlanGate = false }) {
+export async function generateCandidate({ ask, text: rawText, intake = false, designReview = false, reviewContext, reviewReady, conversation = false, previous, selection, selectedTarget = null, answer, resume, answers, confirmProceed = false, dir, now, sources = [], authoring = 'rdl', orchestration, revokeDefault, onLedgerEvent, ledger: externalLedger, thinkingMode: rawThinkingMode, approvedPlan, historyScope, priorFailure, enablePlanGate = false, teamworkMinModules = 2 }) {
   const explicitThinkingMode = normalizeThinkingMode(rawThinkingMode);
   const planNote = approvedPlanGuidance(approvedPlan);
   if (!['rdl','thin'].includes(authoring)) throw problem('AUTHORING_UNKNOWN');
   const text = nonempty(rawText) ? rawText
     : revokeDefault?.id ? `停用 AI 默认项：${revokeDefault.label || revokeDefault.id}，保留全部用户已确认规则。` : rawText;
   const strategyDecision = assessTurnStrategy({
-    text, previous, selection, reviewContext, answers, resume, confirmProceed, approvedPlan, historyScope, priorFailure, enablePlanGate,
+    text, previous, selection, selectedTarget, reviewContext, answers, resume, confirmProceed, approvedPlan, historyScope, priorFailure, enablePlanGate, teamworkMinModules,
     revokeDefault: Boolean(revokeDefault?.id),
   });
   const effectiveGrillMe = explicitThinkingMode === 'grill-me' || (explicitThinkingMode === 'standard' && strategyDecision.triggerGrillMe);
@@ -540,9 +541,33 @@ export async function generateCandidate({ ask, text: rawText, intake = false, de
   const ledger = externalLedger ?? ((orchestration || onLedgerEvent) ? createCoordLedger({ onEvent: onLedgerEvent ?? orchestration?.onLedgerEvent }) : undefined);
   const strategyMeta = {
     shape: strategyDecision.shape,
+    topology: strategyDecision.topology,
     activeStrategies: strategyDecision.activeStrategies,
     reasons: strategyDecision.reasons,
   };
+  // 1-hop picked-element pure style fast-lane: bypass heavy rule-authoring completely
+  // and route straight into native Presentation (P) patch.
+  if (selectedTarget?.target && previous?.presentation && strategyDecision.signals.isPickedStyleFastLane) {
+    save(dir, 'request.json', { text, selection, selectedTarget });
+    ledger?.record({
+      lane: 'lane-1-presentation',
+      agent: 'coordinator',
+      kind: 'route',
+      status: 'completed',
+      strategyDecision: strategyMeta,
+      edgeType: 'artifact',
+      reusedArtifacts: ['contract', 'data'],
+      summary: `Picked element "${selectedTarget.target}" style edit routed 1-hop to native Presentation (P) patch.`,
+    });
+    return {
+      presentationOnly: true,
+      cosmetic: true,
+      directStyleApply: true,
+      route: { view: true },
+      strategyDecision,
+      ...(ledger && { ledger: ledger.snapshot() }),
+    };
+  }
   const thin = authoring === 'thin';
   const trackCall = Boolean(orchestration?.acceptContract);
   const interactive = conversation && !!previous;
@@ -596,15 +621,47 @@ export async function generateCandidate({ ask, text: rawText, intake = false, de
     context.historyScope = { workingVersion: 'available', existingRecords: 'unknown', ...historyScope };
   }
   const data = { text, ...context, ...(selection && { selection }), ...(revokeDefault?.id && { revokeDefault }) };
-  // Autonomous plan gate (or explicit legacy plan mode): return lightweight proposal with zero side effects.
-  if (effectivePlanGate && !approvedPlan && !isProceedConfirmation(text, { resume, answers, confirmProceed })) {
-    const proposed = await generatePlanProposal({
-      ask, text, previous, selection, dir, reviewContext, onLedgerEvent, ledger, strategyDecision,
-    });
-    return { ...proposed, strategyDecision };
+  // Compute Static Impact Graph shield metadata for business evolutions so unaffected modules are explicitly frozen.
+  if (previous?.contract && !strategyDecision.signals.isQuestionLike && !strategyDecision.signals.isStyleLike) {
+    try {
+      const graph = buildImpactGraph(previous.contract, previous.presentation || null);
+      const lowerText = String(text || '').toLowerCase();
+      const entities = Array.isArray(previous.contract.entities) ? previous.contract.entities : [];
+      if (entities.length >= 2) {
+        const mentioned = new Set();
+        if (selection?.entity) mentioned.add(selection.entity);
+        for (const ent of entities) {
+          const label = previous.labels?.entities?.[ent.id]?.label || '';
+          if (lowerText.includes(String(ent.id).toLowerCase()) || (label && lowerText.includes(String(label).toLowerCase()))) {
+            mentioned.add(ent.id);
+          }
+        }
+        if (mentioned.size > 0 && mentioned.size < entities.length) {
+          const inScopeEntities = [...mentioned];
+          const frozenEntities = entities.map(e => e.id).filter(id => !mentioned.has(id));
+          data.impactScope = {
+            inScopeEntities,
+            frozenEntities,
+            nodeCount: graph.nodes.size,
+            edgeCount: graph.edges.length,
+            note: '仅修改 inScopeEntities 相关规则，frozenEntities 的实体、命令、查询和场景必须保持原样不动。',
+          };
+          ledger?.record({
+            lane: strategyDecision.topology === 'teamwork' ? 'lane-4-structural' : 'lane-3-local-rule',
+            agent: 'coordinator',
+            kind: 'scope-freeze',
+            status: 'completed',
+            strategyDecision: strategyMeta,
+            edgeType: 'guard',
+            reusedArtifacts: frozenEntities.map(id => `frozen:${id}`),
+            summary: `Impact Graph isolated ${inScopeEntities.join(', ')}; froze ${frozenEntities.length} module(s): ${frozenEntities.join(', ')}.`,
+          });
+        }
+      }
+    } catch { /* non-blocking static graph hint */ }
   }
-  // Autonomous or explicit grill-me runs focused alignment and returns decisions
-  // unless the user already supplied answers or explicitly confirmed proceeding.
+  // Clarification (grill-me) ALWAYS runs before Plan gate so ambiguous requirements
+  // are resolved before proposing a plan or drafting rules.
   if (effectiveGrillMe && !isProceedConfirmation(text, { resume, answers, confirmProceed })) {
     const grillHandle = ledger?.begin({
       lane: 'lane-2-clarify',
@@ -651,6 +708,13 @@ export async function generateCandidate({ ask, text: rawText, intake = false, de
         ...(ledger && { ledger }),
       };
     }
+  }
+  // Autonomous plan gate (or explicit legacy plan mode): runs AFTER clarification is settled.
+  if (effectivePlanGate && !approvedPlan && !isProceedConfirmation(text, { resume, answers, confirmProceed })) {
+    const proposed = await generatePlanProposal({
+      ask, text, previous, selection, dir, reviewContext, onLedgerEvent, ledger, strategyDecision,
+    });
+    return { ...proposed, strategyDecision };
   }
   // The host may persist a validated question card across separate HTTP requests.
   const cold = (intake || designReview) && !previous && !selection && !resume;

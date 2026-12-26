@@ -75,11 +75,22 @@ const panels = {
 function PreviewActions({ model, card, t, notify }) {
   const { kernel: { preview }, busy, act } = model
   const clears = preview.layoutChanged && preview.preservedRows === undefined
+  const diff = preview.diffSummary
+  const diffParts = []
+  if (diff?.added > 0) diffParts.push(t(`新增 ${diff.added}`, `+${diff.added}`))
+  if (diff?.changed > 0) diffParts.push(t(`调整 ${diff.changed}`, `~${diff.changed}`))
+  if (diff?.removed > 0) diffParts.push(t(`移除 ${diff.removed}`, `-${diff.removed}`))
+  if (diff?.frozenCount > 0) diffParts.push(t(`冻结保护 ${diff.frozenCount}`, `${diff.frozenCount} frozen`))
   async function change(method, fields, message) {
     if (await act(method, fields)) notify(message)
   }
   return (
     <>
+      {diffParts.length > 0 && (
+        <span className="kw-preview-diff" data-testid="preview-diff-summary" title={t('相对当前版本的规则变化与冻结保护', 'Changes relative to current working version')}>
+          {diffParts.join(' · ')}
+        </span>
+      )}
       {Number.isInteger(preview.stepCount) && preview.stepCount > 0 && (
         <span className="kw-preview-steps">{t(`${preview.stepCount} 步`, `${preview.stepCount} ${preview.stepCount === 1 ? 'step' : 'steps'}`)}</span>
       )}

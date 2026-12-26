@@ -1,6 +1,7 @@
 import { LANES } from './coord-ledger.mjs';
 
 export const THINKING_MODES = Object.freeze(['standard', 'grill-me', 'plan', 'boost']);
+export const TOPOLOGIES = Object.freeze(['direct', 'focused', 'boost_goal', 'teamwork']);
 
 const cleanText = (value, limit = 240) => {
   if (typeof value !== 'string' || /[<>\p{Cc}]/u.test(value)) return '';
@@ -67,9 +68,11 @@ export function assessTurnStrategy(context = {}) {
   const entityCount = Array.isArray(previousContract?.entities) ? previousContract.entities.length : 0;
   const commandCount = Array.isArray(previousContract?.commands) ? previousContract.commands.length : 0;
   const hasSelection = Boolean(context.selection && (typeof context.selection === 'object' ? Object.keys(context.selection).length > 0 : Boolean(context.selection)));
+  const hasSelectedTarget = Boolean(context.selectedTarget && typeof context.selectedTarget.target === 'string' && context.selectedTarget.target.trim());
   const hasApprovedPlan = Boolean(context.approvedPlan && typeof context.approvedPlan === 'object');
   const hasPriorFailure = Boolean(context.priorFailure);
   const enablePlanGate = context.enablePlanGate === true;
+  const teamworkMinModules = Number.isInteger(context.teamworkMinModules) && context.teamworkMinModules >= 2 ? context.teamworkMinModules : 2;
   const answeredOrProceed = isProceedConfirmation(rawText, {
     resume: context.resume,
     answers: context.answers,
@@ -89,8 +92,17 @@ export function assessTurnStrategy(context = {}) {
   const isVague = VAGUE_TEXT_CUE.test(rawText);
   const complexityHits = countComplexityHits(changeText);
 
-  const isQuestionLike = !isRevokeDefault && hasPreviousContract && rawText.length > 0 && hasQuestion && !hasDirectiveMutation && !hasStyle;
-  const isStyleLike = !isRevokeDefault && hasPreviousContract && rawText.length > 0 && !isQuestionLike && hasStyle && !hasRuleChange && !hasStructural && !STRUCTURAL_STYLE_MUTATION.test(changeText);
+  const isPickedStyleFastLane = Boolean(
+    !isRevokeDefault
+    && hasPreviousContract
+    && hasSelectedTarget
+    && rawText.length > 0
+    && !hasRuleChange
+    && !hasStructural
+    && !STRUCTURAL_STYLE_MUTATION.test(changeText),
+  );
+  const isQuestionLike = !isRevokeDefault && !isPickedStyleFastLane && hasPreviousContract && rawText.length > 0 && hasQuestion && !hasDirectiveMutation && !hasStyle;
+  const isStyleLike = isPickedStyleFastLane || (!isRevokeDefault && hasPreviousContract && rawText.length > 0 && !isQuestionLike && hasStyle && !hasRuleChange && !hasStructural && !STRUCTURAL_STYLE_MUTATION.test(changeText));
 
   const isAmbiguous = !isRevokeDefault && !isQuestionLike && !isStyleLike && !answeredOrProceed && !hasApprovedPlan && rawText.length > 0 && (
     (isInitial && !hasExplicitScope && isVague)
@@ -103,6 +115,11 @@ export function assessTurnStrategy(context = {}) {
     : ((hasMultiRoleText && (hasStructural || complexityHits >= 2)) || complexityHits >= 3);
 
   const isStructuralRisk = !isQuestionLike && !isStyleLike && (hasPriorFailure || isMultiRoleOrStateUpgrade);
+
+  const isMultiModuleScale = !isQuestionLike && !isStyleLike && (
+    (hasPreviousContract && entityCount >= teamworkMinModules && (hasStructural || hasRuleChange))
+    || (isInitial && (hasStructural || complexityHits >= 4))
+  );
 
   const highBlastRadius = !isRevokeDefault && !isQuestionLike && !isStyleLike && (
     (hasPreviousContract && existingRecordCount > 0 && (hasStructural || (hasMultiRoleText && hasRuleChange && roleCount >= 2)))
@@ -121,11 +138,20 @@ export function assessTurnStrategy(context = {}) {
   if (triggerBoost) activeStrategies.push('boost');
 
   const reasons = [];
-  if (isQuestionLike) {
+  if (isPickedStyleFastLane) {
+    reasons.push('已精准点选页面元素且仅调整样式，走单跳原生外观直通路径');
+  } else if (isQuestionLike) {
     reasons.push('仅询问当前规则或用法，未检测到修改意图，直接只读作答');
   } else if (isStyleLike) {
     reasons.push('在已有工作版上仅涉及外观或排版调整，走单跳视图路径');
   } else {
+    if (triggerGrillMe) {
+      if (hasPreviousContract && existingRecordCount > 0 && hasRuleChange && !hasExplicitDisposition) {
+        reasons.push(`已有 ${existingRecordCount} 条在途记录但变更未说明追溯或仅限新单，优先启用追问对齐`);
+      } else {
+        reasons.push('需求描述宽泛且缺少权限或范围边界，优先启用追问对齐');
+      }
+    }
     if (triggerPlanGate) {
       if (hasPreviousContract && existingRecordCount > 0) {
         reasons.push(`已有 ${existingRecordCount} 条存量记录且涉及多角色或结构性规则变更，启用方案确认闸门`);
@@ -133,13 +159,6 @@ export function assessTurnStrategy(context = {}) {
         reasons.push('当前变更涉及多模块或多角色结构调整，启用方案确认闸门');
       } else {
         reasons.push('首轮需求包含多角色或复杂流程模块，启用方案确认闸门');
-      }
-    }
-    if (triggerGrillMe) {
-      if (hasPreviousContract && existingRecordCount > 0 && hasRuleChange && !hasExplicitDisposition) {
-        reasons.push(`已有 ${existingRecordCount} 条在途记录但变更未说明追溯或仅限新单，启用追问对齐`);
-      } else {
-        reasons.push('需求描述宽泛且缺少权限或范围边界，启用追问对齐');
       }
     }
     if (triggerBoost) {
@@ -161,9 +180,14 @@ export function assessTurnStrategy(context = {}) {
   let shape = 'single-hop';
   if (isQuestionLike) shape = 'direct';
   else if (isStyleLike) shape = 'single-hop';
-  else if (triggerPlanGate) shape = 'plan-gate';
   else if (triggerGrillMe) shape = 'clarify-gate';
+  else if (triggerPlanGate) shape = 'plan-gate';
   else if (triggerBoost) shape = 'dynamic-dag';
+
+  let topology = 'focused';
+  if (isQuestionLike || isStyleLike) topology = 'direct';
+  else if (isMultiModuleScale) topology = 'teamwork';
+  else if (triggerBoost) topology = 'boost_goal';
 
   const signals = {
     isInitial,
@@ -173,9 +197,12 @@ export function assessTurnStrategy(context = {}) {
     entityCount,
     commandCount,
     hasSelection,
+    hasSelectedTarget,
+    isPickedStyleFastLane,
     isQuestionLike,
     isStyleLike,
     isStructuralRisk,
+    isMultiModuleScale,
     isAmbiguous,
     hasPriorFailure,
     hasApprovedPlan,
@@ -183,6 +210,7 @@ export function assessTurnStrategy(context = {}) {
 
   return {
     shape,
+    topology,
     activeStrategies,
     reasons,
     signals,

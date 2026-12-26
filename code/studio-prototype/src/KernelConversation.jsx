@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
+  ArrowCounterClockwise,
   ArrowRight,
   ArrowUp,
   Brain,
@@ -498,7 +499,8 @@ function ModelPicker({ providers, selectedModelId, onSelectModel, onOpenSettings
   )
 }
 
-function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, developer = true, workStyle = 'knowledge', showStrategyHint = false, historySpec = null, historyPrevious = null, hasCurrentFootnote = false, onLocate, media, onZoom }) {
+function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, developer = true, workStyle = 'knowledge', showStrategyHint = false, historySpec = null, historyPrevious = null, hasCurrentFootnote = false, canUndo = false, onUndoToTurn = null, onLocate, media, onZoom }) {
+  const [confirmingUndo, setConfirmingUndo] = useState(false)
   const prior = turns.find((r) => r.requestId === (turn.intakeRequestId || turn.feedbackRequestId))
   const questions = prior?.result.intake?.questions || prior?.result.clarification?.questions
   const spec = [...(kernel?.history || []), kernel?.current].find(
@@ -540,6 +542,43 @@ function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, de
       <div className="by">
         <Brand size={15} />
         <b>AISEP</b>
+        {canUndo && onUndoToTurn && (
+          <span className="k-turn-undo-wrap">
+            {confirmingUndo ? (
+              <>
+                <button
+                  type="button"
+                  className="k-turn-undo-confirm"
+                  data-testid="turn-undo-confirm"
+                  onClick={() => {
+                    setConfirmingUndo(false)
+                    onUndoToTurn(turn.requestId)
+                  }}
+                >
+                  {t('确认回退', 'Confirm rollback')}
+                </button>
+                <button
+                  type="button"
+                  className="k-turn-undo-cancel"
+                  onClick={() => setConfirmingUndo(false)}
+                >
+                  {t('取消', 'Cancel')}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="k-turn-undo-btn"
+                data-testid="turn-undo-btn"
+                title={t('将对话、规则与原型一起回退到此轮完成时的状态', 'Rollback conversation, rules, and prototype to this turn')}
+                onClick={() => setConfirmingUndo(true)}
+              >
+                <ArrowCounterClockwise size={12} aria-hidden="true" />
+                {t('回退到此步', 'Rollback here')}
+              </button>
+            )}
+          </span>
+        )}
       </div>
       {workStyle === 'engineering' && <ThoughtCard turn={turn} t={t} developer={developer} />}
       <ReplyProse text={replyText} />
@@ -614,6 +653,22 @@ function Questions({ card, t, save, stored, submit, busy, resume, error }) {
     if (resume) save(state)
     submit(matching ? { ...resume, resumeView: true } : body)
   }
+  function acceptAllRecommended() {
+    if (busy) return
+    const nextValues = {}
+    for (const item of card.questions) {
+      const recId = item.recommendation?.optionId || item.options?.[0]?.id
+      if (recId) nextValues[item.id] = recId
+    }
+    const nextState = { ...state, values: nextValues }
+    save(nextState)
+    const recAnswers = answerValues(card, nextState)
+    const recBody = answerBody(card, recAnswers)
+    if (recBody.answers.length > 0) {
+      submit({ ...recBody, usedRecommendedDefaults: true })
+    }
+  }
+  const hasRecommendedOptions = card.questions.every((item) => Boolean(item.recommendation?.optionId || item.options?.[0]?.id))
   return (
     <section className="questions k-questions" aria-label={t('确认需求', 'Clarification')}>
       {resume && <PageNotice {...{ t, resume, error, card }} changed={!matching} />}
@@ -718,6 +773,17 @@ function Questions({ card, t, save, stored, submit, busy, resume, error }) {
             {t('暂不作答', 'Skip')}
           </button>
         )}
+        {hasRecommendedOptions && (
+          <button
+            type="button"
+            className="quiet k-questions-recommend-all"
+            data-testid="questions-accept-recommended"
+            disabled={busy}
+            onClick={acceptAllRecommended}
+          >
+            {t('全部按推荐直接开始', 'Use all recommended')}
+          </button>
+        )}
         <button
           type="button"
           className="primary"
@@ -790,7 +856,18 @@ export function KernelConversation({
   providers,
   onOpenSettings,
 }) {
-  const { kernel, turns, steps, loading, problem, send, busy, refresh, compactContext, trialAction } = model
+  const { kernel, turns, steps, loading, problem, send, busy, refresh, compactContext, undoToTurn, trialAction } = model
+  const handleUndoToTurn = undoToTurn ? async (targetRequestId) => {
+    const res = await undoToTurn(targetRequestId)
+    if (res?.ok) {
+      notify?.(t(
+        `已回退到此步（移除后续 ${res.removedTurns ?? 0} 轮，原数据已安全归档）`,
+        `Rolled back to this step (${res.removedTurns ?? 0} later turn(s) archived)`,
+      ))
+    } else {
+      notify?.(issue(res?.error || 'UNAVAILABLE', t))
+    }
+  } : null
   const workStyle = settings?.workStyle === 'engineering' ? 'engineering' : 'knowledge'
   const selectedModelId = settings?.selectedModelId || providers?.activeModelId || 'deepseek-flash'
   const selectedHarnessId = settings?.selectedHarnessId || providers?.activeHarnessId || 'aisep-kernel-native'
@@ -1083,6 +1160,8 @@ export function KernelConversation({
                     historySpec={hist?.spec ?? null}
                     historyPrevious={hist?.previous ?? null}
                     hasCurrentFootnote={isLatestWithFootnote}
+                    canUndo={Boolean(turns.length > 1 && idx < turns.length - 1 && !busy && !pending && handleUndoToTurn)}
+                    onUndoToTurn={handleUndoToTurn}
                     media={sentMedia[turn.requestId] ?? null}
                     onZoom={setZoomShot}
                     onLocate={(ref) => follow.current?.(ref)}

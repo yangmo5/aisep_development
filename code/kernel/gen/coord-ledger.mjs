@@ -18,6 +18,7 @@ export const AGENTS = Object.freeze([
 
 export const KINDS = Object.freeze([
   'route',
+  'scope-freeze',
   'analysis',
   'clarify',
   'draft',
@@ -33,12 +34,14 @@ export const KINDS = Object.freeze([
 export const EDGE_TYPES = Object.freeze([
   'artifact',
   'gate',
+  'guard',
   'ambiguity',
   'replan',
   'dependency',
 ]);
 
 const VALID_SHAPES = new Set(['direct', 'single-hop', 'clarify-gate', 'plan-gate', 'dynamic-dag']);
+const VALID_TOPOLOGIES = new Set(['direct', 'focused', 'boost_goal', 'teamwork']);
 const VALID_STRATEGIES = new Set(['grill-me', 'plan', 'boost']);
 const STATUSES = new Set(['running', 'completed', 'failed', 'blocked', 'superseded', 'reused', 'clarifying', 'escalated', 'healed']);
 
@@ -85,14 +88,15 @@ function cleanMismatch(mismatch) {
 function cleanStrategyDecision(decision) {
   if (!decision || typeof decision !== 'object' || Array.isArray(decision)) return null;
   const shape = typeof decision.shape === 'string' && VALID_SHAPES.has(decision.shape) ? decision.shape : null;
+  const topology = typeof decision.topology === 'string' && VALID_TOPOLOGIES.has(decision.topology) ? decision.topology : null;
   const activeStrategies = Array.isArray(decision.activeStrategies)
     ? [...new Set(decision.activeStrategies.filter(item => typeof item === 'string' && VALID_STRATEGIES.has(item)))]
     : [];
   const reasons = Array.isArray(decision.reasons)
     ? [...new Set(decision.reasons.map(item => cleanText(item, 160)).filter(Boolean))].slice(0, 8)
     : [];
-  if (!shape && !activeStrategies.length && !reasons.length) return null;
-  return { shape, activeStrategies, reasons };
+  if (!shape && !topology && !activeStrategies.length && !reasons.length) return null;
+  return { shape, ...(topology && { topology }), activeStrategies, reasons };
 }
 
 function cleanEdgeType(edgeType) {

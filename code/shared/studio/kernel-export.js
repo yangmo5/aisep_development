@@ -61,7 +61,7 @@ export function reviewKernelExport({
     radio.value = id;
     radio.checked = checked;
     radio.disabled = disabled;
-    radio.style.marginTop = '3px';
+    radio.style.cssText = 'width:16px;min-width:16px;height:16px;min-height:16px;flex:none;margin:3px 0 0;padding:0;accent-color:#2563eb;';
     const info = el('div');
     info.style.cssText = 'display:flex;flex-direction:column;gap:2px;flex:1;';
     const head = el('div');

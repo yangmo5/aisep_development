@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { readJsonFile, writeJsonAtomic } from '../store.mjs';
 import { generateTurn, generateUi, intakeEvidence, materialize, missingCreationPaths, missingTargetProjections } from '../../kernel/gen/pipeline.mjs';
+import { renderPresentationHtml } from '../../kernel/render/index.mjs';
 import { runDelivery } from '../../kernel/gen/coordinator.mjs';
 import { exportApplication } from '../../kernel/export/index.mjs';
 import { verificationSummary } from '../../kernel/gen/expectation.mjs';
@@ -704,8 +705,11 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     checkSession(key);
     const active = draft?.spec ?? working();
     if (!active) fail('NO_TRIAL');
+    const html = active.presentation
+      ? renderPresentationHtml({ contract: active.contract, presentation: active.presentation, labels: active.labels || {} })
+      : active.html;
     const records=JSON.stringify(trialRecordInputs(active.contract)).replace(/</gu,'\\u003c');
-    return prototypePage(active.html, undefined, `<script>(${trialFormAgent})(${records});(${locateTrialAgent})();</script>`);
+    return prototypePage(html, undefined, `<script>(${trialFormAgent})(${records});(${locateTrialAgent})();</script>`);
   }
   function action({ method, session: key, actor, id, input, entity, read, confirmed, requestId, hash, number, previewRequestId, formDraftScope, planId, note, targetRequestId },
     includeSelectionKey = false) {

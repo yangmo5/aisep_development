@@ -1,9 +1,10 @@
 import { trialDrafts } from '../../shared/studio/kernel-drafts.js'
 
 export const workspaceGroups = [
-  { id: 'understanding', label: ['DSL 与知识', 'DSL & Knowledge'], views: ['understanding', 'dsl', 'changes', 'knowledge'] },
   { id: 'prototype', label: ['原型', 'Prototype'], views: ['prototype'] },
+  { id: 'dsl', label: ['8 元组 DSL', '8-Tuple DSL'], views: ['dsl', 'understanding', 'changes'] },
   { id: 'collaboration', label: ['多 Agent 协作', 'Multi-Agent'], views: ['collaboration'] },
+  { id: 'knowledge', label: ['知识与技能', 'Knowledge & Skills'], views: ['knowledge'] },
   { id: 'policy', label: ['系统策略', 'Policy'], views: ['policy'] },
   { id: 'delivery', label: ['交付', 'Delivery'], views: ['delivery'] },
 ]
@@ -22,15 +23,15 @@ export function workspaceNavigation(initialView) {
 export function openWorkspaceView(state, view, selection) {
   if (!workspaceViews.includes(view)) return state
   const { view: previous, opened, focuses, trail } = state
-  const rules = groupForView(view) === 'understanding'
-  const detail = rules && view !== 'understanding'
+  const rules = groupForView(view) === 'dsl'
+  const detail = rules && view !== 'dsl'
   let nextTrail = []
   if (detail && view === previous) nextTrail = trail
-  else if (detail && groupForView(previous) === 'understanding') {
+  else if (detail && groupForView(previous) === 'dsl') {
     nextTrail = [...trail.filter((entry) => entry.view !== view && entry.view !== previous),
       { view: previous, focus: focuses[previous] }]
   } else if (detail) {
-    nextTrail = [{ view: 'understanding', focus: selection?.requestId ? { requestId: selection.requestId } : focuses.understanding }]
+    nextTrail = [{ view: 'dsl', focus: selection?.requestId ? { requestId: selection.requestId } : focuses.dsl }]
   }
   return {
     view,
@@ -42,7 +43,7 @@ export function openWorkspaceView(state, view, selection) {
 
 export function returnToRuleView(state) {
   const origin = state.trail.at(-1)
-  if (!origin) return openWorkspaceView(state, 'understanding')
+  if (!origin) return openWorkspaceView(state, 'dsl')
   return {
     view: origin.view,
     opened: state.opened.includes(origin.view) ? state.opened : [...state.opened, origin.view],

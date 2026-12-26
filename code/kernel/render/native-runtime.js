@@ -563,9 +563,10 @@
     if (node.type === 'grid') {
       const children = (node.children || []).map((c) => renderNode(c, row, entityCtx)).filter(Boolean);
       if (!children.length) return null;
-      const cols = Array.isArray(node.ratios) && node.ratios.length
+      const effectiveCols = Math.min(Math.max(1, node.cols || children.length), children.length, 6);
+      const cols = Array.isArray(node.ratios) && node.ratios.length === children.length
         ? node.ratios.map((r) => `${r}fr`).join(' ')
-        : `repeat(${Math.min(Math.max(1, node.cols || children.length), 6)}, minmax(0, 1fr))`;
+        : `repeat(${effectiveCols}, minmax(0, 1fr))`;
       return applyOverrides(el('div', { class: `dsl-grid${node.gap ? ` gap-${node.gap}` : ''}`, style: { gridTemplateColumns: cols } }, children), node.id, `Grid · ${node.id}`);
     }
 
@@ -639,9 +640,11 @@
       else if (node.aggregate === 'avg' && node.field) val = rows.length ? Math.round((rows.reduce((a, r) => a + (Number(r[node.field]) || 0), 0) / rows.length) * 10) / 10 : 0;
       else if (node.aggregate === 'first' && node.field) val = rows[0]?.[node.field] ?? '—';
       const filterKey = node.filter ? `${node.filter.field}:${node.filter.op || 'eq'}:${node.filter.value}` : 'all';
+      const glyph = node.aggregate === 'sum' ? 'Σ' : node.aggregate === 'avg' ? '≈' : '#';
       const labelEl = applyOverrides(el('span', { class: 'dsl-metric-label' }, node.label || node.id), `${node.id}::label`, `Metric Label · ${node.label || node.id}`, { query: node.query, filterKey, part: 'label' });
       const valEl = applyOverrides(el('span', { class: 'dsl-metric-val' }, `${val}${node.unit || ''}`), `${node.id}::value`, `Metric Value · ${node.label || node.id}`, { query: node.query, field: node.field, filterKey, part: 'value' });
-      return applyOverrides(el('div', { class: 'dsl-metric' }, [labelEl, valEl]), node.id, `Metric · ${node.label || node.id}`, { query: node.query, filterKey, part: 'metric' });
+      const headEl = el('div', { class: 'dsl-metric-head' }, [labelEl, el('span', { class: 'dsl-metric-pill', 'aria-hidden': 'true' }, glyph)]);
+      return applyOverrides(el('div', { class: 'dsl-metric', 'data-tone': node.tone || 'info' }, [headEl, valEl]), node.id, `Metric · ${node.label || node.id}`, { query: node.query, filterKey, part: 'metric' });
     }
 
     if (node.type === 'progress') {
@@ -809,9 +812,18 @@
           ...cols.map((col) => {
             const raw = r[col.field];
             const display = formatCellValue(qDef?.entity, col.field, raw);
-            const cell = col.kind === 'badge'
-              ? el('span', { class: `dsl-badge tone-${col.toneMap?.[raw] || 'neutral'}`, 'data-aisep-field': col.field }, display)
-              : el('span', { 'data-aisep-field': col.field, class: col.kind === 'number' ? 'dsl-mono' : '' }, display);
+            const rawStr = typeof raw === 'string' ? raw.trim() : '';
+            const autoTone = {
+              pending: 'warning', open: 'info', active: 'info', draft: 'neutral',
+              approved: 'success', done: 'success', completed: 'success', passed: 'success',
+              rejected: 'danger', failed: 'danger', cancelled: 'danger', blocked: 'danger', closed: 'neutral',
+            }[rawStr.toLowerCase()];
+            const isCodeLike = col.kind !== 'badge' && col.kind !== 'number' && /^[A-Z]{2,5}[-_][A-Z0-9-]{2,16}$/u.test(rawStr);
+            const cell = (col.kind === 'badge' || autoTone)
+              ? el('span', { class: `dsl-badge tone-${col.toneMap?.[raw] || autoTone || 'neutral'}`, 'data-aisep-field': col.field }, display)
+              : isCodeLike
+                ? el('span', { class: 'dsl-code-chip', 'data-aisep-field': col.field }, display)
+                : el('span', { 'data-aisep-field': col.field, class: col.kind === 'number' || typeof raw === 'number' ? 'dsl-mono' : '' }, display);
             return applyOverrides(el('td', {}, cell), `${node.id}::col.${col.field}`, `Column · ${col.label || col.field}`, { query: node.query, field: col.field, part: `col.${col.field}` });
           }),
           hasAnyAction && el('td', {}, el('div', { class: 'dsl-row-actions' }, btns)),
@@ -911,6 +923,25 @@
     ]));
   }
 
+  function hoistHeaderModals(rootNode) {
+    const hoisted = [];
+    function strip(n, insideCard) {
+      if (!n || typeof n !== 'object') return n;
+      if (!insideCard && (n.type === 'modal' || n.type === 'drawer')) {
+        hoisted.push(n);
+        return null;
+      }
+      const nextCard = insideCard || n.type === 'card';
+      if (Array.isArray(n.children)) {
+        const filtered = n.children.map((c) => strip(c, nextCard)).filter(Boolean);
+        return { ...n, children: filtered };
+      }
+      return n;
+    }
+    const cleanedRoot = strip(rootNode, false);
+    return { cleanedRoot, hoisted };
+  }
+
   function render() {
     const theme = presentation.theme || {};
     const views = visibleViews();
@@ -928,21 +959,38 @@
     const bannerEl = ui.banner
       ? el('div', { class: 'dsl-banner', role: 'status', 'data-tone': ui.banner.tone }, ui.banner.text)
       : null;
+
+    const { cleanedRoot, hoisted } = activeView?.root
+      ? hoistHeaderModals(activeView.root)
+      : { cleanedRoot: null, hoisted: [] };
+    const headerButtons = hoisted.map((m) => renderNode(m)).filter(Boolean);
+
     const headerEl = activeView ? applyOverrides(el('div', { class: 'dsl-view-header' }, [
-      applyOverrides(el('h1', {}, activeView.title || brandName), `view.${activeView.id}::title`, `View Title · ${activeView.title || brandName}`, { part: 'view-title' }),
+      el('div', { class: 'dsl-view-header-left' }, [
+        applyOverrides(el('h1', {}, activeView.title || brandName), `view.${activeView.id}::title`, `View Title · ${activeView.title || brandName}`, { part: 'view-title' }),
+      ]),
+      headerButtons.length > 0 && el('div', { class: 'dsl-view-header-actions' }, headerButtons),
     ]), `view.${activeView.id}::header`, `View Header · ${activeView.title || brandName}`) : null;
     const contentEl = activeView
-      ? (renderNode(activeView.root) || el('div', { class: 'dsl-empty' }, isEn ? 'No available actions for this identity.' : '当前身份暂无可执行内容。'))
+      ? (renderNode(cleanedRoot) || el('div', { class: 'dsl-empty' }, isEn ? 'No available actions for this identity.' : '当前身份暂无可执行内容。'))
       : el('div', { class: 'dsl-empty' }, isEn ? 'No visible views.' : '暂无可见页面。');
 
     if (presentation.navigation === 'sidebar' && views.length > 1) {
+      const markChar = String(brandName || 'A').trim().slice(0, 1).toUpperCase();
       const sidebar = applyOverrides(el('aside', { class: 'dsl-sidebar' }, [
-        applyOverrides(el('div', { class: 'dsl-sidebar-title' }, brandName), 'app::brand', `App Brand · ${brandName}`, { part: 'brand' }),
+        applyOverrides(el('div', { class: 'dsl-sidebar-brand' }, [
+          el('span', { class: 'dsl-brand-mark', 'aria-hidden': 'true' }, markChar),
+          el('div', {}, [
+            el('div', { class: 'dsl-sidebar-title' }, brandName),
+            el('div', { class: 'dsl-sidebar-sub' }, isEn ? 'Native DSL App' : '原生 DSL 应用'),
+          ]),
+        ]), 'app::brand', `App Brand · ${brandName}`, { part: 'brand' }),
+        el('div', { class: 'dsl-nav-section' }, isEn ? 'Modules' : '功能模块'),
         ...views.map((v) => applyOverrides(el('button', {
           type: 'button',
           class: `dsl-nav-btn${v.id === activeView?.id ? ' active' : ''}`,
           onClick: () => { ui.viewId = v.id; render(); },
-        }, v.title || v.id), `app::nav.${v.id}`, `Nav · ${v.title || v.id}`, { part: `nav.${v.id}` })),
+        }, [el('span', { class: 'dsl-nav-dot', 'aria-hidden': 'true' }), el('span', {}, v.title || v.id)]), `app::nav.${v.id}`, `Nav · ${v.title || v.id}`, { part: `nav.${v.id}` })),
       ]), 'app::sidebar', isEn ? 'Sidebar Navigation' : '左侧导航栏', { part: 'sidebar' });
 
       appWrap.appendChild(el('div', { class: 'dsl-shell-sidebar' }, [

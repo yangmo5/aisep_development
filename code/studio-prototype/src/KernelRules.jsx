@@ -13,6 +13,7 @@ import {
 } from './kernel-rules.mjs'
 import { compareFiles, jsonSourceRange, pageBinding, pageObservation, useRuleSource } from './kernel-rules-sources.mjs'
 import { findingText, measurementText } from './ProductDesign.jsx'
+import { KernelTuple8View } from './KernelTuple8View.jsx'
 import './kernel-rules.css'
 
 const contractFile = 'contract.json'
@@ -30,7 +31,7 @@ function RuleWorkspace({ model, t, projectId, focus = {}, navigate, view }) {
   const changes = view === 'changes'
   const revisions = revisionChoices(model.kernel, model.turns, changes)
   const revision = revisionFor(revisions, focus.requestId)
-  const title = changes ? t('变更对照', 'Compare changes') : t('可执行契约', 'Executable contract')
+  const title = changes ? t('变更对照', 'Compare changes') : t('8 元组形式化 DSL 规约', '8-Tuple Formal DSL')
   const turn = revision?.turn ?? model.turns?.find((item) => item.requestId === revision?.requestId)
   const context = { t, projectId, focus, navigate, revision, turn, kernel: model.kernel, model,
     stamp: model.kernel?.session, ready: !model.loading }
@@ -71,7 +72,8 @@ function DslWorkspace({ context }) {
   const { spec } = revision
   const contract = spec.contract
   const entry = pickRule(contract, focus)
-  const preferred = focus.file === contractFile ? 'source' : kindMode(entry?.kind)
+  const hasExplicitFocus = Boolean(focus.file || focus.kind || focus.id || focus.path)
+  const preferred = !hasExplicitFocus ? 'tuple8' : focus.file === contractFile ? 'source' : kindMode(entry?.kind)
   const [mode, setMode] = useState(preferred)
   useEffect(() => { setMode(preferred) }, [preferred, focus.kind, focus.id, focus.file, focus.path])
   function open(rule, path = rule.path, file) {
@@ -79,9 +81,11 @@ function DslWorkspace({ context }) {
     navigate('dsl', ruleFocus(revision, rule, path, file))
   }
   const modes = [
-    ['flow', GitBranch, t('条件与结果', 'Flow')], ['data', Database, t('数据关系', 'Data')],
+    ['tuple8', BracketsCurly, t('8 元组总览', '8-Tuple Overview')],
+    ['flow', GitBranch, t('条件与结果', 'Flow')],
+    ['data', Database, t('数据关系', 'Data')],
     ['access', ShieldCheck, t('权限矩阵', 'Permissions')],
-    ['presentation', Layout, t('界面 DSL (P) & 样式记忆', 'Presentation (P) & Styles')],
+    ['presentation', Layout, t('界面 DSL (P) & 样式记忆', 'Presentation (P)')],
     ['source', Code, t('契约源码', 'Source')],
   ]
   const operations = ['commands', 'queries', 'invariants'].flatMap((kind) => rulesOf(contract, kind))
@@ -96,9 +100,13 @@ function DslWorkspace({ context }) {
             <Icon aria-hidden="true" />{name}
           </button>
         ))}
+        <button type="button" className="kr-link" style={{ marginLeft: 'auto' }} onClick={() => navigate('changes', { requestId: revision.requestId })}>
+          <GitDiff aria-hidden="true" />{t('变更对照', 'Diff')}
+        </button>
       </div>
       {entry?.pathMissing && <p className="kr-note">{t('该路径在所选快照中已变化。', 'The path has changed in this snapshot.')}</p>}
       {!entry && (focus.kind || focus.id) && <p role="status" className="kr-note">{t('所选规则在这个版本中不存在。', 'The selected rule is missing from this version.')}</p>}
+      {mode === 'tuple8' && <KernelTuple8View context={context} />}
       {mode === 'flow' && (
         <>
           <div className="kr-tools">

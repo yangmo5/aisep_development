@@ -203,7 +203,7 @@ export function KernelWorkspace({
       const prior = target === 'origin' && returnFocus.current.get(view)
       if (prior?.isConnected) prior.focus()
       if (!prior || document.activeElement !== prior) {
-        const panel = activeGroup === 'understanding' ? `view-${view}` : `panel-${view}`
+        const panel = activeGroup === 'dsl' ? `view-${view}` : `panel-${view}`
         document.getElementById(`${panelId}-${panel}`)?.focus()
       }
     }
@@ -500,7 +500,7 @@ export function KernelWorkspace({
     }
   }, [reference, referenceStale, kernel, actor, en])
   function choose(next) {
-    if (next === 'collaboration' && activeGroup === 'understanding') {
+    if (next === 'collaboration' && activeGroup === 'dsl') {
       setNavigation((state) => openWorkspaceView(state, next, { requestId: focus.requestId || undefined }))
       return
     }
@@ -517,8 +517,8 @@ export function KernelWorkspace({
     if (open) setLocating({ focus: target, role })
     if (!developer && next === 'prototype') return
     if (next !== view) {
-      if (activeGroup === 'understanding') returnFocus.current.set(view, document.activeElement)
-      if (groupForView(next) === 'understanding' && next !== 'understanding') nextFocus.current = 'back'
+      if (activeGroup === 'dsl') returnFocus.current.set(view, document.activeElement)
+      if (groupForView(next) === 'dsl' && next !== 'dsl') nextFocus.current = 'back'
       else if (!open) nextFocus.current = 'panel'
     }
     if (next === 'knowledge' && selected?.requestId && selected.requestId === navigation.focuses.knowledge?.requestId) {
@@ -767,10 +767,10 @@ export function KernelWorkspace({
                   {hasDetails ? group.views.map((name) => (
                     <div key={name} className="kw-view" id={`${panelId}-view-${name}`}
                       hidden={view !== name} tabIndex={0}>
-                      {name !== 'understanding' && navigation.opened.includes(name) && <WorkspaceRuleReturn
+                      {name !== 'dsl' && navigation.opened.includes(name) && <WorkspaceRuleReturn
                         t={t} target={navigation.trail.at(-1)?.view} back={backToRuleView}
                         backButton={view === name ? backButton : undefined}
-                        openKnowledge={name === 'dsl' && dslFocus?.kind && dslFocus.id &&
+                        openKnowledge={name === 'understanding' && dslFocus?.kind && dslFocus.id &&
                           turns.some(({ requestId }) => requestId === dslFocus.requestId)
                           ? () => navigate('knowledge', { ...dslFocus, file: undefined }) : undefined} />}
                       {renderView(name)}

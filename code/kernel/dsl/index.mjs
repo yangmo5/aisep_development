@@ -20,6 +20,8 @@ export {
 } from './stability-guard.mjs';
 
 export {
+  MODULAR_DELTA_PROMPT,
+  summarizePreviousContract,
   compileContractDelta,
   normalizeSubsystems,
   mergeDeltaLabels,

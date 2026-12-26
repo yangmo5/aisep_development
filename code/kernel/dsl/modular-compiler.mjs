@@ -206,6 +206,71 @@ export function normalizeSubsystems(rawSubsystems, entities = []) {
   return out;
 }
 
+export const MODULAR_DELTA_PROMPT = `你是 AISEP 模块化 8 元组增量编译器起稿器。当前已有工作版契约（见 previousSummary），请**仅输出本次新增或变更的增量补丁 JSON**。
+严禁输出顶层 "contract" 字段，严禁重复抄写未改动的旧实体、旧命令、旧查询、旧不变量和旧场景（宿主编译器会自动冻结并无损保留它们）。
+
+严格返回以下 JSON 结构：
+{
+  "contractDelta": {
+    "subsystems": [{"id": "<ascii_id>", "label": "<子系统中文名>", "entities": ["<entityId>"]}],
+    "addRoles": ["<new_role>"],
+    "addSources": [{"id": "s_new_1", "text": "<逐字摘自 text 或回答的原话>"}],
+    "addEntities": [
+      {"id": "<new_entity>", "fields": [{"id": "<f>", "type": "text|integer|boolean|enum|actor|time|ref(<entity>)", "required": true|false, "min"?: 0, "values"?: [...], "default"?: ...}]}
+    ],
+    "extendEntities": [
+      {"id": "<existing_entity>", "addFields": [{"id": "<f>", "type": "...", "required": false}]}
+    ],
+    "addCommands": [
+      {"id": "<cmd>", "sources": ["s_new_1"], "roles": ["<r>"], "target"?: {"entity": "<e>", "by": "id"}, "input": [...], "guard": <expr>, "effects": [{"op": "insert|update|delete", "entity": "<e>", "set": {...}}], "modifies": ["<e>.<f>"], "ensures": [<expr>]}
+    ],
+    "replaceCommands": [ /* 仅当已有命令需要改动输入/守卫/写入时才放这里，完整写出该命令 */ ],
+    "addQueries": [
+      {"id": "<q>", "sources": ["s_new_1"], "roles": ["<r>"], "entity": "<e>", "where": <expr>, "fields": ["_id", ...]}
+    ],
+    "replaceQueries": [],
+    "addInvariants": [
+      {"id": "<inv>", "sources": ["s_new_1"], "check": <expr>}
+    ],
+    "addScenarios": [
+      {"id": "<sc_id>", "sources": ["s_new_1"], "steps": [{"actor": {"id": "a1", "roles": ["<r>"]}, "command"|"query": "<id>", "input": {...}, "expect": {"status": "ok", "id": 1} | {"status": "ok", "rows": [...]} | {"status": "denied", "code": "GUARD|ROLE|TARGET|INVARIANT", "ruleId": "<id>"} | {"status": "invalid", "code": "TYPE", "ruleId": "<id>"}}]}
+    ]
+  },
+  "labels": {
+    "roles": {}, "entities": {}, "fields": {}, "commands": {}, "queries": {}, "values": {}
+  },
+  "design": { "title": "<新平台名称>", "summary": "<一句话概述>" }
+}
+
+RDL-K 表达式语法速查（前缀数组）：
+- 值引用：["input","f"]、["row","f"]、["actor","id"]、["actor","attr","k"]、["hasRole","r"]、["now"]
+- 运算与聚合：and / or / not / eq / ne / gt / gte / lt / lte / add / sub / mul / len / in / exists / count / sum
+- 集合聚合写法：["exists","entity",<cond>]、["sum","entity","field",<cond>]、["count","entity",<cond>]（集合内用 ["row","f"] 访问被遍历行，外层用 ["input","f"] 或 ["row","f",1]）
+- 重要约束：
+  1. extendEntities 新增字段必须 required:false 或提供 default，确保旧数据零损迁移；
+  2. 非 target 的 ref(entity) 字段，运行时已在进入 guard 前统一校验存在性并返回 {"status":"invalid","code":"TYPE","ruleId":"<cmd>"}；
+  3. addScenarios 保持精炼（2 至 3 组关键场景即可，覆盖新模块主流程、跨模块限额/拒绝和旧记录兼容）；
+  4. 所有新增项的 sources 引用必须已在旧来源或 addSources 中声明，addSources.text 须逐字取自 text 与回答。
+只输出严格紧凑 JSON，不输出代码块围栏或解释。`;
+
+export function summarizePreviousContract(previous) {
+  const c = previous?.contract;
+  if (!c) return null;
+  return {
+    version: c.version,
+    roles: c.roles,
+    entities: c.entities,
+    commands: (c.commands || []).map(({ id, roles, target, input, modifies, sources }) => ({
+      id, roles, ...(target && { target }), input, modifies, sources,
+    })),
+    queries: (c.queries || []).map(({ id, roles, entity, input, fields, sources }) => ({
+      id, roles, entity, ...(input?.length && { input }), fields, sources,
+    })),
+    invariants: (c.invariants || []).map(({ id, sources }) => ({ id, sources })),
+    sources: c.sources,
+  };
+}
+
 export function mergeDeltaLabels(previousLabels = {}, deltaLabels = {}) {
   if (!isObj(deltaLabels)) return previousLabels;
   const merged = structuredClone(isObj(previousLabels) ? previousLabels : {});

@@ -23,7 +23,7 @@ import { applyScopedStyles, retainScopedStyles, styleContext, uiCapabilityGuidan
 import { checkUiFollowUp } from './route-follow-up.mjs';
 import { generationPlan, turnExecution } from './route-plan.mjs';
 import { generateNativePresentation } from './presentation-gen.mjs';
-import { buildImpactGraph, compileContractDelta, mergeDeltaLabels } from '../dsl/index.mjs';
+import { buildImpactGraph, compileContractDelta, mergeDeltaLabels, MODULAR_DELTA_PROMPT, summarizePreviousContract } from '../dsl/index.mjs';
 export { generateNativePresentation } from './presentation-gen.mjs';
 
 const nonempty = s => typeof s === 'string' && s.trim().length > 0;
@@ -1001,17 +1001,36 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
       : continueDraft;
   const clarificationAnswered = Boolean(product || decisions.length || resume);
   const effectiveFullPrompt = clarificationAnswered ? buildFullPrompt({ includeClarification: false }) : fullPrompt;
-  const modularDeltaHint = (previous?.contract && !thin && !revisePatch && !compact)
-    ? '\n【模块化增量起稿（强烈推荐，大幅加速并防截断）】当本轮是在已有工作版上新增实体、角色、上层模块或扩展已有实体字段时，无需重吐整份旧契约！直接返回 {"contractDelta":{"subsystems":[{"id":"...","label":"...","entities":["..."]}],"addRoles":[...],"addEntities":[...],"extendEntities":[{"id":"已有实体id","addFields":[...可空或带默认值字段...]}],"addCommands":[...],"replaceCommands":[...仅改动逻辑的命令...],"addQueries":[...],"replaceQueries":[...],"addInvariants":[...],"addScenarios":[...聚焦新增与跨模块场景...],"addSources":[{"id":"s_new","text":"原话"}]},"labels":{...仅新增译名...},"design":{...}}。未列出的旧实体、旧命令、旧查询、旧不变量和旧自测将由编译器自动冻结保留并零损合并；同时注意对非 target 的 ref(entity) 字段，运行时已在进入 guard 前统一校验存在性并返回 invalid/TYPE。'
-    : '';
-  const drafting = (revisePatch ? localTurnGuidance + revokeGuidance : effectiveFullPrompt + modularDeltaHint) +
-    (ready ? '\n已完成首轮业务梳理。依据完整 text 交可运行的业务稿及同级 labels、design，保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : answered+citation) + guidanceRules + planNote + continuation;
+  const useModularDeltaPrompt = Boolean(
+    previous?.contract
+    && !thin
+    && !revisePatch
+    && !compact
+    && !first
+    && !revokeDefault?.id
+    && (previous.contract.entities?.length ?? 0) >= 2,
+  );
+  const draftData = useModularDeltaPrompt
+    ? {
+        text,
+        ...(data.attachments && { attachments: data.attachments }),
+        ...(data.decisions && { decisions: data.decisions }),
+        ...(data.answer && { answer: data.answer }),
+        ...(data.selection && { selection: data.selection }),
+        ...(data.impactScope && { impactScope: data.impactScope }),
+        previousSummary: summarizePreviousContract(previous),
+      }
+    : data;
+  const drafting = useModularDeltaPrompt
+    ? MODULAR_DELTA_PROMPT + answered + planNote
+    : (revisePatch ? localTurnGuidance + revokeGuidance : effectiveFullPrompt) +
+      (ready ? '\n已完成首轮业务梳理。依据完整 text 交可运行的业务稿及同级 labels、design，保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : answered+citation) + guidanceRules + planNote + continuation;
   const draftLane = revisePatch ? 'lane-3-local-rule' : 'lane-4-structural';
   const draftHandle = ledger?.begin({
     lane: draftLane,
     agent: 'contract-author',
     kind: 'draft',
-    summary: revisePatch ? 'Drafting local rule patch.' : 'Drafting full executable contract.',
+    summary: revisePatch ? 'Drafting local rule patch.' : useModularDeltaPrompt ? 'Drafting modular contractDelta patch.' : 'Drafting full executable contract.',
   });
   const draftOpts = {
     ...(boostEffort && { effort: boostEffort }),
@@ -1020,7 +1039,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   const contractMaxRetries = boost ? Math.max(1, Math.min(3, Number(maxSelfHealRounds) || 2)) : 1;
   let checkedResult;
   try {
-    checkedResult = await checked({ ask, stage:'contract', prompt:drafting, data, dir, first, parse:parseUnique, check, trackCall, maxRetries: contractMaxRetries, extraOptions: Object.keys(draftOpts).length ? draftOpts : undefined });
+    checkedResult = await checked({ ask, stage:'contract', prompt:drafting, data: draftData, dir, first, parse:parseUnique, check, trackCall, maxRetries: contractMaxRetries, extraOptions: Object.keys(draftOpts).length ? draftOpts : undefined });
   } catch (error) {
     // Auto-escalation safety valve: when lane-3-local-rule fails RULE_EDIT_INVALID after retry,
     // escalate in-flight to lane-4-structural with full authoring context instead of failing 409.

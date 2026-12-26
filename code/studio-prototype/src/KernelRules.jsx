@@ -159,8 +159,38 @@ function PresentationDslView({ context }) {
 
   const overrides = Array.isArray(pres.overrides) ? pres.overrides : []
   const views = Array.isArray(pres.views) ? pres.views : []
+  function renderNode(node, depth = 0) {
+    if (!node || typeof node !== 'object') return null
+    const children = Array.isArray(node.children) ? node.children : []
+    return (
+      <li key={node.id || `${node.type}-${depth}`}>
+        <code>{node.type || node.kind}</code>
+        {' · '}
+        <strong>{node.label || node.title || node.id}</strong>
+        {node.id && <code style={{ marginLeft: 5, opacity: 0.72 }}>#{node.id}</code>}
+        {node.query && <span style={{ marginLeft: 6, color: '#2563eb' }}>query:{node.query}</span>}
+        {node.command && <span style={{ marginLeft: 6, color: '#059669' }}>cmd:{node.command}</span>}
+        {children.length > 0 && (
+          <ul style={{ margin: '4px 0 0', paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 3 }}>
+            {children.map((child, idx) => renderNode(child, depth + idx + 1))}
+          </ul>
+        )}
+      </li>
+    )
+  }
   return (
     <div className="kr-stack" data-testid="dsl-presentation-view">
+      {pres.theme && (
+        <section className="kr-section">
+          <h3>{t('视觉主题配置 (Theme)', 'Visual Theme')}</h3>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 12.5, marginTop: 6 }}>
+            <span className="kl-pill" data-tone="accent">preset: {pres.theme.preset || 'default'}</span>
+            {pres.theme.accent && <span className="kl-pill">accent: {pres.theme.accent}</span>}
+            {pres.theme.density && <span className="kl-pill">density: {pres.theme.density}</span>}
+            {pres.theme.radius && <span className="kl-pill">radius: {pres.theme.radius}</span>}
+          </div>
+        </section>
+      )}
       {receipt && (
         <section className="kr-section">
           <h3><ShieldCheck size={15} aria-hidden="true" /> {t('冻结范围与稳定性回执', 'Frozen-Scope Stability Receipt')}</h3>
@@ -205,7 +235,7 @@ function PresentationDslView({ context }) {
                 <div style={{ fontSize: 12.5 }}>
                   <code>{ov.target}</code>
                   <div style={{ color: '#475569', marginTop: 3 }}>
-                    <code>{JSON.stringify(ov.style || ov.patch || ov)}</code>
+                    <code>{JSON.stringify(ov.props || ov.style || ov.patch || ov)}</code>
                   </div>
                 </div>
                 <button
@@ -229,20 +259,16 @@ function PresentationDslView({ context }) {
             <details key={v.id} open style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 12px', background: '#fff' }}>
               <summary style={{ fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
                 {v.title || v.id} <code style={{ fontWeight: 400, marginLeft: 6 }}>{v.id}</code>
+                {Array.isArray(v.roles) && v.roles.length > 0 && (
+                  <span style={{ fontWeight: 400, fontSize: 11.5, color: '#64748b', marginLeft: 8 }}>
+                    [{v.roles.join(', ')}]
+                  </span>
+                )}
               </summary>
               <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                {(v.sections || []).map((sec) => (
+                {v.root ? renderNode(v.root, 0) : (v.sections || []).map((sec) => (
                   <li key={sec.id}>
-                    <strong>{sec.title || sec.id}</strong> <code>({sec.layout || 'stack'})</code>
-                    {Array.isArray(sec.blocks) && sec.blocks.length > 0 && (
-                      <ul style={{ margin: '4px 0 0', paddingLeft: 16 }}>
-                        {sec.blocks.map((blk) => (
-                          <li key={blk.id}>
-                            <code>{blk.kind}</code> · <span>{blk.title || blk.label || blk.id}</span> <code>#{blk.id}</code>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                    <strong>{sec.title || sec.id}</strong>
                   </li>
                 ))}
               </ul>

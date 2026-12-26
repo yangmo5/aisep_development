@@ -885,7 +885,6 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     if (modelClient === null) fail('MODEL_NOT_CONFIGURED');
     const policy = loadRuntimePolicy();
     const rawAttachments = Array.isArray(body.attachments) ? body.attachments.slice(0, policy.attachments.maxPerTurn) : [];
-    const loadedAttachments = loadTurnAttachments(projectDir, rawAttachments);
     const current = working();
     const previous = draft?.spec ?? current;
     const baseKey=previewBasis(current), startedFrom=draft;
@@ -911,9 +910,19 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
     // A stopped attempt leaves the existing card open. A successful draft
     // clears decisions and a replacement card gets its own id and hash.
     const last = state.decisions && state.turns.findLast(t=>t.result.intake || t.result.clarification);
+    const inheritedAttachmentRefs = rawAttachments.length
+      ? rawAttachments
+      : (body.answers || intent.startsWith('confirm-'))
+        ? (Array.isArray(last?.attachments) && last.attachments.length
+          ? last.attachments
+          : state.turns.findLast(t => Array.isArray(t.attachments) && t.attachments.length)?.attachments ?? [])
+        : approvedPlanId && Array.isArray(state.pendingPlan?.attachments) && state.pendingPlan.attachments.length
+          ? state.pendingPlan.attachments
+          : [];
+    const loadedAttachments = loadTurnAttachments(projectDir, inheritedAttachmentRefs);
     const turn = {
       requestId, intent, createdAt: new Date().toISOString(), text: rawText,
-      ...(loadedAttachments.records.length && { attachments: loadedAttachments.records }),
+      ...(rawAttachments.length && loadedAttachments.records.length && { attachments: loadedAttachments.records }),
       result: {},
     };
     let resume, text = turn.text, reference = body.reference, pendingRead, selectedSubject;
@@ -1073,8 +1082,10 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         return turn;
       }
       // A pending card or interrupted page keeps the protocol that produced it.
+      // Once the user has explicitly approved a Plan proposal, skip redundant cold-start designReview
+      // so we never ask surprise clarification questions AFTER Plan approval.
       const reviewedDraft = resume ? last.result.productDraft : cached?.productDraft;
-      const useDesignReview = designReview && !current && !selection && (Boolean(reviewedDraft) || (!resume && !cached));
+      const useDesignReview = designReview && !current && !selection && !approvedPlan && (Boolean(reviewedDraft) || (!resume && !cached));
       if (cached) {
         stage('resumeView');
         turn.result.resumedView = true;
@@ -1155,12 +1166,11 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         ? body.selectedTarget
         : null;
       const useNativePresentation = Boolean(!previous || previous.presentation || selectedTarget);
-      const effectiveTurnText = loadedAttachments.documentBlocks.length
-        ? `${text}\n\n${loadedAttachments.documentBlocks.join('\n\n')}`
-        : text;
-      const generated = cached || await generateTurn({ ask, text: effectiveTurnText, reviewReady, reviewContext:trialReviewContext,
+      const attachmentBlocks = loadedAttachments.documentBlocks.length ? loadedAttachments.documentBlocks : undefined;
+      const generated = cached || await generateTurn({ ask, text, ...(attachmentBlocks && { attachmentsContext: attachmentBlocks }), reviewReady, reviewContext:trialReviewContext,
         enablePlanGate: policy.routing.enablePlanGate !== false,
         teamworkMinModules: policy.routing.teamworkMinModules || 2,
+        maxSelfHealRounds: policy.routing.maxSelfHealRounds ?? 2,
         native: useNativePresentation,
         ...(selectedTarget && { selectedTarget }),
         historyScope,
@@ -1227,6 +1237,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           planId,
           requestId,
           text,
+          ...(loadedAttachments.records.length && { attachments: loadedAttachments.records }),
           ...(turn.reference && { reference: turn.reference }),
           ...(pendingRead && { read: pendingRead }),
           createdAt: turn.createdAt,
@@ -1450,6 +1461,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       requestId,
       intent: 'requirements',
       text: plan.text,
+      ...(Array.isArray(plan.attachments) && plan.attachments.length && { attachments: plan.attachments }),
       ...(plan.reference && { reference: plan.reference }),
       ...(plan.read && { _pendingPlanRead: plan.read }),
       approvedPlan,

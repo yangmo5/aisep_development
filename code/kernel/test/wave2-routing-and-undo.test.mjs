@@ -134,7 +134,8 @@ test('generateCandidate: picked-element pure style edit takes 0 rule-authoring c
     assert.equal(out.presentationOnly, true);
     assert.equal(out.directStyleApply, true);
     assert.equal(out.strategyDecision.topology, 'direct');
-    assert.ok(Array.isArray(out.ledger) && out.ledger.some((e) => e.lane === 'lane-1-presentation'));
+    const entries = Array.isArray(out.ledger) ? out.ledger : out.ledger?.snapshot?.() || [];
+    assert.ok(entries.some((e) => e.lane === 'lane-1-presentation'));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

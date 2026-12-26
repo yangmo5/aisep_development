@@ -264,12 +264,26 @@ async function receive(ask, stage, prompt, data, retry, trackCall, extraOptions)
   }
 }
 
-async function checked({ ask, stage, prompt, retryPrompt = prompt, dir, data, first, parse = JSON.parse, check, trackCall, extraOptions, attemptOffset = 0, invalidCode = `${stage.toUpperCase()}_INVALID` }) {
+async function checked({ ask, stage, prompt, retryPrompt = prompt, dir, data, first, parse = JSON.parse, check, trackCall, extraOptions, attemptOffset = 0, maxRetries = 1, invalidCode = `${stage.toUpperCase()}_INVALID` }) {
   let previousOutput, failure;
-  for (let retry = 0; retry <= 1; retry++) {
+  for (let retry = 0; retry <= maxRetries; retry++) {
     let response = first;
     if (retry || first === undefined) {
-      try { response = await receive(ask, stage, retry ? retryPrompt : prompt, retry ? { ...data, previousOutput, failure } : data, retry, trackCall, extraOptions); }
+      const wasTruncated = failure?.code === 'OUTPUT_TRUNCATED';
+      const retryData = retry
+        ? {
+            ...data,
+            ...(wasTruncated ? {} : { previousOutput }),
+            failure,
+          }
+        : data;
+      const retryOpts = wasTruncated
+        ? { ...(extraOptions ?? {}), effort: 'low' }
+        : extraOptions;
+      const retryInstruction = wasTruncated
+        ? `${retryPrompt}\n【紧凑输出要求】请直接输出单行紧凑 JSON（无需换行缩进），保持最小必要测试场景（每实体 1-2 个关键场景），禁止冗长描述，确保一次性完整输出 contract（含 entities/commands/queries/invariants/gaps/sources/scenarios）、labels 与 design。`
+        : (retry ? retryPrompt : prompt);
+      try { response = await receive(ask, stage, retryInstruction, retryData, retry, trackCall, retryOpts); }
       catch (error) {
         // The first candidate already failed even if a revision could not be obtained.
         if (retry) error.failedStage = stage;
@@ -284,12 +298,12 @@ async function checked({ ask, stage, prompt, retryPrompt = prompt, dir, data, fi
     } catch (e) {
       if (e.syscall) throw e;
       failure = e.diagnostic ?? (e.code === 'OUTPUT_TRUNCATED'
-        ? { code: 'OUTPUT_TRUNCATED', reason: '上一次输出因长度限制被截断，请减少思考并直接输出完整精简的结果。' }
+        ? { code: 'OUTPUT_TRUNCATED', reason: '上一次输出因长度限制被截断，请减少思考并直接输出完整精简的紧凑 JSON 结果（务必包含完整的 queries 和 scenarios）。' }
         : (stage === 'ui' && e.code === 'UI_RECORD_PROJECTION' ? {code:e.code} : String(e)));
       previousOutput = raw;
       save(dir, `${stage}-failure-${attempts}.json`, { failure, previousOutput });
       // Redrawing the same contract cannot supply a missing query projection.
-      if (retry || (stage === 'ui' && failure?.code === 'UI_RECORD_PROJECTION')) throw problem(invalidCode, { attempts, failure });
+      if (retry >= maxRetries || (stage === 'ui' && failure?.code === 'UI_RECORD_PROJECTION')) throw problem(invalidCode, { attempts, failure });
     }
   }
 }
@@ -524,7 +538,7 @@ function mergeAiDefaults(previousDefaults, authoredDefaults, revokeDefault) {
   return [...byId.values()];
 }
 
-export async function generateCandidate({ ask, text: rawText, intake = false, designReview = false, reviewContext, reviewReady, conversation = false, previous, selection, selectedTarget = null, answer, resume, answers, confirmProceed = false, dir, now, sources = [], authoring = 'rdl', orchestration, revokeDefault, onLedgerEvent, ledger: externalLedger, thinkingMode: rawThinkingMode, approvedPlan, historyScope, priorFailure, enablePlanGate = false, teamworkMinModules = 2 }) {
+export async function generateCandidate({ ask, text: rawText, attachmentsContext, intake = false, designReview = false, reviewContext, reviewReady, conversation = false, previous, selection, selectedTarget = null, answer, resume, answers, confirmProceed = false, dir, now, sources = [], authoring = 'rdl', orchestration, revokeDefault, onLedgerEvent, ledger: externalLedger, thinkingMode: rawThinkingMode, approvedPlan, historyScope, priorFailure, enablePlanGate = false, teamworkMinModules = 2, maxSelfHealRounds = 2 }) {
   const explicitThinkingMode = normalizeThinkingMode(rawThinkingMode);
   const planNote = approvedPlanGuidance(approvedPlan);
   if (!['rdl','thin'].includes(authoring)) throw problem('AUTHORING_UNKNOWN');
@@ -537,7 +551,9 @@ export async function generateCandidate({ ask, text: rawText, intake = false, de
   const effectiveGrillMe = explicitThinkingMode === 'grill-me' || (explicitThinkingMode === 'standard' && strategyDecision.triggerGrillMe);
   const effectivePlanGate = explicitThinkingMode === 'plan' || (explicitThinkingMode === 'standard' && strategyDecision.triggerPlanGate);
   const boost = explicitThinkingMode === 'boost' || (explicitThinkingMode === 'standard' && strategyDecision.triggerBoost);
-  const boostEffort = boost ? 'high' : undefined;
+  // Keep initial drafting lean so thinking tokens never starve complex multi-entity JSON output;
+  // reserve extra self-heal retries via checked(maxRetries) instead of burning 25k reasoning tokens blind.
+  const boostEffort = boost ? 'low' : undefined;
   const ledger = externalLedger ?? ((orchestration || onLedgerEvent) ? createCoordLedger({ onEvent: onLedgerEvent ?? orchestration?.onLedgerEvent }) : undefined);
   const strategyMeta = {
     shape: strategyDecision.shape,
@@ -565,7 +581,7 @@ export async function generateCandidate({ ask, text: rawText, intake = false, de
       directStyleApply: true,
       route: { view: true },
       strategyDecision,
-      ...(ledger && { ledger: ledger.snapshot() }),
+      ...(ledger && { ledger }),
     };
   }
   const thin = authoring === 'thin';
@@ -620,7 +636,7 @@ export async function generateCandidate({ ask, text: rawText, intake = false, de
   } else if (previous && historyScope && typeof historyScope === 'object') {
     context.historyScope = { workingVersion: 'available', existingRecords: 'unknown', ...historyScope };
   }
-  const data = { text, ...context, ...(selection && { selection }), ...(revokeDefault?.id && { revokeDefault }) };
+  const data = { text, ...(Array.isArray(attachmentsContext) && attachmentsContext.length && { attachments: attachmentsContext }), ...context, ...(selection && { selection }), ...(revokeDefault?.id && { revokeDefault }) };
   // Compute Static Impact Graph shield metadata for business evolutions so unaffected modules are explicitly frozen.
   if (previous?.contract && !strategyDecision.signals.isQuestionLike && !strategyDecision.signals.isStyleLike) {
     try {
@@ -712,7 +728,7 @@ export async function generateCandidate({ ask, text: rawText, intake = false, de
   // Autonomous plan gate (or explicit legacy plan mode): runs AFTER clarification is settled.
   if (effectivePlanGate && !approvedPlan && !isProceedConfirmation(text, { resume, answers, confirmProceed })) {
     const proposed = await generatePlanProposal({
-      ask, text, previous, selection, dir, reviewContext, onLedgerEvent, ledger, strategyDecision,
+      ask, text, attachmentsContext, previous, selection, dir, reviewContext, onLedgerEvent, ledger, strategyDecision,
     });
     return { ...proposed, strategyDecision };
   }
@@ -972,9 +988,10 @@ export async function generateCandidate({ ask, text: rawText, intake = false, de
     ...(boostEffort && { effort: boostEffort }),
     ...(draftHandle && { onCallEnd: facts => draftHandle.addUsage?.(facts) }),
   };
+  const contractMaxRetries = boost ? Math.max(1, Math.min(3, Number(maxSelfHealRounds) || 2)) : 1;
   let checkedResult;
   try {
-    checkedResult = await checked({ ask, stage:'contract', prompt:drafting, data, dir, first, parse:parseUnique, check, trackCall, extraOptions: Object.keys(draftOpts).length ? draftOpts : undefined });
+    checkedResult = await checked({ ask, stage:'contract', prompt:drafting, data, dir, first, parse:parseUnique, check, trackCall, maxRetries: contractMaxRetries, extraOptions: Object.keys(draftOpts).length ? draftOpts : undefined });
   } catch (error) {
     // Auto-escalation safety valve: when lane-3-local-rule fails RULE_EDIT_INVALID after retry,
     // escalate in-flight to lane-4-structural with full authoring context instead of failing 409.
@@ -1117,7 +1134,7 @@ export async function generateCandidate({ ask, text: rawText, intake = false, de
 }
 
 // Lightweight plan proposal gate (zero SQLite/HTML mutation).
-export async function generatePlanProposal({ ask, text, previous, selection, dir, reviewContext, onLedgerEvent, ledger: externalLedger, usage, strategyDecision: providedStrategy, historyScope, priorFailure }) {
+export async function generatePlanProposal({ ask, text, attachmentsContext, previous, selection, dir, reviewContext, onLedgerEvent, ledger: externalLedger, usage, strategyDecision: providedStrategy, historyScope, priorFailure }) {
   const strategyDecision = providedStrategy ?? assessTurnStrategy({
     text, previous, selection, reviewContext, historyScope, priorFailure, enablePlanGate: true,
   });
@@ -1143,6 +1160,7 @@ export async function generatePlanProposal({ ask, text, previous, selection, dir
   }
   const data = {
     text,
+    ...(Array.isArray(attachmentsContext) && attachmentsContext.length && { attachments: attachmentsContext }),
     ...(previous && { previous: localRuleContext(previous) }),
     ...(selection && { selection }),
     ...(references.practices?.length && { practices: references.practices }),

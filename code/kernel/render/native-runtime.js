@@ -34,11 +34,13 @@
     tabByNode: new Map(),
     stepByNode: new Map(),
     selectedTreeRow: new Map(),
+    tableSearch: new Map(),
     formState: new Map(), // Preserve user input across re-renders & denials!
     overlay: null,
     banner: null,         // { tone, text }
     busy: false,
   };
+  let activeAutoRowActionsByEntity = new Map();
 
   function labelFor(group, id, fallback = id) {
     const v = labels?.[group]?.[id];
@@ -475,19 +477,44 @@
     return applyOverrides(el('div', { class: 'dsl-chart' }, [titleEl, canvasEl]), node.id, `Chart · ${node.title || node.id}`);
   }
 
+  function summarizeRow(row) {
+    if (!row || typeof row !== 'object') return '';
+    const vals = [];
+    for (const [k, v] of Object.entries(row)) {
+      if (k.startsWith('_') || v === null || v === undefined || v === '') continue;
+      vals.push(String(v));
+      if (vals.length >= 2) break;
+    }
+    return vals.length ? `#${row._id} · ${vals.join(' · ')}` : `#${row._id}`;
+  }
+
   function renderFormControl(node, cmdDef, row) {
     const formKey = `${node.id}:${row?._id ?? 'root'}`;
-    if (!ui.formState.has(formKey)) ui.formState.set(formKey, {});
+    const targetBy = cmdDef?.target?.by;
+    const hideTargetInput = Boolean(row && targetBy);
+    if (!ui.formState.has(formKey)) {
+      const seeded = {};
+      if (row && typeof row === 'object') {
+        for (const f of cmdDef?.input || []) {
+          if (f.id === targetBy) continue;
+          if (Object.prototype.hasOwnProperty.call(row, f.id) && row[f.id] !== null && row[f.id] !== undefined) {
+            seeded[f.id] = row[f.id];
+          }
+        }
+      }
+      ui.formState.set(formKey, seeded);
+    }
     const draft = ui.formState.get(formKey);
-    const defs = (node.fields && node.fields.length)
+    const rawDefs = (node.fields && node.fields.length)
       ? node.fields
-      : (cmdDef?.input || []).filter((f) => f.id !== cmdDef?.target?.by).map((f) => ({
+      : (cmdDef?.input || []).filter((f) => f.id !== targetBy).map((f) => ({
           name: f.id,
           label: labelFor('fields', `${cmdDef.id}.${f.id}`, f.id),
           widget: f.type === 'integer' ? 'number' : f.type === 'boolean' ? 'checkbox' : f.type === 'enum' ? 'select' : f.type === 'time' ? 'datetime-local' : 'text',
           required: Boolean(f.required),
           options: Array.isArray(f.values) ? f.values.map((v) => ({ value: v, label: labelFor('values', v, v) })) : undefined,
         }));
+    const defs = hideTargetInput ? rawDefs.filter((f) => f.name !== targetBy) : rawDefs;
 
     const formEl = el('form', {
       class: `dsl-form${node.layout === 'inline' ? ' layout-inline' : ''}`,
@@ -542,10 +569,17 @@
         );
         return el('div', { class: 'dsl-field' }, [labelEl, inputEl]);
       }),
-      el('div', {}, applyOverrides(
-        el('button', { type: 'submit', class: 'dsl-btn v-primary', disabled: ui.busy }, node.submitLabel || labelFor('commands', node.command, node.command)),
-        `${node.id}::submit`, `Submit · ${node.submitLabel || node.command}`, { command: node.command, part: 'submit' },
-      )),
+      el('div', { class: 'dsl-form-foot' }, [
+        Boolean(ui.overlay) && el('button', {
+          type: 'button',
+          class: 'dsl-btn v-ghost',
+          onClick: () => { ui.overlay = null; render(); },
+        }, isEn ? 'Cancel' : '取消'),
+        applyOverrides(
+          el('button', { type: 'submit', class: 'dsl-btn v-primary', disabled: ui.busy }, node.submitLabel || labelFor('commands', node.command, node.command)),
+          `${node.id}::submit`, `Submit · ${node.submitLabel || node.command}`, { command: node.command, part: 'submit' },
+        ),
+      ]),
     ]);
     return applyOverrides(formEl, node.id, `Form · ${node.command}`, { command: node.command, part: 'form' });
   }
@@ -780,11 +814,35 @@
     if (node.type === 'table') {
       if (!findCapQuery(node.query)) return null;
       const qDef = findContractQuery(node.query);
-      const rows = rowsFor(node.query, node.filter);
-      if (!rows.length) return applyOverrides(el('div', { class: 'dsl-empty' }, node.emptyText || (isEn ? 'No data yet' : '暂无数据')), node.id, `Table · ${node.query}`);
+      const allRows = rowsFor(node.query, node.filter);
+      const searchQ = (ui.tableSearch.get(node.id) || '').trim().toLowerCase();
       const cols = node.columns || [];
+      const rows = searchQ
+        ? allRows.filter((r) => cols.some((col) => String(r[col.field] ?? '').toLowerCase().includes(searchQ)))
+        : allRows;
       const rowActionsSpec = node.rowActions || [];
-      const hasAnyAction = rowActionsSpec.some((a) => !a.command || Boolean(findCapCommand(a.command)));
+      const autoRowForms = qDef?.entity ? (activeAutoRowActionsByEntity.get(qDef.entity) || []) : [];
+      const visibleAutoForms = autoRowForms.filter((entry) => {
+        const cap = findCapCommand(entry.formNode.command);
+        return Boolean(cap && cap.availability !== 'unavailable' && cap.available !== false);
+      });
+      const hasAnyAction = rowActionsSpec.some((a) => !a.command || Boolean(findCapCommand(a.command))) || visibleAutoForms.length > 0;
+
+      const toolbarEl = allRows.length > 0 ? el('div', { class: 'dsl-table-toolbar' }, [
+        el('input', {
+          type: 'search',
+          class: 'dsl-table-search',
+          value: ui.tableSearch.get(node.id) || '',
+          placeholder: isEn ? 'Filter rows…' : '筛选关键词…',
+          'aria-label': isEn ? 'Filter table' : '筛选表格',
+          onInput: (e) => { ui.tableSearch.set(node.id, e.target.value); render(); },
+        }),
+        el('span', { class: 'dsl-table-count' }, searchQ
+          ? (isEn ? `${rows.length} of ${allRows.length}` : `匹配 ${rows.length} / ${allRows.length} 条`)
+          : (isEn ? `${allRows.length} record(s)` : `共 ${allRows.length} 条`)),
+      ]) : null;
+
+      if (!allRows.length) return applyOverrides(el('div', { class: 'dsl-empty' }, node.emptyText || (isEn ? 'No data yet' : '暂无数据')), node.id, `Table · ${node.query}`);
 
       const thead = applyOverrides(
         el('thead', {}, el('tr', {}, [
@@ -797,7 +855,7 @@
         `${node.id}::header`, `Table Header · ${node.id}`, { query: node.query, part: 'header' },
       );
 
-      const tbody = el('tbody', {}, rows.map((r) => {
+      const tbody = el('tbody', {}, rows.length ? rows.map((r) => {
         let rowTone = '';
         for (const rule of node.rowToneWhen || []) {
           if (evalOp(r[rule.field], rule.op || 'eq', rule.value)) rowTone = rule.tone || 'warning';
@@ -807,7 +865,30 @@
           trAttrs['data-aisep-entity'] = qDef.entity;
           trAttrs['data-aisep-id'] = r._id;
         }
-        const btns = hasAnyAction ? rowActionsSpec.map((a) => renderNode(a, r, qDef?.entity)).filter(Boolean) : [];
+        const explicitBtns = rowActionsSpec.map((a) => renderNode(a, r, qDef?.entity)).filter(Boolean);
+        const autoBtns = visibleAutoForms.map((entry) => {
+          const cap = findCapCommand(entry.formNode.command);
+          if (Array.isArray(cap?.ids) && !cap.ids.includes(r._id)) return null;
+          const btnLabel = entry.title || entry.formNode.submitLabel || labelFor('commands', entry.formNode.command, entry.formNode.command);
+          return applyOverrides(el('button', {
+            type: 'button',
+            class: 'dsl-row-action-btn',
+            disabled: ui.busy,
+            'data-aisep-command': entry.formNode.command,
+            onClick: () => {
+              ui.overlay = {
+                kind: 'drawer',
+                title: btnLabel,
+                subtitle: entry.subtitle || '',
+                node: entry.formNode,
+                row: r,
+                entityCtx: qDef?.entity || entityCtx,
+              };
+              render();
+            },
+          }, btnLabel), `${entry.formNode.id}::trigger`, `Action · ${btnLabel}`, { command: entry.formNode.command, part: 'action' });
+        }).filter(Boolean);
+        const btns = [...explicitBtns, ...autoBtns];
         return el('tr', trAttrs, [
           ...cols.map((col) => {
             const raw = r[col.field];
@@ -828,8 +909,8 @@
           }),
           hasAnyAction && el('td', {}, el('div', { class: 'dsl-row-actions' }, btns)),
         ]);
-      }));
-      return applyOverrides(el('div', { class: 'dsl-table-wrap' }, el('table', { class: 'dsl-table' }, [thead, tbody])), node.id, `Table · ${node.query}`);
+      }) : [el('tr', {}, el('td', { colspan: cols.length + (hasAnyAction ? 1 : 0), style: { textAlign: 'center', color: 'var(--muted)', padding: '20px' } }, isEn ? 'No matching rows.' : '无匹配记录'))]);
+      return applyOverrides(el('div', { class: 'dsl-table-container' }, [toolbarEl, el('div', { class: 'dsl-table-wrap' }, el('table', { class: 'dsl-table' }, [thead, tbody]))]), node.id, `Table · ${node.query}`);
     }
 
     if (node.type === 'drawer' || node.type === 'modal') {
@@ -911,25 +992,82 @@
   function renderOverlay() {
     if (!ui.overlay) return null;
     const ov = ui.overlay;
+    const contextText = ov.row ? summarizeRow(ov.row) : '';
     return el('div', {
       class: `dsl-overlay${ov.kind === 'modal' ? ' is-modal' : ''}`,
       onClick: (e) => { if (e.target === e.currentTarget) { ui.overlay = null; render(); } },
     }, el('div', { class: 'dsl-sheet' }, [
       el('div', { class: 'dsl-sheet-head' }, [
-        el('h3', {}, ov.title || ''),
-        el('button', { type: 'button', class: 'dsl-btn v-ghost', onClick: () => { ui.overlay = null; render(); } }, '✕'),
+        el('div', {}, [
+          el('h3', {}, ov.title || ''),
+          ov.subtitle && el('div', { class: 'dsl-card-sub' }, ov.subtitle),
+        ]),
+        el('button', { type: 'button', class: 'dsl-btn v-ghost sz-sm', onClick: () => { ui.overlay = null; render(); } }, '✕'),
+      ]),
+      contextText && el('div', { class: 'dsl-sheet-context' }, [
+        el('span', {}, isEn ? 'Selected record:' : '当前操作对象：'),
+        el('strong', {}, contextText),
       ]),
       renderNode(ov.node, ov.row || null, ov.entityCtx || null),
     ]));
   }
 
-  function hoistHeaderModals(rootNode) {
-    const hoisted = [];
+  function hoistViewLayout(rootNode) {
+    const hoistedModals = [];
+    const tableEntities = new Set();
+    const rowActionsByEntity = new Map();
+
+    // Pass 1: discover which entities have a table rendered on this view
+    function findTables(n) {
+      if (!n || typeof n !== 'object') return;
+      if (n.type === 'table' && n.query) {
+        const qDef = findContractQuery(n.query);
+        if (qDef?.entity) tableEntities.add(qDef.entity);
+      }
+      for (const k of ['children', 'headerActions', 'rowActions']) if (Array.isArray(n[k])) n[k].forEach(findTables);
+      for (const k of ['content', 'item']) if (n[k]) findTables(n[k]);
+      if (Array.isArray(n.items)) n.items.forEach((it) => findTables(it?.content));
+      if (Array.isArray(n.steps)) n.steps.forEach((st) => findTables(st?.content));
+    }
+    findTables(rootNode);
+
+    function targetEntityOfForm(formNode) {
+      if (!formNode || formNode.type !== 'form' || !formNode.command) return null;
+      const cmdDef = findContractCommand(formNode.command);
+      return cmdDef?.target?.entity || null;
+    }
+
+    // Pass 2: hoist header modals AND hoist parked row-targeted form cards into inline table row actions!
     function strip(n, insideCard) {
       if (!n || typeof n !== 'object') return n;
       if (!insideCard && (n.type === 'modal' || n.type === 'drawer')) {
-        hoisted.push(n);
+        hoistedModals.push(n);
         return null;
+      }
+      if (!insideCard && n.type === 'card' && Array.isArray(n.children) && n.children.length === 1 && n.children[0]?.type === 'form') {
+        const formNode = n.children[0];
+        const targetEnt = targetEntityOfForm(formNode);
+        if (targetEnt && tableEntities.has(targetEnt)) {
+          if (!rowActionsByEntity.has(targetEnt)) rowActionsByEntity.set(targetEnt, []);
+          rowActionsByEntity.get(targetEnt).push({
+            title: n.title || formNode.submitLabel || labelFor('commands', formNode.command, formNode.command),
+            subtitle: n.subtitle || '',
+            formNode,
+          });
+          return null;
+        }
+      }
+      if (!insideCard && n.type === 'form') {
+        const targetEnt = targetEntityOfForm(n);
+        if (targetEnt && tableEntities.has(targetEnt)) {
+          if (!rowActionsByEntity.has(targetEnt)) rowActionsByEntity.set(targetEnt, []);
+          rowActionsByEntity.get(targetEnt).push({
+            title: n.submitLabel || labelFor('commands', n.command, n.command),
+            subtitle: '',
+            formNode: n,
+          });
+          return null;
+        }
       }
       const nextCard = insideCard || n.type === 'card';
       if (Array.isArray(n.children)) {
@@ -939,7 +1077,7 @@
       return n;
     }
     const cleanedRoot = strip(rootNode, false);
-    return { cleanedRoot, hoisted };
+    return { cleanedRoot, hoisted: hoistedModals, rowActionsByEntity };
   }
 
   function render() {
@@ -960,9 +1098,10 @@
       ? el('div', { class: 'dsl-banner', role: 'status', 'data-tone': ui.banner.tone }, ui.banner.text)
       : null;
 
-    const { cleanedRoot, hoisted } = activeView?.root
-      ? hoistHeaderModals(activeView.root)
-      : { cleanedRoot: null, hoisted: [] };
+    const { cleanedRoot, hoisted, rowActionsByEntity } = activeView?.root
+      ? hoistViewLayout(activeView.root)
+      : { cleanedRoot: null, hoisted: [], rowActionsByEntity: new Map() };
+    activeAutoRowActionsByEntity = rowActionsByEntity;
     const headerButtons = hoisted.map((m) => renderNode(m)).filter(Boolean);
 
     const headerEl = activeView ? applyOverrides(el('div', { class: 'dsl-view-header' }, [

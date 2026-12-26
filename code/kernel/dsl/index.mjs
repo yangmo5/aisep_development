@@ -18,3 +18,9 @@ export {
   buildImpactGraph,
   verifyChangeStability,
 } from './stability-guard.mjs';
+
+export {
+  compileContractDelta,
+  normalizeSubsystems,
+  mergeDeltaLabels,
+} from './modular-compiler.mjs';

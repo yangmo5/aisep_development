@@ -23,7 +23,7 @@ import { applyScopedStyles, retainScopedStyles, styleContext, uiCapabilityGuidan
 import { checkUiFollowUp } from './route-follow-up.mjs';
 import { generationPlan, turnExecution } from './route-plan.mjs';
 import { generateNativePresentation } from './presentation-gen.mjs';
-import { buildImpactGraph } from '../dsl/stability-guard.mjs';
+import { buildImpactGraph, compileContractDelta, mergeDeltaLabels } from '../dsl/index.mjs';
 export { generateNativePresentation } from './presentation-gen.mjs';
 
 const nonempty = s => typeof s === 'string' && s.trim().length > 0;
@@ -886,13 +886,39 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
       }
     }
     const edits = orchestration && Object.hasOwn(raw ?? {},'ruleEdits');
+    const isModularDelta = Boolean(!thin && previous?.contract && raw && typeof raw === 'object' && Object.hasOwn(raw, 'contractDelta'));
     if (attempt === 2 && structuralRevision && edits) {
       throw problem('RULE_EDIT_INVALID',{diagnostic:{code:'RULE_EDIT_INVALID',path:'ruleEdits',
-        reason:'本轮涉及结构变更，须提交完整可执行业务稿。'}});
+        reason:'本轮涉及结构变更，须提交 contractDelta 或完整可执行业务稿。'}});
     }
     const editSources = resume?.replies?.length ? [text, ...resume.replies] : [text, data.answer];
-    const value = edits ? applyRuleEdits(previous,raw,editSources)
-      : thin ? compiler.compileDraft(raw,{previous,text,answer:data.answer},amendment) : raw;
+    const wasLocalPatch = Boolean(submitted && Object.hasOwn(submitted, 'ruleEdits'));
+    const editBase = (attempt === 'alignment' && amendment?.contract && !wasLocalPatch) ? amendment : previous;
+    let deltaLabels = raw?.labels;
+    let value;
+    if (edits) {
+      value = applyRuleEdits(editBase, raw, editSources);
+    } else if (isModularDelta) {
+      const compiledDelta = compileContractDelta(previous.contract, raw.contractDelta, editSources);
+      deltaLabels = mergeDeltaLabels(previous.labels, raw.labels);
+      value = {
+        contract: compiledDelta.contract,
+        extern: { ...(previous.extern ?? {}), ...(raw.extern ?? {}) },
+        labels: deltaLabels,
+        ...(raw.design && { design: raw.design }),
+      };
+      ledger?.record({
+        lane: 'lane-4-structural',
+        agent: 'coordinator',
+        kind: 'scope-freeze',
+        status: 'completed',
+        edgeType: 'guard',
+        reusedArtifacts: compiledDelta.summary.frozenEntities.map(id => `frozen:${id}`),
+        summary: `Modular delta compiled: +${compiledDelta.summary.addedEntities} entities, +${compiledDelta.summary.addedCommands} cmds, froze ${compiledDelta.summary.frozenEntities.length} untouched entity(s).`,
+      });
+    } else {
+      value = thin ? compiler.compileDraft(raw,{previous,text,answer:data.answer},amendment) : raw;
+    }
     submitted = raw;
     const contract = thin && !edits ? validateContract(value?.contract ?? value) : validateAuthoredContract(value?.contract ?? value, output, dir, attempt);
     if (!contract.scenarios.length) throw problem('EMPTY_SCENARIOS');
@@ -936,7 +962,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
       if (attempt === 1) check.availabilityScenarios = contract.scenarios;
       throw problem(availability.code, { diagnostic: availability });
     }
-    const labels = displayLabels(contract, previous?.labels, amendment?.labels, raw?.labels);
+    const labels = displayLabels(contract, previous?.labels, amendment?.labels, deltaLabels);
     // A business revision must not inherit a stale description from an older version.
     const design = productDesign(contract,raw?.design);
     if (attempt !== 'alignment' && turn.route) route = { ...route, ...turn.route };
@@ -975,7 +1001,10 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
       : continueDraft;
   const clarificationAnswered = Boolean(product || decisions.length || resume);
   const effectiveFullPrompt = clarificationAnswered ? buildFullPrompt({ includeClarification: false }) : fullPrompt;
-  const drafting = (revisePatch ? localTurnGuidance + revokeGuidance : effectiveFullPrompt) +
+  const modularDeltaHint = (previous?.contract && !thin && !revisePatch && !compact)
+    ? '\n【模块化增量起稿（强烈推荐，大幅加速并防截断）】当本轮是在已有工作版上新增实体、角色、上层模块或扩展已有实体字段时，无需重吐整份旧契约！直接返回 {"contractDelta":{"subsystems":[{"id":"...","label":"...","entities":["..."]}],"addRoles":[...],"addEntities":[...],"extendEntities":[{"id":"已有实体id","addFields":[...可空或带默认值字段...]}],"addCommands":[...],"replaceCommands":[...仅改动逻辑的命令...],"addQueries":[...],"replaceQueries":[...],"addInvariants":[...],"addScenarios":[...聚焦新增与跨模块场景...],"addSources":[{"id":"s_new","text":"原话"}]},"labels":{...仅新增译名...},"design":{...}}。未列出的旧实体、旧命令、旧查询、旧不变量和旧自测将由编译器自动冻结保留并零损合并；同时注意对非 target 的 ref(entity) 字段，运行时已在进入 guard 前统一校验存在性并返回 invalid/TYPE。'
+    : '';
+  const drafting = (revisePatch ? localTurnGuidance + revokeGuidance : effectiveFullPrompt + modularDeltaHint) +
     (ready ? '\n已完成首轮业务梳理。依据完整 text 交可运行的业务稿及同级 labels、design，保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : answered+citation) + guidanceRules + planNote + continuation;
   const draftLane = revisePatch ? 'lane-3-local-rule' : 'lane-4-structural';
   const draftHandle = ledger?.begin({
@@ -1107,8 +1136,12 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     const reviseHint = isRegression
       ? '\n本次改口后的业务回归检查未通过（BUSINESS_REGRESSION）。请依据 diagnostic 和原规则，仅修复破坏既有已确认行为或历史记录兼容性的规则，保留本轮新需求、全部公开接口签名及未受影响的自测意图。'
       : '\n独立验收与试运行有分歧。只修正不符合原话的规则，保留全部公开接口签名及自测意图。同一对象有多个查询时先核对各自职责及合法读取路径。已有精确长度的合成输入时复用样例值，不重写长串，不从实测倒推预期。' + ordering;
+    const allowSurgicalPatch = Boolean(orchestration && !thin && active?.contract && (active.contract.entities?.length ?? 0) >= 2 && !isRegression);
+    const patchHint = allowSurgicalPatch
+      ? '\n【定向补丁模式】如果仅需修正个别命令的 guard/ensures/effects、查询 where、不变量 check 或场景 expect，强烈推荐直接返回精简的 {"ruleEdits":[{"at":["commands","cmdId","guard",...],"from":...,"to":...}]} 补丁（相对 previousOutput 中的 contract），无需重写整份契约。'
+      : '';
     const peerHint = failure?.ledgerSummary ? `\n对照黑板反例 ${failure.ledgerSummary} 精准修正受影响规则。` : '';
-    const response = await receive(send, 'contract', reviseBasePrompt + reviseHint + peerHint, request, 1, undefined, boostEffort ? { effort: boostEffort } : undefined);
+    const response = await receive(send, 'contract', reviseBasePrompt + reviseHint + patchHint + peerHint, request, 1, undefined, allowSurgicalPatch ? { effort: 'low' } : (boostEffort ? { effort: boostEffort } : undefined));
     try {
       if (response.truncation) throw response.truncation;
       return check(parseUnique(response.raw), 'alignment', active);

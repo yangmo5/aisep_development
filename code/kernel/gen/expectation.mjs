@@ -9,6 +9,7 @@ import { checkLayers } from './denial-proof.mjs';
 import { replay, testContract } from '../runtime/replay.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
 import { correctSamples, inputProblems } from './expectation-samples.mjs';
+import { diffRules } from './change.mjs';
 
 const save = (dir, name, data) => writeFileSync(join(dir, name), JSON.stringify(data, null, 2) + '\n');
 const now = '2026-01-01T00:00:00.000Z';
@@ -569,8 +570,8 @@ function timeCorrectionIssues(first, second, fields, input) {
   return diagnostics;
 }
 
-async function generate({ ask, dir, contract, input, archivedScenarioActorInstruction }) {
-  const base=archivedScenarioActorInstruction ?? instruction;
+async function generate({ ask, dir, contract, input, archivedScenarioActorInstruction, incrementalGuidance = '' }) {
+  const base = (archivedScenarioActorInstruction ?? instruction) + (incrementalGuidance ? `\n${incrementalGuidance}` : '');
   let failure, diagnostics, required, original, correction, actorGaps, fromCompact=false;
   for (let retry = 0; retry < 2; retry++) {
     const facts=!correction && required?.size ? `\n保留原人员编号及以下调用数量（可增加）${JSON.stringify(Object.fromEntries(required))}` : '';
@@ -582,7 +583,10 @@ async function generate({ ask, dir, contract, input, archivedScenarioActorInstru
     let raw, value, assignments, times;
     try {
       const data = correction ? {...input,correction} : input;
-      raw = await ask('expectation', prompt, structuredClone(data), retry);
+      const callOpts = (retry === 0 && (contract?.entities?.length ?? 0) >= 2) ? { effort: 'low' } : undefined;
+      raw = callOpts
+        ? await ask('expectation', prompt, structuredClone(data), retry, callOpts)
+        : await ask('expectation', prompt, structuredClone(data), retry);
       try { value=parseUnique(raw); } catch { invalid([{path:'$',reason:'需要完整的 JSON 对象，键不能重复。'}]); }
       // Compare the authored JSON before setup and list assertions are expanded.
       const changed = !combined && correction?.fields && timeCorrectionIssues(parseUnique(correction.previousOutput),value,correction.fields,input);
@@ -1018,9 +1022,22 @@ export function findSelfContradictoryCreatorDisagreements(contract, plan, disagr
 
 // Archive callers may supply the frozen instruction that explicitly applied the
 // scene-level actor to every omitted step. Production uses the current protocol.
-export async function verifyExpectations({ ask, dir, candidate, sources, revise, archivedScenarioActorInstruction, orchestration, ledger, lane, maxFixRounds, existingPlan }) {
+export async function verifyExpectations({ ask, dir, candidate, sources, previous, revise, archivedScenarioActorInstruction, orchestration, ledger, lane, maxFixRounds, existingPlan }) {
   const interfaceSignature = publicInput(candidate.contract, sources);
   const input = publicInput(candidate.contract, sources, candidate.labels, candidate.aiDefaults);
+  let incrementalGuidance = '';
+  if (previous?.contract && candidate?.contract?.entities?.length >= 2) {
+    try {
+      const changes = diffRules(previous, candidate);
+      const changedIds = changes.map(({ group, id }) => `${group}.${id}`);
+      const prevEntityIds = new Set((previous.contract.entities || []).map(e => e.id));
+      const touchedEntities = new Set(changes.filter(c => c.group === 'entities').map(c => c.id));
+      const unchangedEntities = [...prevEntityIds].filter(id => !touchedEntities.has(id));
+      if (changedIds.length > 0 && unchangedEntities.length > 0) {
+        incrementalGuidance = `【增量核验聚焦】本轮新增或修改的规则为：${changedIds.slice(0, 16).join('、')}。未改动的既有对象（${unchangedEntities.join('、')}）已由宿主回归守护自动回放保护；请聚焦为本轮新增/变更的能力、跨对象约束与兼容场景编写紧凑、精准的黑盒场景（控制在 3 至 6 组关键场景内），避免重复编写未改动旧对象的冗余边界测试。`;
+      }
+    } catch { /* non-blocking incremental hint */ }
+  }
   save(dir, 'expectation-input.json', input);
   let authored;
   let actors;
@@ -1033,7 +1050,7 @@ export async function verifyExpectations({ ask, dir, candidate, sources, revise,
       return { ...candidate, verification: { ...existingPlan, scenarios: replayed.scenarios, ...replayed.comparison } };
     }
   }
-  authored = await generate({ ask, dir, contract:candidate.contract, input, archivedScenarioActorInstruction });
+  authored = await generate({ ask, dir, contract:candidate.contract, input, archivedScenarioActorInstruction, incrementalGuidance });
   ({ actors } = authored);
   ({ plan } = authored);
   save(dir, 'expectations.json', plan);

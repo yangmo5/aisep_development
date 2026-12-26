@@ -381,6 +381,11 @@ export function KernelTuple8View({ context }) {
                   <span className="kt8-chip">accent: {pres.theme?.accent || 'indigo'}</span>
                   <span className="kt8-chip">density: {pres.theme?.density || 'comfortable'}</span>
                   <span className="kt8-chip">nav: {pres.navigation || 'single'}</span>
+                  {Array.isArray(pres.subsystems) && pres.subsystems.length > 0 && (
+                    <span className="kt8-chip ok">
+                      {t(`子系统 (${pres.subsystems.length})：${pres.subsystems.map((s) => s.title || s.id).join(' / ')}`, `Subsystems (${pres.subsystems.length}): ${pres.subsystems.map((s) => s.title || s.id).join(' / ')}`)}
+                    </span>
+                  )}
                   {[...primitiveCounts.entries()].map(([prim, cnt]) => (
                     <span key={prim} className="kt8-prim-tag">{prim} × {cnt}</span>
                   ))}

@@ -252,6 +252,15 @@ export function validatePresentation(contract, presentation) {
     });
   }
 
+  // Validate optional subsystem groups
+  if (Array.isArray(presentation.subsystems)) {
+    presentation.subsystems.forEach((sub, idx) => {
+      if (!sub || typeof sub.id !== 'string' || !sub.id.trim()) {
+        errors.push({ code: 'INVALID_SUBSYSTEM', path: `$.subsystems[${idx}]`, detail: 'Subsystem requires a non-empty string id.' });
+      }
+    });
+  }
+
   // Validate homeByRole references
   if (presentation.homeByRole && typeof presentation.homeByRole === 'object') {
     for (const [r, vId] of Object.entries(presentation.homeByRole)) {
@@ -322,6 +331,9 @@ export function applyPresentationPatch(presentation, patch, { userPrompt = '', s
     if (typeof patch.appPatch.brandTitle === 'string' && patch.appPatch.brandTitle.trim()) {
       next.brandTitle = patch.appPatch.brandTitle.trim();
     }
+    if (Array.isArray(patch.appPatch.subsystems)) {
+      next.subsystems = structuredClone(patch.appPatch.subsystems);
+    }
   }
   if (patch?.themePatch && typeof patch.themePatch === 'object') {
     next.theme = { ...(next.theme || {}), ...patch.themePatch };
@@ -341,6 +353,23 @@ export function applyPresentationPatch(presentation, patch, { userPrompt = '', s
   let structuralOpsApplied = 0;
   for (const op of patch?.ops || []) {
     if (!op || typeof op !== 'object') continue;
+    if (op.op === 'addView' && op.view && typeof op.view === 'object' && op.view.id) {
+      if (!Array.isArray(next.views)) next.views = [];
+      const existingIdx = next.views.findIndex((v) => v.id === op.view.id);
+      if (existingIdx >= 0) next.views[existingIdx] = structuredClone(op.view);
+      else next.views.push(structuredClone(op.view));
+      structuralOpsApplied++;
+      reindex();
+      continue;
+    }
+    if (op.op === 'setViewGroup' && typeof op.viewId === 'string' && typeof op.group === 'string') {
+      const targetView = (next.views || []).find((v) => v.id === op.viewId);
+      if (targetView) {
+        targetView.group = op.group;
+        structuralOpsApplied++;
+      }
+      continue;
+    }
     if (op.op === 'update' && index.has(op.id) && op.set && typeof op.set === 'object') {
       const targetNode = index.get(op.id).node;
       if (op.set.mergeColumnToneMap && Array.isArray(targetNode.columns)) {

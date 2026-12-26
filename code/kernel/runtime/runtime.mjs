@@ -296,6 +296,16 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
         }
       }
       if (op.target) ctx.row = targetRow(op, ctx);
+      // Enforce referential integrity for non-target ref(entity) inputs at the
+      // type layer before op.guard runs, so missing foreign keys deterministically
+      // return invalid/TYPE across runtime, contract authoring, and verification.
+      for (const f of op.input) {
+        if (f.id === op.target?.by || !f.type.startsWith('ref(')) continue;
+        const refVal = ctx.input[f.id];
+        if (refVal === null || refVal === undefined) continue;
+        const refEntity = f.type.slice(4, -1);
+        typeCheck(ctx.state[refEntity]?.some(r => r._id === refVal), op.id);
+      }
       if (!op.guard(ctx)) deny('GUARD', op.id);
       const result = apply(op, ctx);
       if (key !== undefined) store.remember(actor.id, op.id, key, ctx.input, result);

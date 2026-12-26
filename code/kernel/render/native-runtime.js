@@ -31,6 +31,7 @@
     caps: { commands: [], queries: [] },
     rowsByQuery: new Map(),
     viewId: '',
+    subsystemId: '',
     tabByNode: new Map(),
     stepByNode: new Map(),
     selectedTreeRow: new Map(),
@@ -1077,10 +1078,45 @@
     return { cleanedRoot, hoisted: hoistedModals, rowActionsByEntity };
   }
 
+  function resolveSubsystems(views) {
+    const declared = Array.isArray(presentation.subsystems) ? presentation.subsystems : [];
+    const byId = new Map();
+    for (const s of declared) {
+      if (s && typeof s.id === 'string' && s.id.trim()) {
+        byId.set(s.id.trim(), { id: s.id.trim(), title: s.title || s.label || s.id.trim(), views: [] });
+      }
+    }
+    let hasGroups = false;
+    for (const v of views) {
+      if (typeof v.group === 'string' && v.group.trim()) {
+        hasGroups = true;
+        const gid = v.group.trim();
+        if (!byId.has(gid)) byId.set(gid, { id: gid, title: gid, views: [] });
+        byId.get(gid).views.push(v);
+      }
+    }
+    if (!hasGroups) return [];
+    const grouped = [...byId.values()].filter((g) => g.views.length > 0);
+    const ungrouped = views.filter((v) => !v.group);
+    if (ungrouped.length && grouped.length) {
+      grouped.push({ id: '__other__', title: isEn ? 'General' : '通用', views: ungrouped });
+    }
+    return grouped.length >= 2 ? grouped : [];
+  }
+
   function render() {
     const theme = presentation.theme || {};
     const views = visibleViews();
-    const activeView = views.find((v) => v.id === ui.viewId) || views[0];
+    const subsystems = resolveSubsystems(views);
+    let activeSubsystem = null;
+    let scopedViews = views;
+    if (subsystems.length >= 2) {
+      activeSubsystem = subsystems.find((s) => s.id === ui.subsystemId)
+        || subsystems.find((s) => s.views.some((v) => v.id === ui.viewId))
+        || subsystems[0];
+      scopedViews = activeSubsystem.views;
+    }
+    const activeView = scopedViews.find((v) => v.id === ui.viewId) || scopedViews[0] || views[0];
     const brandName = presentation.brandTitle || activeView?.title || 'Workspace';
 
     const appWrap = applyOverrides(el('div', {
@@ -1111,8 +1147,41 @@
       ? (renderNode(cleanedRoot) || el('div', { class: 'dsl-empty' }, isEn ? 'No available actions for this identity.' : '当前身份暂无可执行内容。'))
       : el('div', { class: 'dsl-empty' }, isEn ? 'No visible views.' : '暂无可见页面。');
 
-    if (presentation.navigation === 'sidebar' && views.length > 1) {
-      const markChar = String(brandName || 'A').trim().slice(0, 1).toUpperCase();
+    const markChar = String(brandName || 'A').trim().slice(0, 1).toUpperCase();
+
+    if (subsystems.length >= 2) {
+      const topBar = applyOverrides(el('header', { class: 'dsl-subsystem-bar' }, [
+        applyOverrides(el('div', { class: 'dsl-subsystem-brand' }, [
+          el('span', { class: 'dsl-brand-mark', 'aria-hidden': 'true' }, markChar),
+          el('div', { class: 'dsl-sidebar-title' }, brandName),
+        ]), 'app::brand', `App Brand · ${brandName}`, { part: 'brand' }),
+        el('nav', { class: 'dsl-subsystem-tabs', role: 'tablist' }, subsystems.map((sub) => applyOverrides(el('button', {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': sub.id === activeSubsystem.id ? 'true' : 'false',
+          class: `dsl-subsystem-btn${sub.id === activeSubsystem.id ? ' active' : ''}`,
+          onClick: () => {
+            ui.subsystemId = sub.id;
+            ui.viewId = sub.views[0]?.id || '';
+            render();
+          },
+        }, sub.title), `app::sub.${sub.id}`, `Subsystem · ${sub.title}`, { part: `sub.${sub.id}` }))),
+      ]), 'app::subsystems', isEn ? 'Subsystem Bar' : '子系统切换栏', { part: 'subsystems' });
+
+      const sidebar = applyOverrides(el('aside', { class: 'dsl-sidebar' }, scopedViews.map((v) => applyOverrides(el('button', {
+        type: 'button',
+        class: `dsl-nav-btn${v.id === activeView?.id ? ' active' : ''}`,
+        onClick: () => { ui.viewId = v.id; render(); },
+      }, [el('span', { class: 'dsl-nav-dot', 'aria-hidden': 'true' }), el('span', {}, v.title || v.id)]), `app::nav.${v.id}`, `Nav · ${v.title || v.id}`, { part: `nav.${v.id}` }))), 'app::sidebar', isEn ? 'Sidebar Navigation' : '左侧导航栏', { part: 'sidebar' });
+
+      appWrap.appendChild(el('div', { class: 'dsl-shell-platform' }, [
+        topBar,
+        el('div', { class: 'dsl-shell-sidebar' }, [
+          sidebar,
+          el('main', { class: 'dsl-main-area' }, [headerEl, bannerEl, contentEl]),
+        ]),
+      ]));
+    } else if (presentation.navigation === 'sidebar' && views.length > 1) {
       const sidebar = applyOverrides(el('aside', { class: 'dsl-sidebar' }, [
         applyOverrides(el('div', { class: 'dsl-sidebar-brand' }, [
           el('span', { class: 'dsl-brand-mark', 'aria-hidden': 'true' }, markChar),

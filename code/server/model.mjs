@@ -1,6 +1,6 @@
 // server/model.mjs：OpenAI-compatible chat completions 客户端。
 // env：DEEPSEEK_API_KEY / DEEPSEEK_BASE_URL / AISEP_V1_MODEL（可选超时/重试）。
-// 特性：120s 超时、失败重试（网络 / 429 / 5xx）、usage 与 tool_calls 解析、可注入 fetchImpl 供测试。
+// 特性：240s 超时、失败重试（网络 / 429 / 5xx）、usage 与 tool_calls 解析、可注入 fetchImpl 供测试。
 // 不打印、不返回 API key；健康检查只暴露 baseUrl 的 host。
 
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import { resolveModelEffort } from './model-registry.mjs';
 
 export const DEFAULT_MODEL = 'deepseek-flash';
 export const DEFAULT_BASE_URL = 'https://api.deepseek.com';
-export const DEFAULT_TIMEOUT_MS = 120_000;
+export const DEFAULT_TIMEOUT_MS = 240_000;
 export const DEFAULT_MAX_RETRIES = 2;
 export const MAX_REQUEST_TIMEOUT_MS = 600_000;
 // Safe local response-processing categories, never provider text or body excerpts.

@@ -20,6 +20,7 @@ const KernelCollaboration = lazy(() => import('./KernelCollaboration.jsx').then(
 const KernelPolicyPanel = lazy(() => import('./KernelPolicyPanel.jsx').then((m) => ({ default: m.KernelPolicyPanel })))
 const KernelObservationsLazy = lazy(() => import('./KernelObservations.jsx').then((m) => ({ default: m.KernelObservations })))
 const TrialReadbackLazy = lazy(() => import('./KernelObservations.jsx').then((m) => ({ default: m.TrialReadback })))
+const KernelBlueprintCanvasLazy = lazy(() => import('./KernelBlueprintCanvas.jsx').then((m) => ({ default: m.KernelBlueprintCanvas })))
 import { renderCaptureToDataUrl, formatUiElementLabel } from './proto-capture.mjs'
 import { useKernelProject } from './useKernelProject.js'
 import { api, assignOpeningDraft, base, blockedChange, currentCard, issue } from './kernel-client.mjs'
@@ -151,6 +152,8 @@ export function KernelWorkspace({
   const [knowledgeVisit, setKnowledgeVisit] = useState(0)
   const [delivery, setDelivery] = useState({ revision: 0, exporting: false })
   const [liveApp, setLiveApp] = useState(null)
+  const [rightMode, setRightMode] = useState('prototype')
+  const [blueprintFocus, setBlueprintFocus] = useState(null)
   const [locating, setLocating] = useState(null)
   const [previewControls, setPreviewControls] = useState(null)
   const [picking, pick] = useState(false)
@@ -220,6 +223,48 @@ export function KernelWorkspace({
   useLayoutEffect(() => {
     active.current = { kernel, locked, outstanding }
   }, [kernel, locked, outstanding])
+  useEffect(() => {
+    setRightMode('prototype')
+    setBlueprintFocus(null)
+  }, [p.id])
+  useEffect(() => {
+    if (developer) setRightMode('prototype')
+  }, [developer])
+  const liveBlueprintSpec = kernel?.preview ?? kernel?.current ?? null
+  const liveBlueprintPrevious = kernel?.preview
+    ? kernel?.current ?? null
+    : (kernel?.history?.at(-1) ?? null)
+  const activeBlueprintPayload = rightMode === 'blueprint'
+    ? (blueprintFocus || (liveBlueprintSpec ? {
+        spec: liveBlueprintSpec,
+        previous: liveBlueprintPrevious,
+        isPreview: Boolean(kernel?.preview),
+        isHistory: false,
+      } : null))
+    : null
+  function handleOpenBlueprint(payload) {
+    if (!developer) {
+      setBlueprintFocus(payload || null)
+      setRightMode('blueprint')
+    } else {
+      navigate('dsl', { requestId: payload?.spec?.request })
+    }
+  }
+  function handleChangeRightMode(mode) {
+    if (mode === 'blueprint') {
+      setBlueprintFocus(null)
+      setRightMode('blueprint')
+    } else {
+      setRightMode('prototype')
+      setBlueprintFocus(null)
+    }
+  }
+  function handleCiteFromBlueprint(item) {
+    if (!item?.quote) return
+    setReferences((items) => ({ ...items, [actor]: item }))
+    notify?.(t(`已引用「${item.quote}」到对话框，直接输入修改需求即可。`, `Cited "${item.quote}" in chat.`))
+    setTimeout(() => inputRef?.current?.focus?.(), 20)
+  }
   const canTranslate = !!kernel?.current && !kernel.preview && !busy
   useEffect(() => {
     onCanTranslate?.(canTranslate)
@@ -388,6 +433,7 @@ export function KernelWorkspace({
   const activeLabels = (kernel?.preview ?? kernel?.current)?.labels
   const reference = useMemo(() => {
     if (!rawReference) return null
+    if (rawReference.kind === 'blueprint') return rawReference
     if (rawReference.kind === 'ui') {
       const quote = formatUiElementLabel(rawReference.uiElement, !en) || rawReference.quote
       return quote === rawReference.quote ? rawReference : { ...rawReference, quote }
@@ -397,7 +443,7 @@ export function KernelWorkspace({
     const quote = uiQuote ? `${baseQuote} · ${uiQuote}` : baseQuote
     return quote === rawReference.quote ? rawReference : { ...rawReference, quote }
   }, [rawReference, en, activeLabels])
-  const referenceStale = !!reference && reference.kind !== 'ui' && (reference.session !== kernel?.session || reference.stale ||
+  const referenceStale = !!reference && reference.kind !== 'ui' && reference.kind !== 'blueprint' && (reference.session !== kernel?.session || reference.stale ||
     p.error === 'STALE_REFERENCE' && p.failed?.binding === reference.binding)
   const writeEpoch = writeState.session === kernel?.session ? writeState.epoch : 0
   const lastWriteAt = writeState.session === kernel?.session ? writeState.lastWriteAt : null
@@ -408,7 +454,7 @@ export function KernelWorkspace({
     ? readback : null
   const trialReadback = matchedReadback ? <Suspense fallback={null}><TrialReadbackLazy readback={matchedReadback} {...{ kernel, t }} /></Suspense> : null
   useEffect(() => {
-    if (!kernel?.session || !selected || selected.kind === 'ui' || selected.stale || selected.session === kernel.session) return
+    if (!kernel?.session || !selected || selected.kind === 'ui' || selected.kind === 'blueprint' || selected.stale || selected.session === kernel.session) return
     const abort = new AbortController()
     const { entity, id, binding, read } = selected
     api(path + '/kernel', { method: 'POST', signal: abort.signal,
@@ -488,7 +534,7 @@ export function KernelWorkspace({
     }
   }
   useEffect(() => {
-    const rules = reference && reference.kind !== 'ui' && !referenceStale ? relatedRules(kernel, actor, reference.entity) : []
+    const rules = reference && reference.kind !== 'ui' && reference.kind !== 'blueprint' && !referenceStale ? relatedRules(kernel, actor, reference.entity) : []
     for (const el of document.querySelectorAll('[data-kernel-current] [data-kernel-locate]')) {
       const line = el.closest('.kernel-rule')
       const sameRole = kernel?.actors
@@ -685,6 +731,8 @@ export function KernelWorkspace({
             onChangeSettings,
             providers,
             onOpenSettings,
+            onOpenBlueprint: handleOpenBlueprint,
+            activeBlueprintSpec: activeBlueprintPayload?.spec ?? null,
           }}
         />
         {split}
@@ -705,11 +753,29 @@ export function KernelWorkspace({
               review,
               locked,
               liveApp,
+              rightMode,
+              onChangeRightMode: handleChangeRightMode,
               trial: { actor, kernel, bridge, picking, more, frameState, capturing, onCapture: handleCapture, t },
             }}
           />
-          <div className={'k-panes' + (kernel?.preview ? ' preview' : '')}>
-            <div className="k-trial" hidden={!showTrial}
+          <div className={'k-panes' + (kernel?.preview && rightMode !== 'blueprint' ? ' preview' : '')}>
+            {!developer && rightMode === 'blueprint' && activeBlueprintPayload && (
+              <div className="k-blueprint-host" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                <Suspense fallback={<p className="kw-lazy-fallback" role="status">{t('正在生成蓝图…', 'Loading blueprint…')}</p>}>
+                  <KernelBlueprintCanvasLazy
+                    spec={activeBlueprintPayload.spec}
+                    previous={activeBlueprintPayload.previous}
+                    isPreview={activeBlueprintPayload.isPreview}
+                    isHistory={activeBlueprintPayload.isHistory}
+                    onBackToPrototype={() => handleChangeRightMode('prototype')}
+                    onCiteToChat={handleCiteFromBlueprint}
+                    t={t}
+                    en={en}
+                  />
+                </Suspense>
+              </div>
+            )}
+            <div className="k-trial" hidden={!showTrial || (!developer && rightMode === 'blueprint')}
               id={`${panelId}-panel-prototype`} role={developer ? 'tabpanel' : undefined}
               aria-labelledby={developer ? `${panelId}-tab-prototype` : undefined}
               tabIndex={developer ? 0 : undefined}>

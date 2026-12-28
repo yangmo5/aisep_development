@@ -1,5 +1,5 @@
 import React from 'react'
-import { ArrowLeft, ArrowsInSimple, ArrowsOutSimple, Cube, Monitor } from '@phosphor-icons/react'
+import { ArrowLeft, ArrowsInSimple, ArrowsOutSimple, Cube, Monitor, SquaresFour } from '@phosphor-icons/react'
 import { IconButton } from './ui.jsx'
 import { TrialActions, TrialIdentity } from './TrialToolbar.jsx'
 import { workspaceGroups } from './kernel-navigation.mjs'
@@ -25,7 +25,7 @@ export function WorkspaceRuleReturn({ t, target, back, backButton, openKnowledge
 }
 
 export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expanded, expand,
-  kernel, review, locked, trial, clarifying, liveApp }) {
+  kernel, review, locked, trial, clarifying, liveApp, rightMode = 'prototype', onChangeRightMode }) {
   function keyboard(e, index) {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const last = workspaceGroups.length - 1
@@ -66,13 +66,42 @@ export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expande
       )}
     </>
   )
-  const inTrial = kernel?.current && activeGroup === 'prototype'
+  const inTrial = kernel?.current && activeGroup === 'prototype' && (developer || rightMode === 'prototype')
   const version = kernel?.current && `V${kernel.current.number}`
   if (!developer) return (
     <header className="bar stage-bar k-toolbar">
-      <div className="bar-title">
-        <Monitor size={19} weight="duotone" />
-        <b>{t('试用原型', 'Prototype')}</b>
+      <div className="bar-title" style={{ gap: 6 }}>
+        {kernel?.current && onChangeRightMode ? (
+          <div className="kbp-header-seg" role="tablist" aria-label={t('切换工作区视角', 'Switch workspace canvas')}>
+            <button
+              type="button"
+              role="tab"
+              data-testid="right-tab-prototype"
+              aria-selected={rightMode === 'prototype'}
+              className={rightMode === 'prototype' ? 'active' : ''}
+              onClick={() => onChangeRightMode('prototype')}
+            >
+              <Monitor size={15} weight="duotone" />
+              <span>{t('试用原型', 'Prototype')}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-testid="right-tab-blueprint"
+              aria-selected={rightMode === 'blueprint'}
+              className={rightMode === 'blueprint' ? 'active' : ''}
+              onClick={() => onChangeRightMode('blueprint')}
+            >
+              <SquaresFour size={15} weight="duotone" />
+              <span>{t('项目蓝图', 'Blueprint')}</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            <Monitor size={19} weight="duotone" />
+            <b>{t('试用原型', 'Prototype')}</b>
+          </>
+        )}
       </div>
       {version && <span className="k-rev">{kernel.preview ? t('预览中', 'Preview') : version}</span>}
       {inTrial && <TrialIdentity {...trial} />}

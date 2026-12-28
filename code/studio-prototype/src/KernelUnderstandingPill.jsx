@@ -299,6 +299,8 @@ export function KernelUnderstandingPill({
   onRevokeDefault,
   busy = false,
   onLocate,
+  onOpenBlueprint,
+  isBlueprintActive = false,
   t,
   en = false,
 }) {
@@ -358,18 +360,26 @@ export function KernelUnderstandingPill({
     ? `${changes[0].label}：${changes[0].text}`
     : t(`${modulesCount} 模块 · ${rolesCount} 角色`, `${modulesCount} modules · ${rolesCount} roles`)
 
+  const handleBarClick = () => {
+    if (typeof onOpenBlueprint === 'function') {
+      onOpenBlueprint({ spec, previous, isPreview, isHistory })
+      return
+    }
+    setExpanded((v) => !v)
+  }
+
   return (
     <section
-      className={`kup-shell ${isHistory ? 'kup-history' : 'kup-current'} ${expanded ? 'kup-open' : ''}`}
+      className={`kup-shell ${isHistory ? 'kup-history' : 'kup-current'} ${expanded || isBlueprintActive ? 'kup-open' : ''}`}
       data-testid={isHistory ? `understanding-pill-v${spec.number}` : 'understanding-pill-current'}
-      data-expanded={expanded ? 'true' : 'false'}
+      data-expanded={expanded || isBlueprintActive ? 'true' : 'false'}
       aria-label={t('项目理解摘要', 'Project understanding summary')}
     >
       <button
         type="button"
         className="kup-bar"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={onOpenBlueprint ? isBlueprintActive : expanded}
+        onClick={handleBarClick}
       >
         <span className="kup-bar-left">
           <span className="kup-icon" aria-hidden="true">
@@ -386,8 +396,10 @@ export function KernelUnderstandingPill({
             </span>
           )}
           <span className="kup-toggle-label">
-            {expanded ? t('收起', 'Hide') : t('查看理解', 'Inspect')}
-            {expanded ? <CaretUp size={13} aria-hidden="true" /> : <CaretDown size={13} aria-hidden="true" />}
+            {onOpenBlueprint
+              ? (isBlueprintActive ? t('蓝图已打开', 'Blueprint open') : t('查看蓝图 ↗', 'View blueprint ↗'))
+              : (expanded ? t('收起', 'Hide') : t('查看理解', 'Inspect'))}
+            {!onOpenBlueprint && (expanded ? <CaretUp size={13} aria-hidden="true" /> : <CaretDown size={13} aria-hidden="true" />)}
           </span>
         </span>
       </button>

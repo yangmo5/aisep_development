@@ -499,7 +499,7 @@ function ModelPicker({ providers, selectedModelId, onSelectModel, onOpenSettings
   )
 }
 
-function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, developer = true, workStyle = 'knowledge', showStrategyHint = false, historySpec = null, historyPrevious = null, hasCurrentFootnote = false, canUndo = false, onUndoToTurn = null, onLocate, media, onZoom }) {
+function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, developer = true, workStyle = 'knowledge', showStrategyHint = false, historySpec = null, historyPrevious = null, hasCurrentFootnote = false, canUndo = false, onUndoToTurn = null, onLocate, onOpenBlueprint, activeBlueprintSpec = null, media, onZoom }) {
   const [confirmingUndo, setConfirmingUndo] = useState(false)
   const prior = turns.find((r) => r.requestId === (turn.intakeRequestId || turn.feedbackRequestId))
   const questions = prior?.result.intake?.questions || prior?.result.clarification?.questions
@@ -591,6 +591,8 @@ function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, de
           previous={historyPrevious}
           isHistory
           onLocate={onLocate}
+          onOpenBlueprint={onOpenBlueprint}
+          isBlueprintActive={activeBlueprintSpec === historySpec}
           t={t}
           en={en}
         />
@@ -855,6 +857,8 @@ export function KernelConversation({
   onChangeSettings,
   providers,
   onOpenSettings,
+  onOpenBlueprint,
+  activeBlueprintSpec = null,
 }) {
   const { kernel, turns, steps, loading, problem, send, busy, refresh, compactContext, undoToTurn, trialAction } = model
   const handleUndoToTurn = undoToTurn ? async (targetRequestId) => {
@@ -1030,8 +1034,9 @@ export function KernelConversation({
     if (!text.trim() || disabled || matching) return
     const rawText = text.trim()
     const uiContext = reference?.uiElement ? formatUiElementContext(reference.uiElement, !en) : ''
-    const outgoingText = uiContext ? `${rawText}\n\n${uiContext}` : rawText
-    const hasBinding = !!reference && reference.kind !== 'ui' && !!reference.binding
+    const bpPrefix = reference?.kind === 'blueprint' && reference.quote ? `[${t('针对项目蓝图', 'Re: Blueprint')} ${reference.quote}] ` : ''
+    const outgoingText = uiContext ? `${bpPrefix}${rawText}\n\n${uiContext}` : `${bpPrefix}${rawText}`
+    const hasBinding = !!reference && reference.kind !== 'ui' && reference.kind !== 'blueprint' && !!reference.binding
     const pendingFiles = attachments.slice()
     if (pendingFiles.length || reference?.uiElement) {
       pendingMediaRef.current = {
@@ -1052,7 +1057,7 @@ export function KernelConversation({
         }
       : null
     if (pendingFiles.length) clearAttachments?.(owner)
-    if (reference?.kind === 'ui') clearReference()
+    if (reference?.kind === 'ui' || reference?.kind === 'blueprint') clearReference()
     send({
       text: outgoingText,
       ...(pendingFiles.length && { pendingAttachments: pendingFiles }),
@@ -1165,6 +1170,8 @@ export function KernelConversation({
                     media={sentMedia[turn.requestId] ?? null}
                     onZoom={setZoomShot}
                     onLocate={(ref) => follow.current?.(ref)}
+                    onOpenBlueprint={onOpenBlueprint}
+                    activeBlueprintSpec={activeBlueprintSpec}
                   />
                 )
               })}
@@ -1180,6 +1187,8 @@ export function KernelConversation({
                 onRevokeDefault={handleRevokeDefault}
                 busy={busy}
                 onLocate={(ref) => follow.current?.(ref)}
+                onOpenBlueprint={onOpenBlueprint}
+                isBlueprintActive={activeBlueprintSpec === activeUnderstandingSpec}
                 t={t}
                 en={en}
               />

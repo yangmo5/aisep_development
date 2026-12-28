@@ -213,9 +213,90 @@
   function resolveColor(v) { return typeof v === 'string' ? (COLOR_TOKENS[v] || (HEX_RE.test(v.trim()) ? v.trim() : undefined)) : undefined; }
   function resolveBg(v) { return typeof v === 'string' ? (BG_TOKENS[v] || (HEX_RE.test(v.trim()) ? v.trim() : undefined)) : undefined; }
 
+  const PART_PREFIX_ZH = [
+    ['View Header', '页头'],
+    ['View Title', '页标题'],
+    ['Card Header', '卡片头部'],
+    ['Card Title', '卡片标题'],
+    ['Card Subtitle', '卡片副标题'],
+    ['Column Header', '表头'],
+    ['Table Header', '表格头部'],
+    ['Chart Title', '图表标题'],
+    ['Chart Canvas', '图表画布'],
+    ['Chart Grid', '图表网格'],
+    ['Donut Total', '环形图总计'],
+    ['Donut Canvas', '环形图画布'],
+    ['Series Line', '折线系列'],
+    ['Metric Label', '指标名称'],
+    ['Metric Value', '指标数值'],
+    ['Progress Label', '进度名称'],
+    ['Progress Value', '进度数值'],
+    ['Progress Bar', '进度条'],
+    ['Workflow State', '流程状态'],
+    ['Workflow Title', '流程标题'],
+    ['Callout Title', '提示标题'],
+    ['Callout Body', '提示正文'],
+    ['Tree Node', '树节点'],
+    ['Diff Comparison', '差异对比'],
+    ['Diff Before', '对比前'],
+    ['Diff After', '对比后'],
+    ['App Brand', '应用品牌'],
+    ['Sidebar Navigation', '左侧导航栏'],
+    ['Top Navigation', '顶部导航栏'],
+    ['Subsystem Bar', '子系统切换栏'],
+    ['App Canvas', '应用画布'],
+    ['Y Axis', '纵轴'],
+    ['X Axis', '横轴'],
+    ['Subsystem', '子系统'],
+    ['Checkbox', '复选框'],
+    ['Progress', '进度卡'],
+    ['Workflow', '流程条'],
+    ['Stepper', '步骤条'],
+    ['Callout', '提示卡'],
+    ['Metrics', '指标组'],
+    ['Trigger', '弹窗按钮'],
+    ['Column', '数据列'],
+    ['Legend', '图例'],
+    ['Submit', '提交按钮'],
+    ['Button', '按钮'],
+    ['Action', '操作按钮'],
+    ['Metric', '指标卡'],
+    ['Chart', '图表'],
+    ['Table', '表格'],
+    ['Badge', '状态徽章'],
+    ['Label', '字段标签'],
+    ['Input', '输入框'],
+    ['Stack', '布局容器'],
+    ['Point', '数据点'],
+    ['Slice', '扇区'],
+    ['Value', '数值'],
+    ['Card', '卡片'],
+    ['Form', '表单'],
+    ['Grid', '网格布局'],
+    ['Tabs', '标签页组'],
+    ['Step', '步骤'],
+    ['Tree', '树形列表'],
+    ['Text', '文本'],
+    ['List', '列表'],
+    ['Nav', '导航项'],
+    ['Tab', '标签页'],
+    ['Bar', '柱条'],
+  ];
+
+  function localizePartLabel(rawLabel) {
+    const text = String(rawLabel || '');
+    if (isEn || !text) return text;
+    for (const [enPrefix, zhPrefix] of PART_PREFIX_ZH) {
+      if (text === enPrefix) return zhPrefix;
+      if (text.startsWith(`${enPrefix} · `)) return `${zhPrefix} · ${text.slice(enPrefix.length + 3)}`;
+      if (text.startsWith(`${enPrefix} (`)) return `${zhPrefix} ${text.slice(enPrefix.length + 1)}`;
+    }
+    return text;
+  }
+
   function applyOverrides(dom, targetKey, labelText, semanticAnchor = null) {
     dom.dataset.dslTarget = targetKey;
-    dom.dataset.dslLabel = labelText || targetKey;
+    dom.dataset.dslLabel = localizePartLabel(labelText || targetKey);
     if (semanticAnchor) dom.dataset.dslAnchor = JSON.stringify(semanticAnchor);
 
     const hits = [];
@@ -239,6 +320,9 @@
 
     const isSvg = dom instanceof SVGElement;
     const svgTag = isSvg ? dom.tagName.toLowerCase() : '';
+    const isViewHeader = !isSvg && dom.classList?.contains('dsl-view-header');
+    const isCardHead = !isSvg && dom.classList?.contains('dsl-card-head');
+    const isViewTitleTarget = /^view\.[^:]+::(?:header|title)$/u.test(String(targetKey || ''));
     for (const ovr of hits) {
       const s = ovr.style || {};
       const c = resolveColor(s.color);
@@ -274,10 +358,27 @@
         }
         continue;
       }
-      if (c) dom.style.color = c;
-      if (bg) dom.style.backgroundColor = bg;
-      if (s.fontSize && SIZE_TOKENS[s.fontSize]) dom.style.fontSize = SIZE_TOKENS[s.fontSize];
-      if (s.fontWeight && WEIGHT_TOKENS[s.fontWeight]) dom.style.fontWeight = WEIGHT_TOKENS[s.fontWeight];
+      if (c) {
+        dom.style.color = c;
+        if (isViewHeader || isViewTitleTarget) {
+          dom.style.setProperty('--accent', c);
+          dom.style.setProperty('--accent-ink', c);
+        }
+      }
+      if (bg) {
+        dom.style.backgroundColor = bg;
+        if (isViewHeader && !dom.style.padding) dom.style.padding = '10px 14px';
+      }
+      if (s.fontSize && SIZE_TOKENS[s.fontSize]) {
+        dom.style.fontSize = SIZE_TOKENS[s.fontSize];
+        const heading = isViewHeader ? dom.querySelector('h1') : isCardHead ? dom.querySelector('h3') : null;
+        if (heading && !heading.style.fontSize) heading.style.fontSize = SIZE_TOKENS[s.fontSize];
+      }
+      if (s.fontWeight && WEIGHT_TOKENS[s.fontWeight]) {
+        dom.style.fontWeight = WEIGHT_TOKENS[s.fontWeight];
+        const heading = isViewHeader ? dom.querySelector('h1') : isCardHead ? dom.querySelector('h3') : null;
+        if (heading && !heading.style.fontWeight) heading.style.fontWeight = WEIGHT_TOKENS[s.fontWeight];
+      }
       if (s.fontFamily === 'mono') dom.style.fontFamily = 'var(--font-mono)';
       if (s.fontFamily === 'sans') dom.style.fontFamily = 'var(--font-sans)';
       if (['left', 'center', 'right'].includes(s.align)) dom.style.textAlign = s.align;
@@ -296,6 +397,40 @@
   function findCapCommand(id) { return (ui.caps.commands || []).find((c) => c.id === id); }
   function findContractQuery(id) { return (contract.queries || []).find((q) => q.id === id); }
   function findContractCommand(id) { return (contract.commands || []).find((c) => c.id === id); }
+
+  function isCommandAvailable(cmdId, row = null) {
+    if (!cmdId) return false;
+    const cap = findCapCommand(cmdId);
+    if (!cap || cap.availability === 'unavailable' || cap.available === false) return false;
+    if (row && Array.isArray(cap.ids) && !cap.ids.includes(row._id)) return false;
+    return true;
+  }
+
+  function collectNodeCommands(node, out = new Set()) {
+    if (!node) return out;
+    if (typeof node === 'string') {
+      if (node.trim()) out.add(node.trim());
+      return out;
+    }
+    if (typeof node !== 'object') return out;
+    if ((node.type === 'form' || node.type === 'button' || node.type === 'checkbox') && typeof node.command === 'string' && node.command.trim()) {
+      out.add(node.command.trim());
+    } else if (typeof node.command === 'string' && node.command.trim()) {
+      out.add(node.command.trim());
+    }
+    if (typeof node.selectCommand === 'string' && node.selectCommand.trim()) {
+      out.add(node.selectCommand.trim());
+    }
+    for (const k of ['children', 'headerActions', 'rowActions']) {
+      if (Array.isArray(node[k])) node[k].forEach((c) => collectNodeCommands(c, out));
+    }
+    for (const k of ['content', 'item']) {
+      if (node[k]) collectNodeCommands(node[k], out);
+    }
+    if (Array.isArray(node.items)) node.items.forEach((t) => collectNodeCommands(t?.content, out));
+    if (Array.isArray(node.steps)) node.steps.forEach((s) => collectNodeCommands(s?.content, out));
+    return out;
+  }
 
   function rowsFor(queryId, filter) {
     let rows = [...(ui.rowsByQuery.get(queryId) || [])];
@@ -465,23 +600,58 @@
     return labelFor('values', val, val);
   }
 
-  function summarizeEntityRow(entityId, row) {
+  function summarizeEntityRow(entityId, row, depth = 1, visited = new Set()) {
     if (!row || typeof row !== 'object') return '';
+    const visitKey = `${entityId || ''}:${row._id ?? ''}`;
+    if (visited.has(visitKey)) return row._id !== undefined ? `#${row._id}` : '';
+    const nextVisited = new Set(visited);
+    nextVisited.add(visitKey);
+
     const ent = (contract.entities || []).find((e) => e.id === entityId);
     const orderedKeys = ent?.fields?.length
       ? ent.fields.map((f) => f.id)
       : Object.keys(row).filter((k) => !k.startsWith('_'));
+    const maxParts = depth >= 2 ? 1 : 2;
+    const keysToScan = depth >= 2
+      ? [
+          ...orderedKeys.filter((k) => !parseRefEntity(ent?.fields?.find((f) => f.id === k)?.type)),
+          ...orderedKeys.filter((k) => Boolean(parseRefEntity(ent?.fields?.find((f) => f.id === k)?.type))),
+        ]
+      : orderedKeys;
+
     const parts = [];
-    for (const k of orderedKeys) {
+    let refCount = 0;
+    let scalarCount = 0;
+    for (const k of keysToScan) {
       const v = row[k];
       if (v === null || v === undefined || v === '') continue;
       const fSpec = ent?.fields?.find((f) => f.id === k);
-      if (fSpec?.type === 'text' && String(v).length > 48 && parts.length > 0) continue;
-      const text = fSpec?.type === 'enum'
-        ? resolveEnumLabel(v, { entityId, fieldId: k })
-        : String(v);
+      const nestedRefEntity = parseRefEntity(fSpec?.type);
+      let text = '';
+      if (nestedRefEntity) {
+        if (depth < 2 && Number.isSafeInteger(Number(v))) {
+          const parentRow = rowsForEntity(nestedRefEntity).find((r) => r._id === Number(v));
+          const parentKey = `${nestedRefEntity}:${Number(v)}`;
+          if (parentRow && !nextVisited.has(parentKey)) {
+            text = summarizeEntityRow(nestedRefEntity, parentRow, depth + 1, nextVisited);
+          } else {
+            text = `#${v}`;
+          }
+        } else {
+          text = `#${v}`;
+        }
+        refCount += 1;
+      } else {
+        if (fSpec?.type === 'text' && String(v).length > 48 && parts.length > 0) continue;
+        text = fSpec?.type === 'enum'
+          ? resolveEnumLabel(v, { entityId, fieldId: k })
+          : String(v);
+        scalarCount += 1;
+      }
+      if (!text) continue;
       parts.push(text.length > 36 ? `${text.slice(0, 34)}…` : text);
-      if (parts.length >= 2) break;
+      const targetLimit = depth < 2 && refCount > 0 && scalarCount === 0 ? 3 : maxParts;
+      if (parts.length >= targetLimit && (depth >= 2 || scalarCount > 0 || parts.length >= 3)) break;
     }
     return parts.length ? parts.join(' · ') : `#${row._id}`;
   }
@@ -497,7 +667,7 @@
     const refEntity = parseRefEntity(fieldSpec?.type);
     if (refEntity && Number.isSafeInteger(Number(value))) {
       const targetRow = rowsForEntity(refEntity).find((r) => r._id === Number(value));
-      if (targetRow) return `#${value} · ${summarizeEntityRow(refEntity, targetRow)}`;
+      if (targetRow) return `#${value} · ${summarizeEntityRow(refEntity, targetRow, 1, new Set())}`;
       return `#${value}`;
     }
     if (fieldSpec?.type === 'time' && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u.test(value)) {
@@ -1133,18 +1303,10 @@
 
       if (!allRows.length) {
         const createNode = activeHoistedCreateNodes.find((m) => {
-          const cId = m?.content?.command;
-          if (!cId) return false;
-          const cap = findCapCommand(cId);
-          if (!cap || cap.availability === 'unavailable' || cap.available === false) return false;
-          const cDef = findContractCommand(cId);
-          return !qDef?.entity || cDef?.effects?.some((e) => e.entity === qDef.entity);
-        }) || activeHoistedCreateNodes.find((m) => {
-          const cId = m?.content?.command;
-          if (!cId) return false;
-          const cap = findCapCommand(cId);
-          return Boolean(cap && cap.availability !== 'unavailable' && cap.available !== false);
-        });
+          const cmds = [...collectNodeCommands(m?.content)].filter((cId) => isCommandAvailable(cId));
+          if (!cmds.length) return false;
+          return !qDef?.entity || cmds.some((cId) => findContractCommand(cId)?.effects?.some((e) => e.entity === qDef.entity));
+        }) || activeHoistedCreateNodes.find((m) => [...collectNodeCommands(m?.content)].some((cId) => isCommandAvailable(cId)));
         const ctaBtn = createNode ? el('button', {
           type: 'button',
           class: 'dsl-btn v-primary',
@@ -1234,13 +1396,14 @@
               approved: 'success', done: 'success', completed: 'success', passed: 'success',
               rejected: 'danger', failed: 'danger', cancelled: 'danger', blocked: 'danger', closed: 'neutral',
             }[rawStr.toLowerCase()];
-            const isCodeLike = col.kind !== 'badge' && col.kind !== 'number' && /^[A-Z]{2,5}[-_][A-Z0-9-]{2,16}$/u.test(rawStr);
-            const cell = (col.kind === 'badge' || autoTone)
+            const isCodeLike = col.kind !== 'badge' && col.kind !== 'number' && /^[A-Z]{2,6}[-_][A-Z0-9_-]{2,20}$/u.test(rawStr);
+            const isBadgeCell = Boolean(col.kind === 'badge' || autoTone);
+            const cell = isBadgeCell
               ? el('span', { class: `dsl-badge tone-${col.toneMap?.[raw] || autoTone || 'neutral'}`, 'data-aisep-field': col.field }, display)
               : isCodeLike
                 ? el('span', { class: 'dsl-code-chip', 'data-aisep-field': col.field }, display)
                 : el('span', { 'data-aisep-field': col.field, class: col.kind === 'number' || typeof raw === 'number' ? 'dsl-mono' : '' }, display);
-            return applyOverrides(el('td', {}, cell), `${node.id}::col.${col.field}`, `Column · ${col.label || col.field}`, { query: node.query, field: col.field, part: `col.${col.field}` });
+            return applyOverrides(el('td', { class: (isBadgeCell || isCodeLike) ? 'dsl-cell-nowrap' : undefined }, cell), `${node.id}::col.${col.field}`, `Column · ${col.label || col.field}`, { query: node.query, field: col.field, part: `col.${col.field}` });
           }),
           hasAnyAction && el('td', {}, el('div', { class: 'dsl-row-actions' }, btns)),
         ]);
@@ -1249,7 +1412,8 @@
     }
 
     if (node.type === 'drawer' || node.type === 'modal') {
-      if (node.content?.type === 'form' && !findCapCommand(node.content.command)) return null;
+      const nestedCommands = [...collectNodeCommands(node.content)];
+      if (nestedCommands.length > 0 && !nestedCommands.some((cmdId) => isCommandAvailable(cmdId, row))) return null;
       return applyOverrides(el('button', {
         type: 'button',
         class: `dsl-btn v-${node.triggerVariant || 'primary'}`,
@@ -1379,7 +1543,9 @@
   function renderOverlay() {
     if (!ui.overlay) return null;
     const ov = ui.overlay;
-    const contextText = ov.kind !== 'detail' && ov.row ? summarizeRow(ov.row) : '';
+    const contextText = ov.kind !== 'detail' && ov.row
+      ? (ov.entityCtx ? summarizeEntityRow(ov.entityCtx, ov.row) : summarizeRow(ov.row))
+      : '';
     return el('div', {
       class: `dsl-overlay${ov.kind === 'modal' ? ' is-modal' : ''}`,
       onClick: (e) => { if (e.target === e.currentTarget) { ui.overlay = null; render(); } },
@@ -1552,12 +1718,23 @@
     activeHoistedCreateNodes = hoisted;
     const headerButtons = hoisted.map((m) => renderNode(m)).filter(Boolean);
 
-    const headerEl = activeView ? applyOverrides(el('div', { class: 'dsl-view-header' }, [
-      el('div', { class: 'dsl-view-header-left' }, [
-        applyOverrides(el('h1', {}, activeView.title || brandName), `view.${activeView.id}::title`, `View Title · ${activeView.title || brandName}`, { part: 'view-title' }),
-      ]),
-      headerButtons.length > 0 && el('div', { class: 'dsl-view-header-actions' }, headerButtons),
-    ]), `view.${activeView.id}::header`, `View Header · ${activeView.title || brandName}`) : null;
+    let headerEl = null;
+    if (activeView) {
+      const titleEl = applyOverrides(
+        el('h1', {}, activeView.title || brandName),
+        `view.${activeView.id}::title`,
+        `View Title · ${activeView.title || brandName}`,
+        { part: 'view-title' },
+      );
+      headerEl = applyOverrides(el('div', { class: 'dsl-view-header' }, [
+        el('div', { class: 'dsl-view-header-left' }, [titleEl]),
+        headerButtons.length > 0 && el('div', { class: 'dsl-view-header-actions' }, headerButtons),
+      ]), `view.${activeView.id}::header`, `View Header · ${activeView.title || brandName}`);
+      if (titleEl.style.color && !headerEl.style.getPropertyValue('--accent')) {
+        headerEl.style.setProperty('--accent', titleEl.style.color);
+        headerEl.style.setProperty('--accent-ink', titleEl.style.color);
+      }
+    }
     const contentEl = activeView
       ? (renderNode(cleanedRoot) || el('div', { class: 'dsl-empty' }, isEn ? 'No available actions for this identity.' : '当前身份暂无可执行内容。'))
       : el('div', { class: 'dsl-empty' }, isEn ? 'No visible views.' : '暂无可见页面。');

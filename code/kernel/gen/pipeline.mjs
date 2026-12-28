@@ -25,7 +25,7 @@ import { checkUiFollowUp } from './route-follow-up.mjs';
 import { generationPlan, turnExecution } from './route-plan.mjs';
 import { generateNativePresentation } from './presentation-gen.mjs';
 import { PLATFORM_INVARIANTS, sharedPlatformGuidance } from './platform-invariants.mjs';
-import { compileLargeColdStart, shouldDecomposeColdStart } from './cold-start-decomposer.mjs';
+import { compileLargeColdStart, mergeDesigns, shouldDecomposeColdStart } from './cold-start-decomposer.mjs';
 import { createSharedWorkspace, EXECUTION_MODES, inheritPreservedArtifacts } from '../orchestration/execution-core.mjs';
 import { buildImpactGraph, compileContractDelta, mergeDeltaLabels, MODULAR_DELTA_PROMPT, summarizePreviousContract } from '../dsl/index.mjs';
 export { generateNativePresentation } from './presentation-gen.mjs';
@@ -717,15 +717,15 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     const wasLocalPatch = Boolean(submitted && Object.hasOwn(submitted, 'ruleEdits'));
     const editBase = (attempt === 'alignment' && amendment?.contract && !wasLocalPatch) ? amendment : previous;
     let deltaLabels = raw?.labels;
+    let deltaSubsystems;
     let value;
     if (edits) {
       value = applyRuleEdits(editBase, raw, editSources);
     } else if (isModularDelta) {
       const compiledDelta = compileContractDelta(previous.contract, raw.contractDelta, editSources);
       deltaLabels = mergeDeltaLabels(previous.labels, raw.labels);
-      const mergedDesign = raw.design
-        ? { ...raw.design, ...(compiledDelta.subsystems?.length ? { subsystems: compiledDelta.subsystems } : {}) }
-        : (compiledDelta.subsystems?.length ? { subsystems: compiledDelta.subsystems } : undefined);
+      deltaSubsystems = compiledDelta.subsystems?.length ? compiledDelta.subsystems : undefined;
+      const mergedDesign = mergeDesigns(previous.design, raw.design, compiledDelta.contract, deltaSubsystems);
       value = {
         contract: compiledDelta.contract,
         extern: { ...(previous.extern ?? {}), ...(raw.extern ?? {}) },
@@ -788,8 +788,11 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
       throw problem(availability.code, { diagnostic: availability });
     }
     const labels = displayLabels(contract, previous?.labels, amendment?.labels, deltaLabels);
-    // A business revision must not inherit a stale description from an older version.
-    const design = productDesign(contract,raw?.design);
+    // Modular deltas merge onto previous.design (preserving goal/layout/visual/tasks/flow/direction/subsystems);
+    // full contract revisions must not inherit a stale description from an older version.
+    const design = isModularDelta
+      ? mergeDesigns(previous?.design, raw?.design, contract, deltaSubsystems)
+      : productDesign(contract,raw?.design);
     if (attempt !== 'alignment' && turn.route) route = { ...route, ...turn.route };
     refreshUi ||= wantsRefresh;
     if (edits) save(dir,'rule-edits.json',{attempt, paths:raw.ruleEdits.map(edit => edit.at)});

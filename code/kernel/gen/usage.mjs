@@ -179,7 +179,7 @@ export function createMeter(dir, simulatedClient) {
       if (stage === 'ui') clippedAutoViews.delete(level);
       call = ++launched;
       bucket.calls++;
-      bucket.retries += retry;
+      if (retry > 0) bucket.retries += 1;
     } finally {
       starting = false;
     }

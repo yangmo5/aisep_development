@@ -753,6 +753,7 @@ export function KernelWorkspace({
               review,
               locked,
               liveApp,
+              projectId: p.remoteId, deliveryRevision: delivery.revision,
               rightMode,
               onChangeRightMode: handleChangeRightMode,
               trial: { actor, kernel, bridge, picking, more, frameState, capturing, onCapture: handleCapture, t },

@@ -16,9 +16,159 @@ import { computeTopologicalWaves, createTaskNode, EXECUTION_MODES } from '../orc
 import { buildContractPrompt } from './prompts.mjs';
 import { sharedPlatformGuidance } from './platform-invariants.mjs';
 import { displayLabels } from './labels.mjs';
-import { productDesign } from './design.mjs';
+import { designDirection, productDesign } from './design.mjs';
 
 const ASCII_ID = /^[A-Za-z][A-Za-z0-9_]{0,47}$/u;
+const SUBSYSTEM_ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,47}$/u;
+const isDesignRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function cleanDesignShort(value, limit) {
+  if (typeof value !== 'string' || /[<>\p{Cc}]/u.test(value) || [...value].length > limit) return undefined;
+  return value.trim() || undefined;
+}
+
+function normalizeSubsystemItems(raw, validEntities) {
+  if (!Array.isArray(raw) || !raw.length) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!isDesignRecord(item)) continue;
+    const id = typeof item.id === 'string' && SUBSYSTEM_ID_RE.test(item.id.trim()) ? item.id.trim() : undefined;
+    const title = cleanDesignShort(item.title ?? item.label, 48);
+    if (!id || !title || seen.has(id)) continue;
+    seen.add(id);
+    const entities = Array.isArray(item.entities)
+      ? [...new Set(item.entities.filter((e) => typeof e === 'string' && (!validEntities.size || validEntities.has(e))))]
+      : [];
+    out.push({ id, title, ...(entities.length && { entities }) });
+  }
+  return out;
+}
+
+function mergeSubsystemLists(prevRaw, nextRaw, contract) {
+  const validEntities = new Set((contract?.entities ?? []).map((e) => e.id));
+  const prevList = normalizeSubsystemItems(prevRaw, validEntities);
+  const nextList = normalizeSubsystemItems(nextRaw, validEntities);
+  if (!nextList.length) return prevList.length ? prevList : undefined;
+  if (!prevList.length) return nextList;
+
+  const nextById = new Map(nextList.map((item) => [item.id, item]));
+  const claimedEntities = new Set(nextList.flatMap((item) => item.entities ?? []));
+  const out = [];
+  const emitted = new Set();
+
+  for (const prevItem of prevList) {
+    if (nextById.has(prevItem.id)) {
+      const nextItem = nextById.get(prevItem.id);
+      const mergedEntities = nextItem.entities?.length
+        ? nextItem.entities
+        : (prevItem.entities ?? []).filter((e) => !claimedEntities.has(e));
+      out.push({ id: nextItem.id, title: nextItem.title, ...(mergedEntities.length && { entities: mergedEntities }) });
+      emitted.add(prevItem.id);
+    } else {
+      const remaining = (prevItem.entities ?? []).filter((e) => !claimedEntities.has(e));
+      if (remaining.length || !prevItem.entities?.length) {
+        out.push({ id: prevItem.id, title: prevItem.title, ...(remaining.length && { entities: remaining }) });
+        emitted.add(prevItem.id);
+      }
+    }
+  }
+  for (const nextItem of nextList) {
+    if (emitted.has(nextItem.id)) continue;
+    out.push(nextItem);
+    emitted.add(nextItem.id);
+  }
+  return out.length ? out : undefined;
+}
+
+/**
+ * Losslessly merges two design briefs across staged cold-start waves or modular contract deltas:
+ * 1) Preserves valid goal / layout / visual / direction from previousDesign unless nextDesign provides a valid replacement.
+ * 2) Merges and deduplicates tasks by role + task (<= 16, all valid in current contract).
+ * 3) Merges and deduplicates flow steps (<= 8, all valid in current contract).
+ * 4) Always retains and synchronizes subsystems against contract entities.
+ */
+export function mergeDesigns(previousDesign, nextDesign, contract, subsystems) {
+  if (!isDesignRecord(contract)) return undefined;
+  const prev = isDesignRecord(previousDesign) ? previousDesign : {};
+  const next = isDesignRecord(nextDesign) ? nextDesign : {};
+
+  const goal = cleanDesignShort(next.goal, 160) ?? cleanDesignShort(prev.goal, 160);
+  const layout = cleanDesignShort(next.layout, 240) ?? cleanDesignShort(prev.layout, 240);
+  const visual = cleanDesignShort(next.visual, 200) ?? cleanDesignShort(prev.visual, 200);
+
+  const prevDir = designDirection(prev.direction);
+  const nextDir = designDirection(next.direction);
+  const mergedDir = prevDir || nextDir ? { ...(prevDir ?? {}), ...(nextDir ?? {}) } : undefined;
+  const direction = mergedDir ? designDirection(mergedDir) : undefined;
+
+  const roles = Array.isArray(contract.roles) ? contract.roles : [];
+  const allowed = (role, group, id) =>
+    Array.isArray(contract[group]) && contract[group].some((rule) => rule.id === id && Array.isArray(rule.roles) && rule.roles.includes(role));
+
+  const taskMap = new Map();
+  const collectTasks = (list) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (!isDesignRecord(item) || !roles.includes(item.role)) continue;
+      const task = cleanDesignShort(item.task, 100);
+      if (!task) continue;
+      const cmds = Array.isArray(item.commands)
+        ? [...new Set(item.commands.filter((id) => typeof id === 'string' && allowed(item.role, 'commands', id)))]
+        : [];
+      const qrys = Array.isArray(item.queries)
+        ? [...new Set(item.queries.filter((id) => typeof id === 'string' && allowed(item.role, 'queries', id)))]
+        : [];
+      if (!cmds.length && !qrys.length) continue;
+      const key = `${item.role}\u0000${task}`;
+      const existing = taskMap.get(key);
+      if (existing) {
+        existing.commands = [...new Set([...existing.commands, ...cmds])];
+        existing.queries = [...new Set([...existing.queries, ...qrys])];
+      } else if (taskMap.size < 16) {
+        taskMap.set(key, { role: item.role, task, commands: cmds, queries: qrys });
+      }
+    }
+  };
+  collectTasks(prev.tasks);
+  collectTasks(next.tasks);
+  const tasks = [...taskMap.values()];
+
+  const flowMap = new Map();
+  const collectFlow = (list) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (!isDesignRecord(item) || !roles.includes(item.role)) continue;
+      const hasCmd = Object.hasOwn(item, 'command') && typeof item.command === 'string';
+      const hasQry = Object.hasOwn(item, 'query') && typeof item.query === 'string';
+      if (hasCmd === hasQry) continue;
+      const key = hasCmd ? 'command' : 'query';
+      const opId = item[key];
+      const step = cleanDesignShort(item.step, 72);
+      if (!step || !allowed(item.role, hasCmd ? 'commands' : 'queries', opId)) continue;
+      const dedupeKey = `${item.role}\u0000${key}\u0000${opId}`;
+      if (flowMap.has(dedupeKey)) {
+        flowMap.get(dedupeKey).step = step;
+      } else if (flowMap.size < 8) {
+        flowMap.set(dedupeKey, { role: item.role, step, [key]: opId });
+      }
+    }
+  };
+  collectFlow(prev.flow);
+  collectFlow(next.flow);
+  const flow = [...flowMap.values()];
+
+  const explicitSubsystems = Array.isArray(subsystems) && subsystems.length ? subsystems : next.subsystems;
+  const mergedSubsystems = mergeSubsystemLists(prev.subsystems, explicitSubsystems, contract);
+
+  const hasFullBrief = Boolean(goal && layout && visual && tasks.length && flow.length);
+  const candidate = {
+    ...(hasFullBrief && { goal, tasks, flow, layout, visual }),
+    ...(direction && { direction }),
+    ...(mergedSubsystems?.length && { subsystems: mergedSubsystems }),
+  };
+  return Object.keys(candidate).length ? productDesign(contract, candidate) : undefined;
+}
 const NUMBERED_ENTITY_LINE_RE = /(?:^|[\r\n])\s*(?:\d+[）).、]|[-*]\s+)[^\r\n]*?[（(]([a-z][a-z0-9_]{2,31})[)）]/gu;
 const NUMBERED_ITEM_RE = /(?:^|[\r\n])\s*\d+[）).、]\s*[^\r\n]{4,}/gu;
 const PAREN_ENTITY_ID_RE = /[（(]([a-z][a-z0-9_]{2,31})[)）]/gu;
@@ -254,7 +404,7 @@ export async function compileLargeColdStart({
             });
           }
           const labels = displayLabels(contract, raw?.labels) ?? {};
-          const design = productDesign(contract, { ...(raw?.design ?? {}), subsystems });
+          const design = mergeDesigns(null, raw?.design, contract, subsystems);
           return { contract, extern, externDir, report, labels, design };
         },
       });
@@ -319,7 +469,7 @@ export async function compileLargeColdStart({
           }
           const combinedLabels = mergeDeltaLabels(currentLabels, raw.labels);
           const labels = displayLabels(contract, currentLabels, combinedLabels) ?? combinedLabels;
-          const design = productDesign(contract, { ...(currentDesign ?? {}), ...(raw.design ?? {}), subsystems });
+          const design = mergeDesigns(currentDesign, raw?.design, contract, subsystems);
           return { contract, extern, externDir, report, labels, design, callId: undefined };
         },
       });
@@ -357,7 +507,7 @@ export async function compileLargeColdStart({
     externDir: currentExternDir,
     report: currentReport,
     labels: currentLabels,
-    design: currentDesign ?? { subsystems },
+    design: currentDesign ?? mergeDesigns(null, null, currentContract, subsystems),
     subsystems,
     attempts: totalAttempts,
     wavesSummary: wavePlan.waves.map((w, idx) => ({ wave: idx + 1, id: w.id, title: w.title, entities: w.entities, dependsOn: w.dependsOn })),

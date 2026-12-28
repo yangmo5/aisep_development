@@ -6,6 +6,87 @@ import { kernelReply } from '../../shared/studio/kernel-understanding.js'
 // workbench owns its current status, which can change after that turn.
 const previewFooter = /(?:^|\r?\n\r?\n)改动已生成，可在右侧试用并决定是否采用。$/u
 
+const TARGET_PART_PREFIX_ZH = [
+  ['View Header', '页头'],
+  ['View Title', '页标题'],
+  ['Card Header', '卡片头部'],
+  ['Card Title', '卡片标题'],
+  ['Card Subtitle', '卡片副标题'],
+  ['Column Header', '表头'],
+  ['Table Header', '表格头部'],
+  ['Chart Title', '图表标题'],
+  ['Chart Canvas', '图表画布'],
+  ['Chart Grid', '图表网格'],
+  ['Donut Total', '环形图总计'],
+  ['Donut Canvas', '环形图画布'],
+  ['Series Line', '折线系列'],
+  ['Metric Label', '指标名称'],
+  ['Metric Value', '指标数值'],
+  ['Progress Label', '进度名称'],
+  ['Progress Value', '进度数值'],
+  ['Progress Bar', '进度条'],
+  ['Workflow State', '流程状态'],
+  ['Workflow Title', '流程标题'],
+  ['Callout Title', '提示标题'],
+  ['Callout Body', '提示正文'],
+  ['Tree Node', '树节点'],
+  ['Diff Comparison', '差异对比'],
+  ['Diff Before', '对比前'],
+  ['Diff After', '对比后'],
+  ['App Brand', '应用品牌'],
+  ['Sidebar Navigation', '左侧导航栏'],
+  ['Top Navigation', '顶部导航栏'],
+  ['Subsystem Bar', '子系统切换栏'],
+  ['App Canvas', '应用画布'],
+  ['Y Axis', '纵轴'],
+  ['X Axis', '横轴'],
+  ['Subsystem', '子系统'],
+  ['Checkbox', '复选框'],
+  ['Progress', '进度卡'],
+  ['Workflow', '流程条'],
+  ['Stepper', '步骤条'],
+  ['Callout', '提示卡'],
+  ['Metrics', '指标组'],
+  ['Trigger', '弹窗按钮'],
+  ['Column', '数据列'],
+  ['Legend', '图例'],
+  ['Submit', '提交按钮'],
+  ['Button', '按钮'],
+  ['Action', '操作按钮'],
+  ['Metric', '指标卡'],
+  ['Chart', '图表'],
+  ['Table', '表格'],
+  ['Badge', '状态徽章'],
+  ['Label', '字段标签'],
+  ['Input', '输入框'],
+  ['Stack', '布局容器'],
+  ['Point', '数据点'],
+  ['Slice', '扇区'],
+  ['Value', '数值'],
+  ['Card', '卡片'],
+  ['Form', '表单'],
+  ['Grid', '网格布局'],
+  ['Tabs', '标签页组'],
+  ['Step', '步骤'],
+  ['Tree', '树形列表'],
+  ['Text', '文本'],
+  ['List', '列表'],
+  ['Nav', '导航项'],
+  ['Tab', '标签页'],
+  ['Bar', '柱条'],
+]
+
+const TARGET_PART_MAP = new Map(TARGET_PART_PREFIX_ZH)
+const TARGET_PART_PATTERN = new RegExp(
+  `(?<![A-Za-z0-9_])(${TARGET_PART_PREFIX_ZH.map(([en]) => en.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|')})(?=\\s*·\\s*|\\s*[」】”"']|$)`,
+  'gu',
+)
+
+export function localizeTargetLabels(text, zh = true) {
+  if (!text || !zh) return text || ''
+  return String(text).replace(TARGET_PART_PATTERN, (match) => TARGET_PART_MAP.get(match) ?? match)
+}
+
 function stripInternalCompilerNoise(text) {
   if (!text) return ''
   return String(text)
@@ -119,7 +200,9 @@ export function replyForTurn(turn, kernel, t, turns = [], { hasVersionFootnote =
   if (status === 'blocked')
     return kernelReply(turn, kernel, t) || t('这次没能完成要求。', 'I couldn’t complete this request.')
 
-  const message = typeof result?.message === 'string' ? result.message.trim() : ''
+  const zh = t(true, false)
+  const rawMessage = typeof result?.message === 'string' ? result.message.trim() : ''
+  const message = localizeTargetLabels(rawMessage, zh)
   if (status === 'note') {
     const rawNote = message.replace(previewFooter, '')
     const note = developer ? rawNote : stripInternalCompilerNoise(rawNote)

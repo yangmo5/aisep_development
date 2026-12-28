@@ -680,3 +680,300 @@ test('Unified Routing & Cold-Start Decomposer: picked-style preservation clause,
     rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('D4: mergeDesigns preserves full design across multi-wave cold start and E1 modular contractDelta', async () => {
+  const { mergeDesigns, compileLargeColdStart } = await import('../gen/cold-start-decomposer.mjs');
+  const { generateCandidate, materialize } = await import('../gen/pipeline.mjs');
+  const { createSharedWorkspace } = await import('../orchestration/execution-core.mjs');
+
+  const contract = erpCrossWriteContract();
+  const prevDesign = {
+    goal: '管理物料台账与采购收货入库工作台',
+    layout: '左侧按模块切换，主区展示台账列表与快捷操作表单',
+    visual: '清爽浅色底板搭配清晰状态标签，突出待收货与库存变化',
+    direction: { focus: '物料库存与采购单状态', action: '新建采购单并确认收货', result: '原子回写物料库存', tone: '专业沉稳' },
+    tasks: [
+      { role: 'warehouse', task: '维护物料与收货', commands: ['createMaterial'], queries: ['materials'] },
+      { role: 'buyer', task: '提交采购单', commands: ['createOrder'], queries: ['orders'] },
+    ],
+    flow: [
+      { role: 'warehouse', step: '先建立物料档案', command: 'createMaterial' },
+      { role: 'buyer', step: '发起采购单', command: 'createOrder' },
+    ],
+    subsystems: [{ id: 'ops', title: '进销存运营', entities: ['material', 'order'] }],
+  };
+
+  // 1. Missing/stub/invalid nextDesign preserves previous goal/layout/visual/direction/tasks/flow & syncs subsystems
+  const preserved = mergeDesigns(
+    prevDesign,
+    { title: '新平台', summary: '概述', goal: '<b>bad</b>', layout: '   ' },
+    contract,
+    [{ id: 'ops', title: '进销存运营', entities: ['material', 'order', 'nonexistent'] }],
+  );
+  assert.equal(preserved.goal, prevDesign.goal);
+  assert.equal(preserved.layout, prevDesign.layout);
+  assert.equal(preserved.visual, prevDesign.visual);
+  assert.deepEqual(preserved.direction, prevDesign.direction);
+  assert.equal(preserved.tasks.length, 2);
+  assert.equal(preserved.flow.length, 2);
+  assert.deepEqual(preserved.subsystems, [{ id: 'ops', title: '进销存运营', entities: ['material', 'order'] }]);
+
+  // 2. Valid nextDesign merges tasks by role+task, merges flow, updates explicit fields, drops invalid refs, respects caps (16/8)
+  const manyTasks = Array.from({ length: 20 }, (_, i) => ({
+    role: 'warehouse',
+    task: `仓库例行任务 ${i + 1}`,
+    commands: ['receiveOrder'],
+    queries: [],
+  }));
+  const manyFlows = [
+    { role: 'warehouse', step: '确认收货入库', command: 'receiveOrder' },
+    { role: 'warehouse', step: '清理作废单据', command: 'purgeLinkedOrder' },
+    { role: 'warehouse', step: '查看物料库存', query: 'materials' },
+    { role: 'warehouse', step: '查看采购单列表', query: 'orders' },
+    { role: 'buyer', step: '查询物料', query: 'materials' },
+    { role: 'buyer', step: '查询采购单', query: 'orders' },
+    { role: 'ghost', step: '非法角色', command: 'receiveOrder' },
+    { role: 'buyer', step: '越权命令', command: 'receiveOrder' },
+  ];
+  const mergedDirect = mergeDesigns(
+    prevDesign,
+    {
+      goal: '升级后的全流程物料采购管理工作台',
+      direction: { tone: '明快紧凑' },
+      tasks: [
+        { role: 'warehouse', task: '维护物料与收货', commands: ['receiveOrder', 'missingCmd'], queries: ['orders'] },
+        { role: 'ghost', task: '无效角色任务', commands: ['createMaterial'], queries: [] },
+        ...manyTasks,
+      ],
+      flow: manyFlows,
+    },
+    contract,
+    [{ id: 'master', title: '基础主数据', entities: ['material'] }, { id: 'procure', title: '采购执行', entities: ['order'] }],
+  );
+  assert.equal(mergedDirect.goal, '升级后的全流程物料采购管理工作台');
+  assert.equal(mergedDirect.layout, prevDesign.layout);
+  assert.equal(mergedDirect.visual, prevDesign.visual);
+  assert.deepEqual(mergedDirect.direction, { ...prevDesign.direction, tone: '明快紧凑' });
+  assert.equal(mergedDirect.tasks.length, 16);
+  assert.deepEqual(mergedDirect.tasks[0].commands, ['createMaterial', 'receiveOrder']);
+  assert.deepEqual(mergedDirect.tasks[0].queries, ['materials', 'orders']);
+  assert.equal(mergedDirect.flow.length, 8);
+  assert.deepEqual(mergedDirect.subsystems, [
+    { id: 'master', title: '基础主数据', entities: ['material'] },
+    { id: 'procure', title: '采购执行', entities: ['order'] },
+  ]);
+
+  // 3. Multi-wave cold start merges Wave 1 full design + Wave 2 incremental tasks/flow
+  const waveTmp = mkdtempSync(join(tmpdir(), 'aisep-d4-wave-'));
+  try {
+    const ws = createSharedWorkspace();
+    let idx = 0;
+    const mockAsk = async () => {
+      idx++;
+      if (idx === 1) {
+        return JSON.stringify({
+          roles: ['warehouse', 'buyer'],
+          waves: [
+            { id: 'w_base', title: '基础主数据', dependsOn: [], entities: ['material'], scope: '物料建档' },
+            { id: 'w_ops', title: '采购执行', dependsOn: ['w_base'], entities: ['purchase_order'], scope: '采购与收货' },
+          ],
+        });
+      }
+      if (idx === 2) {
+        return JSON.stringify({
+          contract: {
+            version: 'rdl-k/1',
+            roles: ['warehouse', 'buyer'],
+            entities: [{ id: 'material', fields: [{ id: 'code', type: 'text', required: true }, { id: 'stock', type: 'integer', required: true, min: 0 }] }],
+            commands: [{
+              id: 'createMaterial',
+              sources: ['s1'],
+              roles: ['warehouse'],
+              input: [{ id: 'code', type: 'text', required: true }, { id: 'stock', type: 'integer', required: true, min: 0 }],
+              guard: true,
+              effects: [{ op: 'insert', entity: 'material', set: { code: ['input', 'code'], stock: ['input', 'stock'] } }],
+              modifies: ['material.code', 'material.stock'],
+              ensures: [],
+            }],
+            queries: [{ id: 'listMaterials', sources: ['s1'], roles: ['warehouse', 'buyer'], entity: 'material', where: true, fields: ['_id', 'code', 'stock'] }],
+            invariants: [],
+            gaps: [],
+            sources: [{ id: 's1', text: 'build erp' }],
+            scenarios: [{
+              id: 'sc_w1',
+              sources: ['s1'],
+              steps: [{ actor: { id: 'w1', roles: ['warehouse'] }, command: 'createMaterial', input: { code: 'M1', stock: 10 }, expect: { status: 'ok', id: 1 } }],
+            }],
+          },
+          labels: { roles: { warehouse: '仓管', buyer: '采购' }, entities: { material: '物料' }, commands: { createMaterial: '新建物料' }, queries: { listMaterials: '物料列表' } },
+          design: {
+            goal: '一体化物料与采购执行平台',
+            layout: '顶部子系统切换，主区表格加抽屉录入',
+            visual: '简洁高对比浅色工作台',
+            tasks: [{ role: 'warehouse', task: '管理物料台账', commands: ['createMaterial'], queries: ['listMaterials'] }],
+            flow: [{ role: 'warehouse', step: '录入基础物料', command: 'createMaterial' }],
+          },
+        });
+      }
+      return JSON.stringify({
+        contractDelta: {
+          addEntities: [{ id: 'purchase_order', fields: [{ id: 'materialId', type: 'ref(material)', required: true }, { id: 'qty', type: 'integer', required: true, min: 1 }] }],
+          addCommands: [{
+            id: 'createPO',
+            sources: ['s1'],
+            roles: ['buyer'],
+            input: [{ id: 'materialId', type: 'ref(material)', required: true }, { id: 'qty', type: 'integer', required: true, min: 1 }],
+            guard: true,
+            effects: [{ op: 'insert', entity: 'purchase_order', set: { materialId: ['input', 'materialId'], qty: ['input', 'qty'] } }],
+            modifies: ['purchase_order.materialId', 'purchase_order.qty'],
+            ensures: [],
+          }],
+          addQueries: [{ id: 'listPOs', sources: ['s1'], roles: ['warehouse', 'buyer'], entity: 'purchase_order', where: true, fields: ['_id', 'materialId', 'qty'] }],
+          addScenarios: [{
+            id: 'sc_w2',
+            sources: ['s1'],
+            steps: [
+              { actor: { id: 'w1', roles: ['warehouse'] }, command: 'createMaterial', input: { code: 'M1', stock: 10 }, expect: { status: 'ok', id: 1 } },
+              { actor: { id: 'b1', roles: ['buyer'] }, command: 'createPO', input: { materialId: 1, qty: 3 }, expect: { status: 'ok', id: 1 } },
+            ],
+          }],
+        },
+        labels: { entities: { purchase_order: '采购单' }, commands: { createPO: '下采购单' }, queries: { listPOs: '采购单列表' } },
+        design: {
+          tasks: [{ role: 'buyer', task: '发起采购单', commands: ['createPO'], queries: ['listPOs'] }],
+          flow: [{ role: 'buyer', step: '创建采购单', command: 'createPO' }],
+        },
+      });
+    };
+    const runChecked = async ({ ask, stage, prompt, data, parse, check }) => {
+      const raw = await ask(stage, prompt, data, 0);
+      return { ...await check(parse(raw), 1), attempts: 1 };
+    };
+    const waveMerged = await compileLargeColdStart({
+      ask: mockAsk,
+      dir: waveTmp,
+      text: 'build erp',
+      data: { text: 'build erp' },
+      now: '2026-01-01T00:00:00.000Z',
+      workspace: ws,
+      materialize,
+      checked: runChecked,
+    });
+    assert.equal(waveMerged.design.goal, '一体化物料与采购执行平台');
+    assert.equal(waveMerged.design.layout, '顶部子系统切换，主区表格加抽屉录入');
+    assert.equal(waveMerged.design.visual, '简洁高对比浅色工作台');
+    assert.deepEqual(waveMerged.design.tasks.map((t) => t.task), ['管理物料台账', '发起采购单']);
+    assert.deepEqual(waveMerged.design.flow.map((f) => f.command), ['createMaterial', 'createPO']);
+    assert.deepEqual(waveMerged.design.subsystems, [
+      { id: 'w_base', title: '基础主数据', entities: ['material'] },
+      { id: 'w_ops', title: '采购执行', entities: ['purchase_order'] },
+    ]);
+  } finally {
+    rmSync(waveTmp, { recursive: true, force: true });
+  }
+
+  // 4. E1 modular contractDelta in pipeline.mjs preserves V1 goal/tasks/flow/layout/visual/direction while syncing subsystems
+  const e1Tmp = mkdtempSync(join(tmpdir(), 'aisep-d4-e1-'));
+  try {
+    const e1Text = '新增集团事业部主数据用于统筹管理。';
+    const candidate = await generateCandidate({
+      ask: async () => JSON.stringify({
+        contractDelta: {
+          subsystems: [{ id: 'hq', label: '集团总部', entities: ['division'] }],
+          addRoles: ['director'],
+          addSources: [{ id: 's2', text: e1Text }],
+          addEntities: [{ id: 'division', fields: [{ id: 'name', type: 'text', required: true }] }],
+          addCommands: [{
+            id: 'createDivision',
+            sources: ['s2'],
+            roles: ['director'],
+            input: [{ id: 'name', type: 'text', required: true }],
+            guard: ['gt', ['len', ['input', 'name']], 0],
+            effects: [{ op: 'insert', entity: 'division', set: { name: ['input', 'name'] } }],
+            modifies: ['division.name'],
+            ensures: [],
+          }],
+          addQueries: [{ id: 'listDivisions', sources: ['s2'], roles: ['director'], entity: 'division', where: true, fields: ['_id', 'name'] }],
+          addScenarios: [{
+            id: 'sc_div',
+            sources: ['s2'],
+            steps: [{ actor: { id: 'd1', roles: ['director'] }, command: 'createDivision', input: { name: '华东事业部' }, expect: { status: 'ok', id: 1 } }],
+          }],
+        },
+        labels: { roles: { director: '总监' }, entities: { division: '事业部' }, commands: { createDivision: '新建事业部' }, queries: { listDivisions: '事业部列表' } },
+        design: { title: '集团综合平台', summary: '新增集团事业部层' },
+      }),
+      text: e1Text,
+      previous: { contract, labels: {}, design: prevDesign },
+      dir: e1Tmp,
+      now: '2026-01-01T00:00:00.000Z',
+    });
+    assert.ok(candidate.design, 'E1 modular delta must preserve design');
+    assert.equal(candidate.design.goal, prevDesign.goal);
+    assert.equal(candidate.design.layout, prevDesign.layout);
+    assert.equal(candidate.design.visual, prevDesign.visual);
+    assert.deepEqual(candidate.design.direction, prevDesign.direction);
+    assert.equal(candidate.design.tasks.length, 2);
+    assert.equal(candidate.design.flow.length, 2);
+    assert.deepEqual(candidate.design.subsystems, [
+      { id: 'ops', title: '进销存运营', entities: ['material', 'order'] },
+      { id: 'hq', title: '集团总部', entities: ['division'] },
+    ]);
+  } finally {
+    rmSync(e1Tmp, { recursive: true, force: true });
+  }
+});
+
+test('D5: displayLabels strips redundant trailing English enum parens from Chinese values and prompts document the rule', async () => {
+  const { labelInstructions } = await import('../gen/labels.mjs');
+  const { MODULAR_DELTA_PROMPT } = await import('../dsl/modular-compiler.mjs');
+
+  const contract = erpCrossWriteContract();
+  contract.entities[1].fields.push({ id: 'channel', type: 'enum', values: ['manual', 'import.v2'], required: false });
+
+  const cleaned = displayLabels(contract, {
+    values: {
+      'order.status.open': '待收货（open）',
+      'order.status.received': '已入库 (received)',
+      'receiveOrder.deltaSign.add': '入库增加（ADD）',
+      'receiveOrder.deltaSign.sub': '冲减扣库（不含税）',
+      'order.channel.manual': 'Manual (manual)',
+      'order.channel.import.v2': '二版导入（import.v2）',
+    },
+  });
+  assert.equal(cleaned.values['order.status.open'], '待收货');
+  assert.equal(cleaned.values['order.status.received'], '已入库');
+  assert.equal(cleaned.values['receiveOrder.deltaSign.add'], '入库增加');
+  assert.equal(cleaned.values['receiveOrder.deltaSign.sub'], '冲减扣库（不含税）');
+  assert.equal(cleaned.values['order.channel.manual'], 'Manual (manual)');
+  assert.equal(cleaned.values['order.channel.import.v2'], '二版导入');
+
+  const ruleText = '中文展示名严禁在末尾加英文括号原值（例如写‘待收货’，不写‘待收货（open）’）';
+  assert.ok(labelInstructions.includes(ruleText));
+  assert.ok(MODULAR_DELTA_PROMPT.includes(ruleText));
+});
+
+test('D10: createMeter counts each retry call once instead of summing retry ordinals', async () => {
+  const { createMeter } = await import('../gen/usage.mjs');
+  const tmpDir = mkdtempSync(join(tmpdir(), 'aisep-d10-retries-'));
+  try {
+    const meter = createMeter(tmpDir, {
+      async chat() {
+        return { content: '{}', finishReason: 'stop', usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } };
+      },
+    });
+    const ask = meter.forLevel('L0');
+    await ask('contract', 'p', {}, 0);
+    await ask('contract', 'p', {}, 1);
+    await ask('contract', 'p', {}, 2);
+    await ask('binding', 'p', {}, 0);
+    await ask('binding', 'p', {}, 2);
+    const summary = meter.summary();
+    assert.equal(summary.product.calls, 3);
+    assert.equal(summary.product.retries, 2);
+    assert.equal(summary.binding.calls, 2);
+    assert.equal(summary.binding.retries, 1);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

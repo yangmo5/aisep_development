@@ -329,8 +329,10 @@ export const MODULAR_DELTA_PROMPT = `你是 AISEP 模块化 8 元组增量编译
   "labels": {
     "roles": {}, "entities": {}, "fields": {"<entity>.<field>": "..."}, "inputs": {"<cmd>.<input>": "..."}, "commands": {}, "queries": {}, "values": {"<entity>.<field>.<val>": "..."}
   },
-  "design": { "title": "<新平台名称>", "summary": "<一句话概述>" }
+  "design": { "goal": "<可选：升级后的一句话目标>", "tasks": [{"role": "<r>", "task": "<新增任务短句>", "commands": ["<cmd>"], "queries": ["<q>"]}], "flow": [{"role": "<r>", "step": "<新增关键节点>", "command": "<cmd>"}] }
 }
+
+标签命名规范：中文展示名严禁在末尾加英文括号原值（例如写‘待收货’，不写‘待收货（open）’）。
 
 RDL-K 表达式严格语法速查（前缀数组，严格区分点号运算符）：
 - 值引用：["input","f"]、["row","f"]、["actor.id"]、["actor.attr","k"]、["actor.hasRole","r"]、["now"]（注意：绝不能写成 ["actor","attr","k"] 或 ["hasRole","r"]）

@@ -18,7 +18,12 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react'
-import { buildBlueprintModel } from './kernel-blueprint-model.mjs'
+import {
+  buildBlueprintModel,
+  buildDisplayedRelations,
+  computeBlueprintEdgeLayout,
+  detectOuterCorridorNeeds,
+} from './kernel-blueprint-model.mjs'
 import './kernel-blueprint.css'
 
 const DIFF_META = {
@@ -48,11 +53,15 @@ function SystemMapView({
   onSelect,
   onDrillEntity,
   zoom,
+  zh,
   t,
 }) {
   const stageRef = useRef(null)
   const nodeRefs = useRef(new Map())
+  const headerRefs = useRef(new Map())
+  const legendRef = useRef(null)
   const [edgesSvg, setEdgesSvg] = useState({ width: 0, height: 0, paths: [] })
+  const [extraPad, setExtraPad] = useState({ top: 0, left: 0 })
   const [hoveredId, setHoveredId] = useState(null)
 
   const setNodeRef = useCallback((key, el) => {
@@ -60,24 +69,25 @@ function SystemMapView({
     else nodeRefs.current.delete(key)
   }, [])
 
-  // Compute displayed edges: if a subsystem is collapsed, anchor to sub:<subId>; else ent:<entId>
-  const displayedRelations = useMemo(() => {
-    const entToSub = new Map(model.entities.map((e) => [e.id, e.subsystemId]))
-    const out = []
-    const rolled = new Map()
-    for (const rel of model.relations) {
-      const fromSub = entToSub.get(rel.from)
-      const toSub = entToSub.get(rel.to)
-      const fromKey = collapsedSubs.has(fromSub) ? `sub:${fromSub}` : `ent:${rel.from}`
-      const toKey = collapsedSubs.has(toSub) ? `sub:${toSub}` : `ent:${rel.to}`
-      if (fromKey === toKey) continue // internal edge inside a collapsed subsystem
-      const dedupKey = `${rel.kind}:${fromKey}->${toKey}:${rel.label}`
-      if (rolled.has(dedupKey)) continue
-      rolled.set(dedupKey, true)
-      out.push({ ...rel, fromKey, toKey })
-    }
-    return out
-  }, [model, collapsedSubs])
+  const setHeaderRef = useCallback((subId, el) => {
+    if (el) headerRefs.current.set(subId, el)
+    else headerRefs.current.delete(subId)
+  }, [])
+
+  const collapsedKey = useMemo(() => [...collapsedSubs].sort().join(','), [collapsedSubs])
+  useEffect(() => {
+    setExtraPad({ top: 0, left: 0 })
+  }, [model, collapsedKey])
+
+  const displayedRelations = useMemo(
+    () => buildDisplayedRelations(model, collapsedSubs, zh),
+    [model, collapsedSubs, zh],
+  )
+
+  const corridorNeeds = useMemo(
+    () => detectOuterCorridorNeeds(model, collapsedSubs),
+    [model, collapsedSubs],
+  )
 
   const measureEdges = useCallback(() => {
     const stage = stageRef.current
@@ -87,10 +97,10 @@ function SystemMapView({
     const w = Math.max(stage.scrollWidth, Math.round(sRect.width / scale))
     const h = Math.max(stage.scrollHeight, Math.round(sRect.height / scale))
 
-    const boxOf = (key) => {
-      const el = nodeRefs.current.get(key)
+    const toLocalBox = (el) => {
       if (!el) return null
       const r = el.getBoundingClientRect()
+      if (r.width <= 0 || r.height <= 0) return null
       return {
         x: (r.left - sRect.left) / scale,
         y: (r.top - sRect.top) / scale,
@@ -99,80 +109,60 @@ function SystemMapView({
       }
     }
 
-    // Group parallel edges between same node pair so curves separate cleanly
-    const pairCount = new Map()
-    const pairIndex = new Map()
-    for (const rel of displayedRelations) {
-      const pk = [rel.fromKey, rel.toKey].sort().join('||')
-      pairCount.set(pk, (pairCount.get(pk) || 0) + 1)
+    const nodeBoxes = new Map()
+    const subsystemBoxes = new Map()
+    const obstacles = []
+
+    for (const sub of model.subsystems) {
+      const subBox = toLocalBox(nodeRefs.current.get(`sub:${sub.id}`))
+      if (subBox) {
+        nodeBoxes.set(`sub:${sub.id}`, subBox)
+        subsystemBoxes.set(sub.id, subBox)
+      }
+      if (collapsedSubs.has(sub.id)) {
+        if (subBox) obstacles.push({ id: `sub:${sub.id}`, kind: 'subsystem', ...subBox })
+      } else {
+        const headBox = toLocalBox(headerRefs.current.get(sub.id))
+        if (headBox) obstacles.push({ id: `sub-head:${sub.id}`, kind: 'header', ...headBox })
+        for (const ent of sub.entities) {
+          const entBox = toLocalBox(nodeRefs.current.get(`ent:${ent.id}`))
+          if (entBox) {
+            nodeBoxes.set(`ent:${ent.id}`, entBox)
+            obstacles.push({ id: `ent:${ent.id}`, kind: 'entity', ...entBox })
+          }
+        }
+      }
     }
 
-    const paths = []
-    for (const rel of displayedRelations) {
-      const a = boxOf(rel.fromKey)
-      const b = boxOf(rel.toKey)
-      if (!a || !b) continue
-      const pk = [rel.fromKey, rel.toKey].sort().join('||')
-      const idx = pairIndex.get(pk) || 0
-      pairIndex.set(pk, idx + 1)
-      const total = pairCount.get(pk) || 1
-      const acx = a.x + a.w / 2
-      const acy = a.y + a.h / 2
-      const bcx = b.x + b.w / 2
-      const bcy = b.y + b.h / 2
-      const dx = bcx - acx
-      const dy = bcy - acy
+    const legendBox = toLocalBox(legendRef.current)
+    if (legendBox) obstacles.push({ id: 'legend', kind: 'legend', ...legendBox })
 
-      let x1, y1, x2, y2, cx1, cy1, cx2, cy2, lx, ly
-      if (Math.abs(dx) >= Math.abs(dy)) {
-        // Horizontal routing: separate parallel pills cleanly vertically (> pill height 22px)
-        const hSpread = (idx - (total - 1) / 2) * 34
-        const right = dx >= 0
-        x1 = right ? a.x + a.w : a.x
-        y1 = acy + hSpread * 0.45
-        x2 = right ? b.x - 4 : b.x + b.w + 4
-        y2 = bcy + hSpread * 0.45
-        const midX = (x1 + x2) / 2
-        cx1 = midX
-        cy1 = y1 + hSpread * 0.65
-        cx2 = midX
-        cy2 = y2 + hSpread * 0.65
-        lx = midX
-        ly = (y1 + y2) / 2 + hSpread * 0.55
-      } else {
-        // Vertical routing: separate parallel pills widely horizontally so labels never collide
-        const vSpread = (idx - (total - 1) / 2) * 118
-        const down = dy >= 0
-        const maxAnchorOffset = Math.max(40, Math.min(a.w, b.w) * 0.36)
-        const anchorShift = Math.max(-maxAnchorOffset, Math.min(maxAnchorOffset, vSpread * 0.72))
-        x1 = acx + anchorShift
-        y1 = down ? a.y + a.h : a.y
-        x2 = bcx + anchorShift
-        y2 = down ? b.y - 4 : b.y + b.h + 4
-        const midY = (y1 + y2) / 2
-        cx1 = x1 + vSpread * 0.16
-        cy1 = midY
-        cx2 = x2 + vSpread * 0.16
-        cy2 = midY
-        lx = (x1 + x2) / 2 + vSpread * 0.18
-        ly = midY
-      }
+    const layout = computeBlueprintEdgeLayout({
+      relations: displayedRelations,
+      nodeBoxes,
+      subsystemBoxes,
+      obstacles,
+      stageWidth: w,
+      stageHeight: h,
+    })
 
-      paths.push({
-        rel,
-        d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${cx1.toFixed(1)} ${cy1.toFixed(1)}, ${cx2.toFixed(1)} ${cy2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`,
-        lx,
-        ly,
+    if (layout.requiredPadTop > 0 || layout.requiredPadLeft > 0) {
+      setExtraPad((prev) => {
+        const nextTop = Math.min(180, prev.top + layout.requiredPadTop)
+        const nextLeft = Math.min(180, prev.left + layout.requiredPadLeft)
+        if (nextTop === prev.top && nextLeft === prev.left) return prev
+        return { top: nextTop, left: nextLeft }
       })
     }
-    setEdgesSvg({ width: w, height: h, paths })
-  }, [displayedRelations, zoom])
+
+    setEdgesSvg({ width: layout.width, height: layout.height, paths: layout.paths })
+  }, [model, collapsedSubs, displayedRelations, zoom])
 
   useLayoutEffect(() => {
     measureEdges()
     const raf = requestAnimationFrame(measureEdges)
     return () => cancelAnimationFrame(raf)
-  }, [measureEdges, model, collapsedSubs])
+  }, [measureEdges, model, collapsedSubs, extraPad])
 
   useEffect(() => {
     const stage = stageRef.current
@@ -189,12 +179,23 @@ function SystemMapView({
   const focusNodeKey = hoveredId || (selected?.kind === 'entity' ? `ent:${selected.data.id}` : selected?.kind === 'subsystem' ? `sub:${selected.data.id}` : null)
   const focusRelId = selected?.kind === 'relation' ? selected.data.id : null
 
+  const stagePadTop = 56 + extraPad.top
+  const stagePadLeft = (corridorNeeds.left ? 116 : 48) + extraPad.left
+  const stagePadRight = corridorNeeds.right ? 116 : 48
+  const stagePadBottom = 48
+
   return (
     <div className="kbp-canvas-scroll" data-testid="blueprint-system-map">
       <div
         className="kbp-stage"
         ref={stageRef}
-        style={{ transform: `scale(${zoom})`, transformOrigin: 'top left' }}
+        style={{
+          transform: `scale(${zoom})`,
+          transformOrigin: 'top left',
+          padding: `${stagePadTop}px ${stagePadRight}px ${stagePadBottom}px ${stagePadLeft}px`,
+          minWidth: edgesSvg.width > 0 ? `${edgesSvg.width}px` : undefined,
+          minHeight: edgesSvg.height > 0 ? `${edgesSvg.height}px` : undefined,
+        }}
       >
         <div
           className="kbp-subsystems-grid"
@@ -216,6 +217,7 @@ function SystemMapView({
                 data-subsystem-id={sub.id}
               >
                 <header
+                  ref={(el) => setHeaderRef(sub.id, el)}
                   className="kbp-sub-head"
                   onClick={() => onSelect({ kind: 'subsystem', data: sub })}
                 >
@@ -341,14 +343,15 @@ function SystemMapView({
                 <path d="M 1 1 L 7 4 L 1 7" fill="none" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
               </marker>
             </defs>
-            {edgesSvg.paths.map(({ rel, d, lx, ly }) => {
+            {edgesSvg.paths.map(({ rel, d, lx, ly, pillW, pillH, displayLabel, tether }) => {
               const isSel = focusRelId === rel.id
               const isLinked = focusNodeKey && (rel.fromKey === focusNodeKey || rel.toKey === focusNodeKey)
               const isDim = (focusNodeKey && !isLinked) || (focusRelId && !isSel)
               return (
                 <g
                   key={rel.id}
-                  className={`kbp-edge is-${rel.kind} ${isSel ? 'is-selected' : ''} ${isLinked ? 'is-linked' : ''} ${isDim ? 'is-dim' : ''}`}
+                  className={`kbp-edge is-${rel.kind} ${rel.isAggregated ? 'is-aggregated' : ''} ${isSel ? 'is-selected' : ''} ${isLinked ? 'is-linked' : ''} ${isDim ? 'is-dim' : ''}`}
+                  data-edge-id={rel.id}
                   onClick={() => onSelect({ kind: 'relation', data: rel })}
                 >
                   <path d={d} className="kbp-edge-hit" fill="none" />
@@ -358,23 +361,25 @@ function SystemMapView({
                     fill="none"
                     markerEnd={rel.kind === 'rule' ? 'url(#kbp-arrow-rule)' : 'url(#kbp-arrow-ref)'}
                   />
+                  {tether && (
+                    <line
+                      x1={tether.x1.toFixed(1)}
+                      y1={tether.y1.toFixed(1)}
+                      x2={tether.x2.toFixed(1)}
+                      y2={tether.y2.toFixed(1)}
+                      className="kbp-edge-tether"
+                    />
+                  )}
                   <g transform={`translate(${lx.toFixed(1)}, ${ly.toFixed(1)})`} className="kbp-edge-badge">
-                    {(() => {
-                      const text = rel.label || ''
-                      const cjk = (text.match(/[\u3000-\u9fff\uff00-\uffef]/gu) || []).length
-                      const other = text.length - cjk
-                      const pillW = Math.max(56, Math.round(cjk * 11.2 + other * 6.8 + 20))
-                      return (
-                        <rect
-                          x={-pillW / 2}
-                          y={-11}
-                          width={pillW}
-                          height={22}
-                          rx={11}
-                        />
-                      )
-                    })()}
-                    <text textAnchor="middle" dy="3.5">{rel.label}</text>
+                    <title>{rel.label}</title>
+                    <rect
+                      x={-pillW / 2}
+                      y={-pillH / 2}
+                      width={pillW}
+                      height={pillH}
+                      rx={pillH / 2}
+                    />
+                    <text textAnchor="middle" dy="3.5">{displayLabel}</text>
                   </g>
                 </g>
               )
@@ -383,7 +388,7 @@ function SystemMapView({
         )}
 
         {/* Bottom concise legend */}
-        <div className="kbp-map-legend">
+        <div className="kbp-map-legend" ref={legendRef}>
           <span><i className="kbp-line-sample is-ref" />{t('数据关联（外键引用）', 'Data reference (FK)')}</span>
           <span><i className="kbp-line-sample is-rule" />{t('跨模块业务约束 / 额度校验', 'Cross-module guard / quota')}</span>
           <span className="kbp-legend-tip">{t('点击任意卡片或连线查看详情 · 双击模块进入业务泳道', 'Click any card or line for details · Double-click module for workflow swimlane')}</span>
@@ -569,6 +574,13 @@ function BlueprintInspector({ selected, onClose, onCite, onDrillEntity, t }) {
           <div className="kbp-insp-block">
             <h4>{t('关系说明', 'Relationship')}</h4>
             <p>{data.detail}</p>
+            {Array.isArray(data.aggregatedItems) && data.aggregatedItems.length > 0 && (
+              <ul className="kbp-insp-list" style={{ marginTop: 8 }}>
+                {data.aggregatedItems.map((item) => (
+                  <li key={item.id}>{item.fromLabel} → {item.toLabel}（{item.label}）</li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
 
@@ -832,6 +844,7 @@ export function KernelBlueprintCanvas({
               onSelect={setSelected}
               onDrillEntity={handleDrillEntity}
               zoom={zoom}
+              zh={zh}
               t={t}
             />
           ) : (

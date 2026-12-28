@@ -38,14 +38,15 @@ const STRUCTURAL_STYLE_MUTATION = /(?:新增|增加|添加|删除|移除|改为|
 const STRUCTURAL_CUE = /(?:(?:新增|增加|引入|加入|拆分|合并).{0,10}(?:实体|表|模块|角色|流程|审批|审核|状态机|阶段|子表|明细)|(?:多模块|多个模块|多角色|状态机|状态流转|审批流|二级审批|会签|权限隔离|迁移|重构|改结构|结构调整|新流程)|\b(?:new\s+entity|new\s+role|new\s+module|new\s+workflow|approval\s+flow|state\s+machine|multi[- ]module|multi[- ]role|refactor|migrate|schema\s+change|split\s+entity|permission\s+isolation)\b)/iu;
 const MULTI_ROLE_TEXT_CUE = /(?:审批|审核|复核|签字|主管|经理|管理员|审核员|提交人|发起人|处理人|经办人|访客|成员|非成员|不同角色|多角色|互不可见|分权|隔离|\b(?:approver|reviewer|manager|admin|operator|owner|member|guest|viewer|non[- ]member|multi[- ]role|role\s+isolation|approval|workflow)\b)/iu;
 
-const EXISTING_RECORD_SUBJECT_ZH = '(?:(?:已有|既有|现有|原有|当前|之前|以前|先前|历史|存量|在途|旧|老)(?:的)?(?:试用|历史|存量|在途|业务)?(?:记录|数据(?!结构|模型|表|字段|库|源|流)|单据|条目|订单|申请|台账|档案)|存量|在途|旧单|老单)';
-const DISPOSITION_PREDICATE_ZH = '(?:都|均|全部|一律|先|仍|继续|默认)?(?:保持(?:原样|不变|原状态|不动|原状)?|维持(?:原样|不变|原状态|不动|原状)?|保留(?:原样|原状态|不变|不动|原状)?|不变|原样(?:不动|保留)?|不动|不受影响|不影响|不改(?:动|变)?|不修改|不调整|不处理|不限制|不校验|不追溯|沿用(?:旧|原)|按(?:旧|原|新)(?:规则|标准|流程)?|一并(?:按新|追溯|迁移|重算|更新|处理|调整|生效|校验)|统一(?:按新|追溯|迁移|重算|更新|处理)|全部追溯|追溯|迁移|重算|设为|默认(?:为|设为|按|通过|保留|保持|有效|不变|填充|补齐|留空|跳过|放行))';
+const RECORD_MODIFIER_ZH = '(?:(?!规则|权限|角色|字段|逻辑|模块|结构|流程|状态|审批|审核|页面|视图|界面|样式|布局|按钮|表|库)[\u4e00-\u9fa5A-Za-z0-9_-]){0,6}';
+const EXISTING_RECORD_SUBJECT_ZH = `(?:(?:已有|既有|现有|原有|当前|之前|以前|先前|历史|存量|在途|旧|老)(?:的)?(?:${RECORD_MODIFIER_ZH}[、与和及])?${RECORD_MODIFIER_ZH}(?:记录|数据(?!结构|模型|表|字段|库|源|流)|单据|条目|订单|申请|台账|档案|明细)|存量|在途|旧单|老单)`;
+const DISPOSITION_PREDICATE_ZH = '(?:都|均|全部|一律|先|仍|继续|默认)?(?:保持(?:原样不动|原样|不变|原状态|不动|原状)?|维持(?:原样不动|原样|不变|原状态|不动|原状)?|保留(?:原样不动|原样|原状态|不变|不动|原状)?|不变|原样(?:不动|保留)?|不动|不受影响|不影响|不改(?:动|变)?|不修改|不调整|不处理|不限制|不校验|不追溯|沿用(?:旧|原)|按(?:旧|原|新)(?:规则|标准|流程)?|一并(?:按新|追溯|迁移|重算|更新|处理|调整|生效|校验)|统一(?:按新|追溯|迁移|重算|更新|处理)|全部追溯|追溯|迁移|重算|设为|默认(?:为|设为|按|通过|保留|保持|有效|不变|填充|补齐|留空|跳过|放行))';
 const DISPOSITION_VERB_BEFORE_ZH = '(?:保留|保持|维持|沿用|不动|不改(?:动|变)?|不修改|不调整|不影响|不涉及|不触碰|不追溯|跳过|忽略|追溯|迁移|重算|同步更新|统一更新|一并更新|一并处理)(?:全部|所有|任何|当前)?';
 const FORWARD_ONLY_ZH = '(?:(?:仅|只)(?:限|对|影响|针对|适用(?:于)?)(?:新(?:单|建|增|记录|数据|提交|录入|申请|条目|起|的)|未来|后续|以后)|(?:新单|新建|新增|后续|以后)(?:起)?生效|不追溯)';
 const EXPLICIT_DISPOSITION_EN = '\\b(?:new\\s+only|future\\s+only|only\\s+(?:affect|apply\\s+to|for)\\s+(?:new|future|subsequent)|for\\s+new\\s+(?:records?|entries|orders?|items?|submissions?)\\s+only|non-?retroactive|not\\s+retroactive|no\\s+retroactive|(?:keep|preserve|retain|leave)\\s+(?:all\\s+|any\\s+)?(?:existing|current|old|prior|previous|trial|historical|in-flight)(?:\\s+(?:trial|historical|in-flight)?\\s*(?:records?|data(?!\\s+(?:model|schema|structure|table))|entries|orders?|items?|rows?)|\\b(?!\\s+(?:rules?|permissions?|roles?|fields?|logic|modules?|views?|layout|ui|styles?|behavior|structure|workflows?|schema|entities)))|(?:do\\s+not|don\'t|without)\\s+(?:modify|change|alter|touch|affect)(?:ing)?\\s+(?:all\\s+|any\\s+)?(?:existing|current|old|prior|previous|trial|historical|in-flight)\\s+(?:trial\\s+)?(?:records?|data(?!\\s+(?:model|schema|structure|table))|entries|orders?|items?|rows?)|(?:existing|current|old|prior|previous|trial|historical|in-flight)\\s+(?:trial\\s+)?(?:records?|data(?!\\s+(?:model|schema|structure|table))|entries|orders?|items?|rows?)\\s+(?:remain|stay|kept|left)?\\s*(?:unchanged|untouched|as\\s+is|intact|unaffected)|retroactive|migrate\\s+existing|apply\\s+to\\s+all)\\b';
 
 const EXPLICIT_DISPOSITION_CUE = new RegExp(
-  `(?:${FORWARD_ONLY_ZH}|保留原状态|历史保持|全部追溯|按新规则重算|统一按新规则|迁移现有|${EXISTING_RECORD_SUBJECT_ZH}(?:[、与和及][^，。；！？,.!?;]{1,8})?${DISPOSITION_PREDICATE_ZH}|${DISPOSITION_VERB_BEFORE_ZH}${EXISTING_RECORD_SUBJECT_ZH}|${EXPLICIT_DISPOSITION_EN})`,
+  `(?:${FORWARD_ONLY_ZH}|保留原状态|历史保持|全部追溯|按新规则重算|统一按新规则|迁移现有|${EXISTING_RECORD_SUBJECT_ZH}(?:[、与和及][^，。；！？,.!?;]{1,12}){0,2}${DISPOSITION_PREDICATE_ZH}|${DISPOSITION_VERB_BEFORE_ZH}${EXISTING_RECORD_SUBJECT_ZH}|${EXPLICIT_DISPOSITION_EN})`,
   'iu',
 );
 
@@ -55,7 +56,8 @@ const PRESERVATION_CLAUSE = new RegExp(
   `(?:不改(?:动|变)?|不修改|不调整|不影响|不动|不涉及|不触碰|不追溯)(?:全部|所有|任何|既有|原有|已有|现有|当前|用户已确认|其他|其余)?[^，。；！？,.!?;]{0,20}${PRESERVED_NOUN_ZH}|(?<![只仅])(?:保留|保持|维持|沿用)(?:(?:全部|所有|任何|既有|原有|已有|现有|当前|用户已确认|其他|其余|旧|老|原)[^，。；！？,.!?;]{0,18}${PRESERVED_NOUN_ZH}|[^，。；！？,.!?;]{0,12}${PRESERVED_NOUN_ZH}(?:原样|不变|不动|原状态|原状))|${PRESERVED_ITEM_ZH}(?:[、与和及]${PRESERVED_ITEM_ZH}){0,3}(?:都|均|全部|一律|仍|继续)?(?:(?:保持|维持|保留)(?:原样|不变|原状态|不动|原状)(?:不动)?|不变|原样(?:不动|保留)?|不动|不受影响|不影响|不改(?:动|变)?|不修改|不调整|不追溯)|\\b(?:keep|preserve|retain|without\\s+(?:changing|modifying|affecting)|do\\s+not\\s+(?:change|modify|affect|touch)|don't\\s+(?:change|modify|affect|touch))\\s+(?:all\\s+|any\\s+)?(?:existing|current|other|original|all|any)?\\s*(?:business\\s+)?(?:rules?|permissions?|roles?|fields?|logic|data|records?|behavior|structure|workflows?|states?|approvals?|limits?)\\b|\\b(?:other|existing|current|all|original)?\\s*(?:business\\s+)?(?:rules?|permissions?|roles?|fields?|logic|data|records?|behavior|structure|workflows?|states?)\\s+(?:remain|stay|kept|left)?\\s*(?:unchanged|untouched|as\\s+is|unaffected)\\b`,
   'giu',
 );
-const EXPLICIT_SCOPE_CUE = /(?:仅本人|只有本人|各自|所有人|全部成员|仅成员|限内部|仅内部|非成员|公开|私有|不限|无限制|上限|下限|至少|最多|不超过|只能|只有|不得|禁止|不允许|必须|\b(?:only\s+(?:own|your\s+own|the\s+owner|members)|up\s+to|at\s+least|at\s+most|must|cannot|forbid|no\s+more\s+than)\b)/iu;
+const EXPLICIT_SCOPE_CUE = /(?:仅本人|只有本人|单人(?:使用|自用)?|个人自用|仅自己|各自|所有人|全部成员|仅成员|限内部|仅内部|非成员|公开|私有|不限|无限制|上限|下限|至少|最多|不超过|只能|只有|不得|不可(?:以)?|不能|禁止|不允许|必须|\b(?:only\s+(?:own|your\s+own|the\s+owner|members)|single[- ]user|personal\s+use|up\s+to|at\s+least|at\s+most|must|cannot|forbid|no\s+more\s+than)\b)/iu;
+const NEGATED_FEATURE_CLAUSE = /(?:(?:无需|不需要|不用|不必|不要|不涉及|不做|不建|不设|无须|免去|省略)(?:区分|设置|设立|搭建|引入|增加|支持|拆成|划分|使用|配置)?(?:多角色|不同角色|多模块|多个模块|分权|权限隔离|审批流|审批|审核|二级审批|会签|状态机|管理员|审核员|访客)|\b(?:no\s+need\s+(?:for|to\s+have)|without|no)\s+(?:multi[- ]?roles?|multiple\s+roles?|role\s+isolation|permission\s+isolation|approval\s+(?:flow|workflow)|multi[- ]?modules?)\b)/giu;
 const VAGUE_TEXT_CUE = /(?:帮我做个|做个系统|做一个.{0,8}(?:系统|工具|应用|平台)|搞个|建个|管一下|管理一下|协作系统|简单一点|看着办|差不多|先随便|常规处理|你来定|随便|大概|类似|\b(?:make\s+a\s+\w*\s*(?:system|app|tool)|build\s+a\s+\w*\s*(?:system|app|tool)|just\s+manage|up\s+to\s+you|whatever)\b)/iu;
 const COMPLEXITY_TOKEN_RE = /(?:角色|模块|实体|审批|审核|流转|状态|权限|导出|统计|关联|子表|明细|通知|日志|配额|限额|多级|会签|驳回|复核|\b(?:role|module|entity|approval|workflow|status|state|permission|export|report|relation|detail|log|quota|multi-step|review)\b)/giu;
 
@@ -100,17 +102,18 @@ export function assessTurnStrategy(context = {}) {
   }) || (Array.isArray(context.answers) && context.answers.length > 0) || Boolean(context.resume);
 
   const changeText = rawText.replace(PRESERVATION_CLAUSE, ' ');
+  const scopeText = isInitial ? changeText.replace(NEGATED_FEATURE_CLAUSE, ' ') : changeText;
   const isRevokeDefault = Boolean(context.revokeDefault);
   const hasDirectiveMutation = DIRECTIVE_MUTATION_CUE.test(rawText);
   const hasQuestion = QUESTION_CUE.test(rawText);
   const hasRuleChange = !isRevokeDefault && RULE_CHANGE_CUE.test(changeText);
   const hasStyle = STYLE_CUE.test(rawText);
-  const hasStructural = !isRevokeDefault && STRUCTURAL_CUE.test(changeText);
-  const hasMultiRoleText = MULTI_ROLE_TEXT_CUE.test(changeText);
+  const hasStructural = !isRevokeDefault && STRUCTURAL_CUE.test(scopeText);
+  const hasMultiRoleText = MULTI_ROLE_TEXT_CUE.test(scopeText);
   const hasExplicitDisposition = EXPLICIT_DISPOSITION_CUE.test(rawText);
   const hasExplicitScope = EXPLICIT_SCOPE_CUE.test(rawText);
   const isVague = VAGUE_TEXT_CUE.test(rawText);
-  const complexityHits = countComplexityHits(changeText);
+  const complexityHits = countComplexityHits(scopeText);
 
   const isPureQuestion = hasQuestion && !hasDirectiveMutation && !hasStyle;
   const isPickedStyleFastLane = Boolean(

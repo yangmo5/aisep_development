@@ -19,10 +19,11 @@ function isObj(v) {
 
 const COLLECTION_OPS = new Set(['exists', 'count', 'sum']);
 
-// Normalizes an unambiguous depth-0 scope typo inside `effect.id` (`["row", fk, 1]` -> `["row", fk]`)
-// where `effect.id` is evaluated in the command's target row scope (no outer scope exists at depth 0).
+// Normalizes an unambiguous depth-0 scope typo (`["row", field, 1]` -> `["row", field]`)
+// in expressions evaluated directly in the command's target row scope (where `scope.outer`
+// is undefined: `effect.id`, and `effect.set` of effects without explicit `effect.id`).
 // Never enters collection sub-expressions (`exists`/`count`/`sum`) and only touches valid target fields.
-function normalizeTopLevelEffectIdRowScope(ast, targetFields) {
+function normalizeTopLevelTargetRowScope(ast, targetFields) {
   if (!Array.isArray(ast) || !ast.length) return ast;
   const op = ast[0];
   if (COLLECTION_OPS.has(op)) return ast;
@@ -32,7 +33,7 @@ function normalizeTopLevelEffectIdRowScope(ast, targetFields) {
   let changed = false;
   const next = [op];
   for (let i = 1; i < ast.length; i++) {
-    const child = normalizeTopLevelEffectIdRowScope(ast[i], targetFields);
+    const child = normalizeTopLevelTargetRowScope(ast[i], targetFields);
     if (child !== ast[i]) changed = true;
     next.push(child);
   }
@@ -55,13 +56,19 @@ function normalizeDeltaCommand(cmd, entityById) {
   if (out.ensures === undefined) out.ensures = [];
   if (!Array.isArray(out.effects) || out.impl) return out;
 
-  // 1. Normalize unambiguous depth-0 `effect.id` outer-row typo (`["row", fk, 1]` -> `["row", fk]`)
+  // 1. Normalize unambiguous depth-0 outer-row typos (`["row", field, 1]` -> `["row", field]`)
+  // in `effect.id` and in `effect.set` of effects without explicit `effect.id` (insert / primary target update).
   const targetEnt = isObj(out.target) && typeof out.target.entity === 'string' ? entityById.get(out.target.entity) : null;
   if (targetEnt) {
     const targetFields = new Set(['_id', ...targetEnt.fields.map(f => f.id)]);
     for (const eff of out.effects) {
-      if (isObj(eff) && Object.hasOwn(eff, 'id')) {
-        eff.id = normalizeTopLevelEffectIdRowScope(eff.id, targetFields);
+      if (!isObj(eff)) continue;
+      if (Object.hasOwn(eff, 'id')) {
+        eff.id = normalizeTopLevelTargetRowScope(eff.id, targetFields);
+      } else if (isObj(eff.set)) {
+        for (const [k, expr] of Object.entries(eff.set)) {
+          eff.set[k] = normalizeTopLevelTargetRowScope(expr, targetFields);
+        }
       }
     }
   }
@@ -436,9 +443,9 @@ RDL-K 表达式严格语法速查（前缀数组，严格区分点号运算符�
 - 重要约束：
   1. 每个 command 必填 "guard"（无条件写 true）；若通过 replaceCommands 改动已有命令，必须完整保留该命令原有 guard、effects 与 modifies 中的既有规则，只增量追加新规则，绝不丢弃旧条件；
   2. extendEntities 新增字段必须 required:false 或提供 default，确保旧数据零损迁移（宿主编译器会自动向冻结的旧自测回填新增可空列的默认值）；
-  3. 非 target 的 ref(entity) 或带 min/max/maxLength/values 的 command.input，运行时已在进入 guard 前统一校验并返回 {"status":"invalid","code":"TYPE","ruleId":"<cmd>"}；若希望数值范围由 guard 返回 GUARD，不要在 command.input 上重复声明 min/max；带 id 的跨实体 effect 中，effect.id 位于命令主目标行作用域须写 ["row","<外键>"]（严禁带 ,1），仅在 effect.set 内用 ["row","<字段>",1] 访问主目标行；
+  3. 非 target 的 ref(entity) 或带 min/max/maxLength/values 的 command.input，运行时已在进入 guard 前统一校验并返回 {"status":"invalid","code":"TYPE","ruleId":"<cmd>"}；若希望数值范围由 guard 返回 GUARD，不要在 command.input 上重复声明 min/max；insert 或无 id 的 update 其 effect.set 仍在主目标行作用域，直接写 ["row","<字段>"] 严禁加 ,1；仅带 id 的跨实体 effect 中，effect.id 写 ["row","<外键>"]（严禁带 ,1），进入其 effect.set 后才用 ["row","<字段>",1] 访问主目标行；
   4. 关于 actor.attr 跨组织隔离与旧版兼容：运行时 if / and / or 严格短路，但读取 ["actor.attr","k"] 时若当前身份未提供 attrs.k 会报 EXPRESSION。因此：若用户明确要求按归属组织/工厂隔离，(a) 在新增查询/命令中可用 ["if",["actor.hasRole","<上级管理角色>"],true,["eq",...,["actor.attr","<k>"]]] 并在 addScenarios 为对应角色补全 attrs；(b) 在既有旧查询/旧命令中若加入归属过滤，必须用 if 先短路放行旧数据（例如 ["if",["eq",["row","<新增外键>"],null],true,...]），确保不带 attrs 的冻结旧自测和历史记录完全兼容、绝不触发 EXPRESSION；
-  5. addScenarios 中所有成功 command 的 expect 必须包含 "id"（如 {"status":"ok","id":1}，update/delete 也必须写目标行 id）；带 target 的命令若目标对当前角色不可见，拒绝码为 "TARGET" 而非 "GUARD"；
+  5. addScenarios 中所有成功 command 的 expect 必须包含 "id"（如 {"status":"ok","id":1}；无 target 且含 insert 与跨实体 update 的命令返回新插行自增 id 而非被更新关联行 id，带 target 的 update/delete/insert 命令返回目标行 id）；带 target 的命令若目标对当前角色不可见，拒绝码为 "TARGET" 而非 "GUARD"；
   6. addScenarios 保持精炼（2 至 3 组关键场景即可，覆盖新模块主流程、跨模块限额/拒绝和旧记录兼容）；
   7. 所有新增项的 sources 引用必须已在旧来源或 addSources 中声明，addSources.text 须逐字取自 text 与回答。
 只输出严格紧凑 JSON，不输出代码块围栏或解释。`;

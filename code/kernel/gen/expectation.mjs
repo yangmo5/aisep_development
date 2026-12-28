@@ -30,7 +30,7 @@ ${sharedPlatformGuidance('expectation')}
 只输出 JSON 对象，顶层恰有 actors 和 scenarios。结构示例（假设写入后仅本人可见，请按实际原话设计）
 {"actors":{"a":{"roles":["writer"]},"b":{"roles":["writer"]},"c":{"roles":["reader"]}},"scenarios":[{"sources":["s1"],"steps":[{"actor":"a","command":"add","input":{"qty":2},"expect":{"id":1}},{"actor":"b","query":"mine","id":1,"expect":{"rows":[]}},{"actor":"c","command":"add","input":{"qty":2},"expect":{"reject":"ROLE"}},{"actor":"a","query":"mine","expect":{"rows":[{"_id":1,"owner":"a","qty":2}]}}]}]}
 actors 以人员编号为键，每人只定义一次，roles 是输入 roles 中的非空角色数组，可另有 attrs。不同人即使同角色也用不同编号。涉及多人时，在每个命令、列表、详情、拒绝和拒绝后读回步骤上显式填写 actor，不依赖前一步或场景默认人。只有全部步骤由同一人执行的场景才能在场景上写一次 actor。类型为 actor 的业务字段和 _createdBy 只存人员编号字符串。_createdBy 永远是最初创建该记录的人员编号，不会因为其他人读取、审核或修改而改变。ref(...) 是正整数编号。所有数值必须是安全整数，反例也严禁小数。
-每个场景从独立空库开始，包含非空 sources 原话编号数组和非空 steps。省略场景 id 由系统编号，显式 id 必须唯一，以 ASCII 字母开头，后接字母、数字或下划线。必要时在场景上与 steps 同级加 initial，按实体 id 给初始行数组，不可把 initial 当作一步。给全所有业务字段、_id 和 _createdBy。当前时间固定为 ${now}，不能假设时间推进。initial 行省略 _createdAt 时填这个时间，省略 _rev 时填 1。其他初始时间（ISO UTC）和版本（正整数）需显式写出。优先用命令建立状态，每实体从 1 自增，更新保留编号。
+每个场景从独立空库开始，包含非空 sources 原话编号数组和非空 steps。省略场景 id 由系统编号，显式 id 必须唯一，以 ASCII 字母开头，后接字母、数字或下划线。必要时在场景上与 steps 同级加 initial，按实体 id 给初始行数组，不可把 initial 当作一步。给全所有业务字段、_id 和 _createdBy。当前时间固定为 ${now}，不能假设时间推进。initial 行省略 _createdAt 时填这个时间，省略 _rev 时填 1。其他初始时间（ISO UTC）和版本（正整数）需显式写出。优先用命令建立状态，每实体从 1 自增，更新保留编号。若使用 initial 预置跨实体数据，所有初始行必须满足原话要求的跨实体联动终态与数值一致性（例如已存在下游生效单据时，对应上游单据状态和关联数值必须已处于联动后的合法状态），切勿构造相互矛盾的初始夹具。
 每步恰选 command 或 query，使用接口 id，参数放 input，无需传参数时省略 input。命令目标放 input 的 target.by 对应键。带目标的命令成功时返回这个目标编号，即使另一实体同时新增了记录。新增记录有独立编号，通过查询核对。按编号查询才在步骤顶层写 id；若某查询公开声明了必填 input（如 input.id），必须按声明放在 step.input 中传参，不可只写顶层 id 而省略必填 input（优先用无需入参的列表查询配合顶层 id 按编号核对）。expect 只写一种：成功命令 {"id":1}，成功查询用 rows 数组（每行全且仅含 fields，值和顺序精确），拒绝 {"reject":"ROLE"}（填写具体原因）。系统填写 status 和 ruleId，不要混写。查询获准但看不到该行用空 rows，完全无权调用该接口才用 ROLE。按原话核对排序：原话未明确指定排序字段时，严禁按编码或名称等业务字段脑补排序，新列表的 expect.rows 必须严格按 _id 升序排列。另用按编号读取核对具体记录，不能因顺序难以确定而跳过列表检查。
 命令和查询各按自己的公开 input 声明传参。省略字段时使用公开 default，无默认值则按 null 校验。显式 null 不启用默认值。成功查询的 rows 按 entities 中对应字段的类型和取值约束填写，_id 和 _rev 是正整数，_createdBy 是非空人员编号，_createdAt 是时间戳。入参、初始行和期望返回值里的 time 都使用有效的 UTC 时间戳 ${timestampFormats}，不能只写时分、缺少秒或用时区偏移代替 Z。比较返回值时日期、时间和原始拼写都要精确。
 测公开 text 的 maxLength 时用精确长度样例。例：上限 500 时在 input 的该字段值写 {"$textLength":500} 测接受，写 {"$textLength":501} 测 TYPE。它们分别展开为 500 和 501 个 x。精确读回同一模拟文本可在 expect.rows 对应 text 字段使用同样的写法。只用于不关心内容的合成文本，长度填 0 到 ${maxSampleTextLength} 的整数，无需手写长串。
@@ -1026,20 +1026,22 @@ export function findSelfContradictoryCreatorDisagreements(contract, plan, disagr
   return found;
 }
 
-const selfAuditPrompt = `你是独立的黑盒业务验收复核员。你看不到系统实现代码，只能依据用户原话 sources、公开接口和当前测试场景的前置步骤做独立核算。
-系统作者认为自己在下列分歧步骤上严格遵守了用户原话，怀疑验收场景的预期存在算术、额度累计或前置状态推演笔误。
-请逐行重新核算该场景前面每一步对状态与数值的累计影响：
+const selfAuditPrompt = `你是独立的黑盒业务验收复核员。你看不到系统实现代码，只能依据用户原话 sources、公开接口和当前测试场景的初始数据与前置步骤做独立核算。
+系统作者认为自己在下列分歧步骤上严格遵守了用户原话，怀疑验收场景的预期或初始夹具（step=0 对应 initial）存在算术、额度累计、前置状态推演或跨实体初始状态不一致笔误。
+请逐行重新核算初始数据（initial）及该场景前面每一步对状态与数值的累计影响：
 1. 若系统实测结果确实违背用户原话，必须坚持拒绝，返回：{"verdict":"contract_wrong","reason":"<一句话指出违背了哪条原话>"}
-2. 仅当你独立核算后确证是验收场景自己的预期写错（例如额度算术相加有误、忽略了前面某步已占用或已修改的状态），返回：
-{"verdict":"expectation_bug","reason":"<写出精确算术或状态推演>","patchedSteps":[{"scenario":"<scenarioId>","step":<1-based步骤号>,"expect":<修正后的精确expect对象>}]}
-只返回严格 JSON。`;
+2. 仅当你独立核算后确证是验收场景自己的预期或 initial 夹具写错（例如额度算术相加有误、忽略了前面某步已占用或已修改的状态，或 step=0 的 initial 中上游/下游记录状态自相矛盾），返回：
+{"verdict":"expectation_bug","reason":"<写出精确算术或状态推演>","patchedSteps":[{"scenario":"<scenarioId>","step":<1-based步骤号>,"expect":<修正后的精确expect对象>}],"patchedInitials":[{"scenario":"<scenarioId>","initial":<修正后的完整initial对象>}]}
+（patchedSteps 与 patchedInitials 按需填写至少一项，未修改的一项可省略或为空数组。）只返回严格 JSON。`;
 
 async function runBlindVerifierAudit({ ask, dir, input, plan, disagreements }) {
   const affectedIds = [...new Set(disagreements.map(d => d.scenario).filter(Boolean))];
   const affectedScenarios = plan.scenarios.filter(s => affectedIds.includes(s.id));
   if (!affectedScenarios.length) return null;
+  const stepZeroScenarios = new Set(disagreements.filter(d => d.step === 0).map(d => d.scenario));
   const auditPayload = {
     sources: input.sources,
+    ...(stepZeroScenarios.size && { entities: input.entities }),
     scenarios: affectedScenarios,
     disagreements: disagreements.map(({ scenario, step, command, query, input: stepInput, expected, actual }) => ({
       scenario, step, ...(command && { command }), ...(query && { query }), ...(stepInput && { input: stepInput }), expected, actual,
@@ -1047,17 +1049,32 @@ async function runBlindVerifierAudit({ ask, dir, input, plan, disagreements }) {
   };
   let raw;
   try {
-    raw = await ask('expectation', selfAuditPrompt, auditPayload, 1, { effort: 'low', responseFormat: 'json_object' });
+    raw = await ask('expectation', selfAuditPrompt, auditPayload, 1, { effort: 'low', lockEffort: true, responseFormat: 'json_object' });
   } catch { return null; }
   let parsed;
   try { parsed = parseUnique(raw); } catch { return null; }
   save(dir, 'verifier-self-audit.json', parsed);
-  if (parsed?.verdict !== 'expectation_bug' || !Array.isArray(parsed.patchedSteps) || !parsed.patchedSteps.length) {
+  const patchedSteps = Array.isArray(parsed?.patchedSteps) ? parsed.patchedSteps : [];
+  const patchedInitials = Array.isArray(parsed?.patchedInitials) ? parsed.patchedInitials : [];
+  if (parsed?.verdict !== 'expectation_bug' || (!patchedSteps.length && !patchedInitials.length)) {
     return null;
   }
   const nextPlan = structuredClone(plan);
   let applied = 0;
-  for (const patch of parsed.patchedSteps) {
+  for (const patch of patchedInitials) {
+    if (!patch || typeof patch.scenario !== 'string' || !stepZeroScenarios.has(patch.scenario) || !record(patch.initial)) continue;
+    const sc = nextPlan.scenarios.find(s => s.id === patch.scenario);
+    if (!sc) continue;
+    const candidateInitial = structuredClone(patch.initial);
+    const errs = [];
+    const addErr = (p, m) => errs.push({ p, m });
+    checkNumbers(candidateInitial, `${patch.scenario}.initial`, addErr);
+    checkInitial(candidateInitial, input, `${patch.scenario}.initial`, addErr, true);
+    if (errs.length) continue;
+    sc.initial = candidateInitial;
+    applied++;
+  }
+  for (const patch of patchedSteps) {
     if (!patch || typeof patch.scenario !== 'string' || !Number.isSafeInteger(patch.step) || !record(patch.expect)) continue;
     const sc = nextPlan.scenarios.find(s => s.id === patch.scenario);
     const st = sc?.steps?.[patch.step - 1];

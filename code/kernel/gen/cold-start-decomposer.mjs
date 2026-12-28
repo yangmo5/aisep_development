@@ -17,6 +17,7 @@ import { buildContractPrompt } from './prompts.mjs';
 import { sharedPlatformGuidance } from './platform-invariants.mjs';
 import { displayLabels } from './labels.mjs';
 import { designDirection, productDesign } from './design.mjs';
+import { normalizeScenarioRejectionRuleIds } from './contract-helpers.mjs';
 
 const ASCII_ID = /^[A-Za-z][A-Za-z0-9_]{0,47}$/u;
 const SUBSYSTEM_ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,47}$/u;
@@ -47,6 +48,15 @@ function buildReplayFailureReason(waveNumber, stepResult) {
     : `修正第 ${waveNumber} 波次 contractDelta 规则或自测断言。`;
   if (stepResult?.expected?.code === 'GUARD' && stepResult?.actual?.code === 'TYPE') {
     return `${base} 注意：command.input 声明的 min/max/maxLength/values 与非 target 的 ref(...) 会在进入 guard 前先返回 invalid/TYPE；请统一为 input 声明 + 断言 invalid/TYPE，或移除 input 上的 min/max 改由 guard 返回 denied/GUARD。`;
+  }
+  if (
+    stepResult?.expected?.status === 'ok'
+    && stepResult?.actual?.status === 'ok'
+    && Number.isSafeInteger(stepResult.expected.id)
+    && Number.isSafeInteger(stepResult.actual.id)
+    && stepResult.expected.id !== stepResult.actual.id
+  ) {
+    return `${base} 注意：无 target 且含 insert 与跨实体 update 的命令，成功返回的 id 是新插入行的自增 _id（按该实体累计插入数递增，不是被 update 的关联行 _id）；带 target 的命令始终返回 input[target.by]。请按实际语义修正断言并重新输出本波次完整 JSON。`;
   }
   return base;
 }
@@ -347,6 +357,7 @@ export async function compileLargeColdStart({
   const wavePlan = await checked({
     ask,
     stage: 'contract',
+    failurePrefix: 'wave-plan',
     prompt: SUBSYSTEM_WAVE_PLAN_PROMPT,
     retryPrompt: SUBSYSTEM_WAVE_PLAN_PROMPT + '\n根据 failure 修正 previousOutput，确保无环且覆盖全部核心实体。',
     data: {
@@ -358,7 +369,7 @@ export async function compileLargeColdStart({
     parse: parseUnique,
     invalidCode: 'WAVE_PLAN_INVALID',
     maxRetries: 1,
-    extraOptions: { effort: 'low', responseFormat: 'json_object' },
+    extraOptions: { effort: 'low', lockEffort: true, responseFormat: 'json_object' },
     check: (value) => validateWavePlan(value),
   });
   save('cold-start-waves.json', { roles: wavePlan.roles, waves: wavePlan.waves });
@@ -401,27 +412,29 @@ export async function compileLargeColdStart({
         citation,
         planNote,
         `【分波次冷启动 · 第 1/${wavePlan.waves.length} 波次：${wave.title}】`,
-        `本波次只实现以下基础实体及其命令、查询、不变量与精炼自测（1-2 个场景）：entities=${JSON.stringify(wave.entities)}，范围：${wave.scope}。`,
+        `本波次只实现以下基础实体及其命令、查询、不变量与 1 个精炼自测场景（不超过 8 步，覆盖本波次主写入、查询与典型越权/守卫拒绝即可，完整全系统边界由后续独立验收核验）：entities=${JSON.stringify(wave.entities)}，范围：${wave.scope}。`,
         `contract.roles 必须声明全系统完整角色列表 ${JSON.stringify(wavePlan.roles)}；后续波次的实体（${wavePlan.waves.slice(1).flatMap((w) => w.entities).join(', ')}）严禁在本波次提前定义，也严禁写入 gaps。`,
-        `顶层必须包裹为 {"contract":{...},"labels":{...},"design":{...}}，严禁将 labels/design 平铺到 contract 同级；若在 command.input 上声明了 min/max/maxLength/values 或非 target 的 ref(...)，自测越界须断言 invalid/TYPE，若期望由 guard 返回 denied/GUARD 则不要在 command.input 上重复声明 min/max。`,
-        `sources 必须逐字保留原话（单句不拆句），labels 须完整覆盖本波次实体/字段/命令/查询/枚举值。`,
+        `顶层必须包裹为 {"contract":{...},"labels":{...},"design":{...}}，严禁将 labels/design 平铺到 contract 同级；若在 command.input 上声明了 min/max/maxLength/values 或非 target 的 ref(...)，自测越界须断言 invalid/TYPE，若期望由 guard 返回 denied/GUARD 则不要在 command.input 上重复声明 min/max；拒绝断言的 ruleId 填被调用命令/查询或不变量 ID（不可填 GUARD/ROLE 等拒绝码）。`,
+        `sources 必须逐字保留原话（单句不拆句），labels 须完整覆盖本波次实体/字段/命令/查询/枚举值。必须输出无换行无缩进的单行紧凑 JSON（严禁美化缩进），design 与 labels 保持简短精炼。`,
       ].filter(Boolean).join('\n');
 
       const waveResult = await checked({
         ask,
         stage: 'contract',
+        failurePrefix: 'wave-1-contract',
         prompt: wavePrompt,
         data: { text, ...(data.decisions && { decisions: data.decisions }), ...(data.answer && { answer: data.answer }) },
         dir,
         parse: parseUnique,
         trackCall: false,
         maxRetries: 2,
-        extraOptions: { effort: 'low', responseFormat: 'json_object' },
+        extraOptions: { effort: 'low', lockEffort: true, responseFormat: 'json_object' },
         check(raw, attempt) {
           const contract = validateContract(extractWaveContractPayload(raw));
           if (!contract.scenarios.length) {
             throw Object.assign(new Error('EMPTY_SCENARIOS'), { code: 'EMPTY_SCENARIOS', diagnostic: { reason: '需要至少 1 个自测场景。' } });
           }
+          normalizeScenarioRejectionRuleIds(contract);
           const extern = raw?.extern ?? {};
           const externDir = materialize(join(dir, `wave-1-attempt-${attempt}`), contract, extern);
           const report = replay(contract, contract.scenarios, { now, externDir });
@@ -458,15 +471,22 @@ export async function compileLargeColdStart({
         remainingLater.length
           ? `后续波次实体（${remainingLater.join(', ')}）由下一波次实现，本波次不要提前定义也不要写入 gaps。`
           : '这是最后一个波次：请一并核对原话要求的全部业务规则与量化非功能指标；若原话提出 P95 延迟、冷启动、错误率、权限隔离率等量化指标，务必按数组格式写入 contractDelta.addQualityContracts（每项含 id、label、metric、operator、target、unit，例如 http_p95_ms/startup_ms/http_error_rate_pct/auth_isolation_pass_rate）。',
-        '若单条命令需要原子更新或删除前序波次的关联实体，可在该条 effect 中补充数值表达式 id（如 ["row","<外键>"] 或 ["input","<外键>"]）；注意作用域区分：effect.id 在命令主目标行作用域求值，严禁写 ["row","<外键>",1]；进入带 id 的 effect.set 后，["row","<字段>"] 指向被修改的关联实体行，["row","<字段>",1] 指向命令主目标行，且 modifies 须列出所有写入的 实体.字段。',
+        '若单条命令需要原子更新或删除前序波次的关联实体，可在该条 effect 中补充数值表达式 id（如 ["row","<外键>"] 或 ["input","<外键>"]）；注意作用域区分：insert 或无 id 的 update 其 effect.set 与 effect.id 均在命令主目标行作用域求值，直接写 ["row","<字段>"] 严禁写 ,1；仅进入带 id 的跨实体 effect.set 后，["row","<字段>"] 指向被修改的关联实体行，["row","<字段>",1] 指向命令主目标行，且 modifies 须列出所有写入的 实体.字段。',
+        '注意返回值约定：无 target 且含 insert 与跨实体 update 的命令，成功返回的是新插入行的自增 _id（按该实体累计插入数递增，不是被 update 的关联行 _id）；带 target 的命令始终返回 input[target.by]。',
         '若单条命令的 guard 需要检查前序波次关联实体的字段值（例如关联主记录状态有效或可用余量 >= 本次消耗量），请用 ["exists","<前序实体>",["and",["eq",["row","_id"],["input","<外键>"]],<条件>]]（在带 target 命令的 guard 中，exists 内引用主目标行外键须写 ["row","<外键>",1]）。',
         '严禁重复抄写已冻结的旧实体/旧命令/旧查询；labels 须完整覆盖本波次新增的实体、字段、命令、查询、入参与枚举值；addScenarios 写 1-2 个精炼场景覆盖本波次主流程、跨实体联动、角色隔离与拒绝。',
       ].filter(Boolean).join('\n');
+      const deltaWaveRetryPrompt = [
+        deltaWavePrompt,
+        `【重试强制要求】上一次本波次 contractDelta 未通过校验已整体丢弃（并未合入 previousSummary），严禁省略 addEntities 或把本波次新建命令/查询误放进 replaceCommands/replaceQueries；请根据 failure 修正错误后，重新输出本波次完整、单行紧凑的 contractDelta（必须包含全部预期实体 ${JSON.stringify(wave.entities)} 及其 addCommands、addQueries、addInvariants、addScenarios）、labels 与 design。`,
+      ].join('\n');
 
       const waveResult = await checked({
         ask,
         stage: 'contract',
+        failurePrefix: `wave-${i + 1}-contract`,
         prompt: deltaWavePrompt,
+        retryPrompt: deltaWaveRetryPrompt,
         data: {
           text,
           ...(data.decisions && { decisions: data.decisions }),
@@ -477,7 +497,7 @@ export async function compileLargeColdStart({
         parse: parseUnique,
         trackCall: isLast ? trackCall : false,
         maxRetries: 2,
-        extraOptions: { effort: 'low', responseFormat: 'json_object' },
+        extraOptions: { effort: 'low', lockEffort: true, responseFormat: 'json_object' },
         check(raw, attempt) {
           if (!raw || typeof raw !== 'object' || !raw.contractDelta) {
             throw Object.assign(new Error('CONTRACT_DELTA_REQUIRED'), {
@@ -485,8 +505,22 @@ export async function compileLargeColdStart({
               diagnostic: { path: 'contractDelta', reason: '分波次增量阶段必须返回 contractDelta 对象，严禁重写全量 contract。' },
             });
           }
+          const existingIds = new Set((currentContract.entities ?? []).map((e) => e.id));
+          const addedIds = new Set((Array.isArray(raw.contractDelta.addEntities) ? raw.contractDelta.addEntities : []).map((e) => e?.id).filter(Boolean));
+          const missingWaveEntities = wave.entities.filter((id) => !existingIds.has(id) && !addedIds.has(id));
+          if (missingWaveEntities.length) {
+            throw Object.assign(new Error('WAVE_ENTITIES_MISSING'), {
+              code: 'WAVE_ENTITIES_MISSING',
+              diagnostic: {
+                path: 'contractDelta.addEntities',
+                missing: missingWaveEntities,
+                reason: `上一次提交未合入 previousSummary，本波次 contractDelta.addEntities 缺少必需实体：${missingWaveEntities.join('、')}。请重新输出本波次完整 contractDelta（含 addEntities、addCommands、addQueries、addScenarios）。`,
+              },
+            });
+          }
           const merged = compileContractDelta(currentContract, raw.contractDelta, requiredSources);
           const contract = validateContract(merged.contract);
+          normalizeScenarioRejectionRuleIds(contract);
           const extern = { ...currentExtern, ...(raw.extern ?? {}) };
           const externDir = materialize(join(dir, `wave-${i + 1}-attempt-${attempt}`), contract, extern);
           const report = replay(contract, contract.scenarios, { now, externDir });

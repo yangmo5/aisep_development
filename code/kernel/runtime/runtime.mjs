@@ -251,7 +251,7 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
   }
   function apply(op, ctx) {
     store.clearWrites();
-    let lastId;
+    let lastId, insertedId;
     const effects = op.impl ? [commandPatch(op, ctx)] : op.effects;
     for (const effect of effects) {
       const fields = entities.find(e => e.id === effect.entity).fields;
@@ -278,7 +278,9 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
         const type = fieldType(f);
         typeCheck(type === 'number' ? Number.isSafeInteger(values[f.id]) : typeof values[f.id] === type, op.id);
       }
-      lastId = store.write(effect.op, effect.entity, writeId, values);
+      const writtenId = store.write(effect.op, effect.entity, writeId, values);
+      lastId = writtenId;
+      if (!op.target && !op.impl && effect.op === 'insert') insertedId = writtenId;
     }
     if (store.writes().some(field => !op.modifies.includes(field))) deny('MODIFIES', op.id);
     const state = store.snapshot();
@@ -286,8 +288,9 @@ export function openKernel(raw, { externDir, filename = ':memory:', scenarioId, 
     for (const e of entities) {
       typeCheck(state[e.id].every(row => e.fields.every(f => validValue(f, row[f.id]))), op.id);
     }
-    const id = ctx.row?._id ?? lastId;
-    const entity = op.target?.entity ?? effects.at(-1).entity;
+    const primaryInsert = !op.target && !op.impl ? effects.findLast(effect => effect.op === 'insert') : undefined;
+    const id = ctx.row?._id ?? (primaryInsert ? insertedId : lastId);
+    const entity = op.target?.entity ?? primaryInsert?.entity ?? effects.at(-1).entity;
     const after = { ...ctx, state, row: state[entity].find(r => r._id === id) };
     for (const ensure of op.ensures) if (!ensure(after)) deny('ENSURES', op.id);
     for (const invariant of invariants) if (!invariant.check(after)) deny('INVARIANT', invariant.id);

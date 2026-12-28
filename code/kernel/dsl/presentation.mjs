@@ -95,6 +95,7 @@ function isValidBg(v) {
  * Normalizes LLM-authored Presentation (P) structures before strict validation:
  * - Converts shorthand string/partial entries in table.rowActions into canonical button nodes.
  * - Upgrades horizontal pure-metric stacks into equal-column grids so KPI rows stretch cleanly.
+ * - Wraps array-valued single-node slots (modal/drawer/tab/step content, repeat item) into a stack node.
  */
 export function normalizePresentation(contract, presentation, labels = {}) {
   if (!presentation || typeof presentation !== 'object' || Array.isArray(presentation)) return presentation;
@@ -102,11 +103,20 @@ export function normalizePresentation(contract, presentation, labels = {}) {
   const commandMap = new Map((contract?.commands || []).map((c) => [c.id, c]));
   const usedIds = new Set();
 
-  for (const v of next.views || []) {
-    walkPresentationNode(v?.root, (node) => {
-      if (typeof node.id === 'string' && node.id.trim()) usedIds.add(node.id.trim());
-    });
-  }
+  const collectIds = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(collectIds); return; }
+    if (typeof node.id === 'string' && node.id.trim()) usedIds.add(node.id.trim());
+    for (const key of ['children', 'headerActions', 'rowActions']) {
+      if (Array.isArray(node[key])) node[key].forEach(collectIds);
+    }
+    for (const key of ['content', 'item']) {
+      if (node[key]) collectIds(node[key]);
+    }
+    if (Array.isArray(node.items)) node.items.forEach((tab) => collectIds(tab?.content));
+    if (Array.isArray(node.steps)) node.steps.forEach((step) => collectIds(step?.content));
+  };
+  for (const v of next.views || []) collectIds(v?.root);
 
   const allocId = (base) => {
     const clean = String(base || 'node').replace(/[^a-zA-Z0-9_-]/gu, '_');
@@ -118,8 +128,21 @@ export function normalizePresentation(contract, presentation, labels = {}) {
     return candidate;
   };
 
+  const normalizeSingleSlot = (slotVal, baseId) => {
+    if (!Array.isArray(slotVal) || slotVal.length === 0) return slotVal;
+    const isPlainNode = (v) => v && typeof v === 'object' && !Array.isArray(v);
+    if (slotVal.length === 1 && isPlainNode(slotVal[0])) return slotVal[0];
+    return {
+      id: allocId(`${baseId}__body`),
+      type: 'stack',
+      dir: 'v',
+      gap: 'md',
+      children: slotVal,
+    };
+  };
+
   function visit(node) {
-    if (!node || typeof node !== 'object') return;
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return;
     if (
       node.type === 'stack'
       && node.dir === 'h'
@@ -130,6 +153,27 @@ export function normalizePresentation(contract, presentation, labels = {}) {
       node.type = 'grid';
       node.cols = Math.min(4, node.children.length);
       delete node.dir;
+    }
+
+    if (Array.isArray(node.content)) {
+      node.content = normalizeSingleSlot(node.content, node.id || node.type || 'slot');
+    }
+    if (Array.isArray(node.item)) {
+      node.item = normalizeSingleSlot(node.item, `${node.id || 'repeat'}_item`);
+    }
+    if (Array.isArray(node.items)) {
+      node.items.forEach((tab, idx) => {
+        if (tab && typeof tab === 'object' && Array.isArray(tab.content)) {
+          tab.content = normalizeSingleSlot(tab.content, `${node.id || 'tabs'}_${tab.id || idx}`);
+        }
+      });
+    }
+    if (Array.isArray(node.steps)) {
+      node.steps.forEach((step, idx) => {
+        if (step && typeof step === 'object' && Array.isArray(step.content)) {
+          step.content = normalizeSingleSlot(step.content, `${node.id || 'stepper'}_${step.id || idx}`);
+        }
+      });
     }
 
     if (node.type === 'table' && Array.isArray(node.rowActions)) {

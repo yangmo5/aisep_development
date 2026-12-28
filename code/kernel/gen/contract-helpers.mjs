@@ -48,7 +48,7 @@ export async function receive(ask, stage, prompt, data, retry, trackCall, extraO
   }
 }
 
-export async function checked({ ask, stage, prompt, retryPrompt = prompt, dir, data, first, parse = JSON.parse, check, trackCall, extraOptions, attemptOffset = 0, maxRetries = 1, invalidCode = `${stage.toUpperCase()}_INVALID` }) {
+export async function checked({ ask, stage, failurePrefix = stage, prompt, retryPrompt = prompt, dir, data, first, parse = JSON.parse, check, trackCall, extraOptions, attemptOffset = 0, maxRetries = 1, invalidCode = `${stage.toUpperCase()}_INVALID` }) {
   let previousOutput, failure;
   for (let retry = 0; retry <= maxRetries; retry++) {
     let response = first;
@@ -85,7 +85,7 @@ export async function checked({ ask, stage, prompt, retryPrompt = prompt, dir, d
         ? { code: 'OUTPUT_TRUNCATED', reason: '上一次输出因长度限制被截断，请减少思考并直接输出完整精简的紧凑 JSON 结果（务必包含完整的 queries 和 scenarios）。' }
         : (stage === 'ui' && e.code === 'UI_RECORD_PROJECTION' ? { code: e.code } : String(e)));
       previousOutput = raw;
-      save(dir, `${stage}-failure-${attempts}.json`, { failure, previousOutput });
+      save(dir, `${failurePrefix}-failure-${attempts}.json`, { failure, previousOutput });
       // Redrawing the same contract cannot supply a missing query projection.
       if (retry >= maxRetries || (stage === 'ui' && failure?.code === 'UI_RECORD_PROJECTION')) throw problem(invalidCode, { attempts, failure });
     }
@@ -233,6 +233,32 @@ export function validateAuthoredContract(contract, output, dir, attempt) {
   }
 }
 
+const OP_SCOPED_REJECTION_CODES = new Set(['ROLE', 'TARGET', 'GUARD', 'TYPE', 'MODIFIES', 'ENSURES']);
+
+// Normalizes an unambiguous authoring typo where `expect.ruleId` repeats the rejection
+// code literal (e.g. `code: "GUARD", ruleId: "GUARD"`) instead of the invoked op ID.
+// Never alters `INVARIANT` rejections, status/code, or any real mismatched rule ID.
+export function normalizeScenarioRejectionRuleIds(contract) {
+  const declaredIds = new Set([
+    ...(contract.commands ?? []).map(c => c.id),
+    ...(contract.queries ?? []).map(q => q.id),
+    ...(contract.invariants ?? []).map(i => i.id),
+  ]);
+  const fixed = [];
+  for (const [i, scenario] of (contract.scenarios ?? []).entries()) {
+    for (const [j, { command, query, expect }] of (scenario.steps ?? []).entries()) {
+      const opId = command ?? query;
+      if (!opId || !expect || expect.status === 'ok') continue;
+      if (!OP_SCOPED_REJECTION_CODES.has(expect.code)) continue;
+      if (expect.ruleId === expect.code && !declaredIds.has(expect.ruleId)) {
+        expect.ruleId = opId;
+        fixed.push({ path: `scenarios[${i}].steps[${j}].expect.ruleId`, from: expect.code, id: opId });
+      }
+    }
+  }
+  return fixed;
+}
+
 // For a TYPE rejection the runtime always cites the operation receiving the
 // input. Bind missing ids before replay, without inspecting any observed value.
 // Other rejection types may cite different rules, e.g. a shared invariant.
@@ -245,6 +271,7 @@ export function bindTypeAssertions(contract, dir, attempt) {
       bindings.push({ path: 'scenarios[' + i + '].steps[' + j + '].expect.ruleId', id: expect.ruleId });
     }
   }
+  bindings.push(...normalizeScenarioRejectionRuleIds(contract));
   if (bindings.length) save(dir, 'assertion-bindings-' + attempt + '.json', bindings);
 }
 

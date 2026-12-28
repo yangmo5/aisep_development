@@ -84,7 +84,10 @@ function bind(expr, scope, path) {
       // An aggregate shadows row. Depth 1 denotes only its immediate enclosing row.
       const outer = op === 'row' && args.length === 2 && args[1] === 1;
       arity(outer ? 2 : 1);
-      if (outer && !scope.outer) invalid(path,op,'此处没有可引用的外层记录。');
+      if (outer && !scope.outer) {
+        const hint = scope.row ? ` 当前作用域直接指向 ${scope.row}，请改用 ["row",${JSON.stringify(key)}]（不要加 ,1）。` : '';
+        invalid(path, op, `此处没有可引用的外层记录。${hint}`);
+      }
       const entity = scope.entities.find(e => e.id === (outer ? scope.outer : scope.row));
       const fields = op === 'input' ? scope.input : entity && [...entity.fields, ...systemFields];
       if (op === 'row' && !entity) invalid(path, op, '此处没有当前行。全局条件请在 exists、count 或 sum 内引用行字段。');
@@ -130,8 +133,9 @@ function bind(expr, scope, path) {
       return { type: commonType([yes, no], path, op, 2), select, read: ctx => select(ctx).read(ctx) };
     }
     case 'and': case 'or': {
-      arity(2, true);
+      arity(1, true);
       const terms = args.map((_, i) => child(i, 'boolean'));
+      if (terms.length === 1) return terms[0];
       return node('boolean', ctx => op === 'and' ? terms.every(t => t.read(ctx)) : terms.some(t => t.read(ctx)));
     }
     case 'not': {

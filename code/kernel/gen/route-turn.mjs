@@ -10,7 +10,7 @@ export const turnGuidance = `You own this turn's outcome. Choose the smallest su
 用用户语言，只交一个 JSON 对象。以完整 text、实际回答和当前工作版为准，保留条件、否定、例外、读写权限及生效范围。批注、问题预设和未选选项不能成为需求，selection 只定位。只为完成已请求的结果澄清必要且尚未决定的取舍，不为未提及的延伸流程或附加动作（如编辑、删除、驳回、重提、申诉等）提问或自行增设。需要用户决定才能继续时交 decisions:[{text,options,reason}]（1 至 4 题，每题 2 至 4 个互斥的非空 options 和一句首项 reason，只返回非空卡），也可附已能回答的 turn.reply。turn.reply 用自然、像专业产品搭档一样的口吻与用户交流：先回应对方意图，用简短段落或 2 至 3 条要点说清实际改了什么和保留了什么，必要时补一句试用建议，不要写冷冰冰的系统回执或内部编号。`;
 
 const taskUses = ['verify','preserve','inspectView','render'];
-const planExample = '{"turn":{"plan":{"tasks":[{"use":"verify"},{"use":"render","after":["verify"]}]}}}';
+const planExample = '{"turn":{"plan":{"tasks":[{"use":"verify"},{"use":"render","after":[]}]}}}';
 const planShape = `例如 ${planExample}。每项用 use 指定一个可用能力，可选 after 和 effort。不写描述字段，不重复能力。`;
 
 export const planGuidance = `需要安排多项工作时，把 turn.plan 和产物放在同一个 JSON 对象中。${planShape}

@@ -43,3 +43,25 @@
   - Epoch 3 按计划启动 4 类跨域压力矩阵 + 10 实体 4 子系统压测，并将 `modal.content` 数组规范化等任何实测暴露的通用 DSL/渲染摩擦交由 `root-cause-fixer` 零领域硬编码根治。
 
 ---
+
+## Epoch 3 完成记录（01:38 – 02:27，耗时 49 分钟，历经 2 轮反例打回自愈）
+- **目标**：4 类强异构跨域业务（回合制裁判机 / 双向盲审隐私隔离 / 极简个人复利账本 / 10 实体 4 子系统集团级 Mega-ERP）真实 `deepseek-flash` 全生命周期压测、零领域硬编码通用根因修复、跨全矩阵复验。
+- **12 项通用根因修复（`RC1`–`RC12`，14 源码文件净增 `+198/-54` 行，0 禁用领域词、0 npm 依赖）**：
+  - **RC1**（[runtime.mjs](file:///e:/AISEP_New/code/kernel/runtime/runtime.mjs)、[contract.mjs](file:///e:/AISEP_New/code/kernel/runtime/contract.mjs)）：无 `target` 且含 `insert` 的跨实体命令，主返回 `id` 与 `ensures` 当前行固定取新插行主键，不被后续带 `effect.id` 的关联 `update`/`delete` 覆盖（同时根治 Case B 与 Case D `UNVERIFIED_CHANGE`）。
+  - **RC2**（[thinking-mode.mjs](file:///e:/AISEP_New/code/kernel/gen/thinking-mode.mjs)）：允许记录类名词前的短定语（如「已有收支记录和攒钱目标保持原样不动」，严排规则/权限/模块词）以消除 E1 误澄清；冷启动剥离否定短语（如「无需区分多角色」）避免误触 `plan-gate`。
+  - **RC3**（[route-turn.mjs](file:///e:/AISEP_New/code/kernel/gen/route-turn.mjs)、[kernel-trial.mjs](file:///e:/AISEP_New/code/server/core/kernel-trial.mjs)、[prompts.mjs](file:///e:/AISEP_New/code/kernel/gen/prompts.mjs)）：修复 `approvedPlan` 路径误禁 `parallelUi` 导致的 `expectation`/`ui` 串行退化，并约束常规自测场景精炼步数。
+  - **RC4–RC6**（[expression.mjs](file:///e:/AISEP_New/code/kernel/runtime/expression.mjs)、[modular-compiler.mjs](file:///e:/AISEP_New/code/kernel/dsl/modular-compiler.mjs)、[contract-helpers.mjs](file:///e:/AISEP_New/code/kernel/gen/contract-helpers.mjs)）：允许 1 参 `and`/`or` 透传；归一化带 `target` 无 `effect.id` 的 `effect.set` 顶层 `["row", field, 1]` 并改善外层行报错提示；归一化非 `INVARIANT` 拒绝断言误把拒绝码当 `ruleId` 填报。
+  - **RC7 & RC8**（[presentation.mjs](file:///e:/AISEP_New/code/kernel/dsl/presentation.mjs)、[presentation-gen.mjs](file:///e:/AISEP_New/code/kernel/gen/presentation-gen.mjs)、[contract-helpers.mjs](file:///e:/AISEP_New/code/kernel/gen/contract-helpers.mjs)）：归一化 `modal/drawer/tab/step.content` 与 `repeat.item` 误输出非空节点数组；按波次前缀隔离落盘 failure 取证文件防止互相覆盖。
+  - **RC9 & RC10**（r1 反例打回触发，[expectation.mjs](file:///e:/AISEP_New/code/kernel/gen/expectation.mjs)、[usage.mjs](file:///e:/AISEP_New/code/kernel/gen/usage.mjs)、[cold-start-decomposer.mjs](file:///e:/AISEP_New/code/kernel/gen/cold-start-decomposer.mjs)）：盲审自查新增受控 `patchedInitials` 通道修复 `step === 0` `initial` 夹具违反不变量的死锁（严格限制仅限 `step === 0` 分歧场景并复测零回归）；新增 `lockEffort: true` 与纯 JSON `SyntaxError` 重试不升档 `high`，且波次 1 要求单行紧凑 JSON + 精炼自测场景，使 10 实体峰值从 `22,170` 降至 `18,165`（`< 20K`）。
+  - **RC11 & RC12**（r2 反例打回触发，[cold-start-decomposer.mjs](file:///e:/AISEP_New/code/kernel/gen/cold-start-decomposer.mjs)、[modular-compiler.mjs](file:///e:/AISEP_New/code/kernel/dsl/modular-compiler.mjs)、[kernel-trial.mjs](file:///e:/AISEP_New/code/server/core/kernel-trial.mjs)）：波次 2..N `checked()` 显式加 `retryPrompt` 与 `WAVE_ENTITIES_MISSING` 诊断防止重试丢失 `addEntities`，同步明示 RC1 返回值语义；修复 Studio HTTP 路径 `kernel-trial.mjs` `ask()` 漏透传 `lockEffort`/`responseFormat`。
+- **4 类异构业务真模型实测总表（全部独立隔离端口 + 真实 `deepseek-flash`）**：
+  - **Case A（回合制裁判状态机）**：**PASS**，`136.98s` / 4 calls / 0 retries / 0 截断 / 0 澄清；SQLite **12/12 PASS**；Stage 4 **PASS**（steps=38, indep=18, **`K=4/4`**, P95 `168.18ms`）。
+  - **Case B（双向盲审隐私隔离，2 轮防回归）**：**PASS**，`161.68s (1 retry, 30,543 tok)` → **`96.55s (0 retries, 15,761 tok)`** / 4 calls / 0 截断 / 0 澄清；SQLite 跨角色+同角色多主体隔离 **16/16 PASS**；Stage 4 **PASS**（steps=22, indep=40, **`K=4/4`**, P95 `161.36ms`）。
+  - **Case C（极简个人记账与攒钱目标）**：**PASS**（原 E1 误触 3 题澄清 + 误触 plan-gate → 修复后冷启动 **0 澄清** + E1 **0 澄清**，`22,621` → `15,245` tok，`planApproved=false`，冷启动墙钟如实记录 `132.4s`）；SQLite V1 **8/8** + V2 **4/4 PASS**（存量 100% 存续、`50001` 拦截）；E1 `29.58s`；Stage 4 **PASS**（V2, **`K=3/3`**, P95 `162.76ms`）。
+  - **Case D（10 实体 5 角色 4 子系统集团级 Mega-ERP）**：**20/20 ALL PASS**（原 `CONTRACT_INVALID`/`UNVERIFIED_CHANGE` → 修复后冷启动 **`206.2s`** / 4 waves / 9 calls / **1 retry (6.8s `low` 自愈)** / 峰值 **`18,165 < 20K`** / **0 截断** / 10 实体 4 子系统 `design` 完整、`labels` 0 英文后缀）；SQLite 跨 4 子系统主链 **12/12 PASS**（库存 `50→150→140→100` 原子闭环）+ 拒绝 **4/4 PASS**；**E1 PASS**（`25s < 45s`, 0 澄清, `contractDelta`, 10/10 实体哈希冻结, 10/10 记录存续, `1001` `denied/GUARD`）；**E2 PASS**（`0.9s < 5s`, 1-hop 快车道, 0 契约调用, `#0f766e` 生效, 10/10 存续）；Stage 4 **PASS**（steps=53, indep=100, **`K=4/4`**, P95 **`1.36ms`**, 2,126 次真实 HTTP 请求 0 错误）。
+  - **静态门禁与单测**：`pipeline.mjs` 保持 830 行（`< 900`），`domain-guard.test.mjs` 100% PASS，24 个核心测试文件 **164/164 PASS（0 失败）**，新增 [overnight-epoch3.test.mjs](file:///e:/AISEP_New/code/kernel/test/overnight-epoch3.test.mjs)。
+- **自进化复盘 → Epoch 4 调整**：
+  - 实测同时诚实暴露一个遗留优化点：极简个人工具 Case C 跳过 `plan-gate` 后仍执行 2 轮 `reviewProduct`（占 `37.3s`），导致单人极简应用冷启动墙钟仍为 `132.4s`（未压到 `< 60s`），已作为诚实边界记入待后续评估（不盲目删减双轮安全审查，先看论文对照实验里的正确率收益）。
+  - 接下来进入 **Epoch 4（论文级实证对照实验 AISEP vs 裸 DeepSeek Flash + 轨道 B `deepseek-harness` 审计）**：在完全一致的 3 档用户原话（极简工具 / 双向盲审隐私隔离 / 5–8 实体跨子系统原子 ERP）、同一 `deepseek-flash` 模型、同一独立黑盒 HTTP 验收裁判下产出可复现论文级数据表，并诚实审计轨道 B 在本机的真实可执行边界。
+
+---

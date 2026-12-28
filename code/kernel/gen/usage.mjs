@@ -161,9 +161,12 @@ export function createMeter(dir, simulatedClient) {
       request = { maxTokens, ...(wantsJson && { responseFormat: 'json_object' }) };
       if (productWriting || fixed || automatic || stage === 'ui' || stage === 'translation' ||
           client.model === 'deepseek-flash' || client.model === 'deepseek-v4-pro') {
+        const lockEffort = options.lockEffort === true && Boolean(fixed);
+        const isJsonSyntaxRetry = retry > 0 && typeof data?.failure === 'string' && /SyntaxError|JSON/iu.test(data.failure);
         const fastFlashFirstPass = client.model === 'deepseek-flash' && !retry && !retryAutoClipped && stage !== 'ui' &&
           (!fixed || fixed === 'low' || (productWriting && fixed !== 'max'));
         const flashRetryEscalate = client.model === 'deepseek-flash' && retry > 0 && stage !== 'ui' &&
+          !lockEffort && !isJsonSyntaxRetry &&
           data?.failure?.code !== 'OUTPUT_TRUNCATED' && fixed !== 'max';
         request.reasoningEffort = fastFlashFirstPass
           ? 'low'

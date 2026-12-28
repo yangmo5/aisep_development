@@ -1239,7 +1239,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         const id = trace?.start({ stage:'resumeView', executor:'kernel', status:'pending' });
         trace?.end(id, { status:'reused' });
       }
-      const ask=(kind,instruction,data,retry=0,{parallel=false,effort,parentId,onCallId}={})=>{
+      const ask=(kind,instruction,data,retry=0,{parallel=false,effort,lockEffort=false,responseFormat,parentId,onCallId}={})=>{
         if (closed) fail('STALE_BASE');
         if (kind==='productDraft' || kind==='productReview' || kind==='advice') stage(kind);
         else if (kind==='ui') stage(retry?'reviseView':'drawing');
@@ -1255,6 +1255,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           : undefined;
         return send(kind,instruction,data,retry,{resumeView:turn.result.resumedView===true,
           ...(parallel && {parallel:true}), ...(useDesignReview && {autoEffort:true}), effort,
+          ...(lockEffort && {lockEffort:true}), ...(responseFormat && {responseFormat}),
           ...(turnImages && { images: turnImages }),
           ...(trace && {
             onCallStart: facts => {
@@ -1323,7 +1324,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
         historyScope,
         ...(priorFailure && { priorFailure }),
         ...(approvedPlan && { approvedPlan }),
-        designReview:useDesignReview, parallelUi:useDesignReview ? {inspect:inspectPage} : undefined,
+        designReview:useDesignReview, parallelUi:(useDesignReview || Boolean(approvedPlan)) ? {inspect:inspectPage} : undefined,
         conversation:true, authoring:mode, sources:previous?.verification?.sources ?? adoptedSources(current), previous, selection, resume, dir,
         checkCurrent:checkTurnBase,
         onLedgerEvent: event => trace?.ledger(event),

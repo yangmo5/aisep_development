@@ -765,8 +765,8 @@ export function createApp(options = {}) {
           let deliveryWorkflow = null;
           let qualityContracts = [];
           try {
-            const trial = trialFor(directory);
-            const snap = trial?.snapshot?.();
+            const trial = kernelForProject(pid);
+            const snap = trial?.view?.();
             const activeSpec = snap?.current ?? null;
             if (activeSpec?.contract) {
               deliveryWorkflow = compileDeliveryWorkflowSync(activeSpec);

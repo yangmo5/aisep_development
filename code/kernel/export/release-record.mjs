@@ -18,7 +18,7 @@ const sha256 = /^[a-f0-9]{64}$/u;
 
 // A release may have a working database and other local files after installation.
 // The inventory always starts from the fixed source list and its contract's extensions.
-export function releasePaths(contract, { legacy = false } = {}) {
+export function releasePaths(contract, { legacy = false, includeQuality = true } = {}) {
   const extern = [...new Set([...contract.commands, ...contract.queries].flatMap(op => op.impl ? [op.impl.extern] : []))];
   if (extern.some(id => typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/u.test(id)))
     throw new Error('Invalid extension id');
@@ -26,7 +26,7 @@ export function releasePaths(contract, { legacy = false } = {}) {
     ['contract.json', 'generated'], ['ui/index.html', 'generated'],
     ...extern.map(id => [`extern/${id}.mjs`, 'generated']),
     ...Object.entries(reusedFiles).flatMap(([dir, names]) => names
-      .filter(name => !legacy || name !== 'release-record.mjs')
+      .filter(name => (!legacy || name !== 'release-record.mjs') && (includeQuality || !(dir === 'runtime' && name === 'quality.mjs')))
       .map(name => [`${dir}/${name}`, 'reused'])),
     ['tests/expectations.json', 'derived'], ['version.json', 'derived'], ['README.md', 'derived'],
   ]);
@@ -73,7 +73,10 @@ export function inspectRelease(directory) {
     const contract = JSON.parse(readSource(directory, 'contract.json'));
     const { number, hash } = JSON.parse(readSource(directory, 'version.json'));
     if (!Number.isSafeInteger(number) || number < 1 || !sha256.test(hash)) throw new Error('Invalid version');
-    observed = describeRelease(number, hash, releasePaths(contract, { legacy: !declaration }),
+    const includeQuality = declaration
+      ? Boolean(Array.isArray(declared?.files) && declared.files.some(f => f?.path === 'runtime/quality.mjs'))
+      : false;
+    observed = describeRelease(number, hash, releasePaths(contract, { legacy: !declaration, includeQuality }),
       path => readSource(directory, path));
     return { integrity: declaration ? isDeepStrictEqual(declared, observed) ? 'verified' : 'changed' : 'legacy',
       manifest: observed };

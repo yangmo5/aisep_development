@@ -21,6 +21,35 @@ import { designDirection, productDesign } from './design.mjs';
 const ASCII_ID = /^[A-Za-z][A-Za-z0-9_]{0,47}$/u;
 const SUBSYSTEM_ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,47}$/u;
 const isDesignRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const WAVE_ENVELOPE_KEYS = new Set(['labels', 'design', 'extern', 'turn', 'subsystems']);
+
+/**
+ * Unwraps Wave 1 contract payloads safely even when a model emits a flat top-level
+ * contract object alongside sibling wrapper keys (`labels`, `design`, `extern`, `turn`, `subsystems`).
+ * Unknown non-envelope keys are preserved so `validateContract` still strictly rejects typos.
+ */
+export function extractWaveContractPayload(raw) {
+  if (!isDesignRecord(raw)) return raw;
+  if (isDesignRecord(raw.contract)) return raw.contract;
+  if (typeof raw.version === 'string' || Array.isArray(raw.entities)) {
+    const out = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (!WAVE_ENVELOPE_KEYS.has(k)) out[k] = v;
+    }
+    return out;
+  }
+  return raw;
+}
+
+function buildReplayFailureReason(waveNumber, stepResult) {
+  const base = waveNumber === 1
+    ? '修正第 1 波次基础契约规则或自测断言。'
+    : `修正第 ${waveNumber} 波次 contractDelta 规则或自测断言。`;
+  if (stepResult?.expected?.code === 'GUARD' && stepResult?.actual?.code === 'TYPE') {
+    return `${base} 注意：command.input 声明的 min/max/maxLength/values 与非 target 的 ref(...) 会在进入 guard 前先返回 invalid/TYPE；请统一为 input 声明 + 断言 invalid/TYPE，或移除 input 上的 min/max 改由 guard 返回 denied/GUARD。`;
+  }
+  return base;
+}
 
 function cleanDesignShort(value, limit) {
   if (typeof value !== 'string' || /[<>\p{Cc}]/u.test(value) || [...value].length > limit) return undefined;
@@ -374,6 +403,7 @@ export async function compileLargeColdStart({
         `【分波次冷启动 · 第 1/${wavePlan.waves.length} 波次：${wave.title}】`,
         `本波次只实现以下基础实体及其命令、查询、不变量与精炼自测（1-2 个场景）：entities=${JSON.stringify(wave.entities)}，范围：${wave.scope}。`,
         `contract.roles 必须声明全系统完整角色列表 ${JSON.stringify(wavePlan.roles)}；后续波次的实体（${wavePlan.waves.slice(1).flatMap((w) => w.entities).join(', ')}）严禁在本波次提前定义，也严禁写入 gaps。`,
+        `顶层必须包裹为 {"contract":{...},"labels":{...},"design":{...}}，严禁将 labels/design 平铺到 contract 同级；若在 command.input 上声明了 min/max/maxLength/values 或非 target 的 ref(...)，自测越界须断言 invalid/TYPE，若期望由 guard 返回 denied/GUARD 则不要在 command.input 上重复声明 min/max。`,
         `sources 必须逐字保留原话（单句不拆句），labels 须完整覆盖本波次实体/字段/命令/查询/枚举值。`,
       ].filter(Boolean).join('\n');
 
@@ -388,7 +418,7 @@ export async function compileLargeColdStart({
         maxRetries: 2,
         extraOptions: { effort: 'low', responseFormat: 'json_object' },
         check(raw, attempt) {
-          const contract = validateContract(raw?.contract ?? raw);
+          const contract = validateContract(extractWaveContractPayload(raw));
           if (!contract.scenarios.length) {
             throw Object.assign(new Error('EMPTY_SCENARIOS'), { code: 'EMPTY_SCENARIOS', diagnostic: { reason: '需要至少 1 个自测场景。' } });
           }
@@ -398,9 +428,10 @@ export async function compileLargeColdStart({
           if (!report.passed) {
             const bad = report.scenarios.find((s) => !s.passed);
             const badStep = bad?.steps?.findIndex((s) => !s.passed) ?? 0;
+            const stepResult = bad?.steps?.[badStep] ?? {};
             throw Object.assign(new Error('REPLAY_FAILED'), {
               code: 'REPLAY_FAILED',
-              diagnostic: { scenario: bad?.id, step: badStep, ...(bad?.steps?.[badStep] ?? {}), reason: '修正第 1 波次基础契约规则或自测断言。' },
+              diagnostic: { scenario: bad?.id, step: badStep, ...stepResult, reason: buildReplayFailureReason(1, stepResult) },
             });
           }
           const labels = displayLabels(contract, raw?.labels) ?? {};
@@ -427,8 +458,8 @@ export async function compileLargeColdStart({
         remainingLater.length
           ? `后续波次实体（${remainingLater.join(', ')}）由下一波次实现，本波次不要提前定义也不要写入 gaps。`
           : '这是最后一个波次：请一并核对原话要求的全部业务规则与量化非功能指标；若原话提出 P95 延迟、冷启动、错误率、权限隔离率等量化指标，务必按数组格式写入 contractDelta.addQualityContracts（每项含 id、label、metric、operator、target、unit，例如 http_p95_ms/startup_ms/http_error_rate_pct/auth_isolation_pass_rate）。',
-        '若单条命令需要原子更新或删除前序波次的关联实体，可在该条 effect 中补充数值表达式 id（如 ["row","material_id"]）；带 id 的 effect.set 内 ["row",字段] 指向被修改的关联实体行，["row",字段,1] 指向命令主目标行，且 modifies 须列出所有写入的 实体.字段。',
-        '若单条命令的 guard 需要检查前序波次关联实体的字段值（例如供应商状态为 active 或物料库存 >= 出库数量），请用 ["exists","<前序实体>",["and",["eq",["row","_id"],["input","<外键>"]],<条件>]]（在带 target 命令的 guard 中外层目标行用 ["row","<外键>",1] 引用）。',
+        '若单条命令需要原子更新或删除前序波次的关联实体，可在该条 effect 中补充数值表达式 id（如 ["row","<外键>"] 或 ["input","<外键>"]）；注意作用域区分：effect.id 在命令主目标行作用域求值，严禁写 ["row","<外键>",1]；进入带 id 的 effect.set 后，["row","<字段>"] 指向被修改的关联实体行，["row","<字段>",1] 指向命令主目标行，且 modifies 须列出所有写入的 实体.字段。',
+        '若单条命令的 guard 需要检查前序波次关联实体的字段值（例如关联主记录状态有效或可用余量 >= 本次消耗量），请用 ["exists","<前序实体>",["and",["eq",["row","_id"],["input","<外键>"]],<条件>]]（在带 target 命令的 guard 中，exists 内引用主目标行外键须写 ["row","<外键>",1]）。',
         '严禁重复抄写已冻结的旧实体/旧命令/旧查询；labels 须完整覆盖本波次新增的实体、字段、命令、查询、入参与枚举值；addScenarios 写 1-2 个精炼场景覆盖本波次主流程、跨实体联动、角色隔离与拒绝。',
       ].filter(Boolean).join('\n');
 
@@ -462,9 +493,10 @@ export async function compileLargeColdStart({
           if (!report.passed) {
             const bad = report.scenarios.find((s) => !s.passed);
             const badStep = bad?.steps?.findIndex((s) => !s.passed) ?? 0;
+            const stepResult = bad?.steps?.[badStep] ?? {};
             throw Object.assign(new Error('REPLAY_FAILED'), {
               code: 'REPLAY_FAILED',
-              diagnostic: { scenario: bad?.id, step: badStep, ...(bad?.steps?.[badStep] ?? {}), reason: `修正第 ${i + 1} 波次 contractDelta 规则或自测断言。` },
+              diagnostic: { scenario: bad?.id, step: badStep, ...stepResult, reason: buildReplayFailureReason(i + 1, stepResult) },
             });
           }
           const combinedLabels = mergeDeltaLabels(currentLabels, raw.labels);

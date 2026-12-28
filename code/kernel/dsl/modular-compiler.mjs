@@ -17,6 +17,90 @@ function isObj(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
+const COLLECTION_OPS = new Set(['exists', 'count', 'sum']);
+
+// Normalizes an unambiguous depth-0 scope typo inside `effect.id` (`["row", fk, 1]` -> `["row", fk]`)
+// where `effect.id` is evaluated in the command's target row scope (no outer scope exists at depth 0).
+// Never enters collection sub-expressions (`exists`/`count`/`sum`) and only touches valid target fields.
+function normalizeTopLevelEffectIdRowScope(ast, targetFields) {
+  if (!Array.isArray(ast) || !ast.length) return ast;
+  const op = ast[0];
+  if (COLLECTION_OPS.has(op)) return ast;
+  if (op === 'row' && ast.length === 3 && ast[2] === 1 && typeof ast[1] === 'string' && targetFields.has(ast[1])) {
+    return ['row', ast[1]];
+  }
+  let changed = false;
+  const next = [op];
+  for (let i = 1; i < ast.length; i++) {
+    const child = normalizeTopLevelEffectIdRowScope(ast[i], targetFields);
+    if (child !== ast[i]) changed = true;
+    next.push(child);
+  }
+  return changed ? next : ast;
+}
+
+function ensureMissingSources(list, fallbackSourceId) {
+  if (!Array.isArray(list) || !fallbackSourceId) return list;
+  return list.map((item) => (
+    isObj(item) && (!Array.isArray(item.sources) || !item.sources.length)
+      ? { ...item, sources: [fallbackSourceId] }
+      : item
+  ));
+}
+
+function normalizeDeltaCommand(cmd, entityById) {
+  if (!isObj(cmd)) return cmd;
+  const out = structuredClone(cmd);
+  if (out.input === undefined) out.input = [];
+  if (out.ensures === undefined) out.ensures = [];
+  if (!Array.isArray(out.effects) || out.impl) return out;
+
+  // 1. Normalize unambiguous depth-0 `effect.id` outer-row typo (`["row", fk, 1]` -> `["row", fk]`)
+  const targetEnt = isObj(out.target) && typeof out.target.entity === 'string' ? entityById.get(out.target.entity) : null;
+  if (targetEnt) {
+    const targetFields = new Set(['_id', ...targetEnt.fields.map(f => f.id)]);
+    for (const eff of out.effects) {
+      if (isObj(eff) && Object.hasOwn(eff, 'id')) {
+        eff.id = normalizeTopLevelEffectIdRowScope(eff.id, targetFields);
+      }
+    }
+  }
+
+  // 2. Deterministically complete `modifies` for pure declarative `effects` commands
+  // (never touches `extern` commands where `modifies` acts as the capability allowlist,
+  // and never removes existing keys or invents columns for unknown entities/fields).
+  if (out.modifies === undefined || Array.isArray(out.modifies)) {
+    const modList = Array.isArray(out.modifies) ? [...out.modifies] : [];
+    const modSet = new Set(modList);
+    for (const eff of out.effects) {
+      if (!isObj(eff)) continue;
+      const ent = entityById.get(eff.entity);
+      if (!ent) continue;
+      if (eff.op === 'insert' || eff.op === 'delete') {
+        for (const f of ent.fields) {
+          const key = `${ent.id}.${f.id}`;
+          if (!modSet.has(key)) {
+            modList.push(key);
+            modSet.add(key);
+          }
+        }
+      } else if (eff.op === 'update' && isObj(eff.set)) {
+        const validFields = new Set(ent.fields.map(f => f.id));
+        for (const k of Object.keys(eff.set)) {
+          if (!validFields.has(k)) continue;
+          const key = `${ent.id}.${k}`;
+          if (!modSet.has(key)) {
+            modList.push(key);
+            modSet.add(key);
+          }
+        }
+      }
+    }
+    out.modifies = modList;
+  }
+  return out;
+}
+
 function upsertById(list, additions = [], replacements = [], removals = [], label = 'items') {
   const removeSet = new Set(Array.isArray(removals) ? removals.filter(id => typeof id === 'string') : []);
   const out = list.filter(item => !removeSet.has(item.id));
@@ -65,6 +149,7 @@ export function compileContractDelta(previousContract, delta, requiredSources = 
   // 1. Sources (preserve all existing sources, append addSources & ensure requiredSources exist)
   const addSources = Array.isArray(delta.addSources) ? delta.addSources : [];
   const sourceById = new Map(next.sources.map(s => [s.id.toLowerCase(), s]));
+  const deltaAddedSourceIds = [];
   for (const src of addSources) {
     if (!isObj(src) || typeof src.id !== 'string' || typeof src.text !== 'string' || !src.text.trim()) {
       fail('CONTRACT_DELTA_INVALID', 'contractDelta.addSources', '新增来源必须包含非空 id 和 text。');
@@ -73,6 +158,7 @@ export function compileContractDelta(previousContract, delta, requiredSources = 
       const entry = { id: src.id.trim(), text: src.text };
       next.sources.push(entry);
       sourceById.set(entry.id.toLowerCase(), entry);
+      deltaAddedSourceIds.push(entry.id);
     }
   }
   for (const rawText of requiredSources) {
@@ -84,8 +170,10 @@ export function compileContractDelta(previousContract, delta, requiredSources = 
       const entry = { id: `s${n}`, text: rawText };
       next.sources.push(entry);
       sourceById.set(entry.id.toLowerCase(), entry);
+      deltaAddedSourceIds.push(entry.id);
     }
   }
+  const fallbackSourceId = deltaAddedSourceIds[0] ?? next.sources.at(-1)?.id ?? next.sources?.[0]?.id;
 
   // 2. Roles
   if (Array.isArray(delta.addRoles)) {
@@ -148,10 +236,18 @@ export function compileContractDelta(previousContract, delta, requiredSources = 
   }
 
   // 4. Commands, Queries, Invariants, Scenarios
-  next.commands = upsertById(next.commands, delta.addCommands, delta.replaceCommands, delta.removeCommands, 'commands');
-  next.queries = upsertById(next.queries, delta.addQueries, delta.replaceQueries, delta.removeQueries, 'queries');
-  next.invariants = upsertById(next.invariants, delta.addInvariants, delta.replaceInvariants, delta.removeInvariants, 'invariants');
-  next.scenarios = upsertById(next.scenarios, delta.addScenarios, delta.replaceScenarios, delta.removeScenarios, 'scenarios');
+  // Backfill missing sources on delta items and deterministically normalize pure declarative
+  // delta commands (depth-0 effect.id scope typo & static modifies completion) without relaxing
+  // any compileContract or runtime semantic check.
+  const entityById = new Map(next.entities.map(e => [e.id, e]));
+  const normDeltaCommands = (list) => Array.isArray(list)
+    ? ensureMissingSources(list, fallbackSourceId).map(cmd => normalizeDeltaCommand(cmd, entityById))
+    : list;
+
+  next.commands = upsertById(next.commands, normDeltaCommands(delta.addCommands), normDeltaCommands(delta.replaceCommands), delta.removeCommands, 'commands');
+  next.queries = upsertById(next.queries, ensureMissingSources(delta.addQueries, fallbackSourceId), ensureMissingSources(delta.replaceQueries, fallbackSourceId), delta.removeQueries, 'queries');
+  next.invariants = upsertById(next.invariants, ensureMissingSources(delta.addInvariants, fallbackSourceId), ensureMissingSources(delta.replaceInvariants, fallbackSourceId), delta.removeInvariants, 'invariants');
+  next.scenarios = upsertById(next.scenarios, ensureMissingSources(delta.addScenarios, fallbackSourceId), ensureMissingSources(delta.replaceScenarios, fallbackSourceId), delta.removeScenarios, 'scenarios');
 
   // Auto-sync `modifies` for any insert/delete command targeting an extended entity:
   // SQLite runtime enforces that insert/delete `modifies` covers every business column of the entity,
@@ -206,16 +302,10 @@ export function compileContractDelta(previousContract, delta, requiredSources = 
   }
 
   if (Array.isArray(delta.addQualityContracts) || Array.isArray(delta.replaceQualityContracts) || Array.isArray(delta.removeQualityContracts)) {
-    const defaultSourceId = next.sources?.[0]?.id;
-    const ensureSources = (list) => Array.isArray(list)
-      ? list.map((item) => (isObj(item) && (!Array.isArray(item.sources) || !item.sources.length) && defaultSourceId
-        ? { ...item, sources: [defaultSourceId] }
-        : item))
-      : list;
     next.qualityContracts = upsertById(
       Array.isArray(next.qualityContracts) ? next.qualityContracts : [],
-      ensureSources(delta.addQualityContracts),
-      ensureSources(delta.replaceQualityContracts),
+      ensureMissingSources(delta.addQualityContracts, fallbackSourceId),
+      ensureMissingSources(delta.replaceQualityContracts, fallbackSourceId),
       delta.removeQualityContracts,
       'qualityContracts',
     );
@@ -346,7 +436,7 @@ RDL-K 表达式严格语法速查（前缀数组，严格区分点号运算符�
 - 重要约束：
   1. 每个 command 必填 "guard"（无条件写 true）；若通过 replaceCommands 改动已有命令，必须完整保留该命令原有 guard、effects 与 modifies 中的既有规则，只增量追加新规则，绝不丢弃旧条件；
   2. extendEntities 新增字段必须 required:false 或提供 default，确保旧数据零损迁移（宿主编译器会自动向冻结的旧自测回填新增可空列的默认值）；
-  3. 非 target 的 ref(entity) 字段，运行时已在进入 guard 前统一校验存在性并返回 {"status":"invalid","code":"TYPE","ruleId":"<cmd>"}；
+  3. 非 target 的 ref(entity) 或带 min/max/maxLength/values 的 command.input，运行时已在进入 guard 前统一校验并返回 {"status":"invalid","code":"TYPE","ruleId":"<cmd>"}；若希望数值范围由 guard 返回 GUARD，不要在 command.input 上重复声明 min/max；带 id 的跨实体 effect 中，effect.id 位于命令主目标行作用域须写 ["row","<外键>"]（严禁带 ,1），仅在 effect.set 内用 ["row","<字段>",1] 访问主目标行；
   4. 关于 actor.attr 跨组织隔离与旧版兼容：运行时 if / and / or 严格短路，但读取 ["actor.attr","k"] 时若当前身份未提供 attrs.k 会报 EXPRESSION。因此：若用户明确要求按归属组织/工厂隔离，(a) 在新增查询/命令中可用 ["if",["actor.hasRole","<上级管理角色>"],true,["eq",...,["actor.attr","<k>"]]] 并在 addScenarios 为对应角色补全 attrs；(b) 在既有旧查询/旧命令中若加入归属过滤，必须用 if 先短路放行旧数据（例如 ["if",["eq",["row","<新增外键>"],null],true,...]），确保不带 attrs 的冻结旧自测和历史记录完全兼容、绝不触发 EXPRESSION；
   5. addScenarios 中所有成功 command 的 expect 必须包含 "id"（如 {"status":"ok","id":1}，update/delete 也必须写目标行 id）；带 target 的命令若目标对当前角色不可见，拒绝码为 "TARGET" 而非 "GUARD"；
   6. addScenarios 保持精炼（2 至 3 组关键场景即可，覆盖新模块主流程、跨模块限额/拒绝和旧记录兼容）；

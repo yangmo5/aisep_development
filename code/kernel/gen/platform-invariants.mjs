@@ -35,6 +35,11 @@ export const PLATFORM_INVARIANTS = Object.freeze({
     agents: Object.freeze(['contract', 'expectation']),
     rule: '唯一性约束同时写入命令 guard（["not",["exists",...]]）与全表 invariants，优先由 GUARD 拦截；普通 integer 外键传入合法正整数但关联记录不存在时由 GUARD 拦截而非 TYPE。',
   }),
+  inputBoundsVsGuard: Object.freeze({
+    id: 'inputBoundsVsGuard',
+    agents: Object.freeze(['contract', 'expectation']),
+    rule: '命令 input 声明了 min/max/maxLength/values 或非 target 的 ref(...) 时，越界或缺失引用必先于 guard 返回 invalid/TYPE；若 command.input 未声明 min/max（仅声明 integer），业务数值范围应写入 guard 并由 GUARD 拦截（即使实体字段有 min/max 也不应预期 TYPE）；契约自测与独立验收均严格以 command.input 公开声明决定 TYPE 或 GUARD。',
+  }),
 });
 
 export function sharedPlatformGuidance(agent) {

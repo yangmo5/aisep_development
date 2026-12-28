@@ -482,3 +482,201 @@ test('Shared Platform Invariants: all 4 requirement agents derive from one SSOT 
   assert.ok(sharedPlatformGuidance('expectation').includes(PLATFORM_INVARIANTS.noTrimEmptyString.rule));
   assert.ok(sharedPlatformGuidance('expectation').includes(PLATFORM_INVARIANTS.guardVsTypeRef.rule));
 });
+
+test('Unified Core: execution-core topological waves, SharedWorkspace artifact inheritance & Stage 4 static mode alignment', async () => {
+  const {
+    EXECUTION_MODES,
+    createTaskNode,
+    computeTopologicalWaves,
+    inheritPreservedArtifacts,
+    createSharedWorkspace,
+    compileDeliveryWorkflowSync,
+  } = await import('../orchestration/index.mjs');
+
+  const n1 = createTaskNode({ id: 'base', mode: EXECUTION_MODES.DYNAMIC, stage: 'contract', writes: ['entity:a'] });
+  const n2 = createTaskNode({ id: 'ops', mode: EXECUTION_MODES.DYNAMIC, stage: 'contract', dependsOn: ['base'], writes: ['entity:b'] });
+  const n3 = createTaskNode({ id: 'ui', mode: EXECUTION_MODES.DYNAMIC, stage: 'render', dependsOn: ['base'], writes: ['view'] });
+  const waves = computeTopologicalWaves([n1, n2, n3]);
+  assert.equal(waves.length, 2);
+  assert.deepEqual(waves[0].map((n) => n.id), ['base']);
+  assert.deepEqual(waves[1].map((n) => n.id).sort(), ['ops', 'ui']);
+
+  // Cycle rejection
+  assert.throws(
+    () => computeTopologicalWaves([
+      createTaskNode({ id: 'x', stage: 'contract', dependsOn: ['y'] }),
+      createTaskNode({ id: 'y', stage: 'contract', dependsOn: ['x'] }),
+    ]),
+    { code: 'TASK_GRAPH_CYCLE' },
+  );
+
+  // Artifact inheritance on view reuse (prevents E2 losing previous.presentation after E1 skips UI redraw)
+  const prevPres = { version: 'aisep-p/1', brandTitle: 'Demo', navigation: 'sidebar', views: [{ id: 'v1' }] };
+  const ws = createSharedWorkspace({
+    mode: EXECUTION_MODES.DYNAMIC,
+    previous: { presentation: prevPres, design: { subsystems: [{ id: 'core', title: '核心', entities: ['a'] }] } },
+  });
+  const inherited = ws.inheritArtifacts({ page: { html: '<html>ok</html>', attempts: 0 }, design: null, reusedView: true });
+  assert.equal(inherited.inheritedPresentation, true);
+  assert.equal(inherited.page.presentation.brandTitle, 'Demo');
+  assert.equal(inherited.page.presentation.subsystems[0].id, 'core');
+  assert.equal(inherited.design.subsystems[0].id, 'core');
+
+  // Stage 4 static compiler emits unified static TaskNodes
+  const wf = compileDeliveryWorkflowSync({ contract: erpCrossWriteContract() });
+  assert.equal(wf.mode, EXECUTION_MODES.STATIC);
+  assert.equal(wf.summary.mode, EXECUTION_MODES.STATIC);
+  assert.ok(Array.isArray(wf.unifiedTasks) && wf.unifiedTasks.length === wf.bindings.length);
+  assert.ok(wf.unifiedTasks.every((t) => t.mode === EXECUTION_MODES.STATIC));
+});
+
+test('Unified Routing & Cold-Start Decomposer: picked-style preservation clause, 6+ entity trigger, & staged wave merge', async () => {
+  const { assessTurnStrategy } = await import('../gen/thinking-mode.mjs');
+  const { shouldDecomposeColdStart, validateWavePlan, compileLargeColdStart } = await import('../gen/cold-start-decomposer.mjs');
+  const { materialize } = await import('../gen/pipeline.mjs');
+  const { createSharedWorkspace } = await import('../orchestration/execution-core.mjs');
+
+  // Picked-element style edit with "不改任何业务规则" must hit 1-hop fast lane
+  const strat = assessTurnStrategy({
+    text: '把这个主视图的强调色改成深墨绿 #0f766e，圆角调紧凑一点，不改任何业务规则。',
+    previous: { contract: erpCrossWriteContract() },
+    selectedTarget: { target: 'material.header', viewId: 'material' },
+  });
+  assert.equal(strat.signals.isPickedStyleFastLane, true);
+
+  // Small 2-entity prompt stays direct; 6-entity prompt triggers staged wave decomposition
+  assert.equal(shouldDecomposeColdStart({ text: '做一个包含物料（material）和采购单（purchase_order）的简单进销存系统。' }), false);
+  const sixEntityPrompt = `请构建多模块综合管理平台，包含 4 类角色：仓管员（warehouse）、采购员（buyer）、销售员（sales）、财务（finance）。
+包含 6 个核心业务对象：
+1）仓区（warehouse_zone）：编码唯一、名称。
+2）供应商（supplier）：编码唯一、名称、状态。
+3）物料台账（material）：编码唯一、名称、单价、库存量、所属仓区。
+4）采购单（purchase_order）：关联供应商、关联物料、数量、状态。
+5）销售单（sales_order）：客户名、关联物料、数量、状态。
+6）付款单（payment_voucher）：关联采购单、金额、状态。
+请落实全部权限隔离与库存原子联动，接口 P95 不超过 200ms。`;
+  assert.equal(shouldDecomposeColdStart({ text: sixEntityPrompt }), true);
+
+  // Wave plan validation & topological ordering
+  const plan = validateWavePlan({
+    roles: ['warehouse', 'buyer'],
+    waves: [
+      { id: 'wave_ops', title: '业务单据', dependsOn: ['wave_base'], entities: ['purchase_order'], scope: '采购单' },
+      { id: 'wave_base', title: '基础主数据', dependsOn: [], entities: ['material'], scope: '物料台账' },
+    ],
+  });
+  assert.deepEqual(plan.waves.map((w) => w.id), ['wave_base', 'wave_ops']);
+
+  // End-to-end staged wave merge using compileContractDelta + replay
+  const tmpDir = mkdtempSync(join(tmpdir(), 'aisep-wave-cold-'));
+  try {
+    const ws = createSharedWorkspace();
+    let callIdx = 0;
+    const mockAsk = async (_stage, _prompt, _data) => {
+      callIdx++;
+      if (callIdx === 1) {
+        return JSON.stringify({
+          roles: ['warehouse', 'buyer'],
+          waves: [
+            { id: 'w_master', title: '基础主数据', dependsOn: [], entities: ['material'], scope: '物料建档与查询' },
+            { id: 'w_order', title: '采购业务', dependsOn: ['w_master'], entities: ['purchase_order'], scope: '采购单与入库联动' },
+          ],
+        });
+      }
+      if (callIdx === 2) {
+        return JSON.stringify({
+          contract: {
+            version: 'rdl-k/1',
+            roles: ['warehouse', 'buyer'],
+            entities: [{ id: 'material', fields: [{ id: 'code', type: 'text', required: true }, { id: 'stock', type: 'integer', required: true, min: 0 }] }],
+            commands: [{
+              id: 'createMaterial',
+              sources: ['s1'],
+              roles: ['warehouse'],
+              input: [{ id: 'code', type: 'text', required: true }, { id: 'stock', type: 'integer', required: true, min: 0 }],
+              guard: ['gt', ['len', ['input', 'code']], 0],
+              effects: [{ op: 'insert', entity: 'material', set: { code: ['input', 'code'], stock: ['input', 'stock'] } }],
+              modifies: ['material.code', 'material.stock'],
+              ensures: [['gte', ['row', 'stock'], 0]],
+            }],
+            queries: [{ id: 'listMaterials', sources: ['s1'], roles: ['warehouse', 'buyer'], entity: 'material', where: true, fields: ['_id', 'code', 'stock'] }],
+            invariants: [],
+            gaps: [],
+            sources: [{ id: 's1', text: 'build erp' }],
+            scenarios: [{
+              id: 'sc_m1',
+              sources: ['s1'],
+              steps: [{ actor: { id: 'w1', roles: ['warehouse'] }, command: 'createMaterial', input: { code: 'M1', stock: 10 }, expect: { status: 'ok', id: 1 } }],
+            }],
+          },
+          labels: { roles: { warehouse: '仓管', buyer: '采购' }, entities: { material: '物料' }, commands: { createMaterial: '新建物料' }, queries: { listMaterials: '物料列表' } },
+        });
+      }
+      return JSON.stringify({
+        contractDelta: {
+          addEntities: [{ id: 'purchase_order', fields: [{ id: 'materialId', type: 'ref(material)', required: true }, { id: 'qty', type: 'integer', required: true, min: 1 }, { id: 'status', type: 'enum', values: ['open', 'received'], required: true, default: 'open' }] }],
+          addCommands: [
+            {
+              id: 'createPO',
+              sources: ['s1'],
+              roles: ['buyer'],
+              input: [{ id: 'materialId', type: 'ref(material)', required: true }, { id: 'qty', type: 'integer', required: true, min: 1 }],
+              guard: true,
+              effects: [{ op: 'insert', entity: 'purchase_order', set: { materialId: ['input', 'materialId'], qty: ['input', 'qty'], status: 'open' } }],
+              modifies: ['purchase_order.materialId', 'purchase_order.qty', 'purchase_order.status'],
+              ensures: [['eq', ['row', 'status'], 'open']],
+            },
+            {
+              id: 'receivePO',
+              sources: ['s1'],
+              roles: ['warehouse'],
+              target: { entity: 'purchase_order', by: 'id' },
+              input: [{ id: 'id', type: 'ref(purchase_order)', required: true }],
+              guard: ['eq', ['row', 'status'], 'open'],
+              effects: [
+                { op: 'update', entity: 'purchase_order', set: { status: 'received' } },
+                { op: 'update', entity: 'material', id: ['row', 'materialId'], set: { stock: ['add', ['row', 'stock'], ['row', 'qty', 1]] } },
+              ],
+              modifies: ['purchase_order.status', 'material.stock'],
+              ensures: [['eq', ['row', 'status'], 'received']],
+            },
+          ],
+          addQueries: [{ id: 'listPOs', sources: ['s1'], roles: ['warehouse', 'buyer'], entity: 'purchase_order', where: true, fields: ['_id', 'materialId', 'qty', 'status'] }],
+          addScenarios: [{
+            id: 'sc_po_recv',
+            sources: ['s1'],
+            steps: [
+              { actor: { id: 'w1', roles: ['warehouse'] }, command: 'createMaterial', input: { code: 'M1', stock: 10 }, expect: { status: 'ok', id: 1 } },
+              { actor: { id: 'b1', roles: ['buyer'] }, command: 'createPO', input: { materialId: 1, qty: 5 }, expect: { status: 'ok', id: 1 } },
+              { actor: { id: 'w1', roles: ['warehouse'] }, command: 'receivePO', input: { id: 1 }, expect: { status: 'ok', id: 1 } },
+              { actor: { id: 'w1', roles: ['warehouse'] }, query: 'listMaterials', expect: { status: 'ok', rows: [{ _id: 1, code: 'M1', stock: 15 }] } },
+            ],
+          }],
+        },
+        labels: { entities: { purchase_order: '采购单' }, commands: { createPO: '新建采购单', receivePO: '收货入库' }, queries: { listPOs: '采购单列表' } },
+      });
+    };
+
+    const runChecked = async ({ ask, stage, prompt, data, parse, check }) => {
+      const raw = await ask(stage, prompt, data, 0);
+      return { ...await check(parse(raw), 1), attempts: 1 };
+    };
+    const merged = await compileLargeColdStart({
+      ask: mockAsk,
+      dir: tmpDir,
+      text: 'build erp',
+      data: { text: 'build erp' },
+      now: '2026-01-01T00:00:00.000Z',
+      workspace: ws,
+      materialize,
+      checked: runChecked,
+    });
+    assert.deepEqual(merged.contract.entities.map((e) => e.id), ['material', 'purchase_order']);
+    assert.equal(merged.subsystems.length, 2);
+    assert.equal(merged.report.passed, true);
+    assert.equal(ws.snapshot().entityCount, 2);
+    assert.equal(ws.snapshot().subsystemsCount, 2);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

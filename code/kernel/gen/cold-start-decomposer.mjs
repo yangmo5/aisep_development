@@ -1,0 +1,365 @@
+// Large Cold-Start Subsystem Decomposer & Staged Modular Contract Compiler.
+// Breaks the 32K single-shot JSON ceiling on 6-10+ entity enterprise systems by:
+//   1) Planning 2-4 dependency-ordered subsystem waves (validated via execution-core DAG)
+//   2) Authoring Wave 1 (foundation master entities) with full contract prompt
+//   3) Merging Waves 2..N sequentially via deterministic `compileContractDelta` into SharedWorkspace
+//   4) Validating & replaying the merged contract after EVERY wave, and emitting real `subsystems[]`.
+// Zero external dependencies, zero domain literals.
+
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseUnique } from '../parse-unique.mjs';
+import { validateContract } from '../runtime/contract.mjs';
+import { replay } from '../runtime/replay.mjs';
+import { compileContractDelta, mergeDeltaLabels, MODULAR_DELTA_PROMPT, summarizePreviousContract } from '../dsl/index.mjs';
+import { computeTopologicalWaves, createTaskNode, EXECUTION_MODES } from '../orchestration/execution-core.mjs';
+import { buildContractPrompt } from './prompts.mjs';
+import { sharedPlatformGuidance } from './platform-invariants.mjs';
+import { displayLabels } from './labels.mjs';
+import { productDesign } from './design.mjs';
+
+const ASCII_ID = /^[A-Za-z][A-Za-z0-9_]{0,47}$/u;
+const NUMBERED_ENTITY_LINE_RE = /(?:^|[\r\n])\s*(?:\d+[）).、]|[-*]\s+)[^\r\n]*?[（(]([a-z][a-z0-9_]{2,31})[)）]/gu;
+const NUMBERED_ITEM_RE = /(?:^|[\r\n])\s*\d+[）).、]\s*[^\r\n]{4,}/gu;
+const PAREN_ENTITY_ID_RE = /[（(]([a-z][a-z0-9_]{2,31})[)）]/gu;
+const NON_ENTITY_PARENS = /^(?:open|closed|active|disabled|pending|paid|draft|done|todo|doing|ms|pct|usd|cny|iso|utc|id|rev)$/iu;
+
+/**
+ * Domain-agnostic complexity estimator for proactive large cold-start decomposition.
+ * Triggers only when a cold-start request clearly specifies >= 6 distinct business entities
+ * (where single-shot 32K JSON authoring approaches truncation limits).
+ */
+export function estimateColdStartEntityCount(text) {
+  if (typeof text !== 'string' || text.trim().length < 180) return 0;
+  const listedIds = new Set();
+  for (const m of text.matchAll(NUMBERED_ENTITY_LINE_RE)) {
+    if (!NON_ENTITY_PARENS.test(m[1])) listedIds.add(m[1].toLowerCase());
+  }
+  const numberedLines = [...text.matchAll(NUMBERED_ITEM_RE)].length;
+  const allParens = new Set();
+  for (const m of text.matchAll(PAREN_ENTITY_ID_RE)) {
+    if (!NON_ENTITY_PARENS.test(m[1])) allParens.add(m[1].toLowerCase());
+  }
+  return Math.max(
+    listedIds.size,
+    numberedLines >= 6 && text.length >= 360 ? numberedLines : 0,
+    allParens.size >= 11 ? allParens.size - 4 : 0,
+  );
+}
+
+export function shouldDecomposeColdStart({ text, previous, thin = false } = {}) {
+  if (previous?.contract || thin || typeof text !== 'string') return false;
+  return estimateColdStartEntityCount(text) >= 6;
+}
+
+const SUBSYSTEM_WAVE_PLAN_PROMPT = `你是 AISEP 大型多模块系统的架构分波次规划器。当用户一次提出 6 个及以上核心业务对象时，为了保证每步起草精炼零截断且依赖清晰，请将系统拆分为 **2 到 4 个按依赖顺序排列的子系统波次（waves）**，只返回一个严格 JSON 对象：
+
+{
+  "roles": ["<ascii_role_id>", "..."],
+  "waves": [
+    {
+      "id": "<ascii_wave_id>",
+      "title": "<子系统中文名>",
+      "dependsOn": [],
+      "entities": ["<ascii_entity_id>", "..."],
+      "scope": "<一句话概括本波次负责的实体、命令、查询、跨实体联动与权限范围，严格忠实于原话>"
+    }
+  ]
+}
+
+硬性规划约束：
+1. roles 必须包含原话声明的全部角色（ASCII 标识符）。
+2. waves 数量为 2 到 4 个，每个波次包含 2 到 4 个实体，所有波次的 entities 必须覆盖原话全部核心业务对象且互不重叠。
+3. 严格遵守依赖方向（无环 DAG）：第 1 波次（基础主数据/上游实体）dependsOn 必须为空 [] 且不能外键引用后续波次的实体；任何引用实体 A 的实体 B 必须与 A 同波次或放在依赖 A 所在波次的后续波次。
+4. 跨实体原子联动命令归入“触发该命令的主目标单据”所在波次（该波次通过 dependsOn 依赖被联动的基础实体波次）。
+5. 仅输出严格紧凑 JSON，不要代码块围栏或解释文字。`;
+
+export function validateWavePlan(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw Object.assign(new TypeError('WAVE_PLAN_INVALID'), { code: 'WAVE_PLAN_INVALID', diagnostic: { reason: '必须返回 JSON 对象。' } });
+  }
+  const roles = Array.isArray(raw.roles)
+    ? [...new Set(raw.roles.filter((r) => typeof r === 'string' && ASCII_ID.test(r.trim())).map((r) => r.trim()))]
+    : [];
+  if (!roles.length) {
+    throw Object.assign(new TypeError('WAVE_PLAN_INVALID'), { code: 'WAVE_PLAN_INVALID', diagnostic: { path: 'roles', reason: 'roles 必须是非空 ASCII 标识符数组。' } });
+  }
+  if (!Array.isArray(raw.waves) || raw.waves.length < 2 || raw.waves.length > 4) {
+    throw Object.assign(new TypeError('WAVE_PLAN_INVALID'), { code: 'WAVE_PLAN_INVALID', diagnostic: { path: 'waves', reason: 'waves 必须是 2 到 4 个子系统波次的数组。' } });
+  }
+  const seenEntities = new Set();
+  const nodes = [];
+  const waveById = new Map();
+  for (const [idx, w] of raw.waves.entries()) {
+    const id = typeof w?.id === 'string' && ASCII_ID.test(w.id.trim()) ? w.id.trim() : '';
+    const title = typeof w?.title === 'string' && w.title.trim() ? w.title.trim() : '';
+    const scope = typeof w?.scope === 'string' && w.scope.trim() ? w.scope.trim() : '';
+    const entities = Array.isArray(w?.entities)
+      ? [...new Set(w.entities.filter((e) => typeof e === 'string' && ASCII_ID.test(e.trim())).map((e) => e.trim()))]
+      : [];
+    const dependsOn = Array.isArray(w?.dependsOn)
+      ? [...new Set(w.dependsOn.filter((d) => typeof d === 'string' && ASCII_ID.test(d.trim())).map((d) => d.trim()))]
+      : [];
+    if (!id || !title || !scope || !entities.length || entities.length > 5) {
+      throw Object.assign(new TypeError('WAVE_PLAN_INVALID'), {
+        code: 'WAVE_PLAN_INVALID',
+        diagnostic: { path: `waves[${idx}]`, reason: '每个波次必须含合法 ASCII id、中文 title、scope 及 1-5 个实体 id。' },
+      });
+    }
+    for (const ent of entities) {
+      if (seenEntities.has(ent.toLowerCase())) {
+        throw Object.assign(new TypeError('WAVE_PLAN_INVALID'), {
+          code: 'WAVE_PLAN_INVALID',
+          diagnostic: { path: `waves[${idx}].entities`, reason: `实体 ${ent} 重复出现在多个波次。` },
+        });
+      }
+      seenEntities.add(ent.toLowerCase());
+    }
+    const cleanWave = { id, title, scope, entities, dependsOn };
+    waveById.set(id, cleanWave);
+    nodes.push(createTaskNode({
+      id,
+      mode: EXECUTION_MODES.DYNAMIC,
+      stage: 'contract',
+      agent: 'contract-author',
+      lane: 'lane-4-structural',
+      dependsOn,
+      writes: entities.map((e) => `entity:${e}`),
+    }));
+  }
+
+  // Strictly verify acyclic DAG ordering via unified execution-core
+  const topoWaves = computeTopologicalWaves(nodes);
+  const ordered = topoWaves.flat().map((node) => waveById.get(node.id));
+  return { roles, waves: ordered, topoWaveCount: topoWaves.length };
+}
+
+/**
+ * Executes staged cold-start contract compilation inside a SharedWorkspace.
+ * Returns a fully replay-verified contract, merged labels, design (with subsystems[]),
+ * externDir, report, and wave execution metadata.
+ */
+export async function compileLargeColdStart({
+  ask,
+  dir,
+  text,
+  data,
+  now,
+  workspace,
+  ledger,
+  materialize,
+  answered = '',
+  citation = '',
+  planNote = '',
+  receive,
+  checked,
+  trackCall,
+}) {
+  const save = (name, value) => writeFileSync(join(dir, name), JSON.stringify(value, null, 2) + '\n');
+
+  // Step 1: Plan acyclic subsystem waves (1 compact low-effort call)
+  const planHandle = ledger?.begin({
+    lane: 'lane-4-structural',
+    agent: 'coordinator',
+    kind: 'route',
+    edgeType: 'dependency',
+    summary: 'Planning multi-subsystem DAG waves for large cold-start specification.',
+  });
+  const wavePlan = await checked({
+    ask,
+    stage: 'contract',
+    prompt: SUBSYSTEM_WAVE_PLAN_PROMPT,
+    retryPrompt: SUBSYSTEM_WAVE_PLAN_PROMPT + '\n根据 failure 修正 previousOutput，确保无环且覆盖全部核心实体。',
+    data: {
+      text,
+      ...(data.decisions && { decisions: data.decisions }),
+      ...(data.answer && { answer: data.answer }),
+    },
+    dir,
+    parse: parseUnique,
+    invalidCode: 'WAVE_PLAN_INVALID',
+    maxRetries: 1,
+    extraOptions: { effort: 'low', responseFormat: 'json_object' },
+    check: (value) => validateWavePlan(value),
+  });
+  save('cold-start-waves.json', { roles: wavePlan.roles, waves: wavePlan.waves });
+  planHandle?.finish({
+    status: 'completed',
+    summary: `Planned ${wavePlan.waves.length} subsystem waves (${wavePlan.waves.map((w) => `${w.id}:${w.entities.length}`).join(', ')}).`,
+  });
+
+  const subsystems = wavePlan.waves.map((w) => ({ id: w.id, title: w.title, entities: w.entities }));
+  const requiredSources = [text, ...(Array.isArray(data.decisions) ? data.decisions.map((d) => d.answer).filter(Boolean) : []), ...(data.answer ? [data.answer] : [])];
+
+  let currentContract = null;
+  let currentLabels = {};
+  let currentDesign = null;
+  let currentExtern = {};
+  let currentExternDir = null;
+  let currentReport = null;
+  let totalAttempts = wavePlan.attempts ?? 1;
+  const baseContractPrompt = buildContractPrompt({ includeClarification: false });
+
+  // Step 2: Execute Wave 1 (Foundation) -> Waves 2..N (compileContractDelta)
+  for (let i = 0; i < wavePlan.waves.length; i++) {
+    const wave = wavePlan.waves[i];
+    const isFirst = i === 0;
+    const isLast = i === wavePlan.waves.length - 1;
+    const waveHandle = ledger?.begin({
+      lane: 'lane-4-structural',
+      agent: 'contract-author',
+      kind: 'draft',
+      refs: [wave.id, ...wave.dependsOn],
+      edgeType: isFirst ? 'artifact' : 'dependency',
+      reusedArtifacts: isFirst ? [] : wavePlan.waves.slice(0, i).flatMap((w) => w.entities.map((e) => `frozen:${e}`)),
+      summary: `Wave ${i + 1}/${wavePlan.waves.length} (${wave.title}): compiling ${wave.entities.join(', ')}.`,
+    });
+
+    if (isFirst) {
+      const wavePrompt = [
+        baseContractPrompt,
+        answered,
+        citation,
+        planNote,
+        `【分波次冷启动 · 第 1/${wavePlan.waves.length} 波次：${wave.title}】`,
+        `本波次只实现以下基础实体及其命令、查询、不变量与精炼自测（1-2 个场景）：entities=${JSON.stringify(wave.entities)}，范围：${wave.scope}。`,
+        `contract.roles 必须声明全系统完整角色列表 ${JSON.stringify(wavePlan.roles)}；后续波次的实体（${wavePlan.waves.slice(1).flatMap((w) => w.entities).join(', ')}）严禁在本波次提前定义，也严禁写入 gaps。`,
+        `sources 必须逐字保留原话（单句不拆句），labels 须完整覆盖本波次实体/字段/命令/查询/枚举值。`,
+      ].filter(Boolean).join('\n');
+
+      const waveResult = await checked({
+        ask,
+        stage: 'contract',
+        prompt: wavePrompt,
+        data: { text, ...(data.decisions && { decisions: data.decisions }), ...(data.answer && { answer: data.answer }) },
+        dir,
+        parse: parseUnique,
+        trackCall: false,
+        maxRetries: 2,
+        extraOptions: { effort: 'low', responseFormat: 'json_object' },
+        check(raw, attempt) {
+          const contract = validateContract(raw?.contract ?? raw);
+          if (!contract.scenarios.length) {
+            throw Object.assign(new Error('EMPTY_SCENARIOS'), { code: 'EMPTY_SCENARIOS', diagnostic: { reason: '需要至少 1 个自测场景。' } });
+          }
+          const extern = raw?.extern ?? {};
+          const externDir = materialize(join(dir, `wave-1-attempt-${attempt}`), contract, extern);
+          const report = replay(contract, contract.scenarios, { now, externDir });
+          if (!report.passed) {
+            const bad = report.scenarios.find((s) => !s.passed);
+            const badStep = bad?.steps?.findIndex((s) => !s.passed) ?? 0;
+            throw Object.assign(new Error('REPLAY_FAILED'), {
+              code: 'REPLAY_FAILED',
+              diagnostic: { scenario: bad?.id, step: badStep, ...(bad?.steps?.[badStep] ?? {}), reason: '修正第 1 波次基础契约规则或自测断言。' },
+            });
+          }
+          const labels = displayLabels(contract, raw?.labels) ?? {};
+          const design = productDesign(contract, { ...(raw?.design ?? {}), subsystems });
+          return { contract, extern, externDir, report, labels, design };
+        },
+      });
+      currentContract = waveResult.contract;
+      currentLabels = waveResult.labels;
+      currentDesign = waveResult.design;
+      currentExtern = waveResult.extern;
+      currentExternDir = waveResult.externDir;
+      currentReport = waveResult.report;
+      totalAttempts += waveResult.attempts;
+    } else {
+      const remainingLater = wavePlan.waves.slice(i + 1).flatMap((w) => w.entities);
+      const deltaWavePrompt = [
+        MODULAR_DELTA_PROMPT,
+        sharedPlatformGuidance('contract'),
+        answered,
+        planNote,
+        `【分波次冷启动 · 第 ${i + 1}/${wavePlan.waves.length} 波次：${wave.title}】`,
+        `基于 previousSummary 中已冻结的前序波次实体，仅通过 contractDelta 增量补充本波次实体及跨实体联动：entities=${JSON.stringify(wave.entities)}，范围：${wave.scope}。`,
+        remainingLater.length
+          ? `后续波次实体（${remainingLater.join(', ')}）由下一波次实现，本波次不要提前定义也不要写入 gaps。`
+          : '这是最后一个波次：请一并核对原话要求的全部业务规则与量化非功能指标；若原话提出 P95 延迟、冷启动、错误率、权限隔离率等量化指标，务必按数组格式写入 contractDelta.addQualityContracts（每项含 id、label、metric、operator、target、unit，例如 http_p95_ms/startup_ms/http_error_rate_pct/auth_isolation_pass_rate）。',
+        '若单条命令需要原子更新或删除前序波次的关联实体，可在该条 effect 中补充数值表达式 id（如 ["row","material_id"]）；带 id 的 effect.set 内 ["row",字段] 指向被修改的关联实体行，["row",字段,1] 指向命令主目标行，且 modifies 须列出所有写入的 实体.字段。',
+        '若单条命令的 guard 需要检查前序波次关联实体的字段值（例如供应商状态为 active 或物料库存 >= 出库数量），请用 ["exists","<前序实体>",["and",["eq",["row","_id"],["input","<外键>"]],<条件>]]（在带 target 命令的 guard 中外层目标行用 ["row","<外键>",1] 引用）。',
+        '严禁重复抄写已冻结的旧实体/旧命令/旧查询；labels 须完整覆盖本波次新增的实体、字段、命令、查询、入参与枚举值；addScenarios 写 1-2 个精炼场景覆盖本波次主流程、跨实体联动、角色隔离与拒绝。',
+      ].filter(Boolean).join('\n');
+
+      const waveResult = await checked({
+        ask,
+        stage: 'contract',
+        prompt: deltaWavePrompt,
+        data: {
+          text,
+          ...(data.decisions && { decisions: data.decisions }),
+          ...(data.answer && { answer: data.answer }),
+          previousSummary: summarizePreviousContract({ contract: currentContract }),
+        },
+        dir,
+        parse: parseUnique,
+        trackCall: isLast ? trackCall : false,
+        maxRetries: 2,
+        extraOptions: { effort: 'low', responseFormat: 'json_object' },
+        check(raw, attempt) {
+          if (!raw || typeof raw !== 'object' || !raw.contractDelta) {
+            throw Object.assign(new Error('CONTRACT_DELTA_REQUIRED'), {
+              code: 'CONTRACT_DELTA_REQUIRED',
+              diagnostic: { path: 'contractDelta', reason: '分波次增量阶段必须返回 contractDelta 对象，严禁重写全量 contract。' },
+            });
+          }
+          const merged = compileContractDelta(currentContract, raw.contractDelta, requiredSources);
+          const contract = validateContract(merged.contract);
+          const extern = { ...currentExtern, ...(raw.extern ?? {}) };
+          const externDir = materialize(join(dir, `wave-${i + 1}-attempt-${attempt}`), contract, extern);
+          const report = replay(contract, contract.scenarios, { now, externDir });
+          if (!report.passed) {
+            const bad = report.scenarios.find((s) => !s.passed);
+            const badStep = bad?.steps?.findIndex((s) => !s.passed) ?? 0;
+            throw Object.assign(new Error('REPLAY_FAILED'), {
+              code: 'REPLAY_FAILED',
+              diagnostic: { scenario: bad?.id, step: badStep, ...(bad?.steps?.[badStep] ?? {}), reason: `修正第 ${i + 1} 波次 contractDelta 规则或自测断言。` },
+            });
+          }
+          const combinedLabels = mergeDeltaLabels(currentLabels, raw.labels);
+          const labels = displayLabels(contract, currentLabels, combinedLabels) ?? combinedLabels;
+          const design = productDesign(contract, { ...(currentDesign ?? {}), ...(raw.design ?? {}), subsystems });
+          return { contract, extern, externDir, report, labels, design, callId: undefined };
+        },
+      });
+      currentContract = waveResult.contract;
+      currentLabels = waveResult.labels;
+      currentDesign = waveResult.design;
+      currentExtern = waveResult.extern;
+      currentExternDir = waveResult.externDir;
+      currentReport = waveResult.report;
+      totalAttempts += waveResult.attempts;
+    }
+
+    workspace?.setArtifact('contract', currentContract);
+    workspace?.setArtifact('labels', currentLabels);
+    workspace?.setArtifact('design', currentDesign);
+    workspace?.recordEvent({
+      wave: i + 1,
+      lane: 'lane-4-structural',
+      agent: 'contract-author',
+      kind: 'draft',
+      status: 'completed',
+      taskId: wave.id,
+      deps: wave.dependsOn,
+      summary: `Wave ${i + 1}/${wavePlan.waves.length} compiled (${currentContract.entities.length} entities, ${currentContract.commands.length} cmds total).`,
+    });
+    waveHandle?.finish({
+      status: 'completed',
+      summary: `Wave ${i + 1}/${wavePlan.waves.length} (${wave.title}) validated & replayed.`,
+    });
+  }
+
+  return {
+    contract: currentContract,
+    extern: currentExtern,
+    externDir: currentExternDir,
+    report: currentReport,
+    labels: currentLabels,
+    design: currentDesign ?? { subsystems },
+    subsystems,
+    attempts: totalAttempts,
+    wavesSummary: wavePlan.waves.map((w, idx) => ({ wave: idx + 1, id: w.id, title: w.title, entities: w.entities, dependsOn: w.dependsOn })),
+  };
+}

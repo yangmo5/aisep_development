@@ -1,8 +1,9 @@
 import { runPlan } from './coordinator.mjs';
+import { createTaskNode, EXECUTION_MODES } from '../orchestration/execution-core.mjs';
 
 // Model request IDs belong to the host. The scheduler supplies graph IDs.
 // Keep this recorder for all revisions of the same turn so B can reuse edges.
-export function turnExecution({ orchestration, ask, checkCurrent, ledger, lane }) {
+export function turnExecution({ orchestration, ask, checkCurrent, ledger, lane, workspace }) {
   const ids = new Map();
   const usageByTask = new Map();
   let currentLane = lane;
@@ -37,9 +38,18 @@ export function turnExecution({ orchestration, ask, checkCurrent, ledger, lane }
     end: (id,result) => orchestration.end(id,result),
   } : orchestration;
   return {
+    workspace,
     setLane: next => { currentLane = next; },
     decide: info => orchestration.decide?.(info),
-    run: (tasks, extra = {}) => runPlan({ tasks, orchestration:recorder, ledger, lane:extra.lane ?? currentLane, getUsage }),
+    run: (tasks, extra = {}) => {
+      const normalized = Array.isArray(tasks)
+        ? tasks.map((t) => {
+            const node = createTaskNode({ ...t, mode: EXECUTION_MODES.DYNAMIC, lane: extra.lane ?? currentLane });
+            return { ...t, dependsOn: node.dependsOn, reads: node.reads, writes: node.writes };
+          })
+        : tasks;
+      return runPlan({ tasks: normalized, orchestration: recorder, ledger, lane: extra.lane ?? currentLane, getUsage });
+    },
     id: task => ids.get(task),
     nodeIds: tasks => Object.fromEntries(tasks.filter(task=>ids.has(task)).map(task=>[task,ids.get(task)])),
     supersede(id, code) {

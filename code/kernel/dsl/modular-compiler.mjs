@@ -206,10 +206,16 @@ export function compileContractDelta(previousContract, delta, requiredSources = 
   }
 
   if (Array.isArray(delta.addQualityContracts) || Array.isArray(delta.replaceQualityContracts) || Array.isArray(delta.removeQualityContracts)) {
+    const defaultSourceId = next.sources?.[0]?.id;
+    const ensureSources = (list) => Array.isArray(list)
+      ? list.map((item) => (isObj(item) && (!Array.isArray(item.sources) || !item.sources.length) && defaultSourceId
+        ? { ...item, sources: [defaultSourceId] }
+        : item))
+      : list;
     next.qualityContracts = upsertById(
       Array.isArray(next.qualityContracts) ? next.qualityContracts : [],
-      delta.addQualityContracts,
-      delta.replaceQualityContracts,
+      ensureSources(delta.addQualityContracts),
+      ensureSources(delta.replaceQualityContracts),
       delta.removeQualityContracts,
       'qualityContracts',
     );
@@ -303,7 +309,7 @@ export const MODULAR_DELTA_PROMPT = `你是 AISEP 模块化 8 元组增量编译
       {"id": "<existing_entity>", "addFields": [{"id": "<f>", "type": "...", "required": false}]}
     ],
     "addCommands": [
-      {"id": "<cmd>", "sources": ["s_new_1"], "roles": ["<r>"], "target"?: {"entity": "<e>", "by": "id"}, "input": [...], "guard": <expr>, "effects": [{"op": "insert|update|delete", "entity": "<e>", "set": {...}}], "modifies": ["<e>.<f>"], "ensures": [<expr>]}
+      {"id": "<cmd>", "sources": ["s_new_1"], "roles": ["<r>"], "target"?: {"entity": "<e>", "by": "id"}, "input": [...], "guard": <expr>, "effects": [{"op": "insert|update|delete", "entity": "<e>", "id"?: <expr>, "set": {...}}], "modifies": ["<e>.<f>"], "ensures": [<expr>]}
     ],
     "replaceCommands": [ /* 仅当已有命令需要改动输入/守卫/写入时才放这里，完整写出该命令 */ ],
     "addQueries": [
@@ -313,19 +319,22 @@ export const MODULAR_DELTA_PROMPT = `你是 AISEP 模块化 8 元组增量编译
     "addInvariants": [
       {"id": "<inv>", "sources": ["s_new_1"], "check": <expr>}
     ],
+    "addQualityContracts"?: [
+      {"id": "<k_id>", "sources": ["s1"], "label": "<中文指标名>", "metric": "http_p95_ms|startup_ms|http_error_rate_pct|auth_isolation_pass_rate", "operator": "lte|lt|eq|gte|gt", "target": 200, "unit": "ms|pct"}
+    ],
     "addScenarios": [
       {"id": "<sc_id>", "sources": ["s_new_1"], "steps": [{"actor": {"id": "a1", "roles": ["<r>"], "attrs"?: {"k": 1}}, "command"|"query": "<id>", "input": {...}, "expect": {"status": "ok", "id": 1} | {"status": "ok", "rows": [...]} | {"status": "denied", "code": "GUARD|ROLE|TARGET|INVARIANT", "ruleId": "<id>"} | {"status": "invalid", "code": "TYPE", "ruleId": "<id>"}}]}
     ]
   },
   "labels": {
-    "roles": {}, "entities": {}, "fields": {}, "commands": {}, "queries": {}, "values": {}
+    "roles": {}, "entities": {}, "fields": {"<entity>.<field>": "..."}, "inputs": {"<cmd>.<input>": "..."}, "commands": {}, "queries": {}, "values": {"<entity>.<field>.<val>": "..."}
   },
   "design": { "title": "<新平台名称>", "summary": "<一句话概述>" }
 }
 
 RDL-K 表达式严格语法速查（前缀数组，严格区分点号运算符）：
 - 值引用：["input","f"]、["row","f"]、["actor.id"]、["actor.attr","k"]、["actor.hasRole","r"]、["now"]（注意：绝不能写成 ["actor","attr","k"] 或 ["hasRole","r"]）
-- 逻辑与比较：and / or / not / eq / ne / gt / gte / lt / lte / if / in / len
+- 逻辑与比较：and / or / not / eq / ne / gt / gte / lt / lte / if / len；集合成员判断用 ["in", <值>, "枚举1", "枚举2"]（展开参数，严禁把枚举包进子数组 ["枚举1","枚举2"]，且 enum 字段已有类型校验无需冗余 invariant）
 - 算术运算：add / sub / mul / div / mod / min / max
 - 集合聚合（注意 sum 的参数顺序！）：
   * ["exists","entity",<whereBooleanExpr>]

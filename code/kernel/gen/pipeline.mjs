@@ -11,228 +11,29 @@ import { productDesign } from './design.mjs';
 import { displayLabels } from './labels.mjs';
 import { diffRules, needsUi } from './change.mjs';
 import { backendActionGuidance, targetAvailabilityDiagnostic } from './action-availability.mjs';
-import { draftNotes, normalizeAiDefaults, productDraftPrompt, productReviewPrompt, traceReview } from './product-review.mjs';
+import { normalizeAiDefaults } from './product-review.mjs';
+import { answeredQuestions, checkCard, intakeEvidence, isCard, isIntake, readIntake, reviewIntake, reviewProduct } from './product-intake.mjs';
 import { classifyLane, createCoordLedger } from './coord-ledger.mjs';
 import { isCompleteDesign, viewDirection } from './view-design.mjs';
 import { applyViewEdits, viewRevisionGuidance } from './view-revision.mjs';
 import { includeVisualFoundation } from './visual-foundation.mjs';
-import { buildContractPrompt, changePreservationGuidance, changePrompt, contractPrompt, exploreIntakePrompt, intakePrompt, intakeReviewPrompt, questionRevisionPrompt, uiBriefGuidance, uiInteractionGuidance, uiPrompt, viewBindings } from './prompts.mjs';
+import { buildContractPrompt, changePreservationGuidance, changePrompt, contractPrompt, exploreIntakePrompt, intakePrompt, questionRevisionPrompt, uiBriefGuidance, uiInteractionGuidance, uiPrompt, viewBindings } from './prompts.mjs';
 import { approvedPlanGuidance, assessTurnStrategy, grillMePrompt, isProceedConfirmation, normalizePlanProposal, normalizeThinkingMode, planProposalPrompt } from './thinking-mode.mjs';
 import { applyRuleEdits, hasStructuralRuleEdits, isIndependentViewPlan, localRuleContext, localTurnGuidance, planGuidance, splitTurn, turnGuidance } from './route-turn.mjs';
 import { applyScopedStyles, retainScopedStyles, styleContext, uiCapabilityGuidance } from './route-view.mjs';
 import { checkUiFollowUp } from './route-follow-up.mjs';
 import { generationPlan, turnExecution } from './route-plan.mjs';
 import { generateNativePresentation } from './presentation-gen.mjs';
+import { PLATFORM_INVARIANTS, sharedPlatformGuidance } from './platform-invariants.mjs';
+import { compileLargeColdStart, shouldDecomposeColdStart } from './cold-start-decomposer.mjs';
+import { createSharedWorkspace, EXECUTION_MODES, inheritPreservedArtifacts } from '../orchestration/execution-core.mjs';
 import { buildImpactGraph, compileContractDelta, mergeDeltaLabels, MODULAR_DELTA_PROMPT, summarizePreviousContract } from '../dsl/index.mjs';
 export { generateNativePresentation } from './presentation-gen.mjs';
+export { intakeEvidence } from './product-intake.mjs';
 
 const nonempty = s => typeof s === 'string' && s.trim().length > 0;
 const problem = (code, details) => Object.assign(new Error(code), { code, ...details });
 const save = (dir, name, data) => writeFileSync(join(dir, name), JSON.stringify(data, null, 2) + '\n');
-
-// Only forward verbatim, complete clauses. A substring can remove a negation
-// or a unit. The full original request is always present and remains authoritative.
-export function intakeEvidence(text, evidence) {
-  if (!Array.isArray(evidence)) return [];
-  const boundary = i => i<0 || i>=text.length || /[。！？；、!?;\r\n]/u.test(text[i]) ||
-    (/[.,，]/u.test(text[i]) && !(/\p{Nd}/u.test(text[i-1]) && /\p{Nd}/u.test(text[i+1])));
-  const qualifier = /^(?:如果|假如|若|除非|只要|只有|仅当|当(?!前).+时(?:候)?$|(?:if|when|unless|until|only if|provided that|except when)\b)/iu;
-  const dividesClause = i => {
-    if (!boundary(i)) return false;
-    if (!/[,，]/u.test(text[i])) return true;
-    // A comma can attach a condition before or after the statement it qualifies.
-    let before=i-1, after=i+1;
-    while (!boundary(before)) before--;
-    while (!boundary(after)) after++;
-    return !qualifier.test(text.slice(before+1,i).trim()) && !qualifier.test(text.slice(i+1,after).trim());
-  };
-  const whole = value => {
-    if (!nonempty(value)) return false;
-    for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + 1)) {
-      let start = at - 1, end = at + value.length;
-      while (start >= 0 && /[ \t]/u.test(text[start])) start--;
-      while (end < text.length && /[ \t]/u.test(text[end])) end++;
-      if (dividesClause(start) && (dividesClause(at + value.length - 1) || dividesClause(end))) return true;
-    }
-    return false;
-  };
-  return [...new Set(evidence.filter(whole))];
-}
-
-function isCard(raw) {
-  try {
-    const parsed = JSON.parse(raw);
-    return Object.hasOwn(parsed ?? {}, 'decisions') || Object.hasOwn(parsed?.turn ?? {}, 'decisions');
-  }
-  catch { return /^\s*\{\s*"decisions"\s*:/u.test(raw); } // A truncated card still gets a card revision.
-}
-
-// Recognize the new envelope before treating decisions:[] as an invalid legacy card.
-function isIntake(raw) {
-  try {
-    const value=JSON.parse(raw);
-    return Object.hasOwn(value ?? {},'brief') || (Array.isArray(value?.decisions) && !value.decisions.length);
-  } catch { return /"brief"\s*:/u.test(raw); }
-}
-
-function checkCard(decisions, text, saved = false) {
-  function invalid(path, reason) {
-    throw problem('QUESTION_INVALID', { diagnostic: { path, reason } });
-  }
-  if (!Array.isArray(decisions) || !decisions.length || decisions.length > 4) {
-    invalid('decisions', '问题卡必须是包含 1 到 4 道题的数组。');
-  }
-  return decisions.map((q, i) => {
-    const path = `decisions[${i}]`;
-    if (!nonempty(q?.text)) invalid(`${path}.text`, '问题必须是非空字符串。');
-    if (!nonempty(q.reason)) invalid(`${path}.reason`, '首选项的理由或影响必须是非空字符串。');
-    if (!Array.isArray(q.options) || q.options.length < 2 || q.options.length > 4) {
-      invalid(`${path}.options`, '每题必须有 2 到 4 个选项。');
-    }
-    const seen = new Set();
-    for (const [j, option] of q.options.entries()) {
-      if (!nonempty(option)) invalid(`${path}.options[${j}]`, '选项必须是非空字符串。');
-      if (seen.has(option.trim())) invalid(`${path}.options[${j}]`, '去除首尾空白后选项不能重复。');
-      seen.add(option.trim());
-    }
-    const card = { source: text, text: q.text, options: q.options, reason: q.reason,
-      ...(q.optional === true || q.required === false ? { optional: true, required: false } : {}) };
-    const quote = (saved ? [q.quote] : [q.source, q.quote]).find(s => nonempty(s) && text.includes(s));
-    if (quote) card.quote = quote;
-    if (!saved && nonempty(q.tradeoff)) card.tradeoff = q.tradeoff;
-    return card;
-  });
-}
-
-function readIntake(value, text) {
-  if (!nonempty(value?.brief)) throw problem('QUESTION_INVALID', { diagnostic:{path:'brief',reason:'用非空短文说明与备选无关的业务理解。'} });
-  const decisions = Array.isArray(value.decisions) && !value.decisions.length ? [] : checkCard(value.decisions,text);
-  return {brief:value.brief.trim(),decisions,evidence:intakeEvidence(text,value.evidence)};
-}
-
-async function reviewProduct({ ask, dir, text, reviewContext, coordination, input, trackCall, analysisHandle, effort }) {
-  const coordDraftPrompt = `${productDraftPrompt}\n请以 JSON 对象返回：{"designDraft":"上述 Markdown 业务理解"}。不要输出额外字段或代码块围栏。`;
-  const instruction = coordination ? coordDraftPrompt : productDraftPrompt;
-  const draftOptions = {
-    ...(coordination && { responseFormat: 'json_object' }),
-    ...(effort && { effort }),
-    ...(analysisHandle && { onCallEnd: facts => analysisHandle.addUsage?.(facts) }),
-  };
-  const first = await receive(ask, 'productDraft', instruction, { text }, undefined, trackCall, Object.keys(draftOptions).length ? draftOptions : undefined);
-  let { raw: draft, truncation } = first;
-  if (truncation) throw truncation;
-  if (!nonempty(draft)) throw problem('PRODUCT_DRAFT_INVALID');
-  if (coordination) {
-    const unwrapped = draft.trim().replace(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu, '$1').trim();
-    if (unwrapped.startsWith('{')) {
-      let value;
-      try { value = parseUnique(unwrapped); } catch { return { first }; }
-      if (!value || Object.keys(value).length !== 1 || !nonempty(value.designDraft)) {
-        return { first: unwrapped === first.raw ? first : { ...first, raw: unwrapped } };
-      }
-      draft = value.designDraft;
-    }
-  }
-  writeFileSync(join(dir, 'product-draft.md'), draft);
-
-  const notes = draftNotes(draft);
-  const { practices, checks, decisionGuidance, trace } = await reviewContext?.(text, { concepts:notes.concepts }) ?? {};
-  const open = notes.open.map((topic, index) => ({ n:index+1, text:topic }));
-  const data = { text, draft, ...(open.length && { open }),
-    ...(practices !== undefined && { practices }), ...(checks !== undefined && { checks }),
-    ...(decisionGuidance !== undefined && { decisionGuidance }) };
-  const prompt = decisionGuidance?.length
-    ? productReviewPrompt + '\n逐项核对 decisionGuidance 的适用性。只有确实适用、原话尚未决定，且同一操作的两种合理做法会产生实质不同的业务结果时才提问。按影响选择并合并重复分歧，所有来源合计零到四题。'
-    : productReviewPrompt;
-  const reviewOptions = {
-    ...(effort && { effort }),
-    ...(analysisHandle && { onCallEnd: facts => analysisHandle.addUsage?.(facts) }),
-  };
-  const { attempts, ...intake } = await checked({ ask, dir, stage:'productReview', data, parse:parseUnique,
-    invalidCode:'PRODUCT_REVIEW_INVALID', prompt,
-    retryPrompt:prompt + '\n根据 failure 修正 previousOutput，重新返回完整审查结果。保留原话约束。',
-    extraOptions: Object.keys(reviewOptions).length ? reviewOptions : undefined,
-    check(value) {
-      const result = readIntake(value, text);
-      const understanding = traceReview({ text, notes, value, decisions:result.decisions, evidence:intakeEvidence });
-      if (understanding) result.understanding = understanding;
-      if (Array.isArray(trace)) result.knowledge = trace;
-      if (Array.isArray(value.removed) && value.removed.every(nonempty)) result.removed = value.removed;
-      const aiDefaults = normalizeAiDefaults(value.aiDefaults);
-      if (aiDefaults.length) result.aiDefaults = aiDefaults;
-      return result;
-    },
-  });
-  save(dir, 'intake.json', intake);
-  return { ...intake, draft };
-}
-
-// Optional reference material can suggest an omission. It cannot replace the
-// original questions, edit their alternatives, or silently select an answer.
-async function reviewIntake({ ask, dir, reviewReady, text, brief, decisions }) {
-  if (!reviewReady) return decisions;
-  let context;
-  try {
-    context = await reviewReady(text, {brief,decisions:structuredClone(decisions)});
-    if (!context) return decisions;
-    const raw = await ask('advice',intakeReviewPrompt,{...context,text,brief,decisions:structuredClone(decisions)});
-    const value = parseUnique(raw);
-    if (value?.ready === true && !Object.hasOwn(value,'decisions')) return decisions;
-    if (Array.isArray(value?.decisions) && !value.decisions.length) return decisions;
-    const merged = [...decisions];
-    for (const q of checkCard(value?.decisions,text)) {
-      if (merged.length === 4) break;
-      if (!merged.some(existing=>existing.text.trim()===q.text.trim())) merged.push(q);
-    }
-    return merged;
-  } catch (error) {
-    // A failed optional lookup must not lose an actionable card. Never turn a
-    // meter stop into a successful draft, or infer readiness from bad advice.
-    if (context && error.code && !['QUESTION_INVALID','OUTPUT_TRUNCATED','MODEL_ERROR'].includes(error.code)) throw error;
-    save(dir,'intake-review-failure.json',{error:context ? error.code ?? 'REVIEW_INVALID' : 'REFERENCE_UNAVAILABLE',retained:decisions.length});
-    if (!decisions.length) throw error.code ? error : problem('QUESTION_INVALID');
-    return decisions;
-  }
-}
-
-// A custom reply can refer to a choice by position. Preserve the displayed
-// positions without sending the text of unrelated alternatives to either author.
-function referredOptions(reply,options,legacy) {
-  if (options.includes(reply)) return;
-  const ordinal=/(?:^|选|按|用|就|照)\s*第\s*([一二三四1234])\s*(?:个|项|种|条|套|案)(?=选项|方案|建议|做法|[，。、,\s]|$)|选项\s*([一二三四1234ABCD])|按.{0,5}(?:建议|推荐)|\b(?:option|choice)\s*#?\s*([1-4a-d])\b|\b(first|second|third|fourth|recommended) (?:one|choice|option)\b/giu;
-  const negation=/(?:不要|不选|别选|别|排除|不是|不用|不按|不采用|不能选|勿选|切勿|绝不|不想选|\b(?:not|no|don't|dont|do\s+not|never|avoid|exclude|skip|rather\s+than)\b)/iu;
-  const clauseBreak=/[，。；、,;.!?\r\n]/u;
-  const positions=new Set();
-  for (const match of reply.matchAll(ordinal)) {
-    const [matched,cn,label,en,word] = match;
-    const at = match.index ?? 0;
-    let start = Math.max(0, at - 24);
-    for (let i = at - 1; i >= start; i--) {
-      if (clauseBreak.test(reply[i])) { start = i + 1; break; }
-    }
-    const before = reply.slice(start, at);
-    if (negation.test(before) || (/^[选按用就照]/u.test(matched) && /不\s*$/u.test(before))) continue;
-    if (legacy) return options;
-    const ref=(cn ?? label ?? en ?? word ?? 'recommended').toLowerCase();
-    const index=['first','second','third','fourth'].indexOf(ref);
-    positions.add(ref==='recommended' ? 0 : index>=0 ? index : '一二三四1234abcd'.indexOf(ref)%4);
-  }
-  if (positions.size) return options.map((value,i)=>positions.has(i) ? value : '');
-}
-
-function answeredQuestions(questions, answer, replies, legacy) {
-  if (replies !== undefined && (!Array.isArray(replies) || replies.length !== questions.length ||
-      !replies.every(nonempty) || replies.join('\n') !== answer)) throw problem('ANSWER_REQUIRED');
-  return questions.map(({text, source, quote:fragment, options}, index) => {
-    // A short UI anchor stays in the audit record. Only a complete clause
-    // can be offered as separate evidence when interpreting the reply.
-    const [quote] = intakeEvidence(source,[fragment]);
-    const reply = replies?.[index] ?? (questions.length===1 ? answer : undefined);
-    // A single combined answer has no reliable mapping to individual choices.
-    const refs = reply || legacy ? referredOptions(reply ?? answer, options, legacy) : undefined;
-    return {text,...(quote && {quote}),...(reply && {answer:reply}),...(refs && {options:refs})};
-  });
-}
 
 // Stage only explicitly bound, schema-validated names. Each revision replays its own sources.
 export function materialize(dir, contract, files) {
@@ -555,6 +356,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   // reserve extra self-heal retries via checked(maxRetries) instead of burning 25k reasoning tokens blind.
   const boostEffort = boost ? 'low' : undefined;
   const ledger = externalLedger ?? ((orchestration || onLedgerEvent) ? createCoordLedger({ onEvent: onLedgerEvent ?? orchestration?.onLedgerEvent }) : undefined);
+  const workspace = createSharedWorkspace({ mode: EXECUTION_MODES.DYNAMIC, previous, platformInvariants: PLATFORM_INVARIANTS, ledger });
   const strategyMeta = {
     shape: strategyDecision.shape,
     topology: strategyDecision.topology,
@@ -589,7 +391,8 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   const interactive = conversation && !!previous;
   const compact = orchestration && previous && !resume && !boost;
   const compiler = thin ? await import('./thin.mjs') : null;
-  const baseContractPrompt = buildContractPrompt({ includeClarification: !resume });
+  const skipClarification = Boolean(resume || approvedPlan);
+  const baseContractPrompt = buildContractPrompt({ includeClarification: !skipClarification });
   const standardPrompt = thin
     ? [(await import('./thin-prompt.mjs')).thinPrompt, backendActionGuidance(), previous && changePreservationGuidance].filter(Boolean).join('\n')
     : !orchestration && (selection || previous)
@@ -605,12 +408,14 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
         ? buildContractPrompt({ includeClarification: false })
         : standardPrompt;
     return orchestration ? [turnGuidance,
-      '交可运行的业务稿或必要的问题卡。可同时附 turn.reply、turn.view:true（宿主会独立安排制页）。可在顶层附 0 到 2 项轻量可逆的 aiDefaults:[{id,label,summary,ruleRefs}]，严禁将其混入 sources。',
+      includeClarification
+        ? '交可运行的业务稿或必要的问题卡。可同时附 turn.reply、turn.view:true（宿主会独立安排制页）。可在顶层附 0 到 2 项轻量可逆的 aiDefaults:[{id,label,summary,ruleRefs}]，严禁将其混入 sources。'
+        : '方案或澄清已确认，请直接交可运行的完整业务稿（含 contract、labels、design），严禁再返回 decisions 问题卡。可在顶层附 0 到 2 项轻量可逆的 aiDefaults:[{id,label,summary,ruleRefs}]，严禁将其混入 sources。',
       planGuidance, previous && !thin && 'previous.contract 是基版。只改本轮涉及的部分。保留实体、字段、接口、来源、兼容旧数据及未变行为。',
       previous && !thin && changePreservationGuidance, revokeGuidance, chosenContractPrompt].filter(Boolean).join('\n')
       : interactive && !resume ? chosenContractPrompt + revokeGuidance + followUp : chosenContractPrompt + revokeGuidance;
   };
-  const fullPrompt = buildFullPrompt({ includeClarification: !resume });
+  const fullPrompt = buildFullPrompt({ includeClarification: !skipClarification });
   const firstPrompt = (compact ? localTurnGuidance + revokeGuidance : fullPrompt) + planNote;
   const continueDraft = '\n本阶段需要可执行稿或一项必须由用户决定的分歧。pendingTurn 是前次已提出的局部结果或安排，依据本轮原话保留有效部分。';
   // Expanded authoring sees the old editable artifact and its fixtures. The
@@ -742,7 +547,9 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     edgeType: 'artifact',
     summary: designReview ? 'Analyzing initial request and reference practices.' : 'Analyzing initial user request.',
   }) : undefined;
-  const reviewed = cold && designReview ? await reviewProduct({ask,dir,text,reviewContext,input:data,coordination:Boolean(orchestration),trackCall,analysisHandle,effort:boostEffort}) : undefined;
+  const reviewed = cold && designReview && !approvedPlan
+    ? await reviewProduct({ask,dir,text,reviewContext,coordination:Boolean(orchestration),trackCall,analysisHandle,effort:boostEffort,receive,checked})
+    : undefined;
   const product = reviewed?.first ? undefined : reviewed;
   analysisHandle?.finish({
     status: product?.decisions?.length ? 'clarifying' : 'completed',
@@ -751,7 +558,22 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     summary: product?.decisions?.length ? `Prepared ${product.decisions.length} clarification question(s).` : 'Completed initial product analysis.',
   });
   const firstExtraOpts = boostEffort ? { effort: boostEffort } : undefined;
-  let first = reviewed?.first ?? (resume || product ? undefined : cold
+  const directModularDelta = Boolean(
+    previous?.contract
+    && !thin
+    && !resume
+    && !revokeDefault?.id
+    && !strategyDecision.signals.isQuestionLike
+    && !strategyDecision.signals.isStyleLike
+    && (previous.contract.entities?.length ?? 0) >= 2,
+  );
+  const proactiveLargeColdStart = Boolean(
+    !previous
+    && !thin
+    && !product?.decisions?.length
+    && shouldDecomposeColdStart({ text, previous, thin }),
+  );
+  let first = reviewed?.first ?? (resume || product || directModularDelta || proactiveLargeColdStart ? undefined : cold
     ? await receive(ask,'intake',orchestration ? firstPrompt : intakePrompt,orchestration ? data : {text},undefined,trackCall,firstExtraOpts)
     : await receive(ask,'contract',firstPrompt,data,undefined,trackCall,firstExtraOpts));
   let route, patchCandidate, structuralRevision, expanded;
@@ -842,7 +664,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     if (!nonempty(resume.answer)) throw problem('ANSWER_REQUIRED');
     data.answer = resume.answer;
     if (!previous && !selection && nonempty(resume.brief)) data.brief=resume.brief;
-  } else if (first && (isCard(first.raw) || reviewing)) {
+  } else if (first && !approvedPlan && (isCard(first.raw) || reviewing)) {
     const card = await checked({ ask, stage: 'question', prompt: questionRevisionPrompt, data, dir, first, parse:parseUnique,
       check: value => {
         const { output } = orchestration ? splitTurn(value) : { output: value };
@@ -1002,13 +824,13 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     ? '\nprevious 已含完整起稿资料。previousOutput 的局部提案未应用。按 failure 和本轮原话直接提交完整可执行业务稿，保留有效的独立页面任务和未涉及的原规则。不要再提交局部补丁或只用计划索要资料。'
     : revisePatch ? '\n按诊断修正同一基版上的 ruleEdits，保留本轮仍有效的各项要求。'
       : continueDraft;
-  const clarificationAnswered = Boolean(product || decisions.length || resume);
+  const clarificationAnswered = Boolean(product || decisions.length || resume || approvedPlan);
   const effectiveFullPrompt = clarificationAnswered ? buildFullPrompt({ includeClarification: false }) : fullPrompt;
   const useModularDeltaPrompt = Boolean(
     previous?.contract
     && !thin
     && !revisePatch
-    && !compact
+    && (!compact || directModularDelta)
     && !first
     && !revokeDefault?.id
     && (previous.contract.entities?.length ?? 0) >= 2,
@@ -1025,7 +847,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
       }
     : data;
   const drafting = useModularDeltaPrompt
-    ? MODULAR_DELTA_PROMPT + answered + planNote
+    ? [MODULAR_DELTA_PROMPT, sharedPlatformGuidance('contract'), answered, planNote].filter(Boolean).join('\n')
     : (revisePatch ? localTurnGuidance + revokeGuidance : effectiveFullPrompt) +
       (ready ? '\n已完成首轮业务梳理。依据完整 text 交可运行的业务稿及同级 labels、design，保留所有约束。evidence 仅是原文摘录，不代表额外确认。' : answered+citation) + guidanceRules + planNote + continuation;
   const draftLane = revisePatch ? 'lane-3-local-rule' : 'lane-4-structural';
@@ -1033,7 +855,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
     lane: draftLane,
     agent: 'contract-author',
     kind: 'draft',
-    summary: revisePatch ? 'Drafting local rule patch.' : useModularDeltaPrompt ? 'Drafting modular contractDelta patch.' : 'Drafting full executable contract.',
+    summary: revisePatch ? 'Drafting local rule patch.' : proactiveLargeColdStart ? 'Decomposing large cold-start specification into subsystem waves.' : useModularDeltaPrompt ? 'Drafting modular contractDelta patch.' : 'Drafting full executable contract.',
   });
   const draftOpts = {
     ...(useModularDeltaPrompt && { responseFormat: 'json_object' }),
@@ -1042,12 +864,31 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   };
   const contractMaxRetries = boost ? Math.max(1, Math.min(3, Number(maxSelfHealRounds) || 2)) : 1;
   let checkedResult;
-  try {
+  if (proactiveLargeColdStart) {
+    checkedResult = await compileLargeColdStart({
+      ask, dir, text, data, now, workspace, ledger, materialize,
+      answered, citation, planNote, receive, checked, trackCall,
+    });
+  } else try {
     checkedResult = await checked({ ask, stage:'contract', prompt:drafting, data: draftData, dir, first, parse:parseUnique, check, trackCall, maxRetries: contractMaxRetries, extraOptions: Object.keys(draftOpts).length ? draftOpts : undefined });
   } catch (error) {
-    // Auto-escalation safety valve: when lane-3-local-rule fails RULE_EDIT_INVALID after retry,
-    // escalate in-flight to lane-4-structural with full authoring context instead of failing 409.
-    if (orchestration && revisePatch && error.code === 'CONTRACT_INVALID' && error.failure?.code === 'RULE_EDIT_INVALID') {
+    const truncatedColdStart = !previous && !thin && (error.code === 'OUTPUT_TRUNCATED' || error.failure?.code === 'OUTPUT_TRUNCATED');
+    if (truncatedColdStart) {
+      draftHandle?.finish({ status: 'failed', summary: 'Single-shot cold start hit OUTPUT_TRUNCATED; escalating to staged subsystem wave compiler.' });
+      ledger?.record({
+        lane: 'lane-4-structural',
+        agent: 'coordinator',
+        kind: 'escalation',
+        status: 'completed',
+        edgeType: 'replan',
+        replanInserted: true,
+        summary: 'Single-shot contract truncated at 32K ceiling; auto-decomposing into subsystem waves.',
+      });
+      checkedResult = await compileLargeColdStart({
+        ask, dir, text, data, now, workspace, ledger, materialize,
+        answered, citation, planNote, receive, checked, trackCall,
+      });
+    } else if (orchestration && revisePatch && error.code === 'CONTRACT_INVALID' && error.failure?.code === 'RULE_EDIT_INVALID') {
       draftHandle?.finish({ status: 'failed', summary: `Local patch failed: ${error.failure.code}` });
       escalatedFrom = 'lane-3-local-rule';
       ledger?.record({
@@ -1142,7 +983,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   const revise = async (failure, send = ask, current) => {
     const active = current?.contract ? current : result;
     const isLatestResult = active === result;
-    const patch = isLatestResult && orchestration && Object.hasOwn(submitted,'ruleEdits');
+    const patch = isLatestResult && orchestration && Object.hasOwn(submitted ?? {}, 'ruleEdits');
     const expandedRevise = (patch || !isLatestResult) && compact;
     const reviseData = expandedRevise ? { ...data, ...fullContext() } : data;
     const reviseBasePrompt = expandedRevise
@@ -1199,7 +1040,7 @@ export async function generateCandidate({ ask, text: rawText, attachmentsContext
   if (callId) orchestration.acceptContract(callId);
   const reportedThinkingMode = explicitThinkingMode !== 'standard' ? explicitThinkingMode : (boost ? 'boost' : 'standard');
   return { ...result, decisions, ...guidance, ...designRecord, sources:history, revise, ...(refreshUi && {refreshUi:true}),
-    ...(orchestration && Object.hasOwn(submitted,'ruleEdits') && !escalatedFrom && {localRuleEdit:true}),
+    ...(orchestration && Object.hasOwn(submitted ?? {}, 'ruleEdits') && !escalatedFrom && {localRuleEdit:true}),
     ...(escalatedFrom && {escalatedFrom}),
     ...(reportedThinkingMode !== 'standard' && {thinkingMode:reportedThinkingMode}),
     strategyDecision,
@@ -1412,8 +1253,12 @@ async function generateCoordinated(candidate, options) {
     reasons: strategyDecision.reasons,
   } : null;
   const ledger = existingLedger ?? createCoordLedger({ onEvent: options.onLedgerEvent ?? orchestration?.onLedgerEvent });
+  const workspace = createSharedWorkspace({ mode: EXECUTION_MODES.DYNAMIC, previous, platformInvariants: PLATFORM_INVARIANTS, ledger });
+  if (initial.contract) workspace.setArtifact('contract', initial.contract);
+  if (initial.design) workspace.setArtifact('design', initial.design);
+  if (initial.labels) workspace.setArtifact('labels', initial.labels);
   const lane = initial.planProposal ? (initial.lane ?? 'lane-4-structural') : classifyLane({ initial, localRuleEdit, escalated: Boolean(escalatedFrom) });
-  const execution = turnExecution({ ...options, ledger, lane });
+  const execution = turnExecution({ ...options, ledger, lane, workspace });
   const withTelemetry = payload => ({
     ...payload,
     lane,
@@ -1575,8 +1420,8 @@ async function generateCoordinated(candidate, options) {
     return {base:styledHtml && base === previous ? {...previous,html:styledHtml} : base, refresh:true, keepStyles:!!styledHtml};
   };
   const viewStage = viewInput(initial).authoredHtml ? 'inspectView' : 'render';
-  const plan = generationPlan(route?.plan, { canParallel: !boost && (!!inspect || !!options.parallelUi), viewStage });
-  const parallel = boost ? false : plan.parallel;
+  const plan = generationPlan(route?.plan, { canParallel: !!inspect || !!options.parallelUi, viewStage });
+  const parallel = plan.parallel;
   const method = boost ? 'contract' : plan.method;
   const source = boost ? 'kernel' : plan.source;
   const verifyEffort = boost ? 'high' : plan.verifyEffort;
@@ -1745,7 +1590,18 @@ async function generateCoordinated(candidate, options) {
     assertCurrent(page);
   }
   if (page.status === 'fulfilled') {
-    const readyPage = provisional ? publishView(dir,earlyDir,page.value) : page.value;
+    const publishedPage = provisional ? publishView(dir,earlyDir,page.value) : page.value;
+    const inherited = inheritPreservedArtifacts({
+      previous,
+      page: publishedPage,
+      design: final.design,
+      reusedView: Boolean(viewInput(final).authoredHtml),
+    });
+    const readyPage = inherited.page;
+    if (inherited.design) final = { ...final, design: inherited.design };
+    if (readyPage?.presentation && !existsSync(join(dir, 'presentation.json'))) {
+      save(dir, 'presentation.json', readyPage.presentation);
+    }
     if (!replanned && (verifiedRuleRefs.length || !isDeepStrictEqual(checkedFacts.targets,facts.targets))) {
       execution.decide({...currentDecision,...provenFacts});
     }
@@ -1808,10 +1664,26 @@ function visualReview(direction, display) {
 
 export async function generateUi({ ask, contract, labels, design:rawDesign, brief, dir, externDir, inspect = validateUi, previous, uiRequested, request, cosmetic = false, authoredHtml, scoped = false, inspectionParent, retainStyle, viewFailure, approvedPlan, native = false, selectedTarget = null }) {
   const design = productDesign(contract, rawDesign);
+  if (native && authoredHtml && previous?.presentation) {
+    mkdirSync(join(dir, 'ui'), { recursive: true });
+    const uiFile = join(dir, 'ui', 'index.html');
+    writeFileSync(uiFile, authoredHtml);
+    save(dir, 'presentation.json', previous.presentation);
+    save(dir, 'ui-check.json', { native: true, mode: 'reused', ...(previous.title && { title: previous.title }), controls: [] });
+    return {
+      html: authoredHtml,
+      presentation: previous.presentation,
+      ...(previous.title && { title: previous.title }),
+      attempts: 0,
+      mode: 'reused',
+      uiFile,
+    };
+  }
   if (native && !authoredHtml) {
     const out = await generateNativePresentation({
       ask, contract, labels, design, previous, request, cosmetic, selectedTarget,
-      subsystems: Array.isArray(rawDesign?.subsystems) ? rawDesign.subsystems : undefined,
+      subsystems: Array.isArray(rawDesign?.subsystems) ? rawDesign.subsystems
+        : (Array.isArray(design?.subsystems) ? design.subsystems : undefined),
     });
     mkdirSync(join(dir, 'ui'), { recursive: true });
     const uiFile = join(dir, 'ui', 'index.html');

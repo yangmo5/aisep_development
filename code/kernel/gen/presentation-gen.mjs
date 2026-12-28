@@ -225,6 +225,9 @@ export async function generateNativePresentation({
   subsystems = null,
   lang = 'zh-CN',
 }) {
+  const effectiveSubsystems = Array.isArray(subsystems) && subsystems.length
+    ? subsystems
+    : (Array.isArray(design?.subsystems) && design.subsystems.length ? design.subsystems : null);
   const prevP = previous?.presentation || (previous?.contract ? deriveFallbackPresentation(previous.contract, previous.labels, previous.design) : null);
 
   // Path A: Cosmetic / Style / Layout surgical patch on existing Presentation (P)
@@ -290,7 +293,7 @@ export async function generateNativePresentation({
           contract: slimContractForPresentation(contract),
           ...(labels && Object.keys(labels).length ? { labels } : {}),
           ...(design && Object.keys(design).length ? { design } : {}),
-          ...(Array.isArray(subsystems) && subsystems.length ? { subsystems } : {}),
+          ...(Array.isArray(effectiveSubsystems) && effectiveSubsystems.length ? { subsystems: effectiveSubsystems } : {}),
           ...(request ? { request } : {}),
           ...(prevP ? { previousPresentation: prevP } : {}),
           ...(lastErrors ? { failure: lastErrors } : {}),
@@ -299,7 +302,7 @@ export async function generateNativePresentation({
         if (!parsed.version) parsed.version = PRESENTATION_VERSION;
         const withOverrides = normalizePresentation(
           contract,
-          attachSubsystemsIfMissing(preserveOverrides(parsed, prevP), contract, subsystems),
+          attachSubsystemsIfMissing(preserveOverrides(parsed, prevP), contract, effectiveSubsystems),
           labels,
         );
         const check = validatePresentation(contract, withOverrides);
@@ -316,7 +319,7 @@ export async function generateNativePresentation({
 
   let mode = 'native';
   if (!presentation) {
-    presentation = attachSubsystemsIfMissing(preserveOverrides(deriveFallbackPresentation(contract, labels, design), prevP), contract, subsystems);
+    presentation = attachSubsystemsIfMissing(preserveOverrides(deriveFallbackPresentation(contract, labels, design), prevP), contract, effectiveSubsystems);
     mode = 'fallback';
   }
 

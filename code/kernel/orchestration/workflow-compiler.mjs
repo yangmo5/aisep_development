@@ -9,6 +9,7 @@
 // Zero external dependencies, zero domain literals.
 
 import { digest } from '../runtime/storage.mjs';
+import { computeTopologicalWaves, createTaskNode, EXECUTION_MODES } from './execution-core.mjs';
 import { CAPABILITY_REGISTRY } from './catalogs.mjs';
 import { compileProcessPlan } from './process-planner.mjs';
 import { decomposeTasks } from './task-decomposer.mjs';
@@ -240,9 +241,22 @@ function finalizeWorkflow(spec, processPlan, decomposition, graph, routing, opti
   if (invalidConstraints.length) blockingIssues.push({ code: 'CONSTRAINT_CONFLICT', details: invalidConstraints });
 
   const contractHash = spec?.contract ? digest(spec.contract) : 'unknown';
+  const unifiedTasks = bindings.map(({ task, routed, constraints }) => createTaskNode({
+    id: task.id,
+    mode: EXECUTION_MODES.STATIC,
+    stage: task.stage,
+    agent: routed?.skillId || 'delivery-worker',
+    component: task.component,
+    dependsOn: task.dependsOn ?? [],
+    reads: task.inputs ?? [],
+    writes: task.outputs ?? [],
+    constraints,
+  }));
+  const unifiedWaveCount = graph.acyclic ? computeTopologicalWaves(unifiedTasks).length : graph.waves.length;
 
   return {
     version: 'aisep-workflow/1',
+    mode: EXECUTION_MODES.STATIC,
     dispatchable: blockingIssues.length === 0,
     blockingIssues,
     provenance: {
@@ -256,13 +270,15 @@ function finalizeWorkflow(spec, processPlan, decomposition, graph, routing, opti
     graph,
     routing,
     bindings,
+    unifiedTasks,
     summary: {
+      mode: EXECUTION_MODES.STATIC,
       methodology: processPlan.methodology.labelZh,
       complexityTier: processPlan.characterization.complexityTier,
       riskLevel: processPlan.characterization.riskLevel,
       taskCount: graph.tasks.length,
       edgeCount: graph.edges.length,
-      waveCount: graph.waves.length,
+      waveCount: unifiedWaveCount,
       requirementCoverageRatio: decomposition.coverage.ratio,
       coveredObjects: decomposition.coverage.coveredObjects,
       totalObjects: decomposition.coverage.totalObjects,

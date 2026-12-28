@@ -1,4 +1,5 @@
-// AISEP Module B & Module C Unified Entrypoint
+// AISEP Module B & Module C Unified Entrypoint ("One Core, Two Planning Modes")
+export { EXECUTION_MODES, createTaskNode, computeTopologicalWaves, inheritPreservedArtifacts, createSharedWorkspace } from './execution-core.mjs';
 export { STAGE_ORDER, METHODOLOGY_CATALOG, COMPONENT_CATALOG, CAPABILITY_REGISTRY } from './catalogs.mjs';
 export { analyzeFormalMetrics, characterizeProject, selectMethodology, compileProcessPlan } from './process-planner.mjs';
 export { extractRequirementObjects, selectComponents, decomposeTasks } from './task-decomposer.mjs';

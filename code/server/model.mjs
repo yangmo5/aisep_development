@@ -320,11 +320,12 @@ export class OpenAIChatClient {
   }
 
   #requestBody(messages, tools, options = {}, stream = false) {
+    const defaultTemp = options.responseFormat === 'json_object' ? 0 : 0.2;
     const body = {
       model: options.model || this.model,
       messages,
       stream: Boolean(stream),
-      temperature: options.temperature === undefined ? 0.2 : options.temperature,
+      temperature: options.temperature === undefined ? defaultTemp : options.temperature,
     };
     const reasoningMode = options.reasoningMode === 'toggle' ? 'toggle' : 'effort';
     const resolvedEffort = resolveModelEffort(body.model, options.reasoningEffort, { reasoningMode });

@@ -8,7 +8,7 @@ import { normalizePresentation, validatePresentation } from '../dsl/index.mjs';
 import { renderPresentationHtml } from '../render/index.mjs';
 import { displayLabels } from '../gen/labels.mjs';
 import { openKernel } from '../runtime/runtime.mjs';
-import { compileContract } from '../runtime/contract.mjs';
+import { compileContract, validateContract } from '../runtime/contract.mjs';
 import { exportApplication } from '../export/index.mjs';
 import {
   adaptProjectPractices,
@@ -16,6 +16,8 @@ import {
   reviewLibraryCandidate,
 } from '../../server/knowledge/practice-adaptation.mjs';
 import { productReviewContext } from '../../server/knowledge/decision-guidance.mjs';
+import { normalizeAiDefaults } from '../gen/product-review.mjs';
+import { OpenAIChatClient } from '../../server/model.mjs';
 import { buildBlueprintModel } from '../../studio-prototype/src/kernel-blueprint-model.mjs';
 
 function erpCrossWriteContract({ omitMaterialModifies = false, qualityContracts } = {}) {
@@ -348,4 +350,117 @@ test('P1-7: Blueprint model detects cross-entity atomic write edges and mines Ch
   assert.ok(writeEdge, 'Blueprint must show cross-entity atomic write edge from order to material');
   assert.equal(writeEdge.label, '确认收货入库');
   assert.match(writeEdge.detail, /同一事务中联动读写/u);
+});
+
+test('Track A determinism: normalizeAiDefaults blocks conflicting business-field sort defaults and json_object defaults to temperature=0', async () => {
+  const cleaned = normalizeAiDefaults([
+    { id: 'sort-by-code', label: '按编号升序', summary: '列表默认按设备编号升序排列。', ruleRefs: [] },
+    { id: 'sort-by-id', label: '按默认顺序', summary: '新列表默认按 _id 升序排列。', ruleRefs: [] },
+    { id: 'nonempty', label: '必填校验', summary: '必填字段不可为空。', ruleRefs: [] },
+  ]);
+  assert.deepEqual(cleaned.map((x) => x.id), ['sort-by-id', 'nonempty']);
+
+  let seenBodies = [];
+  const client = new OpenAIChatClient({
+    apiKey: 'test-key',
+    fetchImpl: async (_url, init) => {
+      seenBodies.push(JSON.parse(init.body));
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return JSON.stringify({ choices: [{ message: { content: '{}' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
+        },
+      };
+    },
+  });
+  await client.chat([{ role: 'user', content: 'hi' }], [], { responseFormat: 'json_object' });
+  await client.chat([{ role: 'user', content: 'hi' }], [], {});
+  assert.equal(seenBodies[0].temperature, 0);
+  assert.equal(seenBodies[1].temperature, 0.2);
+});
+
+test('Track-A: displayLabels resolves nested entity/command/enum label trees and blocks prototype keys', () => {
+  const contract = validateContract({
+    version: 'rdl-k/1',
+    roles: ['admin', 'employee'],
+    entities: [{
+      id: 'device',
+      fields: [
+        { id: 'code', type: 'text' },
+        { id: 'status', type: 'enum', values: ['available', 'borrowed', 'import.v2'] },
+      ],
+    }],
+    commands: [{
+      id: 'createDevice',
+      sources: ['s1'],
+      roles: ['admin'],
+      input: [
+        { id: 'code', type: 'text' },
+        { id: 'status', type: 'enum', values: ['available', 'borrowed'] },
+      ],
+      guard: true,
+      effects: [{ op: 'insert', entity: 'device', set: { code: ['input', 'code'], status: ['input', 'status'] } }],
+      modifies: ['device.code', 'device.status'],
+      ensures: [],
+    }],
+    queries: [{ id: 'listDevices', sources: ['s1'], roles: ['admin', 'employee'], entity: 'device', where: true, fields: ['_id', 'code', 'status'] }],
+    invariants: [],
+    gaps: [],
+    sources: [{ id: 's1', text: 'admin creates device' }],
+    scenarios: [{
+      id: 'ok',
+      sources: ['s1'],
+      steps: [{ actor: { id: 'a1', roles: ['admin'] }, command: 'createDevice', input: { code: 'D-1', status: 'available' }, expect: { status: 'ok', id: 1 } }],
+    }],
+  });
+
+  const inherited = Object.create({ device: { code: '继承非法' } });
+  const result = displayLabels(contract, {
+    roles: { admin: '管理员', employee: '员工' },
+    entities: { device: '设备' },
+    commands: { createDevice: '录入设备' },
+    queries: { listDevices: '设备列表' },
+    fields: { ...inherited, device: { code: '设备编号', status: '状态' } },
+    inputs: { createDevice: { code: '设备编号', status: '初始状态' } },
+    values: {
+      device: { status: { available: '在库', borrowed: '借出', 'import.v2': '二版导入' } },
+      'createDevice.status': { available: '在库', borrowed: '借出' },
+    },
+  });
+
+  assert.deepEqual(result.fields, { 'device.code': '设备编号', 'device.status': '状态' });
+  assert.deepEqual(result.inputs, { 'createDevice.code': '设备编号', 'createDevice.status': '初始状态' });
+  assert.deepEqual(result.values, {
+    'device.status.available': '在库',
+    'device.status.borrowed': '借出',
+    'device.status.import.v2': '二版导入',
+    'createDevice.status.available': '在库',
+    'createDevice.status.borrowed': '借出',
+  });
+});
+
+test('Track-A: deepseek-flash keeps productDraft/productReview low on first pass even with effort=low and escalates on retry', async () => {
+  const { createMeter } = await import('../gen/usage.mjs');
+  const tmpDir = mkdtempSync(join(tmpdir(), 'aisep-flash-effort-'));
+  try {
+    const seen = [];
+    const meter = createMeter(tmpDir, {
+      model: 'deepseek-flash',
+      async chat(_turns, _tools, opts) {
+        seen.push(opts.reasoningEffort);
+        return { content: '{}', finishReason: 'stop', usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } };
+      },
+    });
+    const ask = meter.forLevel('L0');
+    await ask('productDraft', 'p', {}, 0, { effort: 'low' });
+    await ask('productReview', 'p', {}, 0, { effort: 'low' });
+    await ask('productReview', 'p', { failure: { code: 'UNRESOLVED_TOPIC' } }, 1, { effort: 'low' });
+    await ask('contract', 'p', {}, 0, { effort: 'low' });
+    await ask('contract', 'p', { failure: { code: 'CONTRACT' } }, 1, { effort: 'low' });
+    await ask('contract', 'p', { failure: { code: 'OUTPUT_TRUNCATED' } }, 1, { effort: 'low' });
+    assert.deepEqual(seen, ['low', 'low', 'high', 'low', 'high', 'low']);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

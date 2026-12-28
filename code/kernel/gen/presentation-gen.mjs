@@ -162,6 +162,53 @@ function attachSubsystemsIfMissing(presentation, contract, recommendedSubsystems
   return next;
 }
 
+function backfillLabelsFromPresentation(contract, presentation, labels = {}) {
+  const out = structuredClone(labels && typeof labels === 'object' ? labels : {});
+  const ensure = (group, key, value) => {
+    if (!key || typeof value !== 'string') return;
+    const clean = value.trim();
+    if (!clean || clean === key || clean.length > 40) return;
+    if (!out[group] || typeof out[group] !== 'object') out[group] = {};
+    if (!out[group][key]) out[group][key] = clean;
+  };
+  const validCommands = new Set((contract?.commands || []).map((c) => c.id));
+  const validQueries = new Set((contract?.queries || []).map((q) => q.id));
+  const queryToEntity = new Map((contract?.queries || []).map((q) => [q.id, q.entity]));
+
+  function walk(node, entCtx) {
+    if (!node || typeof node !== 'object') return;
+    const ent = (node.query && queryToEntity.get(node.query)) || entCtx;
+    if (node.type === 'button' && validCommands.has(node.command) && node.label) {
+      ensure('commands', node.command, node.label);
+    }
+    if (node.type === 'form' && validCommands.has(node.command)) {
+      if (node.submitLabel) ensure('commands', node.command, node.submitLabel);
+      for (const f of node.fields || []) {
+        if (f?.name && f?.label) ensure('inputs', `${node.command}.${f.name}`, f.label);
+      }
+    }
+    if ((node.type === 'modal' || node.type === 'drawer') && validCommands.has(node.content?.command)) {
+      ensure('commands', node.content.command, node.triggerLabel || node.title);
+    }
+    if (node.type === 'card' && node.title && Array.isArray(node.children)) {
+      const tbl = node.children.find((c) => c?.type === 'table' && validQueries.has(c.query));
+      if (tbl) ensure('queries', tbl.query, node.title);
+    }
+    if (node.type === 'table' && ent && Array.isArray(node.columns)) {
+      for (const col of node.columns) {
+        if (col?.field && col?.label && !col.field.startsWith('_')) ensure('fields', `${ent}.${col.field}`, col.label);
+      }
+    }
+    for (const k of ['children', 'headerActions', 'rowActions']) if (Array.isArray(node[k])) node[k].forEach((c) => walk(c, ent));
+    if (node.content) walk(node.content, ent);
+    if (node.item) walk(node.item, ent);
+    if (Array.isArray(node.items)) node.items.forEach((t) => walk(t?.content, ent));
+    if (Array.isArray(node.steps)) node.steps.forEach((s) => walk(s?.content, ent));
+  }
+  for (const v of presentation?.views || []) walk(v?.root, null);
+  return out;
+}
+
 /**
  * Generates or surgically patches an 8-tuple Native Presentation (P), validates beta_P bindings
  * and change stability, and compiles deterministic self-contained HTML via renderPresentationHtml.
@@ -302,7 +349,15 @@ export async function generateNativePresentation({
     });
   }
 
-  const html = renderPresentationHtml({ contract, presentation, labels, lang });
+  const enrichedLabels = backfillLabelsFromPresentation(contract, presentation, labels);
+  if (labels && typeof labels === 'object') {
+    for (const [grp, entries] of Object.entries(enrichedLabels)) {
+      if (!entries || typeof entries !== 'object') continue;
+      if (!labels[grp] || typeof labels[grp] !== 'object') labels[grp] = {};
+      Object.assign(labels[grp], entries);
+    }
+  }
+  const html = renderPresentationHtml({ contract, presentation, labels: enrichedLabels, lang });
   return {
     presentation,
     html,

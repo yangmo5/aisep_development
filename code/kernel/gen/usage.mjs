@@ -161,7 +161,15 @@ export function createMeter(dir, simulatedClient) {
       request = { maxTokens, ...(wantsJson && { responseFormat: 'json_object' }) };
       if (productWriting || fixed || automatic || stage === 'ui' || stage === 'translation' ||
           client.model === 'deepseek-flash' || client.model === 'deepseek-v4-pro') {
-        request.reasoningEffort = productWriting || retryAutoClipped ? 'high' : fixed ?? (light || simple ? 'low' : 'high');
+        const fastFlashFirstPass = client.model === 'deepseek-flash' && !retry && !retryAutoClipped && stage !== 'ui' &&
+          (!fixed || fixed === 'low' || (productWriting && fixed !== 'max'));
+        const flashRetryEscalate = client.model === 'deepseek-flash' && retry > 0 && stage !== 'ui' &&
+          data?.failure?.code !== 'OUTPUT_TRUNCATED' && fixed !== 'max';
+        request.reasoningEffort = fastFlashFirstPass
+          ? 'low'
+          : flashRetryEscalate
+            ? 'high'
+            : (retryAutoClipped ? 'high' : fixed ?? (productWriting ? 'high' : (light || simple ? 'low' : 'high')));
         onEffort?.(request.reasoningEffort, stage);
       }
       // Keep the deadline policy independent of the experimental effort switch.

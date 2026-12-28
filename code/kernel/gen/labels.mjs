@@ -1,5 +1,21 @@
 import { designInstructions } from './design.mjs';
 
+// Support both flat dotted keys ("device.status.available") and nested maps
+// ({ device: { status: { available: "在库" } } }) inside a label group, using own properties only.
+function lookupNested(obj, name) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return undefined;
+  if (Object.hasOwn(obj, name)) return obj[name];
+  for (let idx = name.indexOf('.'); idx !== -1; idx = name.indexOf('.', idx + 1)) {
+    const head = name.slice(0, idx);
+    if (!Object.hasOwn(obj, head)) continue;
+    const child = obj[head];
+    if (!child || typeof child !== 'object' || Array.isArray(child)) continue;
+    const found = lookupNested(child, name.slice(idx + 1));
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 // Labels are presentation hints. Build keys from validated public identifiers and never interpret tag text as a rule.
 export function displayLabels(contract, ...revisions) {
   const byId = items => items.map(item=>item.id);
@@ -30,7 +46,8 @@ export function displayLabels(contract, ...revisions) {
       for (const name of names) {
         const qualified = `${group}.${name}`;
         let text;
-        if (scoped && Object.hasOwn(entries,name)) text = entries[name];
+        const nested = scoped ? lookupNested(entries, name) : undefined;
+        if (scoped && (Object.hasOwn(entries, name) || nested !== undefined)) text = nested;
         else if (Object.hasOwn(proposed,qualified)) text = proposed[qualified];
         else if (occurrences.get(name) === 1 && Object.hasOwn(proposed,name)) text = proposed[name];
         if (typeof text !== 'string' || !text.trim() || /[<>\p{Cc}]/u.test(text) || [...text].length > 40) continue;

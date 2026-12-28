@@ -172,6 +172,8 @@ test('5-lane routing emits lane, streams ledger events, and applies dynamic UI e
 
 test('auto-escalation safety valve upgrades repeated lane-3-local-rule failures in-flight to lane-4-structural', async t => {
   const base = baseSpec();
+  // Use single-role base so low-risk local edit enters lane-3-local-rule (multi-role triggers boost dynamic-dag directly)
+  base.contract.roles = ['member'];
   const text = 'Raise the cap to six.';
   const badPatch1 = { ruleEdits: [{ at: ['scenarios', 0, 'steps', 0, 'expect'], from: guard(), to: ok(1) }] };
   const badPatch2 = { ruleEdits: [{ at: ['commands', 'create', 'guard', 2], from: 999, to: 6 }] };
@@ -378,7 +380,7 @@ test('visual-foundation provides all 4 cross-domain theme presets and commercial
     assert.match(themed, /\.aisep-pill\[data-tone="ok"\]/u);
     assert.match(themed, /\.aisep-empty/u);
     assert.match(themed, /\.aisep-toast, \.aisep-banner/u);
-    assert.match(themed, /\.aisep-surface \.aisep-surface \{ border: 0;/u);
+    assert.match(themed, /\.aisep-surface \.aisep-surface \{\s*border: 0;/u);
   }
 
   // Negative aesthetic guardrails in prompts & view-revision

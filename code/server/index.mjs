@@ -890,10 +890,12 @@ export function createApp(options = {}) {
             if (view === 'knowledge') {
               let activeSpec = null;
               let deliveryWorkflow = null;
-              try {
-                activeSpec = kernelForProject(pid)?.view?.()?.kernel?.current ?? null;
-                if (activeSpec?.contract) deliveryWorkflow = compileDeliveryWorkflowSync(activeSpec);
-              } catch { /* non-fatal */ }
+              if (fs.existsSync(path.join(directory, 'kernel', 'working.sqlite'))) {
+                try {
+                  activeSpec = kernelForProject(pid)?.view?.()?.kernel?.current ?? null;
+                  if (activeSpec?.contract) deliveryWorkflow = compileDeliveryWorkflowSync(activeSpec);
+                } catch { /* non-fatal */ }
+              }
               result = readKernelKnowledge(directory, {
                 dataRoot: store.dataDir,
                 projectId: project.id,
@@ -939,8 +941,11 @@ export function createApp(options = {}) {
           }
           if (method === 'POST' && endpoint === 'conversation') {
             const reqBody = await readJsonBody(req);
+            const hadTurn = Boolean(reqBody?.requestId && trial.turns().some((t) => t.requestId === reqBody.requestId));
             const turn = await trial.submit(reqBody);
-            const updated = await refreshProjectTitleAfterTurn(pid, trial, turn, reqBody?.text || turn?.text || '');
+            const updated = hadTurn
+              ? store.readProject(pid)
+              : await refreshProjectTitleAfterTurn(pid, trial, turn, reqBody?.text || turn?.text || '');
             return sendJson(res, 200, {
               turn,
               ...(updated && { projectTitle: updated.title, titleSource: updated.titleSource, projectUpdatedAt: updated.updatedAt }),

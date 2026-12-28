@@ -162,7 +162,7 @@ export const COMPONENT_CATALOG = Object.freeze([
     ],
     ownerHint: 'backend_implementation_skill',
     companionSkills: ['backend_implementation_skill'],
-    dependsHint: ['TASK-DEV-001', 'TASK-ARCH-WORKFLOW'],
+    dependsHint: ['TASK-DEV-001', 'TASK-ARCH-002'],
     dependsHintByComponent: ['BE-STORAGE', 'ARCH-WORKFLOW'],
   },
   {

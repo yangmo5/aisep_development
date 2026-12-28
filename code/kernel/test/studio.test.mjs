@@ -212,7 +212,7 @@ test('only explicit confirmation for the current adopted version exports and tri
   trial.action({method:'adopt',session:review().session});
   assert.throws(()=>trial.action(approval),{code:'STALE_BASE'});
   assert.ok(!existsSync(path));
-  const result = trial.action({...review(),confirmed:true});
+  const result = await trial.action({...review(),confirmed:true});
   assert.equal(dirname(result.directory),path);
   assert.equal(result.hash,review().hash);
   assert.equal(result.number,2);
@@ -292,7 +292,11 @@ test('a conversational question and an appearance request preserve business vers
   assert.equal(write('work',workReceipt).status,'ok');
   const info=await submit('question','现在可以直接发布吗？');
   assert.equal(info.result.message,'按当前约定可直接发布。');
-  assert.equal(info.result.trialWork.calls,1);assert.deepEqual(view(),original);
+  assert.equal(info.result.trialWork.calls,1);
+  // contextUsage updates to meter the Q&A turn while all business state stays identical
+  const { contextUsage: _afterQ, ...afterQView } = view();
+  const { contextUsage: _origQ, ...origView } = original;
+  assert.deepEqual(afterQView, origView);
   const design=await submit('layout','把标题放大一些');
   assert.equal(design.result.trialWork.calls,2);
   assert.equal(calls.at(-1).previousHtml,html);
@@ -320,7 +324,7 @@ test('a conversational question and an appearance request preserve business vers
   assert.deepEqual(receipts('guest-2'),[]);
   assert.throws(()=>receipts('guest-1',copy),{code:'STALE_BASE'});
   assert.deepEqual(step('query',{actor:'guest-1',id:'feed'}).rows.map(r=>r.body),['work']);
-  const app=step('export',{number:1,hash:original.working.hash,confirmed:true});
+  const app=await step('export',{number:1,hash:original.working.hash,confirmed:true});
   assert.equal(readFileSync(join(app.directory,'ui/index.html'),'utf8'),next);
   assert.equal(calls.length,6);
   await submit('change',source(1));
@@ -349,7 +353,8 @@ test('mixed design and business requests keep both changes, and a reply cannot c
 });
 
 test('standard authoring preserves records on an additive change, including after a prior appearance edit',async t=>{
-  const v1=spec(0), v2=spec(0), change='每条记录增加一个是否置顶的标记，旧记录都不置顶。';
+  // Explicit disposition wording ('旧记录默认为不置顶') bypasses grill-me clarify-gate under Epoch 2/3 routing
+  const v1=spec(0), v2=spec(0), change='每条记录增加一个是否置顶的标记，旧记录默认为不置顶。';
   v2.sources.push({id:'extra',text:change});
   v2.entities[0].fields.push({id:'featured',type:'boolean',required:true,default:false});
   v2.commands[0].modifies.push(v2.entities[0].id+'.featured');
@@ -385,7 +390,8 @@ test('adding a required input to an empty secondary entity never resets unrelate
   initial.commands.push({id:'writeDetail',roles:['guest'],sources:['public'],input:[{id:'title',type:'text',required:true}],
     guard:true,effects:[{op:'insert',entity:'detail',set:{title:['input','title']}}],modifies:['detail.title'],ensures:[]});
   initial.queries.push({id:'details',roles:['guest'],sources:['public'],entity:'detail',where:true,fields:['_id','title']});
-  const next=structuredClone(initial),text='New details must include a quantity.';
+  // Explicit forward-only disposition wording bypasses grill-me clarify-gate under Epoch 2/3 routing
+  const next=structuredClone(initial),text='For new records only, details must include a quantity.';
   next.sources.push({id:'extra',text});
   const quantity={id:'quantity',type:'integer',required:true};
   next.entities[1].fields.push(quantity);

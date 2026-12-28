@@ -88,7 +88,7 @@ test('scoped style editing allows --aisep-accent and theme presets do not clobbe
   assert.match(updated, /--aisep-accent: #0f766e;/u);
 
   const themed = includeVisualFoundation('<!doctype html><html><head></head><body><main data-aisep-theme="clean-slate" class="aisep-surface"></main></body></html>');
-  assert.match(themed, /:where\(:root\[data-aisep-theme="clean-slate"\],\s*:root:has\(\[data-aisep-theme="clean-slate"\]\)\)\s*\{\s*--aisep-accent:\s*#2563eb;\s*--primary:\s*var\(--aisep-accent\);/u);
+  assert.match(themed, /:where\(:root\[data-aisep-theme="clean-slate"\],\s*:root:has\(\[data-aisep-theme="clean-slate"\]\)\)\s*\{[\s\S]*?--aisep-accent:\s*#2563eb;[\s\S]*?--primary:\s*var\(--aisep-accent\);/u);
 });
 
 test('publicInput always exposes query labels when queries.length > 1 and active aiDefaults, keeping interface signature clean', () => {
@@ -229,6 +229,9 @@ test('BUSINESS_REGRESSION passes latest checked contract and dedicated hint into
 test('lane-3 auto-escalation retries escalated full contracts, closes ledger on bad card, and resets aiDefaults', async t => {
   const prev = makeValidContract(1, 'Raise minimum to 3.');
   const escalated = makeValidContract(3, 'Raise minimum to 3.');
+  // Keep single-role contract so local patch enters lane-3-local-rule (multi-role auto-enables boost)
+  prev.roles = ['member'];
+  escalated.roles = ['member'];
   const ledger = createCoordLedger();
   const dir = dirname(tempFile(t));
   let step = 0;
@@ -439,7 +442,8 @@ test('thinking modes: validation, grill-me, plan proposal + approvedPlan injecti
   const contractCall = boostCalls.find(c => c.stage === 'contract');
   const expectCall = boostCalls.find(c => c.stage === 'expectation');
   const uiCall = boostCalls.find(c => c.stage === 'ui');
-  assert.equal(contractCall?.effort, 'high');
+  // Epoch 2 keeps initial boost contract drafting at 'low' effort to avoid thinking-token truncation, reserving retries + 'high' expectation
+  assert.equal(contractCall?.effort, 'low');
   assert.equal(contractCall?.hasPlan, true);
   assert.equal(expectCall?.effort, 'high');
   assert.equal(uiCall?.effort, 'low');

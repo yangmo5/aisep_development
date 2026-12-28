@@ -245,7 +245,7 @@ function finalizeWorkflow(spec, processPlan, decomposition, graph, routing, opti
     id: task.id,
     mode: EXECUTION_MODES.STATIC,
     stage: task.stage,
-    agent: routed?.skillId || 'delivery-worker',
+    agent: routed?.owner ?? routed?.skillId ?? 'delivery-worker',
     component: task.component,
     dependsOn: task.dependsOn ?? [],
     reads: task.inputs ?? [],

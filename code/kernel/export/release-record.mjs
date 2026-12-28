@@ -165,6 +165,47 @@ export function releaseCheckBasis(directory) {
   if (integrity === 'verified') return manifest;
 }
 
+/**
+ * Re-computes real SHA-256 hashes for all files in a release bundle and atomically
+ * re-seals release-manifest.json (used after verified Track B edits pass acceptance).
+ */
+export function resealReleaseManifest(directory) {
+  const declaration = lstatSync(join(directory, manifestFile), { throwIfNoEntry: false });
+  const declared = declaration ? JSON.parse(readSource(directory, manifestFile)) : null;
+  const contract = JSON.parse(readSource(directory, 'contract.json'));
+  const { number, hash } = JSON.parse(readSource(directory, 'version.json'));
+  if (!Number.isSafeInteger(number) || number < 1 || !sha256.test(hash)) {
+    throw new Error('Invalid version');
+  }
+  const includeQuality = declared
+    ? Boolean(Array.isArray(declared.files) && declared.files.some(f => f?.path === 'runtime/quality.mjs'))
+    : Boolean(ownedFile(directory, 'runtime', 'quality.mjs'));
+  const observed = describeRelease(
+    number,
+    hash,
+    releasePaths(contract, { legacy: false, includeQuality }),
+    path => readSource(directory, path),
+  );
+  if (declared && isDeepStrictEqual(declared, observed)) {
+    return { resealed: false, previousReleaseHash: declared.releaseHash, releaseHash: observed.releaseHash, manifest: observed };
+  }
+  const pending = join(directory, `.${manifestFile}.${randomUUID()}.tmp`);
+  let written = false;
+  try {
+    writeFileSync(pending, JSON.stringify(observed, null, 2) + '\n', { flag: 'wx' });
+    written = true;
+    renameAtomic(pending, join(directory, manifestFile));
+  } finally {
+    if (written) try { unlinkSync(pending); } catch { /* already renamed */ }
+  }
+  return {
+    resealed: true,
+    previousReleaseHash: declared?.releaseHash ?? null,
+    releaseHash: observed.releaseHash,
+    manifest: observed,
+  };
+}
+
 const retryPause = new Int32Array(new SharedArrayBuffer(4));
 function renameAtomic(source, target) {
   for (let attempt = 0; ; attempt++) {

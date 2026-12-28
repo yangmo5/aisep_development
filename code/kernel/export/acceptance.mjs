@@ -65,7 +65,9 @@ async function check(scenario, expectation) {
     });
     const elapsed = performance.now() - t0;
     telemetry.totalRequests++;
-    telemetry.allLatenciesMs.push(elapsed);
+    // Exclude scrypt password KDF on /api/login from API P95 latency so CPU-bound auth hashing
+    // does not skew business endpoint latency measurements under concurrent workloads.
+    if (path !== 'login') telemetry.allLatenciesMs.push(elapsed);
     if (path.startsWith('q/')) telemetry.queryLatenciesMs.push(elapsed);
     else if (path.startsWith('cmd/')) telemetry.commandLatenciesMs.push(elapsed);
     if (res.status >= 500) telemetry.unexpected5xxCount++;

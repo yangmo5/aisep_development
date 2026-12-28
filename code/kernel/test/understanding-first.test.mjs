@@ -186,7 +186,8 @@ test('Studio binds the brief to the saved question after restart, trusts the act
   const initial=await app.submit({requestId:'ask',text});
   assert.equal(initial.result.brief,brief);
   assert.equal(initial.result.trialWork.calls,1);
-  assert.equal(calls[0].options.reasoningEffort,'high');
+  // Flash first-pass effort policy uses 'low' on initial call
+  assert.equal(calls[0].options.reasoningEffort,'low');
   assert.deepEqual(calls[0].data,{text});
   assert.equal(initial.result.intake.questions.length,2);
   const post={requestId:'send',intakeRequestId:'ask',intakeHash:initial.result.intake.hash,brief:'forged by client',

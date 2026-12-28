@@ -15,8 +15,9 @@ const working = { current: { number: 1, request: 'initial' }, history: [] }
 const pending = { ...working, preview: { request: style.requestId } }
 
 test('a saved preview reply keeps its business text and uses one live status in either language', () => {
-  assert.equal(replyForTurn(style, pending, zh), note + '\n\n可在右侧试用，之后可采用或放弃。')
-  assert.equal(replyForTurn(style, pending, en), note + '\n\nTry the change on the right, then adopt or discard it.')
+  // Live preview receipt uses friendly Track B UX prompt wording in zh/en
+  assert.equal(replyForTurn(style, pending, zh), note + '\n\n你可以在右侧试一下，满意后点「采用」即可生效。')
+  assert.equal(replyForTurn(style, pending, en), note + '\n\nTry it on the right, and click Adopt whenever it looks good.')
   assert.equal(replyForTurn(style, working, zh), note + '\n\n这次界面调整未采用。')
   assert.equal(replyForTurn(style, {
     ...working, current: { ...working.current, appearances: [style.requestId] },
@@ -112,8 +113,10 @@ test('a recorded reply can accompany a question or an initial version, and ordin
   assert.equal(replyForTurn(card, working, en), answer)
   assert.equal(replyForTurn({ ...card, result: { ...card.result, message: '' } }, working, zh), '有一条规则想和你确认。')
   const initial = { requestId: 'initial', status: 'prototype', result: { message: answer } }
-  assert.equal(replyForTurn(initial, working, en), answer)
-  assert.match(replyForTurn({ ...initial, result: {} }, working, zh), /第一版可以试了/u)
+  // User mode wraps initial prototype reply in structuredPrototypeReply; developer mode keeps it verbatim
+  assert.equal(replyForTurn(initial, working, en), 'Your interactive prototype V1 is ready on the right:\n\n' + answer)
+  assert.equal(replyForTurn(initial, working, en, [], { developer: true }), answer)
+  assert.match(replyForTurn({ ...initial, result: {} }, working, zh), /第一版.*原型|第一版可以试了/u)
   assert.equal(replyForTurn({ status: 'answered', result: { message: answer } }, working, en), answer)
 })
 

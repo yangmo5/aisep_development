@@ -112,8 +112,18 @@ test('assessTurnStrategy: auto grill-me on ambiguity and unaddressed in-flight r
 test('assessTurnStrategy: auto plan-gate on high blast radius, disabled after approvedPlan, and auto boost on priorFailure/multi-role', () => {
   const prev = { contract: makeMultiRoleContract() };
 
-  const highImpact = assessTurnStrategy({
+  // With existing records, omitting disposition triggers clarify-gate first; stating disposition proceeds to plan-gate
+  const unstatedImpact = assessTurnStrategy({
     text: '引入审批流程并调整多角色可见范围',
+    previous: prev,
+    historyScope: { existingRecordCount: 5 },
+    enablePlanGate: true,
+  });
+  assert.equal(unstatedImpact.shape, 'clarify-gate');
+  assert.equal(unstatedImpact.triggerPlanGate, true);
+
+  const highImpact = assessTurnStrategy({
+    text: '引入审批流程并调整多角色可见范围，旧记录保持原状态',
     previous: prev,
     historyScope: { existingRecordCount: 5 },
     enablePlanGate: true,
@@ -178,9 +188,9 @@ test('normalizePlanProposal retains strategyReasons, signals, and activeStrategi
 test('pipeline autonomous routing: auto plan-gate, approvedPlan continuation, auto boost ledger, and replan edgeType', async t => {
   const prev = { contract: makeMultiRoleContract(), extern: {}, html: '<!doctype html><html><head><title>App</title></head><body><main>ok</main></body></html>' };
 
-  // 1. Auto plan-gate returns proposal with strategy metadata and zero contract mutation
+  // 1. Auto plan-gate returns proposal with strategy metadata and zero contract mutation (explicit disposition bypasses clarify-gate)
   const gateResult = await generateCandidate({
-    text: '引入审批流程并调整多角色可见范围',
+    text: '引入审批流程并调整多角色可见范围，旧记录保持原状态',
     previous: prev,
     historyScope: { existingRecordCount: 5 },
     enablePlanGate: true,
@@ -247,7 +257,8 @@ test('pipeline autonomous routing: auto plan-gate, approvedPlan continuation, au
   assert.equal(resumed.strategyDecision.shape, 'dynamic-dag');
   assert.equal(resumed.strategyDecision.triggerPlanGate, false);
   assert.equal(resumed.strategyDecision.triggerBoost, true);
-  assert.equal(seenEfforts.find(e => e.stage === 'contract')?.effort, 'high');
+  // Epoch 2 keeps initial boost contract drafting at 'low' effort to prevent thinking-token truncation, while expectation runs at 'high'
+  assert.equal(seenEfforts.find(e => e.stage === 'contract')?.effort, 'low');
   assert.equal(seenEfforts.find(e => e.stage === 'contract')?.hasPlan, true);
   assert.equal(seenEfforts.find(e => e.stage === 'expectation')?.effort, 'high');
   const routeEntry = resumed.ledger.find(e => e.agent === 'coordinator' && e.kind === 'route');
@@ -255,10 +266,13 @@ test('pipeline autonomous routing: auto plan-gate, approvedPlan continuation, au
   assert.ok(routeEntry.reusedArtifacts.includes('data'));
 
   // 3. Single-role local change starts in lane-3-local-rule (no boost), and auto-escalation marks replan edgeType + replanInserted
-  const simplePrev = { contract: example(), extern: {}, html: prev.html };
+  const simpleContract = example();
+  simpleContract.roles = ['member'];
+  const simplePrev = { contract: simpleContract, extern: {}, html: prev.html };
   const ledger = createCoordLedger();
   let calls = 0;
   const escalated = example();
+  escalated.roles = ['member'];
   escalated.sources = [{ id: 'request', text: 'Raise minimum to 3.' }];
   escalated.commands[0].guard = ['gte', ['input', 'qty'], 3];
   escalated.queries[0].fields = ['_id', 'qty'];

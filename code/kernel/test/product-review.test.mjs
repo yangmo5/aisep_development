@@ -60,7 +60,7 @@ test('review uses real participants for attribution and preserves business ident
 });
 
 test('review traces initial objects, values and rosters to their source before judging the first action', () => {
-  assert.match(productReviewPrompt, /从空白[^。]*首次任务。追到必要的初始对象、数值和名录从何而来，由谁建立/u);
+  assert.match(productReviewPrompt, /从空白[^。]*首次任务。追到必要的初始(?:业务)?对象、数值和名录从何而来，由谁建立/u);
 });
 
 test('review keeps hard constraints across roles and independent answer combinations', () => {

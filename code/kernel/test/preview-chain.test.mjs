@@ -11,7 +11,7 @@ import { openKernel } from '../runtime/runtime.mjs';
 import { tempFile } from './database.mjs';
 import { currentCard } from '../../studio-prototype/src/kernel-client.mjs';
 
-const expenseFixture = new URL('./fixtures/preview-replay/expense', import.meta.url);
+const expenseFixture = new URL('./fixtures/preview-replay/expense/', import.meta.url);
 const original = JSON.parse(readFileSync(new URL('contract.json', expenseFixture), 'utf8'));
 const originalHtml = readFileSync(new URL('index.html', expenseFixture), 'utf8');
 const layout = originalHtml.replace('<style>', '<style>\n#amount{font-size:2rem} #submitOp{display:grid;grid-template-columns:1fr auto}');
@@ -316,11 +316,12 @@ test('the eight-round expense replay preserves the archived contract boundaries 
   assert.equal(row('colleague-1',new300).memo,'保留备注');
   assert.equal(p.view().current.number,3);
 
-  // 4. A question uses current facts and produces neither a version nor a page.
-  const beforeQuestion=p.view();
+  // 4. A question uses current facts and produces neither a version nor a page (contextUsage meters the Q&A turn).
+  const { contextUsage: _beforeQ, ...beforeQuestion } = p.view();
   p.queue.push({feedback:'answer',reply:'同事只能看到本人提交的单子。'});
   assert.equal((await p.change('ask',words.question)).status,'answered');
-  assert.deepEqual(p.view(),beforeQuestion);
+  const { contextUsage: _afterQ, ...afterQuestion } = p.view();
+  assert.deepEqual(afterQuestion,beforeQuestion);
   assert.equal(row('colleague-2',new300),undefined);
   assert.equal(row('colleague-1',other),undefined);
 
@@ -535,8 +536,8 @@ test('HTTP keeps an unverified change as a durable delivery block until exact re
 
   queueUnverifiedChange(p,{memo:true},note.text);
   assertHttpError(await submit(note),'UNVERIFIED_CHANGE');
-  const {unimplemented,...after}=await p.view();
-  const {unimplemented:empty,...beforeFailure}=before;
+  const {unimplemented,contextUsage:_afterCtx,...after}=await p.view();
+  const {unimplemented:empty,contextUsage:_beforeCtx,...beforeFailure}=before;
   assert.deepEqual(after,beforeFailure);
   assert.deepEqual(empty,[]);
   assert.deepEqual(unimplemented.map(item=>[item.requestId,item.quotes]),[[note.requestId,[note.text]]]);

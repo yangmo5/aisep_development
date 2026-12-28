@@ -63,7 +63,12 @@ async function connect(kernel) {
 export async function openWorkers(options) {
   const writer = await connect(options), readers = [];
   let closing;
-  const close = () => closing ??= Promise.all([writer,...readers].map(w => w.close()));
+  const close = () => closing ??= (async () => {
+    // Drain and close read-only workers sequentially before the writer closes SQLite WAL
+    // to prevent concurrent multi-thread isolate/handle teardown races on Windows.
+    for (const reader of readers) await reader.close();
+    await writer.close();
+  })();
   try {
     // A replay owns one in-memory connection. On disk reads observe committed snapshots.
     if (options.filename !== ':memory:') {

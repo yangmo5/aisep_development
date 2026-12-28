@@ -8,7 +8,7 @@ import { tempFile, rowHashes } from './database.mjs';
 import { alice, bob, example, now } from './example.mjs';
 import { ranking } from './fixtures/board/ranking.mjs';
 
-const externDir = new URL('./fixtures/board/extern', import.meta.url);
+const externDir = new URL('./fixtures/board/extern/', import.meta.url);
 const reader = { id: 'b', roles: ['student'] };
 const author = { id: 'a', roles: ['student'] };
 const opts = t => {

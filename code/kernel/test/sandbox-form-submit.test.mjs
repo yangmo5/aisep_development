@@ -6,7 +6,8 @@ import { EDGE_TYPES, createCoordLedger } from '../gen/coord-ledger.mjs';
 import { tempFile } from './database.mjs';
 
 test('coord-ledger records dynamic orchestration metadata without hardcoded SDLC phase mapping', () => {
-  assert.deepEqual(EDGE_TYPES, ['artifact', 'gate', 'ambiguity', 'replan', 'dependency']);
+  // 'guard' edge type was added alongside artifact/gate/ambiguity/replan/dependency
+  assert.deepEqual(EDGE_TYPES, ['artifact', 'gate', 'guard', 'ambiguity', 'replan', 'dependency']);
 
   const ledger = createCoordLedger();
   const a = ledger.record({

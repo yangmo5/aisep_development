@@ -4,6 +4,7 @@ import { validateContract } from '../runtime/contract.mjs';
 import { digest } from '../runtime/storage.mjs';
 import { checkResources } from '../client/page.mjs';
 import { describeRelease, manifestFile, releasePaths } from './release-record.mjs';
+export { resealReleaseManifest } from './release-record.mjs';
 import { HANDOFF_STRATEGIES, readHandoffManifest, runReleaseAcceptance, writeHandoffBundle } from './handoff.mjs';
 export { HANDOFF_FORMAT, HANDOFF_STRATEGIES, readHandoffManifest, runReleaseAcceptance, writeHandoffBundle } from './handoff.mjs';
 

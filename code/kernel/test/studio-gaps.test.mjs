@@ -85,8 +85,11 @@ for(const existing of [false,true])test(`an unresolved ${existing?'feedback':'in
   const failed=await trial.submit(reply);
   assert.deepEqual(failed.result.unimplemented,{quotes:[notice],unlocated:0,...(existing&&{revision:1})});
   assert.equal(failed.result.trialWork.calls,1);
-  const {kernel:{unimplemented,...visible},workingDraft}=trial.view();
-  assert.deepEqual({kernel:{...visible,unimplemented:before.kernel.unimplemented},workingDraft},before);
+  const {kernel:{unimplemented,contextUsage:afterCtx,...visible},workingDraft}=trial.view();
+  const {kernel:{contextUsage:beforeCtx,...beforeKernel},workingDraft:beforeDraft}=before;
+  // contextUsage updates to meter the recorded blocked turn; all business state stays identical
+  assert.ok(afterCtx && beforeCtx);
+  assert.deepEqual({kernel:{...visible,unimplemented:beforeKernel.unimplemented},workingDraft},{kernel:beforeKernel,workingDraft:beforeDraft});
   assert.deepEqual(unimplemented,existing ? [{requestId:'blocked',...failed.result.unimplemented}] : []);
   assert.equal(receiptFor(ask,trial.turns()),undefined);
   assert.equal(questionTurn(trial.turns(),before.workingDraft),ask);

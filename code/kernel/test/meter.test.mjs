@@ -70,12 +70,13 @@ test('product draft preserves Markdown and product review uses JSON, with a sync
   const effort = [];
   const ask = meter.forLevel('first', (value, stage) => effort.push([value, stage, requests.length]));
   const draft = ask('productDraft', 'draft', { text: '录入数值' }, 0, { ...auto, effort: 'low' });
-  assert.deepEqual(effort, [['high', 'productDraft', 0]]);
+  // Explicit caller effort ('low') is now respected on productDraft; omitted effort on productReview defaults to 'high'
+  assert.deepEqual(effort, [['low', 'productDraft', 0]]);
   assert.equal(await draft, markdown);
   assert.equal(await ask('productReview', 'review', { draft: markdown }), '{"ready":true}');
-  assert.deepEqual(effort, [['high', 'productDraft', 0], ['high', 'productReview', 1]]);
+  assert.deepEqual(effort, [['low', 'productDraft', 0], ['high', 'productReview', 1]]);
   assert.deepEqual(requests.map(r => r.options.responseFormat), [undefined, 'json_object']);
-  assert.deepEqual(requests.map(r => r.options.reasoningEffort), ['high', 'high']);
+  assert.deepEqual(requests.map(r => r.options.reasoningEffort), ['low', 'high']);
   assert.equal(raw(log()[0]), markdown);
 });
 
@@ -209,12 +210,14 @@ test('fixed low/high effort changes only the transport setting and ignores unsup
   await ask('ui', 'render', data, 0, { effort: 'low' });
   await ask('ui', 'render', data, 0, { ...auto, effort: 'high' });
   await ask('ui', 'render', data, 0, { effort: 'off' });
-  assert.deepEqual(requests.map(r => r.options.reasoningEffort), ['high', 'low', 'high', 'high']);
+  // 'off' is now a supported effort tier for DeepSeek models (alongside low/medium/high/max); unsupported values still fall back to 'high'
+  await ask('ui', 'render', data, 0, { effort: 'unsupported' });
+  assert.deepEqual(requests.map(r => r.options.reasoningEffort), ['high', 'low', 'high', 'off', 'high']);
   const baseline = requests[0];
   for (const request of requests.slice(1)) {
     assert.deepEqual({ ...request, options: { ...request.options, reasoningEffort: 'high' } }, baseline);
   }
-  assert.deepEqual(log().map(r => r.reasoningEffort), ['high', 'low', 'high', 'high']);
+  assert.deepEqual(log().map(r => r.reasoningEffort), ['high', 'low', 'high', 'off', 'high']);
 });
 
 test('parallel responses settled backwards retain their own launch numbers, text, usage and files', async t => {

@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { HANDOFF_STRATEGIES, runReleaseAcceptance } from '../export/handoff.mjs';
+import { inspectRelease, recordReleaseCheck, resealReleaseManifest } from '../export/release-record.mjs';
 import { getNextDispatchableTasks } from '../orchestration/workflow-compiler.mjs';
 import { resolveDeepSeekHarnessRuntime, runDeepSeekHarnessTask } from './deepseek-harness-runner.mjs';
 
@@ -53,6 +54,60 @@ function writeReceipt(releaseDir, receipt) {
     const file = join(resolve(releaseDir), 'handoff', 'harness-receipt.json');
     writeFileSync(file, JSON.stringify(receipt, null, 2) + '\n');
   } catch { /* non-fatal if handoff dir absent */ }
+}
+
+function mergeUsage(target, sample) {
+  if (!sample || typeof sample !== 'object' || Array.isArray(sample)) return target;
+  for (const [k, v] of Object.entries(sample)) {
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+      target[k] = (target[k] ?? 0) + v;
+    }
+  }
+  return target;
+}
+
+function finalizeUsage(raw) {
+  if (!raw || !Object.keys(raw).length) return null;
+  const out = { ...raw };
+  if (out.totalTokens === undefined && (out.inputTokens !== undefined || out.outputTokens !== undefined || out.cacheReadTokens !== undefined || out.cacheWriteTokens !== undefined)) {
+    out.totalTokens = (out.inputTokens ?? 0) + (out.outputTokens ?? 0) + (out.cacheReadTokens ?? 0) + (out.cacheWriteTokens ?? 0);
+  }
+  if (out.total_tokens === undefined && out.totalTokens === undefined && (out.input_tokens !== undefined || out.output_tokens !== undefined || out.cache_read_input_tokens !== undefined || out.cache_creation_input_tokens !== undefined)) {
+    out.total_tokens = (out.input_tokens ?? 0) + (out.output_tokens ?? 0) + (out.cache_read_input_tokens ?? 0) + (out.cache_creation_input_tokens ?? 0);
+  }
+  if (out.total_tokens === undefined && out.totalTokens === undefined && (out.prompt_tokens !== undefined || out.completion_tokens !== undefined)) {
+    out.total_tokens = (out.prompt_tokens ?? 0) + (out.completion_tokens ?? 0);
+  }
+  return out;
+}
+
+function resealVerifiedRelease(releaseDir, acceptance) {
+  if (!acceptance?.passed) return null;
+  try {
+    const status = inspectRelease(releaseDir);
+    if (status.integrity !== 'changed') return null;
+    const sealed = resealReleaseManifest(releaseDir);
+    const report = acceptance.report;
+    if (sealed?.manifest && report && typeof report === 'object') {
+      const qr = report.qualityContracts;
+      const checkRecord = {
+        ...report,
+        writeWithoutReadback: Array.isArray(report.writeWithoutReadback)
+          ? report.writeWithoutReadback.length
+          : (report.writeWithoutReadback ?? 0),
+        ...(qr ? { qualityTotal: qr.total, qualityMeasured: qr.measured, qualityFailed: qr.failedCount } : {}),
+        passed: true,
+      };
+      recordReleaseCheck(releaseDir, sealed.manifest, 'acceptance', checkRecord);
+    }
+    return {
+      manifestResealed: Boolean(sealed?.resealed),
+      releaseHash: sealed?.releaseHash ?? null,
+      previousReleaseHash: sealed?.previousReleaseHash ?? null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -251,6 +306,12 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
         const satisfiedGates = new Set();
         const taskExecutions = [];
         const allTraces = [];
+        const aggregatedUsage = {};
+        const waveByTask = new Map();
+        for (const [idx, waveIds] of (compiledWorkflow.graph?.waves || []).entries()) {
+          for (const tid of waveIds) waveByTask.set(tid, idx + 1);
+        }
+        let lastModel = null;
         let acceptance = null;
         let failedTask = null;
 
@@ -272,10 +333,12 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
 
           for (const binding of ready) {
             const nodeStart = Date.now();
+            const waveNum = waveByTask.get(binding.task.id) ?? null;
             const requestPayload = {
               taskId: binding.task.id,
               component: binding.task.component,
               stage: binding.task.stage,
+              wave: waveNum,
               title: binding.task.title,
               owner: binding.routed?.owner ?? null,
               skillPath: binding.routed?.skillPath ? `handoff/skills/${basename(binding.routed.skillPath)}` : null,
@@ -315,19 +378,31 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
                   options.onEvent?.(allTraces.at(-1));
                 },
               });
-              execOut = { status: 'completed', summary: (run?.finalResponse || '').slice(0, 400), usage: run?.usage ?? null };
+              execOut = {
+                status: 'completed',
+                summary: (run?.finalResponse || '').slice(0, 400),
+                usage: run?.usage ?? null,
+                model: run?.model ?? null,
+              };
             }
 
-            const okNode = execOut?.status !== 'failed';
+            const okNode = execOut?.ok !== false && execOut?.status !== 'failed';
+            const nodeUsage = finalizeUsage(mergeUsage({}, execOut?.usage));
+            if (nodeUsage) mergeUsage(aggregatedUsage, execOut.usage);
+            if (execOut?.model) lastModel = execOut.model;
             taskExecutions.push({
               taskId: binding.task.id,
               component: binding.task.component,
               stage: binding.task.stage,
+              wave: waveNum,
+              ok: okNode,
+              skill: requestPayload.owner,
               skillId: requestPayload.owner,
               skillPath: requestPayload.skillPath,
               status: okNode ? 'completed' : 'failed',
               durationMs: Date.now() - nodeStart,
               summary: execOut?.summary || '',
+              ...(nodeUsage ? { usage: nodeUsage } : {}),
               ...(execOut?.artifacts && { artifacts: execOut.artifacts }),
             });
             if (!okNode) {
@@ -342,16 +417,20 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
           acceptance = await runReleaseAcceptance(releaseDir, { timeoutMs: 90_000 });
         }
         const passed = !failedTask && Boolean(acceptance?.passed) && accepted.size === compiledWorkflow.bindings.length;
+        const sealInfo = passed ? resealVerifiedRelease(releaseDir, acceptance) : null;
         const receipt = {
           harnessId: id,
           track: 'B',
           executionMode: 'workflow-dag',
           strategy,
+          model: lastModel || runtimeInfo.model,
           workflowSummary: compiledWorkflow.summary,
           taskExecutions,
+          usage: finalizeUsage(aggregatedUsage),
           durationMs: Date.now() - startedAt,
           completedAt: new Date().toISOString(),
           passed,
+          ...(sealInfo ? sealInfo : {}),
           traceCount: allTraces.length,
           trace: allTraces.slice(-60),
           acceptance,
@@ -366,6 +445,7 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
       let lastRun = null;
       let acceptance = null;
       const allTraces = [];
+      const singleUsage = {};
       const startedAt = Date.now();
 
       while (attempt <= maxRepairs) {
@@ -395,6 +475,7 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
             options.onEvent?.(ev);
           },
         });
+        mergeUsage(singleUsage, lastRun?.usage);
 
         options.onEvent?.({
           seq: allTraces.length + 1,
@@ -407,6 +488,8 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
         attempt++;
       }
 
+      const passed = Boolean(acceptance?.passed);
+      const sealInfo = passed ? resealVerifiedRelease(releaseDir, acceptance) : null;
       const receipt = {
         harnessId: id,
         track: 'B',
@@ -418,8 +501,9 @@ function createDeepSeekHarnessAdapter({ detected = false, env = process.env } = 
         repairs: attempt,
         durationMs: Date.now() - startedAt,
         completedAt: new Date().toISOString(),
-        passed: Boolean(acceptance?.passed),
-        usage: lastRun?.usage || null,
+        passed,
+        ...(sealInfo ? sealInfo : {}),
+        usage: finalizeUsage(singleUsage),
         finalResponse: (lastRun?.finalResponse || '').slice(0, 2000),
         traceCount: allTraces.length,
         trace: allTraces.slice(-40),

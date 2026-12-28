@@ -1623,7 +1623,7 @@ export async function runSixActShowcase({ outputDir, keepRunning = false, port =
     // Also export V5 release into Studio's own exports/ directory and copy its verified acceptance check
     // so Studio's 交付 tab displays the matching verified V5 package directly!
     const currentV5 = trial.view().kernel.working;
-    const studioV5Receipt = trial.action({
+    const studioV5Receipt = await trial.action({
       method: 'export',
       session: trial.view().kernel.session,
       confirmed: true,

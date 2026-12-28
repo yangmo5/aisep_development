@@ -91,7 +91,11 @@ export async function start({ port=4390, file=filename, scenarioId, expectation 
   }
   const server = createServer((req,res)=>route(req,res).catch(()=>fail(res,500,'INTERNAL_ERROR')));
   async function close() {
-    if (server.listening) await new Promise(resolve=>server.close(resolve));
+    if (server.listening) {
+      const closed = new Promise(resolve=>server.close(resolve));
+      server.closeIdleConnections?.();
+      await closed;
+    }
     sessions.clear();
     await kernel.close();
   }

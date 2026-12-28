@@ -102,8 +102,9 @@ test('Studio enables collaboration without model injection and preserves actual 
       assert.equal(active.status,'running');
       assert.equal(active.mode,'live');
       assert.equal(active.finishedAt,undefined);
+      // Flash first-pass effort policy uses 'low' on initial call (escalating to 'high' on retry)
       assert.deepEqual(active.nodes.map(node => [node.executor,node.status,node.model,node.effort,node.tokens,node.ms]),
-        [['model','running','deepseek-flash','high',undefined,undefined]]);
+        [['model','running','deepseek-flash','low',undefined,undefined]]);
       assert.equal((await request(`${conversation(project.id)}?progress=first`)).value.running,true);
     } finally { release.resolve(); }
     const accepted = await inFlight;
@@ -119,7 +120,7 @@ test('Studio enables collaboration without model injection and preserves actual 
     const [bill] = usage(projectDir);
     assert.deepEqual([first.nodes[0].tokens,first.nodes[0].ms,first.nodes[0].model,first.nodes[0].effort],
       [bill.tokens,bill.ms,bill.model,bill.reasoningEffort]);
-    assert.deepEqual(observed[0],{ model:'deepseek-flash',effort:'high' });
+    assert.deepEqual(observed[0],{ model:'deepseek-flash',effort:'low' });
 
     const journal = join(root,'conversation.json'), beforeFailure = readFileSync(journal,'utf8');
     const rejected = await submit('retry');
@@ -260,8 +261,9 @@ test('A and B attach per-call effort and time to actual model children, without 
     assert.deepEqual(install.dependsOn,[verify.id,render.id]);
     const models = run.nodes.filter(node => node.executor === 'model');
     assert.deepEqual(models.map(node => node.parentId),[undefined,verify.id,render.id]);
-    assert.deepEqual(models.map(node => node.effort),['high','high','low']);
-    assert.deepEqual(modelClient.sent.map(call => call.effort),['high','high','low']);
+    // Flash first-pass defaults initial contract authoring to 'low'; explicit verify='high' and render='low' stay intact
+    assert.deepEqual(models.map(node => node.effort),['low','high','low']);
+    assert.deepEqual(modelClient.sent.map(call => call.effort),['low','high','low']);
     assert.deepEqual(models.map(node => [node.ms,node.tokens]),usage(projectDir).map(call => [call.ms,call.tokens]));
     assert.ok(run.nodes.filter(node => node.executor !== 'model').every(node => node.tokens === undefined));
     const inspection = run.nodes.find(node => node.stage === 'inspectView');

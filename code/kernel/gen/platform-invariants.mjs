@@ -33,7 +33,7 @@ export const PLATFORM_INVARIANTS = Object.freeze({
   guardVsTypeRef: Object.freeze({
     id: 'guardVsTypeRef',
     agents: Object.freeze(['contract', 'expectation']),
-    rule: '唯一性约束同时写入命令 guard（["not",["exists",...]]）与全表 invariants，优先由 GUARD 拦截；普通 integer 外键传入合法正整数但关联记录不存在时由 GUARD 拦截而非 TYPE。',
+    rule: '唯一性约束同时写入命令 guard（["not",["exists",...]]）与全局不变量，优先由 GUARD 拦截；普通 integer 外键传入合法正整数但关联记录不存在时由 GUARD 拦截而非 TYPE。',
   }),
   inputBoundsVsGuard: Object.freeze({
     id: 'inputBoundsVsGuard',

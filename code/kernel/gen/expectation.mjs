@@ -1217,7 +1217,7 @@ export async function verifyExpectations({ ask, dir, candidate, sources, previou
       break;
     }
     const unchangedContract = Boolean(fixed.defended) || (isDeepStrictEqual(fixed.contract, candidate.contract) && isDeepStrictEqual(fixed.extern ?? {}, candidate.extern ?? {}));
-    if (unchangedContract && !comparison.verifierSelfAudit) {
+    if (unchangedContract && (fixed.defended || orchestration) && !comparison.verifierSelfAudit) {
       const audit = await runBlindVerifierAudit({ ask, dir, input, plan, disagreements });
       if (audit) {
         const rechecked = observe(candidate, audit.plan, dir, `audit-r${round}`);

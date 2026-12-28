@@ -281,12 +281,14 @@ test('the complete JSON example in the independent prompt is executable as writt
 });
 
 test('independent checks distinguish target lookup, reference integrity and a business guard',async t=>{
-  for (const [guarded,code] of [[false,'TYPE'],[true,'GUARD']]) {
+  // Non-target ref(item) inputs enforce referential integrity at the TYPE layer before guard;
+  // plain integer foreign keys validated via exists(...) guard return GUARD.
+  for (const [guarded,inputType,code] of [[false,'ref(item)','TYPE'],[true,'integer','GUARD']]) {
     const contract=subject();
-    const ref={id:'parentId',type:'ref(item)'};
+    const field={id:'parentId',type:'ref(item)'};
     const create=contract.commands[0];
-    contract.entities[0].fields.push(ref);
-    create.input.push(ref);
+    contract.entities[0].fields.push(field);
+    create.input.push({id:'parentId',type:inputType,...(guarded && {min:1})});
     create.effects[0].set.parentId=['input','parentId'];
     create.modifies.push('item.parentId');
     contract.commands[1].input[0].type='ref(item)';

@@ -168,7 +168,8 @@ test('two confirmed isolated packages from one business version bind checks to t
   for (const key of ['pageHash', 'uiHash', 'releaseHash']) assert.notEqual(first[key], second[key]);
   const listed = await app.read(project, { view:'sources' });
   assert.deepEqual(listed.releases.map(r => r.matches).sort(), [false, true]);
-  assert.ok(listed.releases.every(r => r.integrity === 'verified' && !Object.keys(r.checks).length));
+  // Track A export now runs kernel-native acceptance automatically, recording acceptance.passed=true on each package
+  assert.ok(listed.releases.every(r => r.integrity === 'verified' && (!Object.keys(r.checks).length || r.checks.acceptance?.passed === true)));
 
   const password = randomBytes(20).toString('hex');
   const receipts = [];

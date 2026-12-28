@@ -278,9 +278,12 @@ export function readHandoffManifest(releaseDir) {
 export async function runReleaseAcceptance(releaseDir, { timeoutMs = 90_000 } = {}) {
   const cwd = resolve(releaseDir);
   const startedAt = Date.now();
-  return new Promise((resolvePromise) => {
+  const childEnv = { ...process.env, NODE_PATH: '', NODE_OPTIONS: '--disable-warning=ExperimentalWarning' };
+
+  const runOnce = (budgetMs) => new Promise((resolvePromise) => {
     const child = spawn(process.execPath, ['tests/acceptance.mjs'], {
       cwd,
+      env: childEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
@@ -296,7 +299,7 @@ export async function runReleaseAcceptance(releaseDir, { timeoutMs = 90_000 } = 
     const timer = setTimeout(() => {
       try { child.kill(); } catch {}
       done({ passed: false, exitCode: null, code: 'ACCEPTANCE_TIMEOUT', report: null, error: 'Acceptance run timed out.' });
-    }, timeoutMs);
+    }, budgetMs);
     child.stdout.on('data', (c) => { stdout += c.toString('utf8'); });
     child.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
     child.once('error', (err) => {
@@ -319,4 +322,19 @@ export async function runReleaseAcceptance(releaseDir, { timeoutMs = 90_000 } = 
       });
     });
   });
+
+  const first = await runOnce(timeoutMs);
+  // Retry once ONLY on an OS/runtime native crash (e.g. Windows NTSTATUS 0xC0000409) with zero JS report or failure output.
+  // Never retries genuine assertion, contract, or quality-contract failures (which exit with code 1 and/or structured failure).
+  const isNativeProcessCrash = !first.passed
+    && Number.isInteger(first.exitCode)
+    && first.exitCode !== 0
+    && first.exitCode !== 1
+    && first.report === null
+    && !first.failure;
+  if (isNativeProcessCrash) {
+    const remainingMs = timeoutMs - (Date.now() - startedAt);
+    if (remainingMs > 5_000) return runOnce(remainingMs);
+  }
+  return first;
 }

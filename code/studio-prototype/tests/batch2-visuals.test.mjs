@@ -325,7 +325,8 @@ test('User Mode removes manual mode chips, shows optional strategy hint, and Pla
   const devHtml = renderToStaticMarkup(React.createElement(KernelConversation, { ...baseProps, developer: true }))
   assert.match(devHtml, /阶段记录/)
 
-  const idleWithStrategy = renderToStaticMarkup(React.createElement(KernelConversation, {
+  // In User Mode, AI defaults fold into the collapsed understanding-pill capsule and internal strategy hints stay out of user chat.
+  const idleUser = renderToStaticMarkup(React.createElement(KernelConversation, {
     ...baseProps,
     p: { id: 'p1', drafts: {} },
     model: {
@@ -343,8 +344,29 @@ test('User Mode removes manual mode chips, shows optional strategy hint, and Pla
     settings: { showStrategyHintInChat: true },
     developer: false,
   }))
-  assert.match(idleWithStrategy, /AI 默认.*禁止空标题.*关闭/s)
-  assert.match(idleWithStrategy, /chat-strategy-hint.*动态编排.*自动启用 Boost.*涉及多角色规则/s)
+  assert.match(idleUser, /understanding-pill-current.*查看理解/s)
+  assert.doesNotMatch(idleUser, /chat-strategy-hint/)
+
+  // In Developer Mode with showStrategyHintInChat enabled, strategy hint renders cleanly; when disabled it is omitted.
+  const idleDevWithStrategy = renderToStaticMarkup(React.createElement(KernelConversation, {
+    ...baseProps,
+    p: { id: 'p1', drafts: {} },
+    model: {
+      ...baseProps.model,
+      turns: [{
+        requestId: 't1',
+        status: 'note',
+        text: '修改一下规则',
+        result: {
+          message: '已完成。',
+          strategyDecision: { shape: 'dynamic-dag', activeStrategies: ['boost'], reasons: ['涉及多角色规则'] },
+        },
+      }],
+    },
+    settings: { showStrategyHintInChat: true },
+    developer: true,
+  }))
+  assert.match(idleDevWithStrategy, /chat-strategy-hint.*动态编排.*自动启用 Boost.*涉及多角色规则/s)
 
   const idleClean = renderToStaticMarkup(React.createElement(KernelConversation, {
     ...baseProps,
@@ -362,7 +384,7 @@ test('User Mode removes manual mode chips, shows optional strategy hint, and Pla
       }],
     },
     settings: { showStrategyHintInChat: false },
-    developer: false,
+    developer: true,
   }))
   assert.doesNotMatch(idleClean, /chat-strategy-hint/)
 

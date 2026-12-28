@@ -554,7 +554,7 @@ test('the creator of a renamed calculated entry comes from its entity and row, n
 // Source: the archived frame case's raw/03.txt, raw/04.txt and raw/06.txt.
 // Keep only its business semantics, inputs, expected results and shared calculation.
 test('the synthesized frame contract keeps its original creator filter', async t => {
-  const fixture = new URL('./fixtures/expectation-frame', import.meta.url);
+  const fixture = new URL('./fixtures/expectation-frame/', import.meta.url);
   const load = relative => JSON.parse(readFileSync(new URL(relative, fixture), 'utf8'));
   const candidate = load('contract.json');
   const revised = structuredClone(candidate);

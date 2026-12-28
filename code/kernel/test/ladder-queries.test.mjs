@@ -8,7 +8,7 @@ import { levels } from './ladder-simulation.mjs';
 import { tempFile } from './database.mjs';
 
 // Replay the actual split visibility contract in a fresh database, never the evidence database.
-const archive = new URL('../../../proposal/evidence/2026-12-21-U1/live/run-2/L2', import.meta.url);
+const archive = new URL('../../../proposal/evidence/2026-12-21-U1/live/run-2/L2/', import.meta.url);
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const { query: main, ...original } = read(new URL('bindings.json', archive));
 const queue = { id: 'pendingForReview', field: 'content' };

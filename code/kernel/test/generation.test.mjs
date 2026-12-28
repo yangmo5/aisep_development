@@ -71,7 +71,7 @@ test('each complete prompt example runs unmodified, with no embedded domain temp
   const lines = contractPrompt.split('\n');
   const kinds = new Set();
   for (const [i, line] of lines.entries()) {
-    if (line.startsWith('Schema ') || (!/\{\s*"/u.test(line) && !line.startsWith('示例输出 '))) continue;
+    if (line.startsWith('Schema ') || (!/^\s*\{\s*"/u.test(line) && !line.startsWith('示例输出 '))) continue;
     assert.match(line, /^示例输出 /, 'pair each complete JSON example with its own input');
     assert.match(lines[i - 1], /^示例原话 /);
     const input = lines[i - 1].slice('示例原话 '.length);
@@ -409,10 +409,11 @@ test('truncation takes priority over parsing, preserves exact prefixes and uses 
     await (stage === 'ui' ? generateUi(opts) : generateCandidate(opts));
     assert.equal(opts.calls.length, 2);
     const { previousOutput, failure } = opts.calls[1];
-    assert.equal(previousOutput, prefix);
+    // Epoch 2 omits truncated previousOutput from the retry request to prevent re-truncation, while archiving exact prefix on disk.
+    assert.equal(previousOutput, undefined);
     assert.equal(failure.code, 'OUTPUT_TRUNCATED');
     assert.match(failure.reason, /大幅精简/u);
-    assert.deepEqual(JSON.parse(readFileSync(join(opts.dir, `${stage}-failure-1.json`))), { previousOutput, failure });
+    assert.deepEqual(JSON.parse(readFileSync(join(opts.dir, `${stage}-failure-1.json`))), { previousOutput: prefix, failure });
   }
   const twice = clipped(t, '<html>\n', '<html><head>', 'length');
   await assert.rejects(generateUi(twice), e => e.code === 'UI_INVALID' && e.attempts === 2 && e.failure.code === 'OUTPUT_TRUNCATED');

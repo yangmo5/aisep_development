@@ -259,6 +259,7 @@ function buildTurnThinking({ generated, turn, trialWork, startedAtMs }) {
 
 export function createKernelTrial(projectDir, { modelClient, inspect, authoring = 'rdl',
   designReview = modelClient === undefined, orchestration = modelClient === undefined,
+  nativePresentation = modelClient === undefined,
   modelId = 'deepseek-flash', harnessId = 'deepseek-harness', harnessRegistry = null, env = process.env, contextWindow = 256_000, dataRoot = null } = {}) {
   const root = join(projectDir, 'kernel'), file = join(root, 'working.sqlite'), journal = join(root, 'conversation.json');
   const scopedReviewContext = (text, notes = {}) => {
@@ -775,14 +776,15 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
             strategy: requestedStrategy,
             customPrompt,
           });
-          const wfSummary = handoff?.compiledWorkflow?.summary;
+          const compiledWf = handoff?.workflow ?? handoff?.compiledWorkflow;
+          const wfSummary = compiledWf?.summary;
           const recordWorkflowGraph = requestedHarness !== 'kernel-native' || requestedExecutionMode === 'workflow-dag';
           let planNodeId;
           if (run?.api && wfSummary) {
             if (recordWorkflowGraph) {
               planNodeId = run.api.start({
                 stage: 'module-b-plan',
-                label: `Module B/C · ${handoff.compiledWorkflow.processPlan?.methodology?.labelZh || wfSummary.complexityTier} (${wfSummary.taskCount} 任务 · ${wfSummary.waveCount} 波)`,
+                label: `Module B/C · ${compiledWf.processPlan?.methodology?.labelZh || wfSummary.complexityTier} (${wfSummary.taskCount} 任务 · ${wfSummary.waveCount} 波)`,
                 executor: 'kernel',
                 artifact: 'compiled-workflow.json',
               });
@@ -793,7 +795,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
               kind: 'workflow-wave',
               status: 'completed',
               ...(planNodeId ? { nodeId: planNodeId } : {}),
-              summary: `Module B 选型 ${handoff.compiledWorkflow.processPlan?.methodology?.labelZh || '标准'}，Module C 编译 ${wfSummary.taskCount} 任务 / ${wfSummary.waveCount} 波次（Γ ${wfSummary.coveredObjects}/${wfSummary.totalObjects}）`,
+              summary: `Module B 选型 ${compiledWf.processPlan?.methodology?.labelZh || '标准'}，Module C 编译 ${wfSummary.taskCount} 任务 / ${wfSummary.waveCount} 波次（Γ ${wfSummary.coveredObjects}/${wfSummary.totalObjects}）`,
               reusedArtifacts: ['compiled-workflow.json', 'quality-contracts.json'],
             });
           }
@@ -811,31 +813,36 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
           if (run?.api) {
             const taskExecs = Array.isArray(harnessResult?.taskExecutions) ? harnessResult.taskExecutions : [];
             const recordedByTask = new Map();
-            const bindings = handoff?.compiledWorkflow?.bindings || [];
+            const bindings = compiledWf?.bindings || [];
+            const waves = compiledWf?.graph?.waves || [];
             if (taskExecs.length > 0) {
               for (const exec of taskExecs) {
                 const binding = bindings.find((b) => b.task.id === exec.taskId);
+                const taskOk = exec.ok ?? (exec.status === 'completed');
+                const skillLabel = exec.skill || exec.skillId || binding?.routed?.owner || 'kernel';
+                const waveIdx = waves.findIndex((w) => Array.isArray(w) && w.includes(exec.taskId));
+                const waveNum = exec.wave ?? (waveIdx >= 0 ? waveIdx + 1 : '-');
                 const depNodeIds = (binding?.task?.dependsOn || [])
                   .map((dep) => recordedByTask.get(dep))
                   .filter(Boolean);
                 const tNode = run.api.start({
                   stage: 'module-c-task',
-                  label: `${exec.taskId} · ${binding?.task?.titleZh || exec.skill || 'Task'}`,
+                  label: `${exec.taskId} · ${binding?.task?.titleZh || skillLabel || 'Task'}`,
                   executor: 'tool',
                   dependsOn: depNodeIds.length ? depNodeIds : (planNodeId ? [planNodeId] : []),
                 });
                 run.api.end(tNode, {
-                  status: exec.ok ? 'completed' : 'failed',
+                  status: taskOk ? 'completed' : 'failed',
                   ms: Number.isFinite(exec.durationMs) ? Math.round(exec.durationMs) : undefined,
                 });
                 recordedByTask.set(exec.taskId, tNode);
                 run.api.ledger({
                   agent: 'coding-harness',
                   kind: 'workflow-wave',
-                  status: exec.ok ? 'completed' : 'failed',
+                  status: taskOk ? 'completed' : 'failed',
                   nodeId: tNode,
                   durationMs: Number.isFinite(exec.durationMs) ? Math.round(exec.durationMs) : undefined,
-                  summary: `Wave ${exec.wave ?? '-'} · ${exec.taskId} (${exec.skill || 'kernel'})`,
+                  summary: `Wave ${waveNum} · ${exec.taskId} (${skillLabel})`,
                 });
               }
             }
@@ -1313,7 +1320,7 @@ export function createKernelTrial(projectDir, { modelClient, inspect, authoring 
       const selectedTarget = body.selectedTarget && typeof body.selectedTarget === 'object' && typeof body.selectedTarget.target === 'string'
         ? body.selectedTarget
         : null;
-      const useNativePresentation = Boolean(!previous || previous.presentation || selectedTarget);
+      const useNativePresentation = Boolean(previous?.presentation || selectedTarget || (nativePresentation && !previous));
       const attachmentBlocks = loadedAttachments.documentBlocks.length ? loadedAttachments.documentBlocks : undefined;
       const generated = cached || await generateTurn({ ask, text, ...(attachmentBlocks && { attachmentsContext: attachmentBlocks }), reviewReady, reviewContext: scopedReviewContext,
         enablePlanGate: policy.routing.enablePlanGate !== false,

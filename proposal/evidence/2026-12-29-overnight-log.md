@@ -86,3 +86,16 @@
   - 当前仅用时 2.5 小时（远充裕于 8 小时预算），Epoch 5 除完成原定全量封板、构建、真 Chromium 双分辨率回归与晨间战报外，**额外顺手根治高杠杆轨道 B 缺陷 `TB-1 / TB-2 / TB-3 / TB-4 / TB-8` 并清理全部历史陈旧单测断言（含 `TB-9` 与 `gen-modes.test.mjs`），推动整个 `code/` 全量 `npm test` 达到 100% 绿灯（0 失败）！**
 
 ---
+
+## Epoch 5 完成记录（03:23 – 04:03，耗时 40 分钟，4/4 终审门禁全绿封板）
+- **目标**：修复轨道 B 高杠杆缺陷 `TB-1/2/3/4/8`、推动全量 `code/` `npm test` 清零至 0 失败、通过前端生产构建与真 Chromium 1440×900 / 1280×800 双分辨率终审回归、输出 3 分钟晨间战报并保持 Studio `:4318` 在线。
+- **关键改动**：
+  - **轨道 B 5 项高杠杆修复**：`TB-1`（[kernel-trial.mjs](file:///e:/AISEP_New/code/server/core/kernel-trial.mjs) 兼容读取 `handoff.workflow` 并正确映射波次/技能/状态）、`TB-2`（[harness-adapter.mjs](file:///e:/AISEP_New/code/kernel/adapters/harness-adapter.mjs) 完整聚合各波次 token `usage` 落盘 `harness-receipt.json`）、`TB-3`（[release-record.mjs](file:///e:/AISEP_New/code/kernel/export/release-record.mjs) 新增 `resealReleaseManifest` 在验证通过后原子重封 `release-manifest.json` 保持 `verified`，失败严禁重封）、`TB-4`（[workflow-compiler.mjs](file:///e:/AISEP_New/code/kernel/orchestration/workflow-compiler.mjs) 修复 `routed?.owner` 技能归属）、`TB-8`（[catalogs.mjs](file:///e:/AISEP_New/code/kernel/orchestration/catalogs.mjs) 修复 `TASK-ARCH-002` 引用拼写），并新增 [overnight-epoch5.test.mjs](file:///e:/AISEP_New/code/kernel/test/overnight-epoch5.test.mjs)（4/4 PASS）。
+  - **7 处真实代码缺陷修复 & 并发退库根治**：中途 `release-verifier` 在全量 `npm test` 并发下拦截 `overnight-epoch5.test.mjs` 偶发 `845ms` 原生崩溃（Windows/Node 24 `0xC0000409`），最终由 [worker.mjs](file:///e:/AISEP_New/code/kernel/export/worker.mjs) 改为先顺序排空关闭只读 `readers` 再关闭 `writer` SQLite WAL + [handoff.mjs](file:///e:/AISEP_New/code/kernel/export/handoff.mjs) 隔离环境并仅对无报告原生崩溃单次兜底重试彻底根治；同步修复 `server/index.mjs` 只读请求防建空目录与幂等重放、`acceptance.mjs` P95 排除 `/api/login` scrypt 耗时、`quality.mjs` 派生基线阈值、`expectation.mjs` 非协调直调边界与 `126c1603` 误删 URL 尾斜杠，并精准更新全部陈旧单测断言（保留所有安全底线守卫）。
+- **4 项终审门禁实测结果**（证据：[epoch5-release-gate.json](file:///C:/Users/MoreYoung/.gemini/antigravity/brain/9eee1095-24a0-4294-8329-9ac6fa92b64b/scratch/epoch5-release-gate.json)）：
+  - **门禁 1 — 全量 `npm test`（`code/`）**：**EXIT=0，`1231/1231 PASS`（0 FAIL, 0 SKIP，`77.79s`）**——Kernel/Server `1133/1133` + 前端构建 `4.19s` + Studio 单测 `98/98`；`domain-guard.test.mjs` `6/6 PASS`；`pipeline.mjs` `830` 行（`< 900`）。
+  - **门禁 2 — 前端生产构建**：`studio-prototype` `npm run build` **0 错误**（`4655` 模块，`4.28s`）。
+  - **门禁 3 — 真 Chromium 双分辨率回归（1440×900 & 1280×800，隔离 `:4339` 副本 `p_20261228_796a40`）**：**ALL PASS**（0 console/pageerror/4xx5xx、顶栏 `已导出 V2` 0px 溢出、E2 `#0f766e` 穿透 `h1`、2-hop 外键可读、全 16 视图徽章 0 折行、`sales-1` 只读视图 0 越权新建按钮、蓝图展开/折叠均 0 碰撞 0 裁切、泳道 0 裸英文规则 ID）。
+  - **门禁 4 — 晨间战报与在线交付**：[2026-12-29-overnight-report.md](file:///e:/AISEP_New/proposal/evidence/2026-12-29-overnight-report.md)（0 断链、0 密钥泄露），Studio `http://127.0.0.1:4318/` 以最终封板提交重启并确认 `HTTP 200` 在线。
+
+---

@@ -42,7 +42,46 @@
     banner: null,         // { tone, text }
     busy: false,
   };
+  let toastTimer = null;
   let activeAutoRowActionsByEntity = new Map();
+  let activeHoistedCreateNodes = [];
+
+  function setBanner(next) {
+    if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+    ui.banner = next;
+    if (next && next.tone === 'ok') {
+      toastTimer = setTimeout(() => {
+        if (ui.banner === next) { ui.banner = null; render(); }
+      }, 4200);
+    }
+  }
+
+  function humanizeId(id) {
+    return String(id || '')
+      .replace(/([a-z0-9])([A-Z])/gu, '$1 $2')
+      .replace(/[_-]+/gu, ' ')
+      .replace(/^\w/u, (c) => c.toUpperCase())
+      .trim();
+  }
+
+  const presentationCommandLabels = (() => {
+    const map = new Map();
+    function scan(n) {
+      if (!n || typeof n !== 'object') return;
+      if (n.type === 'button' && n.command && n.label && n.label !== n.command) map.set(n.command, n.label);
+      if (n.type === 'form' && n.command && n.submitLabel && n.submitLabel !== n.command) map.set(n.command, n.submitLabel);
+      if ((n.type === 'modal' || n.type === 'drawer') && n.content?.command && (n.triggerLabel || n.title)) {
+        map.set(n.content.command, n.triggerLabel || n.title);
+      }
+      for (const k of ['children', 'headerActions', 'rowActions']) if (Array.isArray(n[k])) n[k].forEach(scan);
+      if (n.content) scan(n.content);
+      if (n.item) scan(n.item);
+      if (Array.isArray(n.items)) n.items.forEach((t) => scan(t?.content));
+      if (Array.isArray(n.steps)) n.steps.forEach((s) => scan(s?.content));
+    }
+    for (const v of presentation?.views || []) scan(v?.root);
+    return map;
+  })();
 
   function labelFor(group, id, fallback = id) {
     const v = labels?.[group]?.[id];
@@ -50,6 +89,12 @@
     if (v && typeof v === 'object') {
       const pick = isEn ? (v.en || v.zh || v.label) : (v.zh || v.en || v.label);
       if (typeof pick === 'string' && pick.trim()) return pick.trim();
+    }
+    if (group === 'commands' && presentationCommandLabels.has(id)) {
+      return presentationCommandLabels.get(id);
+    }
+    if (group === 'commands' && fallback === id && /^[a-z][a-zA-Z0-9_]+$/u.test(String(id || ''))) {
+      return humanizeId(id);
     }
     return fallback;
   }
@@ -347,14 +392,14 @@
       if (closeOverlay) ui.overlay = null;
       await refreshAll();
       const cmdLabel = labelFor('commands', cmdId, cmdId);
-      ui.banner = {
+      setBanner({
         tone: 'ok',
         text: isEn
           ? `${cmdLabel} submitted${res?.id ? ` (#${res.id})` : ''}.`
-          : `已提交「${cmdLabel}」${res?.id ? `（#${res.id}）` : ''}，已按当前权限刷新结果。`,
-      };
+          : `已提交「${cmdLabel}」${res?.id ? `（#${res.id}）` : ''}，结果已同步。`,
+      });
     } catch (err) {
-      ui.banner = { tone: 'danger', text: formatError(err) };
+      setBanner({ tone: 'danger', text: formatError(err) });
       try { await refreshAll(); } catch {}
     } finally {
       ui.busy = false;
@@ -774,9 +819,8 @@
       const children = (node.children || []).map((c) => renderNode(c, row, entityCtx)).filter(Boolean);
       if (!children.length) return null;
       if (node.dir === 'h' && children.length >= 2 && children.every((c) => c.classList?.contains('dsl-metric'))) {
-        const cols = Math.min(4, children.length);
         return applyOverrides(
-          el('div', { class: `dsl-grid${node.gap ? ` gap-${node.gap}` : ''}`, style: { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } }, children),
+          el('div', { class: `dsl-grid dsl-metric-grid${node.gap ? ` gap-${node.gap}` : ''}` }, children),
           node.id,
           `Metrics · ${node.id}`,
         );
@@ -792,6 +836,9 @@
       if (allMetrics && children.length === 1) {
         children[0].classList.add('dsl-metric-standalone');
         return applyOverrides(el('div', { class: 'dsl-metric-row' }, children), node.id, `Grid · ${node.id}`);
+      }
+      if (allMetrics && children.length >= 2 && !Array.isArray(node.ratios)) {
+        return applyOverrides(el('div', { class: `dsl-grid dsl-metric-grid${node.gap ? ` gap-${node.gap}` : ''}` }, children), node.id, `Grid · ${node.id}`);
       }
       const effectiveCols = Math.min(Math.max(1, node.cols || children.length), children.length, 6);
       const cols = Array.isArray(node.ratios) && node.ratios.length === children.length
@@ -1084,7 +1131,37 @@
           : (isEn ? `${allRows.length} record(s)` : `共 ${allRows.length} 条`)),
       ]) : null;
 
-      if (!allRows.length) return applyOverrides(el('div', { class: 'dsl-empty' }, node.emptyText || (isEn ? 'No data yet' : '暂无数据')), node.id, `Table · ${node.query}`);
+      if (!allRows.length) {
+        const createNode = activeHoistedCreateNodes.find((m) => {
+          const cId = m?.content?.command;
+          if (!cId) return false;
+          const cap = findCapCommand(cId);
+          if (!cap || cap.availability === 'unavailable' || cap.available === false) return false;
+          const cDef = findContractCommand(cId);
+          return !qDef?.entity || cDef?.effects?.some((e) => e.entity === qDef.entity);
+        }) || activeHoistedCreateNodes.find((m) => {
+          const cId = m?.content?.command;
+          if (!cId) return false;
+          const cap = findCapCommand(cId);
+          return Boolean(cap && cap.availability !== 'unavailable' && cap.available !== false);
+        });
+        const ctaBtn = createNode ? el('button', {
+          type: 'button',
+          class: 'dsl-btn v-primary',
+          onClick: () => {
+            ui.overlay = { kind: createNode.type, title: createNode.title || createNode.triggerLabel, node: createNode.content, row: null, entityCtx: qDef?.entity || null };
+            render();
+          },
+        }, `+ ${createNode.triggerLabel || createNode.title}`) : null;
+        return applyOverrides(el('div', { class: 'dsl-empty dsl-empty-rich' }, [
+          el('div', { class: 'dsl-empty-icon', 'aria-hidden': 'true' }, '○'),
+          el('div', { class: 'dsl-empty-title' }, node.emptyText || (isEn ? 'No records yet' : '暂无记录')),
+          el('div', { class: 'dsl-empty-sub' }, ctaBtn
+            ? (isEn ? 'Create the first record to kick off the workflow.' : '当前工作区为空，录入第一条记录即可开始业务流转。')
+            : (isEn ? 'Records visible to your current role will appear here.' : '当前身份暂无可处理的记录，等待相关角色录入后会自动同步。')),
+          ctaBtn,
+        ]), node.id, `Table · ${node.query}`);
+      }
 
       const thead = applyOverrides(
         el('thead', {}, el('tr', {}, [
@@ -1102,7 +1179,23 @@
         for (const rule of node.rowToneWhen || []) {
           if (evalOp(r[rule.field], rule.op || 'eq', rule.value)) rowTone = rule.tone || 'warning';
         }
-        const trAttrs = { class: rowTone ? `row-${rowTone}` : '' };
+        const trAttrs = {
+          class: ['dsl-row-clickable', rowTone ? `row-${rowTone}` : ''].filter(Boolean).join(' '),
+          onClick: (e) => {
+            if (e.target.closest('button, a, input, select, textarea, .dsl-row-actions')) return;
+            ui.overlay = {
+              kind: 'detail',
+              title: `${labelFor('entities', qDef?.entity || '', qDef?.entity || (isEn ? 'Record' : '记录'))} #${r._id}`,
+              subtitle: summarizeEntityRow(qDef?.entity, r),
+              row: r,
+              entityCtx: qDef?.entity || entityCtx,
+              columns: cols,
+              rowActions: rowActionsSpec,
+              autoForms: visibleAutoForms,
+            };
+            render();
+          },
+        };
         if (qDef?.entity && Number.isSafeInteger(r._id)) {
           trAttrs['data-aisep-entity'] = qDef.entity;
           trAttrs['data-aisep-id'] = r._id;
@@ -1231,10 +1324,62 @@
     return null;
   }
 
+  function renderDetailOverlay(ov) {
+    const r = ov.row || {};
+    const ent = (contract.entities || []).find((e) => e.id === ov.entityCtx);
+    const colMap = new Map((ov.columns || []).map((c) => [c.field, c]));
+    const keys = [...new Set([
+      ...(ov.columns || []).map((c) => c.field),
+      ...Object.keys(r).filter((k) => !k.startsWith('_')),
+      '_createdBy',
+      '_createdAt',
+      '_rev',
+    ])].filter((k) => Object.prototype.hasOwnProperty.call(r, k) && r[k] !== undefined);
+
+    const rowsEl = el('div', { class: 'dsl-detail-list' }, keys.map((k) => {
+      const col = colMap.get(k);
+      const label = col?.label
+        || (k === '_id' ? '#' : k === '_rev' ? (isEn ? 'Revision' : '数据版本') : k === '_createdBy' ? (isEn ? 'Created by' : '创建人') : k === '_createdAt' ? (isEn ? 'Created at' : '创建时间') : labelFor('fields', `${ov.entityCtx}.${k}`, k));
+      const raw = r[k];
+      const formatted = formatCellValue(ov.entityCtx, k, raw);
+      const fSpec = ent?.fields?.find((f) => f.id === k);
+      const valEl = (col?.kind === 'badge' || fSpec?.type === 'enum')
+        ? el('span', { class: `dsl-badge tone-${col?.toneMap?.[raw] || 'info'}` }, formatted)
+        : el('span', { class: typeof raw === 'number' ? 'dsl-mono' : '' }, formatted);
+      return el('div', { class: 'dsl-detail-item' }, [
+        el('div', { class: 'dsl-detail-key' }, label),
+        el('div', { class: 'dsl-detail-val' }, valEl),
+      ]);
+    }));
+
+    const actionBtns = [
+      ...(ov.rowActions || []).map((a) => renderNode(a, r, ov.entityCtx)).filter(Boolean),
+      ...(ov.autoForms || []).map((entry) => {
+        const cap = findCapCommand(entry.formNode.command);
+        if (Array.isArray(cap?.ids) && !cap.ids.includes(r._id)) return null;
+        const btnLabel = entry.title || entry.formNode.submitLabel || labelFor('commands', entry.formNode.command, entry.formNode.command);
+        return el('button', {
+          type: 'button',
+          class: 'dsl-btn v-primary sz-sm',
+          disabled: ui.busy,
+          onClick: () => {
+            ui.overlay = { kind: 'drawer', title: btnLabel, subtitle: entry.subtitle || '', node: entry.formNode, row: r, entityCtx: ov.entityCtx };
+            render();
+          },
+        }, btnLabel);
+      }).filter(Boolean),
+    ];
+
+    return el('div', { class: 'dsl-detail-body' }, [
+      rowsEl,
+      actionBtns.length > 0 && el('div', { class: 'dsl-detail-actions' }, actionBtns),
+    ]);
+  }
+
   function renderOverlay() {
     if (!ui.overlay) return null;
     const ov = ui.overlay;
-    const contextText = ov.row ? summarizeRow(ov.row) : '';
+    const contextText = ov.kind !== 'detail' && ov.row ? summarizeRow(ov.row) : '';
     return el('div', {
       class: `dsl-overlay${ov.kind === 'modal' ? ' is-modal' : ''}`,
       onClick: (e) => { if (e.target === e.currentTarget) { ui.overlay = null; render(); } },
@@ -1249,7 +1394,7 @@
       contextText && el('div', { class: 'dsl-sheet-context' }, [
         el('strong', {}, contextText),
       ]),
-      renderNode(ov.node, ov.row || null, ov.entityCtx || null),
+      ov.kind === 'detail' ? renderDetailOverlay(ov) : renderNode(ov.node, ov.row || null, ov.entityCtx || null),
     ]));
   }
 
@@ -1387,14 +1532,24 @@
       'data-preset': theme.preset || 'clean-saas',
     }), 'app::shell', isEn ? 'App Canvas' : '应用画布背景');
 
-    const bannerEl = ui.banner
-      ? el('div', { class: 'dsl-banner', role: 'status', 'data-tone': ui.banner.tone }, ui.banner.text)
+    const toastEl = ui.banner
+      ? el('div', { class: 'dsl-toast', role: 'status', 'data-tone': ui.banner.tone }, [
+          el('span', { class: 'dsl-toast-dot', 'aria-hidden': 'true' }, ui.banner.tone === 'ok' ? '✓' : '!'),
+          el('span', { class: 'dsl-toast-text' }, ui.banner.text),
+          el('button', {
+            type: 'button',
+            class: 'dsl-toast-close',
+            'aria-label': isEn ? 'Dismiss' : '关闭提示',
+            onClick: () => { setBanner(null); render(); },
+          }, '✕'),
+        ])
       : null;
 
     const { cleanedRoot, hoisted, rowActionsByEntity } = activeView?.root
       ? hoistViewLayout(activeView.root, activeView.title || '')
       : { cleanedRoot: null, hoisted: [], rowActionsByEntity: new Map() };
     activeAutoRowActionsByEntity = rowActionsByEntity;
+    activeHoistedCreateNodes = hoisted;
     const headerButtons = hoisted.map((m) => renderNode(m)).filter(Boolean);
 
     const headerEl = activeView ? applyOverrides(el('div', { class: 'dsl-view-header' }, [
@@ -1445,7 +1600,7 @@
         topBar,
         el('div', { class: 'dsl-shell-sidebar' }, [
           sidebar,
-          el('main', { class: 'dsl-main-area' }, [headerEl, bannerEl, contentEl]),
+          el('main', { class: 'dsl-main-area' }, [headerEl, contentEl]),
         ]),
       ]));
     } else if (presentation.navigation === 'sidebar' && views.length > 1) {
@@ -1470,7 +1625,7 @@
 
       appWrap.appendChild(el('div', { class: 'dsl-shell-sidebar' }, [
         sidebar,
-        el('main', { class: 'dsl-main-area' }, [headerEl, bannerEl, contentEl]),
+        el('main', { class: 'dsl-main-area' }, [headerEl, contentEl]),
       ]));
     } else {
       const topNav = views.length > 1
@@ -1480,15 +1635,16 @@
             onClick: () => { ui.viewId = v.id; render(); },
           }, v.title || v.id), `app::nav.${v.id}`, `Nav · ${v.title || v.id}`, { part: `nav.${v.id}` }))), 'app::sidebar', isEn ? 'Top Navigation' : '顶部导航栏', { part: 'sidebar' })
         : null;
-      appWrap.appendChild(el('main', { class: 'dsl-shell-single' }, [topNav, headerEl, bannerEl, contentEl]));
+      appWrap.appendChild(el('main', { class: 'dsl-shell-single' }, [topNav, headerEl, contentEl]));
     }
 
     const overlayEl = renderOverlay();
-    mount.replaceChildren(overlayEl ? el('div', {}, [appWrap, overlayEl]) : appWrap);
+    const roots = [appWrap, toastEl, overlayEl].filter(Boolean);
+    mount.replaceChildren(roots.length > 1 ? el('div', {}, roots) : appWrap);
   }
 
   refreshAll().catch((err) => {
-    ui.banner = { tone: 'danger', text: formatError(err) };
+    setBanner({ tone: 'danger', text: formatError(err) });
     render();
   });
 })();

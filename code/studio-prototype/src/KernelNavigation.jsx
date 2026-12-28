@@ -51,7 +51,22 @@ export function WorkspaceHeader({ t, developer, activeGroup, id, choose, expande
           target="_blank"
           rel="noopener noreferrer"
           data-testid="open-live-app"
-          style={{ textDecoration: 'none', color: '#15803d', borderColor: '#86efac', background: '#f0fdf4' }}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            height: 34,
+            padding: '0 11px',
+            borderRadius: 9,
+            border: '1px solid #86efac',
+            fontSize: 13,
+            fontWeight: 560,
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+            textDecoration: 'none',
+            color: '#15803d',
+            background: '#f0fdf4',
+          }}
           title={liveApp.url}
         >
           {t('打开应用', 'Open app')} ↗

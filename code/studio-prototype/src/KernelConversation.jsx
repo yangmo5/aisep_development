@@ -512,6 +512,7 @@ function Turn({ turn, turns, kernel, projectId = null, t, locale, en = false, de
   const persistedAttachments = Array.isArray(turn.attachments) ? turn.attachments : []
   const replyText = replyForTurn(turn, kernel, t, turns, {
     hasVersionFootnote: Boolean(historySpec || hasCurrentFootnote),
+    developer,
   })
   return (
     <div className="turn">

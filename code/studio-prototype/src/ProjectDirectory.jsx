@@ -67,7 +67,7 @@ function ProjectMeta({ entry }) {
   )
 }
 
-export function RecentProjects({ entries, current, select, onArchive, t }) {
+export function RecentProjects({ entries, current, collapsed = false, select, onArchive, t }) {
   const [peek, setPeek] = useState(null)
   const card = useRef()
   const entry = peek && entries.find(({ project }) => project.id === peek.id)
@@ -97,7 +97,7 @@ export function RecentProjects({ entries, current, select, onArchive, t }) {
     const anchor = event.currentTarget
     if (event.type === 'focus' && !anchor.matches(':focus-visible')) return
     const name = anchor.querySelector('.project-name')
-    if (!activeEntry.project.remoteId && name.scrollWidth <= name.clientWidth) return
+    if (!collapsed && !activeEntry.project.remoteId && name && name.scrollWidth <= name.clientWidth) return
     const bounds = anchor.getBoundingClientRect()
     setPeek({ id: activeEntry.project.id, anchor, left: bounds.right + 10, top: bounds.top })
   }
@@ -134,7 +134,8 @@ export function RecentProjects({ entries, current, select, onArchive, t }) {
                 type="button"
                 className="project-item-btn"
                 data-project-id={project.remoteId}
-                aria-label={project.remoteId ? name : undefined}
+                title={collapsed ? name : undefined}
+                aria-label={project.remoteId || collapsed ? name : undefined}
                 aria-description={[updated, projectNumber].filter(Boolean).join('. ') || undefined}
                 aria-current={isCurrent ? 'page' : undefined}
                 onPointerEnter={(event) => reveal(event, item)}

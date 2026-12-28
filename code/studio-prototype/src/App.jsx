@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react'
 import {
   SidebarSimple,
+  CaretLeft,
+  CaretRight,
   Plus,
   MagnifyingGlass,
   GlobeSimple,
@@ -84,8 +86,7 @@ export function App() {
     [settings, setSettings] = useState(loadSettings),
     [settingsOpen, setSettingsOpen] = useState(false),
     [settingsSection, setSettingsSection] = useState('profile'),
-    [providers, setProviders] = useState(FALLBACK_PROVIDERS),
-    [drawerOpen, setDrawerOpen] = useState(false)
+    [providers, setProviders] = useState(FALLBACK_PROVIDERS)
   const inputRef = useRef(),
     timer = useRef(),
     persistTimer = useRef(),
@@ -224,7 +225,6 @@ export function App() {
     cancelProjectLink()
     close()
     expand(false)
-    setDrawerOpen(false)
     setToast('')
     setState((s) => {
       const nextProjects = s.projects.filter(
@@ -429,7 +429,6 @@ export function App() {
       if (e.key === 'Escape' && !modal && !settingsOpen) {
         menuSet('')
         expand(false)
-        setDrawerOpen(false)
       }
       if ((e.ctrlKey || e.metaKey) && e.key === ',') {
         e.preventDefault()
@@ -456,28 +455,14 @@ export function App() {
   const currentTitle = projectTitle(p, t)
 
   const toggleProjectSidebar = React.useCallback(() => {
-    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1140
-    if (isNarrow) {
-      setDrawerOpen((open) => !open)
-    } else {
-      update({ collapsed: false })
-    }
-  }, [])
-
-  const collapseProjectSidebar = React.useCallback(() => {
-    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1140
-    if (isNarrow) {
-      setDrawerOpen(false)
-    } else {
-      update({ collapsed: true })
-    }
+    setState((s) => ({ ...s, collapsed: !s.collapsed }))
   }, [])
 
   const header = (
     <header className="bar chat-bar">
       <IconButton
         className="open-sidebar"
-        label={t('项目列表', 'Project list')}
+        label={collapsed ? t('展开项目栏', 'Expand project sidebar') : t('收起项目栏', 'Collapse project sidebar')}
         as={SidebarSimple}
         onClick={toggleProjectSidebar}
       />
@@ -529,37 +514,43 @@ export function App() {
 
   return (
     <div
-      className={`shell ${collapsed ? 'collapsed' : ''} ${expanded ? 'expanded' : ''} ${drawerOpen ? 'sidebar-drawer-open' : ''}`}
+      className={`shell ${collapsed ? 'collapsed' : ''} ${expanded ? 'expanded' : ''}`}
       style={width ? { '--chat': width + 'px' } : {}}
     >
-      {drawerOpen && (
-        <div
-          className="sidebar-backdrop"
-          aria-hidden="true"
-          onClick={() => setDrawerOpen(false)}
-        />
-      )}
-      <aside className="sidebar" ref={sidebar}>
+      <aside className={`sidebar ${collapsed ? 'is-rail' : ''}`} ref={sidebar} aria-label={t('项目导航栏', 'Project sidebar')}>
         <header>
-          <div className="wordmark">
-            <Brand size={30} />
+          <button
+            type="button"
+            className="wordmark"
+            title={collapsed ? t('展开项目栏', 'Expand sidebar') : 'AISEP'}
+            onClick={collapsed ? toggleProjectSidebar : undefined}
+          >
+            <Brand size={26} />
             <strong>AISEP</strong>
-          </div>
-          <IconButton
-            as={SidebarSimple}
-            size={19}
-            label={t('收起侧栏', 'Collapse sidebar')}
-            onClick={collapseProjectSidebar}
-          />
+          </button>
+          {!collapsed && (
+            <IconButton
+              as={CaretLeft}
+              size={16}
+              label={t('收起项目栏', 'Collapse sidebar')}
+              onClick={toggleProjectSidebar}
+            />
+          )}
         </header>
         <nav className="actions">
-          <button className="new" onClick={add}>
-            <Plus size={18} weight="bold" />
-            {t('新建项目', 'New project')}
+          <button
+            type="button"
+            className="new"
+            title={t('新建项目', 'New project')}
+            aria-label={t('新建项目', 'New project')}
+            onClick={add}
+          >
+            <Plus size={17} weight="bold" />
+            <span>{t('新建项目', 'New project')}</span>
           </button>
         </nav>
-        <div className="group-title">{t('最近项目', 'Recent projects')}</div>
-        <RecentProjects entries={directory} current={p.id} onArchive={archiveProject} {...{ select, t }} />
+        {!collapsed && <div className="group-title">{t('最近项目', 'Recent projects')}</div>}
+        <RecentProjects entries={directory} current={p.id} collapsed={collapsed} onArchive={archiveProject} {...{ select, t }} />
         <div className="side-bottom">
           <button
             type="button"
@@ -591,6 +582,17 @@ export function App() {
             <GearSix size={17} />
           </button>
         </div>
+        <button
+          type="button"
+          className="sider-trigger"
+          data-testid="sider-collapse-trigger"
+          title={collapsed ? t('展开项目栏', 'Expand sidebar') : t('收起项目栏', 'Collapse sidebar')}
+          aria-label={collapsed ? t('展开项目栏', 'Expand sidebar') : t('收起项目栏', 'Collapse sidebar')}
+          onClick={toggleProjectSidebar}
+        >
+          {collapsed ? <CaretRight size={14} weight="bold" /> : <CaretLeft size={14} weight="bold" />}
+          {!collapsed && <span>{t('收起侧栏', 'Collapse')}</span>}
+        </button>
       </aside>
       <KernelWorkspace
         key={p.id}
